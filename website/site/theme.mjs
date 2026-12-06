@@ -231,7 +231,9 @@ table.meter td { color: var(--text-2); }
    column's name from the data-label that md.mjs writes. */
 @media (max-width: 640px) {
   .legal table, .legal tbody, .legal tr, .legal td { display: block; }
-  .legal thead { display: none; }
+  /* Out of sight, not display: none, so the column names stay available
+     to a screen reader. */
+  .legal thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .legal tr { padding: 14px 0; border-bottom: 1px solid var(--border); }
   .legal tr:first-child { border-top: 1px solid var(--border); }
   .legal td:nth-child(n) { padding: 0; border: 0; }

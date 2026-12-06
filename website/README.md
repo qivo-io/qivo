@@ -13,7 +13,7 @@ serves the website, `/app` and `/admin`.
 | `legal/terms.md`, `legal/privacy.md` | The text of the terms of service, with the data processing agreement, and of the privacy notice |
 | `site/pages.mjs` | The docs pages, the pricing page, the legal pages and the sitemap |
 | `site/docs.mjs`, `site/md.mjs` | Guide loading, validation and Markdown rendering |
-| `site/legal.mjs` | The legal pages' titles and descriptions, and their link checks |
+| `site/legal-pages.mjs`, `site/legal.mjs` | The legal pages' paths, titles and descriptions, and their rendering and link checks |
 | `site/theme.mjs` | The shared stylesheet, header, footer and fonts |
 | `site/home.mjs` | The homepage screenshot lightbox, published as `/marketing/home.js` |
 | `site/nav.mjs` | The line under the sticky header once a page scrolls, and the docs sidebar opening at the current page, published as `/marketing/nav.js` |
@@ -69,9 +69,12 @@ wording. The page title comes from `site/legal.mjs`, so a text has no
 top-level `#` heading. Each text starts with its own date line. Link to another
 page of the website with a site-relative path, such as `/privacy/` or
 `/docs/organization-and-team-settings/#export-data`, so the link stays on the
-deployment that serves the page. The build fails when such a link is absolute
-or names a page or section that does not exist among the legal and guide pages.
-On a phone, a table shows each row as a list, with each value under its
+deployment that serves the page. The build fails when a link to the website is
+absolute, also with `http://` or the staging host, or names a page that does
+not exist. It checks an anchor on the homepage, a legal page or a guide page,
+and accepts none on the pricing page. A guide page may link to a legal page
+and its sections in the same way. On a phone, a table shows each row as a
+list: the first cell as the row's name, and each other value under its
 column's name.
 
 ## Docs

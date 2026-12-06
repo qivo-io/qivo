@@ -16,7 +16,15 @@ import {
 
 /** Files only the website build writes. It skips the demo, so finding one means the
     demo would publish the marketing site, pricing and docs on demo.qivo.io. */
-export const WEBSITE_OUTPUT = ['index.html', 'docs', 'pricing', 'marketing', 'sitemap.xml']
+export const WEBSITE_OUTPUT = [
+  'index.html',
+  'docs',
+  'pricing',
+  'terms',
+  'privacy',
+  'marketing',
+  'sitemap.xml',
+]
 
 export function finishDemoBuild(directory = 'dist') {
   for (const name of WEBSITE_OUTPUT)

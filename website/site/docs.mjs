@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, extname, isAbsolute, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { LEGAL_DIR, LEGAL_PAGES } from './legal-pages.mjs'
 import { render } from './md.mjs'
 import { ORIGIN } from './theme.mjs'
 
@@ -54,8 +55,9 @@ function readLocal(root, file) {
  * application's docs/guide and `publicDir` its public/ directory, which holds
  * the agent guides. `errors` lists every problem found, one line each, and the
  * guide may be published only when it is empty. scripts/docs-contract.mjs
- * reports these errors without building the website. */
-export function inspectDocs({ contentDir, publicDir }) {
+ * reports these errors without building the website. A link to a legal page
+ * is checked against the headings of its text in `legalDir`. */
+export function inspectDocs({ contentDir, publicDir, legalDir = LEGAL_DIR }) {
   if (!contentDir || !publicDir) throw new Error('inspectDocs needs contentDir and publicDir')
   contentDir = resolve(contentDir)
   publicDir = resolve(publicDir)
@@ -236,6 +238,22 @@ export function inspectDocs({ contentDir, publicDir }) {
       continue
     }
     if (path === '/app' || path.startsWith('/app/') || path === '/admin') continue
+    const legal = LEGAL_PAGES.find((page) => page.path === cleanPath)
+    if (legal) {
+      try {
+        if (!publicIds.has(legal.path)) {
+          const ids = new Set()
+          render(readLocal(resolve(legalDir), legal.file).toString('utf8'), {
+            onHeading: (heading) => ids.add(heading.id),
+          })
+          publicIds.set(legal.path, ids)
+        }
+        if (id && !publicIds.get(legal.path).has(id)) issue(doc, href, 'Broken internal anchor')
+      } catch {
+        issue(doc, href, 'Broken internal link')
+      }
+      continue
+    }
     if (path === '/pricing' || cleanPath === '/pricing/') {
       if (id) issue(doc, href, 'Broken internal anchor')
       continue

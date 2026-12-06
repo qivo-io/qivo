@@ -151,11 +151,40 @@ describe('legal pages', () => {
     ['[Missing guide page](/docs/missing-page/)', /Broken internal link "\/docs\/missing-page\/"/],
     ['[Missing section](/docs/schedule/#missing-anchor)', /Broken internal anchor.*missing-anchor/],
     ['[Absolute link](https://qivo.io/terms/)', /site-relative link "https:\/\/qivo\.io\/terms\/"/],
+    ['[Plain HTTP](http://qivo.io/terms/)', /site-relative link "http:\/\/qivo\.io\/terms\/"/],
+    [
+      '[Staging](https://preview.qivo.io/terms/)',
+      /site-relative link "https:\/\/preview\.qivo\.io\/terms\/"/,
+    ],
+    ['[Missing homepage section](/#missing-anchor)', /Broken internal anchor "\/#missing-anchor"/],
   ])('rejects a broken or absolute link to this website, %s', (body, error) => {
     const source = fixture()
     source.writeLegal('privacy.md', body)
     expect(() => build(source)).toThrow(/legal\/privacy\.md/)
     expect(() => build(source)).toThrow(error)
+  })
+
+  it('accepts a link to the homepage, the pricing page and the app', () => {
+    const source = fixture()
+    source.writeLegal('privacy.md', '[Home](/), [pricing](/pricing/) and [sign in](/app).\n')
+    const html = build(source).get('privacy/index.html')
+    const article = html.slice(html.indexOf('<article'), html.indexOf('</article>'))
+    expect(article).toContain('<a href="/">Home</a>')
+    expect(article).toContain('<a href="/pricing/">pricing</a>')
+    expect(article).toContain('<a href="/app">sign in</a>')
+  })
+
+  it('checks a guide page link to a legal page and its section', () => {
+    const source = fixture()
+    source.write(
+      'start.md',
+      '## Create a plan\n\nSee [the agreement](/terms/#data-processing-agreement).\n',
+    )
+    expect(build(source).get('docs/getting-started/index.html')).toContain(
+      'href="/terms/#data-processing-agreement"',
+    )
+    source.write('start.md', '## Create a plan\n\nSee [a section](/terms/#missing-section).\n')
+    expect(() => build(source)).toThrow(/start\.md.*Broken internal anchor/)
   })
 
   // The page shows the title, so a text that starts with one would show it twice.
