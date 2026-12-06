@@ -84,10 +84,12 @@ describe('usageHints', () => {
       'Storage for the new period is measured once the renewal is confirmed.',
     )
     expect(usageHints({ ...usage, period_kind: 'paid', waived: true }, 'usd').api).toBe(
-      'API usage is covered by free access. It will not be charged later.',
+      'API usage is covered by complimentary access. It will not be charged later.',
     )
     // a paid period without a plan currency shows no amounts
-    expect(usageHints({ ...usage, period_kind: 'paid' }, undefined).api).toContain('free access')
+    expect(usageHints({ ...usage, period_kind: 'paid' }, undefined).api).toContain(
+      'complimentary access',
+    )
   })
 })
 
@@ -192,7 +194,7 @@ describe('usageHints for a period charged on its daily average', () => {
         'Extra storage charge recorded this period: $3.00, based on the storage measured for this period. Added to the invoice at the end of this period.',
       )
     expect(usageHints({ ...charged, ...daily(), waived: true }, 'usd').storage).toBe(
-      'Storage is covered by free access. It will not be charged later.',
+      'Storage is covered by complimentary access. It will not be charged later.',
     )
     expect(usageHints({ ...charged, ...daily(), period_kind: 'pending' }, 'usd').storage).toBe(
       'Storage for the new period is measured once the renewal is confirmed.',

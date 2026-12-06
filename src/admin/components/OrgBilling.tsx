@@ -179,7 +179,7 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
             </SettingsField>
           )}
           {summary.complimentary_until && (
-            <SettingsField label="Free access ends">
+            <SettingsField label="Complimentary access ends">
               <p className="text-base">{billingDate(summary.complimentary_until)}</p>
             </SettingsField>
           )}
@@ -300,7 +300,9 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
-            {!summary.plan && <FieldHint>Assign a plan before granting free access.</FieldHint>}
+            {!summary.plan && (
+              <FieldHint>Assign a plan before granting complimentary access.</FieldHint>
+            )}
             {summary.portal_available && (
               <FieldHint>
                 Complimentary grants are available before a subscription is created.

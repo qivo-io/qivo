@@ -45,7 +45,7 @@ function statusExplanation(billing: BillingDetails): string {
   if (!billing.enabled)
     return 'Billing is not enabled. You can continue using your organization and adding users.'
   if (billing.status === 'complimentary')
-    return 'Your organization has free access without a payment card.'
+    return 'Your organization has complimentary access without a payment card.'
   if (billing.cancel_at_period_end && billing.writable)
     return `Your subscription is cancelled and ends on ${billingDate(billing.current_period_end)}. The organization then stays read-only for 30 days and is deleted unless someone subscribes again. To keep the subscription, choose Uncancel in Manage billing before then.`
   // Between the period end and Polar's confirmation that the subscription ended
@@ -119,11 +119,11 @@ export function BillingOverview({
           </p>
         </SettingsField>
         {billing.complimentary_until && billing.status === 'complimentary' && (
-          <SettingsField label="Free access ends" width={550}>
+          <SettingsField label="Complimentary access ends" width={550}>
             <p className="text-base">{billingDate(billing.complimentary_until)}</p>
             <FieldHint>
-              No card is required during free access. Subscribe when it ends to continue editing.
-              Free-period usage will not be charged later.
+              No card is required during complimentary access. Subscribe when it ends to continue
+              editing. Usage during complimentary access will not be charged later.
             </FieldHint>
           </SettingsField>
         )}
@@ -185,7 +185,7 @@ export function BillingOverview({
           </div>
           <FieldHint>
             {billing.status === 'complimentary'
-              ? `Subscribe from ${billingDate(billing.complimentary_until)}. Your organization admins will receive reminders before free access ends.`
+              ? `Subscribe from ${billingDate(billing.complimentary_until)}. Your organization admins will receive reminders before complimentary access ends.`
               : !billing.configured
                 ? 'Payment setup is not available yet.'
                 : 'Pay by card through Polar. Manage payment details and invoices in the customer portal. Applicable taxes are shown at checkout.'}

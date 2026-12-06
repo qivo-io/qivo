@@ -165,13 +165,12 @@ An organization's service ends in one of these ways:
   Organization → General** and types the organization address. Any paid
   subscription ends at once, and nothing is refunded.
 - **Access ending.** Polar ends a subscription, for example after failed
-  payments, or complimentary access ends without a subscription. Overdue
-  payments alone only pause editing.
+  payments. Overdue payments alone only pause editing.
 
 Once the service has ended, the organization stays read-only for 30 days.
 Members can still read their work, and admins can export it. Admins can also
 still take access away, as while billing pauses editing
-([Billing and free access](./administration-guard-rails-and-the-demo.md#billing-and-free-access)).
+([Billing](./administration-guard-rails-and-the-demo.md#billing)).
 Qivo emails the admins unless Qivo confirmed that one of them saved an
 export in the 7 days before the service ended
 ([Export data](#export-data)). On the deletion date, Qivo deletes everything the
@@ -188,13 +187,12 @@ first step, and **Check again** on that screen then shows the form.
 
 Until that date, subscribing again keeps an organization whose subscription
 ended. An admin can stop a deletion an admin asked for with **Keep
-organization** while the organization has a subscription or complimentary
-access. If the deletion ended the subscription, subscribe again first. Qivo
+organization** while the organization has a subscription. If the deletion
+ended the subscription, subscribe again first. Qivo
 does not start a deletion while the organization has a live subscription or
 a checkout that is still open.
 
-A new organization that has not completed checkout within 3 days, and has no
-complimentary access, is deleted.
+A new organization that has not completed checkout within 3 days is deleted.
 
 ## Organization address
 

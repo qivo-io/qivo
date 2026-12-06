@@ -140,7 +140,7 @@ you browse can move a credential to another page, so a credential can be
 missed or shown twice; going back to the first page with **Previous**, or
 changing a filter, shows the current order.
 
-**View credentials** beside an account on [Billing](#billing-and-free-access)
+**View credentials** beside an account on [Billing](#billing)
 opens API access on that account and Billing's usage period, with every
 kind and state and no search. If that period is no longer available, the
 page says so and **Show the current period** changes it.
@@ -239,7 +239,7 @@ organization admin.
 Team leaders can open **Teams** and manage their own teams; only admins create
 or delete teams.
 
-## Billing and free access
+## Billing
 
 Admins can view the plan, billable accounts, renewal date and usage in
 **Settings → Organization → Billing**. **Subscribe** opens Polar checkout;
@@ -247,10 +247,10 @@ Admins can view the plan, billable accounts, renewal date and usage in
 payment activates access automatically.
 
 When billing is disabled, the page says so and the organization remains
-usable. When enabled, editing requires a paid subscription or complimentary
-access. Paused editing leaves existing readable work and personal settings
-available. Admins can still take access away while editing is paused. They
-can revoke any credential on [API access](#api-access), revoke or delete agent
+usable. When enabled, editing requires a paid subscription. Paused editing
+leaves existing readable work and personal settings available. Admins can
+still take access away while editing is paused. They can revoke any
+credential on [API access](#api-access), revoke or delete agent
 keys, make users **Inactive**, remove users, remove users from teams and
 remove a person's or team's access to a project. The last two also work
 through the REST API and MCP with an admin's own token or connection. Such a
@@ -308,14 +308,9 @@ storage when it is taken, files added meanwhile included. When that is a day
 or more after the period started, Billing shows the date it was measured.
 Polar handles checkout taxes and recurring payments.
 
-Without a paid billing period, for example during free access, before you
-subscribe or after a subscription ends, Billing counts API calls per calendar
-month (UTC). These calls are never charged.
-
-A Qivo IT administrator can grant **six calendar months free**, including user charges and
-storage/API overages, without a card. Admins receive expiry reminders and can
-subscribe when free access ends. Without payment, editing pauses. Qivo does
-not charge free-period usage retroactively.
+Without a paid billing period, for example before you subscribe or after a
+subscription ends, Billing counts API calls per calendar month (UTC). These
+calls are never charged.
 
 Polar retries failed payments. Qivo allows seven days from the recorded
 past-due state before pausing editing, and a 24-hour grace period for delayed
@@ -343,9 +338,8 @@ before you try it again.
 **Billing plans** creates fixed monthly plan versions. Connect a draft once to
 its matching Polar product and usage meters. **Use for new customers** changes
 the default without changing existing organizations. Open an organization to
-assign its plan before checkout or grant six months free. Repeating a grant
-extends its end date. The audit log of Qivo Admin records plan changes and
-grants.
+assign its plan before checkout. The audit log of Qivo Admin records plan
+changes.
 
 ## Organizations and invitations. Qivo IT administrators
 
@@ -353,8 +347,7 @@ In **Qivo Admin → Organizations**, **New organization** creates an
 organization and invites its first people in one step. Qivo suggests an
 address from the name, and you can change it before creating. The
 organization starts with a team of the same name, led by the first org admin
-you add while creating it. Choose its billing plan, and select **Grant six
-months free** to start with complimentary access.
+you add while creating it. Choose its billing plan.
 
 Add each person with a name, email address and role, either **Org admin**,
 **Standard user** or **Viewer**. The first person must be an org admin, and no

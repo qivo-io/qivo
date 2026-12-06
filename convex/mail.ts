@@ -368,7 +368,7 @@ export async function sendBillingReminder(input: {
   const date = input.until.slice(0, 10)
   const message = expired
     ? `Your complimentary Qivo access ended on ${date}. Your organization is read-only, and it will be deleted 30 days later unless an administrator subscribes.`
-    : `Your complimentary Qivo access ends on ${date}. No card is on file for this free access, and you will not be charged automatically. You can subscribe in Billing when the free period ends. Without a subscription, the organization becomes read-only and is deleted 30 days later.`
+    : `Your complimentary Qivo access ends on ${date}. No card is on file for this complimentary access, and you will not be charged automatically. You can subscribe in Billing when complimentary access ends. Without a subscription, the organization becomes read-only and is deleted 30 days later.`
   const letter = {
     to: input.to,
     subject: expired

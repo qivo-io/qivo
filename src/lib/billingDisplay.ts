@@ -74,8 +74,8 @@ export function usageHints(
     }
   if (usage.waived || currency === undefined)
     return {
-      api: 'API usage is covered by free access. It will not be charged later.',
-      storage: 'Storage is covered by free access. It will not be charged later.',
+      api: 'API usage is covered by complimentary access. It will not be charged later.',
+      storage: 'Storage is covered by complimentary access. It will not be charged later.',
     }
   const api = `Extra API charges recorded this period: ${billingMoney(usage.api_overage_cents, currency)}. Added to the invoice at the end of this period.`
   const charge = billingMoney(usage.storage_overage_cents, currency)

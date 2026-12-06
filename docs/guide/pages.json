@@ -116,6 +116,7 @@
       "order": 15,
       "description": "Organization admins manage users, project access and billing in Settings. Qivo Admin is a separate area for Qivo IT administrators.",
       "aliases": {
+        "billing": ["billing-and-free-access"],
         "organizations-and-invitations-qivo-it-administrators": [
           "organizations-and-invitations-platform-operators"
         ],

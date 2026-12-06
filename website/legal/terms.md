@@ -38,12 +38,11 @@ cancels them in **Billing**.
 You may cancel at any time. Cancellation takes effect at the end of the current
 billing period, and the service contract ends then. Charges already incurred
 remain payable. We may pause editing for overdue payments. When a subscription
-ends, or when complimentary access ends without one, your workspace stays
-read-only for 30 days so organisation admins can export it. We then delete it.
-An organisation admin can also delete the organisation in its settings. This
-ends any subscription immediately and starts the 30 days. We delete a new
-organisation that has not completed checkout within 3 days, unless it has
-complimentary access.
+ends, your workspace stays read-only for 30 days so organisation admins can
+export it. We then delete it. An organisation admin can also delete the
+organisation in its settings. This ends any subscription immediately and
+starts the 30 days. We may delete a new organisation that has not completed
+checkout within 3 days.
 
 Fees are not refundable, including when an organisation is deleted before its
 billing period ends, except as required by law, under Polar's buyer terms or as
