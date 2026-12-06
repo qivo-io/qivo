@@ -1223,8 +1223,8 @@ export function AuthGate() {
         data-auth-terms
         className="mt-3 text-balance text-center text-xs leading-normal text-text-2"
       >
-        {mode === 'up' ? 'By creating an account' : 'By signing in'} you accept the{' '}
-        <LegalLink page="terms" />. The <LegalLink page="privacy" /> says how we use personal data.
+        The <LegalLink page="terms" /> apply when you use Qivo. The <LegalLink page="privacy" />{' '}
+        says how we use personal data.
       </p>
       <div className="[margin-top:24px] [text-align:center]">
         <Button
