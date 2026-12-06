@@ -194,7 +194,8 @@ organization admins see everything deleted in the organization
 
 Choose **Create an account** on the pricing or sign-in page to sign up. The
 sign-in page links to the [Terms of service](/terms/) and the
-[Privacy notice](/privacy/), and creating an account accepts the terms. Email
+[Privacy notice](/privacy/), and signing in or creating an account accepts
+the terms. Email
 confirmation links expire after one hour; **Confirm your email address** can
 send another, and so does signing in with an unconfirmed address. When Qivo
 cannot send a confirmation or reset email, the page says so and what to do

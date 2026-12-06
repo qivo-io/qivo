@@ -185,19 +185,21 @@ describe('the terms and the privacy notice', () => {
   const linked = () =>
     [...container.querySelectorAll('[data-legal-links] a')].map((a) => a.textContent)
 
-  it('are linked on the sign-in card, and accepted beside Create account', async () => {
+  it('are accepted beside Sign in and Create account, and linked on the other screens', async () => {
     // an address without #signup opens the card on sign-in
     history.replaceState(null, '', '/app')
     await render()
     await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
-    expect(linked()).toEqual(['Terms of service', 'Privacy notice'])
-    expect(said('[data-signup-terms]')).toBeUndefined()
+    expect(said('[data-auth-terms]')).toBe(
+      'By signing in you accept the Terms of service. The Privacy notice says how we use personal data.',
+    )
     await press('[data-auth-toggle]')
-    expect(said('[data-signup-terms]')).toBe(
+    expect(said('[data-auth-terms]')).toBe(
       'By creating an account you accept the Terms of service. The Privacy notice says how we use personal data.',
     )
     await press('[data-auth-toggle]')
     await press('[data-auth-forgot]')
+    expect(said('[data-auth-terms]')).toBeUndefined()
     expect(linked()).toEqual(['Terms of service', 'Privacy notice'])
   })
 

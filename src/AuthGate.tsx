@@ -1217,15 +1217,13 @@ export function AuthGate() {
             ? 'Create account'
             : 'Sign in'}
       </Button>
-      {mode === 'up' && (
-        <p
-          data-signup-terms
-          className="mt-3 text-balance text-center text-xs leading-normal text-text-2"
-        >
-          By creating an account you accept the <LegalLink page="terms" />. The{' '}
-          <LegalLink page="privacy" /> says how we use personal data.
-        </p>
-      )}
+      <p
+        data-auth-terms
+        className="mt-3 text-balance text-center text-xs leading-normal text-text-2"
+      >
+        {mode === 'up' ? 'By creating an account' : 'By signing in'} you accept the{' '}
+        <LegalLink page="terms" />. The <LegalLink page="privacy" /> says how we use personal data.
+      </p>
       <div className="[margin-top:24px] [text-align:center]">
         <Button
           type="button"
@@ -1246,8 +1244,8 @@ export function AuthGate() {
         </Button>
       </div>
     </form>,
-    // the sentence under Create account links both pages
-    mode !== 'up',
+    // the sentence under the button links both pages
+    false,
   )
 }
 
