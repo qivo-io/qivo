@@ -140,8 +140,9 @@ made of it. For a weekly image without one it shows the background itself.
 It also shows any available title, location and creator information for the
 weekly image.
 
-To upload a background, select **Custom image → Choose your image**. Use
-JPEG, PNG or static WebP with these limits:
+To upload a background, select **Custom image → Choose your image**, or
+drop one image file on the preview or the buttons under **Custom image**.
+Use JPEG, PNG or static WebP with these limits:
 
 - At least **1600 × 800 pixels**.
 - Aspect ratio from **1.3:1 to 3:1**.

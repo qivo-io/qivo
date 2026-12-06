@@ -151,22 +151,26 @@ async function choose(file: File) {
   })
 }
 /** Fires `type` on `target` for a drag of `files`, or of text from a page
-    when `files` is null. True when the page took the drag from the browser. */
+    when `files` is null. Answers whether the page took the drag from the
+    browser, and the drop effect the page left on it, `unset` when none. */
 async function drag(
   target: Element | null,
-  type: 'dragover' | 'dragleave' | 'drop',
+  type: 'dragenter' | 'dragover' | 'dragleave' | 'drop',
   files: File[] | null,
   relatedTarget: Element | null = null,
 ) {
   if (!target) throw new Error(`nothing to fire ${type} on`)
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, relatedTarget })
-  Object.defineProperty(event, 'dataTransfer', {
-    value: { types: files ? ['Files'] : ['text/plain'], files: files ?? [] },
-  })
+  const dataTransfer = {
+    types: files ? ['Files'] : ['text/plain'],
+    files: files ?? [],
+    dropEffect: 'unset',
+  }
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
   await act(async () => {
     target.dispatchEvent(event)
   })
-  return event.defaultPrevented
+  return { taken: event.defaultPrevented, effect: dataTransfer.dropEffect }
 }
 /** The browser's decoding of a picked image, which jsdom lacks. */
 function decodesAs(width: number, height: number) {
@@ -290,34 +294,66 @@ describe('Settings › Appearance', () => {
     expect(uploadButton()?.hasAttribute('aria-busy')).toBe(false)
   })
 
-  it('uploads the first file dropped on the custom image once, and leaves a drag without files to the browser', async () => {
+  it('uploads one file dropped on the custom image once, and leaves a drag without files to the browser', async () => {
     await deliver(custom({}))
     const preview = container.querySelector('.aspect-video')
+    const text = { taken: false, effect: 'unset' }
     // text dragged from a page is no drop for this block
-    expect(await drag(preview, 'dragover', null)).toBe(false)
+    expect(await drag(preview, 'dragover', null)).toEqual(text)
     expect(dropState()).toBe('idle')
-    expect(await drag(preview, 'drop', null)).toBe(false)
+    expect(await drag(preview, 'drop', null)).toEqual(text)
     const file = new File([png(1920, 1080)], 'lake.png', { type: 'image/png' })
     const second = new File([png(1920, 1080)], 'fjord.png', { type: 'image/png' })
-    expect(await drag(preview, 'dragover', [file, second])).toBe(true)
+    const offered = { taken: true, effect: 'copy' }
+    expect(await drag(preview, 'dragover', [file])).toEqual(offered)
     expect(dropState()).toBe('over')
     // onto the buttons stays inside the block, out of it ends the target
-    await drag(preview, 'dragleave', [file, second], uploadButton())
+    await drag(preview, 'dragleave', [file], uploadButton())
     expect(dropState()).toBe('over')
-    await drag(uploadButton(), 'dragleave', [file, second], document.body)
+    await drag(uploadButton(), 'dragleave', [file], document.body)
     expect(dropState()).toBe('idle')
-    await drag(uploadButton(), 'dragover', [file, second])
+    // a release right after the pointer came in has had no dragover yet
+    expect(await drag(uploadButton(), 'dragenter', [file])).toEqual(offered)
+    expect(dropState()).toBe('over')
+    // two images name no choice, so the saved one stays
+    expect((await drag(uploadButton(), 'drop', [file, second])).taken).toBe(true)
+    expect(dropState()).toBe('idle')
+    expect(window.showToast).toHaveBeenCalledWith('Drop one image at a time.', 'error')
+    expect(store.upload).not.toHaveBeenCalled()
     decodesAs(1920, 1080)
     const answer = holdUpload()
-    expect(await drag(uploadButton(), 'drop', [file, second])).toBe(true)
-    expect(dropState()).toBe('idle')
+    expect((await drag(uploadButton(), 'drop', [file])).taken).toBe(true)
     expect(store.upload).toHaveBeenCalledTimes(1)
     expect(store.upload.mock.calls[0]?.[0]).toBe(file)
-    // a drop while it uploads starts nothing, and the browser does not open it
-    expect(await drag(preview, 'drop', [second])).toBe(true)
+    // while it uploads the block refuses a drag, and a drop starts nothing
+    expect(await drag(preview, 'dragover', [second])).toEqual({ taken: true, effect: 'none' })
+    expect(dropState()).toBe('idle')
+    expect((await drag(preview, 'drop', [second])).taken).toBe(true)
     await act(async () => answer())
     expect(store.upload).toHaveBeenCalledTimes(1)
     expect(window.showToast).toHaveBeenCalledWith('Custom image saved.')
+  })
+
+  it('refuses a file dropped beside the custom image, which the browser would open in the tab', async () => {
+    await deliver(custom({}))
+    const beside = container.querySelector('[data-appearance-source="daily"]')
+    const file = new File([png(1920, 1080)], 'lake.png', { type: 'image/png' })
+    const refused = { taken: true, effect: 'none' }
+    expect(await drag(beside, 'dragenter', [file])).toEqual(refused)
+    expect(await drag(beside, 'dragover', [file])).toEqual(refused)
+    expect(dropState()).toBe('idle')
+    expect((await drag(beside, 'drop', [file])).taken).toBe(true)
+    expect(store.upload).not.toHaveBeenCalled()
+    // text dragged to a field elsewhere on the page stays the browser's
+    expect(await drag(beside, 'dragover', null)).toEqual({ taken: false, effect: 'unset' })
+    // with no custom image block on the page, nothing is guarded
+    await deliver({ ...custom({}), image_source: 'none' })
+    expect(
+      await drag(container.querySelector('[data-appearance-source="daily"]'), 'dragover', [file]),
+    ).toEqual({
+      taken: false,
+      effect: 'unset',
+    })
   })
 
   it('shows the custom preview the provider read for this image and version, and asks only while open', async () => {

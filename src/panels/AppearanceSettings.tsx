@@ -10,7 +10,7 @@
    choice on the page waits for the same current copy. */
 import { ConvexError } from 'convex/values'
 import { ImageIcon } from 'lucide-react'
-import { type DragEvent, useEffect, useId, useRef, useState } from 'react'
+import { type DragEvent as ReactDragEvent, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -122,7 +122,7 @@ async function inspectFile(file: File) {
   }
 }
 
-const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
+const carriesFiles = (transfer: DataTransfer | null) => transfer?.types.includes('Files') ?? false
 
 /* The custom image's preview from the provider's preview
    (lib/appearanceContext.ts usePreview), shown only for this image and
@@ -219,7 +219,34 @@ export function AppearanceSettings() {
   const [uploading, setUploading] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const [dragOver, setDragOver] = useState(false)
-  const dropTarget = dragOver && !busy && !stale
+  const takesDrop = !busy && !stale
+  const dropTarget = dragOver && takesDrop
+  const takeDrag = (event: ReactDragEvent) => {
+    if (!carriesFiles(event.dataTransfer)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = takesDrop ? 'copy' : 'none'
+    setDragOver(true)
+  }
+  const customShown = preferences?.image_source === 'custom'
+  useEffect(() => {
+    if (!customShown) return
+    /* A file dropped beside the custom image block would open in the tab
+       in place of Qivo. The block's handlers run before these and have
+       already taken the drags over it. */
+    const refuse = (event: DragEvent) => {
+      if (event.defaultPrevented || !carriesFiles(event.dataTransfer)) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'
+    }
+    window.addEventListener('dragenter', refuse)
+    window.addEventListener('dragover', refuse)
+    window.addEventListener('drop', refuse)
+    return () => {
+      window.removeEventListener('dragenter', refuse)
+      window.removeEventListener('dragover', refuse)
+      window.removeEventListener('drop', refuse)
+    }
+  }, [customShown])
   useUpdateBlocker(busy || uploading)
   // an image on its way to the server is lost if the page closes
   useUnsaved(uploading, 'background image')
@@ -377,23 +404,22 @@ export function AppearanceSettings() {
                     'space-y-4 rounded-md outline-offset-4',
                     dropTarget && 'outline-2 outline-dashed outline-primary',
                   )}
-                  onDragOver={(event) => {
-                    if (!carriesFiles(event)) return
-                    event.preventDefault()
-                    setDragOver(true)
-                  }}
+                  onDragEnter={takeDrag}
+                  onDragOver={takeDrag}
                   onDragLeave={(event) => {
                     const to = event.relatedTarget
                     if (!(to instanceof Node && event.currentTarget.contains(to)))
                       setDragOver(false)
                   }}
                   onDrop={(event) => {
-                    if (!carriesFiles(event)) return
+                    if (!carriesFiles(event.dataTransfer)) return
                     // also while busy or stale: a drop left to the browser
                     // opens the image in the tab in place of Qivo
                     event.preventDefault()
                     setDragOver(false)
-                    void upload(event.dataTransfer.files[0])
+                    const { files } = event.dataTransfer
+                    if (files.length > 1) window.showToast?.('Drop one image at a time.', 'error')
+                    else void upload(files[0])
                   }}
                 >
                   {preferences.custom_image && (
