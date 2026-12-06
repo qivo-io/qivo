@@ -70,8 +70,8 @@ top-level `#` heading. Each text starts with its own date line. Link to another
 page of the website with a site-relative path, such as `/privacy/` or
 `/docs/organization-and-team-settings/#export-data`, so the link stays on the
 deployment that serves the page. The build fails when a link to the website is
-absolute, also with `http://`, the staging host or a Vercel address of the
-project, or names a page that does not exist. It checks an anchor on the homepage, a legal page or a guide page,
+absolute, also with `http://` or the staging host, or names a page that does
+not exist. It checks an anchor on the homepage, a legal page or a guide page,
 and accepts none on the pricing page. A guide page may link to a legal page
 and its sections in the same way. On a phone, a table shows each row as a
 list: the first cell as the row's name, and each other value under its

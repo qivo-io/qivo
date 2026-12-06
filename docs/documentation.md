@@ -94,7 +94,7 @@ headings, page links and subsection anchors, links to the homepage, pricing
 page, terms of service, privacy notice and agent guides, local images and the
 `https://qivo.io/docs/` links in the agent guides in `public/`. A link to the
 website is site-relative or starts with `https://qivo.io`. One that names the
-staging host, plain `http://` or a Vercel address of the project is refused. Page files are flat lowercase `.md` names in
+staging host or plain `http://` is refused. Page files are flat lowercase `.md` names in
 `docs/guide/`. Relative links name a Markdown page or a section of the same
 page, and images use relative paths to files in `docs/guide/`. `npm run build`
 also rejects rendered pages that load third-party resources or contain text

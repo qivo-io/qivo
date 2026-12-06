@@ -148,24 +148,12 @@ describe('legal pages', () => {
       '[Staging](https://preview.qivo.io/terms/)',
       /site-relative link "https:\/\/preview\.qivo\.io\/terms\/"/,
     ],
-    [
-      '[Vercel address](https://qivo-git-branch-team.vercel.app/terms/)',
-      /site-relative link "https:\/\/qivo-git-branch-team\.vercel\.app\/terms\/"/,
-    ],
     ['[Missing homepage section](/#missing-anchor)', /Broken internal anchor "\/#missing-anchor"/],
   ])('rejects a broken or absolute link to this website, %s', (body, error) => {
     const source = fixture()
     source.writeLegal('privacy.md', body)
     expect(() => build(source)).toThrow(/legal\/privacy\.md/)
     expect(() => build(source)).toThrow(error)
-  })
-
-  it('leaves a link to a preview of the demo as it is, since the demo is another application', () => {
-    const source = fixture()
-    source.writeLegal('privacy.md', '[The demo](https://qivo-demo-git-x-techqi.vercel.app/app).\n')
-    expect(build(source).get('privacy/index.html')).toContain(
-      '<a href="https://qivo-demo-git-x-techqi.vercel.app/app">The demo</a>',
-    )
   })
 
   it('accepts a link to the homepage, the pricing page and the app', () => {

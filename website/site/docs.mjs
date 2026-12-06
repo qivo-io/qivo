@@ -48,19 +48,15 @@ const PUBLISHED_ORIGINS = new Set([
   'https://www.qivo.io',
 ])
 
-/** Whether `url` names this website on any host that serves it, also over
- * plain http, on staging or on a Vercel alias of the website's projects.
- * The demo is another application with aliases of its own, which start with
- * qivo-demo-, and a link to it stays external. Only the PUBLISHED_ORIGINS may
- * appear in a link. */
+/** Whether `url` names this website on a host that serves it, also over
+ * plain http or on staging. Only the PUBLISHED_ORIGINS may appear in a link. */
 export function isThisSite(url) {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return false
   const host = url.hostname
   return (
     PUBLISHED_ORIGINS.has(`https://${host}`) ||
     host === new URL(ORIGIN).hostname ||
-    host === 'preview.qivo.io' ||
-    (/^qivo-(?!demo-)/.test(host) && host.endsWith('.vercel.app'))
+    host === 'preview.qivo.io'
   )
 }
 
