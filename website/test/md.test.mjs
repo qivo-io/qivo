@@ -32,6 +32,31 @@ const value = '<script>'
     expect(html).toContain('&lt;script&gt;')
   })
 
+  // A phone shows each table cell under its column's name, taken from this label.
+  it('labels each table cell with its own column header', () => {
+    const html = render(`| Subprocessor | What it does |
+| --- | --- |
+| Convex | Hosts the database |
+| Lettermint | Sends emails |
+
+| Data stored in | Transfer \`safeguard\` | Note |
+| --- | --- | --- |
+| EU | Clauses | |
+`)
+    const cells = [...html.matchAll(/<td data-label="([^"]*)">([^<]*)<\/td>/g)].map(
+      ([, label, text]) => [label, text],
+    )
+    expect(cells).toEqual([
+      ['Subprocessor', 'Convex'],
+      ['What it does', 'Hosts the database'],
+      ['Subprocessor', 'Lettermint'],
+      ['What it does', 'Sends emails'],
+      ['Data stored in', 'EU'],
+      ['Transfer safeguard', 'Clauses'],
+      ['Note', ''],
+    ])
+  })
+
   it('escapes raw HTML and retains markdown-it unsafe-link protections', () => {
     const html = render(`<script>alert('raw HTML')</script>
 

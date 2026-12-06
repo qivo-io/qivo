@@ -2,7 +2,8 @@
 /* Build the qivo.io website into dist/, next to the application `vite build`
  * wrote there. `npm run build` runs it after Vite. It:
  *
- * 1. renders /docs/, /pricing/ and /sitemap.xml from docs/guide;
+ * 1. renders /docs/, /pricing/, /terms/, /privacy/ and /sitemap.xml from
+ *    docs/guide and website/legal;
  * 2. injects the shared stylesheet and font preloads into the homepage;
  * 3. copies only the named website assets below;
  * 4. asks search engines to skip everything outside production;

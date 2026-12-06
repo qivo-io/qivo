@@ -33,6 +33,8 @@ const WEBSITE_FILES = [
   '/docs/index.html',
   '/docs/the-board/index.html',
   '/pricing/index.html',
+  '/terms/index.html',
+  '/privacy/index.html',
   '/sitemap.xml',
   '/robots.txt',
   '/marketing/home.js',
@@ -107,6 +109,10 @@ const WEBSITE_PATHS = {
   '/docs/the-board': '/docs/the-board/index.html',
   '/pricing/': '/pricing/index.html',
   '/pricing': '/pricing/index.html',
+  '/terms/': '/terms/index.html',
+  '/terms': '/terms/index.html',
+  '/privacy/': '/privacy/index.html',
+  '/privacy': '/privacy/index.html',
   '/sitemap.xml': '/sitemap.xml',
   '/robots.txt': '/robots.txt',
   '/marketing/home.js': '/marketing/home.js',
@@ -172,7 +178,7 @@ describe('public demo', () => {
     expect(route(config, 'qivo-demo-git-x-techqi.vercel.app', '/', DEMO_DEPLOYMENT).file).toBe(
       '/index.html',
     )
-    for (const path of ['/docs/', '/pricing/', '/sitemap.xml'])
+    for (const path of ['/docs/', '/pricing/', '/terms/', '/privacy/', '/sitemap.xml'])
       expect(route(config, DEMO_HOST, path, DEMO_DEPLOYMENT).status, path).toBe(404)
     for (const [path, served] of Object.entries(APP_PATHS))
       expect(route(config, DEMO_HOST, path, DEMO_DEPLOYMENT).file, path).toBe(served)
