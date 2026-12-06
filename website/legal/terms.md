@@ -58,15 +58,17 @@ uncorrected material breach, we arrange a refund of unused prepaid subscription
 fees.
 
 **Leaving Qivo.** Organisation admins can export workspace data themselves. The
-[user guide](/docs/organization-and-team-settings/#export-data)
-describes what an export contains and its format. You are responsible for
-downloading it and importing it elsewhere.
+[user guide](/docs/organization-and-team-settings/#export-data) describes what
+an export contains and its format. An export leaves out the contents of files,
+which you save yourself. Restore anything you want from Deleted items before the
+service ends. You are responsible for downloading it and importing it elsewhere.
 
-**Liability.** Neither party is liable for indirect losses or for loss of
-data. Each party's total liability under these terms is limited to the fees you
-paid for Qivo during the 12 months before the event giving rise to the claim.
-These limits do not apply to payment obligations or liability that cannot
-legally be excluded or limited.
+**Liability.** Neither party is liable for indirect losses or for loss of data.
+Each party's total liability under these terms is limited to the fees you paid
+for Qivo during the 12 months before the event giving rise to the claim. These
+limits do not apply to payment obligations or liability that cannot legally be
+excluded or limited. Microsoft and Google only provide sign-in. They give no
+warranty for Qivo and are not liable for it.
 
 **Changes and disputes.** We may change these terms or prices for legal,
 security, service or cost reasons. Material changes require at least 30 days'
@@ -115,9 +117,9 @@ For billing, we count seats and API calls and add up the recorded sizes of
 stored files. To decide whether an invited guest needs a seat, we check whether
 the guest's email address already has a member's seat in another organisation,
 and the inviting organisation's admins see only whether the guest counts toward
-their bill. At checkout, Polar receives your organisation's name and the email
-address of the admin who starts it, and afterwards the number of seats and the
-usage to bill. Billing reads no task content and opens no files.
+their bill. At checkout, Polar receives your organisation's name, the number of
+seats and the email address of the admin who starts it, and afterwards the seats
+and usage to bill. Billing reads no task content and opens no files.
 
 For service statistics, we count, per organisation and per person, items such
 as members, projects, tasks, comments, API calls and emails, and note when
@@ -155,10 +157,10 @@ responsible for transfers to them.
 **Transfers.** We transfer personal data outside the EEA only to the
 subprocessors and under the safeguards in the processing details, or as you
 otherwise instruct. If you are outside the EEA and no EU adequacy decision
-covers our transfers to you, Module 4 of the EU standard contractual clauses
-applies to those transfers, with Swedish law and courts and the processing
-details as its annexes. The Terms' liability limits do not apply to those
-clauses.
+covers our transfers to you, Module 4 of the EU standard contractual clauses, or
+Module 3 if you act as a processor, applies to those transfers, with Swedish law
+and courts and the processing details as their annexes. The Terms' liability
+limits do not apply to those clauses.
 
 **Return and deletion.** After the service ends, you can retrieve personal data
 during the 30 read-only days under the Terms. We delete it when that period
@@ -197,18 +199,18 @@ that it keeps.
   refused when access cannot be established.
 - Passwords, API keys and access tokens are stored only as hashes.
 - Files are served only after an access check, through links that expire.
-- Our administration console requires a separate sign-in by the Qivo IT
-  administrator, whose actions in it are recorded.
+- Only the Qivo IT administrator can use our administration console, and changes
+  made in it are recorded.
 - Changes reach the service as tested releases.
 
 *Requests and notices.* Send instructions and requests under this agreement to
 support@qivo.io. We send our notices under it by email to your organisation
 admins.
 
-*Standard contractual clauses.* Where Module 4 applies, the parties are the
+*Standard contractual clauses.* Where those clauses apply, the parties are the
 parties to this agreement, with the contact details in the Terms and those of
-the person who accepted them for you. The transfers are continuous while you
-use Qivo. The people concerned, the data, and the nature and purpose of the
+the person who accepted them for you. The transfers are continuous while you use
+Qivo. The people concerned, the data, and the nature and purpose of the
 processing are those under Scope, and the data is kept as under Return and
-deletion. A workspace holds special categories of personal data only if you
-add them, and no further safeguards apply to them.
+deletion. A workspace holds special categories of personal data only if you add
+them, and no further safeguards apply to them.

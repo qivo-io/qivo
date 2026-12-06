@@ -40,25 +40,25 @@ and its cost.
 and app, Lettermint sends our service emails, and Fastmail hosts our support
 mailbox. Polar sells paid subscriptions as merchant of record and handles
 payments under its own privacy policy. When an organisation admin starts a
-checkout, we give Polar the organisation's name and that admin's email address,
-and afterwards the number of seats and the usage to bill. Users of organisations you belong to or
-are invited to, and the services you or they connect, receive data according to
-their access.
+checkout, we give Polar the organisation's name, the number of seats and that
+admin's email address, and afterwards the seats and usage to bill. Users of
+organisations you belong to or are invited to, and the services you or they
+connect, receive data according to their access.
 
 **Retention.** We keep account data until the account is deleted. A picture you
 replace or remove, or that belonged to a deleted account, is erased from our
-storage within 7 days. Lettermint
-keeps copies of our service emails for 28 days and delivery statistics for 90
-days. We keep support emails, content reports and records of administrative and
-security actions for 90 days, unless we need them longer for a legal claim or
-to show that we followed a customer's instruction. We keep billing records until the customer's organisation is deleted, and
-accounting records until the end of the seventh year after the calendar year in
-which the financial year ended, as the Swedish Bookkeeping Act requires. Our
-hosting providers keep request logs for us, which include IP addresses, for up
-to 30 days, and backups for up to 30 days. Fastmail keeps the support mailbox's
-logs for up to 375 days. Demo workspaces and their temporary logins expire 24
-hours after they start and are then deleted. After that we keep only totals, and
-delete daily totals after 800 days.
+storage within 7 days. Lettermint keeps copies of our service emails for 28 days
+and delivery statistics for 90 days. We keep support emails, content reports and
+records of administrative and security actions for 90 days, unless we need them
+longer for a legal claim, to show that we followed a customer's instruction or
+to document a personal data breach. We keep billing records until the customer's
+organisation is deleted, and accounting records until the end of the seventh
+year after the calendar year in which the financial year ended, as the Swedish
+Bookkeeping Act requires. Our hosting providers keep request logs for us, which
+include IP addresses, for up to 30 days, and backups for up to 30 days. Fastmail
+keeps the support mailbox's logs for up to 375 days. Demo workspaces and their
+temporary logins expire 24 hours after they start and are then deleted. After
+that we keep only totals, and delete daily totals after 800 days.
 
 **Transfers.** Some of our providers are in the United States and Australia.
 These transfers rely on the EU standard contractual clauses or, for certified
