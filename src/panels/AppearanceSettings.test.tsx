@@ -137,16 +137,53 @@ afterEach(async () => {
 
 const deliver = (value: AppearancePreferences) => act(async () => store.deliver?.(value))
 const previewText = () => container.querySelector('.aspect-video')?.textContent ?? ''
-const upload = () => container.querySelector<HTMLInputElement>('[data-appearance-upload]')
-const uploadLabel = () => container.querySelector(`label[for="${upload()?.id}"]`)
+const uploadButton = () => container.querySelector<HTMLButtonElement>('[data-appearance-upload]')
+const fileInput = () => container.querySelector<HTMLInputElement>('[data-appearance-file]')
+const dropState = () =>
+  container.querySelector('[data-appearance-drop]')?.getAttribute('data-appearance-drop')
 /** Picks `file` in the upload's file dialog. */
 async function choose(file: File) {
-  const input = container.querySelector<HTMLInputElement>('[data-appearance-upload]')
+  const input = fileInput()
   if (!input) throw new Error('no upload')
   Object.defineProperty(input, 'files', { configurable: true, value: [file] })
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }))
   })
+}
+/** Fires `type` on `target` for a drag of `files`, or of text from a page
+    when `files` is null. True when the page took the drag from the browser. */
+async function drag(
+  target: Element | null,
+  type: 'dragover' | 'dragleave' | 'drop',
+  files: File[] | null,
+  relatedTarget: Element | null = null,
+) {
+  if (!target) throw new Error(`nothing to fire ${type} on`)
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, relatedTarget })
+  Object.defineProperty(event, 'dataTransfer', {
+    value: { types: files ? ['Files'] : ['text/plain'], files: files ?? [] },
+  })
+  await act(async () => {
+    target.dispatchEvent(event)
+  })
+  return event.defaultPrevented
+}
+/** The browser's decoding of a picked image, which jsdom lacks. */
+function decodesAs(width: number, height: number) {
+  Object.assign(URL, { createObjectURL: () => 'blob:pick', revokeObjectURL: () => {} })
+  Object.assign(HTMLImageElement.prototype, { decode: async () => {} })
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(width)
+  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(height)
+}
+/** Holds the store's upload until the returned function answers it. */
+function holdUpload() {
+  let answer = () => {}
+  store.upload.mockReturnValue(
+    new Promise<void>((resolve) => {
+      answer = resolve
+    }),
+  )
+  return () => answer()
 }
 /** A still PNG of `width` × `height` that the page's header check takes. */
 function png(width: number, height: number) {
@@ -223,28 +260,64 @@ describe('Settings › Appearance', () => {
     expect(store.upload).not.toHaveBeenCalled()
   })
 
-  it('says Uploading… on the file field while the image goes, then toasts it saved', async () => {
-    await deliver(custom({}))
-    // the browser's decoding, which jsdom lacks
-    Object.assign(URL, { createObjectURL: () => 'blob:pick', revokeObjectURL: () => {} })
-    Object.assign(HTMLImageElement.prototype, { decode: async () => {} })
-    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(1920)
-    vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1080)
-    let answer = () => {}
-    store.upload.mockReturnValue(
-      new Promise<void>((resolve) => {
-        answer = resolve
-      }),
-    )
-    await choose(new File([png(1920, 1080)], 'lake.png', { type: 'image/png' }))
+  it('names the upload button Choose, Uploading… and Replace, opens the file dialog from it and uploads the picked image', async () => {
+    await deliver({
+      mode: 'dark',
+      image_source: 'custom',
+      roadmap_hide_done: true,
+      custom_image: null,
+    })
+    expect(uploadButton()?.textContent).toBe('Choose your image')
+    // no file field shows, whose own text would say No file chosen
+    expect(fileInput()?.hidden).toBe(true)
+    let dialogs = 0
+    fileInput()?.addEventListener('click', () => dialogs++)
+    await act(async () => uploadButton()?.click())
+    expect(dialogs).toBe(1)
+    decodesAs(1920, 1080)
+    const answer = holdUpload()
+    const file = new File([png(1920, 1080)], 'lake.png', { type: 'image/png' })
+    await choose(file)
     expect(store.upload).toHaveBeenCalledTimes(1)
-    expect(uploadLabel()?.textContent).toBe('Uploading…')
-    expect(upload()?.getAttribute('aria-busy')).toBe('true')
+    expect(store.upload.mock.calls[0]?.[0]).toBe(file)
+    expect(uploadButton()?.textContent).toBe('Uploading…')
+    expect(uploadButton()?.getAttribute('aria-busy')).toBe('true')
     expect(window.showToast).not.toHaveBeenCalled()
+    await deliver(custom({}))
     await act(async () => answer())
     expect(window.showToast).toHaveBeenCalledWith('Custom image saved.')
-    expect(uploadLabel()?.textContent).toBe('Replace your image')
-    expect(upload()?.hasAttribute('aria-busy')).toBe(false)
+    expect(uploadButton()?.textContent).toBe('Replace your image')
+    expect(uploadButton()?.hasAttribute('aria-busy')).toBe(false)
+  })
+
+  it('uploads the first file dropped on the custom image once, and leaves a drag without files to the browser', async () => {
+    await deliver(custom({}))
+    const preview = container.querySelector('.aspect-video')
+    // text dragged from a page is no drop for this block
+    expect(await drag(preview, 'dragover', null)).toBe(false)
+    expect(dropState()).toBe('idle')
+    expect(await drag(preview, 'drop', null)).toBe(false)
+    const file = new File([png(1920, 1080)], 'lake.png', { type: 'image/png' })
+    const second = new File([png(1920, 1080)], 'fjord.png', { type: 'image/png' })
+    expect(await drag(preview, 'dragover', [file, second])).toBe(true)
+    expect(dropState()).toBe('over')
+    // onto the buttons stays inside the block, out of it ends the target
+    await drag(preview, 'dragleave', [file, second], uploadButton())
+    expect(dropState()).toBe('over')
+    await drag(uploadButton(), 'dragleave', [file, second], document.body)
+    expect(dropState()).toBe('idle')
+    await drag(uploadButton(), 'dragover', [file, second])
+    decodesAs(1920, 1080)
+    const answer = holdUpload()
+    expect(await drag(uploadButton(), 'drop', [file, second])).toBe(true)
+    expect(dropState()).toBe('idle')
+    expect(store.upload).toHaveBeenCalledTimes(1)
+    expect(store.upload.mock.calls[0]?.[0]).toBe(file)
+    // a drop while it uploads starts nothing, and the browser does not open it
+    expect(await drag(preview, 'drop', [second])).toBe(true)
+    await act(async () => answer())
+    expect(store.upload).toHaveBeenCalledTimes(1)
+    expect(window.showToast).toHaveBeenCalledWith('Custom image saved.')
   })
 
   it('shows the custom preview the provider read for this image and version, and asks only while open', async () => {

@@ -10,10 +10,11 @@
    choice on the page waits for the same current copy. */
 import { ConvexError } from 'convex/values'
 import { ImageIcon } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { type DragEvent, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
 import {
   manualImageDimensions,
   manualImageRequirements,
@@ -121,6 +122,8 @@ async function inspectFile(file: File) {
   }
 }
 
+const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
+
 /* The custom image's preview from the provider's preview
    (lib/appearanceContext.ts usePreview), shown only for this image and
    its preview version. Settings mints no URL of its own: the provider's
@@ -214,6 +217,9 @@ export function AppearanceSettings() {
   // Hide Done in Roadmap's new value while it saves, which the switch shows
   const [hideChosen, setHideChosen] = useState<boolean | null>(null)
   const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [dragOver, setDragOver] = useState(false)
+  const dropTarget = dragOver && !busy && !stale
   useUpdateBlocker(busy || uploading)
   // an image on its way to the server is lost if the page closes
   useUnsaved(uploading, 'background image')
@@ -270,7 +276,7 @@ export function AppearanceSettings() {
     setUploading(true)
     const controller = new AbortController()
     uploadController.current = controller
-    // the field's label says it too, which a screen reader does not read out
+    // the button says it too, which a screen reader does not read out
     announce('Uploading image…')
     try {
       try {
@@ -365,7 +371,31 @@ export function AppearanceSettings() {
                 ))}
               </div>
               {preferences.image_source === 'custom' && (
-                <div className="space-y-4">
+                <div
+                  data-appearance-drop={dropTarget ? 'over' : 'idle'}
+                  className={cn(
+                    'space-y-4 rounded-md outline-offset-4',
+                    dropTarget && 'outline-2 outline-dashed outline-primary',
+                  )}
+                  onDragOver={(event) => {
+                    if (!carriesFiles(event)) return
+                    event.preventDefault()
+                    setDragOver(true)
+                  }}
+                  onDragLeave={(event) => {
+                    const to = event.relatedTarget
+                    if (!(to instanceof Node && event.currentTarget.contains(to)))
+                      setDragOver(false)
+                  }}
+                  onDrop={(event) => {
+                    if (!carriesFiles(event)) return
+                    // also while busy or stale: a drop left to the browser
+                    // opens the image in the tab in place of Qivo
+                    event.preventDefault()
+                    setDragOver(false)
+                    void upload(event.dataTransfer.files[0])
+                  }}
+                >
                   {preferences.custom_image && (
                     <PrivatePreview
                       key={preferences.custom_image.id}
@@ -373,21 +403,32 @@ export function AppearanceSettings() {
                     />
                   )}
                   <div className="space-y-2">
-                    <Label htmlFor={`${id}-upload`} className="text-sm">
-                      {uploading
-                        ? 'Uploading…'
-                        : preferences.custom_image
-                          ? 'Replace your image'
-                          : 'Choose your image'}
-                    </Label>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        data-appearance-upload
+                        aria-describedby={`${id}-requirements`}
+                        aria-busy={uploading || undefined}
+                        onClick={() => fileInput.current?.click()}
+                      >
+                        {uploading
+                          ? 'Uploading…'
+                          : preferences.custom_image
+                            ? 'Replace your image'
+                            : 'Choose your image'}
+                      </Button>
+                      {preferences.custom_image && (
+                        <Button type="button" data-appearance-remove onClick={() => void remove()}>
+                          Remove custom image
+                        </Button>
+                      )}
+                    </div>
                     <Input
-                      id={`${id}-upload`}
-                      data-appearance-upload
+                      ref={fileInput}
+                      hidden
+                      data-appearance-file
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      aria-describedby={`${id}-requirements`}
-                      aria-busy={uploading || undefined}
-                      className="bg-surface-1"
                       onChange={(event) => {
                         const file = event.target.files?.[0]
                         event.target.value = ''
@@ -398,11 +439,6 @@ export function AppearanceSettings() {
                       {manualImageRequirements(DEMO_FILE_MIB)}
                     </p>
                   </div>
-                  {preferences.custom_image && (
-                    <Button type="button" data-appearance-remove onClick={() => void remove()}>
-                      Remove custom image
-                    </Button>
-                  )}
                 </div>
               )}
               <WeeklyPreview preferences={preferences} />
