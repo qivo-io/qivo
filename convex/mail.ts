@@ -77,7 +77,7 @@ type Letter = { to: string; subject: string; text: string; html: string }
 const PRIVACY_URL = productionLegalPageUrl('privacy')
 const PRIVACY_LINE = "Qivo's privacy notice says how your data is used and how you can object:"
 const privacyText = `${PRIVACY_LINE} ${PRIVACY_URL}`
-const privacyHtml = `\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">${PRIVACY_LINE} <a href="${PRIVACY_URL}" style="color:#6a737d">${PRIVACY_URL}</a></p>`
+const privacyHtml = `\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">How Qivo uses your data: <a href="${PRIVACY_URL}" style="color:#6a737d">Privacy notice and your right to object</a></p>`
 
 const verifyLetter = (to: string, url: string): Letter => ({
   to,
@@ -87,13 +87,16 @@ const verifyLetter = (to: string, url: string): Letter => ({
 Confirm your email address to finish setting up your Qivo account:
 ${url}
 
-If you did not create a Qivo account, you can ignore this message.`,
+If you did not create a Qivo account, you can ignore this message.
+
+${privacyText}`,
   html:
     shell(['Hi,', 'Confirm your email address to finish setting up your Qivo account.'], {
       href: url,
       label: 'Confirm email address',
     }) +
-    '\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">If you did not create a Qivo account, you can ignore this message.</p>',
+    '\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">If you did not create a Qivo account, you can ignore this message.</p>' +
+    privacyHtml,
 })
 
 const resetLetter = (to: string, url: string): Letter => ({

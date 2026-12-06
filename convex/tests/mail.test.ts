@@ -436,6 +436,9 @@ describe('shared transactional transport', () => {
    gave Qivo, says where the privacy notice is, in its text and its HTML. */
 describe('the privacy notice line', () => {
   const line = "Qivo's privacy notice says how your data is used and how you can object:"
+  // the link's own words name the right to object, for a reader who goes from link to link
+  const link =
+    '<a href="https://qivo.io/privacy/" style="color:#6a737d">Privacy notice and your right to object</a>'
 
   const sentBody = () => {
     vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
@@ -458,14 +461,16 @@ describe('the privacy notice line', () => {
     expect(outcome).toBe('sent')
     const { text, html } = body()
     expect(text.split('\n').at(-1)).toBe(`${line} https://qivo.io/privacy/`)
-    expect(html).toContain(`${line} <a href="https://qivo.io/privacy/"`)
+    expect(html).toContain(link)
   })
 
-  it('is in the note to an address that no account uses', async () => {
+  // Either letter can reach a person who has no account: a note about an
+  // address nobody uses, and a confirmation sent to a mistyped address.
+  it.each(['unknown', 'verify'] as const)('is in the %s letter', async (intent) => {
     const body = sentBody()
-    expect(await send({ ...letter, intent: 'unknown' })).toBe('sent')
+    expect(await send({ ...letter, intent })).toBe('sent')
     const { text, html } = body()
     expect(text.split('\n').at(-1)).toBe(`${line} https://qivo.io/privacy/`)
-    expect(html).toContain(`${line} <a href="https://qivo.io/privacy/"`)
+    expect(html).toContain(link)
   })
 })
