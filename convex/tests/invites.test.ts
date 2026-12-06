@@ -75,7 +75,7 @@ describe('invitations from the app', () => {
     expect(letter.text).toContain(
       'Testbed Labs has invited you to join their organization. Sign in or create an account with anna.l@example.se to join:',
     )
-    expect(letter.text.endsWith(`${process.env.SITE_URL}/app#signup`)).toBe(true)
+    expect(letter.text.split('\n')).toContain(`${process.env.SITE_URL}/app#signup`)
     expect(
       (await inviteRows(t)).map((r) => [r.actor_email, r.target_profile_id, r.detail]),
     ).toEqual([
@@ -111,7 +111,7 @@ describe('invitations from the app', () => {
       'Testbed Labs has invited you to join their organization as a guest.',
     )
     expect(letter.html).toContain('their organization as a guest.')
-    expect(letter.text.endsWith(`${process.env.SITE_URL}/app`)).toBe(true)
+    expect(letter.text.split('\n')).toContain(`${process.env.SITE_URL}/app`)
   })
 
   it('emails a new project guest once, with the guest ending', async () => {

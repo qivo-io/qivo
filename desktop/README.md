@@ -53,8 +53,10 @@ The shell follows Electron's
 - The window loads only pages of the configured app origin. A link, a
   redirect or `window.open` to any other page, sign-in providers included,
   goes to the system instead: `http`, `https`, `mailto` and `tel` links open
-  in the default app, and other schemes are dropped. The shell opens no
-  second window.
+  in the default app, and other schemes are dropped. A link that opens a
+  new window to a page of the app origin outside the app, such as the
+  website's terms of service, opens in the default browser too. The shell
+  opens no second window.
 - [permissions.ts](permissions.ts) refuses every web permission except
   `clipboard-sanitized-write`, which copying a link, text or an image needs.
   Only the app origin's top-level page gets it. Every request from another

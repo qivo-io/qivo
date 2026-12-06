@@ -20,6 +20,19 @@ export function isAppURL(rawURL: string, appOrigin: string): boolean {
   return Boolean(url && ['http:', 'https:'].includes(url.protocol) && url.origin === appOrigin)
 }
 
+/**
+ * Whether `rawURL` is a page of the app the window loads, `appURL` or a page
+ * under its path. The app origin's other pages, such as the website's terms
+ * of service, are not.
+ */
+export function isAppPage(rawURL: string, appURL: string): boolean {
+  const url = parse(rawURL)
+  const app = parse(appURL)
+  if (!url || !app || !isAppURL(rawURL, app.origin)) return false
+  const base = app.pathname.replace(/\/$/, '')
+  return url.pathname === base || url.pathname.startsWith(`${base}/`)
+}
+
 /** Whether `rawURL` is an HTTPS page of a sign-in provider Qivo offers. */
 export function isOAuthProviderURL(rawURL: string): boolean {
   const url = parse(rawURL)
@@ -53,12 +66,13 @@ export function createNavigationGuard(appOrigin: string, openExternal: (url: str
 
 /**
  * Handles `window.open` and links that target a new window. The shell opens
- * no second window: the system opens a link to another site, and a link to a
- * Qivo page does nothing.
+ * no second window: the system opens a link to another site or to a page of
+ * the app origin outside the app, and a link to a page of the app does
+ * nothing.
  */
-export function createWindowOpenHandler(appOrigin: string, openExternal: (url: string) => void) {
+export function createWindowOpenHandler(appURL: string, openExternal: (url: string) => void) {
   return ({ url }: { url: string }): { action: 'deny' } => {
-    if (opensExternally(url) && !isAppURL(url, appOrigin)) openExternal(url)
+    if (opensExternally(url) && !isAppPage(url, appURL)) openExternal(url)
     return { action: 'deny' }
   }
 }
@@ -76,11 +90,11 @@ type GuardedContents = {
  */
 export function guardWindow(
   contents: GuardedContents,
-  appOrigin: string,
+  appURL: URL,
   openExternal: (url: string) => void,
 ): void {
-  contents.setWindowOpenHandler(createWindowOpenHandler(appOrigin, openExternal))
-  const guard = createNavigationGuard(appOrigin, openExternal)
+  contents.setWindowOpenHandler(createWindowOpenHandler(appURL.href, openExternal))
+  const guard = createNavigationGuard(appURL.origin, openExternal)
   contents.on('will-navigate', guard)
   contents.on('will-redirect', guard)
 }

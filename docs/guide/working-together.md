@@ -1,7 +1,8 @@
 ## Who a person is
 
 Each person has a name and email address. An admin adds them in
-**Settings → Organization → Users**, and Qivo emails them an invitation.
+**Settings → Organization → Users**, and Qivo emails them an invitation,
+which links to the [Privacy notice](/privacy/).
 Qivo takes only an address that can also sign in with a password. Before the
 @ it holds only letters a to z, digits and . _ ' + -. It does not start or end
 with a dot, has no two dots in a row and does not end with an apostrophe. Its

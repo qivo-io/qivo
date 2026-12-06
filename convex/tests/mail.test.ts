@@ -431,3 +431,46 @@ describe('shared transactional transport', () => {
     expect(errors).not.toContain(letter.to)
   })
 })
+
+/* A letter to an address that may have no account, and that someone else
+   gave Qivo, says where the privacy notice is, in its text and its HTML. */
+describe('the privacy notice line', () => {
+  const line = "Qivo's privacy notice says how your data is used and how you can object:"
+  // the link's own words name the right to object, for a reader who goes from link to link
+  const link =
+    /<a href="https:\/\/qivo\.io\/privacy\/"[^>]*>Privacy notice and your right to object<\/a>/
+
+  const sentBody = () => {
+    vi.stubEnv('LETTERMINT_API_KEY', 'test-only-provider-token')
+    vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message_id: 'm' }) })
+    vi.stubGlobal('fetch', fetch)
+    return () => JSON.parse(fetch.mock.calls[0][1].body) as { text: string; html: string }
+  }
+
+  it('is in an invitation', async () => {
+    const body = sentBody()
+    const outcome = await sendInviteEmail({
+      to: letter.to,
+      org_name: 'Brightwater Studio',
+      as_guest: false,
+      url: 'https://app.example.test/app#signup',
+      send_key: 'test-only-invite',
+      deadline: Date.now() + 60_000,
+    })
+    expect(outcome).toBe('sent')
+    const { text, html } = body()
+    expect(text.split('\n').at(-1)).toBe(`${line} https://qivo.io/privacy/`)
+    expect(html).toMatch(link)
+  })
+
+  // Either letter can reach a person who has no account: a note about an
+  // address nobody uses, and a confirmation sent to a mistyped address.
+  it.each(['unknown', 'verify'] as const)('is in the %s letter', async (intent) => {
+    const body = sentBody()
+    expect(await send({ ...letter, intent })).toBe('sent')
+    const { text, html } = body()
+    expect(text.split('\n').at(-1)).toBe(`${line} https://qivo.io/privacy/`)
+    expect(html).toMatch(link)
+  })
+})

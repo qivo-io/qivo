@@ -1,6 +1,7 @@
 /* Settings navigation, access redirects and page composition. */
 import { useEffect as useEffectS, useRef as useRefS, useState as useStateS } from 'react'
 import { Button } from '@/components/ui/button'
+import { LegalLinks } from '../components/LegalLink'
 import { Icon } from '../components/qivo'
 import { WorkspacePageHeader, WorkspaceShell } from '../components/WorkspaceShell'
 import type { ApiAccessEntry } from '../lib/apiAccess'
@@ -351,6 +352,7 @@ function SettingsScreen({
             </div>
           </div>
         ))}
+        <LegalLinks className="settings-legal-links" />
       </div>
     </aside>
   )

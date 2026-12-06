@@ -115,6 +115,7 @@ import type * as lib_fileTokens from "../lib/fileTokens.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_imageRefs from "../lib/imageRefs.js";
 import type * as lib_inbox from "../lib/inbox.js";
+import type * as lib_legalPages from "../lib/legalPages.js";
 import type * as lib_limitRules from "../lib/limitRules.js";
 import type * as lib_limits from "../lib/limits.js";
 import type * as lib_listCursor from "../lib/listCursor.js";
@@ -407,6 +408,7 @@ declare const fullApi: ApiFromModules<{
   "lib/functions": typeof lib_functions;
   "lib/imageRefs": typeof lib_imageRefs;
   "lib/inbox": typeof lib_inbox;
+  "lib/legalPages": typeof lib_legalPages;
   "lib/limitRules": typeof lib_limitRules;
   "lib/limits": typeof lib_limits;
   "lib/listCursor": typeof lib_listCursor;

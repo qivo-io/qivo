@@ -36,6 +36,7 @@ import { asciiEmail } from '../convex/lib/email'
 import { LIMITS } from '../convex/lib/limits'
 import type { Seatless } from '../convex/lib/workspaceJoin'
 import { AppearanceProvider } from './AppearanceProvider'
+import { LegalLink, LegalLinks } from './components/LegalLink'
 import { LimitedInput } from './components/LimitedField'
 import { OAuthConnect } from './components/OAuthConnect'
 import { Icon } from './components/qivo'
@@ -96,15 +97,26 @@ const SEATS_DELETING_TEXT: Record<Seatless['create'], string> = {
 
 type SessionResult = Awaited<ReturnType<typeof authClient.getSession>>
 
-function AuthShell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
+function AuthShell({
+  children,
+  wide = false,
+  legal = true,
+}: {
+  children: React.ReactNode
+  wide?: boolean
+  legal?: boolean
+}) {
   return (
-    <div className="min-h-[calc(100dvh-var(--float-inset-y))] px-5 py-6 [display:grid] [place-items:center]">
-      <div
-        data-floating-surface
-        className={`animate-in fade-in slide-in-from-bottom-1 w-full ${wide ? 'max-w-[480px]' : 'max-w-[340px]'} p-5 [border-radius:var(--r-lg)] [background:var(--surface-1)] [border:1px_solid_var(--border)] [box-shadow:var(--qivo-shadow-pop)]`}
-      >
-        <div className="wordmark [font-size:var(--fs-xl)] [margin-bottom:24px]">Qivo</div>
-        {children}
+    <div className="h-[calc(100dvh-var(--float-inset-y))] overflow-y-auto">
+      <div className="min-h-full px-5 py-6 [display:grid] [place-items:center]">
+        <div
+          data-floating-surface
+          className={`animate-in fade-in slide-in-from-bottom-1 w-full ${wide ? 'max-w-[480px]' : 'max-w-[340px]'} p-5 [border-radius:var(--r-lg)] [background:var(--surface-1)] [border:1px_solid_var(--border)] [box-shadow:var(--qivo-shadow-pop)]`}
+        >
+          <div className="wordmark [font-size:var(--fs-xl)] [margin-bottom:24px]">Qivo</div>
+          {children}
+          {legal && <LegalLinks className="mt-6 justify-center" />}
+        </div>
       </div>
     </div>
   )
@@ -112,7 +124,7 @@ function AuthShell({ children, wide = false }: { children: React.ReactNode; wide
 
 function LoadingScreen() {
   return (
-    <AuthShell>
+    <AuthShell legal={false}>
       <div
         data-workspace-loading
         role="status"
@@ -717,7 +729,9 @@ export function AuthGate() {
       </AppearanceProvider>
     )
 
-  const shell = (inner: React.ReactNode) => <AuthShell>{inner}</AuthShell>
+  const shell = (inner: React.ReactNode, legal = true) => (
+    <AuthShell legal={legal}>{inner}</AuthShell>
+  )
 
   if (phase === 'loading' || phase === 'ready') return <LoadingScreen />
 
@@ -914,16 +928,24 @@ export function AuthGate() {
           </div>
         )}
         {create === 'now' ? (
-          <Button
-            variant="primary"
-            className="[width:100%] [justify-content:center]"
-            disabled={
-              busy || signOutPending || !orgName.trim() || overLimit(LIMITS.orgName, orgName)
-            }
-            type="submit"
-          >
-            {busy ? 'Creating…' : 'Create organization'}
-          </Button>
+          <>
+            <Button
+              variant="primary"
+              className="[width:100%] [justify-content:center]"
+              disabled={
+                busy || signOutPending || !orgName.trim() || overLimit(LIMITS.orgName, orgName)
+              }
+              type="submit"
+            >
+              {busy ? 'Creating…' : 'Create organization'}
+            </Button>
+            <p
+              data-org-terms
+              className="mt-3 mb-4 text-balance text-center text-xs leading-normal text-text-2"
+            >
+              By creating an organization you accept the <LegalLink page="terms" /> on its behalf.
+            </p>
+          </>
         ) : (
           // the screen follows neither the deletion nor an admin's
           // reactivation or removal: a reload asks again, and shows the
@@ -1197,6 +1219,13 @@ export function AuthGate() {
             ? 'Create account'
             : 'Sign in'}
       </Button>
+      <p
+        data-auth-terms
+        className="mt-3 text-balance text-center text-xs leading-normal text-text-2"
+      >
+        The <LegalLink page="terms" /> apply when you use Qivo. The <LegalLink page="privacy" />{' '}
+        says how we use personal data.
+      </p>
       <div className="[margin-top:24px] [text-align:center]">
         <Button
           type="button"
@@ -1217,6 +1246,8 @@ export function AuthGate() {
         </Button>
       </div>
     </form>,
+    // the sentence under the button links both pages
+    false,
   )
 }
 

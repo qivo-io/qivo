@@ -185,6 +185,15 @@
     flex: 1;
     white-space: normal;
   }
+  .settings-navigation .settings-legal-links {
+    padding: 0 12px;
+    font-size: var(--fs-sm);
+  }
+  .settings-legal-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
   .settings-menu-chevron {
     display: block;
     margin-left: auto;
