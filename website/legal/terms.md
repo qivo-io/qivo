@@ -157,10 +157,10 @@ responsible for transfers to them.
 **Transfers.** We transfer personal data outside the EEA only to the
 subprocessors and under the safeguards in the processing details, or as you
 otherwise instruct. If you are outside the EEA and no EU adequacy decision
-covers our transfers to you, Module 4 of the EU standard contractual clauses, or
-Module 3 if you act as a processor, applies to those transfers, with Swedish law
-and courts and the processing details as their annexes. The Terms' liability
-limits do not apply to those clauses.
+covers our transfers to you, Module 4 of the EU standard contractual clauses
+applies to those transfers, with Swedish law and courts and the processing
+details as its annexes. The Terms' liability limits do not apply to those
+clauses.
 
 **Return and deletion.** After the service ends, you can retrieve personal data
 during the 30 read-only days under the Terms. We delete it when that period
@@ -207,7 +207,7 @@ that it keeps.
 support@qivo.io. We send our notices under it by email to your organisation
 admins.
 
-*Standard contractual clauses.* Where those clauses apply, the parties are the
+*Standard contractual clauses.* Where Module 4 applies, the parties are the
 parties to this agreement, with the contact details in the Terms and those of
 the person who accepted them for you. The transfers are continuous while you use
 Qivo. The people concerned, the data, and the nature and purpose of the
