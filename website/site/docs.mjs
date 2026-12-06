@@ -40,6 +40,32 @@ export function decode(text) {
   }
 }
 
+/** The addresses that publish this website: the build's own origin and
+ * production. A link to one of them is checked like a site-relative one. */
+const PUBLISHED_ORIGINS = new Set([
+  new URL(ORIGIN).origin,
+  'https://qivo.io',
+  'https://www.qivo.io',
+])
+
+/** Whether `url` names this website on any host that serves it, also over
+ * plain http, on staging or on a Vercel alias of the project. Only the
+ * PUBLISHED_ORIGINS may appear in a link. */
+export function isThisSite(url) {
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false
+  const host = url.hostname
+  return (
+    PUBLISHED_ORIGINS.has(`https://${host}`) ||
+    host === new URL(ORIGIN).hostname ||
+    host === 'preview.qivo.io' ||
+    (host.startsWith('qivo-') && host.endsWith('.vercel.app'))
+  )
+}
+
+/** A path that the application serves, not the website. */
+export const isAppPath = (path) =>
+  path === '/app' || path.startsWith('/app/') || path === '/admin' || path === '/admin/'
+
 function readLocal(root, file) {
   const path = resolve(root, file)
   if (
@@ -127,14 +153,17 @@ export function inspectDocs({ contentDir, publicDir, legalDir = LEGAL_DIR }) {
   const byPath = new Map(all.map((doc) => [doc.path, doc]))
   const assets = new Map()
   const links = []
-  const localOrigins = new Set([new URL(ORIGIN).origin, 'https://qivo.io', 'https://www.qivo.io'])
   const issue = (doc, target, message) => errors.push(`${doc.file}: ${message} "${target}"`)
   const parse = (href, doc) => new URL(href, `${ORIGIN}${doc.path}`)
-  const isExternal = (url) => !localOrigins.has(url.origin)
+  const isExternal = (url) => !isThisSite(url)
 
   function resolveLink(href, doc) {
     const url = parse(href, doc)
     if (isExternal(url)) return href
+    if (!PUBLISHED_ORIGINS.has(url.origin)) {
+      issue(doc, href, 'Link to https://qivo.io or use a site-relative path')
+      return href
+    }
     const path = decode(url.pathname)
     const source = decode(href.split(/[?#]/)[0])
     if (path === null || source === null) {
@@ -237,7 +266,7 @@ export function inspectDocs({ contentDir, publicDir, legalDir = LEGAL_DIR }) {
       if (id && !target.ids.has(id)) issue(doc, href, 'Broken internal anchor')
       continue
     }
-    if (path === '/app' || path.startsWith('/app/') || path === '/admin') continue
+    if (isAppPath(path)) continue
     const legal = LEGAL_PAGES.find((page) => page.path === cleanPath)
     if (legal) {
       try {

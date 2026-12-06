@@ -1,18 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { decode } from './docs.mjs'
+import { decode, isAppPath, isThisSite } from './docs.mjs'
 import { LEGAL_DIR, LEGAL_PAGES } from './legal-pages.mjs'
 import { render } from './md.mjs'
 import { ORIGIN } from './theme.mjs'
 
 const HOME = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'index.html')
-
-/** The hosts this website is served on. A link to one of them, with http or
- * https, is a link to this website. */
-const LOCAL_HOSTS = new Set([new URL(ORIGIN).hostname, 'qivo.io', 'www.qivo.io', 'preview.qivo.io'])
-
-const isApp = (path) => path === '/app' || path.startsWith('/app/') || path === '/admin'
 
 /** The legal pages, rendered from `legalDir`. A link to this website must be
  * site-relative, such as `/privacy/`, so it stays on the deployment that
@@ -29,7 +23,7 @@ export function loadLegal({ guide, legalDir = LEGAL_DIR }) {
       page.html = render(readFileSync(join(legalDir, entry.file), 'utf8'), {
         onHeading: ({ level, id }) => {
           if (level === 1)
-            issue(`Remove the top-level heading "${id}", site/legal.mjs sets the title`)
+            issue(`Remove the top-level heading "${id}", site/legal-pages.mjs sets the title`)
           page.ids.add(id)
         },
         resolveLink: (href) => {
@@ -51,7 +45,7 @@ export function loadLegal({ guide, legalDir = LEGAL_DIR }) {
     for (const href of page.links) {
       const issue = (message) => errors.push(`legal/${page.file}: ${message} "${href}"`)
       const url = new URL(href, `${ORIGIN}${page.path}`)
-      if (!/^https?:$/.test(url.protocol) || !LOCAL_HOSTS.has(url.hostname)) continue
+      if (!isThisSite(url)) continue
       if (!/^[/#]/.test(href) || href.startsWith('//')) {
         issue('Use a site-relative link')
         continue
@@ -62,7 +56,7 @@ export function loadLegal({ guide, legalDir = LEGAL_DIR }) {
         issue('Invalid link encoding')
         continue
       }
-      if (isApp(path)) continue
+      if (isAppPath(path)) continue
       const home = path === '/' || path === '/index.html'
       const ids = home ? homeIds() : targets.get(`${path.replace(/\/(?:index\.html)?$/, '')}/`)
       if (!ids) issue('Broken internal link')

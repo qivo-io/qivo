@@ -65,13 +65,13 @@ and licenses are listed in `public/marketing/README.md`.
 
 `legal/terms.md` and `legal/privacy.md` are rendered as they are written, with
 the same Markdown renderer as the guide. Edit them to change the published
-wording. The page title comes from `site/legal.mjs`, so a text has no
+wording. The page title comes from `site/legal-pages.mjs`, so a text has no
 top-level `#` heading. Each text starts with its own date line. Link to another
 page of the website with a site-relative path, such as `/privacy/` or
 `/docs/organization-and-team-settings/#export-data`, so the link stays on the
 deployment that serves the page. The build fails when a link to the website is
-absolute, also with `http://` or the staging host, or names a page that does
-not exist. It checks an anchor on the homepage, a legal page or a guide page,
+absolute, also with `http://`, the staging host or a Vercel address of the
+project, or names a page that does not exist. It checks an anchor on the homepage, a legal page or a guide page,
 and accepts none on the pricing page. A guide page may link to a legal page
 and its sections in the same way. On a phone, a table shows each row as a
 list: the first cell as the row's name, and each other value under its

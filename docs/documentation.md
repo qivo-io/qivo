@@ -91,8 +91,10 @@ build's documentation checks without building anything, lists every problem by
 file, and runs on the real guide in the test suite. It checks `pages.json`,
 page file names and slugs, Markdown files missing from `pages.json`, top-level
 headings, page links and subsection anchors, links to the homepage, pricing
-page and agent guides, local images and the `https://qivo.io/docs/` links in
-the agent guides in `public/`. Page files are flat lowercase `.md` names in
+page, terms of service, privacy notice and agent guides, local images and the
+`https://qivo.io/docs/` links in the agent guides in `public/`. A link to the
+website is site-relative or starts with `https://qivo.io`. One that names the
+staging host, plain `http://` or a Vercel address of the project is refused. Page files are flat lowercase `.md` names in
 `docs/guide/`. Relative links name a Markdown page or a section of the same
 page, and images use relative paths to files in `docs/guide/`. `npm run build`
 also rejects rendered pages that load third-party resources or contain text

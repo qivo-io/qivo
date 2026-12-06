@@ -125,7 +125,7 @@ describe('public documentation compatibility', () => {
 })
 
 describe('legal pages', () => {
-  it('links the terms and the privacy notice to each other and to pages that exist', () => {
+  it('links the terms and the privacy notice to each other', () => {
     const files = build({
       contentDir: join(repository, 'docs/guide'),
       publicDir: join(repository, 'public'),
@@ -135,16 +135,8 @@ describe('legal pages', () => {
       const article = html.slice(html.indexOf('<article'), html.indexOf('</article>'))
       return [...article.matchAll(/<a href="(\/[^"]*)"/g)].map(([, href]) => href)
     }
-    const terms = links('terms/index.html')
-    const privacy = links('privacy/index.html')
-    expect(terms).toContain('/privacy/')
-    expect(privacy).toContain('/terms/#data-processing-agreement')
-    for (const href of [...terms, ...privacy]) {
-      const { pathname, hash } = new URL(href, 'https://qivo.io')
-      const target = files.get(`${pathname.replace(/\/?$/, '/').slice(1)}index.html`)
-      expect(target, href).toBeDefined()
-      if (hash) expect(target, href).toContain(`id="${hash.slice(1)}"`)
-    }
+    expect(links('terms/index.html')).toContain('/privacy/')
+    expect(links('privacy/index.html')).toContain('/terms/#data-processing-agreement')
   })
 
   it.each([
@@ -156,6 +148,10 @@ describe('legal pages', () => {
       '[Staging](https://preview.qivo.io/terms/)',
       /site-relative link "https:\/\/preview\.qivo\.io\/terms\/"/,
     ],
+    [
+      '[Vercel address](https://qivo-git-branch-team.vercel.app/terms/)',
+      /site-relative link "https:\/\/qivo-git-branch-team\.vercel\.app\/terms\/"/,
+    ],
     ['[Missing homepage section](/#missing-anchor)', /Broken internal anchor "\/#missing-anchor"/],
   ])('rejects a broken or absolute link to this website, %s', (body, error) => {
     const source = fixture()
@@ -166,12 +162,16 @@ describe('legal pages', () => {
 
   it('accepts a link to the homepage, the pricing page and the app', () => {
     const source = fixture()
-    source.writeLegal('privacy.md', '[Home](/), [pricing](/pricing/) and [sign in](/app).\n')
+    source.writeLegal(
+      'privacy.md',
+      '[Home](/), [pricing](/pricing/), [sign in](/app) and [the console](/admin/).\n',
+    )
     const html = build(source).get('privacy/index.html')
     const article = html.slice(html.indexOf('<article'), html.indexOf('</article>'))
     expect(article).toContain('<a href="/">Home</a>')
     expect(article).toContain('<a href="/pricing/">pricing</a>')
     expect(article).toContain('<a href="/app">sign in</a>')
+    expect(article).toContain('<a href="/admin/">the console</a>')
   })
 
   it('checks a guide page link to a legal page and its section', () => {
@@ -296,6 +296,7 @@ describe('documentation publishing', () => {
     ['![A root image path](/docs/assets/images/diagram.svg)', /must be a relative path/],
     ['![An external image](https://example.com/diagram.webp)', /must be a relative path/],
     ['[Missing public file](/reference.md)', /reference\.md/],
+    ['[Staging](https://preview.qivo.io/docs/schedule/)', /Link to https:\/\/qivo\.io/],
   ])('rejects broken internal content with the source and target, %s', (body, target) => {
     const source = fixture()
     source.write('start.md', body)
