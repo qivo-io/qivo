@@ -155,7 +155,7 @@ describe('fail-closed: every admin function refuses a non-operator', () => {
       await expectRefusal(
         spec.kind === 'query' ? asMember.query(q, spec.args) : asMember.mutation(m, spec.args),
         'forbidden',
-        /not a platform operator/,
+        /not a Qivo IT administrator/,
       )
       await expectRefusal(
         spec.kind === 'query' ? t.query(q, spec.args) : t.mutation(m, spec.args),
@@ -322,7 +322,7 @@ describe('removeOperator — the CLI-only demotion', () => {
     await expectRefusal(
       t.mutation(internal.admin.removeOperator, { email: 'sole@platform.test' }),
       'rule',
-      /last platform operator/,
+      /last Qivo IT administrator/,
     )
 
     expect(await operatorIds(t)).toEqual([sole])
@@ -351,7 +351,7 @@ describe('removeOperator — the CLI-only demotion', () => {
     await expectRefusal(
       t.mutation(internal.admin.removeOperator, { email: 'sole@platform.test' }),
       'rule',
-      /last platform operator/,
+      /last Qivo IT administrator/,
     )
 
     expect(await operatorIds(t)).toEqual([sole, sole])
@@ -375,7 +375,7 @@ describe('removeOperator — the CLI-only demotion', () => {
     await expectRefusal(
       t.mutation(internal.admin.removeOperator, { email: 'sole@platform.test' }),
       'rule',
-      /last platform operator/,
+      /last Qivo IT administrator/,
     )
 
     expect(await operatorIds(t)).toEqual(expect.arrayContaining([sole, demoted, missing]))

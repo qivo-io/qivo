@@ -130,7 +130,7 @@ export function AdminGate() {
           No access
         </h1>
         <p className="mb-6 text-base leading-normal text-text-2">
-          Your account does not have platform administrator access.
+          Your account is not a Qivo IT administrator account.
         </p>
         <Button
           type="button"
@@ -154,7 +154,7 @@ export function AdminGate() {
           Sign in to Qivo Admin
         </h1>
         <p className="mt-2 text-sm leading-normal text-text-2">
-          Use a platform administrator account to manage organizations, billing and background
+          Use a Qivo IT administrator account to manage organizations, billing and background
           images.
         </p>
       </div>

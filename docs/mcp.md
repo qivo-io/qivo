@@ -464,11 +464,12 @@ token revoked that way stops working at once, and its owner sees it as revoked
 by an admin under **MCP access**.
 
 Global background curation uses the separate
-[curation REST API](rest-api.md#background-curation-api) and an operator-issued
-`qvc_` key. MCP accepts `qvo_`, `qvt_` and `qva_` credentials and exposes no
-curation tools. Use the curation REST routes to browse images, submit source
-links and record agent prechecks; final image approval and calendar assignment
-remain operator actions in Qivo.
+[curation REST API](rest-api.md#background-curation-api) and a `qvc_` key
+issued by a Qivo IT administrator. MCP accepts `qvo_`, `qvt_` and `qva_`
+credentials and exposes no curation tools. Use the curation REST routes to
+browse images, submit source links and record agent prechecks; final image
+approval and calendar assignment remain with a Qivo IT administrator in Qivo
+Admin.
 
 Everything below is written against *the user the credential resolves to*,
 with the credential's own access as an additional ceiling on that user's
@@ -829,7 +830,7 @@ these mechanisms; support is not a claim that every assistant has been tested.
 Browser clients can register and exchange or revoke tokens across origins.
 Public CORS applies only to those three machine endpoints, which
 ignore session cookies and return no credentialed CORS headers. Browser
-sign-in, consent and operator routes retain the app-origin restrictions.
+sign-in, consent and Qivo Admin routes retain the app-origin restrictions.
 
 Dynamic client registration needs no credentials, so Qivo limits it. Each
 source address may send **60 registration requests per hour**, and the whole

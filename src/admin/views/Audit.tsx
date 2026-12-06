@@ -127,7 +127,7 @@ export function Audit() {
     <div className="min-w-0 space-y-6">
       <AdminPageHeader
         title="Audit log"
-        description="Review the operator actions that changed accounts, billing and image curation."
+        description="Review the actions of Qivo IT administrators that changed accounts, billing and image curation."
         actions={
           <Button
             type="button"
@@ -143,7 +143,7 @@ export function Audit() {
         <Input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search actions, operators, organizations…"
+          placeholder="Search actions, Qivo IT administrators, organizations…"
           aria-label="Search audit log"
           className="min-w-0 flex-1 basis-72"
         />
@@ -200,11 +200,11 @@ export function Audit() {
           </p>
           {filtered.length === 0 ? (
             <AdminEmptyState
-              title={hasFilters ? 'No matching audit entries' : 'No operator actions recorded yet'}
+              title={hasFilters ? 'No matching audit entries' : 'No actions recorded yet'}
               description={
                 hasFilters
                   ? 'Try a different search or clear the filters.'
-                  : 'Actions taken in the console will appear here.'
+                  : 'Actions taken in Qivo Admin will appear here.'
               }
               action={
                 hasFilters ? (
@@ -220,7 +220,7 @@ export function Audit() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>When</TableHead>
-                    <TableHead>Operator</TableHead>
+                    <TableHead>Qivo IT administrator</TableHead>
                     <TableHead>Action</TableHead>
                     <TableHead>Organization</TableHead>
                     <TableHead>Detail</TableHead>

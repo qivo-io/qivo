@@ -154,8 +154,8 @@ describe('every public image-library function requires a current platform operat
               spec.args,
             )
       await expectRefusal(invoke(t), 'forbidden', /not signed in/)
-      await expectRefusal(invoke(as(t, f.admin)), 'forbidden', /not a platform operator/)
-      await expectRefusal(invoke(op.asOp), 'forbidden', /not a platform operator/)
+      await expectRefusal(invoke(as(t, f.admin)), 'forbidden', /not a Qivo IT administrator/)
+      await expectRefusal(invoke(op.asOp), 'forbidden', /not a Qivo IT administrator/)
       expect(await images(t)).toEqual([])
       expect(await dates(t)).toEqual([])
       expect(await jobs(t)).toEqual([])

@@ -1,6 +1,6 @@
 # Application fonts
 
-The application, the operator console and the demo serve their fonts from
+The application, Qivo Admin and the demo serve their fonts from
 their own origin. `src/styles/tokens.css` declares them. Vite publishes the
 Instrument Sans and Geist Mono files under `/assets/` with a content hash in
 their names, and embeds the 1.2 KB Rubik wordmark file in the stylesheet.

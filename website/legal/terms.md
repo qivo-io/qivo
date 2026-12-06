@@ -199,8 +199,8 @@ that it keeps.
   refused when access cannot be established.
 - Passwords, API keys and access tokens are stored only as hashes.
 - Files are served only after an access check, through links that expire.
-- Only the Qivo IT administrator can use our administration console, and changes
-  made in it are recorded.
+- Only the Qivo IT administrator can use Qivo Admin, our administration console,
+  and changes made in it are recorded.
 - Changes reach the service as tested releases.
 
 *Requests and notices.* Send instructions and requests under this agreement to

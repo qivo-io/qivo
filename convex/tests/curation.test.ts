@@ -861,7 +861,7 @@ describe('licensed files and final human decisions', () => {
         auth_user_id: authId,
       }),
       'forbidden',
-      /operator/,
+      /Qivo IT administrator/,
     )
     expect(await exists(t, sid)).toBe(true)
     expect(await images(t)).toEqual([])

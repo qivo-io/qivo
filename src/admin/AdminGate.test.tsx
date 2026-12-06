@@ -151,9 +151,7 @@ describe('the no access screen when the operator uses another account', () => {
     auth.session = { data: { session: {} } }
     auth.operator = false
     await render()
-    expect(container.textContent).toContain(
-      'Your account does not have platform administrator access.',
-    )
+    expect(container.textContent).toContain('Your account is not a Qivo IT administrator account.')
     const pressed = [...container.querySelectorAll('button')].find(
       (b) => b.textContent === 'Use another account',
     )

@@ -764,7 +764,7 @@ export const LIMITS = {
     on: ['app', 'operator'],
   },
   invitePeople: {
-    label: 'People per operator invitation',
+    label: 'People per invitation from Qivo Admin',
     group: 'tasks',
     max: 50,
     unit: 'people',

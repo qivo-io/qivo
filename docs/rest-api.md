@@ -35,7 +35,8 @@ tokens. OAuth access tokens are bound to the MCP server, so only the
 [webhook management routes](#generic-webhooks) also accept them, allowing MCP
 subscribers to inspect their callbacks. The separate
 [background curation API](#background-curation-api) at `/v1/curation/` uses
-operator-issued `qvc_` keys for the global image library and agent prechecks.
+`qvc_` keys, issued by a Qivo IT administrator, for the global image library
+and agent prechecks.
 
 Base URL:
 
@@ -3435,10 +3436,10 @@ per-project grant list — were dropped by migration 0100.
 ## Background curation API
 
 `https://api.qivo.io/v1/curation` is a separate, global curation workspace.
-An operator creates a named access key in **Qivo Admin → Background images → Agent access**.
+A Qivo IT administrator creates a named access key in **Qivo Admin → Background images → Agent access**.
 The secret is shown on creation; its database row stores a SHA-256 hash and
 display fingerprint. Keys expire after **365 days**, can be revoked, and
-stop working when their issuing account loses platform-operator access.
+stop working when the account that issued them is no longer a Qivo IT administrator.
 The key and issuer are checked again inside each dispatched operation.
 
 Use `Authorization: Bearer qvc_…`, with the full secret: `qvc_` followed by
@@ -3470,7 +3471,7 @@ Image records expose original `image_url`, compressed `preview_url`, `title`, `c
 `license_url` and `attribution`, together with human `status` and optional
 `agent_review`, `agent_review_note`, `agent_reviewed_at`, `agent_review_id`
 and `agent_reviewer`. Removed images retain provenance but have no preview.
-Images saved through the operator uploader also expose their generated
+Images saved through the uploader in Qivo Admin also expose their generated
 `filename` and optional `location`. The filename joins the first 20 characters
 of the title and creator with `_`, lowercases them and replaces spaces with
 dashes, for example `misty-mountain-peaks_sam-lim.jpg`. Unsafe filename
@@ -3487,7 +3488,7 @@ without regeneration. Original dimensions and file size remain in `width`, `heig
 and `byte_size`.
 Preview creation or regeneration does not approve or assign images.
 Storage IDs, raw provider metadata and download URLs are not exposed here.
-Generic operator uploads may have empty `source_url` and `license_url` strings;
+Generic uploads in Qivo Admin may have empty `source_url` and `license_url` strings;
 their `license` is `Permission confirmed by uploader`. Do not render empty
 values as links or treat that permission assertion as a verified provider
 license. Manually uploaded library files can be JPEG, PNG or static WebP.
@@ -3513,7 +3514,7 @@ Proposals retain their supplied key, while final calendar writes use `WNN`.
 The response is `{ "submission": { ... }, "idempotent": false }`. A new
 source link normally has `status: "needs_file"` and `image_url: null`.
 Submission does **not** scrape or download the page, verify the photo's
-existence/license, or change the calendar. An operator must attach a
+existence/license, or change the calendar. A Qivo IT administrator must attach a
 legitimately obtained JPEG and confirm its source/license before final review.
 If the image is already in the library, the proposal is `pending`; a source
 previously removed by a human produces a `declined` proposal. The private
@@ -3541,7 +3542,7 @@ keeps its bytes. Agents cannot finally approve/remove library images,
 accept/decline submissions as humans, or assign/clear calendar weeks.
 Prechecks on images with a final human decision, or closed submissions,
 return `409`. Human submission statuses are `needs_file`, `pending`,
-`accepted` and `declined`. An operator's final acceptance approves the
+`accepted` and `declined`. A Qivo IT administrator's final acceptance approves the
 available image and assigns the requested week together, after checking
 that the current calendar assignment and reviewed precheck have not changed.
 
@@ -3565,7 +3566,7 @@ CORS.
 
 ### Curation examples
 
-Set `QIVO_CURATION_KEY` to the secret obtained from the operator console.
+Set `QIVO_CURATION_KEY` to the secret obtained from Qivo Admin.
 Replace the photo and resource placeholders with real IDs.
 
 ```sh
@@ -3592,7 +3593,7 @@ curl -H "Authorization: Bearer $QIVO_CURATION_KEY" \
   "$CURATION_BASE/submissions/<submission-id>"
 ```
 
-## Operator demo reporting transport
+## Demo reporting transport for Qivo Admin
 
 The normal backend accepts **`POST /internal/demo-metrics`** outside `/v1`.
 This deployment-to-deployment route feeds **Qivo Admin → Demos**. It is not an
@@ -3621,8 +3622,8 @@ Responses are `204` for an accepted or already superseded valid report, `401`
 for missing/wrong authorization, `404` when disabled or sent to the demo
 backend, `415` for a non-JSON content type, `413` for an oversized body, `408`
 for a stalled upload and `400` for invalid report data. `adminDemo:metrics`
-exposes the cached aggregate only through the normal app's platform-operator
-gate; it adds no public REST reporting read endpoint. Setup and measurement
+exposes the cached aggregate only to Qivo IT administrators in the normal app;
+it adds no public REST reporting read endpoint. Setup and measurement
 limitations are documented in the private operational notes.
 
 ## Conformance

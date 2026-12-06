@@ -116,7 +116,7 @@ describe('operator gate', () => {
     await expectRefusal(
       t.action(api.adminAuth.recoveryLink, { email: 'x@y.test' }),
       'forbidden',
-      /platform admins only/,
+      /Qivo IT administrators only/,
     )
     const stranger = await plantLogin(t, 'stranger@test.local')
     await expectRefusal(
@@ -124,7 +124,7 @@ describe('operator gate', () => {
         .withIdentity({ subject: stranger._id })
         .action(api.adminAuth.recoveryLink, { email: 'x@y.test' }),
       'forbidden',
-      /platform admins only/,
+      /Qivo IT administrators only/,
     )
   })
 })
@@ -547,7 +547,7 @@ describe('deleteOrphanLogin', () => {
     await expectRefusal(
       t.mutation(internal.adminAuth.deleteOrphanLogin, { email: 'operator@test.local' }),
       'conflict',
-      /platform operator; run admin:removeOperator first/,
+      /Qivo IT administrator; run admin:removeOperator first/,
     )
     expect(await componentRow(t, 'user', '_id', userId)).not.toBeNull()
     expect(await grantsOf(t, userId)).toBe(4)

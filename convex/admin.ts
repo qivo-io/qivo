@@ -254,7 +254,7 @@ export const removeOperator = internalMutation({
         }
       }
       require(hasUsableOther, rule(
-        'the last platform operator cannot be removed, so enrol another operator first',
+        'the last Qivo IT administrator cannot be removed, so enrol another one first',
       ))
       for (const row of theirs) await ctx.db.delete(row._id)
     }

@@ -1,5 +1,5 @@
 Organization admins manage users, project access and billing in Settings.
-Qivo Admin is a separate area for platform operators.
+Qivo Admin is a separate area for Qivo IT administrators.
 
 ## Four ways to be a user
 
@@ -312,7 +312,7 @@ Without a paid billing period, for example during free access, before you
 subscribe or after a subscription ends, Billing counts API calls per calendar
 month (UTC). These calls are never charged.
 
-An operator can grant **six calendar months free**, including user charges and
+A Qivo IT administrator can grant **six calendar months free**, including user charges and
 storage/API overages, without a card. Admins receive expiry reminders and can
 subscribe when free access ends. Without payment, editing pauses. Qivo does
 not charge free-period usage retroactively.
@@ -328,8 +328,8 @@ Restoring payment restores editing.
 
 ## Separate app and admin sign-in
 
-**Qivo Admin** at `/admin` requires platform-operator access and has a separate
-session. Signing in or out there does not change your planner session.
+**Qivo Admin** at `/admin` is only for Qivo IT administrators and has a
+separate session. Signing in or out there does not change your planner session.
 
 Qivo Admin pauses changes the way the app does. If the connection drops, or
 saving takes much longer than usual, the same notice appears and a change you
@@ -344,9 +344,10 @@ before you try it again.
 its matching Polar product and usage meters. **Use for new customers** changes
 the default without changing existing organizations. Open an organization to
 assign its plan before checkout or grant six months free. Repeating a grant
-extends its end date. The operator audit log records plan changes and grants.
+extends its end date. The audit log of Qivo Admin records plan changes and
+grants.
 
-## Organizations and invitations. Platform operators
+## Organizations and invitations. Qivo IT administrators
 
 In **Qivo Admin → Organizations**, **New organization** creates an
 organization and invites its first people in one step. Qivo suggests an
@@ -369,7 +370,7 @@ cannot be demoted. The only invited org admin can be cancelled only while
 nobody else is in the organization. An account belongs to one home
 organization, so an address that already belongs to another organization can
 only join as a guest. Qivo Admin does not invite guests. Org admins and
-project leads invite them from project settings. The operator audit log
+project leads invite them from project settings. The audit log of Qivo Admin
 records the invitations, email attempts and role changes made in Qivo Admin,
 and each billing reminder or deletion notice whose delivery the mail service
 never confirmed. Its detail says whether a day of hourly attempts ran out
@@ -380,7 +381,7 @@ invitation email is older than that then shows only **Invited**, without
 whether or when it was sent and without **Copy sign-up link**. **Resend
 invite** emails them again.
 
-## Organization usage. Platform operators
+## Organization usage. Qivo IT administrators
 
 **Qivo Admin → Usage** shows what each organization used in one month, so
 limits and add-on prices can follow real use. Pick a month. Early on the 1st,
@@ -419,10 +420,10 @@ records Qivo already keeps. Organization admins never see this page. Qivo
 deletes a stored month after 800 days, and deleting an organization deletes
 its usage.
 
-## Demo usage. Platform operators
+## Demo usage. Qivo IT administrators
 
 Open **Qivo Admin → Demos** on the regular site. The deployment manager must
-connect reporting first; the private demo site has no operator console.
+connect reporting first; the private demo site has no Qivo Admin.
 
 The page shows recorded, recent and active demo counts, plus workspaces being
 cleaned up. Deleted demos remain in historical totals. Opening the welcome
@@ -461,7 +462,7 @@ It excludes authentication and index overhead, included allowances, tiered
 pricing, the developer subscription and any other costs you have not entered.
 Convex's shared 50 GB database and 100 GB file allowances are not subtracted.
 
-## Background images. Platform operators
+## Background images. Qivo IT administrators
 
 In **Qivo Admin → Background images**, choose **Upload images**. For one image,
 review its **Title**, optional **Location** and **Creator**, then choose

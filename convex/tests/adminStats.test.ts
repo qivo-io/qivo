@@ -266,9 +266,9 @@ describe('fail-closed: every action refuses everyone but an operator', () => {
       await expectRefusal(
         as(t, f.admin).action(publicRef(name), {}),
         'forbidden',
-        /platform admins only/,
+        /Qivo IT administrators only/,
       )
-      await expectRefusal(t.action(publicRef(name), {}), 'forbidden', /platform admins only/)
+      await expectRefusal(t.action(publicRef(name), {}), 'forbidden', /Qivo IT administrators only/)
     })
 
     it(`${name}: an operator on a demo deployment is refused`, async () => {

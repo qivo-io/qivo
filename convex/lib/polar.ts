@@ -86,14 +86,14 @@ function configured() {
   if (!token || (server !== 'sandbox' && server !== 'production'))
     throw new ConvexError({
       code: 'rule',
-      message: 'Billing is not configured. Contact the Qivo operator.',
+      message: 'Billing is not configured. Contact the Qivo IT administrator.',
     })
   // Both environments use polar_oat_ tokens; the documented prefix does not
   // identify the environment. Polar rejects tokens from the other environment.
   if (!/^polar_oat_[A-Za-z0-9_-]+$/.test(token))
     throw new ConvexError({
       code: 'rule',
-      message: 'Billing configuration is invalid. Contact the Qivo operator.',
+      message: 'Billing configuration is invalid. Contact the Qivo IT administrator.',
     })
   return {
     token,

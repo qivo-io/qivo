@@ -1217,7 +1217,7 @@ describe('Qivo Admin', () => {
       () => as(t, f.admin).action(api.usage.orgPeople, { org_id: f.org.id, month: MARCH }),
       () => t.action(api.usage.monthTable, { month: MARCH }),
     ])
-      await expectRefusal(call(), 'forbidden', /platform admins only/)
+      await expectRefusal(call(), 'forbidden', /Qivo IT administrators only/)
   })
 
   it('shows a closed month’s stored rows, the current month computed now, and who did what', async () => {

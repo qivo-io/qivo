@@ -148,7 +148,7 @@ async function loadOperator(ctx: QueryCtx) {
     .query('platform_admins')
     .withIndex('by_auth_user', (q) => q.eq('auth_user_id', identity.subject))
     .unique()
-  if (!operator) throw forbidden('not a platform operator')
+  if (!operator) throw forbidden('not a Qivo IT administrator')
   return { authUserId: identity.subject, operator }
 }
 

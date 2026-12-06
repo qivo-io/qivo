@@ -107,7 +107,13 @@
       "billing-and-free-access",
       "separate-app-and-admin-sign-in",
       "demo-usage-platform-operators",
-      "background-images-platform-operators"
+      "background-images-platform-operators",
+      "organizations-and-invitations-platform-operators",
+      "organization-usage-platform-operators",
+      "organizations-and-invitations-qivo-it-administrators",
+      "organization-usage-qivo-it-administrators",
+      "demo-usage-qivo-it-administrators",
+      "background-images-qivo-it-administrators"
     ]
   },
   {

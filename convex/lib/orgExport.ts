@@ -70,7 +70,7 @@ export const COMMON_EXCLUSIONS = [
   'Personal MCP tokens (mcp_tokens)',
   'Authentication accounts, sessions, login identifiers, and credentials',
   'Agent key secrets and hashes (agent key metadata is included)',
-  'Platform administration, audit logs, demo receipts, and shared panorama library data',
+  'Qivo Admin records and its audit log, demo receipts, and shared panorama library data',
 ]
 
 /* ------------------------------------------------ the server job's archive

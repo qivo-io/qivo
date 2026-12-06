@@ -204,7 +204,7 @@ ${urls}
 /** Every generated file, keyed by the path it is served at. `index.html` is
     NOT here: the landing page is a real file in the repo, so its copy can be
     reviewed in a diff like any other change, and scripts/build.mjs only
-    injects this module's stylesheet into it. */
+    injects the stylesheet and font preloads of site/theme.mjs into it. */
 export function build(options) {
   const guide = loadDocs(options)
   const legal = loadLegal({ guide, legalDir: options.legalDir })
