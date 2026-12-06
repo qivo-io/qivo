@@ -8,6 +8,7 @@ import {
 } from './navigation.js'
 
 const APP = 'https://qivo.io'
+const APP_PAGE = `${APP}/app`
 
 /** Runs the guard on one main-frame or subframe navigation. */
 function navigate(url: string, isMainFrame = true) {
@@ -65,12 +66,13 @@ describe('desktop navigation', () => {
 
   it('opens no new window and hands only safe links to the system', () => {
     const openExternal = vi.fn()
-    const open = createWindowOpenHandler(APP, openExternal)
+    const open = createWindowOpenHandler(APP_PAGE, openExternal)
     for (const url of [
       'https://example.com/doc',
       'mailto:a@b.c',
       'tel:+4612345',
       `${APP}/app/task/1`,
+      APP_PAGE,
       'file:///etc/passwd',
       'javascript:alert(1)',
     ])
@@ -79,6 +81,18 @@ describe('desktop navigation', () => {
       ['https://example.com/doc'],
       ['mailto:a@b.c'],
       ['tel:+4612345'],
+    ])
+  })
+
+  it('opens a website page of the app origin, such as the terms, in the system browser', () => {
+    const openExternal = vi.fn()
+    const open = createWindowOpenHandler(APP_PAGE, openExternal)
+    for (const url of [`${APP}/terms/`, `${APP}/privacy/`, `${APP}/apple`])
+      expect(open({ url }), url).toEqual({ action: 'deny' })
+    expect(openExternal.mock.calls).toEqual([
+      [`${APP}/terms/`],
+      [`${APP}/privacy/`],
+      [`${APP}/apple`],
     ])
   })
 
@@ -95,7 +109,7 @@ describe('desktop navigation', () => {
         },
         on: (name: string, listener: Listener) => listeners.set(name, listener),
       },
-      APP,
+      new URL(APP_PAGE),
       openExternal,
     )
     expect([...listeners.keys()]).toEqual(['will-navigate', 'will-redirect'])

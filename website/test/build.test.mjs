@@ -100,8 +100,8 @@ describe('website build', () => {
     )
     for (const name of pages) {
       const footer = /<footer class="site">[\s\S]*?<\/footer>/.exec(files.get(name))?.[0]
-      expect(footer, name).toContain('<a href="/terms/">Terms</a>')
-      expect(footer, name).toContain('<a href="/privacy/">Privacy</a>')
+      expect(footer, name).toContain('<a href="/terms/">Terms of service</a>')
+      expect(footer, name).toContain('<a href="/privacy/">Privacy notice</a>')
     }
   })
 

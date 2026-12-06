@@ -192,7 +192,9 @@ deleted, a lead also sees what was deleted in projects they lead, and
 organization admins see everything deleted in the organization
 ([Deleted items](./how-work-is-organized.md#deleted-items)).
 
-Choose **Create an account** on the pricing or sign-in page to sign up. Email
+Choose **Create an account** on the pricing or sign-in page to sign up. The
+sign-in page links to the [Terms of service](/terms/) and the
+[Privacy notice](/privacy/), and creating an account accepts the terms. Email
 confirmation links expire after one hour; **Confirm your email address** can
 send another, and so does signing in with an unconfirmed address. When Qivo
 cannot send a confirmation or reset email, the page says so and what to do
@@ -204,7 +206,8 @@ in on your other devices and browsers, and your connected apps, personal
 tokens and agent keys keep working. Google sign-in supplies a verified email address; Microsoft
 sign-in still requires confirmation. A confirmed address claims its pending
 invitations. Without an invitation, Qivo offers to create an organization with
-you as its first admin. Someone whose only organization deactivated them is
+you as its first admin. Creating it accepts the terms on the organization's
+behalf. Someone whose only organization deactivated them is
 told so instead, because they cannot create another while they are still a
 member there. An admin can reactivate them, or remove them so they can create
 their own organization, and **Check again** on that screen then opens the

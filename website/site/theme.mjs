@@ -627,8 +627,8 @@ export function footer() {
 <a href="/skill.md">For agents</a>
 <a href="mailto:support@qivo.io">Contact support</a>
 <a href="/app">Sign in</a>
-<a href="/terms/">Terms</a>
-<a href="/privacy/">Privacy</a>
+<a href="/terms/">Terms of service</a>
+<a href="/privacy/">Privacy notice</a>
 </div>
 </div></footer>`
 }

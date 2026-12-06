@@ -357,7 +357,7 @@ function createWindow(startHidden = false): void {
   // first shown (windowOptions.ts)
   mainWindow = new BrowserWindow(windowOptions(startHidden, path.join(__dirname, 'preload.cjs')))
   mainWindow.setMenu(null)
-  guardWindow(mainWindow.webContents, appURL.origin, (url) => void shell.openExternal(url))
+  guardWindow(mainWindow.webContents, appURL, (url) => void shell.openExternal(url))
   const win = mainWindow
   win.webContents.on(
     'will-prevent-unload',

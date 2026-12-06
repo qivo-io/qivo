@@ -177,6 +177,40 @@ describe('the address the sign-in gate sends', () => {
   })
 })
 
+/* The sign-in card links the terms and the privacy notice in every mode.
+   Creating an account and creating an organization each say, beside their
+   button, that the terms apply. */
+describe('the terms and the privacy notice', () => {
+  const said = (selector: string) => container.querySelector(selector)?.textContent
+  const linked = () =>
+    [...container.querySelectorAll('[data-legal-links] a')].map((a) => a.textContent)
+
+  it('are linked on the sign-in card, and accepted beside Create account', async () => {
+    // an address without #signup opens the card on sign-in
+    history.replaceState(null, '', '/app')
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    expect(linked()).toEqual(['Terms of service', 'Privacy notice'])
+    expect(said('[data-signup-terms]')).toBeUndefined()
+    await press('[data-auth-toggle]')
+    expect(said('[data-signup-terms]')).toBe(
+      'By creating an account you accept the Terms of service. The Privacy notice says how we use personal data.',
+    )
+    await press('[data-auth-toggle]')
+    await press('[data-auth-forgot]')
+    expect(linked()).toEqual(['Terms of service', 'Privacy notice'])
+  })
+
+  it('are accepted for the organization beside Create organization', async () => {
+    signIn()
+    await render()
+    await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
+    expect(said('[data-org-terms]')).toBe(
+      'By creating an organization you accept the Terms of service on its behalf.',
+    )
+  })
+})
+
 /* A signed-in login with no seat it can open gets the organization form,
    which says first when an organization deletion holds its seats or an
    organization deactivated it, and is there only while the server would

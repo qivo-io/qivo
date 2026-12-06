@@ -521,7 +521,9 @@ describe('createOrganization', () => {
     expect(sent.every((l) => l.from === 'Qivo <no-reply@qivo.io>')).toBe(true)
     expect(sent.every((l) => l.subject === 'You are invited to Qivo')).toBe(true)
     expect(elin?.text).toContain(`${process.env.SITE_URL}/app#signup`)
-    expect(to('aisha@brightwater.studio')?.text.endsWith(`${process.env.SITE_URL}/app`)).toBe(true)
+    expect(to('aisha@brightwater.studio')?.text.split('\n')).toContain(
+      `${process.env.SITE_URL}/app`,
+    )
     expect(elin?.text).toContain(
       'Bright <b>water</b> has invited you to join their organization. Sign in',
     )

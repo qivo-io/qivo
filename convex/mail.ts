@@ -10,6 +10,7 @@
  * requires an explicit loopback development opt-in. */
 
 import type { AuthMailOutcome } from './lib/authMail'
+import { productionLegalPageUrl } from './lib/legalPages'
 import { address, localAuthEmailLogging, mailFrom, mailSendUrl } from './lib/mailConfig'
 
 /* Web-platform globals the Convex isolate provides; convex/tsconfig's lib is
@@ -70,6 +71,13 @@ ${paragraphs.map((p) => `  <p style="margin:0 0 1em">${p}</p>`).join('\n')}
 </div>`.trim()
 
 type Letter = { to: string; subject: string; text: string; html: string }
+
+/* The line that tells a person who may have no account yet, and whose
+ * address someone else gave Qivo, where the privacy notice is. */
+const PRIVACY_URL = productionLegalPageUrl('privacy')
+const PRIVACY_LINE = "Qivo's privacy notice says how your data is used and how you can object:"
+const privacyText = `${PRIVACY_LINE} ${PRIVACY_URL}`
+const privacyHtml = `\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">${PRIVACY_LINE} <a href="${PRIVACY_URL}" style="color:#6a737d">${PRIVACY_URL}</a></p>`
 
 const verifyLetter = (to: string, url: string): Letter => ({
   to,
@@ -141,7 +149,9 @@ const unknownLetter = (to: string, url: string): Letter => ({
 Someone asked to reset the password for a Qivo account with this email address, but no account uses it. If that was you, you may have signed up with another address. You can also create an account:
 ${url}
 
-If it was not you, you can ignore this message.`,
+If it was not you, you can ignore this message.
+
+${privacyText}`,
   html:
     shell(
       [
@@ -150,7 +160,8 @@ If it was not you, you can ignore this message.`,
       ],
       { href: url, label: 'Create an account' },
     ) +
-    '\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">If it was not you, you can ignore this message.</p>',
+    '\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">If it was not you, you can ignore this message.</p>' +
+    privacyHtml,
 })
 
 const AUTH_LETTERS = {
@@ -403,14 +414,17 @@ export async function sendInviteEmail(input: {
     text: `Hi,
 
 ${join(org)} Sign in or create an account with ${input.to} to join:
-${input.url}`,
-    html: shell(
-      [
-        'Hi,',
-        `${join(`<strong>${esc(org)}</strong>`)} Sign in or create an account with ${esc(input.to)} to join.`,
-      ],
-      { href: input.url, label: 'Accept invitation' },
-    ),
+${input.url}
+
+${privacyText}`,
+    html:
+      shell(
+        [
+          'Hi,',
+          `${join(`<strong>${esc(org)}</strong>`)} Sign in or create an account with ${esc(input.to)} to join.`,
+        ],
+        { href: input.url, label: 'Accept invitation' },
+      ) + privacyHtml,
   }
   /* The last answer decides. A final refusal or a sandbox acceptance means no
    * attempt delivered the letter: Lettermint answers a repeat of an accepted

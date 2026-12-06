@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { LEGAL_PAGES as LINKED_PAGES } from '../../convex/lib/legalPages.ts'
 import { loadDocs } from '../site/docs.mjs'
+import { LEGAL_PAGES } from '../site/legal-pages.mjs'
 import { build } from '../site/pages.mjs'
 
 /* Published documentation URLs and heading anchors that links elsewhere may
@@ -188,6 +190,13 @@ describe('legal pages', () => {
     const source = fixture()
     source.writeLegal('privacy.md', '# Privacy notice\n\nThe text.\n')
     expect(() => build(source)).toThrow(/legal\/privacy\.md: Remove the top-level heading/)
+  })
+
+  // The app and the emails link to these pages from their own list.
+  it('publishes each page the app and the emails link to, under the name they give it', () => {
+    expect(LEGAL_PAGES.map(({ path, title }) => ({ path, title }))).toEqual(
+      Object.values(LINKED_PAGES),
+    )
   })
 })
 

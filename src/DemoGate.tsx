@@ -3,6 +3,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../convex/_generated/api'
 import { AppearanceProvider } from './AppearanceProvider'
 import { AppUpdates } from './components/AppUpdates'
+import { LegalLink } from './components/LegalLink'
 import { Button } from './components/ui/button'
 import { Progress } from './components/ui/progress'
 import { armConvexAuth, authClient, clearLocalSession } from './lib/auth'
@@ -309,7 +310,8 @@ export function DemoGate() {
             <p className="mt-3 text-sm text-muted-foreground">
               We’ll sign you in automatically as Nora. No email address or password is needed. Your
               changes stay in your private copy. After 24 hours, Qivo automatically removes the demo
-              and temporary login.
+              and temporary login. The <LegalLink page="privacy" /> says what Qivo records about the
+              demo.
             </p>
           )}
         </div>

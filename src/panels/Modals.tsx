@@ -20,6 +20,7 @@ import { grouped, LIMITS, LIST_BATCH } from '../../convex/lib/limits'
 import { projectKeyBase, projectKeyCandidate } from '../../convex/lib/projectKeys'
 import { issueKey } from '../../convex/lib/taskRefs'
 import type { NavTargetRow, NavTargets } from '../../convex/model/projectNavReads'
+import { LegalLink } from '../components/LegalLink'
 import { LimitedInput, LimitedTextarea } from '../components/LimitedField'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
 import { LeadPicker } from '../components/ProjectAccessEditor'
@@ -3707,6 +3708,9 @@ function CreateOrgModal({
           className={ctlClass}
         />
       </MField>
+      <p data-org-terms className="text-sm text-text-2">
+        By creating an organization you accept the <LegalLink page="terms" /> on its behalf.
+      </p>
     </ModalShell>
   )
 }

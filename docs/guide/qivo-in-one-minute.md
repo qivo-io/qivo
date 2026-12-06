@@ -46,7 +46,9 @@ If your organization uses Microsoft and sign-in asks for admin approval, see
 The homepage's **Demo** button opens `demo.qivo.io`. Select **Create demo
 workspace** for a private copy of Northstar Labs with sample projects, tasks
 and teammates. Qivo signs you in as Nora without an email address or
-password. Opening the welcome page alone creates nothing. Other visitors
+password. Opening the welcome page alone creates nothing. The welcome page
+links to the [Privacy notice](/privacy/), which says what Qivo records about
+a demo. Other visitors
 receive separate copies, and sharing a task link does not give them access
 to yours. A bar shows how far Qivo has got with preparing your copy, which
 can take several seconds. If you leave before it is ready, returning in the

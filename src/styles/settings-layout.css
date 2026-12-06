@@ -40,6 +40,9 @@
 .settings-nav-scroll > div:last-child {
   margin-bottom: 0;
 }
+.settings-legal-links {
+  padding: 0 8px;
+}
 .settings-main {
   display: flex;
   flex-direction: column;
