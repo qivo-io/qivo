@@ -18,15 +18,15 @@ Convex hosts the database, functions and storage; Better Auth provides sign-in
 and browser-approved MCP connections. Polar supports optional billing.
 
 `src/` contains the frontend, `convex/` the backend and hermetic backend tests,
-`website/` the qivo.io homepage, pricing page
+`website/` the qivo.io homepage, pricing page, terms of service, privacy notice
 and docs renderer, `desktop/` the Electron shell, and `scripts/` build and
 verification tools. User-facing guides are Markdown in
 [docs/guide/](docs/guide/) ([publishing rules](docs/documentation.md)); machine
 contracts are in [docs/rest-api.md](docs/rest-api.md) and [docs/mcp.md](docs/mcp.md).
 The agent guides `llms.txt`, `skill.md` and `auth.md` are in `public/`.
 
-A deployment serves the website at `/`, `/docs/` and `/pricing/`, the planner
-at `/app` and the operator console at `/admin`. See
+A deployment serves the website at `/`, `/docs/`, `/pricing/`, `/terms/` and
+`/privacy/`, the planner at `/app` and the operator console at `/admin`. See
 [website/README.md](website/README.md).
 
 ## Development

@@ -1,6 +1,7 @@
 /* Publish the guide's Markdown pages through the existing website templates.
    Titles, URLs, navigation order and descriptions come from explicit metadata. */
 import { loadDocs } from './docs.mjs'
+import { loadLegal } from './legal.mjs'
 import { ORIGIN, page, SITE_NAME } from './theme.mjs'
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -173,6 +174,22 @@ organization. No account or card is needed for the demo.</p></div>
   }
 }
 
+/* ----------------------------------------------------------------- legal */
+
+function legalPage({ path, title, description, html }) {
+  return {
+    path,
+    title: `${title} | ${SITE_NAME}`,
+    description,
+    body: `<div class="wrap">
+<article class="prose legal">
+<h1>${esc(title)}</h1>
+${html}
+</article>
+</div>`,
+  }
+}
+
 /* --------------------------------------------------------------- sitemap */
 
 function sitemap(paths) {
@@ -190,7 +207,8 @@ ${urls}
     injects this module's stylesheet into it. */
 export function build(options) {
   const guide = loadDocs(options)
-  const pages = [...docsPages(guide), pricingPage()]
+  const legal = loadLegal({ guide, legalDir: options.legalDir })
+  const pages = [...docsPages(guide), pricingPage(), ...legal.map(legalPage)]
   const files = new Map(guide.assets)
   for (const p of pages) {
     files.set(`${p.path.replace(/^\/|\/$/g, '')}/index.html`, page(p))

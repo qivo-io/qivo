@@ -66,6 +66,8 @@ describe('website build', () => {
         'sitemap.xml',
         'docs/index.html',
         'pricing/index.html',
+        'terms/index.html',
+        'privacy/index.html',
         ...pages.map((page) => `docs/${page.slug}/index.html`),
         ...Object.keys(ASSETS),
       ].sort(),
@@ -84,7 +86,23 @@ describe('website build', () => {
       )
     }
     expect(readFileSync(join(outDir, 'marketing/README.md'), 'utf8')).toContain('Pexels')
-    expect(readFileSync(join(outDir, 'sitemap.xml'), 'utf8')).toContain('https://qivo.io/pricing/')
+    const sitemap = readFileSync(join(outDir, 'sitemap.xml'), 'utf8')
+    for (const path of ['/pricing/', '/terms/', '/privacy/'])
+      expect(sitemap).toContain(`<loc>https://qivo.io${path}</loc>`)
+  })
+
+  // The homepage writes its footer by hand, apart from the generated pages.
+  it('links the terms and the privacy notice from the footer of every page', () => {
+    const files = defaultSite()
+    const pages = [...files.keys()].filter((name) => name.endsWith('.html'))
+    expect(pages).toEqual(
+      expect.arrayContaining(['index.html', 'terms/index.html', 'docs/index.html']),
+    )
+    for (const name of pages) {
+      const footer = /<footer class="site">[\s\S]*?<\/footer>/.exec(files.get(name))?.[0]
+      expect(footer, name).toContain('<a href="/terms/">Terms</a>')
+      expect(footer, name).toContain('<a href="/privacy/">Privacy</a>')
+    }
   })
 
   it('refuses to replace an application file and then writes nothing', () => {

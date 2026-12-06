@@ -31,7 +31,7 @@ function within(root, file) {
 }
 
 /** The decoded text, or null when it holds a malformed percent escape. */
-function decode(text) {
+export function decode(text) {
   try {
     return decodeURIComponent(text)
   } catch {

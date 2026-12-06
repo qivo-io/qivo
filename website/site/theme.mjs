@@ -223,6 +223,23 @@ table.meter td:first-child { color: var(--text-1); }
 table.meter td { color: var(--text-2); }
 .scroller { overflow-x: auto; }
 
+/* legal pages */
+.legal { max-width: 880px; padding-top: 44px; }
+.legal > p, .legal > ul, .legal > ol, .legal > h2, .legal > h3, .legal > hr { max-width: 72ch; }
+.legal td:nth-child(n) { min-width: 0; }
+/* A phone shows each table row as a list of its cells, each under its
+   column's name from the data-label that md.mjs writes. */
+@media (max-width: 640px) {
+  .legal table, .legal tbody, .legal tr, .legal td { display: block; }
+  .legal thead { display: none; }
+  .legal tr { padding: 14px 0; border-bottom: 1px solid var(--border); }
+  .legal tr:first-child { border-top: 1px solid var(--border); }
+  .legal td:nth-child(n) { padding: 0; border: 0; }
+  .legal td + td { margin-top: 8px; }
+  .legal td:first-child { font-weight: 620; }
+  .legal td + td::before { content: attr(data-label); display: block; color: var(--text-3); font-size: 12.5px; font-weight: 600; letter-spacing: .05em; }
+}
+
 /* Airspace homepage, adapted from the selected website mockup. */
 .airspace { --ink: var(--text-1); --muted: var(--text-2); --line: var(--border); --radius: 14px; }
 .airspace h1, .airspace h2, .airspace h3, .airspace p, .airspace figure { margin: 0; }
@@ -608,6 +625,8 @@ export function footer() {
 <a href="/skill.md">For agents</a>
 <a href="mailto:support@qivo.io">Contact support</a>
 <a href="/app">Sign in</a>
+<a href="/terms/">Terms</a>
+<a href="/privacy/">Privacy</a>
 </div>
 </div></footer>`
 }

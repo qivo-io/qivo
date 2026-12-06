@@ -14,6 +14,8 @@ export const slugify = (s) =>
  * Aliases retain old subsection links when contributors rename a heading.
  * Alias problems throw. When `onError` is given, it receives each one instead
  * and rendering continues, so callers can still check the rest of the page.
+ * Each table body cell carries its column's header text in `data-label`, so a
+ * stylesheet can show a row as a labelled list on a narrow screen.
  */
 export function render(
   source,
@@ -53,9 +55,21 @@ export function render(
     }
   }
 
+  let columns = []
+  let column = 0
   function visit(list) {
     for (let i = 0; i < list.length; i++) {
       const token = list[i]
+      if (token.type === 'thead_open') columns = []
+      if (token.type === 'tr_open') column = 0
+      if (token.type === 'th_open')
+        columns.push(
+          list[i + 1].children
+            .filter((child) => child.type === 'text' || child.type === 'code_inline')
+            .map((child) => child.content)
+            .join(''),
+        )
+      if (token.type === 'td_open') token.attrSet('data-label', columns[column++] ?? '')
       if (token.type === 'heading_open') {
         const text = list[i + 1].content
         const base = slugify(text) || 'section'

@@ -25,6 +25,7 @@ function fixture() {
   const root = join(fixtureRoot, String(++fixtureCount))
   const contentDir = join(root, 'guide')
   const publicDir = join(root, 'public')
+  const legalDir = join(root, 'legal')
   const metadata = {
     overview: {
       file: 'overview.md',
@@ -62,7 +63,14 @@ function fixture() {
   write('schedule.md', '## Weekly plan\n\nReview the schedule.\n')
   const save = () => write('pages.json', `${JSON.stringify(metadata, null, 2)}\n`)
   save()
-  return { contentDir, publicDir, metadata, write, save }
+  const writeLegal = (file, data) => writeFileSync(join(legalDir, file), data)
+  mkdirSync(legalDir)
+  writeLegal(
+    'terms.md',
+    '[Privacy notice](/privacy/) and [schedule](/docs/schedule/#weekly-plan).\n\n## Data processing agreement\n',
+  )
+  writeLegal('privacy.md', '[Terms of service](/terms/#data-processing-agreement).\n')
+  return { contentDir, publicDir, legalDir, metadata, write, save, writeLegal }
 }
 
 function navLinks(html) {
@@ -113,6 +121,48 @@ describe('public documentation compatibility', () => {
       for (const id of headings) expect(html).toContain(`class="anchor" href="#${id}"`)
       expect(files.get('sitemap.xml')).toContain(`${path}</loc>`)
     }
+  })
+})
+
+describe('legal pages', () => {
+  it('links the terms and the privacy notice to each other and to pages that exist', () => {
+    const files = build({
+      contentDir: join(repository, 'docs/guide'),
+      publicDir: join(repository, 'public'),
+    })
+    const links = (name) => {
+      const html = files.get(name)
+      const article = html.slice(html.indexOf('<article'), html.indexOf('</article>'))
+      return [...article.matchAll(/<a href="(\/[^"]*)"/g)].map(([, href]) => href)
+    }
+    const terms = links('terms/index.html')
+    const privacy = links('privacy/index.html')
+    expect(terms).toContain('/privacy/')
+    expect(privacy).toContain('/terms/#data-processing-agreement')
+    for (const href of [...terms, ...privacy]) {
+      const { pathname, hash } = new URL(href, 'https://qivo.io')
+      const target = files.get(`${pathname.replace(/\/?$/, '/').slice(1)}index.html`)
+      expect(target, href).toBeDefined()
+      if (hash) expect(target, href).toContain(`id="${hash.slice(1)}"`)
+    }
+  })
+
+  it.each([
+    ['[Missing guide page](/docs/missing-page/)', /Broken internal link "\/docs\/missing-page\/"/],
+    ['[Missing section](/docs/schedule/#missing-anchor)', /Broken internal anchor.*missing-anchor/],
+    ['[Absolute link](https://qivo.io/terms/)', /site-relative link "https:\/\/qivo\.io\/terms\/"/],
+  ])('rejects a broken or absolute link to this website, %s', (body, error) => {
+    const source = fixture()
+    source.writeLegal('privacy.md', body)
+    expect(() => build(source)).toThrow(/legal\/privacy\.md/)
+    expect(() => build(source)).toThrow(error)
+  })
+
+  // The page shows the title, so a text that starts with one would show it twice.
+  it('rejects a top-level heading in a legal text', () => {
+    const source = fixture()
+    source.writeLegal('privacy.md', '# Privacy notice\n\nThe text.\n')
+    expect(() => build(source)).toThrow(/legal\/privacy\.md: Remove the top-level heading/)
   })
 })
 

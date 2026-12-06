@@ -1,16 +1,19 @@
 # Website
 
 `website/` builds the qivo.io homepage, pricing page, the rendered user guide
-at `/docs/`, the sitemap and `robots.txt`. It has no bundler.
-`scripts/build.mjs` renders `docs/guide/` with the code in `site/` and writes
-the pages into `dist/` after `vite build`. One deployment then serves the
-website, `/app` and `/admin`.
+at `/docs/`, the terms of service at `/terms/`, the privacy notice at
+`/privacy/`, the sitemap and `robots.txt`. It has no bundler.
+`scripts/build.mjs` renders `docs/guide/` and `legal/` with the code in `site/`
+and writes the pages into `dist/` after `vite build`. One deployment then
+serves the website, `/app` and `/admin`.
 
 | Path | Contents |
 | --- | --- |
 | `index.html` | The homepage, written by hand |
-| `site/pages.mjs` | The docs pages, the pricing page and the sitemap |
+| `legal/terms.md`, `legal/privacy.md` | The text of the terms of service, with the data processing agreement, and of the privacy notice |
+| `site/pages.mjs` | The docs pages, the pricing page, the legal pages and the sitemap |
 | `site/docs.mjs`, `site/md.mjs` | Guide loading, validation and Markdown rendering |
+| `site/legal.mjs` | The legal pages' titles and descriptions, and their link checks |
 | `site/theme.mjs` | The shared stylesheet, header, footer and fonts |
 | `site/home.mjs` | The homepage screenshot lightbox, published as `/marketing/home.js` |
 | `site/nav.mjs` | The line under the sticky header once a page scrolls, and the docs sidebar opening at the current page, published as `/marketing/nav.js` |
@@ -57,6 +60,19 @@ that contains a hash of its contents and preloaded at the top of every page.
 `vercel.json` lets browsers keep that file for a year, so changed font bytes
 must get a new name, and the build derives it from the content. Font sources
 and licenses are listed in `public/marketing/README.md`.
+
+## Legal pages
+
+`legal/terms.md` and `legal/privacy.md` are rendered as they are written, with
+the same Markdown renderer as the guide. Edit them to change the published
+wording. The page title comes from `site/legal.mjs`, so a text has no
+top-level `#` heading. Each text starts with its own date line. Link to another
+page of the website with a site-relative path, such as `/privacy/` or
+`/docs/organization-and-team-settings/#export-data`, so the link stays on the
+deployment that serves the page. The build fails when such a link is absolute
+or names a page or section that does not exist among the legal and guide pages.
+On a phone, a table shows each row as a list, with each value under its
+column's name.
 
 ## Docs
 
