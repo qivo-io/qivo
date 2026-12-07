@@ -1,7 +1,8 @@
-/* Better Auth keeps none of the personal data lib/authData.ts lists. The
- * sign-in cases drive the real auth HTTP handler through Google's and
- * Microsoft's code flows, with only the providers' network boundary mocked,
- * and read the component's raw rows, where an absent field stays absent. */
+/* Better Auth keeps none of the personal data lib/authData.ts lists, and a
+ * provider's return leaves no cookie in the browser. The sign-in cases drive
+ * the real auth HTTP handler through Google's and Microsoft's code flows,
+ * with only the providers' network boundary mocked, and read the component's
+ * raw rows, where an absent field stays absent. */
 /// <reference types="vite/client" />
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -86,8 +87,11 @@ const authRows = (t: T) =>
   }))
 
 /* Signs in through `provider`'s code flow as a browser does, and answers the
- * authorization URL the browser was sent to. */
-async function signIn(t: T, provider: 'google' | 'microsoft'): Promise<URL> {
+ * authorization URL the browser was sent to and the answer to its return. */
+async function signIn(
+  t: T,
+  provider: 'google' | 'microsoft',
+): Promise<{ authorization: URL; callback: Response }> {
   const start = await t.fetch('/api/auth/sign-in/social', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: APP, 'User-Agent': BROWSER },
@@ -101,7 +105,7 @@ async function signIn(t: T, provider: 'google' | 'microsoft'): Promise<URL> {
   })
   expect(callback.status).toBe(302)
   expect(callback.headers.get('location')).not.toMatch(/error/)
-  return authorization
+  return { authorization, callback }
 }
 
 describe('sign-in stores no provider tokens, picture or request metadata', () => {
@@ -149,6 +153,27 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
     expect(sessions[0]).not.toHaveProperty('userAgent')
   })
 
+  it.each([
+    ['google', 'ana@example.test'],
+    ['microsoft', 'bo@example.test'],
+  ] as const)(
+    'the return from %s sets no browser cookie, and its one-time token signs the app in',
+    async (provider, email) => {
+      const t = newT()
+      const { callback } = await signIn(t, provider)
+      expect(callback.headers.get('set-cookie')).toBeNull()
+      const app = new URL(callback.headers.get('location') ?? '')
+      expect(`${app.origin}${app.pathname}`).toBe(`${APP}/app`)
+      const verified = await t.fetch('/api/auth/cross-domain/one-time-token/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: APP, 'Better-Auth-Cookie': '' },
+        body: JSON.stringify({ token: app.searchParams.get('ott') }),
+      })
+      expect(verified.status).toBe(200)
+      expect(await verified.json()).toMatchObject({ user: { email } })
+    },
+  )
+
   it('a returning Google login clears the tokens an older row still held', async () => {
     const t = newT()
     await signIn(t, 'google')
@@ -176,7 +201,7 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
 
   it('Microsoft asks only for the OpenID scopes and keeps no photo', async () => {
     const t = newT()
-    const authorization = await signIn(t, 'microsoft')
+    const { authorization } = await signIn(t, 'microsoft')
     expect(authorization.searchParams.get('scope')).toBe('openid profile email')
     expect(createAuthOptions({} as never).socialProviders.microsoft).toMatchObject({
       disableDefaultScope: true,

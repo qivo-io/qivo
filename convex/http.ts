@@ -16,7 +16,12 @@ import type { Id } from './_generated/dataModel'
 import type { ActionCtx } from './_generated/server'
 import { registerBilling } from './billingHttp'
 import { registerDemoReporting } from './demoReportingHttp'
-import { registerAuthRoutes, servedAuthRoutes, servesAuthRoute } from './lib/authRoutes'
+import {
+  AUTH_BASE_PATH,
+  registerAuthRoutes,
+  servedAuthRoutes,
+  servesAuthRoute,
+} from './lib/authRoutes'
 import { boundValidationAnswer } from './lib/authValidation'
 import { isDemoDeployment } from './lib/demo'
 import { demoVisitorPlatform } from './lib/demoVisitor'
@@ -151,7 +156,18 @@ const authRoute = answerAfterBody(async (ctx, original) => {
       // response and its cookies intact even if recording is unavailable.
     }
   }
-  return boundValidationAnswer(response)
+  const answer = await boundValidationAnswer(response)
+  if (!new URL(original.url).pathname.startsWith(`${AUTH_BASE_PATH}/callback/`)) return answer
+  // A provider's return is a browser navigation without Better-Auth-Cookie,
+  // so Better Auth's cookies stay in Set-Cookie. The app signs in with the
+  // one-time token in Location and never reads them, so the browser gets none.
+  const headers = new Headers(answer.headers)
+  headers.delete('Set-Cookie')
+  return new Response(answer.body, {
+    status: answer.status,
+    statusText: answer.statusText,
+    headers,
+  })
 })
 /* Qivo publishes no OpenID Connect discovery document. Convex checks tokens
  * with the keys at /api/auth/convex/jwks (auth.config.ts), and the OAuth
