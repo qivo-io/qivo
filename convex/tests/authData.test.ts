@@ -1,19 +1,24 @@
-/* Better Auth keeps none of the personal data lib/authData.ts lists, and a
- * provider's return leaves no cookie in the browser. The sign-in cases drive
- * the real auth HTTP handler through Google's and Microsoft's code flows,
- * with only the providers' network boundary mocked, and read the component's
- * raw rows, where an absent field stays absent. */
+/* Better Auth keeps none of the personal data lib/authData.ts lists, and
+ * neither a provider's return nor an authorization the browser opens sets a
+ * cookie in the browser. The sign-in cases drive the real auth HTTP handler
+ * through Google's and Microsoft's code flows, with only the providers'
+ * network boundary mocked, and read the component's raw rows, where an
+ * absent field stays absent. */
 /// <reference types="vite/client" />
 
+import { generateCodeChallenge } from 'better-auth/oauth2'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAuthOptions } from '../auth'
 import { PROVIDER_TOKEN_FIELDS } from '../lib/authData'
-import { newT, runInAuth, type T } from './helpers.setup'
+import { mcpResource } from '../lib/oauth'
+import { newT, plantSeat, runInAuth, type T, withOrg } from './helpers.setup'
 
 declare function btoa(value: string): string
 
 const APP = 'http://localhost:5199'
 const BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0 Safari/537.36'
+const ASSISTANT = 'https://assistant.example.test/callback'
+const DAY_MS = 86_400_000
 const MICROSOFT_TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47'
 /* Bo's object id in the tenant's directory, which Better Auth 1.7 keys the
  * account by, and the app-specific `sub` that 1.6 keyed it by. */
@@ -108,6 +113,16 @@ async function signIn(
   return { authorization, callback }
 }
 
+/* Redeems the one-time token the return's redirect carries, as the app does. */
+const redeem = (t: T, callback: Response) =>
+  t.fetch('/api/auth/cross-domain/one-time-token/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: APP, 'Better-Auth-Cookie': '' },
+    body: JSON.stringify({
+      token: new URL(callback.headers.get('location') ?? '').searchParams.get('ott'),
+    }),
+  })
+
 describe('sign-in stores no provider tokens, picture or request metadata', () => {
   let network: ReturnType<typeof providerNetwork>
   beforeEach(() => {
@@ -124,6 +139,7 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
   afterEach(() => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
   it('a Google sign-up keeps the login and leaves the provider data out', async () => {
@@ -164,15 +180,60 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
       expect(callback.headers.get('set-cookie')).toBeNull()
       const app = new URL(callback.headers.get('location') ?? '')
       expect(`${app.origin}${app.pathname}`).toBe(`${APP}/app`)
-      const verified = await t.fetch('/api/auth/cross-domain/one-time-token/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Origin: APP, 'Better-Auth-Cookie': '' },
-        body: JSON.stringify({ token: app.searchParams.get('ott') }),
-      })
+      const verified = await redeem(t, callback)
       expect(verified.status).toBe(200)
       expect(await verified.json()).toMatchObject({ user: { email } })
     },
   )
+
+  it("an authorization opened with a Google sign-in's cookie, its session refreshed two days ago, sets no cookie", async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    const { callback } = await signIn(t, 'google')
+    const verified = await redeem(t, callback)
+    const { user } = (await verified.json()) as { user: { id: string } }
+    // the session cookie a browser still holds from a return that set one
+    const cookie = verified.headers
+      .get('set-better-auth-cookie')
+      ?.match(/__Secure-better-auth\.session_token=[^;]+/)?.[0]
+    if (!cookie) throw new Error('the one-time token answered no session cookie')
+    await plantSeat(t, { org_id: f.org.id, auth_user_id: user.id, email: 'ana@example.test' })
+    const registered = await t.fetch('/api/auth/oauth2/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Assistant',
+        redirect_uris: [ASSISTANT],
+        token_endpoint_auth_method: 'none',
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+      }),
+    })
+    const { client_id } = (await registered.json()) as { client_id: string }
+    const query = new URLSearchParams({
+      client_id,
+      redirect_uri: ASSISTANT,
+      response_type: 'code',
+      scope: 'qivo:read',
+      state: 'assistant-state',
+      code_challenge: await generateCodeChallenge('assistant-verifier-'.repeat(3)),
+      code_challenge_method: 'S256',
+      resource: mcpResource(),
+    })
+    // Better Auth renews a session last refreshed more than a day ago
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * DAY_MS })
+    const authorized = await t.fetch(`/api/auth/oauth2/authorize?${query}`, {
+      headers: { Cookie: cookie, 'User-Agent': BROWSER },
+    })
+    expect(authorized.status).toBe(302)
+    expect(authorized.headers.get('set-cookie')).toBeNull()
+    const page = new URL(authorized.headers.get('location') ?? '')
+    expect(`${page.origin}${page.pathname}`).toBe(`${APP}/app/~/connect`)
+    // only a session read from the cookie makes it store the connection request
+    expect(await t.run((ctx) => ctx.db.query('oauth_connections').collect())).toMatchObject([
+      { auth_user_id: user.id, client_id },
+    ])
+  })
 
   it('a returning Google login clears the tokens an older row still held', async () => {
     const t = newT()

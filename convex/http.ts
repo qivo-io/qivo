@@ -157,10 +157,16 @@ const authRoute = answerAfterBody(async (ctx, original) => {
     }
   }
   const answer = await boundValidationAnswer(response)
-  if (!new URL(original.url).pathname.startsWith(`${AUTH_BASE_PATH}/callback/`)) return answer
-  // A provider's return is a browser navigation without Better-Auth-Cookie,
-  // so Better Auth's cookies stay in Set-Cookie. The app signs in with the
-  // one-time token in Location and never reads them, so the browser gets none.
+  const { pathname } = new URL(original.url)
+  // A provider's return and an assistant's authorization open in the browser
+  // as pages, without Better-Auth-Cookie, so Better Auth would set, renew or
+  // clear its cookies there. The app keeps its session in its own storage and
+  // signs in with the return's one-time token, so these answers set none.
+  if (
+    !pathname.startsWith(`${AUTH_BASE_PATH}/callback/`) &&
+    pathname !== `${AUTH_BASE_PATH}/oauth2/authorize`
+  )
+    return answer
   const headers = new Headers(answer.headers)
   headers.delete('Set-Cookie')
   return new Response(answer.body, {
