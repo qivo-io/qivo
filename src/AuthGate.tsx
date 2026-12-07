@@ -593,9 +593,20 @@ export function AuthGate() {
     } catch (error) {
       const detail =
         error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
+      // the server's own sentence for a connection request it refused before
+      // the trip to the provider (convex/lib/oauthProvider.ts)
+      const refusal =
+        connection &&
+        error &&
+        typeof error === 'object' &&
+        'error_description' in error &&
+        typeof error.error_description === 'string'
+          ? error.error_description
+          : ''
       flushSync(() => {
         setOauth('')
-        showError('Sign-in failed. Try again.', 'oauth', detail)
+        if (refusal) showError(refusal, 'oauth')
+        else showError('Sign-in failed. Try again.', 'oauth', detail)
       })
       btns[provider].current?.focus()
     }

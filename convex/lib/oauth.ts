@@ -48,6 +48,11 @@ export function clientDisplayName(raw: string | null | undefined): string {
 export const NO_ORGANIZATION =
   'Your Qivo account belongs to no organization yet. Create an organization or accept an invitation, then connect your app again.'
 
+/** The refusal of a connection request whose signature does not hold or
+ * whose time has run out. */
+export const CONNECTION_REQUEST_INVALID =
+  'This connection request is invalid or expired. Reconnect from your app.'
+
 /** The refusal of a connection whose organization seat is no longer an
  * active person seat of the login. */
 export const ORGANIZATION_GONE =
@@ -74,7 +79,7 @@ export function canonicalOAuthQuery(raw: string): string {
   const params = new URLSearchParams(raw)
   const names = new Set(params.getAll('ba_param'))
   if (params.getAll('sig').length !== 1 || names.size === 0) {
-    throw badRequest('This connection request is invalid or expired. Reconnect from your app.')
+    throw badRequest(CONNECTION_REQUEST_INVALID)
   }
   const signed = new URLSearchParams()
   for (const [key, value] of params) {

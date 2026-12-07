@@ -1,5 +1,9 @@
 import { getCurrentAuthContext } from '@better-auth/core/context'
-import { getOAuthProviderState, oauthProvider } from '@better-auth/oauth-provider'
+import {
+  getOAuthProviderState,
+  oauthProvider,
+  verifyOAuthQueryParams,
+} from '@better-auth/oauth-provider'
 import type { GenericCtx } from '@convex-dev/better-auth'
 import { requireRunMutationCtx } from '@convex-dev/better-auth/utils'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
@@ -8,6 +12,7 @@ import { ConvexError } from 'convex/values'
 import type { DataModel } from '../_generated/dataModel'
 import { sha256hex } from '../machine/auth'
 import {
+  CONNECTION_REQUEST_INVALID,
   clientDisplayName,
   mcpResource,
   OAUTH_ACCESS_TOKEN_TTL_SECONDS,
@@ -412,6 +417,13 @@ async function admitClientRegistration(ctx: GenericCtx<DataModel>, body: unknown
     )
 }
 
+/** Whether `body` carries no signed authorization request (`oauth_query`),
+ * or one that passes the provider's own check of its signature and time. */
+async function signedRequestHolds(body: Record<string, unknown> | undefined, secret: string) {
+  const query = body?.oauth_query
+  return !query || (typeof query === 'string' && (await verifyOAuthQueryParams(query, secret)))
+}
+
 /** An HTTP authentication scheme (RFC 9110 section 11.1, a token). */
 const AUTH_SCHEME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
@@ -448,9 +460,30 @@ export function oauthHooks(ctx: GenericCtx<DataModel>) {
         // a new consent address instead of the callbackURL, without the
         // value the app checks before it redeems the return
         // (src/lib/providerSignIn.ts). The app's redemption sends the request
-        // again and resumes the authorization there.
+        // again and resumes the authorization there. A request that does not
+        // pass the provider's check is refused here, before the trip to the
+        // provider, as the provider refused it while the sign-in kept it.
         const body = requestBody(endpoint.body)
+        if (
+          endpoint.path === '/sign-in/social' &&
+          !(await signedRequestHolds(body, endpoint.context.secret))
+        )
+          throw new APIError('BAD_REQUEST', {
+            error: 'invalid_request',
+            error_description: CONNECTION_REQUEST_INVALID,
+          })
         if (body) delete body.oauth_query
+      }
+      if (endpoint.path === '/cross-domain/one-time-token/verify') {
+        // A request that ran out during the trip to the provider, or does not
+        // pass the provider's check for another reason, would make the
+        // provider refuse the redemption, and the person would come back
+        // signed out. Without it the redemption is an ordinary sign-in that
+        // resumes no authorization, and the connection page then says the
+        // request is invalid or expired.
+        const body = requestBody(endpoint.body)
+        if (body && !(await signedRequestHolds(body, endpoint.context.secret)))
+          delete body.oauth_query
       }
       if (endpoint.path === '/oauth2/authorize') {
         // Provider 1.6 drops `resource` from its parsed authorize schema. Read

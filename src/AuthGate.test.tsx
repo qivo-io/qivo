@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -50,6 +51,15 @@ const planner = vi.hoisted(() => ({
   // the root part's answer when the seatless boot found a seat the login
   // cannot open, in an organization being deleted or one that deactivated it
   seatless: vi.fn<() => Seatless | null>(() => null),
+  // what the server answers the connect page about its signed request
+  getOAuthConnectionContext: vi.fn(async () => ({
+    oauthQuery: 'sig=s',
+    clientName: 'Example App',
+    redirectOrigin: 'https://app.example.com',
+    profileName: 'Ada',
+    orgName: 'Acme',
+    scopes: ['qivo:read'],
+  })),
 }))
 vi.mock('./store/planner', () => ({
   initStore: planner.initStore,
@@ -57,14 +67,7 @@ vi.mock('./store/planner', () => ({
   ISSUE_PREFIX: 'QN',
   P: {
     seatless: planner.seatless,
-    getOAuthConnectionContext: async () => ({
-      oauthQuery: 'sig=s',
-      clientName: 'Example App',
-      redirectOrigin: 'https://app.example.com',
-      profileName: 'Ada',
-      orgName: 'Acme',
-      scopes: ['qivo:read'],
-    }),
+    getOAuthConnectionContext: planner.getOAuthConnectionContext,
   },
 }))
 vi.mock('./lib/workspacePreload', () => ({
@@ -376,6 +379,41 @@ describe('a provider sign-in', () => {
     signIn()
     await render()
     await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
+    expect(container.textContent).not.toContain('Sign-in failed')
+  })
+})
+
+/* The connect page's signed request runs out 10 minutes after the assistant
+   opened it, and the server refuses one that does not hold. */
+describe('a connection request that is invalid or has run out', () => {
+  const INVALID = 'This connection request is invalid or expired. Reconnect from your app.'
+  const alert = () => container.querySelector('[role="alert"]')?.textContent
+
+  it('says so when the server refuses the sign-in before the trip to the provider', async () => {
+    stubLocation(CONNECT_URL)
+    auth.social.mockResolvedValueOnce({
+      data: null,
+      error: {
+        status: 400,
+        statusText: 'Bad Request',
+        error: 'invalid_request',
+        error_description: INVALID,
+      },
+    })
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
+  })
+
+  it('says so on the connect page to a person whose return signed them in after it ran out', async () => {
+    stubLocation(CONNECT_URL)
+    signIn()
+    planner.getOAuthConnectionContext.mockRejectedValueOnce(
+      new ConvexError({ code: 'bad_request', message: INVALID }),
+    )
+    await render()
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
     expect(container.textContent).not.toContain('Sign-in failed')
   })
 })

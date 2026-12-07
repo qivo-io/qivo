@@ -10,10 +10,11 @@
 
 import { generateCodeChallenge } from 'better-auth/oauth2'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../_generated/api'
 import { createAuthOptions } from '../auth'
 import { PROVIDER_TOKEN_FIELDS } from '../lib/authData'
 import { mcpResource } from '../lib/oauth'
-import { newT, plantSeat, runInAuth, type T, withOrg } from './helpers.setup'
+import { expectRefusal, newT, plantSeat, runInAuth, type T, withOrg } from './helpers.setup'
 
 declare function btoa(value: string): string
 
@@ -473,19 +474,29 @@ async function anaWithSeat(t: T) {
   return { userId: user.id, cookie: sessionCookie(verified) }
 }
 
-/* A browser opens the assistant's authorization `query`, signs in with Google
- * on the connection page it is sent to, and comes back, and the app redeems
- * the return's one-time token as src/lib/providerSignIn.ts does. `cookie` is a
- * session cookie the browser holds for the API's domain. */
-async function connectWithGoogle(t: T, query: URLSearchParams, cookie?: string) {
+/* The browser opens the assistant's authorization `query`, which sends it to
+ * the connection page to sign in, and answers that page's signed request.
+ * `cookie` is a session cookie the browser holds for the API's domain. */
+async function openAuthorization(t: T, query: URLSearchParams, cookie?: string) {
   const authorized = await t.fetch(`/api/auth/oauth2/authorize?${query}`, {
     headers: { ...PAGE, ...(cookie ? { Cookie: cookie } : {}) },
   })
   expect(authorized.status).toBe(302)
-  const signInPage = new URL(authorized.headers.get('location') ?? '')
-  const signed = signInPage.search.slice(1)
-  const callbackURL = `${APP}/app/~/connect?${signed}&qivo_sign_in=${SIGN_IN_VALUE}`
-  const start = await t.fetch('/api/auth/sign-in/social', {
+  const page = new URL(authorized.headers.get('location') ?? '')
+  expect(where(page)).toBe(`${APP}/app/~/connect`)
+  return page.search.slice(1)
+}
+
+/* The return address the app gives a sign-in from the connection page whose
+ * signed request is `signed`. */
+const callbackFor = (signed: string) =>
+  new URL(`${APP}/app/~/connect?${signed}&qivo_sign_in=${SIGN_IN_VALUE}`)
+
+/* The connection page whose signed request is `signed` starts a Google
+ * sign-in, as the app does. */
+function clickGoogle(t: T, signed: string) {
+  const callbackURL = callbackFor(signed).href
+  return t.fetch('/api/auth/sign-in/social', {
     method: 'POST',
     headers: fromApp(),
     // the app's OAuth client adds the page's signed request to every POST
@@ -496,30 +507,50 @@ async function connectWithGoogle(t: T, query: URLSearchParams, cookie?: string) 
       oauth_query: signed,
     }),
   })
-  expect(start.status, await start.clone().text()).toBe(200)
-  const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state')
+}
+
+/* Google sends the browser back from the sign-in that `clicked` started.
+ * Answers the address it lands on. */
+async function returnFromGoogle(t: T, clicked: Response) {
+  expect(clicked.status, await clicked.clone().text()).toBe(200)
+  const state = new URL(((await clicked.json()) as { url: string }).url).searchParams.get('state')
   const returned = await t.fetch(
     `/api/auth/callback/google?code=test-code&state=${encodeURIComponent(state ?? '')}`,
     { headers: PAGE },
   )
   expect(returned.status).toBe(302)
-  const landing = new URL(returned.headers.get('location') ?? '')
-  const ott = landing.searchParams.get('ott')
-  // the app takes both out of the address, and its OAuth client sends the rest
-  landing.searchParams.delete('ott')
-  landing.searchParams.delete('qivo_sign_in')
-  const redeemed = await t.fetch('/api/auth/cross-domain/one-time-token/verify', {
+  return new URL(returned.headers.get('location') ?? '')
+}
+
+/* The app redeems the one-time token at `landing`. It takes the token and the
+ * value out of the address, and its OAuth client sends the signed request
+ * that remains, or `oauthQuery` in its place. */
+function redeemAt(t: T, landing: URL, oauthQuery?: string) {
+  const page = new URL(landing)
+  page.searchParams.delete('ott')
+  page.searchParams.delete('qivo_sign_in')
+  return t.fetch('/api/auth/cross-domain/one-time-token/verify', {
     method: 'POST',
     headers: fromApp(),
-    body: JSON.stringify({ token: ott, oauth_query: landing.search.slice(1) }),
+    body: JSON.stringify({
+      token: landing.searchParams.get('ott'),
+      oauth_query: oauthQuery ?? page.search.slice(1),
+    }),
   })
+}
+
+/* The whole round trip, in time: the redemption resumes the authorization. */
+async function connectWithGoogle(t: T, query: URLSearchParams, cookie?: string) {
+  const signed = await openAuthorization(t, query, cookie)
+  const returned = await returnFromGoogle(t, await clickGoogle(t, signed))
+  const redeemed = await redeemAt(t, returned)
   expect(redeemed.status, await redeemed.clone().text()).toBe(200)
   const resumed = (await redeemed.json()) as { redirect: boolean; url: string }
   expect(resumed.redirect).toBe(true)
   return {
-    signInPage,
-    callbackURL: new URL(callbackURL),
-    returned: new URL(returned.headers.get('location') ?? ''),
+    signed: new URLSearchParams(signed),
+    callbackURL: callbackFor(signed),
+    returned,
     cookie: sessionCookie(redeemed),
     resumed: new URL(resumed.url),
   }
@@ -538,16 +569,25 @@ async function approve(t: T, cookie: string, page: URL) {
 
 const where = (url: URL) => `${url.origin}${url.pathname}`
 
+/* The app's words for a connection request that is invalid or has run out. */
+const REQUEST_INVALID = 'This connection request is invalid or expired. Reconnect from your app.'
+const MINUTE = 60_000
+/* `signed` with its scope changed, which its signature covers. */
+const changed = (signed: string) => {
+  const query = new URLSearchParams(signed)
+  query.set('scope', 'qivo:read qivo:write')
+  return query.toString()
+}
+
 describe('a Google sign-in on the connection page', () => {
   it('returns to the connection page with its value, and the redemption resumes the authorization at consent for the person who signed in', async () => {
     const t = newT()
     const { userId } = await anaWithSeat(t)
     const client_id = await registerAssistant(t)
-    const { signInPage, callbackURL, returned, cookie, resumed } = await connectWithGoogle(
+    const { callbackURL, returned, cookie, resumed } = await connectWithGoogle(
       t,
       await assistantRequest(client_id),
     )
-    expect(where(signInPage)).toBe(`${APP}/app/~/connect`)
     expect(where(returned)).toBe(where(callbackURL))
     expect(returned.searchParams.get('ott')).toMatch(/^[\w-]{32}$/)
     returned.searchParams.delete('ott')
@@ -564,13 +604,70 @@ describe('a Google sign-in on the connection page', () => {
   it('asks a signed-in browser to sign in again, and does not ask again after the Google sign-in', async () => {
     const t = newT()
     const { cookie } = await anaWithSeat(t)
-    const { signInPage, resumed } = await connectWithGoogle(
+    const { signed, resumed } = await connectWithGoogle(
       t,
       await assistantRequest(await registerAssistant(t), { prompt: 'login' }),
       cookie,
     )
-    expect(signInPage.searchParams.get('prompt')).toBe('login')
+    expect(signed.get('prompt')).toBe('login')
     expect(where(resumed)).toBe(`${APP}/app/~/connect`)
     expect(resumed.searchParams.get('prompt')).toBeNull()
   })
+
+  it.each([
+    ['ran out 10 minutes after the assistant opened it', 11, (signed: string) => signed],
+    ['was changed', 1, changed],
+  ])(
+    'refuses a sign-in from a request that %s before the trip to Google, in the words for an invalid or expired request',
+    async (_, minutes, request) => {
+      const t = newT()
+      await anaWithSeat(t)
+      const opened = Date.now()
+      vi.useFakeTimers({ toFake: ['Date'], now: opened })
+      const signed = await openAuthorization(t, await assistantRequest(await registerAssistant(t)))
+      vi.setSystemTime(opened + minutes * MINUTE)
+      const clicked = await clickGoogle(t, request(signed))
+      expect(clicked.status).toBe(400)
+      // no address of Google's to go to
+      expect(await clicked.json()).toEqual({
+        error: 'invalid_request',
+        error_description: REQUEST_INVALID,
+      })
+    },
+  )
+
+  it.each([
+    ['runs out during the trip to Google', 8, 3, (signed: string) => signed],
+    ['was changed when it is redeemed', 1, 1, changed],
+  ])(
+    'signs in a person whose request %s, resumes nothing, and the connection page then hears that the request is invalid or expired',
+    async (_, atClick, atGoogle, request) => {
+      const t = newT()
+      const { userId } = await anaWithSeat(t)
+      const opened = Date.now()
+      vi.useFakeTimers({ toFake: ['Date'], now: opened })
+      const signed = await openAuthorization(t, await assistantRequest(await registerAssistant(t)))
+      vi.setSystemTime(opened + atClick * MINUTE)
+      const clicked = await clickGoogle(t, signed)
+      vi.setSystemTime(opened + (atClick + atGoogle) * MINUTE)
+      const landing = await returnFromGoogle(t, clicked)
+      const redeemed = await redeemAt(t, landing, request(signed))
+      expect(redeemed.status, await redeemed.clone().text()).toBe(200)
+      const signedIn = (await redeemed.json()) as {
+        redirect?: boolean
+        session: { id: string; userId: string }
+      }
+      expect(signedIn.redirect).toBeUndefined()
+      expect(signedIn.session.userId).toBe(userId)
+      expect(await t.run((ctx) => ctx.db.query('oauth_connections').collect())).toEqual([])
+      // what the signed-in connection page asks the server
+      await expectRefusal(
+        t
+          .withIdentity({ subject: userId, sessionId: signedIn.session.id })
+          .mutation(api.oauthConnections.getContext, { oauth_query: request(signed) }),
+        'bad_request',
+        new RegExp(`^${REQUEST_INVALID.replace(/\./g, '\\.')}$`),
+      )
+    },
+  )
 })
