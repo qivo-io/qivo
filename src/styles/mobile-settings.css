@@ -173,21 +173,23 @@
     overflow: visible;
     padding: var(--mobile-content-inset) 0 0;
   }
-  .settings-navigation [data-settings-item] {
+  .settings-navigation .settings-nav-footer {
+    margin: 24px 0 0;
+    padding: 0 0 var(--mobile-content-inset);
+    border-top: 0;
+  }
+  .settings-navigation :is([data-settings-item], .settings-docs-link) {
     height: auto;
     min-height: 52px;
     padding: 12px;
     border-bottom: 1px solid var(--border);
     border-radius: 0;
     color: var(--text-1);
+    text-align: left;
   }
-  .settings-navigation [data-settings-item] > span {
+  .settings-navigation :is([data-settings-item], .settings-docs-link) > span {
     flex: 1;
     white-space: normal;
-  }
-  .settings-navigation .settings-legal-links {
-    padding: 0 12px;
-    font-size: var(--fs-sm);
   }
   .settings-legal-links a {
     display: inline-flex;

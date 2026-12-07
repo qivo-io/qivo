@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LEGAL_PAGES as LINKED_PAGES } from '../../convex/lib/legalPages.ts'
+import { DOCS_PAGE, LEGAL_PAGES as LINKED_PAGES } from '../../convex/lib/legalPages.ts'
 import { loadDocs } from '../site/docs.mjs'
 import { LEGAL_PAGES } from '../site/legal-pages.mjs'
 import { build } from '../site/pages.mjs'
@@ -123,6 +123,12 @@ describe('public documentation compatibility', () => {
       for (const id of headings) expect(html).toContain(`class="anchor" href="#${id}"`)
       expect(files.get('sitemap.xml')).toContain(`${path}</loc>`)
     }
+  })
+
+  it('publishes the documentation where the app links to it, under the name the app gives it', () => {
+    expect(files.get(`${DOCS_PAGE.path.slice(1)}index.html`)).toContain(
+      `<h1>${DOCS_PAGE.title}</h1>`,
+    )
   })
 })
 
