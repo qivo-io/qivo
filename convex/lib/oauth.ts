@@ -1,4 +1,5 @@
 import type { Doc } from '../_generated/dataModel'
+import { CONNECTION_REQUEST_INVALID } from './connectionRequest'
 import { badRequest, forbidden } from './functions'
 import { cutText, NAME_MAX } from './limits'
 
@@ -47,11 +48,6 @@ export function clientDisplayName(raw: string | null | undefined): string {
 /** The refusal of a connection for a login with no active seat. */
 export const NO_ORGANIZATION =
   'Your Qivo account belongs to no organization yet. Create an organization or accept an invitation, then connect your app again.'
-
-/** The refusal of a connection request whose signature does not hold or
- * whose time has run out. */
-export const CONNECTION_REQUEST_INVALID =
-  'This connection request is invalid or expired. Reconnect from your app.'
 
 /** The refusal of a connection whose organization seat is no longer an
  * active person seat of the login. */

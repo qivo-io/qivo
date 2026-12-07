@@ -416,6 +416,40 @@ describe('a connection request that is invalid or has run out', () => {
     await vi.waitFor(() => expect(alert()).toBe(INVALID))
     expect(container.textContent).not.toContain('Sign-in failed')
   })
+
+  it.each([
+    { form: 'a password sign-in', call: auth.signIn, signUp: false },
+    { form: 'creating an account', call: auth.signUp, signUp: true },
+  ])('says so when the server refuses $form', async ({ call, signUp }) => {
+    stubLocation(CONNECT_URL)
+    call.mockResolvedValueOnce({
+      data: null,
+      error: {
+        status: 400,
+        statusText: 'Bad Request',
+        error: 'invalid_request',
+        error_description: INVALID,
+      },
+    })
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    if (signUp) await press('[data-auth-toggle]')
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'correct horse')
+    await submit(field('auth-email'))
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
+    expect(call).toHaveBeenCalled()
+  })
+
+  it('says so, without a trip to the provider, on a connect page whose address holds no signed request', async () => {
+    stubLocation('http://localhost:3000/app/~/connect?client_id=example')
+    auth.social.mockClear()
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
+    expect(auth.social).not.toHaveBeenCalled()
+  })
 })
 
 /* The sign-out holds in this browser whatever the server answers

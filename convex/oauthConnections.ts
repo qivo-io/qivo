@@ -9,12 +9,12 @@ import { v } from 'convex/values'
 import { internalMutation, internalQuery } from './_generated/server'
 import { createAuth } from './auth'
 import { findAuthUser, loginBanned } from './lib/access'
+import { CONNECTION_REQUEST_INVALID } from './lib/connectionRequest'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
 import { authedMutation, badRequest, forbidden, notFound } from './lib/functions'
 import { nameKey } from './lib/nameKey'
 import {
-  CONNECTION_REQUEST_INVALID,
   canonicalOAuthQuery,
   clientDisplayName,
   findHomeProfile,

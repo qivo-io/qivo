@@ -32,6 +32,7 @@ import { flushSync } from 'react-dom'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '../convex/_generated/api'
+import { CONNECTION_REQUEST_INVALID } from '../convex/lib/connectionRequest'
 import { asciiEmail } from '../convex/lib/email'
 import { LIMITS } from '../convex/lib/limits'
 import type { Seatless } from '../convex/lib/workspaceJoin'
@@ -158,9 +159,22 @@ function WorkspaceStartup({ ready }: { ready: boolean }) {
    prose above a password field. */
 const safeCode = (v: string) => (/^[a-z0-9_.-]{1,40}$/i.test(v) ? v : '')
 
+/* The sentence a refusal of Qivo's own auth hooks carries, such as the one
+   for a connection request that is invalid or has run out
+   (convex/lib/oauthProvider.ts), or '' when it carries none. */
+function serverSentence(error: unknown): string {
+  return error &&
+    typeof error === 'object' &&
+    'error_description' in error &&
+    typeof error.error_description === 'string'
+    ? error.error_description
+    : ''
+}
+
 /* What a Better Auth refusal reads as, in Qivo's own words. The two
    everyday codes get real sentences; everything else falls through to the
-   server's message (our own backend's voice), then to the generic line. */
+   server's sentence or message (our own backend's voice), then to the
+   generic line. */
 function authErrorText(
   error: { code?: string; message?: string } | null | undefined,
   fallback: string,
@@ -193,7 +207,7 @@ function authErrorText(
   if (code === 'INVALID_TOKEN' || code === 'TOKEN_EXPIRED') {
     return 'That reset link has expired. Request a new one.'
   }
-  return error?.message || fallback
+  return serverSentence(error) || error?.message || fallback
 }
 
 export function AuthGate() {
@@ -566,6 +580,12 @@ export function AuthGate() {
      re-enable has reached the DOM before .focus() — a disabled button
      swallows it). */
   async function social(provider: 'azure' | 'google') {
+    // A connection page whose address holds no signed request can connect
+    // nothing, so it says so before a trip to the provider.
+    if (connection && !connection.oauthQuery) {
+      showError(CONNECTION_REQUEST_INVALID, 'oauth')
+      return
+    }
     setOauth(provider)
     clearMessages()
     try {
@@ -593,16 +613,8 @@ export function AuthGate() {
     } catch (error) {
       const detail =
         error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
-      // the server's own sentence for a connection request it refused before
-      // the trip to the provider (convex/lib/oauthProvider.ts)
-      const refusal =
-        connection &&
-        error &&
-        typeof error === 'object' &&
-        'error_description' in error &&
-        typeof error.error_description === 'string'
-          ? error.error_description
-          : ''
+      // a connection request the server refused before the trip to the provider
+      const refusal = serverSentence(error)
       flushSync(() => {
         setOauth('')
         if (refusal) showError(refusal, 'oauth')

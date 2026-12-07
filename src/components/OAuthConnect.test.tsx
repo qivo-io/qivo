@@ -9,7 +9,9 @@ import { OAuthConnect } from './OAuthConnect'
    reloads the page when it ends (AuthGate.test.tsx drives it through the
    gate). */
 
-vi.mock('../lib/auth', () => ({ authClient: { oauth2: { consent: vi.fn() } } }))
+// what the server answers Connect and Cancel
+const consent = vi.hoisted(() => vi.fn())
+vi.mock('../lib/auth', () => ({ authClient: { oauth2: { consent } } }))
 // a request for both scopes, so the page shows the Allow changes checkbox
 vi.mock('../store/planner', () => ({
   P: {
@@ -72,5 +74,26 @@ describe('the connect page when the person uses another account', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull()
     expect(pressed.textContent).toBe('Signing out…')
     for (const c of controls) expect(c.disabled, c.id || c.textContent || '').toBe(true)
+  })
+})
+
+describe('the connect page when its request ran out while it was open', () => {
+  it('says that the request is invalid or expired when the person presses Connect', async () => {
+    const sentence = 'This connection request is invalid or expired. Reconnect from your app.'
+    consent.mockResolvedValueOnce({
+      data: null,
+      error: {
+        status: 400,
+        statusText: 'Bad Request',
+        error: 'invalid_request',
+        error_description: sentence,
+      },
+    })
+    await render(vi.fn())
+    await act(async () => button('Connect').click())
+    expect(consent).toHaveBeenCalledOnce()
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(sentence),
+    )
   })
 })
