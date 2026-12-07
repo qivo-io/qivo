@@ -193,7 +193,7 @@ again first. Qivo
 does not start a deletion while the organization has a live subscription or
 a checkout that is still open.
 
-When **Billing** gives a new organization a date to complete checkout by, Qivo
+When **Billing** gives an organization a date to complete checkout by, Qivo
 deletes the organization if checkout is not completed by then.
 
 ## Organization address
