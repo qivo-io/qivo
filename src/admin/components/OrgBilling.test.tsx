@@ -8,7 +8,7 @@ import type { BillingDetails, BillingPlan } from '../../../convex/lib/billingTyp
 import { endClosing, playClosingAnimations } from '../../lib/closingAnimation.setup'
 import { OrgBilling } from './OrgBilling'
 
-/* Admin › Organization › Billing's Assign plan and Grant six months free
+/* Admin › Organization › Billing's Assign plan and grant of complimentary access
    questions. Each closes as its write starts, and the write disables its
    button. The writes are answered by hand. */
 
@@ -149,8 +149,8 @@ describe('the billing questions', () => {
     expect(line?.getAttribute('tabindex')).toBe('-1')
   })
 
-  it('gives focus back to Grant six months free once the grant that disabled it as the question closed has landed', async () => {
-    await confirm(button('Grant six months free'), 'Grant access')
+  it('gives focus back to the grant button once the grant that disabled it as the question closed has landed', async () => {
+    await confirm(button('Grant six months of complimentary access'), 'Grant access')
     await endClosing()
     expect(grant()?.disabled).toBe(true)
     await land()

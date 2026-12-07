@@ -3593,6 +3593,8 @@ curl -H "Authorization: Bearer $QIVO_CURATION_KEY" \
   "$CURATION_BASE/submissions/<submission-id>"
 ```
 
+<a name="operator-demo-reporting-transport"></a>
+
 ## Demo reporting transport for Qivo Admin
 
 The normal backend accepts **`POST /internal/demo-metrics`** outside `/v1`.

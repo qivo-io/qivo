@@ -685,12 +685,13 @@ export function NewOrganizationDialog({
                   disabled={busy}
                 />
                 <label htmlFor={`${ids}-free`} className="text-base text-text-1">
-                  Grant six months free
+                  Grant six months of complimentary access
                 </label>
               </div>
               {free && plan && (
                 <p id={`${ids}-free-hint`} className={cn(HINT, 'pl-6')}>
-                  Complimentary access until {billingDate(freeUntil(new Date()))}, then {plan.name}.
+                  Complimentary access until {billingDate(freeUntil(new Date()))}. An admin can then
+                  subscribe to {plan.name}.
                 </p>
               )}
             </div>

@@ -133,7 +133,7 @@ export function Audit() {
     <div className="min-w-0 space-y-6">
       <AdminPageHeader
         title="Audit log"
-        description="Review the actions of Qivo IT administrators that changed accounts, billing and image curation."
+        description="Review the actions that changed accounts, billing and image curation."
         actions={
           <Button
             type="button"
@@ -149,7 +149,7 @@ export function Audit() {
         <Input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search actions, Qivo IT administrators, organizations…"
+          placeholder="Search actions, people, organizations…"
           aria-label="Search audit log"
           className="min-w-0 flex-1 basis-72"
         />
@@ -226,7 +226,7 @@ export function Audit() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>When</TableHead>
-                    <TableHead>Qivo IT administrator</TableHead>
+                    <TableHead>Done by</TableHead>
                     <TableHead>Action</TableHead>
                     <TableHead>Organization</TableHead>
                     <TableHead>Detail</TableHead>

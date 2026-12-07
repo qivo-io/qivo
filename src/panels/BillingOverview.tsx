@@ -12,7 +12,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { billingDate, billingMoney } from '@/lib/billingDisplay'
+import { BILLING_STATUS_LABELS, billingDate, billingMoney } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { limitSentence } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -20,18 +20,6 @@ import { useFocusWhenGone } from '@/lib/focusWhenGone'
 import type { BillingDetails } from '../../convex/lib/billingTypes'
 import { LIMITS } from '../../convex/lib/limits'
 import { type AccountListKind, BillingAccountNames } from './BillingAccountNames'
-
-const statusLabels: Record<BillingDetails['status'], string> = {
-  unconfigured: 'Not configured',
-  pending: 'Subscription required',
-  complimentary: 'Complimentary access',
-  active: 'Active',
-  trialing: 'Trial',
-  past_due: 'Payment overdue',
-  canceled: 'Canceled',
-  unpaid: 'Payment required',
-  paused: 'Paused',
-}
 
 /** The sentence under the status: what the organization can do now and
  * what happens next. */
@@ -115,7 +103,7 @@ export function BillingOverview({
         </SettingsField>
         <SettingsField label="Status" width={550} hint={statusExplanation(billing)}>
           <p ref={status} tabIndex={-1} data-billing-status className="text-base">
-            {billing.enabled ? statusLabels[billing.status] : 'Billing not enabled'}
+            {billing.enabled ? BILLING_STATUS_LABELS[billing.status] : 'Billing not enabled'}
           </p>
         </SettingsField>
         {billing.complimentary_until && billing.status === 'complimentary' && (
