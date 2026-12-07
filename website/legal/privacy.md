@@ -43,19 +43,19 @@ Users of organisations you belong to or are invited to, and the services you or
 they connect, receive data according to their access.
 
 **Retention.** We keep account data until the account is deleted. A picture that
-is replaced or removed is erased from our storage within 7 days. We keep support
-emails, content reports, copies of our service emails and their delivery
-statistics, and records of administrative and security actions for up to 90
-days, unless we need them longer for a legal claim, to show that we followed a
-customer's instruction or to document a personal data breach. We keep billing
-records until the customer's organisation is deleted, and accounting records for
-the seven years that the Swedish Bookkeeping Act requires. Our hosting providers
-keep request logs for us, which include IP addresses, for up to 30 days. Backup
-copies expire on our providers' own schedules, which are 30 days at most where
-they publish them. They do not publish every schedule. Fastmail keeps the
-support mailbox's logs for up to 375 days. Demo workspaces and their temporary
-logins expire 24 hours after they start and are then deleted. After that we keep
-only totals.
+is replaced or removed is erased from our storage within 7 days. Lettermint
+keeps copies of our service emails and delivery statistics for up to 90 days. We
+keep support emails, content reports and records of administrative and security
+actions for 90 days, unless we need them longer for a legal claim, to show that
+we followed a customer's instruction or to document a personal data breach. We
+keep billing records until the customer's organisation is deleted, and
+accounting records for the seven years that the Swedish Bookkeeping Act
+requires. Our hosting providers keep request logs for us, which include IP
+addresses, for up to 30 days. Backup copies expire on our providers' own
+schedules, which are 30 days at most where they publish them. They do not
+publish every schedule. Fastmail keeps the support mailbox's logs for up to 375
+days. Demo workspaces and their temporary logins expire 24 hours after they
+start and are then deleted. After that we keep only totals.
 
 **Transfers.** Some of our providers are in the United States and Australia.
 These transfers rely on the EU standard contractual clauses or, for certified
