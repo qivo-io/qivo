@@ -1,13 +1,14 @@
 /* Settings navigation, access redirects and page composition. */
 import { useEffect as useEffectS, useRef as useRefS, useState as useStateS } from 'react'
 import { Button } from '@/components/ui/button'
-import { LegalLinks } from '../components/LegalLink'
+import { DOCS_PAGE } from '../../convex/lib/legalPages'
 import { Icon } from '../components/qivo'
 import { WorkspacePageHeader, WorkspaceShell } from '../components/WorkspaceShell'
 import type { ApiAccessEntry } from '../lib/apiAccess'
 import { restoreFocus } from '../lib/focusVisibility'
 import { projectPageRef } from '../lib/router'
 import { useMobile } from '../lib/useMobile'
+import { websitePageHref } from '../lib/websitePages'
 import { P } from '../store/planner'
 import { BillingSettings } from './BillingSettings'
 import '../styles/settings-layout.css'
@@ -352,7 +353,24 @@ function SettingsScreen({
             </div>
           </div>
         ))}
-        <LegalLinks className="settings-legal-links" />
+      </div>
+      <div className="settings-nav-footer">
+        <Button
+          asChild
+          noTooltip
+          variant="quiet"
+          className="settings-docs-link w-full justify-start gap-2 rounded-sm px-2 text-base"
+        >
+          {/* a new tab, or the system browser in the desktop app, keeps
+              unsent text on the page */}
+          <a href={websitePageHref(DOCS_PAGE.path)} target="_blank" rel="noopener noreferrer">
+            <Icon name="book" size={16} />
+            <span className="[overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
+              {DOCS_PAGE.title}
+            </span>
+            <Icon name="arrowUpRight" size={14} className="ml-auto" />
+          </a>
+        </Button>
       </div>
     </aside>
   )

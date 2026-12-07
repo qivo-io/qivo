@@ -1938,7 +1938,9 @@ async function openAccountMcp() {
   await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/settings/account`, {
     waitUntil: 'domcontentloaded',
   })
-  await app.getByRole('heading', { name: 'Your account', exact: true }).waitFor({ timeout: 45_000 })
+  await app
+    .getByRole('heading', { name: 'Your preferences', exact: true })
+    .waitFor({ timeout: 45_000 })
   const section = app.locator('[data-settings-account-section="mcp"]')
   if (await section.count()) await section.first().click()
   await app.locator(`[${MCP_ACCESS_MARKS.newToken}]`).waitFor()

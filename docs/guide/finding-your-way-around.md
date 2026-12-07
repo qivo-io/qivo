@@ -71,8 +71,9 @@ allows it.
 Organization settings and **Projects**, with **All projects**, **Archived
 projects**, **Archived tasks** ([Archiving](./the-task-window.md#archiving)) and
 **Deleted items** ([Deleted items](./how-work-is-organized.md#deleted-items)).
-Below them, for every role, are links to the [Terms of service](/terms/) and
-the [Privacy notice](/privacy/). In supported Windows and Linux desktop builds, **Desktop app** appears below
+The navigation ends, for every role, with **Documentation**, which opens this
+documentation in a new browser tab. **Your preferences** ends with links to the
+[Terms of service](/terms/) and the [Privacy notice](/privacy/). In supported Windows and Linux desktop builds, **Desktop app** appears below
 **Your preferences** for startup, tray and notification settings
 ([Desktop app](./qivo-in-one-minute.md#desktop-app)).
 Organization settings are **General**, **Billing**, **Users**,

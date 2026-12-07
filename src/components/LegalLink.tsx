@@ -1,5 +1,5 @@
 import { LEGAL_PAGES, type LegalPage } from '../../convex/lib/legalPages'
-import { legalPageHref } from '../lib/legalPages'
+import { websitePageHref } from '../lib/websitePages'
 
 const LINK_CLASS = 'whitespace-nowrap underline underline-offset-2 hover:text-text-1'
 
@@ -7,7 +7,12 @@ const LINK_CLASS = 'whitespace-nowrap underline underline-offset-2 hover:text-te
 // being filled in.
 export function LegalLink({ page }: { page: LegalPage }) {
   return (
-    <a href={legalPageHref(page)} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
+    <a
+      href={websitePageHref(LEGAL_PAGES[page].path)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={LINK_CLASS}
+    >
       {LEGAL_PAGES[page].title}
     </a>
   )

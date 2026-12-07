@@ -10,7 +10,7 @@
  * requires an explicit loopback development opt-in. */
 
 import type { AuthMailOutcome } from './lib/authMail'
-import { productionLegalPageUrl } from './lib/legalPages'
+import { LEGAL_PAGES, productionWebsiteUrl } from './lib/legalPages'
 import { address, localAuthEmailLogging, mailFrom, mailSendUrl } from './lib/mailConfig'
 
 /* Web-platform globals the Convex isolate provides; convex/tsconfig's lib is
@@ -74,7 +74,7 @@ type Letter = { to: string; subject: string; text: string; html: string }
 
 /* The line that tells a person who may have no account yet, and whose
  * address someone else gave Qivo, where the privacy notice is. */
-const PRIVACY_URL = productionLegalPageUrl('privacy')
+const PRIVACY_URL = productionWebsiteUrl(LEGAL_PAGES.privacy.path)
 const PRIVACY_LINE = "Qivo's privacy notice says how your data is used and how you can object:"
 const privacyText = `${PRIVACY_LINE} ${PRIVACY_URL}`
 const privacyHtml = `\n<p style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:#6a737d;max-width:36em">How Qivo uses your data: <a href="${PRIVACY_URL}" style="color:#6a737d">Privacy notice and your right to object</a></p>`
