@@ -83,9 +83,12 @@ describe('usageHints', () => {
     expect(pending.storage).toBe(
       'Storage for the new period is measured once the renewal is confirmed.',
     )
-    expect(usageHints({ ...usage, period_kind: 'paid', waived: true }, 'usd').api).toBe(
-      'API usage is not charged for this period. It will not be charged later.',
+    // a charge recorded before the waiver began stays in sight
+    const waived = usageHints({ ...usage, period_kind: 'paid', waived: true }, 'usd')
+    expect(waived.api).toBe(
+      'API usage is not charged at present. Recorded earlier this period: $2.00.',
     )
+    expect(waived.storage).toBe('Storage is not charged at present.')
     // a paid period without a plan currency shows no amounts and promises nothing
     expect(usageHints({ ...usage, period_kind: 'paid' }, undefined).api).toBe(
       'API charges are not shown, because the plan has no price.',
@@ -194,7 +197,7 @@ describe('usageHints for a period charged on its daily average', () => {
         'Extra storage charge recorded this period: $3.00, based on the storage measured for this period. Added to the invoice at the end of this period.',
       )
     expect(usageHints({ ...charged, ...daily(), waived: true }, 'usd').storage).toBe(
-      'Storage is not charged for this period. It will not be charged later.',
+      'Storage is not charged at present. Recorded earlier this period: $3.00.',
     )
     expect(usageHints({ ...charged, ...daily(), period_kind: 'pending' }, 'usd').storage).toBe(
       'Storage for the new period is measured once the renewal is confirmed.',

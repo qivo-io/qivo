@@ -690,8 +690,7 @@ export function NewOrganizationDialog({
               </div>
               {free && plan && (
                 <p id={`${ids}-free-hint`} className={cn(HINT, 'pl-6')}>
-                  Complimentary access until {billingDate(freeUntil(new Date()))}. An admin can then
-                  subscribe to {plan.name}.
+                  Complimentary access until {billingDate(freeUntil(new Date()))}.
                 </p>
               )}
             </div>

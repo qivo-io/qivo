@@ -157,8 +157,7 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
           </SettingsField>
           <SettingsField label="Subscription status" width={550}>
             <p className="text-base">
-              {BILLING_STATUS_LABELS[summary.status]}
-              {!summary.enabled ? ' (billing disabled)' : ''}
+              {summary.enabled ? BILLING_STATUS_LABELS[summary.status] : 'Billing not enabled'}
             </p>
             <FieldHint>
               {summary.writable ? 'Organization can edit.' : 'Organization is read-only.'}

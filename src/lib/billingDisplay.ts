@@ -84,11 +84,18 @@ export function usageHints(
       api: 'API calls are not charged while the renewal awaits confirmation.',
       storage: 'Storage for the new period is measured once the renewal is confirmed.',
     }
-  if (usage.waived)
+  if (usage.waived) {
+    // Usage is waived from the moment billing is off or access is granted,
+    // which can come after a charge of the same period was recorded.
+    const recorded = (cents: number) =>
+      cents > 0 && currency !== undefined
+        ? ` Recorded earlier this period: ${billingMoney(cents, currency)}.`
+        : ''
     return {
-      api: 'API usage is not charged for this period. It will not be charged later.',
-      storage: 'Storage is not charged for this period. It will not be charged later.',
+      api: `API usage is not charged at present.${recorded(usage.api_overage_cents)}`,
+      storage: `Storage is not charged at present.${recorded(usage.storage_overage_cents)}`,
     }
+  }
   if (currency === undefined)
     return {
       api: 'API charges are not shown, because the plan has no price.',
