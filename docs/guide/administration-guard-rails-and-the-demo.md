@@ -247,7 +247,8 @@ Admins can view the plan, billable accounts, renewal date and usage in
 payment activates access automatically.
 
 When billing is disabled, the page says so and the organization remains
-usable. When enabled, editing requires a paid subscription. Paused editing
+usable. When enabled, the page says whether the organization must subscribe
+to keep editing. Paused editing
 leaves existing readable work and personal settings available. Admins can
 still take access away while editing is paused. They can revoke any
 credential on [API access](#api-access), revoke or delete agent

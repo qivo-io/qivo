@@ -187,12 +187,15 @@ first step, and **Check again** on that screen then shows the form.
 
 Until that date, subscribing again keeps an organization whose subscription
 ended. An admin can stop a deletion an admin asked for with **Keep
-organization** while the organization has a subscription. If the deletion
-ended the subscription, subscribe again first. Qivo
+organization**. The button works once the organization could edit again
+without the deletion, so if the deletion ended a subscription, subscribe
+again first. Qivo
 does not start a deletion while the organization has a live subscription or
 a checkout that is still open.
 
-A new organization that has not completed checkout within 3 days is deleted.
+When **Billing** gives a new organization a date to complete checkout by, 3
+days after it was created, Qivo deletes the organization if checkout is not
+completed by then.
 
 ## Organization address
 
