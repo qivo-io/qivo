@@ -32,10 +32,9 @@ export function startProviderSignIn(returnURL: string): string {
   return url.href
 }
 
-function takePending(): Pending | null {
+function readPending(): Pending | null {
   try {
     const raw = localStorage.getItem(PENDING_KEY)
-    localStorage.removeItem(PENDING_KEY)
     const pending: unknown = raw ? JSON.parse(raw) : null
     return pending &&
       typeof pending === 'object' &&
@@ -50,14 +49,29 @@ function takePending(): Pending | null {
   }
 }
 
-/** Forgets this browser's pending provider sign-in, and answers whether a
-    return carrying `carried` belongs to it: the sign-in started less than
-    10 minutes ago, and the return carries its value, or in the desktop app
-    carries none. */
+function forgetPending() {
+  try {
+    localStorage.removeItem(PENDING_KEY)
+  } catch {
+    // The browser can deny storage access in a private context.
+  }
+}
+
+/** Answers whether a return carrying `carried` belongs to this browser's
+    pending provider sign-in: the sign-in started less than 10 minutes ago,
+    and the return carries its value, or in the desktop app carries none.
+    Forgets the sign-in when the return belongs to it or it ran out, and
+    keeps it for its own return otherwise. */
 export function claimProviderReturn(carried: string | null): boolean {
-  const pending = takePending()
-  if (!pending || Date.now() - pending.at > PENDING_MS) return false
-  return carried === (window.qivoDesktop ? null : pending.value)
+  const pending = readPending()
+  if (!pending) return false
+  if (Date.now() - pending.at > PENDING_MS) {
+    forgetPending()
+    return false
+  }
+  if (carried !== (window.qivoDesktop ? null : pending.value)) return false
+  forgetPending()
+  return true
 }
 
 /** Redeems the one-time token in this page's address when the return belongs

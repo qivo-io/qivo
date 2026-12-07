@@ -439,10 +439,16 @@ export function oauthHooks(ctx: GenericCtx<DataModel>) {
           delete body.dpop_bound_access_tokens
         }
       }
-      if (endpoint.path === '/sign-out') {
+      if (endpoint.path === '/sign-out' || endpoint.path === '/sign-in/social') {
         // The app's OAuth client adds the page's signed authorization request
         // to every POST, also a sign-out from the connect page. The provider
         // refuses it once it expires, and a sign-out resumes no authorization.
+        // A Google or Microsoft sign-in that kept it would resume the
+        // authorization at the provider's return, which would then land on
+        // a new consent address instead of the callbackURL, without the
+        // value the app checks before it redeems the return
+        // (src/lib/providerSignIn.ts). The app's redemption sends the request
+        // again and resumes the authorization there.
         const body = requestBody(endpoint.body)
         if (body) delete body.oauth_query
       }

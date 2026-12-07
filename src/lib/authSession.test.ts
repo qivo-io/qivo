@@ -65,6 +65,13 @@ function sharedStorage(): Storage {
   }
 }
 
+/** The consent page the server resumes the signed request `oauthQuery` at. */
+const consentPage = (oauthQuery: string) => {
+  const signed = new URLSearchParams(oauthQuery)
+  signed.set('sig', 'consent-signature')
+  return `https://app.example.test/app/~/connect?${signed}`
+}
+
 function authService(baseURL = SITE_URL) {
   const base = new URL(baseURL)
   const sessions = new Map<string, { email: string; id: string }>()
@@ -162,9 +169,18 @@ function authService(baseURL = SITE_URL) {
           : null,
       )
     }
+    /* The server answers as convex/tests/authData.test.ts shows it does: the
+       provider's page, and after it a return to the callbackURL with `ott`
+       added, also from the connection page. Redeeming the token with the
+       page's signed request resumes the authorization at the consent page,
+       whose request the server signs anew. */
     if (path === '/sign-in/social') {
-      socialRequests.push(await request.json())
-      return Response.json({ redirect: false, url: 'https://provider.example.test/authorize' })
+      const body = (await request.json()) as Record<string, unknown>
+      socialRequests.push(body)
+      return Response.json({
+        redirect: !body.disableRedirect,
+        url: 'https://provider.example.test/authorize',
+      })
     }
     if (path === '/cross-domain/one-time-token/verify') {
       const body = (await request.json()) as { token: string; oauth_query?: string }
@@ -176,13 +192,8 @@ function authService(baseURL = SITE_URL) {
       const headers = {
         'set-better-auth-cookie': `better-auth.session_token=${nextToken}; Path=/; Max-Age=3600; HttpOnly; Secure`,
       }
-      // The OAuth provider resumes a signed authorization request when the
-      // OTT sets a session cookie, so that return carries a redirect instead.
       if (body.oauth_query)
-        return Response.json(
-          { redirect: true, url: 'https://app.example.test/app/~/connect?resumed=1' },
-          { headers },
-        )
+        return Response.json({ redirect: true, url: consentPage(body.oauth_query) }, { headers })
       return Response.json(
         {
           session: {
@@ -444,7 +455,7 @@ describe('independent app and admin browser sessions', () => {
       expect(await redeemProviderReturn(app.authClient)).toBe(false)
       expect(service.oauthQueries.at(-1)).toBe(signed.toString())
       // the provider resumed the authorization
-      expect(window.location.href).toBe('https://app.example.test/app/~/connect?resumed=1')
+      expect(window.location.href).toBe(consentPage(signed.toString()))
       expect(saved(ADMIN_PREFIX)).toEqual(before)
       expect(await adminSocket.token()).toBe(`jwt:${adminToken}:operator@example.test`)
     },
@@ -500,6 +511,16 @@ describe('independent app and admin browser sessions', () => {
     },
   )
 
+  it("keeps this browser's sign-in waiting through another sign-in's return, so its own return still signs in", async () => {
+    const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
+    const callbackURL = startProviderSignIn('https://app.example.test/app')
+    window.location.href = othersReturn()
+    expect(await redeemProviderReturn(app.authClient)).toBe(true)
+    window.location.href = returnTo(callbackURL)
+    expect(await redeemProviderReturn(app.authClient)).toBe(false)
+    expect((await app.authClient.getSession(NO_QUERY)).data?.user.email).toBe('nora@example.test')
+  })
+
   it("signs the desktop app's window in with the return its shell loads, only while the window's own sign-in waits", async () => {
     Object.assign(window, { qivoDesktop: {} })
     const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
@@ -536,11 +557,8 @@ describe('independent app and admin browser sessions', () => {
       token: 'private-return-token',
     })
     expect(result.error).toBeNull()
-    expect(result.data).toEqual({
-      redirect: true,
-      url: 'https://app.example.test/app/~/connect?resumed=1',
-    })
-    expect(window.location.href).toBe('https://app.example.test/app/~/connect?resumed=1')
+    expect(result.data).toEqual({ redirect: true, url: consentPage(signed.toString()) })
+    expect(window.location.href).toBe(consentPage(signed.toString()))
     expect(service.oauthQueries.at(-1)).toBe(signed.toString())
     const current = await app.authClient.getSession(NO_QUERY)
     expect(current.data?.user.email).toBe('nora@example.test')

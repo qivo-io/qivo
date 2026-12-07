@@ -1,9 +1,11 @@
 /* Better Auth keeps none of the personal data lib/authData.ts lists, and
  * neither a provider's return nor an authorization the browser opens sets a
- * cookie in the browser. The sign-in cases drive the real auth HTTP handler
- * through Google's and Microsoft's code flows, with only the providers'
- * network boundary mocked, and read the component's raw rows, where an
- * absent field stays absent. */
+ * cookie in the browser. A Google sign-in on the connection page returns to
+ * that page's own address, whose value the app checks before it redeems the
+ * return. The sign-in cases drive the real auth HTTP handler through Google's
+ * and Microsoft's code flows, with only the providers' network boundary
+ * mocked, and read the component's raw rows, where an absent field stays
+ * absent. */
 /// <reference types="vite/client" />
 
 import { generateCodeChallenge } from 'better-auth/oauth2'
@@ -123,25 +125,64 @@ const redeem = (t: T, callback: Response) =>
     }),
   })
 
-describe('sign-in stores no provider tokens, picture or request metadata', () => {
-  let network: ReturnType<typeof providerNetwork>
-  beforeEach(() => {
-    vi.stubEnv('SITE_URL', APP)
-    vi.stubEnv('BETTER_AUTH_SECRET', 'test-only-auth-data-secret-at-least-32-characters')
-    vi.stubEnv('APP_MODE', '')
-    vi.stubEnv('GOOGLE_CLIENT_ID', 'test-google-client')
-    vi.stubEnv('GOOGLE_CLIENT_SECRET', 'test-google-secret')
-    vi.stubEnv('MICROSOFT_CLIENT_ID', 'test-microsoft-client')
-    vi.stubEnv('MICROSOFT_CLIENT_SECRET', 'test-microsoft-secret')
-    network = providerNetwork()
-    vi.stubGlobal('fetch', network)
+let network: ReturnType<typeof providerNetwork>
+beforeEach(() => {
+  vi.stubEnv('SITE_URL', APP)
+  vi.stubEnv('BETTER_AUTH_SECRET', 'test-only-auth-data-secret-at-least-32-characters')
+  vi.stubEnv('APP_MODE', '')
+  vi.stubEnv('GOOGLE_CLIENT_ID', 'test-google-client')
+  vi.stubEnv('GOOGLE_CLIENT_SECRET', 'test-google-secret')
+  vi.stubEnv('MICROSOFT_CLIENT_ID', 'test-microsoft-client')
+  vi.stubEnv('MICROSOFT_CLIENT_SECRET', 'test-microsoft-secret')
+  network = providerNetwork()
+  vi.stubGlobal('fetch', network)
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+/* The session cookie an answer gives the app's own cookie jar. */
+const sessionCookie = (answer: Response) => {
+  const cookie = answer.headers
+    .get('set-better-auth-cookie')
+    ?.match(/__Secure-better-auth\.session_token=[^;]+/)?.[0]
+  if (!cookie) throw new Error('the answer gave no session cookie')
+  return cookie
+}
+
+/* An assistant, registered as MCP clients register. */
+async function registerAssistant(t: T) {
+  const registered = await t.fetch('/api/auth/oauth2/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Assistant',
+      redirect_uris: [ASSISTANT],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+    }),
   })
-  afterEach(() => {
-    vi.unstubAllEnvs()
-    vi.unstubAllGlobals()
-    vi.useRealTimers()
+  return ((await registered.json()) as { client_id: string }).client_id
+}
+
+/* The assistant's authorization request, as the address it opens. */
+const assistantRequest = async (client_id: string, extra: Record<string, string> = {}) =>
+  new URLSearchParams({
+    client_id,
+    redirect_uri: ASSISTANT,
+    response_type: 'code',
+    scope: 'qivo:read',
+    state: 'assistant-state',
+    code_challenge: await generateCodeChallenge('assistant-verifier-'.repeat(3)),
+    code_challenge_method: 'S256',
+    resource: mcpResource(),
+    ...extra,
   })
 
+describe('sign-in stores no provider tokens, picture or request metadata', () => {
   it('a Google sign-up keeps the login and leaves the provider data out', async () => {
     const t = newT()
     await signIn(t, 'google')
@@ -193,33 +234,10 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
     const verified = await redeem(t, callback)
     const { user } = (await verified.json()) as { user: { id: string } }
     // the session cookie a browser still holds from a return that set one
-    const cookie = verified.headers
-      .get('set-better-auth-cookie')
-      ?.match(/__Secure-better-auth\.session_token=[^;]+/)?.[0]
-    if (!cookie) throw new Error('the one-time token answered no session cookie')
+    const cookie = sessionCookie(verified)
     await plantSeat(t, { org_id: f.org.id, auth_user_id: user.id, email: 'ana@example.test' })
-    const registered = await t.fetch('/api/auth/oauth2/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        client_name: 'Assistant',
-        redirect_uris: [ASSISTANT],
-        token_endpoint_auth_method: 'none',
-        grant_types: ['authorization_code', 'refresh_token'],
-        response_types: ['code'],
-      }),
-    })
-    const { client_id } = (await registered.json()) as { client_id: string }
-    const query = new URLSearchParams({
-      client_id,
-      redirect_uri: ASSISTANT,
-      response_type: 'code',
-      scope: 'qivo:read',
-      state: 'assistant-state',
-      code_challenge: await generateCodeChallenge('assistant-verifier-'.repeat(3)),
-      code_challenge_method: 'S256',
-      resource: mcpResource(),
-    })
+    const client_id = await registerAssistant(t)
+    const query = await assistantRequest(client_id)
     // Better Auth renews a session last refreshed more than a day ago
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * DAY_MS })
     const authorized = await t.fetch(`/api/auth/oauth2/authorize?${query}`, {
@@ -426,5 +444,133 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
     expect((await request('/account-info', 'GET')).status).toBe(404)
     // the session route beside them still answers
     expect((await request('/get-session', 'GET')).status).toBe(200)
+  })
+})
+
+/* What a browser sends when it opens a page. Better Auth answers it with a
+ * redirect, and a request from the app's code with JSON. */
+const PAGE = {
+  'User-Agent': BROWSER,
+  Accept: 'text/html,application/xhtml+xml',
+  'Sec-Fetch-Mode': 'navigate',
+}
+/* What the app sends, with its own cookie jar. */
+const fromApp = (cookie = '') => ({
+  'Content-Type': 'application/json',
+  Origin: APP,
+  'User-Agent': BROWSER,
+  'Better-Auth-Cookie': cookie,
+})
+const SIGN_IN_VALUE = '0123456789abcdef'.repeat(4)
+
+/* Ana, who signs in with Google, with a seat in an organization. Answers her
+ * login and the session cookie of that first sign-in. */
+async function anaWithSeat(t: T) {
+  const f = await withOrg(t)
+  const verified = await redeem(t, (await signIn(t, 'google')).callback)
+  const { user } = (await verified.json()) as { user: { id: string } }
+  await plantSeat(t, { org_id: f.org.id, auth_user_id: user.id, email: 'ana@example.test' })
+  return { userId: user.id, cookie: sessionCookie(verified) }
+}
+
+/* A browser opens the assistant's authorization `query`, signs in with Google
+ * on the connection page it is sent to, and comes back, and the app redeems
+ * the return's one-time token as src/lib/providerSignIn.ts does. `cookie` is a
+ * session cookie the browser holds for the API's domain. */
+async function connectWithGoogle(t: T, query: URLSearchParams, cookie?: string) {
+  const authorized = await t.fetch(`/api/auth/oauth2/authorize?${query}`, {
+    headers: { ...PAGE, ...(cookie ? { Cookie: cookie } : {}) },
+  })
+  expect(authorized.status).toBe(302)
+  const signInPage = new URL(authorized.headers.get('location') ?? '')
+  const signed = signInPage.search.slice(1)
+  const callbackURL = `${APP}/app/~/connect?${signed}&qivo_sign_in=${SIGN_IN_VALUE}`
+  const start = await t.fetch('/api/auth/sign-in/social', {
+    method: 'POST',
+    headers: fromApp(),
+    // the app's OAuth client adds the page's signed request to every POST
+    body: JSON.stringify({
+      provider: 'google',
+      callbackURL,
+      errorCallbackURL: callbackURL,
+      oauth_query: signed,
+    }),
+  })
+  expect(start.status, await start.clone().text()).toBe(200)
+  const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state')
+  const returned = await t.fetch(
+    `/api/auth/callback/google?code=test-code&state=${encodeURIComponent(state ?? '')}`,
+    { headers: PAGE },
+  )
+  expect(returned.status).toBe(302)
+  const landing = new URL(returned.headers.get('location') ?? '')
+  const ott = landing.searchParams.get('ott')
+  // the app takes both out of the address, and its OAuth client sends the rest
+  landing.searchParams.delete('ott')
+  landing.searchParams.delete('qivo_sign_in')
+  const redeemed = await t.fetch('/api/auth/cross-domain/one-time-token/verify', {
+    method: 'POST',
+    headers: fromApp(),
+    body: JSON.stringify({ token: ott, oauth_query: landing.search.slice(1) }),
+  })
+  expect(redeemed.status, await redeemed.clone().text()).toBe(200)
+  const resumed = (await redeemed.json()) as { redirect: boolean; url: string }
+  expect(resumed.redirect).toBe(true)
+  return {
+    signInPage,
+    callbackURL: new URL(callbackURL),
+    returned: new URL(returned.headers.get('location') ?? ''),
+    cookie: sessionCookie(redeemed),
+    resumed: new URL(resumed.url),
+  }
+}
+
+/* Ana approves the request the consent page at `page` shows. */
+async function approve(t: T, cookie: string, page: URL) {
+  const accepted = await t.fetch('/api/auth/oauth2/consent', {
+    method: 'POST',
+    headers: fromApp(cookie),
+    body: JSON.stringify({ accept: true, oauth_query: page.search.slice(1) }),
+  })
+  expect(accepted.status, await accepted.clone().text()).toBe(200)
+  return new URL(((await accepted.json()) as { url: string }).url)
+}
+
+const where = (url: URL) => `${url.origin}${url.pathname}`
+
+describe('a Google sign-in on the connection page', () => {
+  it('returns to the connection page with its value, and the redemption resumes the authorization at consent for the person who signed in', async () => {
+    const t = newT()
+    const { userId } = await anaWithSeat(t)
+    const client_id = await registerAssistant(t)
+    const { signInPage, callbackURL, returned, cookie, resumed } = await connectWithGoogle(
+      t,
+      await assistantRequest(client_id),
+    )
+    expect(where(signInPage)).toBe(`${APP}/app/~/connect`)
+    expect(where(returned)).toBe(where(callbackURL))
+    expect(returned.searchParams.get('ott')).toMatch(/^[\w-]{32}$/)
+    returned.searchParams.delete('ott')
+    expect([...returned.searchParams]).toEqual([...callbackURL.searchParams])
+    expect(where(resumed)).toBe(`${APP}/app/~/connect`)
+    expect(await t.run((ctx) => ctx.db.query('oauth_connections').collect())).toMatchObject([
+      { auth_user_id: userId, client_id },
+    ])
+    const granted = await approve(t, cookie, resumed)
+    expect(where(granted)).toBe(ASSISTANT)
+    expect(granted.searchParams.get('code')).toMatch(/.+/)
+  })
+
+  it('asks a signed-in browser to sign in again, and does not ask again after the Google sign-in', async () => {
+    const t = newT()
+    const { cookie } = await anaWithSeat(t)
+    const { signInPage, resumed } = await connectWithGoogle(
+      t,
+      await assistantRequest(await registerAssistant(t), { prompt: 'login' }),
+      cookie,
+    )
+    expect(signInPage.searchParams.get('prompt')).toBe('login')
+    expect(where(resumed)).toBe(`${APP}/app/~/connect`)
+    expect(resumed.searchParams.get('prompt')).toBeNull()
   })
 })
