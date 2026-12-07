@@ -159,8 +159,12 @@ describe('fail-closed: every action refuses everyone but an operator', () => {
     it(`${name}: a signed-in org admin and an anonymous caller are refused`, async () => {
       const t = newT()
       const f = await withOrg(t)
-      await expectRefusal(CALLS[name](as(t, f.admin), f), 'forbidden', /platform admins only/)
-      await expectRefusal(CALLS[name](t, f), 'forbidden', /platform admins only/)
+      await expectRefusal(
+        CALLS[name](as(t, f.admin), f),
+        'forbidden',
+        /Qivo IT administrators only/,
+      )
+      await expectRefusal(CALLS[name](t, f), 'forbidden', /Qivo IT administrators only/)
     })
 
     it(`${name}: an operator on a demo deployment is refused`, async () => {

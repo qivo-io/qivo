@@ -79,7 +79,7 @@ async function requireOperator(ctx: MutationCtx, authId: string) {
       .withIndex('by_auth_user', (q) => q.eq('auth_user_id', authId))
       .first())
   )
-    throw forbidden('not a platform operator')
+    throw forbidden('not a Qivo IT administrator')
 }
 
 export const uploadUrl = platformMutation({

@@ -204,7 +204,7 @@ describe('aggregate demo report transport', () => {
     await expectRefusal(
       as(t, fixture.admin).query(api.adminDemo.metrics, {}),
       'forbidden',
-      /not a platform operator/,
+      /not a Qivo IT administrator/,
     )
     await t.run((ctx) =>
       ctx.db.insert('platform_admins', {

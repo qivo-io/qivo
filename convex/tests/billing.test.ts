@@ -447,7 +447,7 @@ describe('billing authority and plan versions', () => {
     await expectRefusal(
       as(t, f.admin).mutation(setDefaultPlan, { plan_id: 'anything' }),
       'forbidden',
-      /operator/,
+      /Qivo IT administrator/,
     )
   })
 
@@ -673,7 +673,7 @@ describe('complimentary access and paid expiry', () => {
     await expectRefusal(
       as(t, f.admin).action(checkout, { org_id: f.org.id }),
       'rule',
-      /free access is still active/,
+      /complimentary access is still active/,
     )
     vi.setSystemTime('2027-02-28T10:29:59.999Z')
     await createTask(t, f, 'Last millisecond of grant')
@@ -691,7 +691,7 @@ describe('complimentary access and paid expiry', () => {
     await expectRefusal(
       as(t, f.admin).mutation(grant, { org_id: f.org.id, months: 6 }),
       'forbidden',
-      /operator/,
+      /Qivo IT administrator/,
     )
     await expectRefusal(
       operator.mutation(grant, { org_id: f.org.id, months: 0.5 }),

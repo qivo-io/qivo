@@ -13,7 +13,12 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
-import { billingDate, billingError, billingMoney } from '@/lib/billingDisplay'
+import {
+  BILLING_STATUS_LABELS,
+  billingDate,
+  billingError,
+  billingMoney,
+} from '@/lib/billingDisplay'
 import { convex } from '@/lib/convex'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
@@ -152,8 +157,7 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
           </SettingsField>
           <SettingsField label="Subscription status" width={550}>
             <p className="text-base">
-              {summary.status.replaceAll('_', ' ')}
-              {!summary.enabled ? ' (billing disabled)' : ''}
+              {summary.enabled ? BILLING_STATUS_LABELS[summary.status] : 'Billing not enabled'}
             </p>
             <FieldHint>
               {summary.writable ? 'Organization can edit.' : 'Organization is read-only.'}
@@ -179,7 +183,7 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
             </SettingsField>
           )}
           {summary.complimentary_until && (
-            <SettingsField label="Free access ends">
+            <SettingsField label="Complimentary access ends">
               <p className="text-base">{billingDate(summary.complimentary_until)}</p>
             </SettingsField>
           )}
@@ -269,7 +273,7 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
                   data-grant-complimentary
                   disabled={busy || !canGrant}
                 >
-                  {busy ? 'Saving…' : 'Grant six months free'}
+                  {busy ? 'Saving…' : 'Grant six months of complimentary access'}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent size="sm" onCloseAutoFocus={giveFocusBack(grantButton)}>
@@ -300,7 +304,9 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
-            {!summary.plan && <FieldHint>Assign a plan before granting free access.</FieldHint>}
+            {!summary.plan && (
+              <FieldHint>Assign a plan before granting complimentary access.</FieldHint>
+            )}
             {summary.portal_available && (
               <FieldHint>
                 Complimentary grants are available before a subscription is created.

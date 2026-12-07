@@ -336,7 +336,7 @@ The demo erases files at once.
 Files in Deleted items count toward the organization's storage until they
 are deleted for good. That includes the storage measured at the start of a
 paid period, which its storage charge uses
-([Billing and free access](./administration-guard-rails-and-the-demo.md#billing-and-free-access)).
+([Billing](./administration-guard-rails-and-the-demo.md#billing)).
 The organization export includes the Deleted items Qivo still keeps, in a
 folder of their own
 ([Export data](./organization-and-team-settings.md#export-data)).

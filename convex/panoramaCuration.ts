@@ -69,7 +69,7 @@ async function requireOperator(ctx: QueryCtx, authId: string) {
       .withIndex('by_auth_user', (q) => q.eq('auth_user_id', authId))
       .first())
   )
-    throw forbidden('not a platform operator')
+    throw forbidden('not a Qivo IT administrator')
 }
 
 async function requireKey(ctx: QueryCtx, id: string) {

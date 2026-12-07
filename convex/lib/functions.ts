@@ -148,7 +148,7 @@ async function loadOperator(ctx: QueryCtx) {
     .query('platform_admins')
     .withIndex('by_auth_user', (q) => q.eq('auth_user_id', identity.subject))
     .unique()
-  if (!operator) throw forbidden('not a platform operator')
+  if (!operator) throw forbidden('not a Qivo IT administrator')
   return { authUserId: identity.subject, operator }
 }
 
@@ -336,7 +336,7 @@ const operatorCheckRef = makeFunctionReference<
 /* Operator console ACTIONS (adminAuth.ts). Actions have no ctx.db, so the
  * gate runs as an internal query the caller's identity propagates into —
  * adminAuth.operatorCheck, which folds the anonymous and non-operator callers
- * into the edge's ONE 403 sentence ('platform admins only'; platformQuery/
+ * into the edge's ONE 403 sentence ('Qivo IT administrators only'; platformQuery/
  * platformMutation above keep their two-sentence pair — both surfaces are
  * pinned by tests). The audit email comes off the component user row by id,
  * not the session (lib/authUser.ts would demand a live session, which

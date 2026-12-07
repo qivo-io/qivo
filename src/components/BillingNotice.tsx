@@ -76,7 +76,7 @@ export function BillingNotice({
     >
       <p className="min-w-0 text-sm text-text-1">
         {freeEnding
-          ? `Free access for ${orgName} ends ${billingDate(status.complimentary_until)}. Subscribe when it ends to continue editing.`
+          ? `Complimentary access for ${orgName} ends ${billingDate(status.complimentary_until)}. Subscribe when it ends to continue editing.`
           : status.status === 'past_due'
             ? `Payment for ${orgName} needs attention. Update the payment method in Billing.`
             : status.status === 'pending' && status.checkout_due_at

@@ -1248,11 +1248,11 @@ function AgentAccess() {
         <div className="min-w-0">
           <h2 className="text-md font-semibold">Agent access</h2>
           <p className="mt-1 max-w-2xl text-sm text-text-2">
-            Issue scoped keys for agents that can propose and precheck images. Only operators can
-            approve or schedule them.
+            Issue scoped keys for agents that can propose and precheck images. Only Qivo IT
+            administrators can approve or schedule them.
           </p>
         </div>
-        <Badge kind="muted">Operator controlled</Badge>
+        <Badge kind="muted">Controlled by Qivo IT administrators</Badge>
       </div>
       <Card className="gap-2 p-5">
         <h2 className="text-md font-semibold">Agent access keys</h2>

@@ -12,7 +12,7 @@ shell for Windows and Linux.
 
 ## Architecture
 
-Vite, React and TypeScript provide the planner and operator console.
+Vite, React and TypeScript provide the planner and Qivo Admin.
 Tailwind and locally owned shadcn components share the application design system.
 Convex hosts the database, functions and storage; Better Auth provides sign-in
 and browser-approved MCP connections. Polar supports optional billing.
@@ -26,7 +26,7 @@ contracts are in [docs/rest-api.md](docs/rest-api.md) and [docs/mcp.md](docs/mcp
 The agent guides `llms.txt`, `skill.md` and `auth.md` are in `public/`.
 
 A deployment serves the website at `/`, `/docs/`, `/pricing/`, `/terms/` and
-`/privacy/`, the planner at `/app` and the operator console at `/admin`. See
+`/privacy/`, the planner at `/app` and Qivo Admin at `/admin`. See
 [website/README.md](website/README.md).
 
 ## Development
@@ -64,7 +64,7 @@ They keep data, except that Convex deletes a branch preview's backend 3 days
 after the branch's last push.
 
 After configuring your development backend, `npm run dev` runs Convex and Vite
-on port 5199. `/` redirects to the planner at `/app`, and the operator console
+on port 5199. `/` redirects to the planner at `/app`, and Qivo Admin
 is `/admin`. Configure the backend `SITE_URL` to the exact development origin.
 To see the website, run `npm run build` and then `npm run preview`.
 

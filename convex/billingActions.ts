@@ -146,7 +146,7 @@ export const reserveCheckout = internalMutation({
     require(plan?.polar_product_id, rule('This plan is not connected to checkout yet.'))
     const now = isoNow()
     require(!sub.complimentary_until || sub.complimentary_until <= now, rule(
-      'Your free access is still active. Subscribe when it ends.',
+      'Your complimentary access is still active. Subscribe when it ends.',
     ))
     require(!sub.polar_subscription_id || sub.status === 'canceled', rule(
       'This organization already has a subscription. Use Manage billing.',

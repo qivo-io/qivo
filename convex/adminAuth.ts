@@ -66,12 +66,12 @@ export const operatorCheck = internalQuery({
   handler: async (ctx): Promise<{ auth_user_id: string }> => {
     refuseDemoFeature()
     const identity = await ctx.auth.getUserIdentity()
-    if (identity === null) throw forbidden('platform admins only')
+    if (identity === null) throw forbidden('Qivo IT administrators only')
     const operator = await ctx.db
       .query('platform_admins')
       .withIndex('by_auth_user', (q) => q.eq('auth_user_id', identity.subject))
       .unique()
-    if (operator === null) throw forbidden('platform admins only')
+    if (operator === null) throw forbidden('Qivo IT administrators only')
     return { auth_user_id: identity.subject }
   },
 })
@@ -533,7 +533,7 @@ export const deleteOrphanLogin = internalMutation({
       .first()
     if (operator !== null) {
       throw conflict(
-        'that login is a platform operator; run admin:removeOperator first',
+        'that login is a Qivo IT administrator; run admin:removeOperator first',
         'operator_login',
       )
     }

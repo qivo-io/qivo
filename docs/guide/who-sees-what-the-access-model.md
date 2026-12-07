@@ -76,7 +76,7 @@ removes the member at once. A message then says who can no longer see how
 many of their tasks, so a project lead can reassign them. A caller who may
 reassign but not keep people as Viewers gets that message too. An
 organization admin removes access the same way while billing or a pending
-deletion pauses editing ([Billing and free access](./administration-guard-rails-and-the-demo.md#billing-and-free-access)).
+deletion pauses editing ([Billing](./administration-guard-rails-and-the-demo.md#billing)).
 
 Only organization admins and the named project lead can manage sharing and
 invitations, and only people can change sharing, never agents. Renaming,
@@ -162,7 +162,7 @@ open it, and deleting a task for good deletes its history.
 Organization admins add people through **Organization → Users**. There is no
 purchased-seat limit on adding or reactivating users, though online billing
 supports up to 1,000 active billable users ([Limits](./limits.md)). Billing counts active
-users at renewal, including pending invitations ([Billing and free access](./administration-guard-rails-and-the-demo.md#billing-and-free-access)). Signing up does not
+users at renewal, including pending invitations ([Billing](./administration-guard-rails-and-the-demo.md#billing)). Signing up does not
 let someone join your organization without an invitation.
 
 ## Creating projects and sub-projects

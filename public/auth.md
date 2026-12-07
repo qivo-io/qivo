@@ -278,5 +278,5 @@ old one.
   success alone does not establish that the operation succeeded.
 
 See the [automation guide](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/)
-for product context. Separate operator-issued `qvc_` curation keys cannot
-access organization projects or MCP tools.
+for product context. Separate `qvc_` curation keys, issued by a Qivo IT
+administrator, cannot access organization projects or MCP tools.

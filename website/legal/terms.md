@@ -1,4 +1,4 @@
-*Effective 6 December 2026*
+*Effective 7 December 2026*
 
 Qivo is provided by Techqi AB, organisation number 559535-1023, VAT number
 SE559535102301, at Ostra Torpavagen 101 L1401, 41650 Gothenburg, Sweden.
@@ -38,12 +38,11 @@ cancels them in **Billing**.
 You may cancel at any time. Cancellation takes effect at the end of the current
 billing period, and the service contract ends then. Charges already incurred
 remain payable. We may pause editing for overdue payments. When a subscription
-ends, or when complimentary access ends without one, your workspace stays
-read-only for 30 days so organisation admins can export it. We then delete it.
-An organisation admin can also delete the organisation in its settings. This
-ends any subscription immediately and starts the 30 days. We delete a new
-organisation that has not completed checkout within 3 days, unless it has
-complimentary access.
+ends, your workspace stays read-only for 30 days so organisation admins can
+export it. We then delete it. An organisation admin can also delete the
+organisation in its settings. This ends any subscription immediately and starts
+the 30 days. We may delete an organisation that has not completed checkout by
+the date shown in Billing.
 
 Fees are not refundable, including when an organisation is deleted before its
 billing period ends, except as required by law, under Polar's buyer terms or as
@@ -199,8 +198,8 @@ that it keeps.
   refused when access cannot be established.
 - Passwords, API keys and access tokens are stored only as hashes.
 - Files are served only after an access check, through links that expire.
-- Only the Qivo IT administrator can use our administration console, and changes
-  made in it are recorded.
+- Only the Qivo IT administrator can use Qivo Admin, our administration console,
+  and changes made in it are recorded.
 - Changes reach the service as tested releases.
 
 *Requests and notices.* Send instructions and requests under this agreement to

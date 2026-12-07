@@ -561,7 +561,7 @@ describe('manual background library uploads', () => {
         auth_user_id: authId,
       }),
       'forbidden',
-      /operator/,
+      /Qivo IT administrator/,
     )
     expect(await images(t)).toEqual([])
     expect(await state(t)).toBeNull()

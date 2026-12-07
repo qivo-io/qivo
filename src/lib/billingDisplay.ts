@@ -6,6 +6,18 @@ import type {
   StorageProjectRow,
 } from '../../convex/lib/billingTypes'
 
+export const BILLING_STATUS_LABELS: Record<BillingDetails['status'], string> = {
+  unconfigured: 'Not configured',
+  pending: 'Subscription required',
+  complimentary: 'Complimentary access',
+  active: 'Active',
+  trialing: 'Trial',
+  past_due: 'Payment overdue',
+  canceled: 'Canceled',
+  unpaid: 'Payment required',
+  paused: 'Paused',
+}
+
 export function billingError(cause: unknown): string {
   if (cause instanceof ConvexError) {
     const data = cause.data
@@ -72,10 +84,22 @@ export function usageHints(
       api: 'API calls are not charged while the renewal awaits confirmation.',
       storage: 'Storage for the new period is measured once the renewal is confirmed.',
     }
-  if (usage.waived || currency === undefined)
+  if (usage.waived) {
+    // Usage is waived from the moment billing is off or access is granted,
+    // which can come after a charge of the same period was recorded.
+    const recorded = (cents: number) =>
+      cents > 0 && currency !== undefined
+        ? ` Recorded earlier this period: ${billingMoney(cents, currency)}.`
+        : ''
     return {
-      api: 'API usage is covered by free access. It will not be charged later.',
-      storage: 'Storage is covered by free access. It will not be charged later.',
+      api: `API usage is not charged at present.${recorded(usage.api_overage_cents)}`,
+      storage: `Storage is not charged at present.${recorded(usage.storage_overage_cents)}`,
+    }
+  }
+  if (currency === undefined)
+    return {
+      api: 'API charges are not shown, because the plan has no price.',
+      storage: 'Storage charges are not shown, because the plan has no price.',
     }
   const api = `Extra API charges recorded this period: ${billingMoney(usage.api_overage_cents, currency)}. Added to the invoice at the end of this period.`
   const charge = billingMoney(usage.storage_overage_cents, currency)
