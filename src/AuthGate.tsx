@@ -582,12 +582,12 @@ export function AuthGate() {
   async function social(provider: 'azure' | 'google') {
     // A connection page whose address holds no signed request can connect
     // nothing, so it says so before a trip to the provider.
+    clearMessages()
     if (connection && !connection.oauthQuery) {
       showError(CONNECTION_REQUEST_INVALID, 'oauth')
       return
     }
     setOauth(provider)
-    clearMessages()
     try {
       const desktop = window.qivoDesktop
       const callbackURL = startProviderSignIn(

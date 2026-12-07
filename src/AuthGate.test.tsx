@@ -450,6 +450,19 @@ describe('a connection request that is invalid or has run out', () => {
     await vi.waitFor(() => expect(alert()).toBe(INVALID))
     expect(auth.social).not.toHaveBeenCalled()
   })
+
+  it('takes an earlier note off the screen when it says so', async () => {
+    stubLocation('http://localhost:3000/app/~/connect?client_id=example')
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await type(field('auth-email'), 'ada@example.com')
+    await press('[data-auth-forgot]')
+    await submit(field('reset-email'))
+    await vi.waitFor(() => expect(container.textContent).toContain('receive a reset link'))
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
+    expect(container.textContent).not.toContain('receive a reset link')
+  })
 })
 
 /* The sign-out holds in this browser whatever the server answers
