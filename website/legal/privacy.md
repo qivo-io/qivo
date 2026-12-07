@@ -6,19 +6,16 @@ Gothenburg, Sweden, provides Qivo. Contact support@qivo.io.
 **Our role.** We are the controller for the personal data we use for the
 purposes below. Customers are the controllers of the content in their
 workspaces. We process that content on their behalf under the data processing
-agreement in our [terms of service](/terms/#data-processing-agreement), and their own privacy information
-applies to it.
+agreement in our [terms of service](/terms/#data-processing-agreement).
 
 **What we collect.** Names, email addresses, pictures you upload, account and
 sign-in details, organisation memberships and roles, billing and usage records,
 support emails, content reports, records of administrative and security actions,
 and technical data such as IP addresses and browser details. It comes from you,
-organisations you belong to or are invited to, our Qivo IT administrator when
-they set up an organisation, people who report content, Polar, and Google or
-Microsoft if you sign in with them. From Google or Microsoft we keep your name,
-email address and whether it is verified, and your account identifier. From
-Microsoft we also keep the identifier of the Microsoft organisation your account
-belongs to.
+organisations you belong to or are invited to, people who report content, Polar,
+and Google or Microsoft if you sign in with them. From Google or Microsoft we
+keep your name, email address and account identifier, and from Microsoft the
+identifier of your account's Microsoft organisation.
 
 **Why we use it.** If you are personally the customer, we use your account and
 billing data to perform our contract with you. Otherwise we rely on our
@@ -33,39 +30,32 @@ You do not have to give us personal data, but without an email address we cannot
 create an account.
 
 **Browser storage.** Qivo stores sign-in details, settings, cached pictures and
-other data the app needs to work in your browser or desktop app. They are needed
-to provide the service.
+other data the app needs to work in your browser or desktop app.
 
-**Demo.** The demo asks for no name or email. When you create a demo workspace,
-we note your browser type and operating system to measure demand for the demo
-and its cost.
+**Demo.** When you create a demo workspace, we note your browser type and
+operating system to measure demand for the demo and its cost.
 
 **Recipients.** Convex hosts our database and files, Vercel hosts the website
 and app, Lettermint sends our service emails, and Fastmail hosts our support
 mailbox. Polar sells paid subscriptions as merchant of record and handles
-payments under its own [privacy policy](https://polar.sh/legal/privacy-policy). When an organisation admin starts a
-checkout, we give Polar the organisation's name, the number of seats and that
-admin's email address, and afterwards the seats and usage to bill. Users of
-organisations you belong to or are invited to, and the services you or they
-connect, receive data according to their access.
+payments under its own [privacy policy](https://polar.sh/legal/privacy-policy).
+Users of organisations you belong to or are invited to, and the services you or
+they connect, receive data according to their access.
 
-**Retention.** We keep account data until the account is deleted. A picture you
-replace or remove, or that belonged to a deleted account, is erased from our
-storage within 7 days. Lettermint keeps copies of our service emails for 28 days
-and delivery statistics for 90 days. We keep support emails, content reports and
-records of administrative and security actions for 90 days, unless we need them
-longer for a legal claim, to show that we followed a customer's instruction or
-to document a personal data breach. We keep billing records until the customer's
-organisation is deleted, and accounting records until the end of the seventh
-year after the calendar year in which the financial year ended, as the Swedish
-Bookkeeping Act requires. Our hosting providers keep request logs for us, which
-include IP addresses, for up to 30 days. Backup copies expire on our providers'
-own schedules, which are 30 days at most where they publish them. Our providers
-do not all publish when an expired copy is erased, or how long they keep
-disaster-recovery copies. Fastmail keeps the support mailbox's logs for up to
-375 days. Demo workspaces and their temporary logins expire 24 hours after they
-start and are then deleted. After that we keep only totals, and delete daily
-totals after 800 days.
+**Retention.** We keep account data until the account is deleted. A picture that
+is replaced or removed is erased from our storage within 7 days. Lettermint
+keeps copies of our service emails and delivery statistics for up to 90 days. We
+keep support emails, content reports and records of administrative and security
+actions for 90 days, unless we need them longer for a legal claim, to show that
+we followed a customer's instruction or to document a personal data breach. We
+keep billing records until the customer's organisation is deleted, and
+accounting records for the seven years that the Swedish Bookkeeping Act
+requires. Our hosting providers keep request logs for us, which include IP
+addresses, for up to 30 days. Backup copies expire on our providers' own
+schedules, which are 30 days at most where they publish them. They do not
+publish every schedule. Fastmail keeps the support mailbox's logs for up to 375
+days. Demo workspaces and their temporary logins expire 24 hours after they
+start and are then deleted. After that we keep only totals.
 
 **Transfers.** Some of our providers are in the United States and Australia.
 These transfers rely on the EU standard contractual clauses or, for certified
