@@ -20,6 +20,12 @@ import { auditActionLabel } from '../../../convex/lib/auditActions'
 import { type AuditRow, auditLog, listOrgNames } from '../api'
 import { AdminEmptyState, AdminPageHeader, AdminToolbar, ErrorNote, Loading } from '../ui'
 
+/* Billing actions taken in Qivo Admin store this word in place of the
+   administrator's address (convex/adminBilling.ts). */
+const STORED_ADMIN_ACTOR = 'operator'
+const actorLabel = (actor: string) =>
+  actor === STORED_ADMIN_ACTOR ? 'Qivo IT administrator' : actor
+
 export function Audit() {
   const [rows, setRows] = useState<AuditRow[] | null>(null)
   // the cursor of the next older page, null when every entry is loaded
@@ -86,7 +92,7 @@ export function Audit() {
             ? JSON.stringify(row.detail)
             : ''
         return [
-          row.actor_email,
+          actorLabel(row.actor_email),
           auditActionLabel(row.action),
           orgNames[row.target_org_id ?? ''] ?? '',
           detail,
@@ -238,7 +244,7 @@ export function Audit() {
                           {new Date(row.ts).toLocaleString()}
                         </TableCell>
                         <TableCell className="max-w-56 whitespace-normal break-words text-sm">
-                          {row.actor_email || '—'}
+                          {actorLabel(row.actor_email) || '—'}
                         </TableCell>
                         <TableCell className="max-w-64 whitespace-normal">
                           {auditActionLabel(row.action)}

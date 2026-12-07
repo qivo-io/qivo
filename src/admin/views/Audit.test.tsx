@@ -93,4 +93,26 @@ describe('the audit log', () => {
     expect(cells[1]).toContain('Requested organization deletion')
     expect(host.textContent).not.toMatch(/reap_orphans|org\.deletion_requested/)
   })
+
+  it('names the Qivo IT administrator where a billing action stored a word for the role', async () => {
+    api.auditLog.mockResolvedValue({
+      rows: [
+        { ...entry(1), actor_email: 'operator', action: 'billing.grant_complimentary' },
+        { ...entry(2), actor_email: 'nora@example.test' },
+      ],
+      next: null,
+    })
+    const { Audit } = await import('./Audit')
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <Audit />
+        </TooltipProvider>,
+      ),
+    )
+    const actors = [...host.querySelectorAll('tbody tr')].map(
+      (row) => row.querySelectorAll('td')[1]?.textContent,
+    )
+    expect(actors).toEqual(['Qivo IT administrator', 'nora@example.test'])
+  })
 })
