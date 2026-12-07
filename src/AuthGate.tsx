@@ -49,6 +49,7 @@ import { leaveDeliberately, pageLeaving, useUnsaved } from './lib/leaveGuard'
 import { loadFailureText } from './lib/loadFailure'
 import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
+import { startProviderSignIn } from './lib/providerSignIn'
 import { addressedTask } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
 import { beginUpdateBlock, isUpdateBlocked, useUpdateBlocker } from './lib/updateSafety'
@@ -408,7 +409,7 @@ export function AuthGate() {
       }
       // the OAuth landing (?ott=…) — the crossDomain exchange that makes a
       // social sign-in stick; a no-op when the param is absent
-      await handleOAuthReturn()
+      const returnFailed = await handleOAuthReturn()
       if (!active) return
       const sessionResult = await authClient.getSession(NO_QUERY)
       const { data, error: sessionError } = sessionResult
@@ -434,6 +435,8 @@ export function AuthGate() {
             'oauth',
           )
         }
+      } else if (returnFailed && !data?.session) {
+        showError('Sign-in failed. Try again.', 'oauth')
       }
       if (!data?.session) {
         setPhase('signedOut')
@@ -567,7 +570,9 @@ export function AuthGate() {
     clearMessages()
     try {
       const desktop = window.qivoDesktop
-      const callbackURL = desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL
+      const callbackURL = startProviderSignIn(
+        desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL,
+      )
       const { data, error } = await authClient.signIn.social({
         provider: provider === 'azure' ? 'microsoft' : 'google',
         callbackURL,

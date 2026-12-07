@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Seatless } from '../convex/lib/workspaceJoin'
+import { claimProviderReturn, SIGN_IN_PARAM } from './lib/providerSignIn'
 
 /* The gate with the auth client, the store and the workspace code replaced.
    Each test starts signed out, so every auth call answers without a session
@@ -21,17 +22,23 @@ const auth = vi.hoisted(() => ({
   signUp: vi.fn<AuthCall>(async () => ({ data: {}, error: null })),
   requestPasswordReset: vi.fn<AuthCall>(async () => ({ error: null })),
   sendVerificationEmail: vi.fn<AuthCall>(async () => ({ error: null })),
+  // the server's answer that the provider's page is next
+  social: vi.fn<(args: { callbackURL: string; errorCallbackURL: string }) => Promise<object>>(
+    async () => ({ data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null }),
+  ),
+  // whether the address held a provider return that signed nobody in
+  handleOAuthReturn: vi.fn(async () => false),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
 }))
 vi.mock('./lib/auth', () => ({
   authClient: {
     getSession: async () => auth.session,
-    signIn: { email: auth.signIn, social: vi.fn() },
+    signIn: { email: auth.signIn, social: auth.social },
     signUp: { email: auth.signUp },
     requestPasswordReset: auth.requestPasswordReset,
     sendVerificationEmail: auth.sendVerificationEmail,
   },
-  handleOAuthReturn: async () => {},
+  handleOAuthReturn: auth.handleOAuthReturn,
   signOut: auth.signOut,
 }))
 vi.mock('./lib/convex', () => ({ convex: { query: vi.fn(), mutation: vi.fn() } }))
@@ -328,6 +335,48 @@ describe('the boot on a task address', () => {
     await render()
     await vi.waitFor(() => expect(planner.initStore).toHaveBeenCalled())
     expect(planner.initStore.mock.lastCall?.[2]?.address).toBeUndefined()
+  })
+})
+
+/* A Google or Microsoft sign-in returns with a one-time token that only the
+   browser that started it redeems (lib/providerSignIn.ts). */
+describe('a provider sign-in', () => {
+  it.each([
+    { where: 'a browser', shell: null },
+    { where: 'the desktop app', shell: 'http://localhost:3000/app?desktop_auth=shell-state' },
+  ])('started in $where returns to an address that it redeems', async ({ shell }) => {
+    if (shell)
+      vi.stubGlobal('qivoDesktop', {
+        auth: { beginOAuth: async () => ({ callbackURL: shell }), openOAuth: async () => true },
+      })
+    auth.social.mockClear()
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(auth.social).toHaveBeenCalledOnce())
+    const [sent] = auth.social.mock.lastCall
+    expect(sent.errorCallbackURL).toBe(sent.callbackURL)
+    const carried = new URL(sent.callbackURL).searchParams.get(SIGN_IN_PARAM)
+    if (shell) expect(sent.callbackURL).toBe(shell)
+    else expect(sent.callbackURL).toBe(`http://localhost:3000/app?${SIGN_IN_PARAM}=${carried}`)
+    expect(claimProviderReturn(carried)).toBe(true)
+  })
+
+  it('that this browser did not start leaves a signed-out person on the sign-in screen with Sign-in failed', async () => {
+    auth.handleOAuthReturn.mockResolvedValueOnce(true)
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Sign-in failed. Try again.',
+    )
+  })
+
+  it('that this browser did not start keeps a signed-in person where they were, with no message', async () => {
+    auth.handleOAuthReturn.mockResolvedValueOnce(true)
+    signIn()
+    await render()
+    await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
+    expect(container.textContent).not.toContain('Sign-in failed')
   })
 })
 

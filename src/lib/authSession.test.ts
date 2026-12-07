@@ -3,6 +3,7 @@ import type { ConvexClient } from 'convex/browser'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAuthSession, NO_QUERY } from './authSession'
 import { oauthConnectRequest } from './oauthConnection'
+import { redeemProviderReturn, SIGN_IN_PARAM, startProviderSignIn } from './providerSignIn'
 
 const SITE_URL = 'https://auth-session-test.convex.site'
 const APP_PREFIX = 'better-auth'
@@ -170,16 +171,31 @@ function authService(baseURL = SITE_URL) {
       expect(body.token).toBe('private-return-token')
       oauthQueries.push(body.oauth_query)
       const nextToken = `session-${++serial}`
-      sessions.set(nextToken, { email: 'nora@example.test', id: `id-${serial}` })
-      // The OAuth provider resumes authorization when the OTT sets a session
-      // cookie, so a successful return may carry a redirect instead of session.
+      const email = 'nora@example.test'
+      sessions.set(nextToken, { email, id: `id-${serial}` })
+      const headers = {
+        'set-better-auth-cookie': `better-auth.session_token=${nextToken}; Path=/; Max-Age=3600; HttpOnly; Secure`,
+      }
+      // The OAuth provider resumes a signed authorization request when the
+      // OTT sets a session cookie, so that return carries a redirect instead.
+      if (body.oauth_query)
+        return Response.json(
+          { redirect: true, url: 'https://app.example.test/app/~/connect?resumed=1' },
+          { headers },
+        )
       return Response.json(
-        { redirect: true, url: 'https://app.example.test/app/~/connect?resumed=1' },
         {
-          headers: {
-            'set-better-auth-cookie': `better-auth.session_token=${nextToken}; Path=/; Max-Age=3600; HttpOnly; Secure`,
+          session: {
+            id: `id-${serial}`,
+            token: nextToken,
+            userId: email,
+            expiresAt: '2030-01-01T00:00:00.000Z',
+            createdAt: '2026-09-01T00:00:00.000Z',
+            updatedAt: '2026-09-01T00:00:00.000Z',
           },
+          user: user(email),
         },
+        { headers },
       )
     }
     if (path === '/convex/token') {
@@ -247,9 +263,15 @@ describe('independent app and admin browser sessions', () => {
     vi.stubEnv('VITE_CONVEX_SITE_URL', SITE_URL)
     storage = sharedStorage()
     vi.stubGlobal('localStorage', storage)
+    const location = new URL('https://app.example.test')
     vi.stubGlobal('window', {
       localStorage: storage,
-      location: new URL('https://app.example.test'),
+      location,
+      history: {
+        replaceState: (_state: unknown, _unused: string, url: URL | string) => {
+          location.href = String(url)
+        },
+      },
     })
     vi.stubGlobal('document', { cookie: 'better-auth.session_token=ambient-browser-session' })
     service = authService()
@@ -375,8 +397,16 @@ describe('independent app and admin browser sessions', () => {
     expect(await adminSocket.token()).toBe(`jwt:${adminToken}:operator@example.test`)
   })
 
+  /* The address the server sends a provider sign-in back to: its
+     `callbackURL` with the one-time token added. */
+  const returnTo = (callbackURL: string) => {
+    const url = new URL(callbackURL)
+    url.searchParams.set('ott', 'private-return-token')
+    return url.href
+  }
+
   it.each(['google', 'microsoft'] as const)(
-    'preserves the signed connection in %s callbacks without including the OTT',
+    'returns a %s sign-in to the signed connection, whose request and oauth_query stay without the OTT and the sign-in value',
     async (provider) => {
       const { app, admin, adminSocket } = pair()
       const adminToken = await login(admin, 'operator@example.test')
@@ -391,26 +421,103 @@ describe('independent app and admin browser sessions', () => {
       ])
       window.location.href = `https://app.example.test/app/~/connect?${signed}&ott=private-ott&error=callback-error`
       const request = oauthConnectRequest(new URL(window.location.href))
+      expect(request.returnURL).not.toContain('private-ott')
+      expect(request.returnURL).not.toContain('callback-error')
+      const callbackURL = startProviderSignIn(request.returnURL)
       const response = await app.authClient.signIn.social({
         provider,
-        callbackURL: request.returnURL,
-        errorCallbackURL: request.returnURL,
+        callbackURL,
+        errorCallbackURL: callbackURL,
       })
       expect(response.error).toBeNull()
       expect(service.socialRequests).toEqual([
         expect.objectContaining({
           provider,
-          callbackURL: request.returnURL,
-          errorCallbackURL: request.returnURL,
+          callbackURL,
+          errorCallbackURL: callbackURL,
           oauth_query: signed.toString(),
         }),
       ])
-      expect(request.returnURL).not.toContain('private-ott')
-      expect(request.returnURL).not.toContain('callback-error')
+
+      window.location.href = returnTo(callbackURL)
+      expect(oauthConnectRequest(new URL(window.location.href))).toEqual(request)
+      expect(await redeemProviderReturn(app.authClient)).toBe(false)
+      expect(service.oauthQueries.at(-1)).toBe(signed.toString())
+      // the provider resumed the authorization
+      expect(window.location.href).toBe('https://app.example.test/app/~/connect?resumed=1')
       expect(saved(ADMIN_PREFIX)).toEqual(before)
       expect(await adminSocket.token()).toBe(`jwt:${adminToken}:operator@example.test`)
     },
   )
+
+  it('signs in with a provider return in the browser that started the sign-in, 9 minutes later', async () => {
+    const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
+    const callbackURL = startProviderSignIn('https://app.example.test/app')
+    // 256 bits, in characters that need no escaping in an address
+    expect(new URL(callbackURL).searchParams.get(SIGN_IN_PARAM)).toMatch(/^[0-9a-f]{64}$/)
+    vi.advanceTimersByTime(9 * 60_000)
+    window.location.href = returnTo(callbackURL)
+    expect(await redeemProviderReturn(app.authClient)).toBe(false)
+    expect(window.location.href).toBe('https://app.example.test/app')
+    const current = await app.authClient.getSession(NO_QUERY)
+    expect(current.data?.user.email).toBe('nora@example.test')
+  })
+
+  // the return of a sign-in that another browser started
+  const othersReturn = () =>
+    returnTo(`https://app.example.test/app?${SIGN_IN_PARAM}=${'a'.repeat(64)}`)
+
+  it.each([
+    ['reaches a browser that started no sign-in', othersReturn],
+    [
+      'carries another value than the sign-in this browser started',
+      () => {
+        startProviderSignIn('https://app.example.test/app')
+        return othersReturn()
+      },
+    ],
+    [
+      'comes more than 10 minutes after this browser started the sign-in',
+      () => {
+        const callbackURL = startProviderSignIn('https://app.example.test/app')
+        vi.advanceTimersByTime(10 * 60_000 + 1_000)
+        return returnTo(callbackURL)
+      },
+    ],
+  ])(
+    'sends nothing and keeps the signed-in session when a provider return %s',
+    async (_, returned) => {
+      const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
+      const token = await login(app, 'ada@example.test')
+      window.location.href = returned()
+      const asked = service.requests.length
+      expect(await redeemProviderReturn(app.authClient)).toBe(true)
+      expect(service.requests).toHaveLength(asked)
+      expect(window.location.href).toBe('https://app.example.test/app')
+      const current = await app.authClient.getSession(NO_QUERY)
+      expect(current.data?.session.token).toBe(token)
+      expect(current.data?.user.email).toBe('ada@example.test')
+    },
+  )
+
+  it("signs the desktop app's window in with the return its shell loads, only while the window's own sign-in waits", async () => {
+    Object.assign(window, { qivoDesktop: {} })
+    const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
+    // the shell's callback, whose state it checks when the system browser hands the return back
+    const shellCallback = 'https://app.example.test/app?desktop_auth=shell-state'
+    expect(startProviderSignIn(shellCallback)).toBe(shellCallback)
+    // the shell loads the token alone into the window
+    window.location.href = returnTo('https://app.example.test/app')
+    expect(await redeemProviderReturn(app.authClient)).toBe(false)
+    const current = await app.authClient.getSession(NO_QUERY)
+    expect(current.data?.user.email).toBe('nora@example.test')
+
+    window.location.href = returnTo('https://app.example.test/app')
+    const asked = service.requests.length
+    expect(await redeemProviderReturn(app.authClient)).toBe(true)
+    expect(service.requests).toHaveLength(asked)
+    expect(window.location.href).toBe('https://app.example.test/app')
+  })
 
   it('keeps the new app cookie when an OTT return resumes authorization with a redirect', async () => {
     const { app, admin, appSocket, adminSocket } = pair()
