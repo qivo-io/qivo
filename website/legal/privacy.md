@@ -59,12 +59,13 @@ to document a personal data breach. We keep billing records until the customer's
 organisation is deleted, and accounting records until the end of the seventh
 year after the calendar year in which the financial year ended, as the Swedish
 Bookkeeping Act requires. Our hosting providers keep request logs for us, which
-include IP addresses, for up to 30 days. Our providers keep backup copies on
-their own schedules, which are 30 days at most where they publish them. Convex
-does not publish how long it keeps its disaster-recovery copies. Fastmail keeps
-the support mailbox's logs for up to 375 days. Demo workspaces and their
-temporary logins expire 24 hours after they start and are then deleted. After
-that we keep only totals, and delete daily totals after 800 days.
+include IP addresses, for up to 30 days. Backup copies expire on our providers'
+own schedules, which are 30 days at most where they publish them. Convex does
+not publish when it erases a backup that has expired, or how long it keeps its
+disaster-recovery copies. Fastmail keeps the support mailbox's logs for up to
+375 days. Demo workspaces and their temporary logins expire 24 hours after they
+start and are then deleted. After that we keep only totals, and delete daily
+totals after 800 days.
 
 **Transfers.** Some of our providers are in the United States and Australia.
 These transfers rely on the EU standard contractual clauses or, for certified
