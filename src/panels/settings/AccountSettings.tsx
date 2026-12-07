@@ -93,7 +93,7 @@ export function AccountPage({
   return (
     <div data-settings-account-detail={narrow ? section : undefined}>
       {narrow && <BackLink to="preferences" onClick={() => onBackPage('account')} />}
-      <PageTitle>{narrow ? currentSection?.label : 'Your account'}</PageTitle>
+      <PageTitle>{narrow ? currentSection?.label : 'Your preferences'}</PageTitle>
       {showProfile && (
         <SettingsSection title={heading('Profile')}>
           <SettingsField label="Signed in as" width={400}>
