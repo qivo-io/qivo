@@ -163,6 +163,7 @@ export const tables = {
     confirmation: v.optional(v.union(v.null(), v.string())),
     scopes: v.array(v.string()),
   })
+    .index('authorizationCodeId', ['authorizationCodeId'])
     .index('token', ['token'])
     .index('clientId', ['clientId'])
     .index('sessionId', ['sessionId'])
@@ -183,6 +184,7 @@ export const tables = {
     confirmation: v.optional(v.union(v.null(), v.string())),
     scopes: v.array(v.string()),
   })
+    .index('authorizationCodeId', ['authorizationCodeId'])
     .index('token', ['token'])
     .index('clientId', ['clientId'])
     .index('sessionId', ['sessionId'])
@@ -198,7 +200,8 @@ export const tables = {
     createdAt: v.optional(v.union(v.null(), v.number())),
     updatedAt: v.optional(v.union(v.null(), v.number())),
   })
-    .index('clientId', ['clientId'])
+    .index('clientId_userId', ['clientId', 'userId'])
+    .index('clientId_referenceId_userId', ['clientId', 'referenceId', 'userId'])
     .index('userId', ['userId']),
   oauthClientAssertion: defineTable({
     expiresAt: v.number(),
