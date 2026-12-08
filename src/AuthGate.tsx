@@ -47,7 +47,7 @@ import { convex } from './lib/convex'
 import { overLimit } from './lib/fieldLimits'
 import { lazyFromModule } from './lib/lazyModule'
 import { leaveDeliberately, pageLeaving, useUnsaved } from './lib/leaveGuard'
-import { loadFailureText } from './lib/loadFailure'
+import { LOAD_FAULT_TEXT, loadFailureText } from './lib/loadFailure'
 import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
 import { startProviderSignIn } from './lib/providerSignIn'
@@ -245,6 +245,15 @@ export function AuthGate() {
      load() consults it in the same tick the mount effect writes it, and a
      setState would still read the old value there. */
   const account = useRef<{ email: string; verified: boolean } | null>(null)
+  /* What the screen after the next session read that gets an answer says,
+     such as why a link failed. It outlasts a read that gets none, so Try
+     again still says it. `signedOutOnly` says it only to a signed-out
+     browser. */
+  const pendingNotice = useRef<{
+    message: string
+    at: 'form' | 'oauth'
+    signedOutOnly: boolean
+  } | null>(null)
   const autoSent = useRef(false)
   /* The marketing site now offers Sign in and Create account side by side, and
      they land on the same screen — the fragment is the only thing that tells
@@ -317,8 +326,10 @@ export function AuthGate() {
     setNote('')
   }
 
-  function showUnreachable() {
-    showError('Check your connection, then try again.', 'form')
+  /* `answered` says whether the server answered, with a fault or a rate
+     limit, so that the connection is not blamed for it. */
+  function showUnreachable(answered: boolean) {
+    showError(answered ? LOAD_FAULT_TEXT : 'Check your connection, then try again.', 'form')
     setBootFailed(true)
     setPhase('loadFailed')
   }
@@ -326,26 +337,29 @@ export function AuthGate() {
   function sessionUnread(e: unknown) {
     // a session read the page's own next load cut off is expected
     if (!pageLeaving()) console.error('[auth] could not establish the session', e)
-    showUnreachable()
+    showUnreachable(false)
   }
 
-  /* Reads the session and opens the screen it calls for. Only a refusal
-     (401 or 403) or an answer without a session is signed out, and the
-     sign-in screen then says `signedOutError`. Any other failure, such as a
-     fault or a rate limit, says nothing about the session, so the card says
-     Qivo could not be reached and offers no sign-in. */
-  async function openSession(isActive: () => boolean, signedOutError = '') {
+  /* Reads the session and opens the screen it calls for, with the pending
+     notice. Only a refusal (401 or 403) or an answer without a session is
+     signed out. Any other failure, such as a fault or a rate limit, says
+     nothing about the session, so the card says Qivo could not be reached
+     and offers no sign-in. */
+  async function openSession(isActive: () => boolean) {
     const sessionResult = await authClient.getSession(NO_QUERY)
     if (!isActive()) return
     const { data, error } = sessionResult
     if (error && !refusesSession(error.status)) {
       console.warn('[auth] could not read the session', error.message || String(error.status))
-      showUnreachable()
+      showUnreachable(true)
       return
     }
     const session = error ? null : data?.session
+    const notice = pendingNotice.current
+    pendingNotice.current = null
+    if (notice && (!session || !notice.signedOutOnly)) showError(notice.message, notice.at)
     if (!session) {
-      if (signedOutError) showError(signedOutError, 'oauth')
+      account.current = null
       setPhase('signedOut')
       return
     }
@@ -474,11 +488,14 @@ export function AuthGate() {
         return
       }
       if (authError) console.warn('[auth] sign-in round-trip failed', { code: authError })
-      const providerFailed = authError
-        ? authErrorText({ code: authError }, `Sign-in failed (${authError}).`)
-        : 'Sign-in failed. Try again.'
       const returned = await handleOAuthReturn(errorReturned)
       if (!active) return
+      // The reason a return that another browser started carries is about
+      // that browser's account, so it is not repeated here.
+      const providerFailed =
+        authError && returned !== 'foreign'
+          ? authErrorText({ code: authError }, `Sign-in failed (${authError}).`)
+          : 'Sign-in failed. Try again.'
       if (returned === 'failed') {
         /* This browser's own Google or Microsoft sign-in came back without
            signing in. A session the browser holds now is not the one the
@@ -495,15 +512,19 @@ export function AuthGate() {
          a token code arriving at this point can only be the verification
          one. It used to be swallowed for anyone holding a session — the
          visitor was returned to the app with the link silently dead. */
-      const deadLink = authError === 'TOKEN_EXPIRED' || authError === 'INVALID_TOKEN'
+      const deadLink =
+        returned === 'none' && (authError === 'TOKEN_EXPIRED' || authError === 'INVALID_TOKEN')
       if (deadLink)
-        showError('That confirmation link has expired. Send yourself a new one.', 'form')
+        pendingNotice.current = {
+          message: 'That confirmation link has expired. Send yourself a new one.',
+          at: 'form',
+          signedOutOnly: false,
+        }
       // A return this browser did not start signs nobody in, and says so
       // only to a browser that is signed out.
-      await openSession(
-        () => active,
-        !deadLink && (authError || returned !== 'none') ? providerFailed : '',
-      )
+      else if (authError || returned !== 'none')
+        pendingNotice.current = { message: providerFailed, at: 'oauth', signedOutOnly: true }
+      await openSession(() => active)
     })().catch((e) => {
       if (!active) return
       /* The bootstrap was the one path with no handler of its own: load()'s
@@ -828,15 +849,13 @@ export function AuthGate() {
               return
             }
             clearMessages()
+            setBootFailed(false)
             setPhase('loading')
-            if (bootFailed) {
-              setBootFailed(false)
-              void openSession(() => mounted.current).catch((e) => {
-                if (mounted.current) sessionUnread(e)
-              })
-              return
-            }
-            void load()
+            // The session may have ended, or become another login's, since
+            // the card opened.
+            void openSession(() => mounted.current).catch((e) => {
+              if (mounted.current) sessionUnread(e)
+            })
           }}
         >
           Try again

@@ -17,6 +17,8 @@ type SessionResult =
   | { data: null; error: { status: number; message: string } }
 const auth = vi.hoisted(() => ({
   session: { data: null, error: null } as SessionResult,
+  // the session read, which answers `session` unless a test says otherwise
+  getSession: vi.fn<() => Promise<SessionResult>>(),
   signIn: vi.fn<AuthCall>(async () => ({
     data: null,
     error: { code: 'INVALID_EMAIL_OR_PASSWORD' },
@@ -36,7 +38,7 @@ const auth = vi.hoisted(() => ({
 }))
 vi.mock('./lib/auth', () => ({
   authClient: {
-    getSession: async () => auth.session,
+    getSession: () => auth.getSession(),
     signIn: { email: auth.signIn, social: auth.social },
     signUp: { email: auth.signUp },
     requestPasswordReset: auth.requestPasswordReset,
@@ -85,6 +87,8 @@ let root: Root
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   auth.session = { data: null, error: null }
+  auth.getSession.mockReset()
+  auth.getSession.mockImplementation(async () => auth.session)
   planner.seatless.mockReturnValue(null)
   container = document.createElement('div')
   document.body.append(container)
@@ -326,6 +330,22 @@ describe('a login with no seat', () => {
     expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe('ada@example.com')
   })
 
+  /* Another tab can sign in as someone else while the card is open, and
+     Create organization would then act as that login. */
+  it('names the login that Try again found after the workspace failed to load', async () => {
+    signIn()
+    planner.initStore.mockRejectedValueOnce(new Error('Server Error'))
+    await render()
+    await vi.waitFor(() => expect(container.textContent).toContain("Couldn't load your workspace"))
+    auth.session = {
+      data: { session: {}, user: { email: 'bo@example.com', emailVerified: true } },
+      error: null,
+    }
+    await act(async () => buttonNamed('Try again')?.click())
+    await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
+    expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe('bo@example.com')
+  })
+
   it('offers no Check again where the form is', async () => {
     signIn()
     await render()
@@ -432,6 +452,16 @@ describe('a provider sign-in', () => {
     )
   })
 
+  it("that this browser did not start gives no reason that belongs to the other browser's account", async () => {
+    history.replaceState(null, '', '/app?error=account_not_linked')
+    auth.handleOAuthReturn.mockResolvedValueOnce('foreign')
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Sign-in failed. Try again.',
+    )
+  })
+
   it('that this browser did not start keeps a signed-in person where they were, with no message', async () => {
     auth.handleOAuthReturn.mockResolvedValueOnce('foreign')
     auth.signOutIfHeld.mockClear()
@@ -451,7 +481,11 @@ describe('a session read that fails', () => {
     auth.session = { data: null, error: { status: 503, message: 'Unavailable' } }
     await render()
     await vi.waitFor(() => expect(container.textContent).toContain("Couldn't reach Qivo"))
-    expect(container.textContent).toContain('Check your connection, then try again.')
+    // the server answered, so the connection is not what failed
+    expect(container.textContent).toContain(
+      'Something went wrong while loading. Try again in a moment.',
+    )
+    expect(container.textContent).not.toContain('Check your connection')
     expect(container.querySelector('[data-oauth-google]')).toBeNull()
     expect(field('auth-email')).toBeNull()
     // the service answers again, now that the session has ended
@@ -460,6 +494,43 @@ describe('a session read that fails', () => {
     await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
     expect(field('organization-name')).toBeNull()
   })
+
+  it('with no answer asks the person to check the connection', async () => {
+    auth.getSession.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await render()
+    await vi.waitFor(() => expect(container.textContent).toContain("Couldn't reach Qivo"))
+    expect(container.textContent).toContain('Check your connection, then try again.')
+  })
+
+  /* The address was cleaned of the link's code before the read, so only
+     the gate still knows why the link failed. */
+  it.each([
+    {
+      link: 'an expired confirmation link',
+      address: '/app?error=INVALID_TOKEN',
+      returned: 'none' as const,
+      said: 'That confirmation link has expired. Send yourself a new one.',
+    },
+    {
+      link: 'a provider return another browser started',
+      address: '/app',
+      returned: 'foreign' as const,
+      said: 'Sign-in failed. Try again.',
+    },
+  ])(
+    'still says why $link failed when Try again gets the answer',
+    async ({ address, returned, said }) => {
+      history.replaceState(null, '', address)
+      auth.handleOAuthReturn.mockResolvedValueOnce(returned)
+      auth.session = { data: null, error: { status: 503, message: 'Unavailable' } }
+      await render()
+      await vi.waitFor(() => expect(container.textContent).toContain("Couldn't reach Qivo"))
+      auth.session = { data: null, error: null }
+      await act(async () => button('Try again').click())
+      await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(said)
+    },
+  )
 
   it('with a refusal shows the sign-in screen', async () => {
     auth.session = { data: null, error: { status: 401, message: 'Unauthorized' } }

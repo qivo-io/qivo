@@ -217,10 +217,10 @@ the return of a sign-in started in the desktop app to the desktop app. When
 Qivo cannot check whether you are signed in, because the service cannot be
 reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
 of the sign-in page. **Confirm your email address** and the screens for an
-account without an organization show the address you are signed in with,
-beside **Use another account**. A confirmed address claims its pending
-invitations. Without an invitation, Qivo offers to create an organization with
-you as its first admin. Creating it accepts the terms on the organization's
+account without an organization show the address you are signed in with
+under their heading. A confirmed address claims its pending invitations.
+Without an invitation, Qivo offers to create an organization with you as its
+first admin. Creating it accepts the terms on the organization's
 behalf. Someone whose only organization deactivated them is
 told so instead, because they cannot create another while they are still a
 member there. An admin can reactivate them, or remove them so they can create
