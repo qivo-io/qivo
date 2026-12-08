@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { getFunctionName } from 'convex/server'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import type { OrphanLoginRow, SeatRow } from '../api'
+
+/* The Users page lists every login: the seats in organizations and the
+   logins that hold no seat in any organization. Convex answers one page of
+   each list. */
+
+const seat = (over: Partial<SeatRow>): SeatRow => ({
+  profile_id: 'p',
+  name: 'Seat',
+  email: 'seat@pine.test',
+  org_id: 'o-pine',
+  org_name: 'Pine',
+  org_role: 'user',
+  has_login: true,
+  last_sign_in_at: null,
+  banned_until: null,
+  created_at: '2026-01-01T00:00:00.000Z',
+  ...over,
+})
+
+const SEATS = [
+  seat({ profile_id: 'p-ada', name: 'Ada', email: 'ada@pine.test' }),
+  seat({
+    profile_id: 'p-bo',
+    name: 'Bo',
+    email: 'bo@alder.test',
+    org_id: 'o-alder',
+    org_name: 'Alder',
+    org_role: 'admin',
+    has_login: false,
+  }),
+]
+
+const LOGINS: OrphanLoginRow[] = [
+  {
+    auth_user_id: 'u-spare',
+    name: 'Spare',
+    email: 'spare@leftover.test',
+    last_sign_in_at: '2026-12-01T10:00:00.000Z',
+    banned_until: null,
+  },
+  {
+    auth_user_id: 'u-loose',
+    name: 'Loose',
+    email: 'loose@leftover.test',
+    last_sign_in_at: null,
+    banned_until: '9999-12-31T00:00:00.000Z',
+  },
+]
+
+vi.mock('../../lib/convex', () => ({ convex: {} }))
+vi.mock('../convex', () => ({
+  sendMutation: vi.fn(),
+  runAction: async (ref: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(ref)
+    if (name === 'adminPeople:userPage') return { rows: SEATS, next: null }
+    if (name === 'adminPeople:orphanLoginPage') return { rows: LOGINS, next: null }
+    throw new Error(`unexpected action ${name}`)
+  },
+}))
+
+let root: Root
+let host: HTMLDivElement
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  const { Users } = await import('./Users')
+  await act(async () =>
+    root.render(
+      <TooltipProvider>
+        <Users />
+      </TooltipProvider>,
+    ),
+  )
+  // the page reads its rows on a timer
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+})
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+const rows = () => [...host.querySelectorAll('tbody tr')]
+const names = () => rows().map((row) => row.querySelector('td')?.textContent)
+const row = (name: string) => {
+  const found = rows().find((r) => r.querySelector('td')?.textContent === name)
+  if (found === undefined) throw new Error(`no row for ${name}`)
+  return found
+}
+/** The labels of a row's buttons, without the busy label each keeps room for. */
+const buttons = (name: string) =>
+  [...row(name).querySelectorAll('button')].map((b) => b.textContent?.replace(/…$/, ''))
+const summary = () => host.querySelector('[role="status"]')?.textContent
+
+/** Picks `value` in the select labelled `label`. */
+const pick = (label: string, value: string) => {
+  const select = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)
+  if (select === null) throw new Error(`no ${label} picker`)
+  return act(async () => {
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+describe('the Users page', () => {
+  it('lists the logins with no organization after every organization, with the actions a login has', () => {
+    expect(names()).toEqual(['Bo', 'Ada', 'Loose', 'Spare'])
+    expect(summary()).toBe('4 accounts, 2 with no organization')
+    expect(row('Loose').textContent).toContain('No organization')
+    expect(row('Loose').textContent).toContain('banned')
+    expect(buttons('Loose')).toEqual(['Recovery link', 'Unban'])
+    expect(buttons('Spare')).toEqual(['Recovery link', 'Ban'])
+    expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link', 'Ban'])
+  })
+
+  it('filters the logins with no organization by role and access', async () => {
+    const role = 'Filter users by role'
+    const access = 'Filter users by access'
+    await pick(role, 'none')
+    expect(names()).toEqual(['Loose', 'Spare'])
+    expect(summary()).toBe('2 accounts matching your filters')
+    await pick(role, 'user')
+    expect(names()).toEqual(['Ada'])
+    await pick(role, 'all')
+    await pick(access, 'can-sign-in')
+    expect(names()).toEqual(['Ada', 'Spare'])
+    await pick(access, 'no-login')
+    expect(names()).toEqual(['Bo'])
+    await pick(access, 'banned')
+    expect(names()).toEqual(['Loose'])
+  })
+})

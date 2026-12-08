@@ -114,6 +114,33 @@ const lookupEmail = (raw: string): string => {
   return email
 }
 
+type ComponentUser = { _id: string; email: string }
+
+/* The login whose address is `email`, the stored form of `raw`
+ * (lookupEmail), or null. A login keeps the address its sign-in gave it,
+ * which for a provider sign-in can hold a Unicode domain that profiles store
+ * in punycode. So the login is looked up in the stored form, with its domain
+ * written back in Unicode (unicodeEmail), and as typed, lowercased, for a
+ * login whose Unicode is not in the form unicodeEmail writes. A login counts
+ * only when its own stored form is that address, so a caller acts on the
+ * address the login really has. */
+async function loginByAddress(
+  ctx: Pick<ActionCtx, 'runQuery'>,
+  email: string,
+  raw: string,
+): Promise<ComponentUser | null> {
+  const spellings = [...new Set([email, unicodeEmail(email), raw.trim().toLowerCase()])]
+  let user: ComponentUser | null = null
+  for (const value of spellings) {
+    const found = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
+      model: 'user',
+      where: [{ field: 'email', value }],
+    })) as ComponentUser | null
+    if (found !== null && asciiEmail(found.email) === email) user ??= found
+  }
+  return user
+}
+
 /* ------------------------------------------------------------------- audit */
 
 /* The audit row of an operator action that runs as an action, which cannot
@@ -189,27 +216,34 @@ export const recoveryLink = platformAction({
  * then revokes every access token of the login (revokeLoginAccess), so none
  * issued before it works again after an unban. Its MCP refresh tokens stay,
  * as at sign-out, and issue nothing while the ban lasts
- * (oauthConnections.ts claimIssuance). */
+ * (oauthConnections.ts claimIssuance).
+ *
+ * The login is the owning seat's. When that seat has none, as for a login
+ * that holds no seat in any organization, it is the login with the address,
+ * and the audit row names the seat that login holds, if any. */
 async function setBan(
   ctx: OperatorActionCtx,
   rawEmail: string,
   ban: boolean,
 ): Promise<{ ok: boolean }> {
   const email = lookupEmail(rawEmail)
-  const p = owningSeat(await ctx.runQuery(internal.adminAuth.profilesByEmail, { email }))
-  if (p === null || p.auth_user_id === null) throw notFound('no login found for that email')
+  const seats = await ctx.runQuery(internal.adminAuth.profilesByEmail, { email })
+  const owner = owningSeat(seats)
+  const userId = owner?.auth_user_id ?? (await loginByAddress(ctx, email, rawEmail))?._id
+  if (userId === undefined) throw notFound('no login found for that email')
+  const target =
+    owner?.auth_user_id === userId ? owner : seats.find((s) => s.auth_user_id === userId)
   const { auth, headers } = await authComponent.getAuth(createAuth, ctx)
-  if (ban) await auth.api.banUser({ body: { userId: p.auth_user_id }, headers })
-  else await auth.api.unbanUser({ body: { userId: p.auth_user_id }, headers })
+  if (ban) await auth.api.banUser({ body: { userId }, headers })
+  else await auth.api.unbanUser({ body: { userId }, headers })
   await ctx.runMutation(internal.adminAuth.logAction, {
     actor_auth_id: ctx.operator.auth_user_id,
     actor_email: ctx.operator.email,
     action: ban ? 'ban' : 'unban',
-    target_org_id: p.org_id,
-    target_profile_id: p.id,
+    ...(target !== undefined ? { target_org_id: target.org_id, target_profile_id: target.id } : {}),
     detail: { email },
   })
-  if (ban) await revokeLoginAccess(ctx, p.auth_user_id)
+  if (ban) await revokeLoginAccess(ctx, userId)
   return { ok: true }
 }
 
@@ -496,23 +530,7 @@ export const deleteOrphanLogin = internalMutation({
   args: { email: v.string() },
   handler: async (ctx, args) => {
     const email = lookupEmail(args.email)
-    /* A login keeps the address its sign-in gave it, which for a provider
-     * sign-in can hold a Unicode domain that profiles store in punycode. The
-     * address is put in the stored form (asciiEmail) whichever way it was
-     * typed, and the login is looked up in that form, with its domain
-     * written back in Unicode (unicodeEmail), and as typed, lowercased, for a
-     * login whose Unicode is not in the form unicodeEmail writes. A login
-     * counts only when its own stored form is that address, so the guards
-     * below check the address the login really has. */
-    const spellings = [...new Set([email, unicodeEmail(email), args.email.trim().toLowerCase()])]
-    let user: { _id: string; email: string } | null = null
-    for (const value of spellings) {
-      const found = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
-        model: 'user',
-        where: [{ field: 'email', value }],
-      })) as { _id: string; email: string } | null
-      if (found !== null && asciiEmail(found.email) === email) user ??= found
-    }
+    const user = await loginByAddress(ctx, email, args.email)
     if (user === null) throw notFound('no auth account with that email')
     /* ANY profile — home or guest — means this login is not an orphan; the
      * by_auth probe is belt-and-braces for a seat whose email moved on. */

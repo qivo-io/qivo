@@ -173,6 +173,39 @@ describe('a ban', () => {
     expect(revoked[expired]).toBeUndefined()
     expect(revoked[others]).toBeUndefined()
   })
+
+  it('bans and unbans a login that holds no seat, found by its address', async () => {
+    const t = newAuthT()
+    const op = await plantOperator(t)
+    const loose = await plantLogin(t, 'loose@test.local')
+    const banUser = vi.fn(async () => ({}))
+    const unbanUser = vi.fn(async () => ({}))
+    const getAuth = vi
+      .spyOn(authComponent, 'getAuth')
+      .mockResolvedValue({ auth: { api: { banUser, unbanUser } }, headers: new Headers() } as never)
+    const asOp = t.withIdentity({ subject: op.userId })
+    await asOp.action(api.adminAuth.banUser, { email: 'Loose@test.local' })
+    await asOp.action(api.adminAuth.unbanUser, { email: 'loose@test.local' })
+    await expectRefusal(
+      asOp.action(api.adminAuth.banUser, { email: 'nobody@test.local' }),
+      'not_found',
+      /no login found for that email/,
+    )
+    getAuth.mockRestore()
+    expect(banUser.mock.calls).toEqual([
+      [{ body: { userId: loose._id }, headers: expect.any(Headers) }],
+    ])
+    expect(unbanUser.mock.calls).toEqual([
+      [{ body: { userId: loose._id }, headers: expect.any(Headers) }],
+    ])
+    // no seat to name
+    expect(
+      (await auditRows(t)).map((r) => [r.action, r.target_org_id, r.target_profile_id, r.detail]),
+    ).toEqual([
+      ['ban', undefined, undefined, { email: 'loose@test.local' }],
+      ['unban', undefined, undefined, { email: 'loose@test.local' }],
+    ])
+  })
 })
 
 describe('recoveryLink — the one-shot capture', () => {

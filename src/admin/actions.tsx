@@ -1,7 +1,8 @@
 /* Shared operator user actions. Convex enforces permissions; auth actions
    manage login accounts. Recovery links reach the view once via LinkReveal.
    The organization page passes promote={false}, because its role select
-   already makes people org admins. */
+   already makes people org admins. A login that holds no seat has no
+   profileId or orgRole, so it gets only the login's actions. */
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
@@ -20,8 +21,8 @@ export function UserActions({
   onError,
 }: {
   email: string | null
-  profileId: string
-  orgRole: 'admin' | 'user' | 'viewer' | 'guest'
+  profileId?: string
+  orgRole?: 'admin' | 'user' | 'viewer' | 'guest'
   hasLogin: boolean
   banned: boolean
   promote?: boolean
@@ -48,7 +49,7 @@ export function UserActions({
     <span className="inline-flex flex-wrap justify-end gap-2">
       {/* Guests cannot be promoted here. Viewers remain eligible for lockout
           rescue; the server refuses agents. */}
-      {promote && (orgRole === 'user' || orgRole === 'viewer') && (
+      {promote && profileId !== undefined && (orgRole === 'user' || orgRole === 'viewer') && (
         <Button
           type="button"
           size="sm"

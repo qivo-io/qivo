@@ -14,7 +14,13 @@ import { runAction, sendMutation } from './convex'
 // Admin responses normalize absent optional fields to null on the wire.
 export type OrgRow = FunctionReturnType<typeof api.adminStats.listOrgs>[number]
 
-export type UserRow = FunctionReturnType<typeof api.adminPeople.userPage>['rows'][number]
+/* A Users page row: a seat in an organization, or a login that holds no seat
+   in any organization, which has no profile_id. */
+export type SeatRow = FunctionReturnType<typeof api.adminPeople.userPage>['rows'][number]
+export type OrphanLoginRow = FunctionReturnType<
+  typeof api.adminPeople.orphanLoginPage
+>['rows'][number]
+export type UserRow = SeatRow | OrphanLoginRow
 
 export type AuditRow = {
   id: string
@@ -64,21 +70,32 @@ export const listOrgs = (): Promise<OrgRow[]> =>
   runAction(api.adminStats.listOrgs, {}).catch(mapError)
 /* Every organization's id and name, without the counts listOrgs reads. */
 export const listOrgNames = () => runAction(api.adminStats.orgNames, {}).catch(mapError)
-/* Every Users page row matching `search`, read one bounded page after
-   another (adminPeople.ts userPage). The view orders them. Once `wanted`
-   answers false, no further page is read and the rows read so far return. */
+/* Every Users page row matching `search`: the seats, then the logins that
+   hold no seat, each list read one bounded page after another
+   (adminPeople.ts userPage and orphanLoginPage), both lists at once. The view
+   orders them. Once `wanted` answers false, no further page is read and the
+   rows read so far return. */
 export async function listUsers(
   search: string,
   wanted: () => boolean = () => true,
 ): Promise<UserRow[]> {
-  const rows: UserRow[] = []
-  let cursor: string | null = null
-  do {
-    const page = await runAction(api.adminPeople.userPage, { search, cursor }).catch(mapError)
-    rows.push(...page.rows)
-    cursor = page.next
-  } while (cursor !== null && wanted())
-  return rows
+  const pages = async <Row>(
+    read: (cursor: string | null) => Promise<{ rows: Row[]; next: string | null }>,
+  ): Promise<Row[]> => {
+    const rows: Row[] = []
+    let cursor: string | null = null
+    do {
+      const page = await read(cursor).catch(mapError)
+      rows.push(...page.rows)
+      cursor = page.next
+    } while (cursor !== null && wanted())
+    return rows
+  }
+  const [seats, logins] = await Promise.all([
+    pages((cursor) => runAction(api.adminPeople.userPage, { search, cursor })),
+    pages((cursor) => runAction(api.adminPeople.orphanLoginPage, { search, cursor })),
+  ])
+  return [...seats, ...logins]
 }
 /** A page of the audit log, newest first, from `cursor` (the `next` of the
     page before, null for the newest); `next` is null on the last page. */

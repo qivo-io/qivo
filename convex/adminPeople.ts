@@ -13,10 +13,11 @@
  * page and not yet in another. The console loads on demand, so that is
  * accepted.
  *
- * The Users page reads its rows a page at a time too (userPage), fewer
- * than twice PEOPLE_PAGE.users rows an action, and the console asks for the
- * pages one after another. An organization's page still returns all its members and
- * teams in one action result.
+ * The Users page reads its rows a page at a time too, fewer than twice
+ * PEOPLE_PAGE.users rows an action: the seats of every organization
+ * (userPage), and the logins that hold no seat (orphanLoginPage). The
+ * console asks for each list's pages one after another. An organization's
+ * page still returns all its members and teams in one action result.
  *
  * Two auth.users columns the SQL joined have no Better Auth twin:
  * - last_sign_in_at is when the login last signed in: the createdAt of its
@@ -54,8 +55,10 @@ export const PEOPLE_PAGE = {
   /** Profiles per page of the Users page. Each reads its organization's
    * name once per page. */
   profiles: 2000,
-  /** Profiles one userPage read takes. The action reads until this many
-   * rows match, so it returns fewer than twice as many. */
+  /** Profiles one userPage read takes, or logins one orphanLoginPage read
+   * takes, which also looks up one profile of each login. Either action
+   * reads until this many rows match, so it returns fewer than twice as
+   * many. */
   users: 1000,
   /** An organization's profiles per page. Each pending seat on it reads up
    * to `invites` + 1 audit rows. */
@@ -284,6 +287,78 @@ export const userPage = platformAction({
       matched.map((p) => p.auth_user_id),
     )
     return { rows: matched.map((p) => userRow(p, auth)), next }
+  },
+})
+
+/* -------------------------------------------------------- orphan logins */
+
+/** A Better Auth login that no profile references, so it holds no seat in
+ * any organization. It can still sign in and create one. */
+type OrphanLogin = { auth_user_id: string; name: string; email: string }
+
+type OrphanPage = { logins: OrphanLogin[]; next: string | null }
+
+/** One page of every Better Auth login, at most PEOPLE_PAGE.users of them,
+ * with the ones no profile references. */
+export const orphanLogins = internalQuery({
+  args: { cursor: vCursor },
+  handler: async (ctx, { cursor }): Promise<OrphanPage> => {
+    const page = (await ctx.runQuery(components.betterAuth.adapter.findMany, {
+      model: 'user',
+      paginationOpts: {
+        cursor,
+        numItems: PEOPLE_PAGE.users,
+        maximumBytesRead: PEOPLE_PAGE.bytes,
+      },
+    })) as {
+      page: Array<{ _id: string; name: string; email: string }>
+      isDone: boolean
+      continueCursor: string
+    }
+    const logins: OrphanLogin[] = []
+    for (const user of page.page) {
+      const seat = await ctx.db
+        .query('profiles')
+        .withIndex('by_auth', (q) => q.eq('auth_user_id', user._id))
+        .first()
+      if (seat === null) logins.push({ auth_user_id: user._id, name: user.name, email: user.email })
+    }
+    return { logins, next: nextOf(page) }
+  },
+})
+
+export type AdminLoginRow = OrphanLogin & AuthColumns
+
+export type AdminLoginPage = { rows: AdminLoginRow[]; next: string | null }
+
+/* One page of the Users page's logins that hold no seat in any organization,
+ * which userPage cannot list because it reads profiles. A platform
+ * operator's login is one of them unless it also holds a seat. Search and
+ * paging work as in userPage, over the login's name and email address: it
+ * reads PEOPLE_PAGE.users logins at a time until that many match, so a page
+ * holds fewer than twice that many, in the order the logins were created.
+ * The console reads every page and orders the rows itself. */
+export const orphanLoginPage = platformAction({
+  args: { search: v.string(), cursor: vCursor },
+  handler: async (ctx, { search, cursor }): Promise<AdminLoginPage> => {
+    const matches = allWordsMatcher(search)
+    const matched: OrphanLogin[] = []
+    let next: string | null = cursor
+    do {
+      const page: OrphanPage = await ctx.runQuery(internal.adminPeople.orphanLogins, {
+        cursor: next,
+      })
+      matched.push(...page.logins.filter((l) => matches(`${l.name}\n${l.email}`)))
+      next = page.next
+    } while (next !== null && matched.length < PEOPLE_PAGE.users)
+    const auth = await authColumns(
+      ctx,
+      matched.map((l) => l.auth_user_id),
+    )
+    return {
+      rows: matched.map((l) => ({ ...l, ...(auth.get(l.auth_user_id) ?? NO_AUTH_COLUMNS) })),
+      next,
+    }
   },
 })
 

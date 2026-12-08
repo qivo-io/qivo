@@ -1,7 +1,8 @@
 /* The operator console's Users page and organization page (adminPeople.ts).
  * Every action refuses every caller but an operator, and refuses a demo
- * deployment. The suite checks the Users page rows (userPage) against the
- * fields Users.tsx destructures,
+ * deployment. The suite checks the Users page rows (userPage, and
+ * orphanLoginPage for the logins that hold no seat) against the fields
+ * Users.tsx destructures,
  * including the banned_until mapping from Better Auth's
  * { banned, banExpires } and the newest-session last_sign_in_at, through the
  * real local component. It writes out orgDetail on a small fixture, and
@@ -13,7 +14,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, components, internal } from '../_generated/api'
 import * as peopleModule from '../adminPeople'
-import { type AdminUserPage, PEOPLE_PAGE } from '../adminPeople'
+import { type AdminLoginPage, type AdminUserPage, PEOPLE_PAGE } from '../adminPeople'
 import {
   as,
   expectRefusal,
@@ -21,6 +22,7 @@ import {
   newT,
   type OrgFixture,
   plantSeat,
+  runInAuth,
   type T,
   uuid,
   withOrg,
@@ -138,9 +140,11 @@ async function peopleFixture(t: T) {
   return { f, pending, empty, banExpires, sessionCreated }
 }
 
-type PublicName = 'userPage' | 'orgDetail'
+type PublicName = 'userPage' | 'orphanLoginPage' | 'orgDetail'
 const CALLS: Record<PublicName, (caller: Pick<T, 'action'>, f: OrgFixture) => Promise<unknown>> = {
   userPage: (caller) => caller.action(api.adminPeople.userPage, { search: '', cursor: null }),
+  orphanLoginPage: (caller) =>
+    caller.action(api.adminPeople.orphanLoginPage, { search: '', cursor: null }),
   orgDetail: (caller, f) => caller.action(api.adminPeople.orgDetail, { org_id: f.org.id }),
 }
 
@@ -431,6 +435,118 @@ describe('the Users page', () => {
     await expect(
       asOp.action(api.adminPeople.userPage, { search: '', cursor: null }),
     ).rejects.toThrow(/Scanned too many documents/)
+  })
+})
+
+/* ----------------------------------------- the Users page's logins with no seat */
+
+/** Every orphanLoginPage page for `search`, in order. */
+async function orphanPages(asOp: Operator, search: string) {
+  const pages: AdminLoginPage[] = []
+  let cursor: string | null = null
+  do {
+    const page: AdminLoginPage = await asOp.action(api.adminPeople.orphanLoginPage, {
+      search,
+      cursor,
+    })
+    pages.push(page)
+    cursor = page.next
+  } while (cursor !== null)
+  return pages
+}
+
+/** Every login with no seat for `search`, by name. */
+async function allOrphans(asOp: Operator, search: string) {
+  const rows = (await orphanPages(asOp, search)).flatMap((page) => page.rows)
+  return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+}
+
+/* Two logins that hold no seat: Loose, banned for good, and Spare, which has
+ * Better Auth's admin role and one session. */
+async function orphanFixture(t: T) {
+  const now = Date.now()
+  const sessionCreated = now - 5000
+  return await runInAuth(t, async (ctx) => {
+    const loose = await ctx.db.insert('user', {
+      name: 'Loose',
+      email: 'loose@leftover.test',
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+      banned: true,
+    })
+    const spare = await ctx.db.insert('user', {
+      name: 'Spare',
+      email: 'spare@leftover.test',
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+      role: 'admin',
+    })
+    await ctx.db.insert('session', {
+      token: uuid(),
+      userId: spare,
+      expiresAt: now + DAY,
+      createdAt: sessionCreated,
+      updatedAt: sessionCreated,
+    })
+    return { loose, spare, sessionCreated }
+  })
+}
+
+describe("the Users page's logins with no seat", () => {
+  it('returns every login no profile references, with its ban and last sign-in, and narrows on search', async () => {
+    const t = newT()
+    await peopleFixture(t)
+    const asOp = await operator(t)
+    const { loose, spare, sessionCreated } = await orphanFixture(t)
+
+    const rows = await allOrphans(asOp, '')
+    // The operator holds no seat either. Every login of withOrg holds one.
+    expect(rows.map((r) => r.name)).toEqual(['Loose', 'Spare', 'operator'])
+    expect(rows.slice(0, 2)).toEqual([
+      {
+        auth_user_id: loose,
+        name: 'Loose',
+        email: 'loose@leftover.test',
+        last_sign_in_at: null,
+        banned_until: '9999-12-31T00:00:00.000Z',
+      },
+      {
+        auth_user_id: spare,
+        name: 'Spare',
+        email: 'spare@leftover.test',
+        last_sign_in_at: new Date(sessionCreated).toISOString(),
+        banned_until: null,
+      },
+    ])
+
+    for (const [search, names] of [
+      ['leftover', ['Loose', 'Spare']],
+      ['LEFTOVER loose', ['Loose']],
+      // the email of every withOrg login, which hold seats
+      ['testbed', []],
+    ] as const) {
+      const matches = await allOrphans(asOp, search)
+      expect(matches.map((r) => r.name)).toEqual(names)
+    }
+  })
+
+  it('gives the same logins when every read holds one login or one byte', async () => {
+    const t = newT()
+    await peopleFixture(t)
+    const asOp = await operator(t)
+    await orphanFixture(t)
+    expect(await orphanPages(asOp, '')).toHaveLength(1)
+    const expected = await allOrphans(asOp, '')
+
+    Object.assign(PEOPLE_PAGE, { users: 1 })
+    const pages = await orphanPages(asOp, '')
+    expect(pages.length).toBeGreaterThan(2)
+    expect(pages.every((page) => page.rows.length < 2)).toBe(true)
+    expect(await allOrphans(asOp, '')).toEqual(expected)
+    Object.assign(PEOPLE_PAGE, { ...DEFAULT_PEOPLE, bytes: 1 })
+    expect(await allOrphans(asOp, '')).toEqual(expected)
   })
 })
 

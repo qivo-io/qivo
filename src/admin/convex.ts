@@ -28,6 +28,7 @@ const READ_ACTIONS = new Set([
   'adminStats:orgNames',
   'adminStats:platformStats',
   'adminPeople:userPage',
+  'adminPeople:orphanLoginPage',
   'adminPeople:orgDetail',
   'usage:monthTable',
   'usage:orgMonths',
