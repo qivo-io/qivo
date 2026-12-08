@@ -42,7 +42,7 @@ import { LimitedInput } from './components/LimitedField'
 import { OAuthConnect } from './components/OAuthConnect'
 import { Icon } from './components/qivo'
 import { authClient, signOut as authSignOut, handleOAuthReturn, signOutIfHeld } from './lib/auth'
-import { NO_QUERY, refusesSession } from './lib/authSession'
+import { NO_QUERY, refusesSession, withinRequestBudget } from './lib/authSession'
 import { convex } from './lib/convex'
 import { overLimit } from './lib/fieldLimits'
 import { lazyFromModule } from './lib/lazyModule'
@@ -346,7 +346,9 @@ export function AuthGate() {
      nothing about the session, so the card says Qivo could not be reached
      and offers no sign-in. */
   async function openSession(isActive: () => boolean) {
-    const sessionResult = await authClient.getSession(NO_QUERY)
+    const sessionResult = await withinRequestBudget((signal) =>
+      authClient.getSession({ ...NO_QUERY, fetchOptions: { signal } }),
+    )
     if (!isActive()) return
     const { data, error } = sessionResult
     if (error && !refusesSession(error.status)) {

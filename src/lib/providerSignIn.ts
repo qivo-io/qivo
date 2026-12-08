@@ -1,4 +1,4 @@
-import { type createAuthSession, NO_QUERY } from './authSession'
+import { type createAuthSession, NO_QUERY, withinRequestBudget } from './authSession'
 
 /* The server finds a provider return's one-time token by its value alone and
    cannot tell which browser asked for it, so a return opened in another
@@ -102,15 +102,21 @@ export async function redeemProviderReturn(
   if (claim === 'foreign') return 'foreign'
   // An own return without a token is the error address of its sign-in.
   if (claim === 'late' || !ott) return 'failed'
-  const result = await authClient.crossDomain.oneTimeToken.verify({ token: ott }).catch(() => null)
+  const result = await withinRequestBudget((signal) =>
+    authClient.crossDomain.oneTimeToken.verify({ token: ott, fetchOptions: { signal } }),
+  ).catch(() => null)
   if (!result || result.error) return 'failed'
   const session = result.data?.session
   // A connection's return answers a redirect to its authorization instead.
   if (!session) return 'signedIn'
-  await authClient.getSession({
-    ...NO_QUERY,
-    fetchOptions: { headers: { Authorization: `Bearer ${session.token}` } },
-  })
+  // The jar already holds the new session, so a read that fails here only
+  // leaves the session cache to the gate's own read.
+  await withinRequestBudget((signal) =>
+    authClient.getSession({
+      ...NO_QUERY,
+      fetchOptions: { signal, headers: { Authorization: `Bearer ${session.token}` } },
+    }),
+  ).catch(() => null)
   authClient.updateSession()
   return 'signedIn'
 }

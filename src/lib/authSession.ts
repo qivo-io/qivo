@@ -20,6 +20,24 @@ const REQUEST_TIMEOUT_MS = 15_000
     counts as lost. Stops a server that refuses every token from looping. */
 const MAX_REARMS = 3
 
+/** Runs one auth request within REQUEST_TIMEOUT_MS, counted until its
+    answer's body has arrived, as better-fetch's own `timeout` is not: it
+    stops counting at the headers. `request` gets the signal that aborts it
+    when the time runs out, and the promise then rejects with a
+    TimeoutError. */
+export function withinRequestBudget<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const reason = new DOMException('The auth service did not answer in time', 'TimeoutError')
+      controller.abort(reason)
+      reject(reason)
+    }, REQUEST_TIMEOUT_MS)
+  })
+  return Promise.race([request(controller.signal), deadline]).finally(() => clearTimeout(timer))
+}
+
 /** What an auth request gets when the service gave no answer. */
 const UNANSWERED = Symbol('unanswered')
 

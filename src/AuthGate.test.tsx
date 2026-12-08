@@ -96,6 +96,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   await act(async () => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
@@ -532,6 +533,20 @@ describe('a session read that fails', () => {
     await act(async () => button('Try again').click())
     await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
     expect(field('organization-name')).toBeNull()
+  })
+
+  it('that never answers ends on the card after 15 seconds, and Try again reads it again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    auth.getSession.mockReturnValueOnce(new Promise(() => {}))
+    await render()
+    await act(async () => vi.advanceTimersByTimeAsync(14_900))
+    expect(container.textContent).toContain('Loading')
+    await act(async () => vi.advanceTimersByTimeAsync(100))
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(container.textContent).toContain('Check your connection, then try again.')
+    vi.useRealTimers()
+    await act(async () => button('Try again').click())
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
   })
 
   it('with no answer asks the person to check the connection', async () => {

@@ -81,7 +81,7 @@ function authService(baseURL = SITE_URL) {
   const socialRequests: Record<string, unknown>[] = []
   let serial = 0
   let failPath: string | undefined
-  let failStatus: number | 'hang' | undefined
+  let failStatus: number | 'hang' | 'stall' | undefined
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const request = new Request(input, init)
     const url = new URL(request.url)
@@ -98,6 +98,18 @@ function authService(baseURL = SITE_URL) {
           request.signal.addEventListener('abort', () =>
             reject(new DOMException('Simulated request that never answers', 'AbortError')),
           ),
+        )
+      // headers at once, and a body that ends only when the request is
+      // aborted, as fetch reads it
+      if (failStatus === 'stall')
+        return new Response(
+          new ReadableStream({
+            start(body) {
+              body.enqueue(new TextEncoder().encode('{'))
+              request.signal.addEventListener('abort', () => body.error(request.signal.reason))
+            },
+          }),
+          { headers: { 'Content-Type': 'application/json' } },
         )
       if (failStatus) return Response.json({ message: 'Unavailable' }, { status: failStatus })
       throw new TypeError('Simulated offline request')
@@ -246,9 +258,10 @@ function authService(baseURL = SITE_URL) {
     requests,
     oauthQueries,
     socialRequests,
-    /** Fails every request to `path`: offline, with `status`, or with no
-        answer until the request is aborted. */
-    fail: (path: string, status?: number | 'hang') => {
+    /** Fails every request to `path`: offline, with `status`, with no
+        answer, or with a body that does not end, until the request is
+        aborted. */
+    fail: (path: string, status?: number | 'hang' | 'stall') => {
       failPath = path
       failStatus = status
     },
@@ -568,6 +581,26 @@ describe('independent app and admin browser sessions', () => {
         '/cross-domain/one-time-token/verify',
       ])
       expect(sessionTokenIn(app.authClient.getCookie())).toBe('')
+    },
+  )
+
+  it.each([
+    ['the token check', '/cross-domain/one-time-token/verify', 'failed'],
+    ['the session read after it', '/get-session', 'signedIn'],
+  ])(
+    "stops waiting for %s 15 seconds after it started, when its answer's body does not end",
+    async (_, path, outcome) => {
+      const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
+      window.location.href = returnTo(startProviderSignIn('https://app.example.test/app'))
+      service.fail(path, 'stall')
+      let answer = 'pending'
+      void redeemProviderReturn(app.authClient, false).then((value) => {
+        answer = value
+      })
+      await vi.advanceTimersByTimeAsync(14_900)
+      expect(answer).toBe('pending')
+      await vi.advanceTimersByTimeAsync(100)
+      expect(answer).toBe(outcome)
     },
   )
 
