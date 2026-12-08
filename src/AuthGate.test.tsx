@@ -420,6 +420,45 @@ describe('a provider sign-in', () => {
     await vi.waitFor(() => expect(order).toEqual(['sign-out', 'provider']))
   })
 
+  /* The sign-out that a provider press starts would clear the session a
+     password sign-in stores meanwhile. */
+  it('takes no password sign-in while it starts, and starts none while a password sign-in runs', async () => {
+    let signedOut!: () => void
+    auth.signOutIfHeld.mockReturnValueOnce(
+      new Promise((resolve) => {
+        signedOut = resolve
+      }),
+    )
+    auth.signIn.mockClear()
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'correct horse')
+    await press('[data-oauth-google]')
+    expect(button('Sign in').disabled).toBe(true)
+    await submit(field('auth-email'))
+    expect(auth.signIn).not.toHaveBeenCalled()
+    await act(async () => signedOut())
+    await vi.waitFor(() => expect(auth.social).toHaveBeenCalled())
+
+    // the provider's page did not load, so the screen is back to its controls
+    await act(async () => window.dispatchEvent(new Event('pageshow')))
+    let signedIn!: (answer: object) => void
+    auth.signIn.mockReturnValueOnce(
+      new Promise((resolve) => {
+        signedIn = resolve
+      }),
+    )
+    auth.social.mockClear()
+    await submit(field('auth-email'))
+    expect(auth.signIn).toHaveBeenCalledOnce()
+    const google = container.querySelector<HTMLButtonElement>('[data-oauth-google]')
+    expect(google?.disabled).toBe(true)
+    await press('[data-oauth-google]')
+    expect(auth.social).not.toHaveBeenCalled()
+    await act(async () => signedIn({ data: null, error: { code: 'INVALID_EMAIL_OR_PASSWORD' } }))
+  })
+
   it.each([
     { returned: 'without an error code', address: '/app', said: 'Sign-in failed. Try again.' },
     {

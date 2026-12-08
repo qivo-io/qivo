@@ -573,6 +573,9 @@ export function AuthGate() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    // A provider sign-in that is starting signs out first, and that
+    // sign-out's answer would clear the session this one stores.
+    if (oauth || busy) return
     setBusy(true)
     clearMessages()
     if (mode === 'up') {
@@ -637,6 +640,7 @@ export function AuthGate() {
      re-enable has reached the DOM before .focus() — a disabled button
      swallows it). */
   async function social(provider: 'azure' | 'google') {
+    if (oauth || busy) return
     // A connection page whose address holds no signed request can connect
     // nothing, so it says so before a trip to the provider.
     clearMessages()
@@ -1203,7 +1207,7 @@ export function AuthGate() {
          buys nothing and breaks every drive that keys on it. */
       {...{ [`data-oauth-${provider}`]: true }}
       className={`w-full justify-center ${extraClass ?? ''}`}
-      disabled={oauth !== ''}
+      disabled={oauth !== '' || busy}
       aria-busy={oauth === provider}
       onClick={() => void social(provider)}
     >
@@ -1294,7 +1298,7 @@ export function AuthGate() {
       <Button
         variant="primary"
         className="[width:100%] [justify-content:center]"
-        disabled={busy || !email.trim() || !password}
+        disabled={busy || !!oauth || !email.trim() || !password}
         type="submit"
       >
         {busy
