@@ -172,6 +172,7 @@ const SESSION_END_MODULES = [
   '../_generated/server',
   '../lib/authUser.ts',
   '../lib/billingAccess.ts',
+  '../lib/connectionRequest.ts',
   '../lib/demo.ts',
   '../lib/demoRefusals.ts',
   '../lib/deployment.ts',

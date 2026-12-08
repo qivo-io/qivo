@@ -98,6 +98,7 @@ import type * as lib_billingAccess from "../lib/billingAccess.js";
 import type * as lib_billingTypes from "../lib/billingTypes.js";
 import type * as lib_board from "../lib/board.js";
 import type * as lib_clientLabel from "../lib/clientLabel.js";
+import type * as lib_connectionRequest from "../lib/connectionRequest.js";
 import type * as lib_core from "../lib/core.js";
 import type * as lib_crc32 from "../lib/crc32.js";
 import type * as lib_db from "../lib/db.js";
@@ -391,6 +392,7 @@ declare const fullApi: ApiFromModules<{
   "lib/billingTypes": typeof lib_billingTypes;
   "lib/board": typeof lib_board;
   "lib/clientLabel": typeof lib_clientLabel;
+  "lib/connectionRequest": typeof lib_connectionRequest;
   "lib/core": typeof lib_core;
   "lib/crc32": typeof lib_crc32;
   "lib/db": typeof lib_db;
