@@ -581,6 +581,28 @@ describe('a provider sign-in', () => {
     expect(waitingNote()).toBeUndefined()
   })
 
+  it('in the desktop app gives focus back to the pressed button when the wait starts', async () => {
+    desktopShell()
+    await render()
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(waitingNote()).toBeDefined())
+    expect(document.activeElement).toBe(container.querySelector('[data-oauth-google]'))
+  })
+
+  it('in the desktop app leaves focus in a field when the 10 minutes run out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const shell = desktopShell()
+    await render()
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(shell.openOAuth).toHaveBeenCalledOnce())
+    field('auth-email')?.focus()
+    await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000))
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Sign-in failed. Try again.',
+    )
+    expect(document.activeElement).toBe(field('auth-email'))
+  })
+
   /* A person who gave up in the system browser signs in another way, and
      the sign-in they left must not sign anybody in when its return comes. */
   it('in the desktop app takes a password sign-in while it waits, and leaves the waiting sign-in', async () => {

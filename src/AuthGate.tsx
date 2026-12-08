@@ -583,6 +583,13 @@ export function AuthGate() {
     [],
   )
 
+  /* Gives focus back to `provider`'s button, which lost it when it was
+     disabled, unless the person has put focus somewhere else meanwhile. */
+  function focusIfLost(provider: 'azure' | 'google') {
+    const active = document.activeElement
+    if (!active || active === document.body) btns[provider].current?.focus()
+  }
+
   /* Ends the provider sign-in this browser started and has not finished,
      also one that a reload or a new window lost track of. Its return must
      sign nobody in once the person has chosen another way, so the browser
@@ -726,8 +733,11 @@ export function AuthGate() {
         if (!opened) throw new Error('The sign-in provider could not be opened.')
         // The window stays usable while it waits, so the person can sign in
         // another way.
-        setOauth('')
-        setWaiting(provider)
+        flushSync(() => {
+          setOauth('')
+          setWaiting(provider)
+        })
+        focusIfLost(provider)
         /* The shell drops a return that comes after its 10 minutes and tells
            the window nothing, so the window stops waiting by itself. */
         desktopWait.current = setTimeout(() => {
@@ -737,7 +747,7 @@ export function AuthGate() {
             setWaiting('')
             showError('Sign-in failed. Try again.', 'oauth')
           })
-          btns[provider].current?.focus()
+          focusIfLost(provider)
         }, PROVIDER_SIGN_IN_MS)
       }
     } catch (error) {
