@@ -440,6 +440,24 @@ describe('a provider sign-in', () => {
 
   /* The desktop shell drops a return that comes after its 10 minutes and
      tells the window nothing. */
+  it('whose request for the provider page does not finish ends after 15 seconds and frees the screen', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    auth.social.mockReturnValueOnce(new Promise(() => {}))
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'correct horse')
+    await press('[data-oauth-google]')
+    await act(async () => vi.advanceTimersByTimeAsync(14_900))
+    expect(button('Sign in').disabled).toBe(true)
+    await act(async () => vi.advanceTimersByTimeAsync(100))
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Sign-in failed. Try again.',
+    )
+    expect(button('Sign in').disabled).toBe(false)
+    expect(container.querySelector<HTMLButtonElement>('[data-oauth-google]')?.disabled).toBe(false)
+  })
+
   /* The desktop app's shell, whose begin-oauth replaces the sign-in it
      waits for, so that it drops an earlier sign-in's return. */
   function desktopShell() {

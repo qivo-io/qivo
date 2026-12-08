@@ -698,18 +698,21 @@ export function AuthGate() {
       const callbackURL = startProviderSignIn(
         desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL,
       )
-      const { data, error } = await authClient.signIn.social({
-        provider: provider === 'azure' ? 'microsoft' : 'google',
-        callbackURL,
-        /* A refused round trip redirects to errorCallbackURL, and unset it is
-         * Better Auth's OWN error page on the convex.site origin — a raw code
-         * on a page with no route back to Qivo. Bring it home, where the mount
-         * effect turns the code into a sentence under these buttons. */
-        errorCallbackURL: callbackURL,
-        // Electron hands the provider URL to the system browser. The hosted
-        // callback then returns its one-time token through qivo://.
-        disableRedirect: Boolean(desktop),
-      })
+      const { data, error } = await withinRequestBudget((signal) =>
+        authClient.signIn.social({
+          provider: provider === 'azure' ? 'microsoft' : 'google',
+          callbackURL,
+          /* A refused round trip redirects to errorCallbackURL, and unset it is
+           * Better Auth's OWN error page on the convex.site origin — a raw code
+           * on a page with no route back to Qivo. Bring it home, where the mount
+           * effect turns the code into a sentence under these buttons. */
+          errorCallbackURL: callbackURL,
+          // Electron hands the provider URL to the system browser. The hosted
+          // callback then returns its one-time token through qivo://.
+          disableRedirect: Boolean(desktop),
+          fetchOptions: { signal },
+        }),
+      )
       if (error) throw error
       if (desktop && data?.url) {
         const opened = await desktop.auth.openOAuth(data.url)
@@ -731,8 +734,11 @@ export function AuthGate() {
         }, PROVIDER_SIGN_IN_MS)
       }
     } catch (error) {
+      // An aborted or timed-out request is no wording of the provider's.
       const detail =
-        error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
+        !(error instanceof DOMException) && error && typeof error === 'object' && 'message' in error
+          ? String(error.message)
+          : ''
       // a connection request the server refused before the trip to the provider
       const refusal = serverSentence(error)
       flushSync(() => {
