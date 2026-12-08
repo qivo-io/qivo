@@ -54,6 +54,9 @@ or the [agent authentication guide](https://qivo.io/auth.md).
   administrator to check Qivo under **Entra ID → Enterprise apps**, including
   user assignment and Conditional Access policies. Consent does not override
   those policies.
+- **Qivo says Sign-in failed. Try again.** Choose **Sign in with Microsoft**
+  again in the browser or desktop app you use Qivo in, and finish within 10
+  minutes. Qivo completes a sign-in only where it started.
 - **Qivo asks you to confirm your email.** Complete Qivo's confirmation email.
   Microsoft sign-in still requires this step, even after administrator approval.
 - **You can sign in but cannot see your organization's work.** Ask a Qivo

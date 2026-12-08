@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Seatless } from '../convex/lib/workspaceJoin'
+import { claimProviderReturn, SIGN_IN_PARAM } from './lib/providerSignIn'
 
 /* The gate with the auth client, the store and the workspace code replaced.
    Each test starts signed out, so every auth call answers without a session
@@ -21,17 +23,23 @@ const auth = vi.hoisted(() => ({
   signUp: vi.fn<AuthCall>(async () => ({ data: {}, error: null })),
   requestPasswordReset: vi.fn<AuthCall>(async () => ({ error: null })),
   sendVerificationEmail: vi.fn<AuthCall>(async () => ({ error: null })),
+  // the server's answer that the provider's page is next
+  social: vi.fn<(args: { callbackURL: string; errorCallbackURL: string }) => Promise<object>>(
+    async () => ({ data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null }),
+  ),
+  // whether the address held a provider return that signed nobody in
+  handleOAuthReturn: vi.fn(async () => false),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
 }))
 vi.mock('./lib/auth', () => ({
   authClient: {
     getSession: async () => auth.session,
-    signIn: { email: auth.signIn, social: vi.fn() },
+    signIn: { email: auth.signIn, social: auth.social },
     signUp: { email: auth.signUp },
     requestPasswordReset: auth.requestPasswordReset,
     sendVerificationEmail: auth.sendVerificationEmail,
   },
-  handleOAuthReturn: async () => {},
+  handleOAuthReturn: auth.handleOAuthReturn,
   signOut: auth.signOut,
 }))
 vi.mock('./lib/convex', () => ({ convex: { query: vi.fn(), mutation: vi.fn() } }))
@@ -43,6 +51,15 @@ const planner = vi.hoisted(() => ({
   // the root part's answer when the seatless boot found a seat the login
   // cannot open, in an organization being deleted or one that deactivated it
   seatless: vi.fn<() => Seatless | null>(() => null),
+  // what the server answers the connect page about its signed request
+  getOAuthConnectionContext: vi.fn(async () => ({
+    oauthQuery: 'sig=s',
+    clientName: 'Example App',
+    redirectOrigin: 'https://app.example.com',
+    profileName: 'Ada',
+    orgName: 'Acme',
+    scopes: ['qivo:read'],
+  })),
 }))
 vi.mock('./store/planner', () => ({
   initStore: planner.initStore,
@@ -50,14 +67,7 @@ vi.mock('./store/planner', () => ({
   ISSUE_PREFIX: 'QN',
   P: {
     seatless: planner.seatless,
-    getOAuthConnectionContext: async () => ({
-      oauthQuery: 'sig=s',
-      clientName: 'Example App',
-      redirectOrigin: 'https://app.example.com',
-      profileName: 'Ada',
-      orgName: 'Acme',
-      scopes: ['qivo:read'],
-    }),
+    getOAuthConnectionContext: planner.getOAuthConnectionContext,
   },
 }))
 vi.mock('./lib/workspacePreload', () => ({
@@ -328,6 +338,130 @@ describe('the boot on a task address', () => {
     await render()
     await vi.waitFor(() => expect(planner.initStore).toHaveBeenCalled())
     expect(planner.initStore.mock.lastCall?.[2]?.address).toBeUndefined()
+  })
+})
+
+/* A Google or Microsoft sign-in returns with a one-time token that only the
+   browser that started it redeems (lib/providerSignIn.ts). */
+describe('a provider sign-in', () => {
+  it.each([
+    { where: 'a browser', shell: null },
+    { where: 'the desktop app', shell: 'http://localhost:3000/app?desktop_auth=shell-state' },
+  ])('started in $where returns to an address that it redeems', async ({ shell }) => {
+    if (shell)
+      vi.stubGlobal('qivoDesktop', {
+        auth: { beginOAuth: async () => ({ callbackURL: shell }), openOAuth: async () => true },
+      })
+    auth.social.mockClear()
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(auth.social).toHaveBeenCalledOnce())
+    const [sent] = auth.social.mock.lastCall
+    expect(sent.errorCallbackURL).toBe(sent.callbackURL)
+    const carried = new URL(sent.callbackURL).searchParams.get(SIGN_IN_PARAM)
+    if (shell) expect(sent.callbackURL).toBe(shell)
+    else expect(sent.callbackURL).toBe(`http://localhost:3000/app?${SIGN_IN_PARAM}=${carried}`)
+    expect(claimProviderReturn(carried)).toBe(true)
+  })
+
+  it('that this browser did not start leaves a signed-out person on the sign-in screen with Sign-in failed', async () => {
+    auth.handleOAuthReturn.mockResolvedValueOnce(true)
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Sign-in failed. Try again.',
+    )
+  })
+
+  it('that this browser did not start keeps a signed-in person where they were, with no message', async () => {
+    auth.handleOAuthReturn.mockResolvedValueOnce(true)
+    signIn()
+    await render()
+    await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
+    expect(container.textContent).not.toContain('Sign-in failed')
+  })
+})
+
+/* The connect page's signed request runs out 10 minutes after the assistant
+   opened it, and the server refuses one that does not hold. */
+describe('a connection request that is invalid or has run out', () => {
+  const INVALID = 'This connection request is invalid or expired. Reconnect from your app.'
+  const alert = () => container.querySelector('[role="alert"]')?.textContent
+
+  it('says so when the server refuses the sign-in before the trip to the provider', async () => {
+    stubLocation(CONNECT_URL)
+    auth.social.mockResolvedValueOnce({
+      data: null,
+      error: {
+        status: 400,
+        statusText: 'Bad Request',
+        error: 'invalid_request',
+        error_description: INVALID,
+      },
+    })
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
+  })
+
+  it('says so on the connect page to a person whose return signed them in after it ran out', async () => {
+    stubLocation(CONNECT_URL)
+    signIn()
+    planner.getOAuthConnectionContext.mockRejectedValueOnce(
+      new ConvexError({ code: 'bad_request', message: INVALID }),
+    )
+    await render()
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
+    expect(container.textContent).not.toContain('Sign-in failed')
+  })
+
+  it.each([
+    { form: 'a password sign-in', call: auth.signIn, signUp: false },
+    { form: 'creating an account', call: auth.signUp, signUp: true },
+  ])('says so when the server refuses $form', async ({ call, signUp }) => {
+    stubLocation(CONNECT_URL)
+    call.mockResolvedValueOnce({
+      data: null,
+      error: {
+        status: 400,
+        statusText: 'Bad Request',
+        error: 'invalid_request',
+        error_description: INVALID,
+      },
+    })
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    if (signUp) await press('[data-auth-toggle]')
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'correct horse')
+    await submit(field('auth-email'))
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
+    expect(call).toHaveBeenCalled()
+  })
+
+  it('says so, without a trip to the provider, on a connect page whose address holds no signed request', async () => {
+    stubLocation('http://localhost:3000/app/~/connect?client_id=example')
+    auth.social.mockClear()
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
+    expect(auth.social).not.toHaveBeenCalled()
+  })
+
+  it('takes an earlier note off the screen when it says so', async () => {
+    stubLocation('http://localhost:3000/app/~/connect?client_id=example')
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await type(field('auth-email'), 'ada@example.com')
+    await press('[data-auth-forgot]')
+    await submit(field('reset-email'))
+    await vi.waitFor(() => expect(container.textContent).toContain('receive a reset link'))
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(alert()).toBe(INVALID))
+    expect(container.textContent).not.toContain('receive a reset link')
   })
 })
 

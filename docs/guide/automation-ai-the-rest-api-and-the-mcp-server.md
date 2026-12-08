@@ -180,6 +180,11 @@ Use **OAuth** when your assistant supports it:
    for read-only access.
 4. Choose **Connect** to approve or **Cancel** to refuse.
 
+The connection request lasts 10 minutes from when the assistant opens it, and
+another 10 minutes once you have signed in. When it has run out, Qivo says
+**This connection request is invalid or expired. Reconnect from your app.**
+Start the connection again in the assistant.
+
 If Microsoft sign-in asks for admin approval, send your Microsoft
 administrator the [Microsoft sign-in and administrator approval guide](./microsoft-sign-in-and-administrator-approval.md).
 After approval, restart the assistant's connection flow. Microsoft approval

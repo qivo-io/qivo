@@ -1,5 +1,9 @@
 import { getCurrentAuthContext } from '@better-auth/core/context'
-import { getOAuthProviderState, oauthProvider } from '@better-auth/oauth-provider'
+import {
+  getOAuthProviderState,
+  oauthProvider,
+  verifyOAuthQueryParams,
+} from '@better-auth/oauth-provider'
 import type { GenericCtx } from '@convex-dev/better-auth'
 import { requireRunMutationCtx } from '@convex-dev/better-auth/utils'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
@@ -7,6 +11,7 @@ import { type FunctionArgs, makeFunctionReference } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import type { DataModel } from '../_generated/dataModel'
 import { sha256hex } from '../machine/auth'
+import { CONNECTION_REQUEST_INVALID } from './connectionRequest'
 import {
   clientDisplayName,
   mcpResource,
@@ -412,6 +417,46 @@ async function admitClientRegistration(ctx: GenericCtx<DataModel>, body: unknown
     )
 }
 
+/** Whether `body` carries no signed authorization request (`oauth_query`),
+ * or one that passes the provider's own check of its signature and time. */
+async function signedRequestHolds(body: Record<string, unknown> | undefined, secret: string) {
+  const query = body?.oauth_query
+  return !query || (typeof query === 'string' && (await verifyOAuthQueryParams(query, secret)))
+}
+
+/* The steps of a connection that refuse a signed request that does not hold
+ * with the sentence the connection page shows for it. The provider would
+ * refuse them with a bare invalid_signature, which the app could only answer
+ * with its general failure. A Google or Microsoft sign-in is refused here,
+ * before the trip to the provider. */
+const REFUSES_STALE_REQUEST = new Set([
+  '/sign-in/email',
+  '/sign-up/email',
+  '/sign-in/social',
+  '/oauth2/consent',
+])
+
+/* The routes that resume no authorization, from which the signed request is
+ * dropped, so that the provider does not refuse them once it runs out. A
+ * sign-out, a password reset and a confirmation email work whatever the
+ * request's state; a reset link opened on the connection page usually
+ * arrives after it ran out. A Google or Microsoft sign-in that kept it would
+ * resume the authorization at the provider's return, which would land on a
+ * new consent address instead of the callbackURL, without the value the app
+ * checks before it redeems the return (src/lib/providerSignIn.ts). The
+ * redemption, /cross-domain/one-time-token/verify, keeps a request that
+ * holds and resumes the authorization there. It drops one that does not
+ * hold, such as one that ran out during the trip to the provider, so the
+ * person who signed in is signed in and the connection page then says the
+ * request is invalid or expired. */
+const DROPS_REQUEST = new Set([
+  '/sign-out',
+  '/sign-in/social',
+  '/request-password-reset',
+  '/reset-password',
+  '/send-verification-email',
+])
+
 /** An HTTP authentication scheme (RFC 9110 section 11.1, a token). */
 const AUTH_SCHEME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
@@ -439,13 +484,24 @@ export function oauthHooks(ctx: GenericCtx<DataModel>) {
           delete body.dpop_bound_access_tokens
         }
       }
-      if (endpoint.path === '/sign-out') {
-        // The app's OAuth client adds the page's signed authorization request
-        // to every POST, also a sign-out from the connect page. The provider
-        // refuses it once it expires, and a sign-out resumes no authorization.
-        const body = requestBody(endpoint.body)
-        if (body) delete body.oauth_query
-      }
+      // The app's OAuth client adds the connection page's signed
+      // authorization request (oauth_query) to every POST from that page.
+      const signed = requestBody(endpoint.body)
+      if (
+        REFUSES_STALE_REQUEST.has(endpoint.path) &&
+        !(await signedRequestHolds(signed, endpoint.context.secret))
+      )
+        throw new APIError('BAD_REQUEST', {
+          error: 'invalid_request',
+          error_description: CONNECTION_REQUEST_INVALID,
+        })
+      if (
+        signed &&
+        (DROPS_REQUEST.has(endpoint.path) ||
+          (endpoint.path === '/cross-domain/one-time-token/verify' &&
+            !(await signedRequestHolds(signed, endpoint.context.secret))))
+      )
+        delete signed.oauth_query
       if (endpoint.path === '/oauth2/authorize') {
         // Provider 1.6 drops `resource` from its parsed authorize schema. Read
         // the actual URL before that loss, including repeated parameters.

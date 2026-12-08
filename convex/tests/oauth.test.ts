@@ -5,7 +5,7 @@
 /// <reference types="vite/client" />
 import { hashPassword } from 'better-auth/crypto'
 import { generateCodeChallenge } from 'better-auth/oauth2'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, components, internal } from '../_generated/api'
 import type { MutationCtx } from '../_generated/server'
 import { createAuth } from '../auth'
@@ -2585,5 +2585,181 @@ describe('OAuth smoke cleanup', () => {
     expect(await projectRows(await mcp(f, other.access_token, 'list_projects'))).toBeInstanceOf(
       Array,
     )
+  })
+})
+
+/* An assistant's connection request runs out 10 minutes after it was
+ * signed. The steps of a connection taken from a page whose request ran out
+ * are refused in the app's words for it, and what a person can do on that
+ * page without the request still works. */
+describe('a connection request that runs out', () => {
+  const REQUEST_INVALID = 'This connection request is invalid or expired. Reconnect from your app.'
+  const RUN_OUT_MS = 11 * 60_000
+
+  // Lettermint's network boundary, so the reset and confirmation links go out
+  let mail: ReturnType<typeof vi.fn<(input: unknown, init?: { body?: string }) => Promise<unknown>>>
+  beforeEach(() => {
+    vi.stubEnv('LETTERMINT_API_KEY', 'test-only-project-token')
+    vi.stubEnv('MAIL_FROM', 'no-reply@qivo.io')
+    mail = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ message_id: 'test-only-message' }),
+    }))
+    vi.stubGlobal('fetch', mail)
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  /* The signed requests of the connection page a signed-out browser is sent
+   * to, and of the approval screen. */
+  async function connectionPages(f: Fx) {
+    const request = await authorization(f, await register(f))
+    const consent = await consentPage(request)
+    const signIn = new URL((await json(await authorize(request, false))).url as string).search
+    return { signIn: signIn.slice(1), consent }
+  }
+  type Pages = Awaited<ReturnType<typeof connectionPages>>
+
+  /* POSTs `values` to `path` as the app does from the connection page, whose
+   * OAuth client adds the page's signed request, with the session `cookie`. */
+  const fromConnectPage = (f: Fx, path: string, values: Json, cookie = '') =>
+    http(f.t, `/api/auth${path}`, {
+      ...body(values),
+      headers: { 'Content-Type': 'application/json', Origin: APP, 'better-auth-cookie': cookie },
+    })
+
+  /* Runs `send` 11 minutes after the requests were signed. */
+  async function afterTheyRanOut<R>(send: () => Promise<R>): Promise<R> {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + RUN_OUT_MS })
+    try {
+      return await send()
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  const steps = [
+    {
+      step: 'a password sign-in',
+      send: (f: Fx, pages: Pages) =>
+        fromConnectPage(f, '/sign-in/email', {
+          email: f.profile.email,
+          password: PASSWORD,
+          oauth_query: pages.signIn,
+        }),
+      // resumes the authorization at the approval screen
+      inTime: (result: Json) =>
+        expect(new URL(result.url as string).pathname).toBe('/app/~/connect'),
+    },
+    {
+      step: 'creating an account',
+      send: (f: Fx, pages: Pages) =>
+        fromConnectPage(f, '/sign-up/email', {
+          email: 'new.person@example.test',
+          password: PASSWORD,
+          name: 'New Person',
+          callbackURL: `${APP}/app/~/connect?${pages.signIn}`,
+          oauth_query: pages.signIn,
+        }),
+      inTime: (result: Json) => expect((result.user as Json).email).toBe('new.person@example.test'),
+    },
+    {
+      step: 'Connect on the approval screen',
+      send: (f: Fx, pages: Pages) =>
+        fromConnectPage(
+          f,
+          '/oauth2/consent',
+          { accept: true, oauth_query: pages.consent },
+          f.cookie,
+        ),
+      inTime: (result: Json) => {
+        const granted = new URL(result.url as string)
+        expect(`${granted.origin}${granted.pathname}`).toBe(REDIRECT)
+        expect(granted.searchParams.get('code')).toBeTruthy()
+      },
+    },
+  ]
+
+  it.each(steps)(
+    'refuses $step from a request that ran out, in the words for an invalid or expired request',
+    async ({ send }) => {
+      const f = await fixture()
+      const pages = await connectionPages(f)
+      const answer = await afterTheyRanOut(() => send(f, pages))
+      expect(answer.status).toBe(400)
+      expect(answer.headers.get('set-better-auth-cookie')).toBeNull()
+      expect(await json(answer)).toEqual({
+        error: 'invalid_request',
+        error_description: REQUEST_INVALID,
+      })
+    },
+  )
+
+  it.each(steps)('takes $step from a request in time as before', async ({ send, inTime }) => {
+    const f = await fixture()
+    const answer = await send(f, await connectionPages(f))
+    const result = await json(answer)
+    expect(answer.status, JSON.stringify(result)).toBe(200)
+    inTime(result)
+  })
+
+  it('sets a new password from a reset link asked for and opened on a connection page whose request ran out', async () => {
+    const f = await fixture()
+    const pages = await connectionPages(f)
+    const newPassword = 'Hermetic replacement password 271828!'
+    await afterTheyRanOut(async () => {
+      const asked = await fromConnectPage(f, '/request-password-reset', {
+        email: f.profile.email,
+        redirectTo: `${APP}/app/~/connect?${pages.signIn}&reset=1`,
+        oauth_query: pages.signIn,
+      })
+      expect(asked.status, await asked.clone().text()).toBe(200)
+      const letter = JSON.parse(String(mail.mock.lastCall?.[1]?.body)) as { text: string }
+      const link = new URL(letter.text.match(/https?:\/\/\S+/)![0])
+      const landing = await http(f.t, `${link.pathname}${link.search}`)
+      const page = new URL(landing.headers.get('location')!)
+      expect(page.pathname).toBe('/app/~/connect')
+      const reset = await fromConnectPage(f, '/reset-password', {
+        newPassword,
+        token: page.searchParams.get('token')!,
+        oauth_query: pages.signIn,
+      })
+      expect(reset.status, await reset.clone().text()).toBe(200)
+    })
+    const signedIn = await fromConnectPage(f, '/sign-in/email', {
+      email: f.profile.email,
+      password: newPassword,
+    })
+    expect(signedIn.status).toBe(200)
+  })
+
+  it('sends a confirmation email asked for on a connection page whose request ran out', async () => {
+    const f = await fixture()
+    const pages = await connectionPages(f)
+    // the confirm screen is for a login whose address is not confirmed yet
+    await f.t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: 'user',
+        where: [{ field: '_id', value: f.userId }],
+        update: { emailVerified: false },
+      },
+    })
+    const sent = await afterTheyRanOut(() =>
+      fromConnectPage(
+        f,
+        '/send-verification-email',
+        {
+          email: f.profile.email,
+          callbackURL: `${APP}/app/~/connect?${pages.signIn}`,
+          oauth_query: pages.signIn,
+        },
+        f.cookie,
+      ),
+    )
+    expect(sent.status, await sent.clone().text()).toBe(200)
+    const letter = JSON.parse(String(mail.mock.lastCall?.[1]?.body)) as { to: string[] }
+    expect(letter.to).toEqual([f.profile.email])
   })
 })

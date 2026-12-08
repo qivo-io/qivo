@@ -9,6 +9,7 @@ import { v } from 'convex/values'
 import { internalMutation, internalQuery } from './_generated/server'
 import { createAuth } from './auth'
 import { findAuthUser, loginBanned } from './lib/access'
+import { CONNECTION_REQUEST_INVALID } from './lib/connectionRequest'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
 import { authedMutation, badRequest, forbidden, notFound } from './lib/functions'
@@ -46,7 +47,7 @@ export const getContext = authedMutation({
         body: { client_id: query.get('client_id') || '', oauth_query: oauthQuery },
       })
     } catch {
-      throw badRequest('This connection request is invalid or expired. Reconnect from your app.')
+      throw badRequest(CONNECTION_REQUEST_INVALID)
     }
     const query = new URLSearchParams(oauthQuery)
     const hash = await authorizationHash(ctx.authUserId, query)

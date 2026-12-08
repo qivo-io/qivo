@@ -1,4 +1,5 @@
 import type { Doc } from '../_generated/dataModel'
+import { CONNECTION_REQUEST_INVALID } from './connectionRequest'
 import { badRequest, forbidden } from './functions'
 import { cutText, NAME_MAX } from './limits'
 
@@ -74,7 +75,7 @@ export function canonicalOAuthQuery(raw: string): string {
   const params = new URLSearchParams(raw)
   const names = new Set(params.getAll('ba_param'))
   if (params.getAll('sig').length !== 1 || names.size === 0) {
-    throw badRequest('This connection request is invalid or expired. Reconnect from your app.')
+    throw badRequest(CONNECTION_REQUEST_INVALID)
   }
   const signed = new URLSearchParams()
   for (const [key, value] of params) {

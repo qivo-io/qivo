@@ -32,6 +32,7 @@ import { flushSync } from 'react-dom'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '../convex/_generated/api'
+import { CONNECTION_REQUEST_INVALID } from '../convex/lib/connectionRequest'
 import { asciiEmail } from '../convex/lib/email'
 import { LIMITS } from '../convex/lib/limits'
 import type { Seatless } from '../convex/lib/workspaceJoin'
@@ -49,6 +50,7 @@ import { leaveDeliberately, pageLeaving, useUnsaved } from './lib/leaveGuard'
 import { loadFailureText } from './lib/loadFailure'
 import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
+import { startProviderSignIn } from './lib/providerSignIn'
 import { addressedTask } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
 import { beginUpdateBlock, isUpdateBlocked, useUpdateBlocker } from './lib/updateSafety'
@@ -157,9 +159,22 @@ function WorkspaceStartup({ ready }: { ready: boolean }) {
    prose above a password field. */
 const safeCode = (v: string) => (/^[a-z0-9_.-]{1,40}$/i.test(v) ? v : '')
 
+/* The sentence a refusal of Qivo's own auth hooks carries, such as the one
+   for a connection request that is invalid or has run out
+   (convex/lib/oauthProvider.ts), or '' when it carries none. */
+function serverSentence(error: unknown): string {
+  return error &&
+    typeof error === 'object' &&
+    'error_description' in error &&
+    typeof error.error_description === 'string'
+    ? error.error_description
+    : ''
+}
+
 /* What a Better Auth refusal reads as, in Qivo's own words. The two
    everyday codes get real sentences; everything else falls through to the
-   server's message (our own backend's voice), then to the generic line. */
+   server's sentence or message (our own backend's voice), then to the
+   generic line. */
 function authErrorText(
   error: { code?: string; message?: string } | null | undefined,
   fallback: string,
@@ -192,7 +207,7 @@ function authErrorText(
   if (code === 'INVALID_TOKEN' || code === 'TOKEN_EXPIRED') {
     return 'That reset link has expired. Request a new one.'
   }
-  return error?.message || fallback
+  return serverSentence(error) || error?.message || fallback
 }
 
 export function AuthGate() {
@@ -408,7 +423,7 @@ export function AuthGate() {
       }
       // the OAuth landing (?ott=…) — the crossDomain exchange that makes a
       // social sign-in stick; a no-op when the param is absent
-      await handleOAuthReturn()
+      const returnFailed = await handleOAuthReturn()
       if (!active) return
       const sessionResult = await authClient.getSession(NO_QUERY)
       const { data, error: sessionError } = sessionResult
@@ -434,6 +449,8 @@ export function AuthGate() {
             'oauth',
           )
         }
+      } else if (returnFailed && !data?.session) {
+        showError('Sign-in failed. Try again.', 'oauth')
       }
       if (!data?.session) {
         setPhase('signedOut')
@@ -563,11 +580,19 @@ export function AuthGate() {
      re-enable has reached the DOM before .focus() — a disabled button
      swallows it). */
   async function social(provider: 'azure' | 'google') {
-    setOauth(provider)
+    // A connection page whose address holds no signed request can connect
+    // nothing, so it says so before a trip to the provider.
     clearMessages()
+    if (connection && !connection.oauthQuery) {
+      showError(CONNECTION_REQUEST_INVALID, 'oauth')
+      return
+    }
+    setOauth(provider)
     try {
       const desktop = window.qivoDesktop
-      const callbackURL = desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL
+      const callbackURL = startProviderSignIn(
+        desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL,
+      )
       const { data, error } = await authClient.signIn.social({
         provider: provider === 'azure' ? 'microsoft' : 'google',
         callbackURL,
@@ -588,9 +613,12 @@ export function AuthGate() {
     } catch (error) {
       const detail =
         error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
+      // a connection request the server refused before the trip to the provider
+      const refusal = serverSentence(error)
       flushSync(() => {
         setOauth('')
-        showError('Sign-in failed. Try again.', 'oauth', detail)
+        if (refusal) showError(refusal, 'oauth')
+        else showError('Sign-in failed. Try again.', 'oauth', detail)
       })
       btns[provider].current?.focus()
     }
