@@ -741,9 +741,13 @@ export function AuthGate() {
         }, PROVIDER_SIGN_IN_MS)
       }
     } catch (error) {
-      // An aborted or timed-out request is no wording of the provider's.
+      // fetch fails on the network with a TypeError, and the deadline aborts
+      const unanswered =
+        error instanceof TypeError ||
+        (error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name))
+      // Only a server's answer carries a status, so only its words are quoted.
       const detail =
-        !(error instanceof DOMException) && error && typeof error === 'object' && 'message' in error
+        error && typeof error === 'object' && 'status' in error && 'message' in error
           ? String(error.message)
           : ''
       // a connection request the server refused before the trip to the provider
@@ -751,6 +755,7 @@ export function AuthGate() {
       flushSync(() => {
         setOauth('')
         if (refusal) showError(refusal, 'oauth')
+        else if (unanswered) showError(UNANSWERED_TEXT, 'oauth')
         else showError('Sign-in failed. Try again.', 'oauth', detail)
       })
       btns[provider].current?.focus()

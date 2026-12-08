@@ -507,11 +507,50 @@ describe('a provider sign-in', () => {
     await act(async () => vi.advanceTimersByTimeAsync(14_900))
     expect(button('Sign in').disabled).toBe(true)
     await act(async () => vi.advanceTimersByTimeAsync(100))
+    // the same words as the password form's request that got no answer
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      'Sign-in failed. Try again.',
+      'Check your connection, then try again.',
     )
     expect(button('Sign in').disabled).toBe(false)
     expect(container.querySelector<HTMLButtonElement>('[data-oauth-google]')?.disabled).toBe(false)
+  })
+
+  /* The line under the sentence quotes the provider, so it holds only words
+     a server's answer carried. */
+  it.each([
+    {
+      failure: 'fails on the network',
+      answer: () => Promise.reject(new TypeError('Failed to fetch')),
+      said: 'Check your connection, then try again.',
+    },
+    {
+      failure: 'is refused by the server',
+      answer: async () => ({
+        data: null,
+        error: { status: 400, statusText: 'Bad Request', message: 'Provider not found' },
+      }),
+      said: 'Sign-in failed. Try again.Reported by the provider: “Provider not found”',
+    },
+  ])('whose request $failure says so', async ({ answer, said }) => {
+    auth.social.mockImplementationOnce(answer)
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-oauth-google]')
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(said),
+    )
+  })
+
+  it('in the desktop app quotes no provider when the system browser could not be opened', async () => {
+    const shell = desktopShell()
+    shell.openOAuth.mockResolvedValueOnce(false)
+    await render()
+    await press('[data-oauth-google]')
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        'Sign-in failed. Try again.',
+      ),
+    )
   })
 
   /* The desktop app's shell, whose begin-oauth replaces the sign-in it
