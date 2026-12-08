@@ -19,7 +19,7 @@ export function UserActions({
   orgRole,
   hasLogin,
   banned,
-  ownLogin = false,
+  ownLogin,
   promote = true,
   onLink,
   onChanged,
@@ -31,7 +31,7 @@ export function UserActions({
   orgRole?: 'admin' | 'user' | 'viewer' | 'guest'
   hasLogin: boolean
   banned: boolean
-  ownLogin?: boolean
+  ownLogin: boolean
   promote?: boolean
   onLink: (link: string) => void
   onChanged: () => void

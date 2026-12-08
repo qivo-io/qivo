@@ -21,11 +21,13 @@ const seat = (over: Partial<SeatRow>): SeatRow => ({
   last_sign_in_at: null,
   banned_until: null,
   created_at: '2026-01-01T00:00:00.000Z',
+  own_login: false,
   ...over,
 })
 
 const SEATS = [
-  seat({ profile_id: 'p-ada', name: 'Ada', email: 'ada@pine.test' }),
+  // marked as the operator's own row, on a seat
+  seat({ profile_id: 'p-ada', name: 'Ada', email: 'ada@pine.test', own_login: true }),
   seat({
     profile_id: 'p-bo',
     name: 'Bo',
@@ -45,7 +47,7 @@ const LOGINS: OrphanLoginRow[] = [
     email_verified: true,
     last_sign_in_at: '2026-12-01T10:00:00.000Z',
     banned_until: null,
-    // the operator who has the page open
+    // marked as the operator's own row, on a login with no seat
     own_login: true,
   },
   {
@@ -148,9 +150,9 @@ describe('the Users page', () => {
     expect(row('Spare').textContent).not.toContain('unconfirmed address')
     expect(buttons('Loose')).toEqual(['Recovery link', 'Unban'])
     expect(buttons('Fresh')).toEqual(['Recovery link', 'Ban'])
-    // Better Auth refuses a self-ban.
+    // Better Auth refuses a self-ban, on either kind of row.
     expect(buttons('Spare')).toEqual(['Recovery link'])
-    expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link', 'Ban'])
+    expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link'])
   })
 
   it("acts on a login with no organization by its id, and on a seat's login by its address", async () => {

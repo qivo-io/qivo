@@ -236,6 +236,7 @@ describe('the Users page', () => {
       last_sign_in_at: new Date(sessionCreated).toISOString(),
       banned_until: new Date(banExpires).toISOString(),
       created_at: NOW,
+      own_login: false,
     })
     // a profile with no login has no auth columns
     for (const id of [f.agent.id, pending.id]) {
@@ -377,6 +378,26 @@ describe('the Users page', () => {
     expect(rows.find((r) => r.profile_id === f.admin.id)?.last_sign_in_at).toBe(
       new Date(now - DAY).toISOString(),
     )
+  })
+
+  it("marks the calling operator's own seat, on the Users page and its organization's page", async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    // withOrg's org admin is also a Qivo IT administrator
+    const adminLogin = f.admin.auth_user_id as string
+    await t.run(async (ctx) => {
+      await ctx.db.insert('platform_admins', {
+        auth_user_id: adminLogin,
+        note: 'test',
+        created_at: NOW,
+      })
+    })
+    const asAdmin = t.withIdentity({ subject: adminLogin })
+    const own = (rows: Array<{ profile_id: string; own_login: boolean }>) =>
+      rows.filter((r) => r.own_login).map((r) => r.profile_id)
+    expect(own(await allUsers(asAdmin, ''))).toEqual([f.admin.id])
+    const detail = await asAdmin.action(api.adminPeople.orgDetail, { org_id: f.org.id })
+    expect(own(detail.members)).toEqual([f.admin.id])
   })
 
   it('leaves out a profile whose organization is gone', async () => {
@@ -589,6 +610,7 @@ describe('orgDetail', () => {
       banned_until: new Date(banExpires).toISOString(),
       created_at: NOW,
       invite: null,
+      own_login: false,
     })
     // the newest invitation email, past the newer role change
     expect(detail.members.find((m) => m.profile_id === pending.id)?.invite).toEqual({

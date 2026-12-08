@@ -286,6 +286,7 @@ function PersonRow({
             orgRole={m.org_role}
             hasLogin={m.has_login}
             banned={isBanned(m.banned_until)}
+            ownLogin={m.own_login}
             promote={false}
             onLink={onLink}
             onChanged={() => void onChanged()}

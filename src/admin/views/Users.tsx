@@ -248,7 +248,7 @@ export function Users() {
                               orgRole={seat?.org_role}
                               hasLogin={seat ? seat.has_login : true}
                               banned={banned}
-                              ownLogin={'profile_id' in user ? undefined : user.own_login}
+                              ownLogin={user.own_login}
                               onLink={setLink}
                               onChanged={() => setTick((n) => n + 1)}
                               onError={setError}

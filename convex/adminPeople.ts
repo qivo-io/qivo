@@ -165,7 +165,12 @@ async function authColumns(
 
 /* ---------------------------------------------------------------- listUsers */
 
-export type AdminUserRow = {
+/** `own_login` marks a row of the calling operator's own login, which
+ * Better Auth's ban refuses (no self-ban), so the console offers no Ban on
+ * it. */
+type OwnLogin = { own_login: boolean }
+
+export type AdminUserRow = OwnLogin & {
   profile_id: string
   name: string
   email: string | null
@@ -234,8 +239,13 @@ export const profilePage = internalQuery({
   },
 })
 
-/** A Users page row with the auth columns of its login. */
-const userRow = (p: ListedPerson, auth: Map<string, AuthColumns>): AdminUserRow => {
+/** A Users page row with the auth columns of its login, for the operator
+ * whose login is `operatorId`. */
+const userRow = (
+  p: ListedPerson,
+  auth: Map<string, AuthColumns>,
+  operatorId: string,
+): AdminUserRow => {
   const cols = p.auth_user_id !== undefined ? auth.get(p.auth_user_id) : undefined
   return {
     profile_id: p.id,
@@ -248,6 +258,7 @@ const userRow = (p: ListedPerson, auth: Map<string, AuthColumns>): AdminUserRow 
     last_sign_in_at: cols?.last_sign_in_at ?? null,
     banned_until: cols?.banned_until ?? null,
     created_at: p.created_at,
+    own_login: p.auth_user_id === operatorId,
   }
 }
 
@@ -286,7 +297,7 @@ export const userPage = platformAction({
       ctx,
       matched.map((p) => p.auth_user_id),
     )
-    return { rows: matched.map((p) => userRow(p, auth)), next }
+    return { rows: matched.map((p) => userRow(p, auth, ctx.operator.auth_user_id)), next }
   },
 })
 
@@ -335,9 +346,7 @@ export const orphanLogins = internalQuery({
   },
 })
 
-/** `own_login` marks the calling operator's own login, which Better Auth's
- * ban refuses (no self-ban), so the console offers no Ban on it. */
-export type AdminLoginRow = OrphanLogin & AuthColumns & { own_login: boolean }
+export type AdminLoginRow = OrphanLogin & AuthColumns & OwnLogin
 
 export type AdminLoginPage = { rows: AdminLoginRow[]; next: string | null }
 
@@ -378,7 +387,7 @@ export const orphanLoginPage = platformAction({
 
 /* ---------------------------------------------------------------- orgDetail */
 
-export type AdminMemberRow = {
+export type AdminMemberRow = OwnLogin & {
   profile_id: string
   name: string
   email: string | null
@@ -670,6 +679,7 @@ export const orgDetail = platformAction({
         banned_until: cols?.banned_until ?? null,
         created_at: p.created_at,
         invite: p.invite,
+        own_login: p.auth_user_id === ctx.operator.auth_user_id,
       }
     })
     const teams = await allTeams(ctx, org_id)
