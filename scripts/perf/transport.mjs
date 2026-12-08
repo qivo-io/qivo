@@ -172,7 +172,7 @@ export const armConvexAuth = async () => true
 // (src/lib/auth.ts AUTH_STORAGE_PREFIX)
 export const AUTH_STORAGE_PREFIX = 'better-auth'
 export const signOut = async () => {}
-export const signOutIfHeld = async () => {}
+export const signOutIfHeld = async () => true
 export const clearLocalSession = () => {}
 export const handleOAuthReturn = async () => 'none'
 /* The page's sign-in never drops (armConvexAuth), so nothing hears Convex

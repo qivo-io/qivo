@@ -34,7 +34,8 @@ const auth = vi.hoisted(() => ({
   // what the provider return in the address came to
   handleOAuthReturn: vi.fn<(refused: boolean) => Promise<ProviderReturn>>(async () => 'none'),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
-  signOutIfHeld: vi.fn<() => Promise<void>>(async () => {}),
+  // whether the jar holds no session token once the sign-out is done
+  signOutIfHeld: vi.fn<() => Promise<boolean>>(async () => true),
 }))
 vi.mock('./lib/auth', () => ({
   authClient: {
@@ -410,6 +411,7 @@ describe('a provider sign-in', () => {
     const order: string[] = []
     auth.signOutIfHeld.mockImplementationOnce(async () => {
       order.push('sign-out')
+      return true
     })
     auth.social.mockImplementationOnce(async () => {
       order.push('provider')
@@ -419,6 +421,21 @@ describe('a provider sign-in', () => {
     await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
     await press('[data-oauth-google]')
     await vi.waitFor(() => expect(order).toEqual(['sign-out', 'provider']))
+  })
+
+  it('starts nothing while a session token is still stored after the sign-out, and says it failed', async () => {
+    auth.signOutIfHeld.mockResolvedValueOnce(false)
+    auth.social.mockClear()
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-oauth-google]')
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        'Sign-in failed. Try again.',
+      ),
+    )
+    expect(auth.social).not.toHaveBeenCalled()
+    expect(container.querySelector<HTMLButtonElement>('[data-oauth-google]')?.disabled).toBe(false)
   })
 
   /* The desktop shell drops a return that comes after its 10 minutes and
@@ -449,7 +466,7 @@ describe('a provider sign-in', () => {
   /* The sign-out that a provider press starts would clear the session a
      password sign-in stores meanwhile. */
   it('takes no password sign-in while it starts, and starts none while a password sign-in runs', async () => {
-    let signedOut!: () => void
+    let signedOut!: (cleared: boolean) => void
     auth.signOutIfHeld.mockReturnValueOnce(
       new Promise((resolve) => {
         signedOut = resolve
@@ -464,7 +481,7 @@ describe('a provider sign-in', () => {
     expect(button('Sign in').disabled).toBe(true)
     await submit(field('auth-email'))
     expect(auth.signIn).not.toHaveBeenCalled()
-    await act(async () => signedOut())
+    await act(async () => signedOut(true))
     await vi.waitFor(() => expect(auth.social).toHaveBeenCalled())
 
     // the provider's page did not load, so the screen is back to its controls

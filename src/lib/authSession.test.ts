@@ -604,6 +604,43 @@ describe('independent app and admin browser sessions', () => {
     },
   )
 
+  /* A provider press waits for this sign-out before it starts the sign-in. */
+  it("ends a sign-out 15 seconds after it started when its answer's body does not end, signed out here", async () => {
+    const appSocket = socket()
+    const app = createAuthSession(APP_PREFIX, appSocket.client, oauthProviderClient())
+    const token = await login(app, 'ada@example.test')
+    service.fail('/sign-out', 'stall')
+    let cleared: boolean | 'pending' = 'pending'
+    void app.signOutIfHeld().then((value) => {
+      cleared = value
+    })
+    await vi.advanceTimersByTimeAsync(14_900)
+    expect(cleared).toBe('pending')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(cleared).toBe(true)
+    expect(sessionTokenIn(app.authClient.getCookie())).toBe('')
+    expect(appSocket.clearAuth).toHaveBeenCalledOnce()
+    // the server did not end the session, which lasts until its expiry
+    expect(service.sessions.has(token)).toBe(true)
+  })
+
+  it('answers that a session is still stored when another tab stored one while the sign-out ran', async () => {
+    let answer = () => {}
+    const answered = new Promise<void>((resolve) => (answer = resolve))
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/sign-out')) await answered
+      return service.fetch(input, init)
+    })
+    const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
+    await login(app, 'ada@example.test')
+    service.fail('/sign-out', 503)
+    const signedOut = app.signOutIfHeld()
+    await vi.advanceTimersByTimeAsync(0)
+    await login(createAuthSession(APP_PREFIX, socket().client), 'bo@example.test')
+    answer()
+    expect(await signedOut).toBe(false)
+  })
+
   /* Pressing Google or Microsoft ends the session the browser holds first
      (AuthGate), so a sign-in that fails on its way back cannot land in it. */
   it('signs out before a provider sign-in only when the jar holds a session', async () => {

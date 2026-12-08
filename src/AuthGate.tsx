@@ -663,7 +663,15 @@ export function AuthGate() {
     try {
       // A session the browser holds ends first, so a sign-in that fails on
       // its way back ends signed out instead of in that session.
-      await signOutIfHeld()
+      if (!(await signOutIfHeld())) {
+        // another tab stored a session while the sign-out ran
+        flushSync(() => {
+          setOauth('')
+          showError('Sign-in failed. Try again.', 'oauth')
+        })
+        btns[provider].current?.focus()
+        return
+      }
       const desktop = window.qivoDesktop
       const callbackURL = startProviderSignIn(
         desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL,
