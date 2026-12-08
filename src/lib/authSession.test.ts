@@ -177,10 +177,16 @@ function authService(baseURL = SITE_URL) {
     if (path === '/sign-in/social') {
       const body = (await request.json()) as Record<string, unknown>
       socialRequests.push(body)
-      return Response.json({
-        redirect: !body.disableRedirect,
-        url: 'https://provider.example.test/authorize',
-      })
+      // the signed state cookie Better Auth sets for 5 minutes (state.mjs)
+      return Response.json(
+        { redirect: !body.disableRedirect, url: 'https://provider.example.test/authorize' },
+        {
+          headers: {
+            'set-better-auth-cookie':
+              'better-auth.state=signed-state; Max-Age=300; Path=/; HttpOnly; Secure; SameSite=Lax',
+          },
+        },
+      )
     }
     if (path === '/cross-domain/one-time-token/verify') {
       const body = (await request.json()) as { token: string; oauth_query?: string }
@@ -577,6 +583,13 @@ describe('independent app and admin browser sessions', () => {
     const asked = service.requests.length
     await app.signOutIfHeld()
     expect(service.requests).toHaveLength(asked)
+    // Back from the provider's page leaves the state cookie, and no session
+    const callbackURL = startProviderSignIn('https://app.example.test/app')
+    await app.authClient.signIn.social({ provider: 'google', callbackURL })
+    expect(app.authClient.getCookie()).toContain('better-auth.state=signed-state')
+    const started = service.requests.length
+    await app.signOutIfHeld()
+    expect(service.requests).toHaveLength(started)
   })
 
   it("keeps this browser's sign-in waiting through another sign-in's return, so its own return still signs in", async () => {

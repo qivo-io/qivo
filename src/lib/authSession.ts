@@ -296,11 +296,14 @@ export function createAuthSession(
     return signingOut
   }
 
-  /** Signs this page out as signOut does when its jar holds a credential,
-      and sends nothing when it holds none, such as after a sign-out, whose
-      answer leaves the jar's cookies empty. */
+  /** Signs this page out as signOut does when its jar holds a session
+      token, and sends nothing otherwise. The jar can hold other cookies
+      without a session, such as the state cookie a provider sign-in leaves
+      for 5 minutes, or the emptied ones of a sign-out's answer. */
   function signOutIfHeld(): Promise<void> {
-    return /=[^;]/.test(authClient.getCookie()) ? signOut() : Promise.resolve()
+    return /(?:^|; )[^=;]*\.session_token=[^;]/.test(authClient.getCookie())
+      ? signOut()
+      : Promise.resolve()
   }
 
   /** Sends the sign-out and drops this page's Convex sign-in whatever the
