@@ -234,7 +234,9 @@ apps**. Deleting removes the connection from the list and prevents subsequent
 access and refresh requests. Previously revoked connections can also be
 deleted. Connecting again requires fresh approval in the assistant. OAuth
 access tokens expire; clients can renew them with a rotating refresh token
-when offline access was approved. Reusing a consumed authorization code, or
+when offline access was approved. A refresh request that names a `scope`
+without `offline_access` gives that renewal up, so leave `scope` out of
+refresh requests or include `offline_access` in it. Reusing a consumed authorization code, or
 a consumed refresh token for at least 31 days after its use, revokes that
 connection, so clients must serialize refreshes. Once the nightly cleanup
 has removed a consumed refresh token's record, reusing it is refused without

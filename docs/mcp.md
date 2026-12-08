@@ -956,7 +956,13 @@ connection prevents access and refresh and hides the grant from the person's
 list. Signing out of the browser session that approved a connection ends the
 access tokens issued in that session, so the client's next request gets HTTP
 `401`; its refresh token, which `offline_access` keeps, renews access without
-a new approval. The access tokens also end when the session is deleted some
+a new approval. A refresh request that names a `scope` without
+`offline_access` gives that renewal up. The refresh token it returns renews
+access one more time and gets no successor, and it is refused with
+`invalid_grant` once the browser session has ended. A request of that kind
+is refused the same way once the session has ended. Leave `scope` out of a
+refresh request, or include `offline_access` in it, to keep renewing.
+The access tokens also end when the session is deleted some
 other way, such as when Qivo removes an expired session that is used again,
 and for every session that ends at once. A password reset ends no session,
 so the connections and their access and refresh tokens keep working, as do
