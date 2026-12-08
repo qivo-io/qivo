@@ -45,6 +45,8 @@ const LOGINS: OrphanLoginRow[] = [
     email_verified: true,
     last_sign_in_at: '2026-12-01T10:00:00.000Z',
     banned_until: null,
+    // the operator who has the page open
+    own_login: true,
   },
   {
     auth_user_id: 'u-loose',
@@ -53,6 +55,7 @@ const LOGINS: OrphanLoginRow[] = [
     email_verified: true,
     last_sign_in_at: null,
     banned_until: '9999-12-31T00:00:00.000Z',
+    own_login: false,
   },
   // signed up, and has not confirmed the address yet
   {
@@ -62,6 +65,7 @@ const LOGINS: OrphanLoginRow[] = [
     email_verified: false,
     last_sign_in_at: null,
     banned_until: null,
+    own_login: false,
   },
 ]
 
@@ -143,17 +147,19 @@ describe('the Users page', () => {
     expect(row('Fresh').textContent).toContain('unconfirmed address')
     expect(row('Spare').textContent).not.toContain('unconfirmed address')
     expect(buttons('Loose')).toEqual(['Recovery link', 'Unban'])
-    expect(buttons('Spare')).toEqual(['Recovery link', 'Ban'])
+    expect(buttons('Fresh')).toEqual(['Recovery link', 'Ban'])
+    // Better Auth refuses a self-ban.
+    expect(buttons('Spare')).toEqual(['Recovery link'])
     expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link', 'Ban'])
   })
 
   it("acts on a login with no organization by its id, and on a seat's login by its address", async () => {
     await click('Loose', 'Recovery link')
-    await click('Spare', 'Ban')
+    await click('Loose', 'Unban')
     await click('Ada', 'Recovery link')
     expect(sent).toEqual([
       ['adminAuth:recoveryLink', { email: 'loose@leftover.test', auth_user_id: 'u-loose' }],
-      ['adminAuth:banUser', { email: 'spare@leftover.test', auth_user_id: 'u-spare' }],
+      ['adminAuth:unbanUser', { email: 'loose@leftover.test', auth_user_id: 'u-loose' }],
       ['adminAuth:recoveryLink', { email: 'ada@pine.test' }],
     ])
   })

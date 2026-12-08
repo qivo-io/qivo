@@ -335,7 +335,9 @@ export const orphanLogins = internalQuery({
   },
 })
 
-export type AdminLoginRow = OrphanLogin & AuthColumns
+/** `own_login` marks the calling operator's own login, which Better Auth's
+ * ban refuses (no self-ban), so the console offers no Ban on it. */
+export type AdminLoginRow = OrphanLogin & AuthColumns & { own_login: boolean }
 
 export type AdminLoginPage = { rows: AdminLoginRow[]; next: string | null }
 
@@ -364,7 +366,11 @@ export const orphanLoginPage = platformAction({
       matched.map((l) => l.auth_user_id),
     )
     return {
-      rows: matched.map((l) => ({ ...l, ...(auth.get(l.auth_user_id) ?? NO_AUTH_COLUMNS) })),
+      rows: matched.map((l) => ({
+        ...l,
+        ...(auth.get(l.auth_user_id) ?? NO_AUTH_COLUMNS),
+        own_login: l.auth_user_id === ctx.operator.auth_user_id,
+      })),
       next,
     }
   },

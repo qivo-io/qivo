@@ -3,7 +3,9 @@
    The organization page passes promote={false}, because its role select
    already makes people org admins. A login that holds no seat has no
    profileId or orgRole, so it gets only the login's actions, and passes
-   authUserId so that they act on that login and no other with its address. */
+   authUserId so that they act on that login and no other with its address.
+   An operator's own login (ownLogin) gets no Ban: Better Auth refuses a
+   self-ban. */
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
@@ -17,6 +19,7 @@ export function UserActions({
   orgRole,
   hasLogin,
   banned,
+  ownLogin = false,
   promote = true,
   onLink,
   onChanged,
@@ -28,6 +31,7 @@ export function UserActions({
   orgRole?: 'admin' | 'user' | 'viewer' | 'guest'
   hasLogin: boolean
   banned: boolean
+  ownLogin?: boolean
   promote?: boolean
   onLink: (link: string) => void
   onChanged: () => void
@@ -95,7 +99,7 @@ export function UserActions({
           />
         </Button>
       )}
-      {email && hasLogin && (
+      {email && hasLogin && !ownLogin && (
         <Button
           type="button"
           size="sm"

@@ -513,6 +513,7 @@ describe("the Users page's logins with no seat", () => {
         email_verified: true,
         last_sign_in_at: null,
         banned_until: '9999-12-31T00:00:00.000Z',
+        own_login: false,
       },
       {
         auth_user_id: spare,
@@ -521,8 +522,11 @@ describe("the Users page's logins with no seat", () => {
         email_verified: false,
         last_sign_in_at: new Date(sessionCreated).toISOString(),
         banned_until: null,
+        own_login: false,
       },
     ])
+    // the operator reading the page
+    expect(rows[2].own_login).toBe(true)
 
     for (const [search, names] of [
       ['leftover', ['Loose', 'Spare']],
