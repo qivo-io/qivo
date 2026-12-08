@@ -31,6 +31,7 @@ const auth = vi.hoisted(() => ({
   // email confirmation is on, so a sign-up returns no token
   signUp: vi.fn<AuthCall>(async () => ({ data: {}, error: null })),
   requestPasswordReset: vi.fn<AuthCall>(async () => ({ error: null })),
+  resetPassword: vi.fn<AuthCall>(async () => ({ error: null })),
   sendVerificationEmail: vi.fn<AuthCall>(async () => ({ error: null })),
   // the server's answer that the provider's page is next
   social: vi.fn<(args: { callbackURL: string; errorCallbackURL: string }) => Promise<object>>(
@@ -48,6 +49,7 @@ vi.mock('./lib/auth', () => ({
     signIn: { email: auth.signIn, social: auth.social },
     signUp: { email: auth.signUp },
     requestPasswordReset: auth.requestPasswordReset,
+    resetPassword: auth.resetPassword,
     sendVerificationEmail: auth.sendVerificationEmail,
   },
   handleOAuthReturn: auth.handleOAuthReturn,
@@ -250,6 +252,78 @@ describe('a password request that gets no answer', () => {
     await submit(field('auth-email'))
     await act(async () => vi.advanceTimersByTimeAsync(15_000))
     await sayNoAnswer()
+  })
+})
+
+/* The reset and confirmation forms share the busy state with the sign-in
+   controls, so a request that gets no answer must free it. */
+describe('a reset or confirmation request that gets no answer', () => {
+  beforeEach(() => history.replaceState(null, '', '/app'))
+
+  const openForgot = async () => {
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-auth-forgot]')
+    await type(field('reset-email'), 'ada@example.com')
+  }
+
+  it.each([
+    {
+      request: 'for a reset link',
+      fail: () => auth.requestPasswordReset.mockRejectedValueOnce(new TypeError('Failed to fetch')),
+      open: openForgot,
+      send: () => submit(field('reset-email')),
+      label: 'Send reset link',
+    },
+    {
+      request: 'that sets a new password',
+      fail: () => auth.resetPassword.mockRejectedValueOnce(new TypeError('Failed to fetch')),
+      open: async () => {
+        history.replaceState(null, '', '/app?reset=1&token=reset-token')
+        await render()
+        await vi.waitFor(() => expect(field('new-password')).not.toBeNull())
+        await type(field('new-password'), 'a new horse')
+      },
+      send: () => submit(field('new-password')),
+      label: 'Set new password',
+    },
+    {
+      request: 'that sends the confirmation email again',
+      // the screen sends one by itself on arrival
+      fail: () =>
+        auth.sendVerificationEmail
+          .mockResolvedValueOnce({ error: null })
+          .mockRejectedValueOnce(new TypeError('Failed to fetch')),
+      open: async () => {
+        signIn(false)
+        await render()
+        await vi.waitFor(() => button('Resend confirmation email'))
+      },
+      send: async () => act(async () => button('Resend confirmation email').click()),
+      label: 'Resend confirmation email',
+    },
+  ])('$request says so and frees the form', async ({ fail, open, send, label }) => {
+    fail()
+    await open()
+    await send()
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        'Check your connection, then try again.',
+      ),
+    )
+    expect(button(label).disabled).toBe(false)
+  })
+
+  it('for a reset link says so when it does not finish within 15 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    auth.requestPasswordReset.mockReturnValueOnce(new Promise(() => {}))
+    await openForgot()
+    await submit(field('reset-email'))
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Check your connection, then try again.',
+    )
+    expect(button('Send reset link').disabled).toBe(false)
   })
 })
 

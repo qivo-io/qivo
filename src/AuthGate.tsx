@@ -782,11 +782,19 @@ export function AuthGate() {
     clearMessages()
     const returnURL = new URL(authReturnURL)
     returnURL.searchParams.set('reset', '1')
-    const { error } = await authClient.requestPasswordReset({
-      email: asciiEmail(email),
-      redirectTo: returnURL.href,
-    })
+    const answer = await withinRequestBudget((signal) =>
+      authClient.requestPasswordReset({
+        email: asciiEmail(email),
+        redirectTo: returnURL.href,
+        fetchOptions: { signal },
+      }),
+    ).catch(() => null)
     setBusy(false)
+    if (!answer) {
+      showError(UNANSWERED_TEXT, 'form')
+      return
+    }
+    const { error } = answer
     if (error) {
       showError(authErrorText(error, "Couldn't send the reset link. Try again."), 'form')
       return
@@ -801,9 +809,20 @@ export function AuthGate() {
     e.preventDefault()
     setBusy(true)
     clearMessages()
-    const { error } = await authClient.resetPassword({ newPassword: password, token: resetToken })
+    const answer = await withinRequestBudget((signal) =>
+      authClient.resetPassword({
+        newPassword: password,
+        token: resetToken,
+        fetchOptions: { signal },
+      }),
+    ).catch(() => null)
     setShowPw(false)
     setBusy(false)
+    if (!answer) {
+      showError(UNANSWERED_TEXT, 'form')
+      return
+    }
+    const { error } = answer
     if (error) {
       showError(authErrorText(error, "Couldn't set the new password. Try again."), 'form')
       return
@@ -827,14 +846,22 @@ export function AuthGate() {
       clearMessages()
     }
     const releaseUpdateBlock = beginUpdateBlock()
-    const { error } = await authClient
-      .sendVerificationEmail({
+    const answer = await withinRequestBudget((signal) =>
+      authClient.sendVerificationEmail({
         email: addr,
         // without it the link's own callbackURL defaults to the marketing root
         callbackURL: authReturnURL,
-      })
+        fetchOptions: { signal },
+      }),
+    )
+      .catch(() => null)
       .finally(releaseUpdateBlock)
     if (manual) setBusy(false)
+    if (!answer) {
+      showError(UNANSWERED_TEXT, 'form')
+      return
+    }
+    const { error } = answer
     if (error) {
       showError(authErrorText(error, "Couldn't send the confirmation email. Try again."), 'form')
       return
