@@ -217,8 +217,9 @@ the desktop app, also when the new attempt fails. Its return then signs
 nobody in, and a password sign-in or new account that fails says the earlier
 sign-in has ended. While the desktop app waits for the browser, it says so
 under the provider buttons, and you can still sign in another way. When 10
-minutes pass without a return, it shows **Sign-in failed. Try again.** A
-sign-in's return opened anywhere else signs nobody in. A browser that is
+minutes pass without a return while the provider buttons are on screen, it
+shows **Sign-in failed. Try again.** A sign-in's return opened anywhere else
+signs nobody in. A browser that is
 signed in there stays signed in as before, and a signed-out browser shows
 **Sign-in failed. Try again.** A browser hands
 the return of a sign-in started in the desktop app to the desktop app. When

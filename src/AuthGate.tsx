@@ -270,6 +270,11 @@ export function AuthGate() {
   /* Counts the person's moves between the gate's forms, so that a request
      answered after the person left its form leaves the screen alone. */
   const formVisit = useRef(0)
+  // the form on screen, for the desktop wait's end, which runs later
+  const shownMode = useRef(mode)
+  useEffect(() => {
+    shownMode.current = mode
+  }, [mode])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   /* the reset-password token, lifted off ?reset=1&token=… at mount. Only the
@@ -759,14 +764,13 @@ export function AuthGate() {
           setWaiting(provider)
         })
         focusIfLost(provider)
-        const shown = formStillShown()
         /* The shell drops a return that comes after its 10 minutes and tells
            the window nothing, so the window stops waiting by itself. It says
-           so only on the form the wait began on. */
+           so on a form with the provider buttons, not on a reset form. */
         desktopWait.current = setTimeout(() => {
           desktopWait.current = null
           if (!mounted.current) return
-          if (!shown()) return setWaiting('')
+          if (shownMode.current !== 'in' && shownMode.current !== 'up') return setWaiting('')
           flushSync(() => {
             setWaiting('')
             showError('Sign-in failed. Try again.', 'oauth')

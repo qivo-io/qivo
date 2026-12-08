@@ -841,7 +841,22 @@ describe('a provider sign-in', () => {
     expect(container.textContent).not.toContain('has ended')
   })
 
-  it('in the desktop app says nothing when its wait ends while another form is shown', async () => {
+  it('in the desktop app says its wait failed on the new account form it moved to', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const shell = desktopShell()
+    await render()
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(shell.openOAuth).toHaveBeenCalledOnce())
+    await press('[data-auth-toggle]')
+    expect(button('Create account')).toBeDefined()
+    expect(waitingNote()).toBe('Finish signing in with Google in your browser.')
+    await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000))
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Sign-in failed. Try again.',
+    )
+  })
+
+  it('in the desktop app says nothing when its wait ends while a reset form is shown', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const shell = desktopShell()
     await render()
