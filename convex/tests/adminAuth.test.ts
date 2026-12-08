@@ -206,6 +206,71 @@ describe('a ban', () => {
       ['unban', undefined, undefined, { email: 'loose@test.local' }],
     ])
   })
+
+  it('acts on the login a console row names by its id, whatever other login shares its address', async () => {
+    const t = newAuthT()
+    const op = await plantOperator(t)
+    const f = await withOrg(t)
+    // A Google or Microsoft sign-in keeps the Unicode spelling that a
+    // password sign-up stores in punycode, and the address has an
+    // invitation that neither login took.
+    const unicode = await plantLogin(t, 'anna@bücher.de')
+    const punycode = await plantLogin(t, 'anna@xn--bcher-kva.de')
+    await plantSeat(t, { org_id: f.org.id, name: 'Anna', email: 'anna@xn--bcher-kva.de' })
+    const gone = await plantLogin(t, 'gone@test.local')
+    await t.mutation(components.betterAuth.adapter.deleteOne, {
+      input: { model: 'user', where: [{ field: '_id', value: gone._id }] },
+    })
+    const banUser = vi.fn(async () => ({}))
+    const unbanUser = vi.fn(async () => ({}))
+    const getAuth = vi
+      .spyOn(authComponent, 'getAuth')
+      .mockResolvedValue({ auth: { api: { banUser, unbanUser } }, headers: new Headers() } as never)
+    const asOp = t.withIdentity({ subject: op.userId })
+    const viewer = {
+      email: f.viewer.email as string,
+      auth_user_id: f.viewer.auth_user_id as string,
+    }
+    await asOp.action(api.adminAuth.banUser, { email: unicode.email, auth_user_id: unicode._id })
+    await asOp.action(api.adminAuth.unbanUser, { email: unicode.email, auth_user_id: unicode._id })
+    await asOp.action(api.adminAuth.banUser, viewer)
+    await expectRefusal(
+      asOp.action(api.adminAuth.banUser, { email: gone.email, auth_user_id: gone._id }),
+      'not_found',
+      /that login no longer exists/,
+    )
+    getAuth.mockRestore()
+    const { link } = await asOp.action(api.adminAuth.recoveryLink, {
+      email: punycode.email,
+      auth_user_id: punycode._id,
+    })
+    await expectRefusal(
+      asOp.action(api.adminAuth.recoveryLink, { email: unicode.email, auth_user_id: unicode._id }),
+      'rule',
+      /cannot get a password login, so it has no recovery link\. A Google or Microsoft sign-in made the login/,
+    )
+
+    const call = (userId: string) => [{ body: { userId }, headers: expect.any(Headers) }]
+    expect(banUser.mock.calls).toEqual([call(unicode._id), call(viewer.auth_user_id)])
+    expect(unbanUser.mock.calls).toEqual([call(unicode._id)])
+    // the link resets the login the row named
+    const token = /\/reset-password\/([A-Za-z0-9_-]+)/.exec(link)?.[1]
+    const reset = await runInAuth(t, async (ctx) =>
+      (await ctx.db.query('verification').collect()).find(
+        (row) => row.identifier === `reset-password:${token}`,
+      ),
+    )
+    expect(reset?.value).toBe(punycode._id)
+    // a seat is named only when the login holds it
+    expect(
+      (await auditRows(t)).map((r) => [r.action, r.target_org_id, r.target_profile_id, r.detail]),
+    ).toEqual([
+      ['ban', undefined, undefined, { email: 'anna@bücher.de' }],
+      ['unban', undefined, undefined, { email: 'anna@bücher.de' }],
+      ['ban', f.org.id, f.viewer.id, { email: viewer.email }],
+      ['recovery_link', undefined, undefined, { email: 'anna@xn--bcher-kva.de' }],
+    ])
+  })
 })
 
 describe('recoveryLink — the one-shot capture', () => {

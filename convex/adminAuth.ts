@@ -27,13 +27,14 @@
 import { makeFunctionReference } from 'convex/server'
 import { v } from 'convex/values'
 import { components, internal } from './_generated/api'
+import type { Doc } from './_generated/dataModel'
 import type { ActionCtx, MutationCtx } from './_generated/server'
 import { internalMutation, internalQuery } from './_generated/server'
-import { authComponent, createAuth, createCaptureAuth } from './auth'
+import { authComponent, createAuth, createCaptureAuth, type RecoveryCapture } from './auth'
 import { claimSeatsForLogin } from './identity'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
-import { asciiEmail, unicodeEmail } from './lib/email'
+import { asciiEmail, PASSWORD_ADDR, unicodeEmail } from './lib/email'
 import {
   badRequest,
   conflict,
@@ -85,22 +86,39 @@ type OperatorActionCtx = ActionCtx & { operator: PlatformOperator }
 
 type SeatRow = { id: string; org_id: string; auth_user_id: string | null; org_role: string }
 
-/* All seats carrying the address, created_at order (0081: home seat first in). */
+/* Seats in created_at order (0081: home seat first in). */
+function seatRows(rows: Doc<'profiles'>[]): SeatRow[] {
+  rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
+  return rows.map((p) => ({
+    id: p.id,
+    org_id: p.org_id,
+    auth_user_id: p.auth_user_id ?? null,
+    org_role: p.org_role,
+  }))
+}
+
+/* All seats carrying the address. */
 export const profilesByEmail = internalQuery({
   args: { email: v.string() },
-  handler: async (ctx, { email }): Promise<SeatRow[]> => {
-    const rows = await ctx.db
-      .query('profiles')
-      .withIndex('by_email', (q) => q.eq('email', email))
-      .collect()
-    rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
-    return rows.map((p) => ({
-      id: p.id,
-      org_id: p.org_id,
-      auth_user_id: p.auth_user_id ?? null,
-      org_role: p.org_role,
-    }))
-  },
+  handler: async (ctx, { email }): Promise<SeatRow[]> =>
+    seatRows(
+      await ctx.db
+        .query('profiles')
+        .withIndex('by_email', (q) => q.eq('email', email))
+        .collect(),
+    ),
+})
+
+/* All seats login `auth_user_id` holds. */
+export const seatsOfLogin = internalQuery({
+  args: { auth_user_id: v.string() },
+  handler: async (ctx, { auth_user_id }): Promise<SeatRow[]> =>
+    seatRows(
+      await ctx.db
+        .query('profiles')
+        .withIndex('by_auth', (q) => q.eq('auth_user_id', auth_user_id))
+        .collect(),
+    ),
 })
 
 const owningSeat = (all: SeatRow[]): SeatRow | null =>
@@ -141,6 +159,21 @@ async function loginByAddress(
   return user
 }
 
+/* Login `authUserId`, with the seat an audit row about it names: the owning
+ * seat among the seats it holds, or null when it holds none. */
+async function loginAndSeat(
+  ctx: Pick<ActionCtx, 'runQuery'>,
+  authUserId: string,
+): Promise<{ login: ComponentUser; seat: SeatRow | null }> {
+  const login = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
+    model: 'user',
+    where: [{ field: '_id', value: authUserId }],
+  })) as ComponentUser | null
+  if (login === null) throw notFound('that login no longer exists')
+  const seats = await ctx.runQuery(internal.adminAuth.seatsOfLogin, { auth_user_id: authUserId })
+  return { login, seat: owningSeat(seats) }
+}
+
 /* ------------------------------------------------------------------- audit */
 
 /* The audit row of an operator action that runs as an action, which cannot
@@ -173,10 +206,9 @@ export const logAction = internalMutation({
  * headerless-safe (originCheck skips without a request) and awaits the
  * callback inline; an email with no user returns success WITHOUT invoking it
  * (anti-enumeration), and callback exceptions are swallowed by Better Auth —
- * so a still-null ref is the one honest signal, mapped to the edge's 404
- * sentence. */
-async function mintRecoveryLink(ctx: ActionCtx, email: string): Promise<string> {
-  const captured: { url: string | null } = { url: null }
+ * so a still-null url is the one honest signal that no link was made. */
+async function mintRecoveryLink(ctx: ActionCtx, email: string): Promise<RecoveryCapture> {
+  const captured: RecoveryCapture = { url: null }
   const auth = createCaptureAuth(ctx, captured)
   await auth.api.requestPasswordReset({
     // ?reset=1 is the AuthGate's reset-landing marker (AuthGate.tsx): Better
@@ -184,23 +216,58 @@ async function mintRecoveryLink(ctx: ActionCtx, email: string): Promise<string> 
     // the token and shows plain sign-in — the link would be a dud.
     body: { email, redirectTo: `${process.env.SITE_URL}/app?reset=1` },
   })
-  if (captured.url === null) throw notFound('no login found for that email')
-  return captured.url
+  return captured
+}
+
+/* A reset link and the target of its audit row. */
+type Recovery = { link: string; email: string; seat: SeatRow | null }
+
+/* The link for the login with the address, mapped to the edge's 404 sentence
+ * when there is none, and the address's owning seat. */
+async function addressRecovery(ctx: ActionCtx, raw: string): Promise<Recovery> {
+  const email = lookupEmail(raw)
+  const { url } = await mintRecoveryLink(ctx, email)
+  if (url === null) throw notFound('no login found for that email')
+  const seat = owningSeat(await ctx.runQuery(internal.adminAuth.profilesByEmail, { email }))
+  return { link: url, email, seat }
+}
+
+/* The link for login `authUserId` itself, and a seat it holds. Better Auth
+ * finds the login to reset by an address, and its password routes take only
+ * the addresses PASSWORD_ADDR describes. A login whose address they refuse,
+ * which only a Google or Microsoft sign-in makes, gets no link, and so does
+ * one that its own address does not find. Neither gets another login's link,
+ * as the punycode spelling of a Unicode address would give. */
+async function loginRecovery(ctx: ActionCtx, authUserId: string): Promise<Recovery> {
+  const { login, seat } = await loginAndSeat(ctx, authUserId)
+  if (!PASSWORD_ADDR.test(login.email))
+    throw rule(
+      "this login's address cannot get a password login, so it has no recovery link. A Google or Microsoft sign-in made the login, and the person signs in that way.",
+    )
+  const minted = await mintRecoveryLink(ctx, login.email)
+  if (minted.url === null || minted.user_id !== authUserId)
+    throw rule(
+      "Qivo's password reset does not find this login under its address, so it made no recovery link for it.",
+    )
+  return { link: minted.url, email: login.email, seat }
 }
 
 /* One-time password-recovery link, returned to the console and never stored.
+ * With auth_user_id, the link is for that login; without it, for the login
+ * with the address. The audit row keeps the address and names the seat.
  * → { link } */
 export const recoveryLink = platformAction({
-  args: { email: v.string() },
+  args: { email: v.string(), auth_user_id: v.optional(v.string()) },
   handler: async (ctx, args): Promise<{ link: string }> => {
-    const email = lookupEmail(args.email)
-    const link = await mintRecoveryLink(ctx, email)
-    const p = owningSeat(await ctx.runQuery(internal.adminAuth.profilesByEmail, { email }))
+    const { link, email, seat } =
+      args.auth_user_id === undefined
+        ? await addressRecovery(ctx, args.email)
+        : await loginRecovery(ctx, args.auth_user_id)
     await ctx.runMutation(internal.adminAuth.logAction, {
       actor_auth_id: ctx.operator.auth_user_id,
       actor_email: ctx.operator.email,
       action: 'recovery_link',
-      ...(p !== null ? { target_org_id: p.org_id, target_profile_id: p.id } : {}),
+      ...(seat !== null ? { target_org_id: seat.org_id, target_profile_id: seat.id } : {}),
       detail: { email },
     })
     return { link }
@@ -218,21 +285,17 @@ export const recoveryLink = platformAction({
  * as at sign-out, and issue nothing while the ban lasts
  * (oauthConnections.ts claimIssuance).
  *
- * The login is the owning seat's. When that seat has none, as for a login
- * that holds no seat in any organization, it is the login with the address,
- * and the audit row names the seat that login holds, if any. */
+ * The login is the one `authUserId` names, when given. Otherwise it is the
+ * owning seat's, or, when that seat has none, as for a login that holds no
+ * seat in any organization, the login with the address. The audit row keeps
+ * the address and names the seat that login holds, if any. */
 async function setBan(
   ctx: OperatorActionCtx,
   rawEmail: string,
   ban: boolean,
+  authUserId: string | undefined,
 ): Promise<{ ok: boolean }> {
-  const email = lookupEmail(rawEmail)
-  const seats = await ctx.runQuery(internal.adminAuth.profilesByEmail, { email })
-  const owner = owningSeat(seats)
-  const userId = owner?.auth_user_id ?? (await loginByAddress(ctx, email, rawEmail))?._id
-  if (userId === undefined) throw notFound('no login found for that email')
-  const target =
-    owner?.auth_user_id === userId ? owner : seats.find((s) => s.auth_user_id === userId)
+  const { userId, email, seat: target } = await banTarget(ctx, rawEmail, authUserId)
   const { auth, headers } = await authComponent.getAuth(createAuth, ctx)
   if (ban) await auth.api.banUser({ body: { userId }, headers })
   else await auth.api.unbanUser({ body: { userId }, headers })
@@ -240,11 +303,30 @@ async function setBan(
     actor_auth_id: ctx.operator.auth_user_id,
     actor_email: ctx.operator.email,
     action: ban ? 'ban' : 'unban',
-    ...(target !== undefined ? { target_org_id: target.org_id, target_profile_id: target.id } : {}),
+    ...(target !== null ? { target_org_id: target.org_id, target_profile_id: target.id } : {}),
     detail: { email },
   })
   if (ban) await revokeLoginAccess(ctx, userId)
   return { ok: true }
+}
+
+async function banTarget(
+  ctx: OperatorActionCtx,
+  rawEmail: string,
+  authUserId: string | undefined,
+): Promise<{ userId: string; email: string; seat: SeatRow | null }> {
+  if (authUserId !== undefined) {
+    const { login, seat } = await loginAndSeat(ctx, authUserId)
+    return { userId: login._id, email: login.email, seat }
+  }
+  const email = lookupEmail(rawEmail)
+  const seats = await ctx.runQuery(internal.adminAuth.profilesByEmail, { email })
+  const owner = owningSeat(seats)
+  const userId = owner?.auth_user_id ?? (await loginByAddress(ctx, email, rawEmail))?._id
+  if (userId === undefined) throw notFound('no login found for that email')
+  const seat =
+    owner?.auth_user_id === userId ? owner : (seats.find((s) => s.auth_user_id === userId) ?? null)
+  return { userId, email, seat }
 }
 
 /** Access tokens of a login one revocation step reads. */
@@ -271,13 +353,15 @@ async function revokeLoginAccess(ctx: ActionCtx, authUserId: string) {
 }
 
 export const banUser = platformAction({
-  args: { email: v.string() },
-  handler: (ctx, args): Promise<{ ok: boolean }> => setBan(ctx, args.email, true),
+  args: { email: v.string(), auth_user_id: v.optional(v.string()) },
+  handler: (ctx, args): Promise<{ ok: boolean }> =>
+    setBan(ctx, args.email, true, args.auth_user_id),
 })
 
 export const unbanUser = platformAction({
-  args: { email: v.string() },
-  handler: (ctx, args): Promise<{ ok: boolean }> => setBan(ctx, args.email, false),
+  args: { email: v.string(), auth_user_id: v.optional(v.string()) },
+  handler: (ctx, args): Promise<{ ok: boolean }> =>
+    setBan(ctx, args.email, false, args.auth_user_id),
 })
 
 /* ------------------------------------------------------------- break-glass */
@@ -331,8 +415,9 @@ export const createBreakGlass = platformAction({
       await ctx.runMutation(internal.adminAuth.removeAuthUser, { auth_user_id: user.id })
       throw e
     }
-    const link = await mintRecoveryLink(ctx, email)
-    return { link }
+    const { url } = await mintRecoveryLink(ctx, email)
+    if (url === null) throw notFound('no login found for that email')
+    return { link: url }
   },
 })
 

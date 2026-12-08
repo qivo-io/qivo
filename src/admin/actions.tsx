@@ -2,7 +2,8 @@
    manage login accounts. Recovery links reach the view once via LinkReveal.
    The organization page passes promote={false}, because its role select
    already makes people org admins. A login that holds no seat has no
-   profileId or orgRole, so it gets only the login's actions. */
+   profileId or orgRole, so it gets only the login's actions, and passes
+   authUserId so that they act on that login and no other with its address. */
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
@@ -11,6 +12,7 @@ import { StableLabel } from './ui'
 
 export function UserActions({
   email,
+  authUserId,
   profileId,
   orgRole,
   hasLogin,
@@ -21,6 +23,7 @@ export function UserActions({
   onError,
 }: {
   email: string | null
+  authUserId?: string
   profileId?: string
   orgRole?: 'admin' | 'user' | 'viewer' | 'guest'
   hasLogin: boolean
@@ -77,7 +80,11 @@ export function UserActions({
           title="One-time password reset link"
           onClick={() =>
             run('link', async () => {
-              const { link } = await authAction({ action: 'recovery_link', email })
+              const { link } = await authAction({
+                action: 'recovery_link',
+                email,
+                auth_user_id: authUserId,
+              })
               if (link) onLink(link)
             })
           }
@@ -98,7 +105,11 @@ export function UserActions({
           title={banned ? 'Lift the sign-in ban' : 'Block this account from signing in'}
           onClick={() =>
             run('ban', async () => {
-              await authAction({ action: banned ? 'unban' : 'ban', email })
+              await authAction({
+                action: banned ? 'unban' : 'ban',
+                email,
+                auth_user_id: authUserId,
+              })
               onChanged()
             })
           }

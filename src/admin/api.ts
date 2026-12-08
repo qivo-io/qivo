@@ -152,23 +152,23 @@ export const setMemberRole = (profileId: string, role: InviteRole): Promise<null
 export const signupLink = (): string => `${location.origin}/app#signup`
 
 // Auth-account operations run as session-bound Convex actions (the server
-// re-verifies the caller as a platform operator and audits as them).
+// re-verifies the caller as a platform operator and audits as them). With
+// auth_user_id, a login action acts on that login rather than the address's.
+type LoginAction = { email: string; auth_user_id?: string }
 type AuthAction =
-  | { action: 'recovery_link'; email: string }
-  | { action: 'ban'; email: string }
-  | { action: 'unban'; email: string }
+  | ({ action: 'recovery_link' | 'ban' | 'unban' } & LoginAction)
   | { action: 'create_break_glass'; org_id: string; email: string; name?: string }
 
 export async function authAction(body: AuthAction): Promise<{ ok?: boolean; link?: string }> {
   try {
-    if (body.action === 'recovery_link') {
-      return await runAction(api.adminAuth.recoveryLink, { email: body.email })
-    }
-    if (body.action === 'ban') {
-      return await runAction(api.adminAuth.banUser, { email: body.email })
-    }
-    if (body.action === 'unban') {
-      return await runAction(api.adminAuth.unbanUser, { email: body.email })
+    if (body.action !== 'create_break_glass') {
+      const login: LoginAction = {
+        email: body.email,
+        ...(body.auth_user_id !== undefined ? { auth_user_id: body.auth_user_id } : {}),
+      }
+      if (body.action === 'recovery_link') return await runAction(api.adminAuth.recoveryLink, login)
+      if (body.action === 'ban') return await runAction(api.adminAuth.banUser, login)
+      return await runAction(api.adminAuth.unbanUser, login)
     }
     return await runAction(api.adminAuth.createBreakGlass, {
       org_id: body.org_id,

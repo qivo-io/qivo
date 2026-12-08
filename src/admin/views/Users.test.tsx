@@ -54,14 +54,17 @@ const LOGINS: OrphanLoginRow[] = [
   },
 ]
 
+/** The actions the page sent, other than its reads. */
+const sent = vi.hoisted(() => [] as Array<[string, unknown]>)
 vi.mock('../../lib/convex', () => ({ convex: {} }))
 vi.mock('../convex', () => ({
   sendMutation: vi.fn(),
-  runAction: async (ref: Parameters<typeof getFunctionName>[0]) => {
+  runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref)
     if (name === 'adminPeople:userPage') return { rows: SEATS, next: null }
     if (name === 'adminPeople:orphanLoginPage') return { rows: LOGINS, next: null }
-    throw new Error(`unexpected action ${name}`)
+    sent.push([name, args])
+    return { link: 'https://reset.example.test/link' }
   },
 }))
 
@@ -84,6 +87,7 @@ beforeEach(async () => {
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 })
 afterEach(() => {
+  sent.length = 0
   act(() => root.unmount())
   host.remove()
   vi.unstubAllGlobals()
@@ -100,6 +104,14 @@ const row = (name: string) => {
 const buttons = (name: string) =>
   [...row(name).querySelectorAll('button')].map((b) => b.textContent?.replace(/…$/, ''))
 const summary = () => host.querySelector('[role="status"]')?.textContent
+
+const click = (name: string, label: string) => {
+  const button = [...row(name).querySelectorAll('button')].find((b) =>
+    b.textContent?.startsWith(label),
+  )
+  if (button === undefined) throw new Error(`no ${label} for ${name}`)
+  return act(async () => button.click())
+}
 
 /** Picks `value` in the select labelled `label`. */
 const pick = (label: string, value: string) => {
@@ -120,6 +132,17 @@ describe('the Users page', () => {
     expect(buttons('Loose')).toEqual(['Recovery link', 'Unban'])
     expect(buttons('Spare')).toEqual(['Recovery link', 'Ban'])
     expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link', 'Ban'])
+  })
+
+  it("acts on a login with no organization by its id, and on a seat's login by its address", async () => {
+    await click('Loose', 'Recovery link')
+    await click('Spare', 'Ban')
+    await click('Ada', 'Recovery link')
+    expect(sent).toEqual([
+      ['adminAuth:recoveryLink', { email: 'loose@leftover.test', auth_user_id: 'u-loose' }],
+      ['adminAuth:banUser', { email: 'spare@leftover.test', auth_user_id: 'u-spare' }],
+      ['adminAuth:recoveryLink', { email: 'ada@pine.test' }],
+    ])
   })
 
   it('filters the logins with no organization by role and access', async () => {

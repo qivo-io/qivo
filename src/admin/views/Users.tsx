@@ -239,6 +239,7 @@ export function Users() {
                           <TableCell className="max-w-80 text-right whitespace-normal">
                             <UserActions
                               email={user.email}
+                              authUserId={'profile_id' in user ? undefined : user.auth_user_id}
                               profileId={seat?.profile_id}
                               orgRole={seat?.org_role}
                               hasLogin={seat ? seat.has_login : true}

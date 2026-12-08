@@ -124,6 +124,8 @@ export const authComponent = createClient<DataModel, typeof authSchema>(componen
   triggers: authTriggers,
 })
 
+export type RecoveryCapture = { url: string | null; user_id?: string }
+
 /* Split from createAuth so betterAuth/adapter.ts (createApi) and the schema
  * generator can consume the options. They and the tests build the options
  * with `{}` as ctx, so ctx must only be dereferenced inside callbacks and
@@ -136,7 +138,7 @@ export const authComponent = createClient<DataModel, typeof authSchema>(componen
  * (createCaptureAuth). */
 export const createAuthOptions = (
   ctx: GenericCtx<DataModel>,
-  opts?: { schemaOnly?: boolean; recovery?: { url: string | null } },
+  opts?: { schemaOnly?: boolean; recovery?: RecoveryCapture },
 ) => {
   const siteUrl = opts?.schemaOnly ? SCHEMA_ONLY_ORIGIN : requireSiteUrl()
   const environment = opts?.schemaOnly ? undefined : deploymentEnvironment()
@@ -231,7 +233,7 @@ export const createAuthOptions = (
       revokeSessionsOnPasswordReset: false,
       sendResetPassword: async ({ user, url }) => {
         // The operator's recovery link is returned, never mailed.
-        if (recovery) recovery.url = url
+        if (recovery) Object.assign(recovery, { url, user_id: user.id })
         else await deliver('reset', user.email, url)
       },
       /* A sign-up for an address that already has an account mails that
@@ -344,8 +346,8 @@ export const authServerMetadata = async (
  * reads the ref right after the call returns: no table, no read-back, and the
  * console's "it is not stored anywhere" stays literally true. An email with
  * no login never invokes the callback (anti-enumeration), so a still-null ref
- * means user-not-found. */
-export const createCaptureAuth = (ctx: GenericCtx<DataModel>, captured: { url: string | null }) =>
+ * means user-not-found. `user_id` is the login the link resets. */
+export const createCaptureAuth = (ctx: GenericCtx<DataModel>, captured: RecoveryCapture) =>
   serveOnly(
     stopValidationEarly(betterAuth(createAuthOptions(ctx, { recovery: captured }))),
     servedAuthRoutes(),
