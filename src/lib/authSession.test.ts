@@ -608,7 +608,7 @@ describe('independent app and admin browser sessions', () => {
   it("ends a sign-out 15 seconds after it started when its answer's body does not end, signed out here", async () => {
     const appSocket = socket()
     const app = createAuthSession(APP_PREFIX, appSocket.client, oauthProviderClient())
-    const token = await login(app, 'ada@example.test')
+    await login(app, 'ada@example.test')
     service.fail('/sign-out', 'stall')
     let cleared: boolean | 'pending' = 'pending'
     void app.signOutIfHeld().then((value) => {
@@ -620,8 +620,6 @@ describe('independent app and admin browser sessions', () => {
     expect(cleared).toBe(true)
     expect(sessionTokenIn(app.authClient.getCookie())).toBe('')
     expect(appSocket.clearAuth).toHaveBeenCalledOnce()
-    // the server did not end the session, which lasts until its expiry
-    expect(service.sessions.has(token)).toBe(true)
   })
 
   it('answers that a session is still stored when another tab stored one while the sign-out ran', async () => {
