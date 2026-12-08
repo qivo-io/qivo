@@ -440,27 +440,67 @@ describe('a provider sign-in', () => {
 
   /* The desktop shell drops a return that comes after its 10 minutes and
      tells the window nothing. */
-  it('in the desktop app stops waiting after 10 minutes, says it failed, and can start again', async () => {
+  /* The desktop app's shell, whose begin-oauth replaces the sign-in it
+     waits for, so that it drops an earlier sign-in's return. */
+  function desktopShell() {
+    const shell = {
+      beginOAuth: vi.fn(async () => ({ callbackURL: 'http://localhost:3000/app?desktop_auth=s' })),
+      openOAuth: vi.fn(async () => true),
+    }
+    vi.stubGlobal('qivoDesktop', { auth: shell })
+    return shell
+  }
+  const waitingNote = () => container.querySelector('[data-oauth-waiting]')?.textContent
+
+  it('in the desktop app stops waiting after 10 minutes and says it failed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const openOAuth = vi.fn(async () => true)
-    vi.stubGlobal('qivoDesktop', {
-      auth: {
-        beginOAuth: async () => ({ callbackURL: 'http://localhost:3000/app?desktop_auth=s' }),
-        openOAuth,
-      },
-    })
+    const shell = desktopShell()
     await render()
     await press('[data-oauth-google]')
-    await vi.waitFor(() => expect(openOAuth).toHaveBeenCalledOnce())
-    const google = () => container.querySelector<HTMLButtonElement>('[data-oauth-google]')
+    await vi.waitFor(() => expect(shell.openOAuth).toHaveBeenCalledOnce())
     await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000 - 1_000))
-    expect(google()?.disabled).toBe(true)
+    expect(waitingNote()).toBe('Finish signing in with Google in your browser.')
     expect(container.querySelector('[role="alert"]')).toBeNull()
     await act(async () => vi.advanceTimersByTimeAsync(1_000))
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       'Sign-in failed. Try again.',
     )
-    expect(google()?.disabled).toBe(false)
+    expect(waitingNote()).toBeUndefined()
+  })
+
+  /* A person who gave up in the system browser signs in another way, and
+     the sign-in they left must not sign anybody in when its return comes. */
+  it('in the desktop app takes a password sign-in while it waits, and leaves the waiting sign-in', async () => {
+    const shell = desktopShell()
+    auth.signIn.mockClear()
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'correct horse')
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(waitingNote()).toBeDefined())
+    expect(button('Sign in').disabled).toBe(false)
+    await submit(field('auth-email'))
+    expect(auth.signIn).toHaveBeenCalledOnce()
+    expect(waitingNote()).toBeUndefined()
+    // the window's record is gone, and the shell begins another in place of
+    // the one it would hand the return of
+    expect(claimProviderReturn(null)).toBe('foreign')
+    expect(shell.beginOAuth).toHaveBeenCalledTimes(2)
+  })
+
+  it('in the desktop app starts a provider sign-in again while it waits', async () => {
+    const shell = desktopShell()
+    auth.social.mockClear()
+    await render()
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(waitingNote()).toBeDefined())
+    await press('[data-oauth-azure]')
+    await vi.waitFor(() =>
+      expect(waitingNote()).toBe('Finish signing in with Microsoft in your browser.'),
+    )
+    expect(auth.social).toHaveBeenCalledTimes(2)
+    expect(shell.openOAuth).toHaveBeenCalledTimes(2)
   })
 
   /* The sign-out that a provider press starts would clear the session a

@@ -50,7 +50,11 @@ import { leaveDeliberately, pageLeaving, useUnsaved } from './lib/leaveGuard'
 import { LOAD_FAULT_TEXT, loadFailureText } from './lib/loadFailure'
 import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
-import { PROVIDER_SIGN_IN_MS, startProviderSignIn } from './lib/providerSignIn'
+import {
+  forgetProviderSignIn,
+  PROVIDER_SIGN_IN_MS,
+  startProviderSignIn,
+} from './lib/providerSignIn'
 import { addressedTask } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
 import { beginUpdateBlock, isUpdateBlocked, useUpdateBlocker } from './lib/updateSafety'
@@ -283,9 +287,11 @@ export function AuthGate() {
   const [note, setNote] = useState('')
   const [orgName, setOrgName] = useState('')
   const [busy, setBusy] = useState(false)
-  // which provider the browser is on its way to, '' for none
+  // which provider sign-in is starting, '' for none
   const [oauth, setOauth] = useState<'' | 'azure' | 'google'>('')
-  // the desktop app's wait for its sign-in's return from the system browser
+  // which provider sign-in the desktop app waits for in the system browser
+  const [waiting, setWaiting] = useState<'' | 'azure' | 'google'>('')
+  // that wait's end, set exactly while it lasts
   const desktopWait = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Reset tokens are scrubbed from the URL and exist only in this page's
   // memory. Keep the landing intact even before a new password is typed.
@@ -293,6 +299,7 @@ export function AuthGate() {
     phase === 'loading' ||
       busy ||
       !!oauth ||
+      !!waiting ||
       (phase === 'signedOut' && !!(email || password || resetToken)) ||
       (phase === 'noProfile' && !!orgName),
   )
@@ -582,11 +589,25 @@ export function AuthGate() {
     [],
   )
 
+  /* Leaves the provider sign-in the desktop app waits for, when it waits.
+     Its return must sign nobody in once the person has chosen another way,
+     so the window forgets that sign-in and asks the shell to begin a new
+     one in its place, which makes the shell drop the old return. */
+  function leaveDesktopWait() {
+    if (!desktopWait.current) return
+    clearTimeout(desktopWait.current)
+    desktopWait.current = null
+    setWaiting('')
+    forgetProviderSignIn()
+    void window.qivoDesktop?.auth.beginOAuth().catch(() => {})
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     // A provider sign-in that is starting signs out first, and that
     // sign-out's answer would clear the session this one stores.
     if (oauth || busy) return
+    leaveDesktopWait()
     setBusy(true)
     clearMessages()
     if (mode === 'up') {
@@ -659,6 +680,7 @@ export function AuthGate() {
       showError(CONNECTION_REQUEST_INVALID, 'oauth')
       return
     }
+    leaveDesktopWait()
     setOauth(provider)
     try {
       // A session the browser holds ends first, so a sign-in that fails on
@@ -688,22 +710,26 @@ export function AuthGate() {
         // callback then returns its one-time token through qivo://.
         disableRedirect: Boolean(desktop),
       })
-      if (!error && desktop && data?.url) {
+      if (error) throw error
+      if (desktop && data?.url) {
         const opened = await desktop.auth.openOAuth(data.url)
         if (!opened) throw new Error('The sign-in provider could not be opened.')
+        // The window stays usable while it waits, so the person can sign in
+        // another way.
+        setOauth('')
+        setWaiting(provider)
         /* The shell drops a return that comes after its 10 minutes and tells
            the window nothing, so the window stops waiting by itself. */
         desktopWait.current = setTimeout(() => {
           desktopWait.current = null
           if (!mounted.current) return
           flushSync(() => {
-            setOauth('')
+            setWaiting('')
             showError('Sign-in failed. Try again.', 'oauth')
           })
           btns[provider].current?.focus()
         }, PROVIDER_SIGN_IN_MS)
       }
-      if (error) throw error
     } catch (error) {
       const detail =
         error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
@@ -1262,6 +1288,11 @@ export function AuthGate() {
       {error && errorAt === 'oauth' && errorLine()}
       {providerButton('azure', 'Microsoft', <MicrosoftMark />)}
       {providerButton('google', 'Google', <GoogleMark />, 'mt-2')}
+      {waiting && (
+        <p role="status" data-oauth-waiting className="mt-2 text-sm text-text-2">
+          Finish signing in with {waiting === 'azure' ? 'Microsoft' : 'Google'} in your browser.
+        </p>
+      )}
       <div className="[display:flex] [align-items:center] [gap:8px] [margin:24px_0]">
         <span className="[flex:1] [height:1px] [background:var(--border)]" />
         <span className="text-xs text-text-2">or</span>

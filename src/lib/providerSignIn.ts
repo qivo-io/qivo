@@ -50,7 +50,9 @@ function readPending(): Pending | null {
   }
 }
 
-function forgetPending() {
+/** Forgets this browser's pending provider sign-in, so that its return
+    signs nobody in (claimProviderReturn answers `foreign`). */
+export function forgetProviderSignIn() {
   try {
     localStorage.removeItem(PENDING_KEY)
   } catch {
@@ -68,9 +70,9 @@ export function claimProviderReturn(carried: string | null): 'ours' | 'late' | '
   const pending = readPending()
   if (!pending) return 'foreign'
   const ranOut = Date.now() - pending.at > PROVIDER_SIGN_IN_MS
-  if (ranOut) forgetPending()
+  if (ranOut) forgetProviderSignIn()
   if (carried !== (window.qivoDesktop ? null : pending.value)) return 'foreign'
-  forgetPending()
+  forgetProviderSignIn()
   return ranOut ? 'late' : 'ours'
 }
 
