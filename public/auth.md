@@ -235,8 +235,10 @@ access and refresh requests. Previously revoked connections can also be
 deleted. Connecting again requires fresh approval in the assistant. OAuth
 access tokens expire; clients can renew them with a rotating refresh token
 when offline access was approved. A refresh request that names a `scope`
-without `offline_access` gives that renewal up, so leave `scope` out of
-refresh requests or include `offline_access` in it. Reusing a consumed authorization code, or
+without `offline_access` gives that renewal up. The refresh token it returns
+renews access once more, while the browser session lasts, and a second use
+of it is refused and revokes the connection. Leave `scope` out of refresh
+requests, or include `offline_access` in it. Reusing a consumed authorization code, or
 a consumed refresh token for at least 31 days after its use, revokes that
 connection, so clients must serialize refreshes. A code exchange by the
 client that received the code that is refused with `invalid_grant`, such as
