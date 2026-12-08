@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+import { getFunctionName } from 'convex/server'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import type { OrgDetail, OrgRow } from '../api'
+
+/* An organization's page: a member's recovery refusal is announced in the
+   People section, and break-glass access reports its own outcome beside its
+   form, whatever recovery request is newer. Convex answers the reads at
+   once and holds back the answers a test names. */
+
+const ORG: OrgRow = {
+  id: 'o-pine',
+  name: 'Pine Studio',
+  created_at: '2026-01-01T00:00:00.000Z',
+  plan: null,
+  seats: null,
+  renewal_date: null,
+  member_count: 1,
+  guest_count: 0,
+  login_count: 1,
+  team_count: 0,
+  project_count: 0,
+  issue_count: 0,
+  last_activity: null,
+  approx_bytes: 0,
+}
+
+const DETAIL: OrgDetail = {
+  org: { id: ORG.id, name: ORG.name, created_at: ORG.created_at },
+  billing: null,
+  members: [
+    {
+      profile_id: 'p-ada',
+      name: 'Ada',
+      email: 'ada@pine.test',
+      org_role: 'admin',
+      kind: 'person',
+      active: true,
+      has_login: true,
+      last_sign_in_at: null,
+      banned_until: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+      invite: null,
+      own_login: false,
+    },
+  ],
+  teams: [],
+}
+
+type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void }
+const server = vi.hoisted(() => ({ held: new Map<string, Answer | null>() }))
+vi.mock('../../lib/convex', () => ({ convex: { query: () => new Promise(() => {}) } }))
+vi.mock('../convex', () => ({
+  sendMutation: vi.fn(),
+  beginChange: vi.fn(),
+  runAction: async (ref: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(ref)
+    if (name === 'adminStats:listOrgs') return [ORG]
+    if (name === 'adminPeople:orgDetail') return DETAIL
+    if (server.held.has(name))
+      return new Promise((resolve, reject) => server.held.set(name, { resolve, reject }))
+    throw new Error(`unexpected action ${name}`)
+  },
+}))
+
+let root: Root
+let host: HTMLDivElement
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  const { Orgs } = await import('./Orgs')
+  await act(async () =>
+    root.render(
+      <TooltipProvider>
+        <Orgs />
+      </TooltipProvider>,
+    ),
+  )
+  const row = [...host.querySelectorAll('tbody tr')].find((r) => r.textContent?.includes(ORG.name))
+  await act(async () => (row as HTMLElement | undefined)?.click())
+})
+afterEach(() => {
+  server.held.clear()
+  act(() => root.unmount())
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+/** Holds back the answer to the next call of action `name`. */
+const hold = (name: string) => server.held.set(name, null)
+/** Gives the answer held back for action `name`. */
+const answer = (name: string, give: (answer: Answer) => void) =>
+  act(async () => {
+    const held = server.held.get(name)
+    if (!held) throw new Error(`no call held for ${name}`)
+    server.held.delete(name)
+    give(held)
+  })
+const button = (within: Element, label: string) => {
+  const found = [...within.querySelectorAll('button')].find((b) => b.textContent?.startsWith(label))
+  if (found === undefined) throw new Error(`no ${label} button`)
+  return found
+}
+const people = () => host.querySelector('[data-org-people]') as Element
+const breakGlass = () =>
+  [...host.querySelectorAll('form')].find((f) =>
+    f.querySelector('[aria-label="Break-glass account email"]'),
+  )?.parentElement as Element
+
+/** Types `email` into the break-glass form and submits it. */
+async function submitBreakGlass(email: string) {
+  const input = breakGlass().querySelector('input') as HTMLInputElement
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    set?.call(input, email)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => button(breakGlass(), 'Create').click())
+}
+
+describe("an organization's page", () => {
+  it("announces a member's refused recovery request in the People section", async () => {
+    hold('adminAuth:recoveryLink')
+    await act(async () => button(people(), 'Recovery link').click())
+    await answer('adminAuth:recoveryLink', (held) => held.reject(new Error('no link for Ada')))
+    expect(people().querySelector('[role="alert"]')?.textContent).toBe('no link for Ada')
+  })
+
+  it('reports the outcome of break-glass access beside its form, whatever recovery request is newer', async () => {
+    const lost =
+      'The connection dropped before Qivo heard back, so this may or may not have happened.'
+    hold('adminAuth:createBreakGlass')
+    hold('adminAuth:recoveryLink')
+    await submitBreakGlass('rescue@pine.test')
+    await act(async () => button(people(), 'Recovery link').click())
+    await answer('adminAuth:createBreakGlass', (held) => held.reject(new Error(lost)))
+    await answer('adminAuth:recoveryLink', (held) =>
+      held.resolve({ link: 'https://reset.example.test/ada', name: 'Ada', email: 'ada@pine.test' }),
+    )
+    expect(breakGlass().querySelector('[role="alert"]')?.textContent).toBe(lost)
+    expect(host.querySelector('[data-link-reveal]')?.textContent).toContain(
+      'One-time recovery link for Ada (ada@pine.test)',
+    )
+  })
+
+  it('says beside its form that break-glass access made an account whose link a newer request displaced', async () => {
+    hold('adminAuth:createBreakGlass')
+    hold('adminAuth:recoveryLink')
+    await submitBreakGlass('rescue@pine.test')
+    await act(async () => button(people(), 'Recovery link').click())
+    await answer('adminAuth:createBreakGlass', (held) =>
+      held.resolve({
+        link: 'https://reset.example.test/rescue',
+        name: 'Recovery Admin',
+        email: 'rescue@pine.test',
+      }),
+    )
+    expect(breakGlass().querySelector('[role="status"]')?.textContent).toBe(
+      'Created rescue@pine.test. Get its link with Recovery link on its row.',
+    )
+    expect(host.querySelector('[data-link-reveal]')).toBeNull()
+  })
+})

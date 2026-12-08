@@ -252,6 +252,31 @@ describe('the Users page', () => {
     expect(host.textContent).not.toContain('no link for Fresh')
   })
 
+  it('announces a refused recovery request', async () => {
+    await click('Fresh', 'Recovery link')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      'this login has no recovery link',
+    )
+  })
+
+  it('drops a refusal when another action starts or the list is refreshed, and keeps a link until it is closed', async () => {
+    const refused = 'this login has no recovery link'
+    const reveal = () => host.querySelector('[data-link-reveal]')?.textContent
+    await click('Fresh', 'Recovery link')
+    await click('Entra', 'Ban')
+    expect(host.textContent).not.toContain(refused)
+    await click('Fresh', 'Recovery link')
+    expect(host.textContent).toContain(refused)
+    const refresh = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Refresh')
+    await act(async () => refresh?.click())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(host.textContent).not.toContain(refused)
+    await click('Loose', 'Recovery link')
+    await click('Entra', 'Ban')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(reveal()).toContain('One-time recovery link for Found Person (found@x.test)')
+  })
+
   it('filters the logins with no organization by role and access', async () => {
     const role = 'Filter users by role'
     const access = 'Filter users by access'

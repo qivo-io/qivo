@@ -5,15 +5,17 @@
    login and no other login with its address: a seat's row names its seat
    (profileId), and a login that holds no seat, which has no profileId or
    orgRole and so gets only the login's actions, names the login
-   (authUserId). A recovery request goes through the page's requestLink
-   (ui.tsx useRecoveryLink), which shows only the newest request's answer.
+   (authUserId). A recovery request starts with the page's beginLink
+   (recoveryLink.ts useRecoveryLink), which shows only the newest request's
+   link; its refusal goes where the row's other errors go, unless a newer
+   request has started.
    An operator's own login (ownLogin) gets no Ban: Better Auth refuses a
    self-ban. */
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { banLogin, promoteOrgAdmin, recoveryLink, unbanLogin } from './api'
-import type { RequestRecoveryLink } from './recoveryLink'
+import type { BeginRecoveryLink } from './recoveryLink'
 import { StableLabel } from './ui'
 
 export function UserActions({
@@ -25,7 +27,7 @@ export function UserActions({
   banned,
   ownLogin,
   promote = true,
-  requestLink,
+  beginLink,
   onChanged,
   onError,
 }: {
@@ -37,7 +39,7 @@ export function UserActions({
   banned: boolean
   ownLogin: boolean
   promote?: boolean
-  requestLink: RequestRecoveryLink
+  beginLink: BeginRecoveryLink
   onChanged: () => void
   onError: (message: string) => void
 }) {
@@ -93,7 +95,16 @@ export function UserActions({
           className="px-2"
           disabled={busy !== ''}
           title="One-time password reset link"
-          onClick={() => run('link', () => requestLink(() => recoveryLink({ email, ...row })))}
+          onClick={() =>
+            run('link', async () => {
+              const request = beginLink()
+              try {
+                request.show(await recoveryLink({ email, ...row }))
+              } catch (e) {
+                if (request.isNewest()) throw e
+              }
+            })
+          }
         >
           <StableLabel
             labels={['Recovery link', '…']}

@@ -261,6 +261,12 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
   const links = useRecoveryLink()
   const [bgEmail, setBgEmail] = useState('')
   const [bgBusy, setBgBusy] = useState(false)
+  /* What became of the last break-glass request, shown beside its form
+     whatever recovery request is newer: its failure, or the account it made
+     when a newer request's link took the display. */
+  const [bgOutcome, setBgOutcome] = useState<
+    { failed: string } | { made: string; shown: boolean } | null
+  >(null)
   /* Counts the reloads, so the billing card recounts seats after people
      are invited, cancelled or added for break-glass access. */
   const [loads, setLoads] = useState(0)
@@ -295,14 +301,15 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
     const releaseUpdateBlock = beginUpdateBlock()
     setBgBusy(true)
     setError('')
-    const email = bgEmail.trim()
-    links
-      .request(async () => {
-        const made = await createBreakGlassLogin(org.id, email)
+    setBgOutcome(null)
+    const request = links.begin()
+    createBreakGlassLogin(org.id, bgEmail.trim())
+      .then((made) => {
+        setBgOutcome({ made: made.email, shown: request.show(made) })
         setBgEmail('')
         refresh()
-        return made
       })
+      .catch((err: Error) => setBgOutcome({ failed: err.message }))
       .finally(() => {
         setBgBusy(false)
         releaseUpdateBlock()
@@ -326,7 +333,6 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
         }
       />
       {error && detail && <ErrorNote message={error} />}
-      {links.refusal && <ErrorNote message={links.refusal} />}
       {links.link && <LinkReveal recovery={links.link} onClose={links.close} />}
       {!detail ? (
         error ? (
@@ -347,7 +353,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
             orgName={detail.org.name}
             members={detail.members}
             onChanged={refresh}
-            requestLink={links.request}
+            beginLink={links.begin}
           />
           <div className="grid grid-cols-1 items-start lg:grid-cols-2 gap-6">
             <Card className="gap-0 p-5 shadow-card">
@@ -388,6 +394,16 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
                   {bgBusy ? 'Creating…' : 'Create'}
                 </Button>
               </form>
+              {bgOutcome && 'failed' in bgOutcome && (
+                <p role="alert" className="mt-2 text-sm text-danger">
+                  {bgOutcome.failed}
+                </p>
+              )}
+              {bgOutcome && 'made' in bgOutcome && !bgOutcome.shown && (
+                <p role="status" className="mt-2 text-sm text-text-2">
+                  Created {bgOutcome.made}. Get its link with Recovery link on its row.
+                </p>
+              )}
             </Card>
           </div>
         </>

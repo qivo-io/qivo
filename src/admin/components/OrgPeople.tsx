@@ -29,7 +29,7 @@ import {
   setMemberRole,
   signupLink,
 } from '../api'
-import type { RequestRecoveryLink } from '../recoveryLink'
+import type { BeginRecoveryLink } from '../recoveryLink'
 import { Badge, ConfirmAction, StableLabel } from '../ui'
 import { EditInviteDialog, InvitePeopleDialog } from './InviteDialogs'
 import { LockedRole, RoleSelect } from './RoleControls'
@@ -43,14 +43,14 @@ export function OrgPeople({
   orgName,
   members,
   onChanged,
-  requestLink,
+  beginLink,
 }: {
   orgId: string
   orgName: string
   members: OrgMember[]
   /* Reloads the organization. Resolves once the page shows the change. */
   onChanged: () => Promise<void>
-  requestLink: RequestRecoveryLink
+  beginLink: BeginRecoveryLink
 }) {
   const [error, setError] = useState('')
   const [inviting, setInviting] = useState(false)
@@ -112,7 +112,7 @@ export function OrgPeople({
               alone={members.length === 1}
               onChanged={onChanged}
               onEdit={() => openEdit(m)}
-              requestLink={requestLink}
+              beginLink={beginLink}
               onError={setError}
             />
           ))}
@@ -180,7 +180,7 @@ function PersonRow({
   alone,
   onChanged,
   onEdit,
-  requestLink,
+  beginLink,
   onError,
 }: {
   member: OrgMember
@@ -190,7 +190,7 @@ function PersonRow({
   alone: boolean
   onChanged: () => Promise<void>
   onEdit: () => void
-  requestLink: RequestRecoveryLink
+  beginLink: BeginRecoveryLink
   onError: (message: string) => void
 }) {
   const [busy, setBusy] = useState('')
@@ -289,7 +289,7 @@ function PersonRow({
             banned={isBanned(m.banned_until)}
             ownLogin={m.own_login}
             promote={false}
-            requestLink={requestLink}
+            beginLink={beginLink}
             onChanged={() => void onChanged()}
             onError={onError}
           />

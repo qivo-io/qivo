@@ -160,8 +160,11 @@ export function Users() {
           </Button>
         )}
       </AdminToolbar>
-      {error && <ErrorNote message={error} />}
-      {links.refusal && <ErrorNote message={links.refusal} />}
+      {error && (
+        <div role="alert">
+          <ErrorNote message={error} />
+        </div>
+      )}
       {links.link && <LinkReveal recovery={links.link} onClose={links.close} />}
       {loading ? (
         <Loading />
@@ -256,7 +259,7 @@ export function Users() {
                               hasLogin={seat ? seat.has_login : true}
                               banned={banned}
                               ownLogin={user.own_login}
-                              requestLink={links.request}
+                              beginLink={links.begin}
                               onChanged={() => setTick((n) => n + 1)}
                               onError={setError}
                             />
