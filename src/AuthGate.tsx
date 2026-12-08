@@ -50,7 +50,7 @@ import { leaveDeliberately, pageLeaving, useUnsaved } from './lib/leaveGuard'
 import { LOAD_FAULT_TEXT, loadFailureText } from './lib/loadFailure'
 import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
-import { startProviderSignIn } from './lib/providerSignIn'
+import { PROVIDER_SIGN_IN_MS, startProviderSignIn } from './lib/providerSignIn'
 import { addressedTask } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
 import { beginUpdateBlock, isUpdateBlocked, useUpdateBlocker } from './lib/updateSafety'
@@ -285,6 +285,8 @@ export function AuthGate() {
   const [busy, setBusy] = useState(false)
   // which provider the browser is on its way to, '' for none
   const [oauth, setOauth] = useState<'' | 'azure' | 'google'>('')
+  // the desktop app's wait for its sign-in's return from the system browser
+  const desktopWait = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Reset tokens are scrubbed from the URL and exist only in this page's
   // memory. Keep the landing intact even before a new password is typed.
   useUpdateBlocker(
@@ -573,6 +575,13 @@ export function AuthGate() {
     return () => window.removeEventListener('pageshow', onShow)
   }, [])
 
+  useEffect(
+    () => () => {
+      if (desktopWait.current) clearTimeout(desktopWait.current)
+    },
+    [],
+  )
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     // A provider sign-in that is starting signs out first, and that
@@ -674,6 +683,17 @@ export function AuthGate() {
       if (!error && desktop && data?.url) {
         const opened = await desktop.auth.openOAuth(data.url)
         if (!opened) throw new Error('The sign-in provider could not be opened.')
+        /* The shell drops a return that comes after its 10 minutes and tells
+           the window nothing, so the window stops waiting by itself. */
+        desktopWait.current = setTimeout(() => {
+          desktopWait.current = null
+          if (!mounted.current) return
+          flushSync(() => {
+            setOauth('')
+            showError('Sign-in failed. Try again.', 'oauth')
+          })
+          btns[provider].current?.focus()
+        }, PROVIDER_SIGN_IN_MS)
       }
       if (error) throw error
     } catch (error) {

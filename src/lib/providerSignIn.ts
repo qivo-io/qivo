@@ -9,7 +9,8 @@ import { type createAuthSession, NO_QUERY, withinRequestBudget } from './authSes
 // authorization request on the connection page can hold.
 export const SIGN_IN_PARAM = 'qivo_sign_in'
 const PENDING_KEY = 'qivo:provider-sign-in'
-const PENDING_MS = 10 * 60_000
+/** How long a provider sign-in this browser started waits for its return. */
+export const PROVIDER_SIGN_IN_MS = 10 * 60_000
 
 type Pending = { value: string; at: number }
 type AuthClient = ReturnType<typeof createAuthSession>['authClient']
@@ -66,7 +67,7 @@ function forgetPending() {
 export function claimProviderReturn(carried: string | null): 'ours' | 'late' | 'foreign' {
   const pending = readPending()
   if (!pending) return 'foreign'
-  const ranOut = Date.now() - pending.at > PENDING_MS
+  const ranOut = Date.now() - pending.at > PROVIDER_SIGN_IN_MS
   if (ranOut) forgetPending()
   if (carried !== (window.qivoDesktop ? null : pending.value)) return 'foreign'
   forgetPending()

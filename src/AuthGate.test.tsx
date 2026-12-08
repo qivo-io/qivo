@@ -421,6 +421,31 @@ describe('a provider sign-in', () => {
     await vi.waitFor(() => expect(order).toEqual(['sign-out', 'provider']))
   })
 
+  /* The desktop shell drops a return that comes after its 10 minutes and
+     tells the window nothing. */
+  it('in the desktop app stops waiting after 10 minutes, says it failed, and can start again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const openOAuth = vi.fn(async () => true)
+    vi.stubGlobal('qivoDesktop', {
+      auth: {
+        beginOAuth: async () => ({ callbackURL: 'http://localhost:3000/app?desktop_auth=s' }),
+        openOAuth,
+      },
+    })
+    await render()
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(openOAuth).toHaveBeenCalledOnce())
+    const google = () => container.querySelector<HTMLButtonElement>('[data-oauth-google]')
+    await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000 - 1_000))
+    expect(google()?.disabled).toBe(true)
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => vi.advanceTimersByTimeAsync(1_000))
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Sign-in failed. Try again.',
+    )
+    expect(google()?.disabled).toBe(false)
+  })
+
   /* The sign-out that a provider press starts would clear the session a
      password sign-in stores meanwhile. */
   it('takes no password sign-in while it starts, and starts none while a password sign-in runs', async () => {

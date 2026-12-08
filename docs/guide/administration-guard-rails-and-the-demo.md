@@ -209,7 +209,7 @@ sign-in still requires confirmation. Choosing Google or Microsoft on the
 sign-in page first signs the browser or desktop app out of any account it is
 still signed in to. A Google or Microsoft sign-in completes only in the
 browser or desktop app where you started it, within 10 minutes. When it fails
-or comes back later, Qivo stays signed out and shows
+or does not finish within 10 minutes, Qivo stays signed out and shows
 **Sign-in failed. Try again.** or the reason. Its return opened anywhere else
 signs nobody in. A browser that is signed in there stays signed in as before,
 and a signed-out browser shows **Sign-in failed. Try again.** A browser hands
