@@ -1707,37 +1707,26 @@ describe('OAuth revocation, replay and live account checks', () => {
     const f = await fixture()
     const c = await connect(f)
     // The session expires just after its access token was issued. Only a
-    // refresh can issue one after then, such as the planted one.
-    const renewed = 'planted-access-after-the-expiry'
-    const expiresAt = await runInAuth(f.t, async (ctx) => {
+    // refresh can issue one after then.
+    await runInAuth(f.t, async (ctx) => {
       const issued = await ctx.db.query('oauthAccessToken').unique()
       const session = await ctx.db.query('session').unique()
       if (!issued || !session) throw new Error('the connection has no session or token')
       await ctx.db.patch(session._id, { expiresAt: issued._creationTime + 1 })
-      return issued._creationTime + 1
     })
     await new Promise((resolve) => setTimeout(resolve, 5))
-    const plantedAt = await runInAuth(f.t, async (ctx) => {
-      const issued = await ctx.db.query('oauthAccessToken').unique()
-      if (!issued) throw new Error('the connection has no access token')
-      const { _id, _creationTime, ...fields } = issued
-      const id = await ctx.db.insert('oauthAccessToken', {
-        ...fields,
-        token: await sha256hex(renewed),
-      })
-      return (await ctx.db.get(id))?._creationTime ?? 0
-    })
-    expect(plantedAt).toBeGreaterThan(expiresAt)
+    const renewed = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
     await f.t.mutation(internal.authRetention.expireSessions, {})
     expect(await runInAuth(f.t, (ctx) => ctx.db.query('session').collect())).toEqual([])
     await deniedAccess(f, c.access_token)
-    expect(await projectRows(await mcp(f, `qvo_${renewed}`, 'list_projects'))).toBeInstanceOf(Array)
+    expect(await projectRows(await mcp(f, renewed.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
   })
 
   it('ends every access token of an expired session that a ban ends, also one a refresh issued after the expiry', async () => {
     const f = await fixture()
     const c = await connect(f)
-    const renewed = 'planted-access-after-the-expiry'
     await runInAuth(f.t, async (ctx) => {
       const issued = await ctx.db.query('oauthAccessToken').unique()
       const session = await ctx.db.query('session').unique()
@@ -1745,21 +1734,30 @@ describe('OAuth revocation, replay and live account checks', () => {
       await ctx.db.patch(session._id, { expiresAt: issued._creationTime + 1 })
     })
     await new Promise((resolve) => setTimeout(resolve, 5))
-    await runInAuth(f.t, async (ctx) => {
-      const issued = await ctx.db.query('oauthAccessToken').unique()
-      if (!issued) throw new Error('the connection has no access token')
-      const { _id, _creationTime, ...fields } = issued
-      await ctx.db.insert('oauthAccessToken', { ...fields, token: await sha256hex(renewed) })
-    })
-    expect(await projectRows(await mcp(f, `qvo_${renewed}`, 'list_projects'))).toBeInstanceOf(Array)
-    // Better Auth ends every session of the login, as a ban does, through
-    // the delete trigger that every one of its deletes runs.
+    const renewed = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    expect(await projectRows(await mcp(f, renewed.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
+    // A ban, as adminAuth.ts setBan runs it: Better Auth ends every session
+    // of the login, through the delete trigger that every one of its deletes
+    // runs, and revokeLoginAccess revokes the tokens that name no session.
     await f.t.run(async (ctx) =>
       (await createAuth(ctx).$context).internalAdapter.deleteUserSessions(f.userId),
     )
     expect(await runInAuth(f.t, (ctx) => ctx.db.query('session').collect())).toEqual([])
     await deniedAccess(f, c.access_token)
-    await deniedAccess(f, `qvo_${renewed}`)
+    expect(await projectRows(await mcp(f, renewed.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
+    expect(
+      await f.t.mutation(components.betterAuth.oauth.revokeAccessTokens, {
+        userId: f.userId,
+        now: Date.now(),
+        cursor: null,
+        numItems: 500,
+      }),
+    ).toBeNull()
+    await deniedAccess(f, renewed.access_token)
   })
 
   it('keeps a connection and its replay check when the nightly cleanup deletes its spent tokens', async () => {
