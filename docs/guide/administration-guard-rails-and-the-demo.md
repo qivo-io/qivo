@@ -210,9 +210,13 @@ sign-in page first signs the browser or desktop app out of any account it is
 still signed in to. A Google or Microsoft sign-in completes only in the
 browser or desktop app where you started it, within 10 minutes. When it fails,
 or you come back from Google or Microsoft after those 10 minutes, Qivo stays
-signed out and shows **Sign-in failed. Try again.** or the reason. While the
-desktop app waits for the browser, it says so under the provider buttons, and
-you can still sign in another way, which ends the sign-in it waits for. When 10
+signed out and shows **Sign-in failed. Try again.** or the reason. Starting
+another sign-in, with a password, a new account or a provider, ends a Google
+or Microsoft sign-in you started and have not finished, in a browser and in
+the desktop app, also when the new attempt fails. Its return then signs
+nobody in, and a password sign-in or new account that fails says the earlier
+sign-in has ended. While the desktop app waits for the browser, it says so
+under the provider buttons, and you can still sign in another way. When 10
 minutes pass without a return, it shows **Sign-in failed. Try again.** A
 sign-in's return opened anywhere else signs nobody in. A browser that is
 signed in there stays signed in as before, and a signed-out browser shows
