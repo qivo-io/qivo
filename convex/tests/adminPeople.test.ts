@@ -1,7 +1,8 @@
 /* The operator console's Users page and organization page (adminPeople.ts).
  * Every action refuses every caller but an operator, and refuses a demo
- * deployment. The suite checks the Users page rows (userPage) against the
- * fields Users.tsx destructures,
+ * deployment. The suite checks the Users page rows (userPage, and
+ * orphanLoginPage for the logins that hold no seat) against the fields
+ * Users.tsx destructures,
  * including the banned_until mapping from Better Auth's
  * { banned, banExpires } and the newest-session last_sign_in_at, through the
  * real local component. It writes out orgDetail on a small fixture, and
@@ -13,7 +14,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, components, internal } from '../_generated/api'
 import * as peopleModule from '../adminPeople'
-import { type AdminUserPage, PEOPLE_PAGE } from '../adminPeople'
+import { type AdminLoginPage, type AdminUserPage, PEOPLE_PAGE } from '../adminPeople'
 import {
   as,
   expectRefusal,
@@ -21,6 +22,7 @@ import {
   newT,
   type OrgFixture,
   plantSeat,
+  runInAuth,
   type T,
   uuid,
   withOrg,
@@ -45,6 +47,7 @@ const ONE = {
   children: 0,
   rows: 1,
   logins: 1,
+  accounts: 1,
 }
 
 /** A platform operator, which is a Better Auth user with a platform_admins
@@ -138,9 +141,11 @@ async function peopleFixture(t: T) {
   return { f, pending, empty, banExpires, sessionCreated }
 }
 
-type PublicName = 'userPage' | 'orgDetail'
+type PublicName = 'userPage' | 'orphanLoginPage' | 'orgDetail'
 const CALLS: Record<PublicName, (caller: Pick<T, 'action'>, f: OrgFixture) => Promise<unknown>> = {
   userPage: (caller) => caller.action(api.adminPeople.userPage, { search: '', cursor: null }),
+  orphanLoginPage: (caller) =>
+    caller.action(api.adminPeople.orphanLoginPage, { search: '', cursor: null }),
   orgDetail: (caller, f) => caller.action(api.adminPeople.orgDetail, { org_id: f.org.id }),
 }
 
@@ -232,6 +237,7 @@ describe('the Users page', () => {
       last_sign_in_at: new Date(sessionCreated).toISOString(),
       banned_until: new Date(banExpires).toISOString(),
       created_at: NOW,
+      own_login: false,
     })
     // a profile with no login has no auth columns
     for (const id of [f.agent.id, pending.id]) {
@@ -375,6 +381,26 @@ describe('the Users page', () => {
     )
   })
 
+  it("marks the calling operator's own seat, on the Users page and its organization's page", async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    // withOrg's org admin is also a Qivo IT administrator
+    const adminLogin = f.admin.auth_user_id as string
+    await t.run(async (ctx) => {
+      await ctx.db.insert('platform_admins', {
+        auth_user_id: adminLogin,
+        note: 'test',
+        created_at: NOW,
+      })
+    })
+    const asAdmin = t.withIdentity({ subject: adminLogin })
+    const own = (rows: Array<{ profile_id: string; own_login: boolean }>) =>
+      rows.filter((r) => r.own_login).map((r) => r.profile_id)
+    expect(own(await allUsers(asAdmin, ''))).toEqual([f.admin.id])
+    const detail = await asAdmin.action(api.adminPeople.orgDetail, { org_id: f.org.id })
+    expect(own(detail.members)).toEqual([f.admin.id])
+  })
+
   it('leaves out a profile whose organization is gone', async () => {
     const t = newT()
     const f = await withOrg(t)
@@ -434,6 +460,141 @@ describe('the Users page', () => {
   })
 })
 
+/* ----------------------------------------- the Users page's logins with no seat */
+
+/** Every orphanLoginPage page for `search`, in order. */
+async function orphanPages(asOp: Operator, search: string) {
+  const pages: AdminLoginPage[] = []
+  let cursor: string | null = null
+  do {
+    const page: AdminLoginPage = await asOp.action(api.adminPeople.orphanLoginPage, {
+      search,
+      cursor,
+    })
+    pages.push(page)
+    cursor = page.next
+  } while (cursor !== null)
+  return pages
+}
+
+/** Every login with no seat for `search`, by name. */
+async function allOrphans(asOp: Operator, search: string) {
+  const rows = (await orphanPages(asOp, search)).flatMap((page) => page.rows)
+  return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+}
+
+/* Two logins that hold no seat: Loose, banned for good, which has a
+ * password, and Spare, which has Better Auth's admin role and one session,
+ * has not confirmed its address and signs in with Microsoft or a password.
+ * The operator's login has no account. */
+async function orphanFixture(t: T) {
+  const now = Date.now()
+  const sessionCreated = now - 5000
+  return await runInAuth(t, async (ctx) => {
+    const loose = await ctx.db.insert('user', {
+      name: 'Loose',
+      email: 'loose@leftover.test',
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+      banned: true,
+    })
+    const spare = await ctx.db.insert('user', {
+      name: 'Spare',
+      email: 'spare@leftover.test',
+      emailVerified: false,
+      createdAt: now,
+      updatedAt: now,
+      role: 'admin',
+    })
+    await ctx.db.insert('session', {
+      token: uuid(),
+      userId: spare,
+      expiresAt: now + DAY,
+      createdAt: sessionCreated,
+      updatedAt: sessionCreated,
+    })
+    for (const [userId, providerId] of [
+      [loose, 'credential'],
+      [spare, 'microsoft'],
+      [spare, 'credential'],
+    ] as const)
+      await ctx.db.insert('account', {
+        accountId: uuid(),
+        providerId,
+        userId,
+        createdAt: now,
+        updatedAt: now,
+      })
+    return { loose, spare, sessionCreated }
+  })
+}
+
+describe("the Users page's logins with no seat", () => {
+  it('returns every login no profile references, with its confirmation, ways in, ban and last sign-in, and narrows on search', async () => {
+    const t = newT()
+    await peopleFixture(t)
+    const asOp = await operator(t)
+    const { loose, spare, sessionCreated } = await orphanFixture(t)
+
+    const rows = await allOrphans(asOp, '')
+    // The operator holds no seat either. Every login of withOrg holds one.
+    expect(rows.map((r) => r.name)).toEqual(['Loose', 'Spare', 'operator'])
+    expect(rows.slice(0, 2)).toEqual([
+      {
+        auth_user_id: loose,
+        name: 'Loose',
+        email: 'loose@leftover.test',
+        email_verified: true,
+        last_sign_in_at: null,
+        banned_until: '9999-12-31T00:00:00.000Z',
+        own_login: false,
+        sign_in_methods: ['password'],
+      },
+      {
+        auth_user_id: spare,
+        name: 'Spare',
+        email: 'spare@leftover.test',
+        email_verified: false,
+        last_sign_in_at: new Date(sessionCreated).toISOString(),
+        banned_until: null,
+        own_login: false,
+        sign_in_methods: ['microsoft', 'password'],
+      },
+    ])
+    // the operator reading the page
+    expect(rows[2].own_login).toBe(true)
+    expect(rows[2].sign_in_methods).toEqual([])
+
+    for (const [search, names] of [
+      ['leftover', ['Loose', 'Spare']],
+      ['LEFTOVER loose', ['Loose']],
+      // the email of every withOrg login, which hold seats
+      ['testbed', []],
+    ] as const) {
+      const matches = await allOrphans(asOp, search)
+      expect(matches.map((r) => r.name)).toEqual(names)
+    }
+  })
+
+  it('gives the same logins when every read holds one login, one account or one byte', async () => {
+    const t = newT()
+    await peopleFixture(t)
+    const asOp = await operator(t)
+    await orphanFixture(t)
+    expect(await orphanPages(asOp, '')).toHaveLength(1)
+    const expected = await allOrphans(asOp, '')
+
+    Object.assign(PEOPLE_PAGE, { users: 1, logins: 1, accounts: 1 })
+    const pages = await orphanPages(asOp, '')
+    expect(pages.length).toBeGreaterThan(2)
+    expect(pages.every((page) => page.rows.length < 2)).toBe(true)
+    expect(await allOrphans(asOp, '')).toEqual(expected)
+    Object.assign(PEOPLE_PAGE, { ...DEFAULT_PEOPLE, bytes: 1 })
+    expect(await allOrphans(asOp, '')).toEqual(expected)
+  })
+})
+
 /* -------------------------------------------------------------------- orgDetail */
 
 describe('orgDetail', () => {
@@ -466,6 +627,7 @@ describe('orgDetail', () => {
       banned_until: new Date(banExpires).toISOString(),
       created_at: NOW,
       invite: null,
+      own_login: false,
     })
     // the newest invitation email, past the newer role change
     expect(detail.members.find((m) => m.profile_id === pending.id)?.invite).toEqual({

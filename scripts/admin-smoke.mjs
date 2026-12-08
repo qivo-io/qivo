@@ -447,17 +447,21 @@ async function separateSessionsForNora(appPage, adminPage) {
   }
 }
 
-/* One-shot LinkReveal: exactly one reveal, the one-time warning copy, and the
-   URL present exactly once in the whole document. Returns the URL. */
-async function expectReveal(page, label) {
+/* One-shot LinkReveal: exactly one reveal, headed with whom the link resets,
+   `recipient` as "Name (address)", the one-time warning copy, and the URL
+   present exactly once in the whole document. Returns the URL. */
+async function expectReveal(page, label, recipient) {
   const reveal = page.locator('[data-link-reveal]')
   await reveal.waitFor({ timeout: 20000 })
   ok((await reveal.count()) === 1, `${label}: exactly one reveal panel`)
-  const heading = await reveal.getByText('One-time recovery link', { exact: true }).count()
+  const heading = await reveal
+    .getByText(`One-time recovery link for ${recipient}`, { exact: true })
+    .count()
+  ok(heading === 1, `${label}: the reveal names ${recipient}`)
   const warning = await reveal
     .getByText('Copy it now. It won’t be shown again.', { exact: true })
     .count()
-  ok(heading === 1 && warning === 1, `${label}: copy warns the link is shown only once`)
+  ok(warning === 1, `${label}: copy warns the link is shown only once`)
   const url = ((await reveal.innerText()).match(/https?:\/\/\S+/) || [])[0] || ''
   ok(url.startsWith('http'), `${label}: reveal holds a URL`)
   const occurrences = (await page.content()).split(url).length - 1
@@ -604,8 +608,11 @@ try {
       .locator('tbody tr', { hasText: 'Nora Berg' })
       .filter({ hasText: demo.orgName })
     await noraRow.waitFor({ timeout: 10000 })
+    const [noraName, noraEmail] = await noraRow
+      .locator('td')
+      .evaluateAll((cells) => cells.slice(0, 2).map((cell) => cell.innerText.trim()))
     await noraRow.getByRole('button', { name: 'Recovery link' }).click()
-    await expectReveal(page, 'operator: Nora recovery link')
+    await expectReveal(page, 'operator: Nora recovery link', `${noraName} (${noraEmail})`)
     await page.screenshot({ path: `${SHOTS}/admin-05-reveal-closed.png` })
 
     /* break-glass throwaway, then ban + unban it */
@@ -617,7 +624,8 @@ try {
       .fill(BG_EMAIL)
     bgCreated = true // Cleanup also runs if the create response/reveal is lost.
     await page.click('button:has-text("Create")')
-    await expectReveal(page, 'operator: break-glass link')
+    // break-glass access without a name names its login Recovery Admin
+    await expectReveal(page, 'operator: break-glass link', `Recovery Admin (${BG_EMAIL})`)
     const bgRow = page.locator('tbody tr', { hasText: BG_EMAIL })
     await bgRow.waitFor({ timeout: 10000 })
     ok(true, `operator: break-glass member row appears (${BG_EMAIL})`)

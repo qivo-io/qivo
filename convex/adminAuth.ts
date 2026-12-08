@@ -25,15 +25,16 @@
  * mutation, run through the private with-deployment helper (see below). */
 
 import { makeFunctionReference } from 'convex/server'
-import { v } from 'convex/values'
+import { type ObjectType, v } from 'convex/values'
 import { components, internal } from './_generated/api'
+import type { Doc } from './_generated/dataModel'
 import type { ActionCtx, MutationCtx } from './_generated/server'
 import { internalMutation, internalQuery } from './_generated/server'
-import { authComponent, createAuth, createCaptureAuth } from './auth'
+import { authComponent, createAuth, createCaptureAuth, type RecoveryCapture } from './auth'
 import { claimSeatsForLogin } from './identity'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
-import { asciiEmail, unicodeEmail } from './lib/email'
+import { asciiEmail, PASSWORD_ADDR, unicodeEmail } from './lib/email'
 import {
   badRequest,
   conflict,
@@ -83,24 +84,61 @@ type OperatorActionCtx = ActionCtx & { operator: PlatformOperator }
 
 /* ----------------------------------------------------------------- lookups */
 
-type SeatRow = { id: string; org_id: string; auth_user_id: string | null; org_role: string }
+type SeatRow = {
+  id: string
+  org_id: string
+  auth_user_id: string | null
+  org_role: string
+  name: string
+  email: string | null
+}
 
-/* All seats carrying the address, created_at order (0081: home seat first in). */
+const seatRow = (p: Doc<'profiles'>): SeatRow => ({
+  id: p.id,
+  org_id: p.org_id,
+  name: p.name,
+  email: p.email ?? null,
+  auth_user_id: p.auth_user_id ?? null,
+  org_role: p.org_role,
+})
+
+/* Seats in created_at order (0081: home seat first in). */
+function seatRows(rows: Doc<'profiles'>[]): SeatRow[] {
+  rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
+  return rows.map(seatRow)
+}
+
+/* Seat `profile_id`, or null when there is none. */
+export const seatById = internalQuery({
+  args: { profile_id: v.string() },
+  handler: async (ctx, { profile_id }): Promise<SeatRow | null> => {
+    const p = await byId(ctx, 'profiles', profile_id)
+    return p && seatRow(p)
+  },
+})
+
+/* All seats carrying the address. */
 export const profilesByEmail = internalQuery({
   args: { email: v.string() },
-  handler: async (ctx, { email }): Promise<SeatRow[]> => {
-    const rows = await ctx.db
-      .query('profiles')
-      .withIndex('by_email', (q) => q.eq('email', email))
-      .collect()
-    rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
-    return rows.map((p) => ({
-      id: p.id,
-      org_id: p.org_id,
-      auth_user_id: p.auth_user_id ?? null,
-      org_role: p.org_role,
-    }))
-  },
+  handler: async (ctx, { email }): Promise<SeatRow[]> =>
+    seatRows(
+      await ctx.db
+        .query('profiles')
+        .withIndex('by_email', (q) => q.eq('email', email))
+        .collect(),
+    ),
+})
+
+/* All seats login `auth_user_id` holds. */
+export const seatsOfLogin = internalQuery({
+  args: { auth_user_id: v.string() },
+  handler: async (ctx, { auth_user_id }): Promise<SeatRow[]> =>
+    seatRows(
+      await ctx.db
+        .query('profiles')
+        .withIndex('by_auth', (q) => q.eq('auth_user_id', auth_user_id))
+        .collect(),
+    ),
 })
 
 const owningSeat = (all: SeatRow[]): SeatRow | null =>
@@ -112,6 +150,96 @@ const lookupEmail = (raw: string): string => {
   const email = asciiEmail(raw)
   require(email !== '', badRequest('email required'))
   return email
+}
+
+type ComponentUser = { _id: string; name: string; email: string }
+
+/* The login whose address is `email`, the stored form of `raw`
+ * (lookupEmail), or null. A login keeps the address its sign-in gave it,
+ * which for a provider sign-in can hold a Unicode domain that profiles store
+ * in punycode. So the login is looked up in the stored form, with its domain
+ * written back in Unicode (unicodeEmail), and as typed, lowercased, for a
+ * login whose Unicode is not in the form unicodeEmail writes. A login counts
+ * only when its own stored form is that address, so a caller acts on the
+ * address the login really has. */
+async function loginByAddress(
+  ctx: Pick<ActionCtx, 'runQuery'>,
+  email: string,
+  raw: string,
+): Promise<ComponentUser | null> {
+  const spellings = [...new Set([email, unicodeEmail(email), raw.trim().toLowerCase()])]
+  let user: ComponentUser | null = null
+  for (const value of spellings) {
+    const found = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
+      model: 'user',
+      where: [{ field: 'email', value }],
+    })) as ComponentUser | null
+    if (found !== null && asciiEmail(found.email) === email) user ??= found
+  }
+  return user
+}
+
+/* Whom a recovery link resets, as the server found the login: the seat's
+ * name when the action came through a seat and the login's otherwise, and
+ * the login's address. */
+export type LinkRecipient = { name: string; email: string }
+
+/* A login an action acts on, whom it is, and the seat its audit row names,
+ * or null. */
+type NamedLogin = { login: ComponentUser; to: LinkRecipient; seat: SeatRow | null }
+
+async function loginById(
+  ctx: Pick<ActionCtx, 'runQuery'>,
+  authUserId: string,
+): Promise<ComponentUser> {
+  const login = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
+    model: 'user',
+    where: [{ field: '_id', value: authUserId }],
+  })) as ComponentUser | null
+  if (login === null) throw notFound('that login no longer exists')
+  return login
+}
+
+/* The login a console row names, or null when the row names none, as a
+ * console loaded before rows named their login does; the action then finds
+ * the login by its address. A row for a login with no organization names the
+ * login by its id, and its audit row names the owning seat among the seats
+ * the login holds, if any. A seat's row names the seat, so that the action
+ * reaches the login the seat holds now and the audit row names that seat.
+ *
+ * The address the row showed must still be the seat's, or the login's for a
+ * login with no seat. A console that kept a seat as it was can show a seat
+ * id that a removal freed and another person's seat took, since a seat's id
+ * may come from the client, and acting on it would ban or reset someone the
+ * operator did not pick. A seat with a login keeps its address, so a renamed
+ * person still matches. */
+async function rowLogin(
+  ctx: Pick<ActionCtx, 'runQuery'>,
+  row: { email: string; auth_user_id?: string; profile_id?: string },
+): Promise<NamedLogin | null> {
+  require(row.auth_user_id === undefined || row.profile_id === undefined, badRequest(
+    'name a login or a seat, not both',
+  ))
+  const shown = (address: string | null) =>
+    require(address !== null && asciiEmail(address) === asciiEmail(row.email), conflict(
+      'this row is out of date, because its seat or login now has another address. Refresh the page and try again.',
+      'row_out_of_date',
+    ))
+  if (row.profile_id !== undefined) {
+    const seat = await ctx.runQuery(internal.adminAuth.seatById, { profile_id: row.profile_id })
+    if (seat === null) throw notFound('that seat no longer exists')
+    shown(seat.email)
+    if (seat.auth_user_id === null) throw notFound('that seat has no login')
+    const login = await loginById(ctx, seat.auth_user_id)
+    return { login, to: { name: seat.name, email: login.email }, seat }
+  }
+  if (row.auth_user_id === undefined) return null
+  const login = await loginById(ctx, row.auth_user_id)
+  shown(login.email)
+  const seats = await ctx.runQuery(internal.adminAuth.seatsOfLogin, {
+    auth_user_id: row.auth_user_id,
+  })
+  return { login, to: { name: login.name, email: login.email }, seat: owningSeat(seats) }
 }
 
 /* ------------------------------------------------------------------- audit */
@@ -146,10 +274,9 @@ export const logAction = internalMutation({
  * headerless-safe (originCheck skips without a request) and awaits the
  * callback inline; an email with no user returns success WITHOUT invoking it
  * (anti-enumeration), and callback exceptions are swallowed by Better Auth —
- * so a still-null ref is the one honest signal, mapped to the edge's 404
- * sentence. */
-async function mintRecoveryLink(ctx: ActionCtx, email: string): Promise<string> {
-  const captured: { url: string | null } = { url: null }
+ * so a still-null url is the one honest signal that no link was made. */
+async function mintRecoveryLink(ctx: ActionCtx, email: string): Promise<RecoveryCapture> {
+  const captured: RecoveryCapture = { url: null }
   const auth = createCaptureAuth(ctx, captured)
   await auth.api.requestPasswordReset({
     // ?reset=1 is the AuthGate's reset-landing marker (AuthGate.tsx): Better
@@ -157,26 +284,70 @@ async function mintRecoveryLink(ctx: ActionCtx, email: string): Promise<string> 
     // the token and shows plain sign-in — the link would be a dud.
     body: { email, redirectTo: `${process.env.SITE_URL}/app?reset=1` },
   })
-  if (captured.url === null) throw notFound('no login found for that email')
-  return captured.url
+  return captured
 }
 
-/* One-time password-recovery link, returned to the console and never stored.
- * → { link } */
+/* A reset link, whom it resets, and its audit row's address and seat. */
+type Recovery = { link: string; to: LinkRecipient; email: string; seat: SeatRow | null }
+
+/* The link for the login with the address, mapped to the edge's 404 sentence
+ * when there is none, and the address's owning seat. */
+async function addressRecovery(ctx: ActionCtx, raw: string): Promise<Recovery> {
+  const email = lookupEmail(raw)
+  const { url, user_id } = await mintRecoveryLink(ctx, email)
+  if (url === null) throw notFound('no login found for that email')
+  const login = await loginById(ctx, user_id ?? '')
+  const seat = owningSeat(await ctx.runQuery(internal.adminAuth.profilesByEmail, { email }))
+  return { link: url, to: { name: login.name, email: login.email }, email, seat }
+}
+
+/* The link for the login a row names itself, and its seat. Better Auth
+ * finds the login to reset by an address, and its password routes take only
+ * the addresses PASSWORD_ADDR describes. A login whose address they refuse,
+ * which only a Google or Microsoft sign-in makes, gets no link, and so does
+ * one that its own address does not find. Neither gets another login's link,
+ * as the punycode spelling of a Unicode address would give. */
+async function loginRecovery(ctx: ActionCtx, { login, to, seat }: NamedLogin): Promise<Recovery> {
+  if (!PASSWORD_ADDR.test(login.email))
+    throw rule(
+      "this login's address cannot get a password login, so it has no recovery link. A Google or Microsoft sign-in made the login, and the person signs in that way.",
+    )
+  const minted = await mintRecoveryLink(ctx, login.email)
+  if (minted.url === null || minted.user_id !== login._id)
+    throw rule(
+      "Qivo's password reset does not find this login under its address, so it made no recovery link for it.",
+    )
+  return { link: minted.url, to, email: login.email, seat }
+}
+
+/* The arguments of an action on a login: its address, and the login or seat
+ * the console row names (rowLogin). */
+const loginArgs = {
+  email: v.string(),
+  auth_user_id: v.optional(v.string()),
+  profile_id: v.optional(v.string()),
+}
+type LoginArgs = ObjectType<typeof loginArgs>
+
+/* One-time password-recovery link, returned to the console and never stored,
+ * with whom it resets, which the console shows beside it. It is for the
+ * login the row names, or without one, for the login with the address. The
+ * audit row keeps the address and names the seat.
+ * → { link, name, email } */
 export const recoveryLink = platformAction({
-  args: { email: v.string() },
-  handler: async (ctx, args): Promise<{ link: string }> => {
-    const email = lookupEmail(args.email)
-    const link = await mintRecoveryLink(ctx, email)
-    const p = owningSeat(await ctx.runQuery(internal.adminAuth.profilesByEmail, { email }))
+  args: loginArgs,
+  handler: async (ctx, args): Promise<{ link: string } & LinkRecipient> => {
+    const named = await rowLogin(ctx, args)
+    const { link, to, email, seat } =
+      named === null ? await addressRecovery(ctx, args.email) : await loginRecovery(ctx, named)
     await ctx.runMutation(internal.adminAuth.logAction, {
       actor_auth_id: ctx.operator.auth_user_id,
       actor_email: ctx.operator.email,
       action: 'recovery_link',
-      ...(p !== null ? { target_org_id: p.org_id, target_profile_id: p.id } : {}),
+      ...(seat !== null ? { target_org_id: seat.org_id, target_profile_id: seat.id } : {}),
       detail: { email },
     })
-    return { link }
+    return { link, ...to }
   },
 })
 
@@ -189,28 +360,46 @@ export const recoveryLink = platformAction({
  * then revokes every access token of the login (revokeLoginAccess), so none
  * issued before it works again after an unban. Its MCP refresh tokens stay,
  * as at sign-out, and issue nothing while the ban lasts
- * (oauthConnections.ts claimIssuance). */
+ * (oauthConnections.ts claimIssuance).
+ *
+ * The login is the one the console row names (rowLogin). Without one, it is
+ * the owning seat's, or, when that seat has none, the login with the
+ * address. The audit row keeps the address and names the seat that login
+ * holds, if any. */
 async function setBan(
   ctx: OperatorActionCtx,
-  rawEmail: string,
+  args: LoginArgs,
   ban: boolean,
 ): Promise<{ ok: boolean }> {
-  const email = lookupEmail(rawEmail)
-  const p = owningSeat(await ctx.runQuery(internal.adminAuth.profilesByEmail, { email }))
-  if (p === null || p.auth_user_id === null) throw notFound('no login found for that email')
+  const { userId, email, seat: target } = await banTarget(ctx, args)
   const { auth, headers } = await authComponent.getAuth(createAuth, ctx)
-  if (ban) await auth.api.banUser({ body: { userId: p.auth_user_id }, headers })
-  else await auth.api.unbanUser({ body: { userId: p.auth_user_id }, headers })
+  if (ban) await auth.api.banUser({ body: { userId }, headers })
+  else await auth.api.unbanUser({ body: { userId }, headers })
   await ctx.runMutation(internal.adminAuth.logAction, {
     actor_auth_id: ctx.operator.auth_user_id,
     actor_email: ctx.operator.email,
     action: ban ? 'ban' : 'unban',
-    target_org_id: p.org_id,
-    target_profile_id: p.id,
+    ...(target !== null ? { target_org_id: target.org_id, target_profile_id: target.id } : {}),
     detail: { email },
   })
-  if (ban) await revokeLoginAccess(ctx, p.auth_user_id)
+  if (ban) await revokeLoginAccess(ctx, userId)
   return { ok: true }
+}
+
+async function banTarget(
+  ctx: OperatorActionCtx,
+  args: LoginArgs,
+): Promise<{ userId: string; email: string; seat: SeatRow | null }> {
+  const named = await rowLogin(ctx, args)
+  if (named !== null) return { userId: named.login._id, email: named.login.email, seat: named.seat }
+  const email = lookupEmail(args.email)
+  const seats = await ctx.runQuery(internal.adminAuth.profilesByEmail, { email })
+  const owner = owningSeat(seats)
+  const userId = owner?.auth_user_id ?? (await loginByAddress(ctx, email, args.email))?._id
+  if (userId === undefined) throw notFound('no login found for that email')
+  const seat =
+    owner?.auth_user_id === userId ? owner : (seats.find((s) => s.auth_user_id === userId) ?? null)
+  return { userId, email, seat }
 }
 
 /** Access tokens of a login one revocation step reads. */
@@ -237,13 +426,13 @@ async function revokeLoginAccess(ctx: ActionCtx, authUserId: string) {
 }
 
 export const banUser = platformAction({
-  args: { email: v.string() },
-  handler: (ctx, args): Promise<{ ok: boolean }> => setBan(ctx, args.email, true),
+  args: loginArgs,
+  handler: (ctx, args): Promise<{ ok: boolean }> => setBan(ctx, args, true),
 })
 
 export const unbanUser = platformAction({
-  args: { email: v.string() },
-  handler: (ctx, args): Promise<{ ok: boolean }> => setBan(ctx, args.email, false),
+  args: loginArgs,
+  handler: (ctx, args): Promise<{ ok: boolean }> => setBan(ctx, args, false),
 })
 
 /* ------------------------------------------------------------- break-glass */
@@ -259,10 +448,10 @@ export const unbanUser = platformAction({
  * (claimSeatsForLogin — the on-auth-signup trigger's successor, same
  * transaction) and auditing. If the mutation refuses (race, missing
  * org), the just-minted login is compensated away so no orphan survives.
- * → { link } */
+ * → { link, name, email }, with the new login's name and address */
 export const createBreakGlass = platformAction({
   args: { org_id: v.string(), email: v.string(), name: v.optional(v.string()) },
-  handler: async (ctx, args): Promise<{ link: string }> => {
+  handler: async (ctx, args): Promise<{ link: string } & LinkRecipient> => {
     require(args.org_id !== '' && args.email.trim() !== '', badRequest('org_id and email required'))
     const email = limitedEmail(args.email, 'that does not look like an email address')
     /* Existence fence — ANY seat, home or guest (edge sentence verbatim).
@@ -297,8 +486,9 @@ export const createBreakGlass = platformAction({
       await ctx.runMutation(internal.adminAuth.removeAuthUser, { auth_user_id: user.id })
       throw e
     }
-    const link = await mintRecoveryLink(ctx, email)
-    return { link }
+    const { url } = await mintRecoveryLink(ctx, email)
+    if (url === null) throw notFound('no login found for that email')
+    return { link: url, name: user.name, email: user.email }
   },
 })
 
@@ -496,23 +686,7 @@ export const deleteOrphanLogin = internalMutation({
   args: { email: v.string() },
   handler: async (ctx, args) => {
     const email = lookupEmail(args.email)
-    /* A login keeps the address its sign-in gave it, which for a provider
-     * sign-in can hold a Unicode domain that profiles store in punycode. The
-     * address is put in the stored form (asciiEmail) whichever way it was
-     * typed, and the login is looked up in that form, with its domain
-     * written back in Unicode (unicodeEmail), and as typed, lowercased, for a
-     * login whose Unicode is not in the form unicodeEmail writes. A login
-     * counts only when its own stored form is that address, so the guards
-     * below check the address the login really has. */
-    const spellings = [...new Set([email, unicodeEmail(email), args.email.trim().toLowerCase()])]
-    let user: { _id: string; email: string } | null = null
-    for (const value of spellings) {
-      const found = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
-        model: 'user',
-        where: [{ field: 'email', value }],
-      })) as { _id: string; email: string } | null
-      if (found !== null && asciiEmail(found.email) === email) user ??= found
-    }
+    const user = await loginByAddress(ctx, email, args.email)
     if (user === null) throw notFound('no auth account with that email')
     /* ANY profile — home or guest — means this login is not an orphan; the
      * by_auth probe is belt-and-braces for a seat whose email moved on. */

@@ -1,36 +1,57 @@
 /* Shared operator user actions. Convex enforces permissions; auth actions
    manage login accounts. Recovery links reach the view once via LinkReveal.
    The organization page passes promote={false}, because its role select
-   already makes people org admins. */
+   already makes people org admins. The login's actions act on the row's own
+   login and no other login with its address: a seat's row names its seat
+   (profileId), and a login that holds no seat, which has no profileId or
+   orgRole and so gets only the login's actions, names the login
+   (authUserId). A recovery request starts with the page's beginLink
+   (recoveryLink.ts useRecoveryLink), which shows only the newest request's
+   link; its refusal goes where the row's other errors go, unless a newer
+   request has started.
+   An operator's own login (ownLogin) gets no Ban: Better Auth refuses a
+   self-ban. */
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
-import { authAction, promoteOrgAdmin } from './api'
+import { banLogin, promoteOrgAdmin, recoveryLink, unbanLogin } from './api'
+import type { BeginRecoveryLink } from './recoveryLink'
 import { StableLabel } from './ui'
 
 export function UserActions({
   email,
+  authUserId,
   profileId,
   orgRole,
   hasLogin,
   banned,
+  ownLogin,
   promote = true,
-  onLink,
+  beginLink,
   onChanged,
   onError,
 }: {
   email: string | null
-  profileId: string
-  orgRole: 'admin' | 'user' | 'viewer' | 'guest'
+  authUserId?: string
+  profileId?: string
+  orgRole?: 'admin' | 'user' | 'viewer' | 'guest'
   hasLogin: boolean
   banned: boolean
+  ownLogin: boolean
   promote?: boolean
-  onLink: (link: string) => void
+  beginLink: BeginRecoveryLink
   onChanged: () => void
   onError: (message: string) => void
 }) {
   const [busy, setBusy] = useState('')
   useUpdateBlocker(!!busy)
+
+  const row =
+    authUserId !== undefined
+      ? { auth_user_id: authUserId }
+      : profileId !== undefined
+        ? { profile_id: profileId }
+        : {}
 
   const run = (label: string, fn: () => Promise<void>) => {
     const releaseUpdateBlock = beginUpdateBlock()
@@ -48,7 +69,7 @@ export function UserActions({
     <span className="inline-flex flex-wrap justify-end gap-2">
       {/* Guests cannot be promoted here. Viewers remain eligible for lockout
           rescue; the server refuses agents. */}
-      {promote && (orgRole === 'user' || orgRole === 'viewer') && (
+      {promote && profileId !== undefined && (orgRole === 'user' || orgRole === 'viewer') && (
         <Button
           type="button"
           size="sm"
@@ -76,8 +97,12 @@ export function UserActions({
           title="One-time password reset link"
           onClick={() =>
             run('link', async () => {
-              const { link } = await authAction({ action: 'recovery_link', email })
-              if (link) onLink(link)
+              const request = beginLink()
+              try {
+                request.show(await recoveryLink({ email, ...row }))
+              } catch (e) {
+                if (request.isNewest()) throw e
+              }
             })
           }
         >
@@ -87,7 +112,7 @@ export function UserActions({
           />
         </Button>
       )}
-      {email && hasLogin && (
+      {email && hasLogin && !ownLogin && (
         <Button
           type="button"
           size="sm"
@@ -97,7 +122,7 @@ export function UserActions({
           title={banned ? 'Lift the sign-in ban' : 'Block this account from signing in'}
           onClick={() =>
             run('ban', async () => {
-              await authAction({ action: banned ? 'unban' : 'ban', email })
+              await (banned ? unbanLogin : banLogin)({ email, ...row })
               onChanged()
             })
           }

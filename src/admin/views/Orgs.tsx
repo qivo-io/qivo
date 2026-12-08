@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/table'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import {
-  authAction,
+  createBreakGlassLogin,
   fmtBytes,
   fmtWhen,
   listOrgs,
@@ -28,6 +28,7 @@ import {
 import { NewOrganizationDialog } from '../components/InviteDialogs'
 import { OrgBilling } from '../components/OrgBilling'
 import { OrgPeople } from '../components/OrgPeople'
+import { useRecoveryLink } from '../recoveryLink'
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -257,14 +258,21 @@ export function Orgs() {
 function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
   const [detail, setDetail] = useState<OrgDetail | null>(null)
   const [error, setError] = useState('')
-  const [link, setLink] = useState('')
+  const links = useRecoveryLink()
+  const [peopleError, setPeopleError] = useState('')
   const [bgEmail, setBgEmail] = useState('')
   const [bgBusy, setBgBusy] = useState(false)
+  /* What became of the last break-glass request, shown beside its form
+     whatever recovery request is newer: its failure, or the account it made
+     when a newer request's link took the display. */
+  const [bgOutcome, setBgOutcome] = useState<
+    { failed: string } | { made: string; shown: boolean } | null
+  >(null)
   /* Counts the reloads, so the billing card recounts seats after people
      are invited, cancelled or added for break-glass access. */
   const [loads, setLoads] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
-  useUpdateBlocker(!!bgEmail || bgBusy || !!link)
+  useUpdateBlocker(!!bgEmail || bgBusy || !!links.link)
 
   /* Resolves once the page shows the reload, so a row's write stays busy
      until its result is on screen. */
@@ -294,13 +302,16 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
     const releaseUpdateBlock = beginUpdateBlock()
     setBgBusy(true)
     setError('')
-    authAction({ action: 'create_break_glass', org_id: org.id, email: bgEmail.trim() })
-      .then((r) => {
-        if (r.link) setLink(r.link)
+    setPeopleError('')
+    setBgOutcome(null)
+    const request = links.begin()
+    createBreakGlassLogin(org.id, bgEmail.trim())
+      .then((made) => {
+        setBgOutcome({ made: made.email, shown: request.show(made) })
         setBgEmail('')
         refresh()
       })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => setBgOutcome({ failed: err.message }))
       .finally(() => {
         setBgBusy(false)
         releaseUpdateBlock()
@@ -324,7 +335,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
         }
       />
       {error && detail && <ErrorNote message={error} />}
-      {link && <LinkReveal link={link} onClose={() => setLink('')} />}
+      {links.link && <LinkReveal recovery={links.link} onClose={links.close} />}
       {!detail ? (
         error ? (
           <div className="space-y-2" role="alert">
@@ -344,7 +355,9 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
             orgName={detail.org.name}
             members={detail.members}
             onChanged={refresh}
-            onLink={setLink}
+            beginLink={links.begin}
+            error={peopleError}
+            setError={setPeopleError}
           />
           <div className="grid grid-cols-1 items-start lg:grid-cols-2 gap-6">
             <Card className="gap-0 p-5 shadow-card">
@@ -385,6 +398,16 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
                   {bgBusy ? 'Creating…' : 'Create'}
                 </Button>
               </form>
+              {bgOutcome && 'failed' in bgOutcome && (
+                <p role="alert" className="mt-2 text-sm text-danger">
+                  {bgOutcome.failed}
+                </p>
+              )}
+              {bgOutcome && 'made' in bgOutcome && !bgOutcome.shown && (
+                <p role="status" className="mt-2 text-sm text-text-2">
+                  Created {bgOutcome.made}. Get its link with Recovery link on its row.
+                </p>
+              )}
             </Card>
           </div>
         </>

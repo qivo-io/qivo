@@ -13,10 +13,11 @@
  * page and not yet in another. The console loads on demand, so that is
  * accepted.
  *
- * The Users page reads its rows a page at a time too (userPage), fewer
- * than twice PEOPLE_PAGE.users rows an action, and the console asks for the
- * pages one after another. An organization's page still returns all its members and
- * teams in one action result.
+ * The Users page reads its rows a page at a time too, fewer than twice
+ * PEOPLE_PAGE.users rows an action: the seats of every organization
+ * (userPage), and the logins that hold no seat (orphanLoginPage). The
+ * console asks for each list's pages one after another. An organization's
+ * page still returns all its members and teams in one action result.
  *
  * Two auth.users columns the SQL joined have no Better Auth twin:
  * - last_sign_in_at is when the login last signed in: the createdAt of its
@@ -54,8 +55,10 @@ export const PEOPLE_PAGE = {
   /** Profiles per page of the Users page. Each reads its organization's
    * name once per page. */
   profiles: 2000,
-  /** Profiles one userPage read takes. The action reads until this many
-   * rows match, so it returns fewer than twice as many. */
+  /** Profiles one userPage read takes, or logins one orphanLoginPage read
+   * takes, which also looks up one profile of each login. Either action
+   * reads until this many rows match, so it returns fewer than twice as
+   * many. */
   users: 1000,
   /** An organization's profiles per page. Each pending seat on it reads up
    * to `invites` + 1 audit rows. */
@@ -72,8 +75,10 @@ export const PEOPLE_PAGE = {
   children: 50,
   /** Rows per page of one team's members or projects counted on their own. */
   rows: 2000,
-  /** Logins whose auth columns one query reads. */
+  /** Logins whose auth columns, or sign-in methods, one query reads. */
   logins: 50,
+  /** A login's Better Auth accounts read per page, one for each way in. */
+  accounts: 10,
   /** Bytes the paged range of one page may read. */
   bytes: 8 * 1024 * 1024,
 }
@@ -144,25 +149,64 @@ export const loginPage = internalQuery({
   },
 })
 
+/** The distinct logins among `ids`, PEOPLE_PAGE.logins to a batch. */
+function loginBatches(ids: ReadonlyArray<string | undefined>): string[][] {
+  const distinct = [...new Set(ids.filter((id): id is string => id !== undefined))]
+  const batches: string[][] = []
+  for (let i = 0; i < distinct.length; i += PEOPLE_PAGE.logins)
+    batches.push(distinct.slice(i, i + PEOPLE_PAGE.logins))
+  return batches
+}
+
 /** The auth columns of every distinct login among `ids`, PEOPLE_PAGE.logins
  * per query. */
 async function authColumns(
   ctx: Runner,
   ids: ReadonlyArray<string | undefined>,
 ): Promise<Map<string, AuthColumns>> {
-  const distinct = [...new Set(ids.filter((id): id is string => id !== undefined))]
-  const batches: string[][] = []
-  for (let i = 0; i < distinct.length; i += PEOPLE_PAGE.logins)
-    batches.push(distinct.slice(i, i + PEOPLE_PAGE.logins))
-  const pages = await inParallel(batches, (auth_user_ids) =>
+  const pages = await inParallel(loginBatches(ids), (auth_user_ids) =>
     ctx.runQuery(internal.adminPeople.loginPage, { auth_user_ids }),
   )
   return new Map(pages.flat().map(({ auth_user_id, ...cols }) => [auth_user_id, cols]))
 }
 
+type LoginMethods = { auth_user_id: string; sign_in_methods: string[] }
+
+/** The ways in of up to PEOPLE_PAGE.logins logins, one for each provider of
+ * their Better Auth accounts: 'password' for a password, or the provider,
+ * such as 'google' or 'microsoft'. */
+export const methodsPage = internalQuery({
+  args: { auth_user_ids: v.array(v.string()) },
+  handler: async (ctx, { auth_user_ids }): Promise<LoginMethods[]> => {
+    require(auth_user_ids.length <= PEOPLE_PAGE.logins, badRequest('too many logins for one page'))
+    const rows: LoginMethods[] = []
+    for (const auth_user_id of auth_user_ids) {
+      const methods = new Set<string>()
+      let cursor: string | null = null
+      do {
+        const page = (await ctx.runQuery(components.betterAuth.adapter.findMany, {
+          model: 'account',
+          where: [{ field: 'userId', value: auth_user_id }],
+          paginationOpts: { cursor, numItems: PEOPLE_PAGE.accounts },
+        })) as { page: Array<{ providerId: string }>; isDone: boolean; continueCursor: string }
+        for (const { providerId } of page.page)
+          methods.add(providerId === 'credential' ? 'password' : providerId)
+        cursor = nextOf(page)
+      } while (cursor !== null)
+      rows.push({ auth_user_id, sign_in_methods: [...methods].sort() })
+    }
+    return rows
+  },
+})
+
 /* ---------------------------------------------------------------- listUsers */
 
-export type AdminUserRow = {
+/** `own_login` marks a row of the calling operator's own login, which
+ * Better Auth's ban refuses (no self-ban), so the console offers no Ban on
+ * it. */
+type OwnLogin = { own_login: boolean }
+
+export type AdminUserRow = OwnLogin & {
   profile_id: string
   name: string
   email: string | null
@@ -231,8 +275,13 @@ export const profilePage = internalQuery({
   },
 })
 
-/** A Users page row with the auth columns of its login. */
-const userRow = (p: ListedPerson, auth: Map<string, AuthColumns>): AdminUserRow => {
+/** A Users page row with the auth columns of its login, for the operator
+ * whose login is `operatorId`. */
+const userRow = (
+  p: ListedPerson,
+  auth: Map<string, AuthColumns>,
+  operatorId: string,
+): AdminUserRow => {
   const cols = p.auth_user_id !== undefined ? auth.get(p.auth_user_id) : undefined
   return {
     profile_id: p.id,
@@ -245,6 +294,7 @@ const userRow = (p: ListedPerson, auth: Map<string, AuthColumns>): AdminUserRow 
     last_sign_in_at: cols?.last_sign_in_at ?? null,
     banned_until: cols?.banned_until ?? null,
     created_at: p.created_at,
+    own_login: p.auth_user_id === operatorId,
   }
 }
 
@@ -283,13 +333,109 @@ export const userPage = platformAction({
       ctx,
       matched.map((p) => p.auth_user_id),
     )
-    return { rows: matched.map((p) => userRow(p, auth)), next }
+    return { rows: matched.map((p) => userRow(p, auth, ctx.operator.auth_user_id)), next }
+  },
+})
+
+/* -------------------------------------------------------- orphan logins */
+
+/** A Better Auth login that no profile references, so it holds no seat in
+ * any organization. It can still create one once its address is confirmed
+ * (`email_verified`); until then identity.ts lets it neither create an
+ * organization nor take a seat. */
+type OrphanLogin = { auth_user_id: string; name: string; email: string; email_verified: boolean }
+
+type OrphanPage = { logins: OrphanLogin[]; next: string | null }
+
+/** One page of every Better Auth login, at most PEOPLE_PAGE.users of them,
+ * with the ones no profile references. */
+export const orphanLogins = internalQuery({
+  args: { cursor: vCursor },
+  handler: async (ctx, { cursor }): Promise<OrphanPage> => {
+    const page = (await ctx.runQuery(components.betterAuth.adapter.findMany, {
+      model: 'user',
+      paginationOpts: {
+        cursor,
+        numItems: PEOPLE_PAGE.users,
+        maximumBytesRead: PEOPLE_PAGE.bytes,
+      },
+    })) as {
+      page: Array<{ _id: string; name: string; email: string; emailVerified: boolean }>
+      isDone: boolean
+      continueCursor: string
+    }
+    const logins: OrphanLogin[] = []
+    for (const user of page.page) {
+      const seat = await ctx.db
+        .query('profiles')
+        .withIndex('by_auth', (q) => q.eq('auth_user_id', user._id))
+        .first()
+      if (seat === null)
+        logins.push({
+          auth_user_id: user._id,
+          name: user.name,
+          email: user.email,
+          email_verified: user.emailVerified,
+        })
+    }
+    return { logins, next: nextOf(page) }
+  },
+})
+
+/** `sign_in_methods` are the login's ways in (methodsPage). While its
+ * address is unconfirmed, password sign-in refuses it, but a Google or
+ * Microsoft sign-in still gets a session, which reaches "Confirm your email
+ * address". */
+export type AdminLoginRow = OrphanLogin & AuthColumns & OwnLogin & { sign_in_methods: string[] }
+
+export type AdminLoginPage = { rows: AdminLoginRow[]; next: string | null }
+
+/* One page of the Users page's logins that hold no seat in any organization,
+ * which userPage cannot list because it reads profiles. A platform
+ * operator's login is one of them unless it also holds a seat. Search and
+ * paging work as in userPage, over the login's name and email address: it
+ * reads PEOPLE_PAGE.users logins at a time until that many match, so a page
+ * holds fewer than twice that many, in the order the logins were created.
+ * The console reads every page and orders the rows itself. */
+export const orphanLoginPage = platformAction({
+  args: { search: v.string(), cursor: vCursor },
+  handler: async (ctx, { search, cursor }): Promise<AdminLoginPage> => {
+    const matches = allWordsMatcher(search)
+    const matched: OrphanLogin[] = []
+    let next: string | null = cursor
+    do {
+      const page: OrphanPage = await ctx.runQuery(internal.adminPeople.orphanLogins, {
+        cursor: next,
+      })
+      matched.push(...page.logins.filter((l) => matches(`${l.name}\n${l.email}`)))
+      next = page.next
+    } while (next !== null && matched.length < PEOPLE_PAGE.users)
+    const ids = matched.map((l) => l.auth_user_id)
+    const auth = await authColumns(ctx, ids)
+    const methods = new Map(
+      (
+        await inParallel(loginBatches(ids), (auth_user_ids) =>
+          ctx.runQuery(internal.adminPeople.methodsPage, { auth_user_ids }),
+        )
+      )
+        .flat()
+        .map((row) => [row.auth_user_id, row.sign_in_methods]),
+    )
+    return {
+      rows: matched.map((l) => ({
+        ...l,
+        ...(auth.get(l.auth_user_id) ?? NO_AUTH_COLUMNS),
+        own_login: l.auth_user_id === ctx.operator.auth_user_id,
+        sign_in_methods: methods.get(l.auth_user_id) ?? [],
+      })),
+      next,
+    }
   },
 })
 
 /* ---------------------------------------------------------------- orgDetail */
 
-export type AdminMemberRow = {
+export type AdminMemberRow = OwnLogin & {
   profile_id: string
   name: string
   email: string | null
@@ -581,6 +727,7 @@ export const orgDetail = platformAction({
         banned_until: cols?.banned_until ?? null,
         created_at: p.created_at,
         invite: p.invite,
+        own_login: p.auth_user_id === ctx.operator.auth_user_id,
       }
     })
     const teams = await allTeams(ctx, org_id)

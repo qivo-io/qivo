@@ -98,7 +98,7 @@ admin:auditLog query public {"type":"object","value":{"limit":{"fieldType":{"typ
 admin:isOperator query public {"type":"object","value":{}}
 admin:promoteOrgAdmin mutation public {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false}}}
 admin:removeOperator mutation internal {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false}}}
-adminAuth:banUser action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false}}}
+adminAuth:banUser action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true},"profile_id":{"fieldType":{"type":"string"},"optional":true}}}
 adminAuth:createBreakGlass action public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false},"name":{"fieldType":{"type":"string"},"optional":true}}}
 adminAuth:deleteOrphanLogin mutation internal {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false}}}
 adminAuth:insertBreakGlass mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false},"name":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":false},"actor":{"fieldType":{"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false}}},"optional":false}}}
@@ -106,9 +106,11 @@ adminAuth:logAction mutation internal {"type":"object","value":{"actor_auth_id":
 adminAuth:operatorCheck query internal {"type":"object","value":{}}
 adminAuth:profilesByEmail query internal {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false}}}
 adminAuth:purgeLoginTokens mutation internal {"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
-adminAuth:recoveryLink action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false}}}
+adminAuth:recoveryLink action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true},"profile_id":{"fieldType":{"type":"string"},"optional":true}}}
 adminAuth:removeAuthUser mutation internal {"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
-adminAuth:unbanUser action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false}}}
+adminAuth:seatById query internal {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false}}}
+adminAuth:seatsOfLogin query internal {"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
+adminAuth:unbanUser action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true},"profile_id":{"fieldType":{"type":"string"},"optional":true}}}
 adminBilling:assignPlan mutation public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"plan_id":{"fieldType":{"type":"string"},"optional":false}}}
 adminBilling:connectPlan mutation internal {"type":"object","value":{"plan_id":{"fieldType":{"type":"string"},"optional":false},"polar_product_id":{"fieldType":{"type":"string"},"optional":false},"api_meter_id":{"fieldType":{"type":"string"},"optional":false},"storage_meter_id":{"fieldType":{"type":"string"},"optional":false},"actor":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false}}}
 adminBilling:grantComplimentary mutation public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"months":{"fieldType":{"type":"number"},"optional":false}}}
@@ -133,7 +135,10 @@ adminPeople:detailHead query internal {"type":"object","value":{"org_id":{"field
 adminPeople:invitePage query internal {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
 adminPeople:loginPage query internal {"type":"object","value":{"auth_user_ids":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":false}}}
 adminPeople:memberPage query internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
+adminPeople:methodsPage query internal {"type":"object","value":{"auth_user_ids":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":false}}}
 adminPeople:orgDetail action public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
+adminPeople:orphanLoginPage action public {"type":"object","value":{"search":{"fieldType":{"type":"string"},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
+adminPeople:orphanLogins query internal {"type":"object","value":{"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
 adminPeople:profilePage query internal {"type":"object","value":{"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false},"size":{"fieldType":{"type":"number"},"optional":true}}}
 adminPeople:teamCountPage query internal {"type":"object","value":{"team_id":{"fieldType":{"type":"string"},"optional":false},"child":{"fieldType":{"type":"union","value":[{"type":"literal","value":"members"},{"type":"literal","value":"projects"}]},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
 adminPeople:teamPage query internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
@@ -963,10 +968,11 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
     orgNames: 'platformAction',
     platformStats: 'platformAction',
   },
-  // The Users page and an organization's page page through the data the same
-  // way (adminPeople.ts).
+  // The Users page, its logins that hold no seat, and an organization's page
+  // page through the data the same way (adminPeople.ts).
   adminPeople: {
     userPage: 'platformAction',
+    orphanLoginPage: 'platformAction',
     orgDetail: 'platformAction',
   },
   // The Usage page reads stored months and computes the current one and a
@@ -1378,7 +1384,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
 }
 
 /* Public entries are counted from the pinned manifest below. */
-const PUBLIC_COUNT = 254
+const PUBLIC_COUNT = 255
 
 describe('the public surface', () => {
   const publicRows = rows.filter((r) => r.vis === 'public')

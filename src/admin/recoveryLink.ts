@@ -1,0 +1,34 @@
+import { useCallback, useRef, useState } from 'react'
+import type { RecoveryLink } from './api'
+
+/* A page's recovery link display. A request for a link, from a row's
+   Recovery link or from break-glass access, starts with begin(), which hides
+   the link shown. Its ticket shows the request's own link only while no
+   newer request has started, so an older request that answers late never
+   puts its link beside a newer request's result or in place of its link.
+   Refusals are not kept here: each page shows them where it shows its other
+   errors, and a row drops the refusal of a request that is no longer the
+   newest (isNewest). */
+export function useRecoveryLink() {
+  const [link, setLink] = useState<RecoveryLink | null>(null)
+  const newest = useRef(0)
+  const begin = useCallback(() => {
+    const mine = ++newest.current
+    setLink(null)
+    const isNewest = () => mine === newest.current
+    return {
+      isNewest,
+      /** Shows `shown` unless a newer request has started, and says whether
+          it did. */
+      show: (shown: RecoveryLink): boolean => {
+        if (!isNewest()) return false
+        setLink(shown)
+        return true
+      },
+    }
+  }, [])
+  const close = useCallback(() => setLink(null), [])
+  return { link, begin, close }
+}
+
+export type BeginRecoveryLink = ReturnType<typeof useRecoveryLink>['begin']

@@ -14,7 +14,13 @@ import { runAction, sendMutation } from './convex'
 // Admin responses normalize absent optional fields to null on the wire.
 export type OrgRow = FunctionReturnType<typeof api.adminStats.listOrgs>[number]
 
-export type UserRow = FunctionReturnType<typeof api.adminPeople.userPage>['rows'][number]
+/* A Users page row: a seat in an organization, or a login that holds no seat
+   in any organization, which has no profile_id. */
+export type SeatRow = FunctionReturnType<typeof api.adminPeople.userPage>['rows'][number]
+export type OrphanLoginRow = FunctionReturnType<
+  typeof api.adminPeople.orphanLoginPage
+>['rows'][number]
+export type UserRow = SeatRow | OrphanLoginRow
 
 export type AuditRow = {
   id: string
@@ -64,21 +70,32 @@ export const listOrgs = (): Promise<OrgRow[]> =>
   runAction(api.adminStats.listOrgs, {}).catch(mapError)
 /* Every organization's id and name, without the counts listOrgs reads. */
 export const listOrgNames = () => runAction(api.adminStats.orgNames, {}).catch(mapError)
-/* Every Users page row matching `search`, read one bounded page after
-   another (adminPeople.ts userPage). The view orders them. Once `wanted`
-   answers false, no further page is read and the rows read so far return. */
+/* Every Users page row matching `search`: the seats, then the logins that
+   hold no seat, each list read one bounded page after another
+   (adminPeople.ts userPage and orphanLoginPage), both lists at once. The view
+   orders them. Once `wanted` answers false, no further page is read and the
+   rows read so far return. */
 export async function listUsers(
   search: string,
   wanted: () => boolean = () => true,
 ): Promise<UserRow[]> {
-  const rows: UserRow[] = []
-  let cursor: string | null = null
-  do {
-    const page = await runAction(api.adminPeople.userPage, { search, cursor }).catch(mapError)
-    rows.push(...page.rows)
-    cursor = page.next
-  } while (cursor !== null && wanted())
-  return rows
+  const pages = async <Row>(
+    read: (cursor: string | null) => Promise<{ rows: Row[]; next: string | null }>,
+  ): Promise<Row[]> => {
+    const rows: Row[] = []
+    let cursor: string | null = null
+    do {
+      const page = await read(cursor).catch(mapError)
+      rows.push(...page.rows)
+      cursor = page.next
+    } while (cursor !== null && wanted())
+    return rows
+  }
+  const [seats, logins] = await Promise.all([
+    pages((cursor) => runAction(api.adminPeople.userPage, { search, cursor })),
+    pages((cursor) => runAction(api.adminPeople.orphanLoginPage, { search, cursor })),
+  ])
+  return [...seats, ...logins]
 }
 /** A page of the audit log, newest first, from `cursor` (the `next` of the
     page before, null for the newest); `next` is null on the last page. */
@@ -135,33 +152,23 @@ export const setMemberRole = (profileId: string, role: InviteRole): Promise<null
 export const signupLink = (): string => `${location.origin}/app#signup`
 
 // Auth-account operations run as session-bound Convex actions (the server
-// re-verifies the caller as a platform operator and audits as them).
-type AuthAction =
-  | { action: 'recovery_link'; email: string }
-  | { action: 'ban'; email: string }
-  | { action: 'unban'; email: string }
-  | { action: 'create_break_glass'; org_id: string; email: string; name?: string }
+// re-verifies the caller as a platform operator and audits as them). A login
+// action acts on the login of the row, named by auth_user_id for a login with
+// no seat or by the seat's profile_id, rather than on the address's.
+export type LoginAction = FunctionArgs<typeof api.adminAuth.recoveryLink>
 
-export async function authAction(body: AuthAction): Promise<{ ok?: boolean; link?: string }> {
-  try {
-    if (body.action === 'recovery_link') {
-      return await runAction(api.adminAuth.recoveryLink, { email: body.email })
-    }
-    if (body.action === 'ban') {
-      return await runAction(api.adminAuth.banUser, { email: body.email })
-    }
-    if (body.action === 'unban') {
-      return await runAction(api.adminAuth.unbanUser, { email: body.email })
-    }
-    return await runAction(api.adminAuth.createBreakGlass, {
-      org_id: body.org_id,
-      email: body.email,
-      ...(body.name !== undefined ? { name: body.name } : {}),
-    })
-  } catch (e) {
-    mapError(e)
-  }
-}
+/* A recovery link, with whom it resets as the server found the login. */
+export type RecoveryLink = FunctionReturnType<typeof api.adminAuth.recoveryLink>
+
+export const recoveryLink = (login: LoginAction): Promise<RecoveryLink> =>
+  runAction(api.adminAuth.recoveryLink, login).catch(mapError)
+export const banLogin = (login: LoginAction) =>
+  runAction(api.adminAuth.banUser, login).catch(mapError)
+export const unbanLogin = (login: LoginAction) =>
+  runAction(api.adminAuth.unbanUser, login).catch(mapError)
+/* A new org admin login for `email` in organization `orgId`, and its link. */
+export const createBreakGlassLogin = (orgId: string, email: string): Promise<RecoveryLink> =>
+  runAction(api.adminAuth.createBreakGlass, { org_id: orgId, email }).catch(mapError)
 
 export function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`

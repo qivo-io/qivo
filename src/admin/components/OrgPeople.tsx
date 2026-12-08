@@ -29,6 +29,7 @@ import {
   setMemberRole,
   signupLink,
 } from '../api'
+import type { BeginRecoveryLink } from '../recoveryLink'
 import { Badge, ConfirmAction, StableLabel } from '../ui'
 import { EditInviteDialog, InvitePeopleDialog } from './InviteDialogs'
 import { LockedRole, RoleSelect } from './RoleControls'
@@ -42,16 +43,21 @@ export function OrgPeople({
   orgName,
   members,
   onChanged,
-  onLink,
+  beginLink,
+  error,
+  setError,
 }: {
   orgId: string
   orgName: string
   members: OrgMember[]
   /* Reloads the organization. Resolves once the page shows the change. */
   onChanged: () => Promise<void>
-  onLink: (link: string) => void
+  beginLink: BeginRecoveryLink
+  /* The section's refusal, which the page also clears when the operator
+     starts break-glass access. */
+  error: string
+  setError: (message: string) => void
 }) {
-  const [error, setError] = useState('')
   const [inviting, setInviting] = useState(false)
   const [editing, setEditing] = useState<OrgMember | null>(null)
   const admins = members.filter((m) => m.org_role === 'admin' && m.active)
@@ -111,7 +117,7 @@ export function OrgPeople({
               alone={members.length === 1}
               onChanged={onChanged}
               onEdit={() => openEdit(m)}
-              onLink={onLink}
+              beginLink={beginLink}
               onError={setError}
             />
           ))}
@@ -179,7 +185,7 @@ function PersonRow({
   alone,
   onChanged,
   onEdit,
-  onLink,
+  beginLink,
   onError,
 }: {
   member: OrgMember
@@ -189,7 +195,7 @@ function PersonRow({
   alone: boolean
   onChanged: () => Promise<void>
   onEdit: () => void
-  onLink: (link: string) => void
+  beginLink: BeginRecoveryLink
   onError: (message: string) => void
 }) {
   const [busy, setBusy] = useState('')
@@ -286,8 +292,9 @@ function PersonRow({
             orgRole={m.org_role}
             hasLogin={m.has_login}
             banned={isBanned(m.banned_until)}
+            ownLogin={m.own_login}
             promote={false}
-            onLink={onLink}
+            beginLink={beginLink}
             onChanged={() => void onChanged()}
             onError={onError}
           />

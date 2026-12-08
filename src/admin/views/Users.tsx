@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/table'
 import { UserActions } from '../actions'
 import { fmtWhen, isBanned, listUsers, type UserRow } from '../api'
+import { useRecoveryLink } from '../recoveryLink'
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -31,7 +32,7 @@ export function Users() {
   const [sort, setSort] = useState('organization')
   const [rows, setRows] = useState<UserRow[] | null>(null)
   const [error, setError] = useState('')
-  const [link, setLink] = useState('')
+  const links = useRecoveryLink()
   const [tick, setTick] = useState(0)
   const [loading, setLoading] = useState(true)
 
@@ -61,11 +62,20 @@ export function Users() {
   }, [search, tick])
 
   const filtered = [...(rows ?? [])]
-    .filter((user) => role === 'all' || user.org_role === role)
+    .filter(
+      (user) => role === 'all' || ('profile_id' in user ? user.org_role === role : role === 'none'),
+    )
     .filter((user) => {
+      const hasLogin = 'profile_id' in user ? user.has_login : true
+      // Password sign-in refuses an unconfirmed address. A Google or
+      // Microsoft sign-in does not, and reaches "Confirm your email address".
+      const getsSession =
+        'profile_id' in user ||
+        user.email_verified ||
+        user.sign_in_methods.some((method) => method !== 'password')
       if (status === 'banned') return isBanned(user.banned_until)
-      if (status === 'no-login') return !user.has_login
-      if (status === 'can-sign-in') return user.has_login && !isBanned(user.banned_until)
+      if (status === 'no-login') return !hasLogin
+      if (status === 'can-sign-in') return hasLogin && getsSession && !isBanned(user.banned_until)
       return true
     })
     .sort((a, b) => {
@@ -73,8 +83,15 @@ export function Users() {
       if (sort === 'recent') {
         return (b.last_sign_in_at ?? '').localeCompare(a.last_sign_in_at ?? '')
       }
-      return a.org_name.localeCompare(b.org_name) || a.name.localeCompare(b.name)
+      const orgA = 'profile_id' in a ? a.org_name : null
+      const orgB = 'profile_id' in b ? b.org_name : null
+      return (
+        Number(orgA === null) - Number(orgB === null) ||
+        (orgA ?? '').localeCompare(orgB ?? '') ||
+        a.name.localeCompare(b.name)
+      )
     })
+  const withoutOrg = filtered.filter((user) => !('profile_id' in user)).length
   const hasFilters = !!search || role !== 'all' || status !== 'all'
   const clearFilters = () => {
     setSearch('')
@@ -116,6 +133,7 @@ export function Users() {
           <option value="user">Users</option>
           <option value="viewer">Viewers</option>
           <option value="guest">Guests</option>
+          <option value="none">No organization</option>
         </NativeSelect>
         <NativeSelect
           aria-label="Filter users by access"
@@ -142,8 +160,12 @@ export function Users() {
           </Button>
         )}
       </AdminToolbar>
-      {error && <ErrorNote message={error} />}
-      {link && <LinkReveal link={link} onClose={() => setLink('')} />}
+      {error && (
+        <div role="alert">
+          <ErrorNote message={error} />
+        </div>
+      )}
+      {links.link && <LinkReveal recovery={links.link} onClose={links.close} />}
       {loading ? (
         <Loading />
       ) : (
@@ -151,7 +173,11 @@ export function Users() {
           <>
             <p role="status" className="text-sm text-text-2">
               {filtered.length.toLocaleString()} account{filtered.length === 1 ? '' : 's'}
-              {hasFilters ? ' matching your filters' : ' across all organizations'}
+              {hasFilters
+                ? ' matching your filters'
+                : withoutOrg > 0
+                  ? `, ${withoutOrg.toLocaleString()} with no organization`
+                  : ' across all organizations'}
             </p>
             {filtered.length === 0 ? (
               <AdminEmptyState
@@ -159,7 +185,7 @@ export function Users() {
                 description={
                   hasFilters
                     ? 'Try a different name, email or organization, or clear the access and role filters.'
-                    : 'Organization members will appear here when they are added.'
+                    : 'People will appear here when they sign up or are added to an organization.'
                 }
                 action={
                   hasFilters ? (
@@ -185,8 +211,15 @@ export function Users() {
                   <TableBody>
                     {filtered.map((user) => {
                       const banned = isBanned(user.banned_until)
+                      const seat = 'profile_id' in user ? user : null
                       return (
-                        <TableRow key={user.profile_id}>
+                        <TableRow
+                          key={
+                            'profile_id' in user
+                              ? `seat:${user.profile_id}`
+                              : `login:${user.auth_user_id}`
+                          }
+                        >
                           <TableCell className="max-w-56 whitespace-normal font-semibold">
                             {user.name}
                           </TableCell>
@@ -194,14 +227,23 @@ export function Users() {
                             {user.email ?? <span className="text-text-2">No email</span>}
                           </TableCell>
                           <TableCell className="max-w-48 whitespace-normal">
-                            {user.org_name}
+                            {seat ? (
+                              seat.org_name
+                            ) : (
+                              <span className="text-text-2">No organization</span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <div className="flex max-w-56 flex-wrap gap-1.5">
-                              <Badge kind={user.org_role === 'admin' ? 'accent' : 'muted'}>
-                                {user.org_role === 'admin' ? 'org admin' : user.org_role}
-                              </Badge>
-                              {!user.has_login && <Badge kind="muted">no login</Badge>}
+                              {seat && (
+                                <Badge kind={seat.org_role === 'admin' ? 'accent' : 'muted'}>
+                                  {seat.org_role === 'admin' ? 'org admin' : seat.org_role}
+                                </Badge>
+                              )}
+                              {seat && !seat.has_login && <Badge kind="muted">no login</Badge>}
+                              {!('profile_id' in user) && !user.email_verified && (
+                                <Badge kind="muted">unconfirmed address</Badge>
+                              )}
                               {banned && <Badge kind="danger">banned</Badge>}
                             </div>
                           </TableCell>
@@ -211,11 +253,13 @@ export function Users() {
                           <TableCell className="max-w-80 text-right whitespace-normal">
                             <UserActions
                               email={user.email}
-                              profileId={user.profile_id}
-                              orgRole={user.org_role}
-                              hasLogin={user.has_login}
+                              authUserId={'profile_id' in user ? undefined : user.auth_user_id}
+                              profileId={seat?.profile_id}
+                              orgRole={seat?.org_role}
+                              hasLogin={seat ? seat.has_login : true}
                               banned={banned}
-                              onLink={setLink}
+                              ownLogin={user.own_login}
+                              beginLink={links.begin}
                               onChanged={() => setTick((n) => n + 1)}
                               onError={setError}
                             />

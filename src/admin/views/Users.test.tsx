@@ -1,0 +1,298 @@
+// @vitest-environment jsdom
+import { getFunctionName } from 'convex/server'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import type { OrphanLoginRow, SeatRow } from '../api'
+
+/* The Users page lists every login: the seats in organizations and the
+   logins that hold no seat in any organization. Convex answers one page of
+   each list. */
+
+const seat = (over: Partial<SeatRow>): SeatRow => ({
+  profile_id: 'p',
+  name: 'Seat',
+  email: 'seat@pine.test',
+  org_id: 'o-pine',
+  org_name: 'Pine',
+  org_role: 'user',
+  has_login: true,
+  last_sign_in_at: null,
+  banned_until: null,
+  created_at: '2026-01-01T00:00:00.000Z',
+  own_login: false,
+  ...over,
+})
+
+const SEATS = [
+  // marked as the operator's own row, on a seat
+  seat({ profile_id: 'p-ada', name: 'Ada', email: 'ada@pine.test', own_login: true }),
+  seat({
+    profile_id: 'p-bo',
+    name: 'Bo',
+    email: 'bo@alder.test',
+    org_id: 'o-alder',
+    org_name: 'Alder',
+    org_role: 'admin',
+    has_login: false,
+  }),
+]
+
+const LOGINS: OrphanLoginRow[] = [
+  {
+    auth_user_id: 'u-spare',
+    name: 'Spare',
+    email: 'spare@leftover.test',
+    email_verified: true,
+    last_sign_in_at: '2026-12-01T10:00:00.000Z',
+    banned_until: null,
+    // marked as the operator's own row, on a login with no seat
+    own_login: true,
+    sign_in_methods: ['password'],
+  },
+  {
+    auth_user_id: 'u-loose',
+    name: 'Loose',
+    email: 'loose@leftover.test',
+    email_verified: true,
+    last_sign_in_at: null,
+    banned_until: '9999-12-31T00:00:00.000Z',
+    own_login: false,
+    sign_in_methods: ['google'],
+  },
+  // signed up with a password, and has not confirmed the address yet
+  {
+    auth_user_id: 'u-fresh',
+    name: 'Fresh',
+    email: 'fresh@leftover.test',
+    email_verified: false,
+    last_sign_in_at: null,
+    banned_until: null,
+    own_login: false,
+    sign_in_methods: ['password'],
+  },
+  // signed in with Microsoft, which confirms no address
+  {
+    auth_user_id: 'u-entra',
+    name: 'Entra',
+    email: 'entra@leftover.test',
+    email_verified: false,
+    last_sign_in_at: null,
+    banned_until: null,
+    own_login: false,
+    sign_in_methods: ['microsoft', 'password'],
+  },
+]
+
+type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void }
+
+/** The actions the page sent, other than its reads, and the answers held
+    back for the logins or seats a test names, until it gives them. */
+const server = vi.hoisted(() => ({
+  sent: [] as Array<[string, unknown]>,
+  held: new Map<string, Answer | null>(),
+}))
+const sent = server.sent
+vi.mock('../../lib/convex', () => ({ convex: {} }))
+vi.mock('../convex', () => ({
+  sendMutation: vi.fn(),
+  runAction: async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    const name = getFunctionName(ref)
+    if (name === 'adminPeople:userPage') return { rows: SEATS, next: null }
+    if (name === 'adminPeople:orphanLoginPage') return { rows: LOGINS, next: null }
+    server.sent.push([name, args])
+    const row = args as { auth_user_id?: string; profile_id?: string }
+    const key = row.auth_user_id ?? row.profile_id ?? ''
+    if (server.held.has(key))
+      return new Promise((resolve, reject) => server.held.set(key, { resolve, reject }))
+    if (key === 'u-fresh') throw new Error('this login has no recovery link')
+    // whom the server found, which a row the console kept can differ from
+    return { link: 'https://reset.example.test/link', name: 'Found Person', email: 'found@x.test' }
+  },
+}))
+
+/** Holds back the answer to the next request for `key`. */
+const hold = (key: string) => server.held.set(key, null)
+/** Gives the answer held back for `key`. */
+const answer = (key: string, give: (answer: Answer) => void) =>
+  act(async () => {
+    const held = server.held.get(key)
+    if (!held) throw new Error(`no request held for ${key}`)
+    server.held.delete(key)
+    give(held)
+  })
+const linkFor = (name: string) => ({
+  link: `https://reset.example.test/${name}`,
+  name,
+  email: `${name.toLowerCase()}@x.test`,
+})
+
+let root: Root
+let host: HTMLDivElement
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  const { Users } = await import('./Users')
+  await act(async () =>
+    root.render(
+      <TooltipProvider>
+        <Users />
+      </TooltipProvider>,
+    ),
+  )
+  // the page reads its rows on a timer
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+})
+afterEach(() => {
+  sent.length = 0
+  server.held.clear()
+  act(() => root.unmount())
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+const rows = () => [...host.querySelectorAll('tbody tr')]
+const names = () => rows().map((row) => row.querySelector('td')?.textContent)
+const row = (name: string) => {
+  const found = rows().find((r) => r.querySelector('td')?.textContent === name)
+  if (found === undefined) throw new Error(`no row for ${name}`)
+  return found
+}
+/** The labels of a row's buttons, without the busy label each keeps room for. */
+const buttons = (name: string) =>
+  [...row(name).querySelectorAll('button')].map((b) => b.textContent?.replace(/…$/, ''))
+const summary = () => host.querySelector('[role="status"]')?.textContent
+
+const click = (name: string, label: string) => {
+  const button = [...row(name).querySelectorAll('button')].find((b) =>
+    b.textContent?.startsWith(label),
+  )
+  if (button === undefined) throw new Error(`no ${label} for ${name}`)
+  return act(async () => button.click())
+}
+
+/** Picks `value` in the select labelled `label`. */
+const pick = (label: string, value: string) => {
+  const select = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)
+  if (select === null) throw new Error(`no ${label} picker`)
+  return act(async () => {
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+describe('the Users page', () => {
+  it('lists the logins with no organization after every organization, with the actions a login has', () => {
+    expect(names()).toEqual(['Bo', 'Ada', 'Entra', 'Fresh', 'Loose', 'Spare'])
+    expect(summary()).toBe('6 accounts, 4 with no organization')
+    expect(row('Loose').textContent).toContain('No organization')
+    expect(row('Loose').textContent).toContain('banned')
+    expect(row('Fresh').textContent).toContain('unconfirmed address')
+    expect(row('Entra').textContent).toContain('unconfirmed address')
+    expect(row('Spare').textContent).not.toContain('unconfirmed address')
+    expect(buttons('Loose')).toEqual(['Recovery link', 'Unban'])
+    expect(buttons('Fresh')).toEqual(['Recovery link', 'Ban'])
+    // Better Auth refuses a self-ban, on either kind of row.
+    expect(buttons('Spare')).toEqual(['Recovery link'])
+    expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link'])
+  })
+
+  it('names the login of a row with no organization, and the seat of a seat row', async () => {
+    await click('Loose', 'Recovery link')
+    await click('Loose', 'Unban')
+    await click('Ada', 'Recovery link')
+    expect(sent).toEqual([
+      ['adminAuth:recoveryLink', { email: 'loose@leftover.test', auth_user_id: 'u-loose' }],
+      ['adminAuth:unbanUser', { email: 'loose@leftover.test', auth_user_id: 'u-loose' }],
+      ['adminAuth:recoveryLink', { email: 'ada@pine.test', profile_id: 'p-ada' }],
+    ])
+  })
+
+  it('names whose recovery link is shown as the server found the login, and drops it when the next request is refused', async () => {
+    const reveal = () => host.querySelector('[data-link-reveal]')?.textContent
+    await click('Loose', 'Recovery link')
+    expect(reveal()).toContain('One-time recovery link for Found Person (found@x.test)')
+    expect(reveal()).toContain('https://reset.example.test/link')
+    await click('Fresh', 'Recovery link')
+    expect(reveal()).toBeUndefined()
+    expect(host.textContent).toContain('this login has no recovery link')
+  })
+
+  it('shows only the newest recovery request, whatever order the answers come in', async () => {
+    const reveal = () => host.querySelector('[data-link-reveal]')?.textContent
+    // the newer request is refused before the older one answers
+    hold('u-loose')
+    hold('u-entra')
+    await click('Loose', 'Recovery link')
+    await click('Entra', 'Recovery link')
+    await answer('u-entra', (held) => held.reject(new Error('no link for Entra')))
+    await answer('u-loose', (held) => held.resolve(linkFor('Loose')))
+    expect(reveal()).toBeUndefined()
+    expect(host.textContent).toContain('no link for Entra')
+    // the newer request's link stays when the older one answers after it
+    hold('u-loose')
+    hold('p-ada')
+    await click('Loose', 'Recovery link')
+    await click('Ada', 'Recovery link')
+    await answer('p-ada', (held) => held.resolve(linkFor('Ada')))
+    await answer('u-loose', (held) => held.resolve(linkFor('Loose')))
+    expect(reveal()).toContain('One-time recovery link for Ada (ada@x.test)')
+    expect(host.textContent).not.toContain('no link for Entra')
+    // an older request refused late leaves the newer link alone
+    hold('u-fresh')
+    hold('p-ada')
+    await click('Fresh', 'Recovery link')
+    await click('Ada', 'Recovery link')
+    await answer('p-ada', (held) => held.resolve(linkFor('Ada')))
+    await answer('u-fresh', (held) => held.reject(new Error('no link for Fresh')))
+    expect(reveal()).toContain('One-time recovery link for Ada (ada@x.test)')
+    expect(host.textContent).not.toContain('no link for Fresh')
+  })
+
+  it('announces a refused recovery request', async () => {
+    await click('Fresh', 'Recovery link')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      'this login has no recovery link',
+    )
+  })
+
+  it('drops a refusal when another action starts or the list is refreshed, and keeps a link until it is closed', async () => {
+    const refused = 'this login has no recovery link'
+    const reveal = () => host.querySelector('[data-link-reveal]')?.textContent
+    await click('Fresh', 'Recovery link')
+    await click('Entra', 'Ban')
+    expect(host.textContent).not.toContain(refused)
+    await click('Fresh', 'Recovery link')
+    expect(host.textContent).toContain(refused)
+    const refresh = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Refresh')
+    await act(async () => refresh?.click())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(host.textContent).not.toContain(refused)
+    await click('Loose', 'Recovery link')
+    await click('Entra', 'Ban')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(reveal()).toContain('One-time recovery link for Found Person (found@x.test)')
+  })
+
+  it('filters the logins with no organization by role and access', async () => {
+    const role = 'Filter users by role'
+    const access = 'Filter users by access'
+    await pick(role, 'none')
+    expect(names()).toEqual(['Entra', 'Fresh', 'Loose', 'Spare'])
+    expect(summary()).toBe('4 accounts matching your filters')
+    await pick(role, 'user')
+    expect(names()).toEqual(['Ada'])
+    await pick(role, 'all')
+    // Password sign-in refuses an unconfirmed address, and a Microsoft
+    // sign-in gets a session that asks to confirm it.
+    await pick(access, 'can-sign-in')
+    expect(names()).toEqual(['Ada', 'Entra', 'Spare'])
+    await pick(access, 'no-login')
+    expect(names()).toEqual(['Bo'])
+    await pick(access, 'banned')
+    expect(names()).toEqual(['Loose'])
+  })
+})
