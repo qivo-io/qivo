@@ -97,7 +97,8 @@ vi.mock('../convex', () => ({
     sent.push([name, args])
     if ((args as { auth_user_id?: string }).auth_user_id === 'u-fresh')
       throw new Error('this login has no recovery link')
-    return { link: 'https://reset.example.test/link' }
+    // whom the server found, which a row the console kept can differ from
+    return { link: 'https://reset.example.test/link', name: 'Found Person', email: 'found@x.test' }
   },
 }))
 
@@ -183,10 +184,10 @@ describe('the Users page', () => {
     ])
   })
 
-  it('names whose recovery link is shown, and drops it when the next request is refused', async () => {
+  it('names whose recovery link is shown as the server found the login, and drops it when the next request is refused', async () => {
     const reveal = () => host.querySelector('[data-link-reveal]')?.textContent
     await click('Loose', 'Recovery link')
-    expect(reveal()).toContain('One-time recovery link for Loose (loose@leftover.test)')
+    expect(reveal()).toContain('One-time recovery link for Found Person (found@x.test)')
     expect(reveal()).toContain('https://reset.example.test/link')
     await click('Fresh', 'Recovery link')
     expect(reveal()).toBeUndefined()

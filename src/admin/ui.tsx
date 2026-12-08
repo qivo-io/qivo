@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/card'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useConfirmArm } from '@/lib/useConfirmArm'
 import { cn } from '@/lib/utils'
+import type { RecoveryLink } from './api'
 
 /* `headingRef` lets a view move focus to its title when it opens in place
    of something that had focus, such as a dialog that has just closed. The
@@ -126,12 +127,11 @@ export function Loading() {
   return <div className="py-2 text-base text-text-2">Loading…</div>
 }
 
-export type RecoveryLink = { url: string; name?: string; email: string }
-
 /* One-shot reveal for a generated recovery link: shown once, copy and done.
-   It names whose link it is, so it is not sent to someone else. Rendered
-   inline (not a browser dialog) so nothing blocks the session. */
-export function LinkReveal({ link, onClose }: { link: RecoveryLink; onClose: () => void }) {
+   It names whose link it is, as the server found the login, so it is not
+   sent to someone else. Rendered inline (not a browser dialog) so nothing
+   blocks the session. */
+export function LinkReveal({ recovery, onClose }: { recovery: RecoveryLink; onClose: () => void }) {
   useUpdateBlocker(true)
   return (
     <div
@@ -139,18 +139,18 @@ export function LinkReveal({ link, onClose }: { link: RecoveryLink; onClose: () 
       className="animate-in fade-in zoom-in-95 my-6 rounded-lg border border-border-strong bg-surface-2 p-5"
     >
       <div className="mb-2 break-words text-md font-semibold">
-        One-time recovery link for {link.name ? `${link.name} (${link.email})` : link.email}
+        One-time recovery link for {recovery.name} ({recovery.email})
       </div>
       <p className="mb-2 text-sm text-text-2">Copy it now. It won’t be shown again.</p>
       <div className="mb-2 break-all whitespace-normal font-mono text-sm text-text-1">
-        {link.url}
+        {recovery.link}
       </div>
       <div className="flex gap-2">
         <Button
           type="button"
           variant="primary"
           onClick={() => {
-            void navigator.clipboard.writeText(link.url)
+            void navigator.clipboard.writeText(recovery.link)
           }}
         >
           Copy link

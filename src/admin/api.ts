@@ -155,32 +155,20 @@ export const signupLink = (): string => `${location.origin}/app#signup`
 // re-verifies the caller as a platform operator and audits as them). A login
 // action acts on the login of the row, named by auth_user_id for a login with
 // no seat or by the seat's profile_id, rather than on the address's.
-type LoginAction = { email: string; auth_user_id?: string; profile_id?: string }
-type AuthAction =
-  | ({ action: 'recovery_link' | 'ban' | 'unban' } & LoginAction)
-  | { action: 'create_break_glass'; org_id: string; email: string; name?: string }
+export type LoginAction = FunctionArgs<typeof api.adminAuth.recoveryLink>
 
-export async function authAction(body: AuthAction): Promise<{ ok?: boolean; link?: string }> {
-  try {
-    if (body.action !== 'create_break_glass') {
-      const login: LoginAction = {
-        email: body.email,
-        ...(body.auth_user_id !== undefined ? { auth_user_id: body.auth_user_id } : {}),
-        ...(body.profile_id !== undefined ? { profile_id: body.profile_id } : {}),
-      }
-      if (body.action === 'recovery_link') return await runAction(api.adminAuth.recoveryLink, login)
-      if (body.action === 'ban') return await runAction(api.adminAuth.banUser, login)
-      return await runAction(api.adminAuth.unbanUser, login)
-    }
-    return await runAction(api.adminAuth.createBreakGlass, {
-      org_id: body.org_id,
-      email: body.email,
-      ...(body.name !== undefined ? { name: body.name } : {}),
-    })
-  } catch (e) {
-    mapError(e)
-  }
-}
+/* A recovery link, with whom it resets as the server found the login. */
+export type RecoveryLink = FunctionReturnType<typeof api.adminAuth.recoveryLink>
+
+export const recoveryLink = (login: LoginAction): Promise<RecoveryLink> =>
+  runAction(api.adminAuth.recoveryLink, login).catch(mapError)
+export const banLogin = (login: LoginAction) =>
+  runAction(api.adminAuth.banUser, login).catch(mapError)
+export const unbanLogin = (login: LoginAction) =>
+  runAction(api.adminAuth.unbanUser, login).catch(mapError)
+/* A new org admin login for `email` in organization `orgId`, and its link. */
+export const createBreakGlassLogin = (orgId: string, email: string): Promise<RecoveryLink> =>
+  runAction(api.adminAuth.createBreakGlass, { org_id: orgId, email }).catch(mapError)
 
 export function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`

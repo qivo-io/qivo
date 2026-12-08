@@ -240,10 +240,11 @@ describe('a ban', () => {
       /that login no longer exists/,
     )
     getAuth.mockRestore()
-    const { link } = await asOp.action(api.adminAuth.recoveryLink, {
+    const { link, ...to } = await asOp.action(api.adminAuth.recoveryLink, {
       email: punycode.email,
       auth_user_id: punycode._id,
     })
+    expect(to).toEqual({ name: 'anna', email: 'anna@xn--bcher-kva.de' })
     await expectRefusal(
       asOp.action(api.adminAuth.recoveryLink, { email: unicode.email, auth_user_id: unicode._id }),
       'rule',
@@ -310,10 +311,12 @@ describe('a ban', () => {
       /name a login or a seat, not both/,
     )
     getAuth.mockRestore()
-    const { link } = await asOp.action(api.adminAuth.recoveryLink, {
+    const { link, ...to } = await asOp.action(api.adminAuth.recoveryLink, {
       email: address,
       profile_id: passwordSeat.id,
     })
+    // the name the seat has now, and the address of the login it holds
+    expect(to).toEqual({ name: 'Anna', email: 'anna@xn--bcher-kva.de' })
     await expectRefusal(
       asOp.action(api.adminAuth.recoveryLink, { email: address, profile_id: providerSeat.id }),
       'rule',
@@ -338,6 +341,35 @@ describe('a ban', () => {
       ['unban', f.otherOrg.id, providerSeat.id, { email: 'anna@bücher.de' }],
       ['recovery_link', f.org.id, passwordSeat.id, { email: address }],
     ])
+  })
+
+  it('refuses a row whose seat or login no longer has the address the row showed', async () => {
+    const t = newAuthT()
+    const op = await plantOperator(t)
+    const f = await withOrg(t)
+    const loose = await plantLogin(t, 'loose@test.local')
+    const banUser = vi.fn(async () => ({}))
+    const getAuth = vi
+      .spyOn(authComponent, 'getAuth')
+      .mockResolvedValue({ auth: { api: { banUser } }, headers: new Headers() } as never)
+    const asOp = t.withIdentity({ subject: op.userId })
+    // A console that kept the user's row after the seat id went to someone
+    // else sends the address it showed.
+    const stale = [
+      { email: 'someone@testbed.test', profile_id: f.user.id },
+      { email: 'someone@testbed.test', auth_user_id: loose._id },
+    ]
+    for (const row of stale) {
+      await expectRefusal(asOp.action(api.adminAuth.banUser, row), 'conflict', /out of date/)
+      await expectRefusal(asOp.action(api.adminAuth.recoveryLink, row), 'conflict', /out of date/)
+    }
+    // the same rows with the addresses the seat and the login have
+    await asOp.action(api.adminAuth.banUser, { email: 'USER@testbed.test', profile_id: f.user.id })
+    await asOp.action(api.adminAuth.banUser, { email: loose.email, auth_user_id: loose._id })
+    getAuth.mockRestore()
+    const call = (userId: string) => [{ body: { userId }, headers: expect.any(Headers) }]
+    expect(banUser.mock.calls).toEqual([call(f.user.auth_user_id as string), call(loose._id)])
+    expect((await auditRows(t)).map((r) => r.action)).toEqual(['ban', 'ban'])
   })
 })
 
@@ -381,6 +413,24 @@ describe('recoveryLink — the one-shot capture', () => {
 
 describe('insertBreakGlass — the one-transaction write', () => {
   const actor = { auth_user_id: 'op-auth-id', email: 'operator@test.local' }
+
+  it('answers the link with the new login it resets', async () => {
+    const t = newAuthT()
+    const op = await plantOperator(t)
+    const f = await withOrg(t)
+    const { link, ...to } = await t
+      .withIdentity({ subject: op.userId })
+      .action(api.adminAuth.createBreakGlass, { org_id: f.org.id, email: ' Rescue@Testbed.test ' })
+    expect(to).toEqual({ name: 'Recovery Admin', email: 'rescue@testbed.test' })
+    const token = /\/reset-password\/([A-Za-z0-9_-]+)/.exec(link)?.[1]
+    const reset = await runInAuth(t, async (ctx) =>
+      (await ctx.db.query('verification').collect()).find(
+        (row) => row.identifier === `reset-password:${token}`,
+      ),
+    )
+    const login = await componentRow(t, 'user', 'email', 'rescue@testbed.test')
+    expect(reset?.value).toBe((login as { _id: string })._id)
+  })
 
   it('inserts the RA profile, claims it explicitly, and audits in the same transaction', async () => {
     const t = newAuthT()

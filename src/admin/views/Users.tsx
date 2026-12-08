@@ -13,7 +13,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { UserActions } from '../actions'
-import { fmtWhen, isBanned, listUsers, type UserRow } from '../api'
+import { fmtWhen, isBanned, listUsers, type RecoveryLink, type UserRow } from '../api'
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -22,7 +22,6 @@ import {
   ErrorNote,
   LinkReveal,
   Loading,
-  type RecoveryLink,
 } from '../ui'
 
 export function Users() {
@@ -161,7 +160,7 @@ export function Users() {
         )}
       </AdminToolbar>
       {error && <ErrorNote message={error} />}
-      {link && <LinkReveal link={link} onClose={() => setLink(null)} />}
+      {link && <LinkReveal recovery={link} onClose={() => setLink(null)} />}
       {loading ? (
         <Loading />
       ) : (
@@ -248,7 +247,6 @@ export function Users() {
                           </TableCell>
                           <TableCell className="max-w-80 text-right whitespace-normal">
                             <UserActions
-                              name={user.name}
                               email={user.email}
                               authUserId={'profile_id' in user ? undefined : user.auth_user_id}
                               profileId={seat?.profile_id}

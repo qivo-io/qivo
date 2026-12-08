@@ -84,11 +84,20 @@ type OperatorActionCtx = ActionCtx & { operator: PlatformOperator }
 
 /* ----------------------------------------------------------------- lookups */
 
-type SeatRow = { id: string; org_id: string; auth_user_id: string | null; org_role: string }
+type SeatRow = {
+  id: string
+  org_id: string
+  auth_user_id: string | null
+  org_role: string
+  name: string
+  email: string | null
+}
 
 const seatRow = (p: Doc<'profiles'>): SeatRow => ({
   id: p.id,
   org_id: p.org_id,
+  name: p.name,
+  email: p.email ?? null,
   auth_user_id: p.auth_user_id ?? null,
   org_role: p.org_role,
 })
@@ -143,7 +152,7 @@ const lookupEmail = (raw: string): string => {
   return email
 }
 
-type ComponentUser = { _id: string; email: string }
+type ComponentUser = { _id: string; name: string; email: string }
 
 /* The login whose address is `email`, the stored form of `raw`
  * (lookupEmail), or null. A login keeps the address its sign-in gave it,
@@ -170,8 +179,14 @@ async function loginByAddress(
   return user
 }
 
-/* A login an action acts on, and the seat its audit row names, or null. */
-type NamedLogin = { login: ComponentUser; seat: SeatRow | null }
+/* Whom a recovery link resets, as the server found the login: the seat's
+ * name when the action came through a seat and the login's otherwise, and
+ * the login's address. */
+export type LinkRecipient = { name: string; email: string }
+
+/* A login an action acts on, whom it is, and the seat its audit row names,
+ * or null. */
+type NamedLogin = { login: ComponentUser; to: LinkRecipient; seat: SeatRow | null }
 
 async function loginById(
   ctx: Pick<ActionCtx, 'runQuery'>,
@@ -190,26 +205,41 @@ async function loginById(
  * the login by its address. A row for a login with no organization names the
  * login by its id, and its audit row names the owning seat among the seats
  * the login holds, if any. A seat's row names the seat, so that the action
- * reaches the login the seat holds now and the audit row names that seat. */
+ * reaches the login the seat holds now and the audit row names that seat.
+ *
+ * The address the row showed must still be the seat's, or the login's for a
+ * login with no seat. A console that kept a seat as it was can show a seat
+ * id that a removal freed and another person's seat took, since a seat's id
+ * may come from the client, and acting on it would ban or reset someone the
+ * operator did not pick. A seat with a login keeps its address, so a renamed
+ * person still matches. */
 async function rowLogin(
   ctx: Pick<ActionCtx, 'runQuery'>,
-  row: { auth_user_id?: string; profile_id?: string },
+  row: { email: string; auth_user_id?: string; profile_id?: string },
 ): Promise<NamedLogin | null> {
   require(row.auth_user_id === undefined || row.profile_id === undefined, badRequest(
     'name a login or a seat, not both',
   ))
+  const shown = (address: string | null) =>
+    require(address !== null && asciiEmail(address) === asciiEmail(row.email), conflict(
+      'this row is out of date, because its seat or login now has another address. Refresh the page and try again.',
+      'row_out_of_date',
+    ))
   if (row.profile_id !== undefined) {
     const seat = await ctx.runQuery(internal.adminAuth.seatById, { profile_id: row.profile_id })
     if (seat === null) throw notFound('that seat no longer exists')
+    shown(seat.email)
     if (seat.auth_user_id === null) throw notFound('that seat has no login')
-    return { login: await loginById(ctx, seat.auth_user_id), seat }
+    const login = await loginById(ctx, seat.auth_user_id)
+    return { login, to: { name: seat.name, email: login.email }, seat }
   }
   if (row.auth_user_id === undefined) return null
   const login = await loginById(ctx, row.auth_user_id)
+  shown(login.email)
   const seats = await ctx.runQuery(internal.adminAuth.seatsOfLogin, {
     auth_user_id: row.auth_user_id,
   })
-  return { login, seat: owningSeat(seats) }
+  return { login, to: { name: login.name, email: login.email }, seat: owningSeat(seats) }
 }
 
 /* ------------------------------------------------------------------- audit */
@@ -257,17 +287,18 @@ async function mintRecoveryLink(ctx: ActionCtx, email: string): Promise<Recovery
   return captured
 }
 
-/* A reset link and the target of its audit row. */
-type Recovery = { link: string; email: string; seat: SeatRow | null }
+/* A reset link, whom it resets, and its audit row's address and seat. */
+type Recovery = { link: string; to: LinkRecipient; email: string; seat: SeatRow | null }
 
 /* The link for the login with the address, mapped to the edge's 404 sentence
  * when there is none, and the address's owning seat. */
 async function addressRecovery(ctx: ActionCtx, raw: string): Promise<Recovery> {
   const email = lookupEmail(raw)
-  const { url } = await mintRecoveryLink(ctx, email)
+  const { url, user_id } = await mintRecoveryLink(ctx, email)
   if (url === null) throw notFound('no login found for that email')
+  const login = await loginById(ctx, user_id ?? '')
   const seat = owningSeat(await ctx.runQuery(internal.adminAuth.profilesByEmail, { email }))
-  return { link: url, email, seat }
+  return { link: url, to: { name: login.name, email: login.email }, email, seat }
 }
 
 /* The link for the login a row names itself, and its seat. Better Auth
@@ -276,7 +307,7 @@ async function addressRecovery(ctx: ActionCtx, raw: string): Promise<Recovery> {
  * which only a Google or Microsoft sign-in makes, gets no link, and so does
  * one that its own address does not find. Neither gets another login's link,
  * as the punycode spelling of a Unicode address would give. */
-async function loginRecovery(ctx: ActionCtx, { login, seat }: NamedLogin): Promise<Recovery> {
+async function loginRecovery(ctx: ActionCtx, { login, to, seat }: NamedLogin): Promise<Recovery> {
   if (!PASSWORD_ADDR.test(login.email))
     throw rule(
       "this login's address cannot get a password login, so it has no recovery link. A Google or Microsoft sign-in made the login, and the person signs in that way.",
@@ -286,7 +317,7 @@ async function loginRecovery(ctx: ActionCtx, { login, seat }: NamedLogin): Promi
     throw rule(
       "Qivo's password reset does not find this login under its address, so it made no recovery link for it.",
     )
-  return { link: minted.url, email: login.email, seat }
+  return { link: minted.url, to, email: login.email, seat }
 }
 
 /* The arguments of an action on a login: its address, and the login or seat
@@ -298,15 +329,16 @@ const loginArgs = {
 }
 type LoginArgs = ObjectType<typeof loginArgs>
 
-/* One-time password-recovery link, returned to the console and never stored.
- * It is for the login the row names, or without one, for the login with the
- * address. The audit row keeps the address and names the seat.
- * → { link } */
+/* One-time password-recovery link, returned to the console and never stored,
+ * with whom it resets, which the console shows beside it. It is for the
+ * login the row names, or without one, for the login with the address. The
+ * audit row keeps the address and names the seat.
+ * → { link, name, email } */
 export const recoveryLink = platformAction({
   args: loginArgs,
-  handler: async (ctx, args): Promise<{ link: string }> => {
+  handler: async (ctx, args): Promise<{ link: string } & LinkRecipient> => {
     const named = await rowLogin(ctx, args)
-    const { link, email, seat } =
+    const { link, to, email, seat } =
       named === null ? await addressRecovery(ctx, args.email) : await loginRecovery(ctx, named)
     await ctx.runMutation(internal.adminAuth.logAction, {
       actor_auth_id: ctx.operator.auth_user_id,
@@ -315,7 +347,7 @@ export const recoveryLink = platformAction({
       ...(seat !== null ? { target_org_id: seat.org_id, target_profile_id: seat.id } : {}),
       detail: { email },
     })
-    return { link }
+    return { link, ...to }
   },
 })
 
@@ -416,10 +448,10 @@ export const unbanUser = platformAction({
  * (claimSeatsForLogin — the on-auth-signup trigger's successor, same
  * transaction) and auditing. If the mutation refuses (race, missing
  * org), the just-minted login is compensated away so no orphan survives.
- * → { link } */
+ * → { link, name, email }, with the new login's name and address */
 export const createBreakGlass = platformAction({
   args: { org_id: v.string(), email: v.string(), name: v.optional(v.string()) },
-  handler: async (ctx, args): Promise<{ link: string }> => {
+  handler: async (ctx, args): Promise<{ link: string } & LinkRecipient> => {
     require(args.org_id !== '' && args.email.trim() !== '', badRequest('org_id and email required'))
     const email = limitedEmail(args.email, 'that does not look like an email address')
     /* Existence fence — ANY seat, home or guest (edge sentence verbatim).
@@ -456,7 +488,7 @@ export const createBreakGlass = platformAction({
     }
     const { url } = await mintRecoveryLink(ctx, email)
     if (url === null) throw notFound('no login found for that email')
-    return { link: url }
+    return { link: url, name: user.name, email: user.email }
   },
 })
 

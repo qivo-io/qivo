@@ -25,11 +25,12 @@ import {
   type InviteRole,
   isBanned,
   type OrgMember,
+  type RecoveryLink,
   resendInvite,
   setMemberRole,
   signupLink,
 } from '../api'
-import { Badge, ConfirmAction, type RecoveryLink, StableLabel } from '../ui'
+import { Badge, ConfirmAction, StableLabel } from '../ui'
 import { EditInviteDialog, InvitePeopleDialog } from './InviteDialogs'
 import { LockedRole, RoleSelect } from './RoleControls'
 
@@ -281,7 +282,6 @@ function PersonRow({
       <TableCell className="text-right">
         {m.has_login ? (
           <UserActions
-            name={m.name}
             email={m.email}
             profileId={m.profile_id}
             orgRole={m.org_role}

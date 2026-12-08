@@ -17,13 +17,14 @@ import {
 } from '@/components/ui/table'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import {
-  authAction,
+  createBreakGlassLogin,
   fmtBytes,
   fmtWhen,
   listOrgs,
   type OrgDetail,
   type OrgRow,
   orgDetail,
+  type RecoveryLink,
 } from '../api'
 import { NewOrganizationDialog } from '../components/InviteDialogs'
 import { OrgBilling } from '../components/OrgBilling'
@@ -35,7 +36,6 @@ import {
   ErrorNote,
   LinkReveal,
   Loading,
-  type RecoveryLink,
 } from '../ui'
 
 /* The organization whose page is open. A just-created organization may not
@@ -296,10 +296,9 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
     setBgBusy(true)
     setError('')
     setLink(null)
-    const email = bgEmail.trim()
-    authAction({ action: 'create_break_glass', org_id: org.id, email })
-      .then((r) => {
-        if (r.link) setLink({ url: r.link, email })
+    createBreakGlassLogin(org.id, bgEmail.trim())
+      .then((made) => {
+        setLink(made)
         setBgEmail('')
         refresh()
       })
@@ -327,7 +326,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
         }
       />
       {error && detail && <ErrorNote message={error} />}
-      {link && <LinkReveal link={link} onClose={() => setLink(null)} />}
+      {link && <LinkReveal recovery={link} onClose={() => setLink(null)} />}
       {!detail ? (
         error ? (
           <div className="space-y-2" role="alert">

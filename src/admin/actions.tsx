@@ -12,11 +12,10 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
-import { authAction, promoteOrgAdmin } from './api'
-import { type RecoveryLink, StableLabel } from './ui'
+import { banLogin, promoteOrgAdmin, type RecoveryLink, recoveryLink, unbanLogin } from './api'
+import { StableLabel } from './ui'
 
 export function UserActions({
-  name,
   email,
   authUserId,
   profileId,
@@ -29,7 +28,6 @@ export function UserActions({
   onChanged,
   onError,
 }: {
-  name: string
   email: string | null
   authUserId?: string
   profileId?: string
@@ -45,7 +43,12 @@ export function UserActions({
   const [busy, setBusy] = useState('')
   useUpdateBlocker(!!busy)
 
-  const row = authUserId !== undefined ? { auth_user_id: authUserId } : { profile_id: profileId }
+  const row =
+    authUserId !== undefined
+      ? { auth_user_id: authUserId }
+      : profileId !== undefined
+        ? { profile_id: profileId }
+        : {}
 
   const run = (label: string, fn: () => Promise<void>) => {
     const releaseUpdateBlock = beginUpdateBlock()
@@ -92,8 +95,7 @@ export function UserActions({
           onClick={() =>
             run('link', async () => {
               onLink(null)
-              const { link } = await authAction({ action: 'recovery_link', email, ...row })
-              if (link) onLink({ url: link, name, email })
+              onLink(await recoveryLink({ email, ...row }))
             })
           }
         >
@@ -113,7 +115,7 @@ export function UserActions({
           title={banned ? 'Lift the sign-in ban' : 'Block this account from signing in'}
           onClick={() =>
             run('ban', async () => {
-              await authAction({ action: banned ? 'unban' : 'ban', email, ...row })
+              await (banned ? unbanLogin : banLogin)({ email, ...row })
               onChanged()
             })
           }
