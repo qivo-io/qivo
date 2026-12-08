@@ -1407,11 +1407,15 @@ describe('OAuth consent and resource binding', () => {
     ]
     for (const change of changes) {
       const request = await authorization(f, clientId)
-      await oauthRefusal(await exchange(request, await codeFor(request), change), [
+      const code = await codeFor(request)
+      await oauthRefusal(await exchange(request, code, change), [
         'invalid_grant',
         'invalid_request',
         'invalid_client',
       ])
+      // A refused exchange by the code's own client revokes the connection,
+      // so the corrected request is refused too (docs/mcp.md).
+      if (!change.client_id) await oauthRefusal(await exchange(request, code), ['invalid_grant'])
     }
     const request = await authorization(f, clientId)
     const code = await codeFor(request)

@@ -975,7 +975,10 @@ own expiry, at most one hour after they were issued, whichever comes first.
 A deleted connection's revoked grant is retained, with the hash of its code, so old signed
 consent and credentials cannot revive it. Reuse of a consumed code or refresh token revokes the
 connection, including credentials issued by a concurrent refresh; clients
-must serialize refresh requests. Qivo keeps a consumed refresh token's hash
+must serialize refresh requests. A code exchange that the client that
+received the code sends and that is refused with `invalid_grant`, such as
+one with the wrong PKCE verifier or redirect URI, revokes the connection
+too, so a corrected request needs a new approval. Qivo keeps a consumed refresh token's hash
 for at least 31 days after its use, the token's 30-day lifetime plus a day,
 until the next nightly cleanup deletes it. A reuse of the token after that
 is still refused, but it no longer revokes the connection. A client that
