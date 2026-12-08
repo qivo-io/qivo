@@ -135,6 +135,7 @@ adminPeople:detailHead query internal {"type":"object","value":{"org_id":{"field
 adminPeople:invitePage query internal {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
 adminPeople:loginPage query internal {"type":"object","value":{"auth_user_ids":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":false}}}
 adminPeople:memberPage query internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
+adminPeople:methodsPage query internal {"type":"object","value":{"auth_user_ids":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":false}}}
 adminPeople:orgDetail action public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 adminPeople:orphanLoginPage action public {"type":"object","value":{"search":{"fieldType":{"type":"string"},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}
 adminPeople:orphanLogins query internal {"type":"object","value":{"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}}

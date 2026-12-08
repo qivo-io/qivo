@@ -47,6 +47,7 @@ const ONE = {
   children: 0,
   rows: 1,
   logins: 1,
+  accounts: 1,
 }
 
 /** A platform operator, which is a Better Auth user with a platform_admins
@@ -482,9 +483,10 @@ async function allOrphans(asOp: Operator, search: string) {
   return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 }
 
-/* Two logins that hold no seat: Loose, banned for good, and Spare, which has
- * Better Auth's admin role and one session, and has not confirmed its
- * address. */
+/* Two logins that hold no seat: Loose, banned for good, which has a
+ * password, and Spare, which has Better Auth's admin role and one session,
+ * has not confirmed its address and signs in with Microsoft or a password.
+ * The operator's login has no account. */
 async function orphanFixture(t: T) {
   const now = Date.now()
   const sessionCreated = now - 5000
@@ -512,12 +514,24 @@ async function orphanFixture(t: T) {
       createdAt: sessionCreated,
       updatedAt: sessionCreated,
     })
+    for (const [userId, providerId] of [
+      [loose, 'credential'],
+      [spare, 'microsoft'],
+      [spare, 'credential'],
+    ] as const)
+      await ctx.db.insert('account', {
+        accountId: uuid(),
+        providerId,
+        userId,
+        createdAt: now,
+        updatedAt: now,
+      })
     return { loose, spare, sessionCreated }
   })
 }
 
 describe("the Users page's logins with no seat", () => {
-  it('returns every login no profile references, with its confirmation, ban and last sign-in, and narrows on search', async () => {
+  it('returns every login no profile references, with its confirmation, ways in, ban and last sign-in, and narrows on search', async () => {
     const t = newT()
     await peopleFixture(t)
     const asOp = await operator(t)
@@ -535,6 +549,7 @@ describe("the Users page's logins with no seat", () => {
         last_sign_in_at: null,
         banned_until: '9999-12-31T00:00:00.000Z',
         own_login: false,
+        sign_in_methods: ['password'],
       },
       {
         auth_user_id: spare,
@@ -544,10 +559,12 @@ describe("the Users page's logins with no seat", () => {
         last_sign_in_at: new Date(sessionCreated).toISOString(),
         banned_until: null,
         own_login: false,
+        sign_in_methods: ['microsoft', 'password'],
       },
     ])
     // the operator reading the page
     expect(rows[2].own_login).toBe(true)
+    expect(rows[2].sign_in_methods).toEqual([])
 
     for (const [search, names] of [
       ['leftover', ['Loose', 'Spare']],
@@ -560,7 +577,7 @@ describe("the Users page's logins with no seat", () => {
     }
   })
 
-  it('gives the same logins when every read holds one login or one byte', async () => {
+  it('gives the same logins when every read holds one login, one account or one byte', async () => {
     const t = newT()
     await peopleFixture(t)
     const asOp = await operator(t)
@@ -568,7 +585,7 @@ describe("the Users page's logins with no seat", () => {
     expect(await orphanPages(asOp, '')).toHaveLength(1)
     const expected = await allOrphans(asOp, '')
 
-    Object.assign(PEOPLE_PAGE, { users: 1 })
+    Object.assign(PEOPLE_PAGE, { users: 1, logins: 1, accounts: 1 })
     const pages = await orphanPages(asOp, '')
     expect(pages.length).toBeGreaterThan(2)
     expect(pages.every((page) => page.rows.length < 2)).toBe(true)

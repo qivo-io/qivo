@@ -66,10 +66,15 @@ export function Users() {
     )
     .filter((user) => {
       const hasLogin = 'profile_id' in user ? user.has_login : true
-      const confirmed = 'profile_id' in user || user.email_verified
+      // Password sign-in refuses an unconfirmed address. A Google or
+      // Microsoft sign-in does not, and reaches "Confirm your email address".
+      const getsSession =
+        'profile_id' in user ||
+        user.email_verified ||
+        user.sign_in_methods.some((method) => method !== 'password')
       if (status === 'banned') return isBanned(user.banned_until)
       if (status === 'no-login') return !hasLogin
-      if (status === 'can-sign-in') return hasLogin && confirmed && !isBanned(user.banned_until)
+      if (status === 'can-sign-in') return hasLogin && getsSession && !isBanned(user.banned_until)
       return true
     })
     .sort((a, b) => {

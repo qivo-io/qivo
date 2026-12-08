@@ -49,6 +49,7 @@ const LOGINS: OrphanLoginRow[] = [
     banned_until: null,
     // marked as the operator's own row, on a login with no seat
     own_login: true,
+    sign_in_methods: ['password'],
   },
   {
     auth_user_id: 'u-loose',
@@ -58,8 +59,9 @@ const LOGINS: OrphanLoginRow[] = [
     last_sign_in_at: null,
     banned_until: '9999-12-31T00:00:00.000Z',
     own_login: false,
+    sign_in_methods: ['google'],
   },
-  // signed up, and has not confirmed the address yet
+  // signed up with a password, and has not confirmed the address yet
   {
     auth_user_id: 'u-fresh',
     name: 'Fresh',
@@ -68,6 +70,18 @@ const LOGINS: OrphanLoginRow[] = [
     last_sign_in_at: null,
     banned_until: null,
     own_login: false,
+    sign_in_methods: ['password'],
+  },
+  // signed in with Microsoft, which confirms no address
+  {
+    auth_user_id: 'u-entra',
+    name: 'Entra',
+    email: 'entra@leftover.test',
+    email_verified: false,
+    last_sign_in_at: null,
+    banned_until: null,
+    own_login: false,
+    sign_in_methods: ['microsoft', 'password'],
   },
 ]
 
@@ -142,11 +156,12 @@ const pick = (label: string, value: string) => {
 
 describe('the Users page', () => {
   it('lists the logins with no organization after every organization, with the actions a login has', () => {
-    expect(names()).toEqual(['Bo', 'Ada', 'Fresh', 'Loose', 'Spare'])
-    expect(summary()).toBe('5 accounts, 3 with no organization')
+    expect(names()).toEqual(['Bo', 'Ada', 'Entra', 'Fresh', 'Loose', 'Spare'])
+    expect(summary()).toBe('6 accounts, 4 with no organization')
     expect(row('Loose').textContent).toContain('No organization')
     expect(row('Loose').textContent).toContain('banned')
     expect(row('Fresh').textContent).toContain('unconfirmed address')
+    expect(row('Entra').textContent).toContain('unconfirmed address')
     expect(row('Spare').textContent).not.toContain('unconfirmed address')
     expect(buttons('Loose')).toEqual(['Recovery link', 'Unban'])
     expect(buttons('Fresh')).toEqual(['Recovery link', 'Ban'])
@@ -170,14 +185,15 @@ describe('the Users page', () => {
     const role = 'Filter users by role'
     const access = 'Filter users by access'
     await pick(role, 'none')
-    expect(names()).toEqual(['Fresh', 'Loose', 'Spare'])
-    expect(summary()).toBe('3 accounts matching your filters')
+    expect(names()).toEqual(['Entra', 'Fresh', 'Loose', 'Spare'])
+    expect(summary()).toBe('4 accounts matching your filters')
     await pick(role, 'user')
     expect(names()).toEqual(['Ada'])
     await pick(role, 'all')
-    // Password sign-in refuses an unconfirmed address.
+    // Password sign-in refuses an unconfirmed address, and a Microsoft
+    // sign-in gets a session that asks to confirm it.
     await pick(access, 'can-sign-in')
-    expect(names()).toEqual(['Ada', 'Spare'])
+    expect(names()).toEqual(['Ada', 'Entra', 'Spare'])
     await pick(access, 'no-login')
     expect(names()).toEqual(['Bo'])
     await pick(access, 'banned')

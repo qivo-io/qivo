@@ -75,8 +75,10 @@ export const PEOPLE_PAGE = {
   children: 50,
   /** Rows per page of one team's members or projects counted on their own. */
   rows: 2000,
-  /** Logins whose auth columns one query reads. */
+  /** Logins whose auth columns, or sign-in methods, one query reads. */
   logins: 50,
+  /** A login's Better Auth accounts read per page, one for each way in. */
+  accounts: 10,
   /** Bytes the paged range of one page may read. */
   bytes: 8 * 1024 * 1024,
 }
@@ -147,21 +149,55 @@ export const loginPage = internalQuery({
   },
 })
 
+/** The distinct logins among `ids`, PEOPLE_PAGE.logins to a batch. */
+function loginBatches(ids: ReadonlyArray<string | undefined>): string[][] {
+  const distinct = [...new Set(ids.filter((id): id is string => id !== undefined))]
+  const batches: string[][] = []
+  for (let i = 0; i < distinct.length; i += PEOPLE_PAGE.logins)
+    batches.push(distinct.slice(i, i + PEOPLE_PAGE.logins))
+  return batches
+}
+
 /** The auth columns of every distinct login among `ids`, PEOPLE_PAGE.logins
  * per query. */
 async function authColumns(
   ctx: Runner,
   ids: ReadonlyArray<string | undefined>,
 ): Promise<Map<string, AuthColumns>> {
-  const distinct = [...new Set(ids.filter((id): id is string => id !== undefined))]
-  const batches: string[][] = []
-  for (let i = 0; i < distinct.length; i += PEOPLE_PAGE.logins)
-    batches.push(distinct.slice(i, i + PEOPLE_PAGE.logins))
-  const pages = await inParallel(batches, (auth_user_ids) =>
+  const pages = await inParallel(loginBatches(ids), (auth_user_ids) =>
     ctx.runQuery(internal.adminPeople.loginPage, { auth_user_ids }),
   )
   return new Map(pages.flat().map(({ auth_user_id, ...cols }) => [auth_user_id, cols]))
 }
+
+type LoginMethods = { auth_user_id: string; sign_in_methods: string[] }
+
+/** The ways in of up to PEOPLE_PAGE.logins logins, one for each provider of
+ * their Better Auth accounts: 'password' for a password, or the provider,
+ * such as 'google' or 'microsoft'. */
+export const methodsPage = internalQuery({
+  args: { auth_user_ids: v.array(v.string()) },
+  handler: async (ctx, { auth_user_ids }): Promise<LoginMethods[]> => {
+    require(auth_user_ids.length <= PEOPLE_PAGE.logins, badRequest('too many logins for one page'))
+    const rows: LoginMethods[] = []
+    for (const auth_user_id of auth_user_ids) {
+      const methods = new Set<string>()
+      let cursor: string | null = null
+      do {
+        const page = (await ctx.runQuery(components.betterAuth.adapter.findMany, {
+          model: 'account',
+          where: [{ field: 'userId', value: auth_user_id }],
+          paginationOpts: { cursor, numItems: PEOPLE_PAGE.accounts },
+        })) as { page: Array<{ providerId: string }>; isDone: boolean; continueCursor: string }
+        for (const { providerId } of page.page)
+          methods.add(providerId === 'credential' ? 'password' : providerId)
+        cursor = nextOf(page)
+      } while (cursor !== null)
+      rows.push({ auth_user_id, sign_in_methods: [...methods].sort() })
+    }
+    return rows
+  },
+})
 
 /* ---------------------------------------------------------------- listUsers */
 
@@ -304,9 +340,9 @@ export const userPage = platformAction({
 /* -------------------------------------------------------- orphan logins */
 
 /** A Better Auth login that no profile references, so it holds no seat in
- * any organization. It can still sign in and create one, once its address
- * is confirmed (`email_verified`): until then password sign-in refuses it,
- * and identity.ts lets it neither create an organization nor take a seat. */
+ * any organization. It can still create one once its address is confirmed
+ * (`email_verified`); until then identity.ts lets it neither create an
+ * organization nor take a seat. */
 type OrphanLogin = { auth_user_id: string; name: string; email: string; email_verified: boolean }
 
 type OrphanPage = { logins: OrphanLogin[]; next: string | null }
@@ -346,7 +382,11 @@ export const orphanLogins = internalQuery({
   },
 })
 
-export type AdminLoginRow = OrphanLogin & AuthColumns & OwnLogin
+/** `sign_in_methods` are the login's ways in (methodsPage). While its
+ * address is unconfirmed, password sign-in refuses it, but a Google or
+ * Microsoft sign-in still gets a session, which reaches "Confirm your email
+ * address". */
+export type AdminLoginRow = OrphanLogin & AuthColumns & OwnLogin & { sign_in_methods: string[] }
 
 export type AdminLoginPage = { rows: AdminLoginRow[]; next: string | null }
 
@@ -370,15 +410,23 @@ export const orphanLoginPage = platformAction({
       matched.push(...page.logins.filter((l) => matches(`${l.name}\n${l.email}`)))
       next = page.next
     } while (next !== null && matched.length < PEOPLE_PAGE.users)
-    const auth = await authColumns(
-      ctx,
-      matched.map((l) => l.auth_user_id),
+    const ids = matched.map((l) => l.auth_user_id)
+    const auth = await authColumns(ctx, ids)
+    const methods = new Map(
+      (
+        await inParallel(loginBatches(ids), (auth_user_ids) =>
+          ctx.runQuery(internal.adminPeople.methodsPage, { auth_user_ids }),
+        )
+      )
+        .flat()
+        .map((row) => [row.auth_user_id, row.sign_in_methods]),
     )
     return {
       rows: matched.map((l) => ({
         ...l,
         ...(auth.get(l.auth_user_id) ?? NO_AUTH_COLUMNS),
         own_login: l.auth_user_id === ctx.operator.auth_user_id,
+        sign_in_methods: methods.get(l.auth_user_id) ?? [],
       })),
       next,
     }
