@@ -109,9 +109,10 @@ export async function settleScheduled(t: T): Promise<void> {
  * The backend charges a query for every document of its index range that it
  * reads before it has the rows asked for, those a `.filter` rejects
  * included ("Data not returned due to a filter counts as scanned",
- * docs.convex.dev/production/state/limits). convex-test 0.0.58 charges only
- * the rows a query returns, so its transactionLimits never see a filter
- * that passes over large documents. */
+ * docs.convex.dev/production/state/limits). convex-test 0.0.76 charges a
+ * streamed query only for the rows it returns, so its transactionLimits
+ * never see a filter that passes over large documents. It charges a
+ * paginated query for every row it reads. */
 
 /** The syscalls convex-test installs as globalThis.Convex. */
 type Syscalls = {
@@ -209,7 +210,7 @@ export function chargeFilteredReads(): void {
  * The backend can give the documents one transaction inserts one creation
  * time, as the readers that skip the rows they read at a time by id
  * expect (lib/viewReads.ts inSteps, lib/relationPicker.ts scanScope).
- * convex-test 0.0.58 gives each insert a later time than the last. */
+ * convex-test 0.0.76 gives each insert a later time than the last. */
 
 /**
  * Makes every read report creation time `at` for the documents with these
@@ -688,7 +689,7 @@ type AuthComponentCtx = GenericMutationCtx<DataModelFromSchemaDefinition<typeof 
 /**
  * Runs `handler` in one transaction directly over the Better Auth
  * component's own tables, to plant or read rows without loading Better
- * Auth. convex-test 0.0.58 provides runInComponent at runtime but does not
+ * Auth. convex-test 0.0.76 provides runInComponent at runtime but does not
  * declare it.
  */
 export async function runInAuth<R>(

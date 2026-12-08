@@ -118,9 +118,6 @@ async function uploadBackground(
           ...ctx.storage,
           store: async (blob) => {
             const id = await ctx.storage.store(blob)
-            await t.run((inner) =>
-              inner.db.patch(id as never, { contentType: 'image/jpeg' } as never),
-            )
             await afterStore?.()
             return id
           },

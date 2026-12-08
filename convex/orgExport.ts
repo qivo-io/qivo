@@ -16,9 +16,8 @@
  * bounded queries (readBatch, model/orgExportRead.ts) until its part holds
  * about EXPORT_LIMITS.part of JSON or the section ends, compresses the part
  * as one complete raw DEFLATE stream, stores it and commits its id with the
- * new read state (`commitPart`), which schedules the next step. Convex
- * stores a file from an action here, because convex-test stores none from a
- * mutation. A commit the job refuses (it moved on, ended or lost its
+ * new read state (`commitPart`), which schedules the next step. A commit
+ * the job refuses (it moved on, ended or lost its
  * authority) answers false and the step deletes its file; a file whose
  * action died between store and commit has no row, and the orphan sweeps
  * erase it (files.ts reapOrphans, an hour old; model/demoUploads.ts

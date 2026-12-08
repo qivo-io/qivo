@@ -125,10 +125,7 @@ function webpCanvas() {
 
 async function store(t: T, bytes: unknown = jpeg(), mime = 'image/jpeg') {
   return t.run(async (ctx) => {
-    const id = await ctx.storage.store(new Blob([bytes], { type: mime }) as never)
-    // convex-test omits the MIME metadata stored by the real storage service.
-    await ctx.db.patch(id as never, { contentType: mime } as never)
-    return id
+    return await ctx.storage.store(new Blob([bytes], { type: mime }) as never)
   })
 }
 const exists = (t: T, id: Id<'_storage'>) => t.run(async (ctx) => !!(await ctx.storage.get(id)))

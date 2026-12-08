@@ -65,10 +65,7 @@ function jpeg(tag = 0) {
 
 async function storage(t: T, content: unknown = jpeg(), mime = 'image/jpeg') {
   return t.run(async (ctx) => {
-    const id = await ctx.storage.store(new Blob([content], { type: mime }) as never)
-    // convex-test stores Blob bytes and hash but omits real storage's type.
-    await ctx.db.patch(id as never, { contentType: mime } as never)
-    return id
+    return await ctx.storage.store(new Blob([content], { type: mime }) as never)
   })
 }
 const exists = (t: T, id: Id<'_storage'>) => t.run(async (ctx) => !!(await ctx.storage.get(id)))

@@ -80,9 +80,6 @@ async function receive(
           ...ctx.storage,
           store: async (blob) => {
             const id = await ctx.storage.store(blob)
-            await t.run(async (mutation) =>
-              mutation.db.patch(id as never, { contentType: 'image/png' } as never),
-            )
             await afterStore?.(id)
             return id
           },

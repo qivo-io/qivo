@@ -2,9 +2,10 @@
  * Auth hook in lib/oauthProvider.ts), the client management endpoints Qivo
  * does not serve (lib/authRoutes.ts) and the cleanup of clients and
  * counters nobody uses (sweepClients, sweepCounters). Registration runs
- * through the real HTTP handler and Better Auth provider. convex-test 0.0.58
- * reports no client address, so an HTTP registration here counts against the
- * unknown source unless the test reports one (reportRequestMetadata). */
+ * through the real HTTP handler and Better Auth provider. convex-test 0.0.76
+ * reports no client address by default, so an HTTP registration here counts
+ * against the unknown source unless the test reports one
+ * (reportRequestMetadata). */
 /// <reference types="vite/client" />
 import { hashPassword } from 'better-auth/crypto'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -108,8 +109,9 @@ type Syscalls = {
 }
 
 /** Makes the backend report request metadata for each HTTP request until the
- * test ends, which convex-test 0.0.58 cannot do. The returned function sets
- * the fields to report; leaving out `ip` imitates a backend that omits it. */
+ * test ends. The returned function sets the fields to report; leaving out
+ * `ip` imitates a backend that omits it, which convex-test 0.0.76's
+ * withRequestMetadata cannot do, as it always reports the field. */
 function reportRequestMetadata(): (fields: Json) => void {
   const global = globalThis as unknown as { Convex: Syscalls }
   const real = global.Convex
