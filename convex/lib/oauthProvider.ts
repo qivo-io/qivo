@@ -367,9 +367,9 @@ export async function servedServerMetadata(response: Response): Promise<Response
 }
 
 /** The client address the backend reports for the current HTTP request, or
- * null when it reports none. The test runtime (convex-test 0.0.58) cannot
- * report it; every such request then shares one source counter, which only
- * makes the per-source limit stricter. */
+ * null when it reports none, as the test runtime (convex-test 0.0.76) does
+ * unless a test sets one. Every such request then shares one source counter,
+ * which only makes the per-source limit stricter. */
 async function requestAddress(ctx: GenericCtx<DataModel>): Promise<string | null> {
   if (!('getRequestMetadata' in ctx.meta)) return null
   try {

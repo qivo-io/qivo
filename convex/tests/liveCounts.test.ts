@@ -6,7 +6,7 @@
  * writes go on between its steps, and the root part sends neither count to
  * anyone. */
 
-import { getFunctionName, makeFunctionReference } from 'convex/server'
+import { type FunctionReference, getFunctionName, makeFunctionReference } from 'convex/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { ActionCtx } from '../_generated/server'
@@ -245,7 +245,10 @@ describe('live counts', () => {
       runQuery: async (query, ...args) => {
         const name = getFunctionName(query)
         if (name === 'internal/liveCountsBackfill:state' && writes-- > 0) await create(t, f)
-        return await t.query(makeFunctionReference<'query'>(name), args[0])
+        return await t.query<FunctionReference<'query'>>(
+          makeFunctionReference<'query'>(name),
+          args[0],
+        )
       },
     })
 

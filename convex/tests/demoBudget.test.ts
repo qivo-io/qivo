@@ -161,14 +161,6 @@ async function post(t: T, url: string, body: Uint8Array, type = 'image/png', fin
           if (finishLost && getFunctionName(mutation) === finish) throw new Error('connection lost')
           return answer
         }) as ActionCtx['runMutation'],
-        storage: {
-          ...ctx.storage,
-          store: async (blob) => {
-            const id = await ctx.storage.store(blob)
-            await t.run((inner) => inner.db.patch(id as never, { contentType: type } as never))
-            return id
-          },
-        },
       },
       new Request(url, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': type }, body }),
     )

@@ -6,19 +6,16 @@
  * isolate (no node globals leaking into code that will not have them).
  * convex-test must be inlined so its import.meta.glob default and the
  * `global.Convex` syscall proxy are processed by vite inside that VM.
- * Inlining also lets convexTestTableIds apply convex/convex-test#154 to it,
- * so that a query reads only its own table's documents, and lets
- * convexTestActionStorage give an action's file writes transactions of their
- * own. Both projects get the plugins, because some node tests build
- * convex-test backends too. */
+ * Inlining also lets convexTestClock apply convex/convex-test#209 to it, so
+ * that each query and mutation reads the test clock. Both projects get the
+ * plugin, because some node tests build convex-test backends too. */
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig } from 'vitest/config'
-import { convexTestActionStorage } from './scripts/convex-test-action-storage.mjs'
-import { convexTestTableIds } from './scripts/convex-test-table-ids.mjs'
+import { convexTestClock } from './scripts/convex-test-clock.mjs'
 
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-  plugins: [convexTestTableIds(), convexTestActionStorage()],
+  plugins: [convexTestClock()],
   test: {
     /* Runs inside the test environment before the test file is imported,
      * the only hook early enough to plant the deployment settings (SITE_URL

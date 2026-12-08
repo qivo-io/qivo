@@ -167,17 +167,15 @@ nearly every Convex test, because the Convex test helper loads all of
 `convex/`.
 
 The tests run convex-test with
-[convex/convex-test#154](https://github.com/convex/convex-test/pull/154)
-applied, so that a query reads only the documents of its own table.
-`scripts/convex-test-table-ids.mjs` applies it as Vitest loads convex-test, and
+[convex/convex-test#209](https://github.com/convex/convex-test/pull/209)
+applied, so that each query and mutation reads the test clock. Without it,
+two commits in one millisecond of a frozen fake clock put every later
+transaction 1 ms ahead of the test
+([convex/convex-test#192](https://github.com/convex/convex-test/issues/192)).
+`scripts/convex-test-clock.mjs` applies it as Vitest loads convex-test, and
 fails on any convex-test version other than the one it was checked against.
-When an upgrade includes #154, delete that patch as the file says. Otherwise
-check its edits against the new version.
-`scripts/convex-test-action-storage.mjs` likewise gives each file write of an
-action a transaction of its own. Unpatched, convex-test runs it inside any
-other function's open transaction, so two actions that store files at once
-can fail with "Write outside of transaction". Treat it the same way on an
-upgrade.
+When an upgrade fixes #192, delete that patch as the file says. Otherwise
+check its edit against the new version.
 
 Do not run full gates concurrently across agents. `npm run test:contract`, demo
 reset/seed commands and browser smoke tools can write to a backend; they are

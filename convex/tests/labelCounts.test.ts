@@ -6,6 +6,7 @@
 
 import {
   type FunctionArgs,
+  type FunctionReference,
   type FunctionReturnType,
   getFunctionName,
   makeFunctionReference,
@@ -499,7 +500,10 @@ describe('label counts', () => {
               await toggle(t, f, task.id, a, on)
             }
           }
-          return await t.query(makeFunctionReference<'query'>(name), args[0])
+          return await t.query<FunctionReference<'query'>>(
+            makeFunctionReference<'query'>(name),
+            args[0],
+          )
         },
       }
     }
@@ -561,7 +565,10 @@ describe('label counts', () => {
         {
           runQuery: async (query, ...args) => {
             queries++
-            return await t.query(makeFunctionReference<'query'>(getFunctionName(query)), args[0])
+            return await t.query<FunctionReference<'query'>>(
+              makeFunctionReference<'query'>(getFunctionName(query)),
+              args[0],
+            )
           },
         },
         org_id,

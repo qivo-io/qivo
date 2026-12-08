@@ -7,6 +7,7 @@
 
 import {
   type FunctionArgs,
+  type FunctionReference,
   type FunctionReturnType,
   getFunctionName,
   makeFunctionReference,
@@ -395,7 +396,10 @@ describe('team counts', () => {
               await (member ? add : remove)(t, f, team, f.user.id)
             }
           }
-          return await t.query(makeFunctionReference<'query'>(name), args[0])
+          return await t.query<FunctionReference<'query'>>(
+            makeFunctionReference<'query'>(name),
+            args[0],
+          )
         },
       }
     }
@@ -464,7 +468,10 @@ describe('team counts', () => {
         {
           runQuery: async (query, ...args) => {
             queries++
-            return await t.query(makeFunctionReference<'query'>(getFunctionName(query)), args[0])
+            return await t.query<FunctionReference<'query'>>(
+              makeFunctionReference<'query'>(getFunctionName(query)),
+              args[0],
+            )
           },
         },
         before,

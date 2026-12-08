@@ -29,9 +29,7 @@ afterEach(() => {
 
 async function file(t: T, mime = 'image/webp') {
   return t.run(async (ctx) => {
-    const id = await ctx.storage.store(new Blob([uuid()], { type: mime }) as never)
-    await ctx.db.patch(id as never, { contentType: mime } as never)
-    return id
+    return await ctx.storage.store(new Blob([uuid()], { type: mime }) as never)
   })
 }
 async function libraryImage(t: T) {

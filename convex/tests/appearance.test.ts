@@ -1,6 +1,5 @@
 /* Account appearance uses real registered queries, mutations and HTTP handlers.
- * The upload route's sole storage shim supplies the contentType convex-test
- * omits; file ownership, token checks, cleanup and gateway lookup stay real. */
+ * File ownership, token checks, cleanup and gateway lookup stay real. */
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, components, internal } from '../_generated/api'
@@ -169,9 +168,6 @@ async function uploadRequest(
           ...ctx.storage,
           store: async (blob) => {
             const id = await ctx.storage.store(blob)
-            await t.run(async (mutation) =>
-              mutation.db.patch(id as never, { contentType: blob.type } as never),
-            )
             await options.afterStore?.(id)
             return id
           },
@@ -942,10 +938,7 @@ describe('private custom background gateway', () => {
 
     const bytes = webp(960, 540)
     const replacement = await t.run(async (ctx) => {
-      const stored = await ctx.storage.store(new Blob([bytes], { type: 'image/webp' }) as never)
-      // convex-test omits this storage metadata; production storage supplies it.
-      await ctx.db.patch(stored as never, { contentType: 'image/webp' } as never)
-      return stored
+      return await ctx.storage.store(new Blob([bytes], { type: 'image/webp' }) as never)
     })
     expect(
       await t.mutation(internal.backgroundPreviews.attach, {
