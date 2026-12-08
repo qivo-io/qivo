@@ -293,8 +293,10 @@ export const userPage = platformAction({
 /* -------------------------------------------------------- orphan logins */
 
 /** A Better Auth login that no profile references, so it holds no seat in
- * any organization. It can still sign in and create one. */
-type OrphanLogin = { auth_user_id: string; name: string; email: string }
+ * any organization. It can still sign in and create one, once its address
+ * is confirmed (`email_verified`): until then password sign-in refuses it,
+ * and identity.ts lets it neither create an organization nor take a seat. */
+type OrphanLogin = { auth_user_id: string; name: string; email: string; email_verified: boolean }
 
 type OrphanPage = { logins: OrphanLogin[]; next: string | null }
 
@@ -311,7 +313,7 @@ export const orphanLogins = internalQuery({
         maximumBytesRead: PEOPLE_PAGE.bytes,
       },
     })) as {
-      page: Array<{ _id: string; name: string; email: string }>
+      page: Array<{ _id: string; name: string; email: string; emailVerified: boolean }>
       isDone: boolean
       continueCursor: string
     }
@@ -321,7 +323,13 @@ export const orphanLogins = internalQuery({
         .query('profiles')
         .withIndex('by_auth', (q) => q.eq('auth_user_id', user._id))
         .first()
-      if (seat === null) logins.push({ auth_user_id: user._id, name: user.name, email: user.email })
+      if (seat === null)
+        logins.push({
+          auth_user_id: user._id,
+          name: user.name,
+          email: user.email,
+          email_verified: user.emailVerified,
+        })
     }
     return { logins, next: nextOf(page) }
   },

@@ -66,9 +66,10 @@ export function Users() {
     )
     .filter((user) => {
       const hasLogin = 'profile_id' in user ? user.has_login : true
+      const confirmed = 'profile_id' in user || user.email_verified
       if (status === 'banned') return isBanned(user.banned_until)
       if (status === 'no-login') return !hasLogin
-      if (status === 'can-sign-in') return hasLogin && !isBanned(user.banned_until)
+      if (status === 'can-sign-in') return hasLogin && confirmed && !isBanned(user.banned_until)
       return true
     })
     .sort((a, b) => {
@@ -230,6 +231,9 @@ export function Users() {
                                 </Badge>
                               )}
                               {seat && !seat.has_login && <Badge kind="muted">no login</Badge>}
+                              {!('profile_id' in user) && !user.email_verified && (
+                                <Badge kind="muted">unconfirmed address</Badge>
+                              )}
                               {banned && <Badge kind="danger">banned</Badge>}
                             </div>
                           </TableCell>

@@ -42,6 +42,7 @@ const LOGINS: OrphanLoginRow[] = [
     auth_user_id: 'u-spare',
     name: 'Spare',
     email: 'spare@leftover.test',
+    email_verified: true,
     last_sign_in_at: '2026-12-01T10:00:00.000Z',
     banned_until: null,
   },
@@ -49,8 +50,18 @@ const LOGINS: OrphanLoginRow[] = [
     auth_user_id: 'u-loose',
     name: 'Loose',
     email: 'loose@leftover.test',
+    email_verified: true,
     last_sign_in_at: null,
     banned_until: '9999-12-31T00:00:00.000Z',
+  },
+  // signed up, and has not confirmed the address yet
+  {
+    auth_user_id: 'u-fresh',
+    name: 'Fresh',
+    email: 'fresh@leftover.test',
+    email_verified: false,
+    last_sign_in_at: null,
+    banned_until: null,
   },
 ]
 
@@ -125,10 +136,12 @@ const pick = (label: string, value: string) => {
 
 describe('the Users page', () => {
   it('lists the logins with no organization after every organization, with the actions a login has', () => {
-    expect(names()).toEqual(['Bo', 'Ada', 'Loose', 'Spare'])
-    expect(summary()).toBe('4 accounts, 2 with no organization')
+    expect(names()).toEqual(['Bo', 'Ada', 'Fresh', 'Loose', 'Spare'])
+    expect(summary()).toBe('5 accounts, 3 with no organization')
     expect(row('Loose').textContent).toContain('No organization')
     expect(row('Loose').textContent).toContain('banned')
+    expect(row('Fresh').textContent).toContain('unconfirmed address')
+    expect(row('Spare').textContent).not.toContain('unconfirmed address')
     expect(buttons('Loose')).toEqual(['Recovery link', 'Unban'])
     expect(buttons('Spare')).toEqual(['Recovery link', 'Ban'])
     expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link', 'Ban'])
@@ -149,11 +162,12 @@ describe('the Users page', () => {
     const role = 'Filter users by role'
     const access = 'Filter users by access'
     await pick(role, 'none')
-    expect(names()).toEqual(['Loose', 'Spare'])
-    expect(summary()).toBe('2 accounts matching your filters')
+    expect(names()).toEqual(['Fresh', 'Loose', 'Spare'])
+    expect(summary()).toBe('3 accounts matching your filters')
     await pick(role, 'user')
     expect(names()).toEqual(['Ada'])
     await pick(role, 'all')
+    // Password sign-in refuses an unconfirmed address.
     await pick(access, 'can-sign-in')
     expect(names()).toEqual(['Ada', 'Spare'])
     await pick(access, 'no-login')

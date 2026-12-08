@@ -462,7 +462,8 @@ async function allOrphans(asOp: Operator, search: string) {
 }
 
 /* Two logins that hold no seat: Loose, banned for good, and Spare, which has
- * Better Auth's admin role and one session. */
+ * Better Auth's admin role and one session, and has not confirmed its
+ * address. */
 async function orphanFixture(t: T) {
   const now = Date.now()
   const sessionCreated = now - 5000
@@ -478,7 +479,7 @@ async function orphanFixture(t: T) {
     const spare = await ctx.db.insert('user', {
       name: 'Spare',
       email: 'spare@leftover.test',
-      emailVerified: true,
+      emailVerified: false,
       createdAt: now,
       updatedAt: now,
       role: 'admin',
@@ -495,7 +496,7 @@ async function orphanFixture(t: T) {
 }
 
 describe("the Users page's logins with no seat", () => {
-  it('returns every login no profile references, with its ban and last sign-in, and narrows on search', async () => {
+  it('returns every login no profile references, with its confirmation, ban and last sign-in, and narrows on search', async () => {
     const t = newT()
     await peopleFixture(t)
     const asOp = await operator(t)
@@ -509,6 +510,7 @@ describe("the Users page's logins with no seat", () => {
         auth_user_id: loose,
         name: 'Loose',
         email: 'loose@leftover.test',
+        email_verified: true,
         last_sign_in_at: null,
         banned_until: '9999-12-31T00:00:00.000Z',
       },
@@ -516,6 +518,7 @@ describe("the Users page's logins with no seat", () => {
         auth_user_id: spare,
         name: 'Spare',
         email: 'spare@leftover.test',
+        email_verified: false,
         last_sign_in_at: new Date(sessionCreated).toISOString(),
         banned_until: null,
       },
