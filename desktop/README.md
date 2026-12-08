@@ -346,16 +346,25 @@ Local HTTPS proxy tests also verify trusted certificates and reject untrusted
 certificates and hostname mismatches without disabling TLS verification.
 Remove the override once electron-builder's dependency tree no longer needs it.
 
-The root package also overrides `minimatch` to `11.0.9` for every package
+The root package also overrides `minimatch` to `11.0.12` for every package
 that asks for a version from 7.0.0 up to 11.0.0, the versions open to
 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249).
+Version 11.0.12 also fixes
+[GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)
+of versions 11.0.6 to 11.0.9, where a `__proto__` key in the options of one
+`minimatch()` call changes the cached matcher that later calls with the same
+pattern get.
 `app-builder-lib` asks for `^10.2.5` and `@electron/universal` for `^9.0.3`,
 and no electron-builder 26 release asks for version 11. Version 11 removes
 `makeRe()`, the `AST` class and the regular expressions in `Minimatch.set`.
 Neither package uses them. `app-builder-lib` builds `Minimatch` objects with
 `dot: true`, calls `match()` with and without `partial`, and tells a literal
 pattern from a glob by the strings in `set`, which version 11 keeps for
-literal path portions. `@electron/universal` calls `minimatch()` with
+literal path portions. The releases after 11.0.9 change the matcher cache
+that `minimatch()` keeps, the checks of its limit options and `unescape()`,
+and match `**` patterns faster. `app-builder-lib` makes its `Minimatch`
+objects itself, outside that cache, sets no limit option and calls no
+`unescape()`. `@electron/universal` calls `minimatch()` with
 `matchBase: true` and runs only for macOS universal builds, which Qivo does
 not make. The minimatch 3 and 5 copies of other build packages are older than
 the advisory's range and stay. Remove the override once no package in
