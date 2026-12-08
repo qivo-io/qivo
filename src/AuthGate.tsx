@@ -50,11 +50,7 @@ import { leaveDeliberately, pageLeaving, useUnsaved } from './lib/leaveGuard'
 import { LOAD_FAULT_TEXT, loadFailureText } from './lib/loadFailure'
 import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
-import {
-  forgetProviderSignIn,
-  PROVIDER_SIGN_IN_MS,
-  startProviderSignIn,
-} from './lib/providerSignIn'
+import { endProviderSignIn, PROVIDER_SIGN_IN_MS, startProviderSignIn } from './lib/providerSignIn'
 import { addressedTask } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
 import { beginUpdateBlock, isUpdateBlocked, useUpdateBlocker } from './lib/updateSafety'
@@ -587,17 +583,19 @@ export function AuthGate() {
     [],
   )
 
-  /* Leaves the provider sign-in the desktop app waits for, when it waits.
-     Its return must sign nobody in once the person has chosen another way,
-     so the window forgets that sign-in and asks the shell to begin a new
-     one in its place, which makes the shell drop the old return. */
-  function leaveDesktopWait() {
-    if (!desktopWait.current) return
-    clearTimeout(desktopWait.current)
+  /* Ends the provider sign-in this browser started and has not finished,
+     also one that a reload or a new window lost track of. Its return must
+     sign nobody in once the person has chosen another way, so the browser
+     forgets that sign-in, and the desktop app asks the shell to begin a new
+     one in its place, which makes the shell drop the old return. Answers
+     endProviderSignIn's answer. */
+  function leaveProviderSignIn() {
+    if (desktopWait.current) clearTimeout(desktopWait.current)
     desktopWait.current = null
     setWaiting('')
-    forgetProviderSignIn()
-    void window.qivoDesktop?.auth.beginOAuth().catch(() => {})
+    const ended = endProviderSignIn()
+    if (ended !== null) void window.qivoDesktop?.auth.beginOAuth().catch(() => {})
+    return ended
   }
 
   async function submit(e: React.FormEvent) {
@@ -605,7 +603,16 @@ export function AuthGate() {
     // A provider sign-in that is starting signs out first, and that
     // sign-out's answer would clear the session this one stores.
     if (oauth || busy) return
-    leaveDesktopWait()
+    const ended = leaveProviderSignIn()
+    // a failed attempt says so, since the person may still finish that one
+    const failed = (message: string) => {
+      showError(message, 'form')
+      if (ended !== null)
+        setNote(
+          `The ${ended === 'azure' ? 'Microsoft' : ended === 'google' ? 'Google' : 'Google or Microsoft'} sign-in you started in your browser has ended.`,
+        )
+      setBusy(false)
+    }
     setBusy(true)
     clearMessages()
     if (mode === 'up') {
@@ -628,17 +635,9 @@ export function AuthGate() {
         }),
       ).catch(() => null)
       setShowPw(false)
-      if (!answer) {
-        showError(UNANSWERED_TEXT, 'form')
-        setBusy(false)
-        return
-      }
+      if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
-      if (error) {
-        showError(authErrorText(error, 'Sign-up failed. Try again.'), 'form')
-        setBusy(false)
-        return
-      }
+      if (error) return failed(authErrorText(error, 'Sign-up failed. Try again.'))
       // email verification is on, so there is no session yet — say so instead
       // of dropping the user on a blank screen
       if (!data?.token) {
@@ -659,17 +658,9 @@ export function AuthGate() {
         authClient.signIn.email({ email: asciiEmail(email), password, fetchOptions: { signal } }),
       ).catch(() => null)
       setShowPw(false)
-      if (!answer) {
-        showError(UNANSWERED_TEXT, 'form')
-        setBusy(false)
-        return
-      }
+      if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
-      if (error) {
-        showError(authErrorText(error, 'Sign-in failed. Try again.'), 'form')
-        setBusy(false)
-        return
-      }
+      if (error) return failed(authErrorText(error, 'Sign-in failed. Try again.'))
       // The OAuth provider resumes authorization after password login. Its
       // client follows that validated redirect; do not mount the planner meanwhile.
       if (connection && data?.redirect && data.url) return
@@ -695,7 +686,7 @@ export function AuthGate() {
       showError(CONNECTION_REQUEST_INVALID, 'oauth')
       return
     }
-    leaveDesktopWait()
+    leaveProviderSignIn()
     setOauth(provider)
     try {
       // A session the browser holds ends first, so a sign-in that fails on
@@ -712,6 +703,7 @@ export function AuthGate() {
       const desktop = window.qivoDesktop
       const callbackURL = startProviderSignIn(
         desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL,
+        provider,
       )
       const { data, error } = await withinRequestBudget((signal) =>
         authClient.signIn.social({

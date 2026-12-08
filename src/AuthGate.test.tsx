@@ -5,7 +5,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Seatless } from '../convex/lib/workspaceJoin'
-import { claimProviderReturn, type ProviderReturn, SIGN_IN_PARAM } from './lib/providerSignIn'
+import {
+  claimProviderReturn,
+  type ProviderReturn,
+  SIGN_IN_PARAM,
+  startProviderSignIn,
+} from './lib/providerSignIn'
 
 /* The gate with the auth client, the store and the workspace code replaced.
    Each test starts signed out, so every auth call answers without a session
@@ -87,6 +92,8 @@ let root: Root
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  // a provider sign-in an earlier test started lives in storage
+  localStorage.clear()
   auth.session = { data: null, error: null }
   auth.getSession.mockReset()
   auth.getSession.mockImplementation(async () => auth.session)
@@ -554,6 +561,38 @@ describe('a provider sign-in', () => {
     // the one it would hand the return of
     expect(claimProviderReturn(null)).toBe('foreign')
     expect(shell.beginOAuth).toHaveBeenCalledTimes(2)
+  })
+
+  /* A reload, or a window the desktop app made anew, loses track of the
+     sign-in it waited for, while the browser and the shell keep it. */
+  it('ends a provider sign-in started before the page loaded when a password sign-in starts', async () => {
+    const shell = desktopShell()
+    startProviderSignIn('http://localhost:3000/app?desktop_auth=s', 'google')
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'correct horse')
+    await submit(field('auth-email'))
+    expect(claimProviderReturn(null)).toBe('foreign')
+    expect(shell.beginOAuth).toHaveBeenCalledOnce()
+  })
+
+  it('says that a failed password attempt ended the provider sign-in that was waiting', async () => {
+    desktopShell()
+    await render()
+    await press('[data-oauth-azure]')
+    await vi.waitFor(() => expect(waitingNote()).toBeDefined())
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'wrong horse')
+    await submit(field('auth-email'))
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        'Wrong email or password.',
+      ),
+    )
+    expect(container.textContent).toContain(
+      'The Microsoft sign-in you started in your browser has ended.',
+    )
   })
 
   it('in the desktop app starts a provider sign-in again while it waits', async () => {

@@ -12,19 +12,22 @@ const PENDING_KEY = 'qivo:provider-sign-in'
 /** How long a provider sign-in this browser started waits for its return. */
 export const PROVIDER_SIGN_IN_MS = 10 * 60_000
 
-type Pending = { value: string; at: number }
+type Provider = 'azure' | 'google'
+type Pending = { value: string; at: number; provider?: Provider }
 type AuthClient = ReturnType<typeof createAuthSession>['authClient']
 
 /** Starts a Google or Microsoft sign-in in this browser, in place of any
     earlier one, and answers the address its return goes to. In the desktop
     app that is `returnURL` unchanged, because the shell checks the return by
-    its own state and loads it into the window without the value. Throws when
-    the browser refuses storage. */
-export function startProviderSignIn(returnURL: string): string {
+    its own state and loads it into the window without the value. `provider`
+    names the sign-in when it ends early (endProviderSignIn). Throws when the
+    browser refuses storage. */
+export function startProviderSignIn(returnURL: string, provider?: Provider): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const pending: Pending = {
     value: Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''),
     at: Date.now(),
+    provider,
   }
   localStorage.setItem(PENDING_KEY, JSON.stringify(pending))
   if (window.qivoDesktop) return returnURL
@@ -43,21 +46,37 @@ function readPending(): Pending | null {
       typeof pending.value === 'string' &&
       'at' in pending &&
       typeof pending.at === 'number'
-      ? { value: pending.value, at: pending.at }
+      ? {
+          value: pending.value,
+          at: pending.at,
+          provider:
+            'provider' in pending && (pending.provider === 'azure' || pending.provider === 'google')
+              ? pending.provider
+              : undefined,
+        }
       : null
   } catch {
     return null
   }
 }
 
-/** Forgets this browser's pending provider sign-in, so that its return
-    signs nobody in (claimProviderReturn answers `foreign`). */
-export function forgetProviderSignIn() {
+function forgetPending() {
   try {
     localStorage.removeItem(PENDING_KEY)
   } catch {
     // The browser can deny storage access in a private context.
   }
+}
+
+/** Ends this browser's pending provider sign-in, so that its return signs
+    nobody in (claimProviderReturn answers `foreign`). Answers the provider
+    it was for, '' when its record names none, or null when there was no
+    sign-in to end. */
+export function endProviderSignIn(): Provider | '' | null {
+  const pending = readPending()
+  if (!pending) return null
+  forgetPending()
+  return pending.provider ?? ''
 }
 
 /** Whose a return carrying `carried` is. `ours` is this browser's pending
@@ -70,9 +89,9 @@ export function claimProviderReturn(carried: string | null): 'ours' | 'late' | '
   const pending = readPending()
   if (!pending) return 'foreign'
   const ranOut = Date.now() - pending.at > PROVIDER_SIGN_IN_MS
-  if (ranOut) forgetProviderSignIn()
+  if (ranOut) forgetPending()
   if (carried !== (window.qivoDesktop ? null : pending.value)) return 'foreign'
-  forgetProviderSignIn()
+  forgetPending()
   return ranOut ? 'late' : 'ours'
 }
 
