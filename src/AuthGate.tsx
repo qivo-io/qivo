@@ -673,7 +673,10 @@ export function AuthGate() {
       if (connection && data?.redirect && data.url) return
       rememberAccount((data as { user?: SessionUser } | null)?.user)
     }
-    await load()
+    // the session read gets the request deadline and ends on the card
+    await openSession(() => mounted.current).catch((e) => {
+      if (mounted.current) sessionUnread(e)
+    })
     setBusy(false)
   }
 

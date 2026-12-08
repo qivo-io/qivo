@@ -242,6 +242,26 @@ describe('a password request that gets no answer', () => {
     },
   )
 
+  it('ends on the card when the session read after a sign-in does not finish within 15 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    auth.signIn.mockResolvedValueOnce({
+      data: { user: { email: 'ada@example.com', emailVerified: true } },
+      error: null,
+    })
+    // the first read, as the screen opens, finds no session
+    auth.getSession
+      .mockImplementationOnce(async () => auth.session)
+      .mockReturnValueOnce(new Promise(() => {}))
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'correct horse')
+    await submit(field('auth-email'))
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+    expect(container.textContent).toContain("Couldn't reach Qivo")
+    expect(container.textContent).toContain('Check your connection, then try again.')
+  })
+
   it('says so when a sign-in does not finish within 15 seconds', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     auth.signIn.mockReturnValueOnce(new Promise(() => {}))
