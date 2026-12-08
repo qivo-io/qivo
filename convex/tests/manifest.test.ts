@@ -98,7 +98,7 @@ admin:auditLog query public {"type":"object","value":{"limit":{"fieldType":{"typ
 admin:isOperator query public {"type":"object","value":{}}
 admin:promoteOrgAdmin mutation public {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false}}}
 admin:removeOperator mutation internal {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false}}}
-adminAuth:banUser action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true}}}
+adminAuth:banUser action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true},"profile_id":{"fieldType":{"type":"string"},"optional":true}}}
 adminAuth:createBreakGlass action public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false},"name":{"fieldType":{"type":"string"},"optional":true}}}
 adminAuth:deleteOrphanLogin mutation internal {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false}}}
 adminAuth:insertBreakGlass mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false},"name":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":false},"actor":{"fieldType":{"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false}}},"optional":false}}}
@@ -106,10 +106,11 @@ adminAuth:logAction mutation internal {"type":"object","value":{"actor_auth_id":
 adminAuth:operatorCheck query internal {"type":"object","value":{}}
 adminAuth:profilesByEmail query internal {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false}}}
 adminAuth:purgeLoginTokens mutation internal {"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
-adminAuth:recoveryLink action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true}}}
+adminAuth:recoveryLink action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true},"profile_id":{"fieldType":{"type":"string"},"optional":true}}}
 adminAuth:removeAuthUser mutation internal {"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
+adminAuth:seatById query internal {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false}}}
 adminAuth:seatsOfLogin query internal {"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
-adminAuth:unbanUser action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true}}}
+adminAuth:unbanUser action public {"type":"object","value":{"email":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":true},"profile_id":{"fieldType":{"type":"string"},"optional":true}}}
 adminBilling:assignPlan mutation public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"plan_id":{"fieldType":{"type":"string"},"optional":false}}}
 adminBilling:connectPlan mutation internal {"type":"object","value":{"plan_id":{"fieldType":{"type":"string"},"optional":false},"polar_product_id":{"fieldType":{"type":"string"},"optional":false},"api_meter_id":{"fieldType":{"type":"string"},"optional":false},"storage_meter_id":{"fieldType":{"type":"string"},"optional":false},"actor":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false}}}
 adminBilling:grantComplimentary mutation public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"months":{"fieldType":{"type":"number"},"optional":false}}}

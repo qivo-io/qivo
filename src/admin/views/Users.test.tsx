@@ -155,14 +155,14 @@ describe('the Users page', () => {
     expect(buttons('Ada')).toEqual(['Make org admin', 'Recovery link'])
   })
 
-  it("acts on a login with no organization by its id, and on a seat's login by its address", async () => {
+  it('names the login of a row with no organization, and the seat of a seat row', async () => {
     await click('Loose', 'Recovery link')
     await click('Loose', 'Unban')
     await click('Ada', 'Recovery link')
     expect(sent).toEqual([
       ['adminAuth:recoveryLink', { email: 'loose@leftover.test', auth_user_id: 'u-loose' }],
       ['adminAuth:unbanUser', { email: 'loose@leftover.test', auth_user_id: 'u-loose' }],
-      ['adminAuth:recoveryLink', { email: 'ada@pine.test' }],
+      ['adminAuth:recoveryLink', { email: 'ada@pine.test', profile_id: 'p-ada' }],
     ])
   })
 

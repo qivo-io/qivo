@@ -271,6 +271,74 @@ describe('a ban', () => {
       ['recovery_link', undefined, undefined, { email: 'anna@xn--bcher-kva.de' }],
     ])
   })
+
+  it("acts on the login a seat's row names by the seat, whatever other login shares its address", async () => {
+    const t = newAuthT()
+    const op = await plantOperator(t)
+    const f = await withOrg(t)
+    // One person with two logins, each holding a seat in its own
+    // organization: a password login under the punycode spelling, and a
+    // Google or Microsoft login under the Unicode one.
+    const password = await plantLogin(t, 'anna@xn--bcher-kva.de')
+    const provider = await plantLogin(t, 'anna@bücher.de')
+    const seat = (org_id: string, auth_user_id?: string) =>
+      plantSeat(t, { org_id, name: 'Anna', email: 'anna@xn--bcher-kva.de', auth_user_id })
+    const passwordSeat = await seat(f.org.id, password._id)
+    const providerSeat = await seat(f.otherOrg.id, provider._id)
+    const pending = await plantSeat(t, { org_id: f.org.id, email: 'pending@testbed.test' })
+    const banUser = vi.fn(async () => ({}))
+    const unbanUser = vi.fn(async () => ({}))
+    const getAuth = vi
+      .spyOn(authComponent, 'getAuth')
+      .mockResolvedValue({ auth: { api: { banUser, unbanUser } }, headers: new Headers() } as never)
+    const asOp = t.withIdentity({ subject: op.userId })
+    const address = 'anna@xn--bcher-kva.de'
+    await asOp.action(api.adminAuth.banUser, { email: address, profile_id: providerSeat.id })
+    await asOp.action(api.adminAuth.unbanUser, { email: address, profile_id: providerSeat.id })
+    await expectRefusal(
+      asOp.action(api.adminAuth.banUser, { email: 'pending@testbed.test', profile_id: pending.id }),
+      'not_found',
+      /that seat has no login/,
+    )
+    await expectRefusal(
+      asOp.action(api.adminAuth.banUser, {
+        email: address,
+        profile_id: providerSeat.id,
+        auth_user_id: password._id,
+      }),
+      'bad_request',
+      /name a login or a seat, not both/,
+    )
+    getAuth.mockRestore()
+    const { link } = await asOp.action(api.adminAuth.recoveryLink, {
+      email: address,
+      profile_id: passwordSeat.id,
+    })
+    await expectRefusal(
+      asOp.action(api.adminAuth.recoveryLink, { email: address, profile_id: providerSeat.id }),
+      'rule',
+      /cannot get a password login, so it has no recovery link/,
+    )
+
+    const call = (userId: string) => [{ body: { userId }, headers: expect.any(Headers) }]
+    expect(banUser.mock.calls).toEqual([call(provider._id)])
+    expect(unbanUser.mock.calls).toEqual([call(provider._id)])
+    const token = /\/reset-password\/([A-Za-z0-9_-]+)/.exec(link)?.[1]
+    const reset = await runInAuth(t, async (ctx) =>
+      (await ctx.db.query('verification').collect()).find(
+        (row) => row.identifier === `reset-password:${token}`,
+      ),
+    )
+    expect(reset?.value).toBe(password._id)
+    // each audit row names the seat its row named
+    expect(
+      (await auditRows(t)).map((r) => [r.action, r.target_org_id, r.target_profile_id, r.detail]),
+    ).toEqual([
+      ['ban', f.otherOrg.id, providerSeat.id, { email: 'anna@bücher.de' }],
+      ['unban', f.otherOrg.id, providerSeat.id, { email: 'anna@bücher.de' }],
+      ['recovery_link', f.org.id, passwordSeat.id, { email: address }],
+    ])
+  })
 })
 
 describe('recoveryLink — the one-shot capture', () => {

@@ -1,9 +1,11 @@
 /* Shared operator user actions. Convex enforces permissions; auth actions
    manage login accounts. Recovery links reach the view once via LinkReveal.
    The organization page passes promote={false}, because its role select
-   already makes people org admins. A login that holds no seat has no
-   profileId or orgRole, so it gets only the login's actions, and passes
-   authUserId so that they act on that login and no other with its address.
+   already makes people org admins. The login's actions act on the row's own
+   login and no other login with its address: a seat's row names its seat
+   (profileId), and a login that holds no seat, which has no profileId or
+   orgRole and so gets only the login's actions, names the login
+   (authUserId).
    An operator's own login (ownLogin) gets no Ban: Better Auth refuses a
    self-ban. */
 import { useState } from 'react'
@@ -39,6 +41,8 @@ export function UserActions({
 }) {
   const [busy, setBusy] = useState('')
   useUpdateBlocker(!!busy)
+
+  const row = authUserId !== undefined ? { auth_user_id: authUserId } : { profile_id: profileId }
 
   const run = (label: string, fn: () => Promise<void>) => {
     const releaseUpdateBlock = beginUpdateBlock()
@@ -84,11 +88,7 @@ export function UserActions({
           title="One-time password reset link"
           onClick={() =>
             run('link', async () => {
-              const { link } = await authAction({
-                action: 'recovery_link',
-                email,
-                auth_user_id: authUserId,
-              })
+              const { link } = await authAction({ action: 'recovery_link', email, ...row })
               if (link) onLink(link)
             })
           }
@@ -109,11 +109,7 @@ export function UserActions({
           title={banned ? 'Lift the sign-in ban' : 'Block this account from signing in'}
           onClick={() =>
             run('ban', async () => {
-              await authAction({
-                action: banned ? 'unban' : 'ban',
-                email,
-                auth_user_id: authUserId,
-              })
+              await authAction({ action: banned ? 'unban' : 'ban', email, ...row })
               onChanged()
             })
           }

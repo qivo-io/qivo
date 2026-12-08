@@ -152,9 +152,10 @@ export const setMemberRole = (profileId: string, role: InviteRole): Promise<null
 export const signupLink = (): string => `${location.origin}/app#signup`
 
 // Auth-account operations run as session-bound Convex actions (the server
-// re-verifies the caller as a platform operator and audits as them). With
-// auth_user_id, a login action acts on that login rather than the address's.
-type LoginAction = { email: string; auth_user_id?: string }
+// re-verifies the caller as a platform operator and audits as them). A login
+// action acts on the login of the row, named by auth_user_id for a login with
+// no seat or by the seat's profile_id, rather than on the address's.
+type LoginAction = { email: string; auth_user_id?: string; profile_id?: string }
 type AuthAction =
   | ({ action: 'recovery_link' | 'ban' | 'unban' } & LoginAction)
   | { action: 'create_break_glass'; org_id: string; email: string; name?: string }
@@ -165,6 +166,7 @@ export async function authAction(body: AuthAction): Promise<{ ok?: boolean; link
       const login: LoginAction = {
         email: body.email,
         ...(body.auth_user_id !== undefined ? { auth_user_id: body.auth_user_id } : {}),
+        ...(body.profile_id !== undefined ? { profile_id: body.profile_id } : {}),
       }
       if (body.action === 'recovery_link') return await runAction(api.adminAuth.recoveryLink, login)
       if (body.action === 'ban') return await runAction(api.adminAuth.banUser, login)
