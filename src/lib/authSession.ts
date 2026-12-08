@@ -26,7 +26,7 @@ const UNANSWERED = Symbol('unanswered')
 /** Whether an HTTP status is the auth service's answer that the session does
     not exist or may not be used. Any other failure, such as a fault, a rate
     limit or a proxy's 404, is no answer about the session. */
-const refusesSession = (status: number) => status === 401 || status === 403
+export const refusesSession = (status: number) => status === 401 || status === 403
 
 /** Whether a thrown request failed in the browser itself, such as storage
     that is full, rather than on the network. Fetch reports a network failure
@@ -296,6 +296,13 @@ export function createAuthSession(
     return signingOut
   }
 
+  /** Signs this page out as signOut does when its jar holds a credential,
+      and sends nothing when it holds none, such as after a sign-out, whose
+      answer leaves the jar's cookies empty. */
+  function signOutIfHeld(): Promise<void> {
+    return /=[^;]/.test(authClient.getCookie()) ? signOut() : Promise.resolve()
+  }
+
   /** Sends the sign-out and drops this page's Convex sign-in whatever the
       server answers. It leaves storage to the plugin, which clears the
       prefix as the request leaves. When the server completes the sign-out,
@@ -331,5 +338,5 @@ export function createAuthSession(
     }
   }
 
-  return { authClient, armConvexAuth, signOut, clearLocalSession, onSignedIn }
+  return { authClient, armConvexAuth, signOut, signOutIfHeld, clearLocalSession, onSignedIn }
 }

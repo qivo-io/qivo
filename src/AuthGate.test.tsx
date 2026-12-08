@@ -5,14 +5,16 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Seatless } from '../convex/lib/workspaceJoin'
-import { claimProviderReturn, SIGN_IN_PARAM } from './lib/providerSignIn'
+import { claimProviderReturn, type ProviderReturn, SIGN_IN_PARAM } from './lib/providerSignIn'
 
 /* The gate with the auth client, the store and the workspace code replaced.
    Each test starts signed out, so every auth call answers without a session
    until the test signs someone in. */
 
 type AuthCall = (args: object) => Promise<object>
-type SessionResult = { data: { session: object; user: object } | null; error: null }
+type SessionResult =
+  | { data: { session: object; user: object } | null; error: null }
+  | { data: null; error: { status: number; message: string } }
 const auth = vi.hoisted(() => ({
   session: { data: null, error: null } as SessionResult,
   signIn: vi.fn<AuthCall>(async () => ({
@@ -27,9 +29,10 @@ const auth = vi.hoisted(() => ({
   social: vi.fn<(args: { callbackURL: string; errorCallbackURL: string }) => Promise<object>>(
     async () => ({ data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null }),
   ),
-  // whether the address held a provider return that signed nobody in
-  handleOAuthReturn: vi.fn(async () => false),
+  // what the provider return in the address came to
+  handleOAuthReturn: vi.fn<(refused: boolean) => Promise<ProviderReturn>>(async () => 'none'),
   signOut: vi.fn<() => Promise<void>>(async () => {}),
+  signOutIfHeld: vi.fn<() => Promise<void>>(async () => {}),
 }))
 vi.mock('./lib/auth', () => ({
   authClient: {
@@ -41,6 +44,7 @@ vi.mock('./lib/auth', () => ({
   },
   handleOAuthReturn: auth.handleOAuthReturn,
   signOut: auth.signOut,
+  signOutIfHeld: auth.signOutIfHeld,
 }))
 vi.mock('./lib/convex', () => ({ convex: { query: vi.fn(), mutation: vi.fn() } }))
 /* What the gate passes the store's boot. */
@@ -308,6 +312,20 @@ describe('a login with no seat', () => {
     expect(reload).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    { screen: 'the organization form', seatless: null },
+    {
+      screen: 'a deactivated member',
+      seatless: { deleting: false, create: 'blocked' } as Seatless,
+    },
+  ])('names the signed-in address on $screen', async ({ seatless }) => {
+    signIn()
+    planner.seatless.mockReturnValue(seatless)
+    await render()
+    await vi.waitFor(() => expect(buttonNamed('Use another account')).toBeDefined())
+    expect(container.querySelector('[data-signed-in-address]')?.textContent).toBe('ada@example.com')
+  })
+
   it('offers no Check again where the form is', async () => {
     signIn()
     await render()
@@ -362,11 +380,51 @@ describe('a provider sign-in', () => {
     const carried = new URL(sent.callbackURL).searchParams.get(SIGN_IN_PARAM)
     if (shell) expect(sent.callbackURL).toBe(shell)
     else expect(sent.callbackURL).toBe(`http://localhost:3000/app?${SIGN_IN_PARAM}=${carried}`)
-    expect(claimProviderReturn(carried)).toBe(true)
+    expect(claimProviderReturn(carried)).toBe('ours')
   })
 
+  /* A failed return then ends signed out, never in a login that the browser
+     held before. */
+  it('ends the session the browser holds before it starts', async () => {
+    const order: string[] = []
+    auth.signOutIfHeld.mockImplementationOnce(async () => {
+      order.push('sign-out')
+    })
+    auth.social.mockImplementationOnce(async () => {
+      order.push('provider')
+      return { data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null }
+    })
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await press('[data-oauth-google]')
+    await vi.waitFor(() => expect(order).toEqual(['sign-out', 'provider']))
+  })
+
+  it.each([
+    { returned: 'without an error code', address: '/app', said: 'Sign-in failed. Try again.' },
+    {
+      returned: 'with an error code',
+      address: '/app?error=access_denied',
+      said: 'Sign-in failed (access_denied).',
+    },
+  ])(
+    'that this browser started and that came back failed $returned ends a session that still answers, and says so',
+    async ({ address, said }) => {
+      history.replaceState(null, '', address)
+      auth.handleOAuthReturn.mockResolvedValueOnce('failed')
+      auth.signOutIfHeld.mockClear()
+      planner.initStore.mockClear()
+      signIn()
+      await render()
+      await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(said)
+      expect(auth.signOutIfHeld).toHaveBeenCalledOnce()
+      expect(planner.initStore).not.toHaveBeenCalled()
+    },
+  )
+
   it('that this browser did not start leaves a signed-out person on the sign-in screen with Sign-in failed', async () => {
-    auth.handleOAuthReturn.mockResolvedValueOnce(true)
+    auth.handleOAuthReturn.mockResolvedValueOnce('foreign')
     await render()
     await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
@@ -375,11 +433,40 @@ describe('a provider sign-in', () => {
   })
 
   it('that this browser did not start keeps a signed-in person where they were, with no message', async () => {
-    auth.handleOAuthReturn.mockResolvedValueOnce(true)
+    auth.handleOAuthReturn.mockResolvedValueOnce('foreign')
+    auth.signOutIfHeld.mockClear()
     signIn()
     await render()
     await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
     expect(container.textContent).not.toContain('Sign-in failed')
+    expect(auth.signOutIfHeld).not.toHaveBeenCalled()
+  })
+})
+
+/* Only the auth service's refusal (401 or 403) or an answer without a
+   session means signed out (lib/authSession.ts). A fault or a rate limit
+   says nothing about the session the browser holds. */
+describe('a session read that fails', () => {
+  it('with a server fault says Qivo could not be reached, offers no sign-in, and tries again', async () => {
+    auth.session = { data: null, error: { status: 503, message: 'Unavailable' } }
+    await render()
+    await vi.waitFor(() => expect(container.textContent).toContain("Couldn't reach Qivo"))
+    expect(container.textContent).toContain('Check your connection, then try again.')
+    expect(container.querySelector('[data-oauth-google]')).toBeNull()
+    expect(field('auth-email')).toBeNull()
+    // the service answers again, now that the session has ended
+    auth.session = { data: null, error: null }
+    await act(async () => button('Try again').click())
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    expect(field('organization-name')).toBeNull()
+  })
+
+  it('with a refusal shows the sign-in screen', async () => {
+    auth.session = { data: null, error: { status: 401, message: 'Unauthorized' } }
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    expect(container.querySelector('[data-oauth-google]')).not.toBeNull()
+    expect(container.textContent).not.toContain("Couldn't reach Qivo")
   })
 })
 

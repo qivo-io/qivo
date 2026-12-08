@@ -57,47 +57,60 @@ function forgetPending() {
   }
 }
 
-/** Answers whether a return carrying `carried` belongs to this browser's
-    pending provider sign-in: the sign-in started less than 10 minutes ago,
-    and the return carries its value, or in the desktop app carries none.
-    Forgets the sign-in when the return belongs to it or it ran out, and
-    keeps it for its own return otherwise. */
-export function claimProviderReturn(carried: string | null): boolean {
+/** Whose a return carrying `carried` is. `ours` is this browser's pending
+    provider sign-in, started less than 10 minutes ago, whose value the
+    return carries, or in the desktop app carries none. `late` is that
+    sign-in after its 10 minutes, and `foreign` is no sign-in of this
+    browser. Forgets the sign-in when the return is ours or late, or when it
+    ran out, and keeps it for its own return otherwise. */
+export function claimProviderReturn(carried: string | null): 'ours' | 'late' | 'foreign' {
   const pending = readPending()
-  if (!pending) return false
-  if (Date.now() - pending.at > PENDING_MS) {
-    forgetPending()
-    return false
-  }
-  if (carried !== (window.qivoDesktop ? null : pending.value)) return false
+  if (!pending) return 'foreign'
+  const ranOut = Date.now() - pending.at > PENDING_MS
+  if (ranOut) forgetPending()
+  if (carried !== (window.qivoDesktop ? null : pending.value)) return 'foreign'
   forgetPending()
-  return true
+  return ranOut ? 'late' : 'ours'
 }
+
+/** What a provider return in this page's address came to. `none`: the
+    address holds none. `signedIn`: it signed the page in, or resumed a
+    connection's authorization. `foreign`: it belongs to no sign-in this
+    browser started, so nothing was sent. `failed`: this browser's own
+    sign-in came back without signing in, with an error, after its 10
+    minutes or with a token the server refused or never answered for. */
+export type ProviderReturn = 'none' | 'signedIn' | 'foreign' | 'failed'
 
 /** Redeems the one-time token in this page's address when the return belongs
     to this browser's sign-in (claimProviderReturn), and signs the page in.
     Takes the token and the value out of the address first, so a failed
-    redemption cannot be repeated from it. Answers whether the address
-    carried a token that signed nobody in. */
-export async function redeemProviderReturn(authClient: AuthClient): Promise<boolean> {
+    redemption cannot be repeated from it. `refused` says whether the
+    address carried an error code, which is how the desktop shell loads a
+    failed return of the window's sign-in. */
+export async function redeemProviderReturn(
+  authClient: AuthClient,
+  refused: boolean,
+): Promise<ProviderReturn> {
   const url = new URL(window.location.href)
   const ott = url.searchParams.get('ott')
   const carried = url.searchParams.get(SIGN_IN_PARAM)
-  if (ott === null && carried === null) return false
+  if (ott === null && carried === null && !(refused && window.qivoDesktop)) return 'none'
   url.searchParams.delete('ott')
   url.searchParams.delete(SIGN_IN_PARAM)
   window.history.replaceState({}, '', url)
-  const ours = claimProviderReturn(carried)
-  if (!ott) return false
-  if (!ours) return true
-  const result = await authClient.crossDomain.oneTimeToken.verify({ token: ott })
+  const claim = claimProviderReturn(carried)
+  if (claim === 'foreign') return 'foreign'
+  // An own return without a token is the error address of its sign-in.
+  if (claim === 'late' || !ott) return 'failed'
+  const result = await authClient.crossDomain.oneTimeToken.verify({ token: ott }).catch(() => null)
+  if (!result || result.error) return 'failed'
   const session = result.data?.session
   // A connection's return answers a redirect to its authorization instead.
-  if (!session) return !!result.error
+  if (!session) return 'signedIn'
   await authClient.getSession({
     ...NO_QUERY,
     fetchOptions: { headers: { Authorization: `Bearer ${session.token}` } },
   })
   authClient.updateSession()
-  return false
+  return 'signedIn'
 }

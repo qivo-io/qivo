@@ -205,12 +205,20 @@ reset for an address with no account emails a note saying so, so the answer
 looks the same for every address. Resetting your password keeps you signed
 in on your other devices and browsers, and your connected apps, personal
 tokens and agent keys keep working. Google sign-in supplies a verified email address; Microsoft
-sign-in still requires confirmation. A Google or Microsoft sign-in completes
-only in the browser or desktop app where you started it, within 10 minutes.
-Its return opened anywhere else signs nobody in. A browser that is signed in
-there stays signed in as before, and a signed-out browser shows
-**Sign-in failed. Try again.** A browser hands the return of a sign-in started
-in the desktop app to the desktop app. A confirmed address claims its pending
+sign-in still requires confirmation. Choosing Google or Microsoft on the
+sign-in page first signs the browser or desktop app out of any account it is
+still signed in to. A Google or Microsoft sign-in completes only in the
+browser or desktop app where you started it, within 10 minutes. When it fails
+or comes back later, Qivo stays signed out and shows
+**Sign-in failed. Try again.** or the reason. Its return opened anywhere else
+signs nobody in. A browser that is signed in there stays signed in as before,
+and a signed-out browser shows **Sign-in failed. Try again.** A browser hands
+the return of a sign-in started in the desktop app to the desktop app. When
+Qivo cannot check whether you are signed in, because the service cannot be
+reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
+of the sign-in page. **Confirm your email address** and the screens for an
+account without an organization show the address you are signed in with,
+beside **Use another account**. A confirmed address claims its pending
 invitations. Without an invitation, Qivo offers to create an organization with
 you as its first admin. Creating it accepts the terms on the organization's
 behalf. Someone whose only organization deactivated them is

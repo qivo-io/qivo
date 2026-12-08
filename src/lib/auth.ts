@@ -11,9 +11,9 @@ import { redeemProviderReturn } from './providerSignIn'
     the separation; the operator entry point uses ../admin/auth instead. */
 export const AUTH_STORAGE_PREFIX = DEMO_MODE ? 'qivo-demo' : 'better-auth'
 
-export const { authClient, armConvexAuth, signOut, clearLocalSession, onSignedIn } =
+export const { authClient, armConvexAuth, signOut, signOutIfHeld, clearLocalSession, onSignedIn } =
   createAuthSession(AUTH_STORAGE_PREFIX, convex, oauthProviderClient(), DEMO_MODE)
 
 // Convex's React provider redeems any one-time token in the address, without
 // this browser's check, so the app does not use it.
-export const handleOAuthReturn = () => redeemProviderReturn(authClient)
+export const handleOAuthReturn = (refused: boolean) => redeemProviderReturn(authClient, refused)

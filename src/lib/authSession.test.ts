@@ -184,6 +184,8 @@ function authService(baseURL = SITE_URL) {
     }
     if (path === '/cross-domain/one-time-token/verify') {
       const body = (await request.json()) as { token: string; oauth_query?: string }
+      if (body.token === 'spent-return-token')
+        return Response.json({ message: 'Invalid token' }, { status: 400 })
       expect(body.token).toBe('private-return-token')
       oauthQueries.push(body.oauth_query)
       const nextToken = `session-${++serial}`
@@ -452,7 +454,7 @@ describe('independent app and admin browser sessions', () => {
 
       window.location.href = returnTo(callbackURL)
       expect(oauthConnectRequest(new URL(window.location.href))).toEqual(request)
-      expect(await redeemProviderReturn(app.authClient)).toBe(false)
+      expect(await redeemProviderReturn(app.authClient, false)).toBe('signedIn')
       expect(service.oauthQueries.at(-1)).toBe(signed.toString())
       // the provider resumed the authorization
       expect(window.location.href).toBe(consentPage(signed.toString()))
@@ -468,7 +470,7 @@ describe('independent app and admin browser sessions', () => {
     expect(new URL(callbackURL).searchParams.get(SIGN_IN_PARAM)).toMatch(/^[0-9a-f]{64}$/)
     vi.advanceTimersByTime(9 * 60_000)
     window.location.href = returnTo(callbackURL)
-    expect(await redeemProviderReturn(app.authClient)).toBe(false)
+    expect(await redeemProviderReturn(app.authClient, false)).toBe('signedIn')
     expect(window.location.href).toBe('https://app.example.test/app')
     const current = await app.authClient.getSession(NO_QUERY)
     expect(current.data?.user.email).toBe('nora@example.test')
@@ -487,14 +489,6 @@ describe('independent app and admin browser sessions', () => {
         return othersReturn()
       },
     ],
-    [
-      'comes more than 10 minutes after this browser started the sign-in',
-      () => {
-        const callbackURL = startProviderSignIn('https://app.example.test/app')
-        vi.advanceTimersByTime(10 * 60_000 + 1_000)
-        return returnTo(callbackURL)
-      },
-    ],
   ])(
     'sends nothing and keeps the signed-in session when a provider return %s',
     async (_, returned) => {
@@ -502,7 +496,7 @@ describe('independent app and admin browser sessions', () => {
       const token = await login(app, 'ada@example.test')
       window.location.href = returned()
       const asked = service.requests.length
-      expect(await redeemProviderReturn(app.authClient)).toBe(true)
+      expect(await redeemProviderReturn(app.authClient, false)).toBe('foreign')
       expect(service.requests).toHaveLength(asked)
       expect(window.location.href).toBe('https://app.example.test/app')
       const current = await app.authClient.getSession(NO_QUERY)
@@ -511,13 +505,87 @@ describe('independent app and admin browser sessions', () => {
     },
   )
 
+  /* The gate then ends whatever session the browser holds and says the
+     sign-in failed (AuthGate), so the person is never left in another login. */
+  it.each([
+    [
+      'comes more than 10 minutes after it started',
+      () => {
+        const callbackURL = startProviderSignIn('https://app.example.test/app')
+        vi.advanceTimersByTime(10 * 60_000 + 1_000)
+        return { address: returnTo(callbackURL), refused: false }
+      },
+    ],
+    [
+      // the gate has taken the error code out of the address
+      'comes back to its error address',
+      () => ({ address: startProviderSignIn('https://app.example.test/app'), refused: true }),
+    ],
+    [
+      'comes back with an error code in the desktop app, whose shell loads the code alone',
+      () => {
+        Object.assign(window, { qivoDesktop: {} })
+        startProviderSignIn('https://app.example.test/app?desktop_auth=shell-state')
+        return { address: 'https://app.example.test/app', refused: true }
+      },
+    ],
+  ])(
+    "answers failed, and sends nothing, when this browser's own provider sign-in %s",
+    async (_, returned) => {
+      const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
+      const { address, refused } = returned()
+      window.location.href = address
+      expect(await redeemProviderReturn(app.authClient, refused)).toBe('failed')
+      expect(service.requests).toEqual([])
+      expect(window.location.href).toBe('https://app.example.test/app')
+    },
+  )
+
+  it.each([
+    ['refuses its token', () => 'spent-return-token'],
+    [
+      'gives no answer for its token',
+      () => {
+        service.fail('/cross-domain/one-time-token/verify')
+        return 'private-return-token'
+      },
+    ],
+  ])(
+    "answers failed, and signs nobody in, when the server %s for this browser's own provider sign-in",
+    async (_, token) => {
+      const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
+      const callbackURL = new URL(startProviderSignIn('https://app.example.test/app'))
+      callbackURL.searchParams.set('ott', token())
+      window.location.href = callbackURL.href
+      expect(await redeemProviderReturn(app.authClient, false)).toBe('failed')
+      expect(service.requests.map(({ path }) => path)).toEqual([
+        '/cross-domain/one-time-token/verify',
+      ])
+      expect(sessionTokenIn(app.authClient.getCookie())).toBe('')
+    },
+  )
+
+  /* Pressing Google or Microsoft ends the session the browser holds first
+     (AuthGate), so a sign-in that fails on its way back cannot land in it. */
+  it('signs out before a provider sign-in only when the jar holds a session', async () => {
+    const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
+    const token = await login(app, 'ada@example.test')
+    await app.signOutIfHeld()
+    expect(service.revoked).toEqual([token])
+    expect((await app.authClient.getSession(NO_QUERY)).data).toBeNull()
+    // the sign-out's answer left only cleared cookies in the jar
+    const asked = service.requests.length
+    await app.signOutIfHeld()
+    expect(service.requests).toHaveLength(asked)
+  })
+
   it("keeps this browser's sign-in waiting through another sign-in's return, so its own return still signs in", async () => {
     const app = createAuthSession(APP_PREFIX, socket().client, oauthProviderClient())
     const callbackURL = startProviderSignIn('https://app.example.test/app')
     window.location.href = othersReturn()
-    expect(await redeemProviderReturn(app.authClient)).toBe(true)
+    expect(await redeemProviderReturn(app.authClient, false)).toBe('foreign')
     window.location.href = returnTo(callbackURL)
-    expect(await redeemProviderReturn(app.authClient)).toBe(false)
+    expect(await redeemProviderReturn(app.authClient, false)).toBe('signedIn')
     expect((await app.authClient.getSession(NO_QUERY)).data?.user.email).toBe('nora@example.test')
   })
 
@@ -529,13 +597,13 @@ describe('independent app and admin browser sessions', () => {
     expect(startProviderSignIn(shellCallback)).toBe(shellCallback)
     // the shell loads the token alone into the window
     window.location.href = returnTo('https://app.example.test/app')
-    expect(await redeemProviderReturn(app.authClient)).toBe(false)
+    expect(await redeemProviderReturn(app.authClient, false)).toBe('signedIn')
     const current = await app.authClient.getSession(NO_QUERY)
     expect(current.data?.user.email).toBe('nora@example.test')
 
     window.location.href = returnTo('https://app.example.test/app')
     const asked = service.requests.length
-    expect(await redeemProviderReturn(app.authClient)).toBe(true)
+    expect(await redeemProviderReturn(app.authClient, false)).toBe('foreign')
     expect(service.requests).toHaveLength(asked)
     expect(window.location.href).toBe('https://app.example.test/app')
   })

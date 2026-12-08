@@ -41,8 +41,8 @@ import { LegalLink, LegalLinks } from './components/LegalLink'
 import { LimitedInput } from './components/LimitedField'
 import { OAuthConnect } from './components/OAuthConnect'
 import { Icon } from './components/qivo'
-import { authClient, signOut as authSignOut, handleOAuthReturn } from './lib/auth'
-import { NO_QUERY } from './lib/authSession'
+import { authClient, signOut as authSignOut, handleOAuthReturn, signOutIfHeld } from './lib/auth'
+import { NO_QUERY, refusesSession } from './lib/authSession'
 import { convex } from './lib/convex'
 import { overLimit } from './lib/fieldLimits'
 import { lazyFromModule } from './lib/lazyModule'
@@ -120,6 +120,20 @@ function AuthShell({
           {legal && <LegalLinks className="mt-6 justify-center" />}
         </div>
       </div>
+    </div>
+  )
+}
+
+/* The address of the login a seatless screen acts for, beside its Use
+   another account, so that nobody creates an organization under a login
+   that a shared browser kept without seeing whose it is. */
+function SignedInAddress({ email }: { email: string }) {
+  return (
+    <div className="[display:flex] [align-items:center] [gap:8px] [margin-bottom:8px] [font-size:var(--fs-base)] [color:var(--text-1)]">
+      <Icon name="mail" size={16} />
+      <span data-signed-in-address className="[overflow-wrap:anywhere]">
+        {email}
+      </span>
     </div>
   )
 }
@@ -223,8 +237,9 @@ export function AuthGate() {
   const [signOutPending, setSignOutPending] = useState(false)
   /* Which failure reached the loadFailed screen. The two are not the same
      story: a snapshot that failed to load leaves the account untouched and is
-     worth saying so, while a session fetch that never completed cannot claim
-     anything about the account, and nothing was fetched at all. */
+     worth saying so, while a session read that brought no answer about the
+     session cannot claim anything about the account, and nothing was fetched
+     at all. */
   const [bootFailed, setBootFailed] = useState(false)
   /* Who the session belongs to, read once from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
@@ -300,6 +315,46 @@ export function AuthGate() {
     setError('')
     setErrorDetail('')
     setNote('')
+  }
+
+  function showUnreachable() {
+    showError('Check your connection, then try again.', 'form')
+    setBootFailed(true)
+    setPhase('loadFailed')
+  }
+
+  function sessionUnread(e: unknown) {
+    // a session read the page's own next load cut off is expected
+    if (!pageLeaving()) console.error('[auth] could not establish the session', e)
+    showUnreachable()
+  }
+
+  /* Reads the session and opens the screen it calls for. Only a refusal
+     (401 or 403) or an answer without a session is signed out, and the
+     sign-in screen then says `signedOutError`. Any other failure, such as a
+     fault or a rate limit, says nothing about the session, so the card says
+     Qivo could not be reached and offers no sign-in. */
+  async function openSession(isActive: () => boolean, signedOutError = '') {
+    const sessionResult = await authClient.getSession(NO_QUERY)
+    if (!isActive()) return
+    const { data, error } = sessionResult
+    if (error && !refusesSession(error.status)) {
+      console.warn('[auth] could not read the session', error.message || String(error.status))
+      showUnreachable()
+      return
+    }
+    const session = error ? null : data?.session
+    if (!session) {
+      if (signedOutError) showError(signedOutError, 'oauth')
+      setPhase('signedOut')
+      return
+    }
+    if (connection && oauthNeedsLogin(connection.oauthQuery, session.createdAt)) {
+      setPhase('signedOut')
+      return
+    }
+    rememberAccount(data.user as SessionUser)
+    await load(undefined, sessionResult)
   }
 
   /* initStore returns null only when this login genuinely holds no seat, and
@@ -387,6 +442,7 @@ export function AuthGate() {
       // an error it did not earn
       const url = new URL(window.location.href)
       if (handoffDesktopOAuth(url)) return
+      const errorReturned = url.searchParams.has('error')
       const authError = safeCode(url.searchParams.get('error') || '')
       /* The reset-password landing. requestPasswordReset sends redirectTo =
          /app?reset=1, and Better Auth's GET /reset-password/:token redirect
@@ -396,11 +452,7 @@ export function AuthGate() {
          marker the two stories are indistinguishable. */
       const resetLanding = url.searchParams.has('reset')
       const resetTok = url.searchParams.get('token') || ''
-      if (
-        url.searchParams.has('error') ||
-        url.searchParams.has('reset') ||
-        url.searchParams.has('token')
-      ) {
+      if (errorReturned || url.searchParams.has('reset') || url.searchParams.has('token')) {
         url.searchParams.delete('error')
         url.searchParams.delete('reset')
         url.searchParams.delete('token')
@@ -421,49 +473,37 @@ export function AuthGate() {
         setPhase('signedOut')
         return
       }
-      // the OAuth landing (?ott=…) — the crossDomain exchange that makes a
-      // social sign-in stick; a no-op when the param is absent
-      const returnFailed = await handleOAuthReturn()
+      if (authError) console.warn('[auth] sign-in round-trip failed', { code: authError })
+      const providerFailed = authError
+        ? authErrorText({ code: authError }, `Sign-in failed (${authError}).`)
+        : 'Sign-in failed. Try again.'
+      const returned = await handleOAuthReturn(errorReturned)
       if (!active) return
-      const sessionResult = await authClient.getSession(NO_QUERY)
-      const { data, error: sessionError } = sessionResult
-      if (!active) return
-      if (authError || sessionError) {
-        console.warn('[auth] sign-in round-trip failed', {
-          code: authError,
-          session: sessionError ? sessionError.message || String(sessionError.status) : '',
-        })
-        /* A dead CONFIRMATION link lands here too, and with a session still in
-           hand: the reset flow was fenced off above by its ?reset=1 marker, so
-           a token code arriving at this point can only be the verification
-           one. It used to be swallowed for anyone holding a session — the
-           visitor was returned to the app with the link silently dead. */
-        const deadLink = authError === 'TOKEN_EXPIRED' || authError === 'INVALID_TOKEN'
-        if (deadLink) {
-          showError('That confirmation link has expired. Send yourself a new one.', 'form')
-        } else if (!data?.session) {
-          showError(
-            authError
-              ? authErrorText({ code: authError }, `Sign-in failed (${authError}).`)
-              : 'Sign-in failed. Try again.',
-            'oauth',
-          )
-        }
-      } else if (returnFailed && !data?.session) {
-        showError('Sign-in failed. Try again.', 'oauth')
-      }
-      if (!data?.session) {
+      if (returned === 'failed') {
+        /* This browser's own Google or Microsoft sign-in came back without
+           signing in. A session the browser holds now is not the one the
+           person chose, and can be another person's, so it ends and the
+           sign-in screen says what failed. */
+        await signOutIfHeld()
+        if (!active) return
+        showError(providerFailed, 'oauth')
         setPhase('signedOut')
         return
       }
-      if (connection && oauthNeedsLogin(connection.oauthQuery, data.session.createdAt)) {
-        setPhase('signedOut')
-        return
-      }
-      rememberAccount(data.user as SessionUser)
-      // If Better Auth returned a session alongside an error, let initStore
-      // retry its own read rather than passing a result it will reject.
-      await load(undefined, sessionError ? undefined : sessionResult)
+      /* A dead CONFIRMATION link lands here too, and with a session still in
+         hand: the reset flow was fenced off above by its ?reset=1 marker, so
+         a token code arriving at this point can only be the verification
+         one. It used to be swallowed for anyone holding a session — the
+         visitor was returned to the app with the link silently dead. */
+      const deadLink = authError === 'TOKEN_EXPIRED' || authError === 'INVALID_TOKEN'
+      if (deadLink)
+        showError('That confirmation link has expired. Send yourself a new one.', 'form')
+      // A return this browser did not start signs nobody in, and says so
+      // only to a browser that is signed out.
+      await openSession(
+        () => active,
+        !deadLink && (authError || returned !== 'none') ? providerFailed : '',
+      )
     })().catch((e) => {
       if (!active) return
       /* The bootstrap was the one path with no handler of its own: load()'s
@@ -474,11 +514,7 @@ export function AuthGate() {
          here left the gate on "Loading…" for good, with nothing to click and
          nothing in the UI to read. That is exactly the shape a misconfigured
          deployment takes, so it has to end somewhere a person can act. */
-      // a session read the page's own next load cut off is expected
-      if (!pageLeaving()) console.error('[auth] could not establish the session', e)
-      showError('Check your connection, then try again.', 'form')
-      setBootFailed(true)
-      setPhase('loadFailed')
+      sessionUnread(e)
     })
     return () => {
       active = false
@@ -589,6 +625,9 @@ export function AuthGate() {
     }
     setOauth(provider)
     try {
+      // A session the browser holds ends first, so a sign-in that fails on
+      // its way back ends signed out instead of in that session.
+      await signOutIfHeld()
       const desktop = window.qivoDesktop
       const callbackURL = startProviderSignIn(
         desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL,
@@ -789,10 +828,14 @@ export function AuthGate() {
               return
             }
             clearMessages()
-            setBootFailed(false)
             setPhase('loading')
-            /* load() re-enters initStore, which fetches the session itself, so
-               it is a real retry of the boot as well as of the snapshot. */
+            if (bootFailed) {
+              setBootFailed(false)
+              void openSession(() => mounted.current).catch((e) => {
+                if (mounted.current) sessionUnread(e)
+              })
+              return
+            }
             void load()
           }}
         >
@@ -850,12 +893,7 @@ export function AuthGate() {
         <div className="[font-size:var(--fs-md)] [font-weight:600] [margin-bottom:8px]">
           Confirm your email address
         </div>
-        <div className="[display:flex] [align-items:center] [gap:8px] [margin-bottom:8px] [font-size:var(--fs-base)] [color:var(--text-1)]">
-          <Icon name="mail" size={16} />
-          <span data-confirm-address className="[overflow-wrap:anywhere]">
-            {account.current?.email}
-          </span>
-        </div>
+        {account.current?.email && <SignedInAddress email={account.current.email} />}
         <div className="[color:var(--text-2)] [font-size:var(--fs-base)] [line-height:1.5] [margin-bottom:24px]">
           The link expires in one hour.
         </div>
@@ -925,6 +963,7 @@ export function AuthGate() {
               ? 'You no longer have access'
               : 'Create your organization'}
         </div>
+        {account.current?.email && <SignedInAddress email={account.current.email} />}
         <div className="[color:var(--text-2)] [font-size:var(--fs-base)] [line-height:1.5] [margin-bottom:24px]">
           {deleting
             ? SEATS_DELETING_TEXT[create]
