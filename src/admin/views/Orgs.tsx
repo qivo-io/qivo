@@ -259,6 +259,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
   const [detail, setDetail] = useState<OrgDetail | null>(null)
   const [error, setError] = useState('')
   const links = useRecoveryLink()
+  const [peopleError, setPeopleError] = useState('')
   const [bgEmail, setBgEmail] = useState('')
   const [bgBusy, setBgBusy] = useState(false)
   /* What became of the last break-glass request, shown beside its form
@@ -301,6 +302,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
     const releaseUpdateBlock = beginUpdateBlock()
     setBgBusy(true)
     setError('')
+    setPeopleError('')
     setBgOutcome(null)
     const request = links.begin()
     createBreakGlassLogin(org.id, bgEmail.trim())
@@ -354,6 +356,8 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
             members={detail.members}
             onChanged={refresh}
             beginLink={links.begin}
+            error={peopleError}
+            setError={setPeopleError}
           />
           <div className="grid grid-cols-1 items-start lg:grid-cols-2 gap-6">
             <Card className="gap-0 p-5 shadow-card">

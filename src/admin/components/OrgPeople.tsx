@@ -44,6 +44,8 @@ export function OrgPeople({
   members,
   onChanged,
   beginLink,
+  error,
+  setError,
 }: {
   orgId: string
   orgName: string
@@ -51,8 +53,11 @@ export function OrgPeople({
   /* Reloads the organization. Resolves once the page shows the change. */
   onChanged: () => Promise<void>
   beginLink: BeginRecoveryLink
+  /* The section's refusal, which the page also clears when the operator
+     starts break-glass access. */
+  error: string
+  setError: (message: string) => void
 }) {
-  const [error, setError] = useState('')
   const [inviting, setInviting] = useState(false)
   const [editing, setEditing] = useState<OrgMember | null>(null)
   const admins = members.filter((m) => m.org_role === 'admin' && m.active)

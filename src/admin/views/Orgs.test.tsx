@@ -131,6 +131,16 @@ describe("an organization's page", () => {
     expect(people().querySelector('[role="alert"]')?.textContent).toBe('no link for Ada')
   })
 
+  it("clears a member's refused recovery request when break-glass access starts", async () => {
+    hold('adminAuth:recoveryLink')
+    hold('adminAuth:createBreakGlass')
+    await act(async () => button(people(), 'Recovery link').click())
+    await answer('adminAuth:recoveryLink', (held) => held.reject(new Error('no link for Ada')))
+    expect(people().querySelector('[role="alert"]')?.textContent).toBe('no link for Ada')
+    await submitBreakGlass('rescue@pine.test')
+    expect(people().querySelector('[role="alert"]')).toBeNull()
+  })
+
   it('reports the outcome of break-glass access beside its form, whatever recovery request is newer', async () => {
     const lost =
       'The connection dropped before Qivo heard back, so this may or may not have happened.'
