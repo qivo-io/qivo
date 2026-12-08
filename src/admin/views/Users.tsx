@@ -13,7 +13,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { UserActions } from '../actions'
-import { fmtWhen, isBanned, listUsers, type RecoveryLink, type UserRow } from '../api'
+import { fmtWhen, isBanned, listUsers, type UserRow } from '../api'
+import { useRecoveryLink } from '../recoveryLink'
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -31,7 +32,7 @@ export function Users() {
   const [sort, setSort] = useState('organization')
   const [rows, setRows] = useState<UserRow[] | null>(null)
   const [error, setError] = useState('')
-  const [link, setLink] = useState<RecoveryLink | null>(null)
+  const links = useRecoveryLink()
   const [tick, setTick] = useState(0)
   const [loading, setLoading] = useState(true)
 
@@ -160,7 +161,8 @@ export function Users() {
         )}
       </AdminToolbar>
       {error && <ErrorNote message={error} />}
-      {link && <LinkReveal recovery={link} onClose={() => setLink(null)} />}
+      {links.refusal && <ErrorNote message={links.refusal} />}
+      {links.link && <LinkReveal recovery={links.link} onClose={links.close} />}
       {loading ? (
         <Loading />
       ) : (
@@ -254,7 +256,7 @@ export function Users() {
                               hasLogin={seat ? seat.has_login : true}
                               banned={banned}
                               ownLogin={user.own_login}
-                              onLink={setLink}
+                              requestLink={links.request}
                               onChanged={() => setTick((n) => n + 1)}
                               onError={setError}
                             />

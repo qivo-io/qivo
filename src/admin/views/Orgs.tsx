@@ -24,11 +24,11 @@ import {
   type OrgDetail,
   type OrgRow,
   orgDetail,
-  type RecoveryLink,
 } from '../api'
 import { NewOrganizationDialog } from '../components/InviteDialogs'
 import { OrgBilling } from '../components/OrgBilling'
 import { OrgPeople } from '../components/OrgPeople'
+import { useRecoveryLink } from '../recoveryLink'
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -258,14 +258,14 @@ export function Orgs() {
 function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
   const [detail, setDetail] = useState<OrgDetail | null>(null)
   const [error, setError] = useState('')
-  const [link, setLink] = useState<RecoveryLink | null>(null)
+  const links = useRecoveryLink()
   const [bgEmail, setBgEmail] = useState('')
   const [bgBusy, setBgBusy] = useState(false)
   /* Counts the reloads, so the billing card recounts seats after people
      are invited, cancelled or added for break-glass access. */
   const [loads, setLoads] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
-  useUpdateBlocker(!!bgEmail || bgBusy || !!link)
+  useUpdateBlocker(!!bgEmail || bgBusy || !!links.link)
 
   /* Resolves once the page shows the reload, so a row's write stays busy
      until its result is on screen. */
@@ -295,14 +295,14 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
     const releaseUpdateBlock = beginUpdateBlock()
     setBgBusy(true)
     setError('')
-    setLink(null)
-    createBreakGlassLogin(org.id, bgEmail.trim())
-      .then((made) => {
-        setLink(made)
+    const email = bgEmail.trim()
+    links
+      .request(async () => {
+        const made = await createBreakGlassLogin(org.id, email)
         setBgEmail('')
         refresh()
+        return made
       })
-      .catch((err: Error) => setError(err.message))
       .finally(() => {
         setBgBusy(false)
         releaseUpdateBlock()
@@ -326,7 +326,8 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
         }
       />
       {error && detail && <ErrorNote message={error} />}
-      {link && <LinkReveal recovery={link} onClose={() => setLink(null)} />}
+      {links.refusal && <ErrorNote message={links.refusal} />}
+      {links.link && <LinkReveal recovery={links.link} onClose={links.close} />}
       {!detail ? (
         error ? (
           <div className="space-y-2" role="alert">
@@ -346,7 +347,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
             orgName={detail.org.name}
             members={detail.members}
             onChanged={refresh}
-            onLink={setLink}
+            requestLink={links.request}
           />
           <div className="grid grid-cols-1 items-start lg:grid-cols-2 gap-6">
             <Card className="gap-0 p-5 shadow-card">

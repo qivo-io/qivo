@@ -85,8 +85,15 @@ const LOGINS: OrphanLoginRow[] = [
   },
 ]
 
-/** The actions the page sent, other than its reads. */
-const sent = vi.hoisted(() => [] as Array<[string, unknown]>)
+type Answer = { resolve: (value: unknown) => void; reject: (error: Error) => void }
+
+/** The actions the page sent, other than its reads, and the answers held
+    back for the logins or seats a test names, until it gives them. */
+const server = vi.hoisted(() => ({
+  sent: [] as Array<[string, unknown]>,
+  held: new Map<string, Answer | null>(),
+}))
+const sent = server.sent
 vi.mock('../../lib/convex', () => ({ convex: {} }))
 vi.mock('../convex', () => ({
   sendMutation: vi.fn(),
@@ -94,13 +101,32 @@ vi.mock('../convex', () => ({
     const name = getFunctionName(ref)
     if (name === 'adminPeople:userPage') return { rows: SEATS, next: null }
     if (name === 'adminPeople:orphanLoginPage') return { rows: LOGINS, next: null }
-    sent.push([name, args])
-    if ((args as { auth_user_id?: string }).auth_user_id === 'u-fresh')
-      throw new Error('this login has no recovery link')
+    server.sent.push([name, args])
+    const row = args as { auth_user_id?: string; profile_id?: string }
+    const key = row.auth_user_id ?? row.profile_id ?? ''
+    if (server.held.has(key))
+      return new Promise((resolve, reject) => server.held.set(key, { resolve, reject }))
+    if (key === 'u-fresh') throw new Error('this login has no recovery link')
     // whom the server found, which a row the console kept can differ from
     return { link: 'https://reset.example.test/link', name: 'Found Person', email: 'found@x.test' }
   },
 }))
+
+/** Holds back the answer to the next request for `key`. */
+const hold = (key: string) => server.held.set(key, null)
+/** Gives the answer held back for `key`. */
+const answer = (key: string, give: (answer: Answer) => void) =>
+  act(async () => {
+    const held = server.held.get(key)
+    if (!held) throw new Error(`no request held for ${key}`)
+    server.held.delete(key)
+    give(held)
+  })
+const linkFor = (name: string) => ({
+  link: `https://reset.example.test/${name}`,
+  name,
+  email: `${name.toLowerCase()}@x.test`,
+})
 
 let root: Root
 let host: HTMLDivElement
@@ -122,6 +148,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   sent.length = 0
+  server.held.clear()
   act(() => root.unmount())
   host.remove()
   vi.unstubAllGlobals()
@@ -192,6 +219,37 @@ describe('the Users page', () => {
     await click('Fresh', 'Recovery link')
     expect(reveal()).toBeUndefined()
     expect(host.textContent).toContain('this login has no recovery link')
+  })
+
+  it('shows only the newest recovery request, whatever order the answers come in', async () => {
+    const reveal = () => host.querySelector('[data-link-reveal]')?.textContent
+    // the newer request is refused before the older one answers
+    hold('u-loose')
+    hold('u-entra')
+    await click('Loose', 'Recovery link')
+    await click('Entra', 'Recovery link')
+    await answer('u-entra', (held) => held.reject(new Error('no link for Entra')))
+    await answer('u-loose', (held) => held.resolve(linkFor('Loose')))
+    expect(reveal()).toBeUndefined()
+    expect(host.textContent).toContain('no link for Entra')
+    // the newer request's link stays when the older one answers after it
+    hold('u-loose')
+    hold('p-ada')
+    await click('Loose', 'Recovery link')
+    await click('Ada', 'Recovery link')
+    await answer('p-ada', (held) => held.resolve(linkFor('Ada')))
+    await answer('u-loose', (held) => held.resolve(linkFor('Loose')))
+    expect(reveal()).toContain('One-time recovery link for Ada (ada@x.test)')
+    expect(host.textContent).not.toContain('no link for Entra')
+    // an older request refused late leaves the newer link alone
+    hold('u-fresh')
+    hold('p-ada')
+    await click('Fresh', 'Recovery link')
+    await click('Ada', 'Recovery link')
+    await answer('p-ada', (held) => held.resolve(linkFor('Ada')))
+    await answer('u-fresh', (held) => held.reject(new Error('no link for Fresh')))
+    expect(reveal()).toContain('One-time recovery link for Ada (ada@x.test)')
+    expect(host.textContent).not.toContain('no link for Fresh')
   })
 
   it('filters the logins with no organization by role and access', async () => {

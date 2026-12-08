@@ -5,14 +5,15 @@
    login and no other login with its address: a seat's row names its seat
    (profileId), and a login that holds no seat, which has no profileId or
    orgRole and so gets only the login's actions, names the login
-   (authUserId). A recovery request clears the link shown before it, so a
-   refusal never sits beside another person's link.
+   (authUserId). A recovery request goes through the page's requestLink
+   (ui.tsx useRecoveryLink), which shows only the newest request's answer.
    An operator's own login (ownLogin) gets no Ban: Better Auth refuses a
    self-ban. */
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
-import { banLogin, promoteOrgAdmin, type RecoveryLink, recoveryLink, unbanLogin } from './api'
+import { banLogin, promoteOrgAdmin, recoveryLink, unbanLogin } from './api'
+import type { RequestRecoveryLink } from './recoveryLink'
 import { StableLabel } from './ui'
 
 export function UserActions({
@@ -24,7 +25,7 @@ export function UserActions({
   banned,
   ownLogin,
   promote = true,
-  onLink,
+  requestLink,
   onChanged,
   onError,
 }: {
@@ -36,7 +37,7 @@ export function UserActions({
   banned: boolean
   ownLogin: boolean
   promote?: boolean
-  onLink: (link: RecoveryLink | null) => void
+  requestLink: RequestRecoveryLink
   onChanged: () => void
   onError: (message: string) => void
 }) {
@@ -92,12 +93,7 @@ export function UserActions({
           className="px-2"
           disabled={busy !== ''}
           title="One-time password reset link"
-          onClick={() =>
-            run('link', async () => {
-              onLink(null)
-              onLink(await recoveryLink({ email, ...row }))
-            })
-          }
+          onClick={() => run('link', () => requestLink(() => recoveryLink({ email, ...row })))}
         >
           <StableLabel
             labels={['Recovery link', '…']}
