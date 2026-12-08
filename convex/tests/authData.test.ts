@@ -579,6 +579,34 @@ const changed = (signed: string) => {
   return query.toString()
 }
 
+/* Every lookup of a sign-in's state deletes the states that ran out, and a
+   return whose state is gone has lost the app's own error address. */
+describe('a Google return whose sign-in Better Auth no longer holds', () => {
+  it("goes to the app's sign-in screen with its error code alone, and sets no cookie", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const t = newT()
+    const callbackURL = `${APP}/app?qivo_sign_in=${SIGN_IN_VALUE}`
+    const started = await t.fetch('/api/auth/sign-in/social', {
+      method: 'POST',
+      headers: fromApp(),
+      body: JSON.stringify({ provider: 'google', callbackURL, errorCallbackURL: callbackURL }),
+    })
+    expect(started.status, await started.clone().text()).toBe(200)
+    const state = new URL(((await started.json()) as { url: string }).url).searchParams.get('state')
+    vi.setSystemTime(Date.now() + 11 * 60_000)
+    await t.fetch('/api/auth/callback/google?code=test-code&state=another-sign-in', {
+      headers: PAGE,
+    })
+    const returned = await t.fetch(
+      `/api/auth/callback/google?code=test-code&state=${encodeURIComponent(state ?? '')}`,
+      { headers: PAGE },
+    )
+    expect(returned.status).toBe(302)
+    expect(returned.headers.get('location')).toBe(`${APP}/app?error=state_mismatch`)
+    expect(returned.headers.get('set-cookie')).toBeNull()
+  })
+})
+
 describe('a Google sign-in on the connection page', () => {
   it('returns to the connection page with its value, and the redemption resumes the authorization at consent for the person who signed in', async () => {
     const t = newT()
