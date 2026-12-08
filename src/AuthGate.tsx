@@ -85,6 +85,9 @@ function handoffDesktopOAuth(url: URL): boolean {
 
 type Phase = 'loading' | 'signedOut' | 'unverified' | 'noProfile' | 'loadFailed' | 'ready'
 
+/** What a screen says when an auth request got no answer. */
+const UNANSWERED_TEXT = 'Check your connection, then try again.'
+
 /** What an admin of the organization that deactivated a login can do. */
 const REACTIVATE_TEXT =
   'An admin there can reactivate it, or remove you so you can create your own organization.'
@@ -338,7 +341,7 @@ export function AuthGate() {
   /* `answered` says whether the server answered, with a fault or a rate
      limit, so that the connection is not blamed for it. */
   function showUnreachable(answered: boolean) {
-    showError(answered ? LOAD_FAULT_TEXT : 'Check your connection, then try again.', 'form')
+    showError(answered ? LOAD_FAULT_TEXT : UNANSWERED_TEXT, 'form')
     setBootFailed(true)
     setPhase('loadFailed')
   }
@@ -447,12 +450,7 @@ export function AuthGate() {
       // the page's own next load cut off is no failure to report.
       if (!pageLeaving()) console.error('[qivo] workspace load failed:', e)
       setAppearanceAccount(null)
-      showError(
-        reloadAfterCodeFailure.current
-          ? 'Check your connection, then try again.'
-          : loadFailureText(e),
-        'form',
-      )
+      showError(reloadAfterCodeFailure.current ? UNANSWERED_TEXT : loadFailureText(e), 'form')
       setPhase('loadFailed')
     }
   }
@@ -618,15 +616,24 @@ export function AuthGate() {
       // address goes in the form Qivo stores and mails (lib/email.ts), so a
       // Unicode domain signs up as the punycode one an invitation used.
       const addr = asciiEmail(email)
-      const { data, error } = await authClient.signUp.email({
-        email: addr,
-        password,
-        name: addr.split('@')[0] || addr,
-        // the confirmation link's landing; unset, Better Auth encodes "/" and
-        // the confirmed visitor is dropped on the marketing home instead
-        callbackURL: authReturnURL,
-      })
+      const answer = await withinRequestBudget((signal) =>
+        authClient.signUp.email({
+          email: addr,
+          password,
+          name: addr.split('@')[0] || addr,
+          // the confirmation link's landing; unset, Better Auth encodes "/" and
+          // the confirmed visitor is dropped on the marketing home instead
+          callbackURL: authReturnURL,
+          fetchOptions: { signal },
+        }),
+      ).catch(() => null)
       setShowPw(false)
+      if (!answer) {
+        showError(UNANSWERED_TEXT, 'form')
+        setBusy(false)
+        return
+      }
+      const { data, error } = answer
       if (error) {
         showError(authErrorText(error, 'Sign-up failed. Try again.'), 'form')
         setBusy(false)
@@ -648,8 +655,16 @@ export function AuthGate() {
          hand-off to the app. The resend it would have addressed goes out with
          better-auth's own default landing; the confirm screen's own resend
          (sendVerification) is the one that carries /app. */
-      const { data, error } = await authClient.signIn.email({ email: asciiEmail(email), password })
+      const answer = await withinRequestBudget((signal) =>
+        authClient.signIn.email({ email: asciiEmail(email), password, fetchOptions: { signal } }),
+      ).catch(() => null)
       setShowPw(false)
+      if (!answer) {
+        showError(UNANSWERED_TEXT, 'form')
+        setBusy(false)
+        return
+      }
+      const { data, error } = answer
       if (error) {
         showError(authErrorText(error, 'Sign-in failed. Try again.'), 'form')
         setBusy(false)

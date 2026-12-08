@@ -180,7 +180,9 @@ describe('the address the sign-in gate sends', () => {
     await type(field('auth-password'), 'correct horse')
 
     await submit(field('auth-email'))
-    expect(auth.signIn).toHaveBeenLastCalledWith({ email: stored, password: 'correct horse' })
+    expect(auth.signIn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ email: stored, password: 'correct horse' }),
+    )
 
     await press('[data-auth-toggle]')
     await submit(field('auth-email'))
@@ -194,6 +196,53 @@ describe('the address the sign-in gate sends', () => {
     expect(auth.requestPasswordReset).toHaveBeenLastCalledWith(
       expect.objectContaining({ email: stored }),
     )
+  })
+})
+
+/* A password sign-in or a new account whose request fails on the network
+   leaves every control usable, since the one-at-a-time rule holds the
+   provider buttons while the form signs in. */
+describe('a password request that gets no answer', () => {
+  // Create an account leaves #signup in the address, which opens that form
+  beforeEach(() => history.replaceState(null, '', '/app'))
+
+  const sayNoAnswer = async () => {
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        'Check your connection, then try again.',
+      ),
+    )
+    expect(container.querySelector<HTMLButtonElement>('[data-oauth-google]')?.disabled).toBe(false)
+  }
+
+  it.each([
+    { form: 'a sign-in', call: auth.signIn, signUp: false, label: 'Sign in' },
+    { form: 'a new account', call: auth.signUp, signUp: true, label: 'Create account' },
+  ])(
+    'says so for $form when the request fails, and frees every control',
+    async ({ call, signUp, label }) => {
+      call.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await render()
+      await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+      if (signUp) await press('[data-auth-toggle]')
+      await type(field('auth-email'), 'ada@example.com')
+      await type(field('auth-password'), 'correct horse')
+      await submit(field('auth-email'))
+      await sayNoAnswer()
+      expect(button(label).disabled).toBe(false)
+    },
+  )
+
+  it('says so when a sign-in does not finish within 15 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    auth.signIn.mockReturnValueOnce(new Promise(() => {}))
+    await render()
+    await vi.waitFor(() => expect(field('auth-email')).not.toBeNull())
+    await type(field('auth-email'), 'ada@example.com')
+    await type(field('auth-password'), 'correct horse')
+    await submit(field('auth-email'))
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+    await sayNoAnswer()
   })
 })
 
