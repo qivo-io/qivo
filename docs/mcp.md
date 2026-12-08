@@ -956,7 +956,14 @@ connection prevents access and refresh and hides the grant from the person's
 list. Signing out of the browser session that approved a connection ends the
 access tokens issued in that session, so the client's next request gets HTTP
 `401`; its refresh token, which `offline_access` keeps, renews access without
-a new approval. The access tokens also end when the session is deleted some
+a new approval. A refresh request that names a `scope` without
+`offline_access` gives that renewal up. Once the browser session has ended,
+such a request is refused with `invalid_grant`. Before then it returns a
+refresh token that renews access one more time, while the session lasts, and
+gets no successor. A second use of that token is refused and revokes the
+connection, as reuse of a consumed refresh token does. Leave `scope` out of
+a refresh request, or include `offline_access` in it, to keep renewing.
+The access tokens also end when the session is deleted some
 other way, such as when Qivo removes an expired session that is used again,
 and for every session that ends at once. A password reset ends no session,
 so the connections and their access and refresh tokens keep working, as do
@@ -969,14 +976,17 @@ own expiry, at most one hour after they were issued, whichever comes first.
 A deleted connection's revoked grant is retained, with the hash of its code, so old signed
 consent and credentials cannot revive it. Reuse of a consumed code or refresh token revokes the
 connection, including credentials issued by a concurrent refresh; clients
-must serialize refresh requests. Qivo keeps a consumed refresh token's hash
+must serialize refresh requests. A code exchange that the client that
+received the code sends and that is refused with `invalid_grant`, such as
+one with the wrong PKCE verifier or redirect URI, revokes the connection
+too, so a corrected request needs a new approval. Qivo keeps a consumed refresh token's hash
 for at least 31 days after its use, the token's 30-day lifetime plus a day,
 until the next nightly cleanup deletes it. A reuse of the token after that
 is still refused, but it no longer revokes the connection. A client that
 refreshes at most once an hour keeps at most 768 such hashes a connection,
 32 days of refreshes. A fresh connection creates a new grant.
 
-The OAuth provider is Better Auth `1.7.21`, which fixes the resource-binding
+The OAuth provider is Better Auth `1.7.30`, which fixes the resource-binding
 advisory [GHSA-p2fr-6hmx-4528](https://github.com/advisories/GHSA-p2fr-6hmx-4528)
 of the 1.6 line: the provider binds each grant to the resource it was
 approved for. The MCP endpoint is the one resource Qivo configures, and the
