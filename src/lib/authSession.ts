@@ -20,13 +20,31 @@ const REQUEST_TIMEOUT_MS = 15_000
     counts as lost. Stops a server that refuses every token from looping. */
 const MAX_REARMS = 3
 
+/** Runs one auth request within REQUEST_TIMEOUT_MS, counted until its
+    answer's body has arrived, as better-fetch's own `timeout` is not: it
+    stops counting at the headers. `request` gets the signal that aborts it
+    when the time runs out, and the promise then rejects with a
+    TimeoutError. */
+export function withinRequestBudget<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const reason = new DOMException('The auth service did not answer in time', 'TimeoutError')
+      controller.abort(reason)
+      reject(reason)
+    }, REQUEST_TIMEOUT_MS)
+  })
+  return Promise.race([request(controller.signal), deadline]).finally(() => clearTimeout(timer))
+}
+
 /** What an auth request gets when the service gave no answer. */
 const UNANSWERED = Symbol('unanswered')
 
 /** Whether an HTTP status is the auth service's answer that the session does
     not exist or may not be used. Any other failure, such as a fault, a rate
     limit or a proxy's 404, is no answer about the session. */
-const refusesSession = (status: number) => status === 401 || status === 403
+export const refusesSession = (status: number) => status === 401 || status === 403
 
 /** Whether a thrown request failed in the browser itself, such as storage
     that is full, rather than on the network. Fetch reports a network failure
@@ -283,7 +301,8 @@ export function createAuthSession(
 
   /* Signs this page out. The plugin forgets the session in this browser as
      it sends the request, so the sign-out holds here also when the server
-     cannot be reached, does not answer in time or answers with a failure.
+     cannot be reached, does not answer within REQUEST_TIMEOUT_MS, body
+     included, or answers with a failure.
      The plugin clears only this prefix, and the server ends only its
      session, at once or, if it could not, at the session's expiry. A press
      while a sign-out runs joins it. This never rejects. Callers reload
@@ -294,6 +313,18 @@ export function createAuthSession(
       signingOut = null
     })
     return signingOut
+  }
+
+  /** Signs this page out as signOut does when its jar holds a session
+      token, and sends nothing otherwise. The jar can hold other cookies
+      without a session, such as the state cookie a provider sign-in leaves
+      for 5 minutes, or the emptied ones of a sign-out's answer. Answers
+      whether the jar holds no session token once it is done, which another
+      tab can store while the sign-out runs. Never rejects. */
+  async function signOutIfHeld(): Promise<boolean> {
+    const holdsSession = () => /(?:^|; )[^=;]*\.session_token=[^;]/.test(authClient.getCookie())
+    if (holdsSession()) await signOut()
+    return !holdsSession()
   }
 
   /** Sends the sign-out and drops this page's Convex sign-in whatever the
@@ -307,7 +338,7 @@ export function createAuthSession(
     // an app update's reload would drop the request
     const releaseUpdateBlock = beginUpdateBlock()
     try {
-      await authClient.signOut({ fetchOptions: { timeout: REQUEST_TIMEOUT_MS } })
+      await withinRequestBudget((signal) => authClient.signOut({ fetchOptions: { signal } }))
     } catch {
       // The plugin forgot the session before the request left.
     } finally {
@@ -331,5 +362,5 @@ export function createAuthSession(
     }
   }
 
-  return { authClient, armConvexAuth, signOut, clearLocalSession, onSignedIn }
+  return { authClient, armConvexAuth, signOut, signOutIfHeld, clearLocalSession, onSignedIn }
 }

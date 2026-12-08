@@ -91,6 +91,22 @@ async function readAuthBody(request: Request, oauthClient = false): Promise<Requ
   )
 }
 
+/* A provider's return whose sign-in Better Auth no longer holds, such as one
+ * whose record a later lookup deleted once it ran out, has lost the app's own
+ * error address, so Better Auth sends it to its error page on this host,
+ * which has no way back to Qivo. Answers the app's sign-in screen with the
+ * error code alone in place of that page, or null for any other address. It
+ * carries no one-time token and no sign-in value, so it signs nobody in. */
+function appSignInForErrorPage(location: string | null, requestURL: string): string | null {
+  if (!location) return null
+  const target = new URL(location, requestURL)
+  if (target.pathname !== `${AUTH_BASE_PATH}/error` || appOrigins().includes(target.origin))
+    return null
+  const signIn = new URL('/app', appOrigins()[0])
+  signIn.searchParams.set('error', target.searchParams.get('error') || 'unknown')
+  return signIn.href
+}
+
 /* Auth lives at /api/auth/* (OAuth callbacks /api/auth/callback/{microsoft,google}),
  * registered with its CORS by lib/authRoutes.ts, which builds no Better
  * Auth instance. This answers every GET and POST there. Before it loads
@@ -169,6 +185,10 @@ const authRoute = answerAfterBody(async (ctx, original) => {
     return answer
   const headers = new Headers(answer.headers)
   headers.delete('Set-Cookie')
+  if (pathname.startsWith(`${AUTH_BASE_PATH}/callback/`)) {
+    const signIn = appSignInForErrorPage(headers.get('Location'), original.url)
+    if (signIn) headers.set('Location', signIn)
+  }
   return new Response(answer.body, {
     status: answer.status,
     statusText: answer.statusText,

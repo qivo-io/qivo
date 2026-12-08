@@ -41,16 +41,16 @@ import { LegalLink, LegalLinks } from './components/LegalLink'
 import { LimitedInput } from './components/LimitedField'
 import { OAuthConnect } from './components/OAuthConnect'
 import { Icon } from './components/qivo'
-import { authClient, signOut as authSignOut, handleOAuthReturn } from './lib/auth'
-import { NO_QUERY } from './lib/authSession'
+import { authClient, signOut as authSignOut, handleOAuthReturn, signOutIfHeld } from './lib/auth'
+import { NO_QUERY, refusesSession, withinRequestBudget } from './lib/authSession'
 import { convex } from './lib/convex'
 import { overLimit } from './lib/fieldLimits'
 import { lazyFromModule } from './lib/lazyModule'
 import { leaveDeliberately, pageLeaving, useUnsaved } from './lib/leaveGuard'
-import { loadFailureText } from './lib/loadFailure'
+import { LOAD_FAULT_TEXT, loadFailureText } from './lib/loadFailure'
 import { oauthConnectRequest, oauthNeedsLogin } from './lib/oauthConnection'
 import { reloadPage } from './lib/pageHistory'
-import { startProviderSignIn } from './lib/providerSignIn'
+import { endProviderSignIn, PROVIDER_SIGN_IN_MS, startProviderSignIn } from './lib/providerSignIn'
 import { addressedTask } from './lib/router'
 import { unconfirmedNote } from './lib/unconfirmedNote'
 import { beginUpdateBlock, isUpdateBlocked, useUpdateBlocker } from './lib/updateSafety'
@@ -80,6 +80,9 @@ function handoffDesktopOAuth(url: URL): boolean {
 }
 
 type Phase = 'loading' | 'signedOut' | 'unverified' | 'noProfile' | 'loadFailed' | 'ready'
+
+/** What a screen says when an auth request got no answer. */
+const UNANSWERED_TEXT = 'Check your connection, then try again.'
 
 /** What an admin of the organization that deactivated a login can do. */
 const REACTIVATE_TEXT =
@@ -120,6 +123,20 @@ function AuthShell({
           {legal && <LegalLinks className="mt-6 justify-center" />}
         </div>
       </div>
+    </div>
+  )
+}
+
+/* The address of the login a seatless screen acts for, beside its Use
+   another account, so that nobody creates an organization under a login
+   that a shared browser kept without seeing whose it is. */
+function SignedInAddress({ email }: { email: string }) {
+  return (
+    <div className="[display:flex] [align-items:center] [gap:8px] [margin-bottom:8px] [font-size:var(--fs-base)] [color:var(--text-1)]">
+      <Icon name="mail" size={16} />
+      <span data-signed-in-address className="[overflow-wrap:anywhere]">
+        {email}
+      </span>
     </div>
   )
 }
@@ -223,13 +240,23 @@ export function AuthGate() {
   const [signOutPending, setSignOutPending] = useState(false)
   /* Which failure reached the loadFailed screen. The two are not the same
      story: a snapshot that failed to load leaves the account untouched and is
-     worth saying so, while a session fetch that never completed cannot claim
-     anything about the account, and nothing was fetched at all. */
+     worth saying so, while a session read that brought no answer about the
+     session cannot claim anything about the account, and nothing was fetched
+     at all. */
   const [bootFailed, setBootFailed] = useState(false)
   /* Who the session belongs to, read once from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
      setState would still read the old value there. */
   const account = useRef<{ email: string; verified: boolean } | null>(null)
+  /* What the screen after the next session read that gets an answer says,
+     such as why a link failed. It outlasts a read that gets none, so Try
+     again still says it. `signedOutOnly` says it only to a signed-out
+     browser. */
+  const pendingNotice = useRef<{
+    message: string
+    at: 'form' | 'oauth'
+    signedOutOnly: boolean
+  } | null>(null)
   const autoSent = useRef(false)
   /* The marketing site now offers Sign in and Create account side by side, and
      they land on the same screen — the fragment is the only thing that tells
@@ -240,6 +267,14 @@ export function AuthGate() {
   const [mode, setMode] = useState<'in' | 'up' | 'forgot' | 'reset'>(() =>
     location.hash === '#signup' ? 'up' : 'in',
   )
+  /* Counts the person's moves between the gate's forms, so that a request
+     answered after the person left its form leaves the screen alone. */
+  const formVisit = useRef(0)
+  // the form on screen, for the desktop wait's end, which runs later
+  const shownMode = useRef(mode)
+  useEffect(() => {
+    shownMode.current = mode
+  }, [mode])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   /* the reset-password token, lifted off ?reset=1&token=… at mount. Only the
@@ -259,14 +294,19 @@ export function AuthGate() {
   const [note, setNote] = useState('')
   const [orgName, setOrgName] = useState('')
   const [busy, setBusy] = useState(false)
-  // which provider the browser is on its way to, '' for none
+  // which provider sign-in is starting, '' for none
   const [oauth, setOauth] = useState<'' | 'azure' | 'google'>('')
+  // which provider sign-in the desktop app waits for in the system browser
+  const [waiting, setWaiting] = useState<'' | 'azure' | 'google'>('')
+  // that wait's end, set exactly while it lasts
+  const desktopWait = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Reset tokens are scrubbed from the URL and exist only in this page's
   // memory. Keep the landing intact even before a new password is typed.
   useUpdateBlocker(
     phase === 'loading' ||
       busy ||
       !!oauth ||
+      !!waiting ||
       (phase === 'signedOut' && !!(email || password || resetToken)) ||
       (phase === 'noProfile' && !!orgName),
   )
@@ -300,6 +340,68 @@ export function AuthGate() {
     setError('')
     setErrorDetail('')
     setNote('')
+  }
+
+  // The person's move to another form, which drops the request of the one
+  // they leave.
+  function moveToForm(next: typeof mode) {
+    formVisit.current++
+    setBusy(false)
+    setMode(next)
+    clearMessages()
+  }
+
+  /** Answers a check that the form shown now is still shown. */
+  function formStillShown() {
+    const visit = formVisit.current
+    return () => visit === formVisit.current
+  }
+
+  /* `answered` says whether the server answered, with a fault or a rate
+     limit, so that the connection is not blamed for it. */
+  function showUnreachable(answered: boolean) {
+    showError(answered ? LOAD_FAULT_TEXT : UNANSWERED_TEXT, 'form')
+    setBootFailed(true)
+    setPhase('loadFailed')
+  }
+
+  function sessionUnread(e: unknown) {
+    // a session read the page's own next load cut off is expected
+    if (!pageLeaving()) console.error('[auth] could not establish the session', e)
+    showUnreachable(false)
+  }
+
+  /* Reads the session and opens the screen it calls for, with the pending
+     notice. Only a refusal (401 or 403) or an answer without a session is
+     signed out. Any other failure, such as a fault or a rate limit, says
+     nothing about the session, so the card says Qivo could not be reached
+     and offers no sign-in. */
+  async function openSession(isActive: () => boolean) {
+    const sessionResult = await withinRequestBudget((signal) =>
+      authClient.getSession({ ...NO_QUERY, fetchOptions: { signal } }),
+    )
+    if (!isActive()) return
+    const { data, error } = sessionResult
+    if (error && !refusesSession(error.status)) {
+      console.warn('[auth] could not read the session', error.message || String(error.status))
+      showUnreachable(true)
+      return
+    }
+    const session = error ? null : data?.session
+    const notice = pendingNotice.current
+    pendingNotice.current = null
+    if (notice && (!session || !notice.signedOutOnly)) showError(notice.message, notice.at)
+    if (!session) {
+      account.current = null
+      setPhase('signedOut')
+      return
+    }
+    if (connection && oauthNeedsLogin(connection.oauthQuery, session.createdAt)) {
+      setPhase('signedOut')
+      return
+    }
+    rememberAccount(data.user as SessionUser)
+    await load(undefined, sessionResult)
   }
 
   /* initStore returns null only when this login genuinely holds no seat, and
@@ -367,12 +469,7 @@ export function AuthGate() {
       // the page's own next load cut off is no failure to report.
       if (!pageLeaving()) console.error('[qivo] workspace load failed:', e)
       setAppearanceAccount(null)
-      showError(
-        reloadAfterCodeFailure.current
-          ? 'Check your connection, then try again.'
-          : loadFailureText(e),
-        'form',
-      )
+      showError(reloadAfterCodeFailure.current ? UNANSWERED_TEXT : loadFailureText(e), 'form')
       setPhase('loadFailed')
     }
   }
@@ -387,6 +484,7 @@ export function AuthGate() {
       // an error it did not earn
       const url = new URL(window.location.href)
       if (handoffDesktopOAuth(url)) return
+      const errorReturned = url.searchParams.has('error')
       const authError = safeCode(url.searchParams.get('error') || '')
       /* The reset-password landing. requestPasswordReset sends redirectTo =
          /app?reset=1, and Better Auth's GET /reset-password/:token redirect
@@ -396,11 +494,7 @@ export function AuthGate() {
          marker the two stories are indistinguishable. */
       const resetLanding = url.searchParams.has('reset')
       const resetTok = url.searchParams.get('token') || ''
-      if (
-        url.searchParams.has('error') ||
-        url.searchParams.has('reset') ||
-        url.searchParams.has('token')
-      ) {
+      if (errorReturned || url.searchParams.has('reset') || url.searchParams.has('token')) {
         url.searchParams.delete('error')
         url.searchParams.delete('reset')
         url.searchParams.delete('token')
@@ -421,49 +515,44 @@ export function AuthGate() {
         setPhase('signedOut')
         return
       }
-      // the OAuth landing (?ott=…) — the crossDomain exchange that makes a
-      // social sign-in stick; a no-op when the param is absent
-      const returnFailed = await handleOAuthReturn()
+      if (authError) console.warn('[auth] sign-in round-trip failed', { code: authError })
+      const returned = await handleOAuthReturn(errorReturned)
       if (!active) return
-      const sessionResult = await authClient.getSession(NO_QUERY)
-      const { data, error: sessionError } = sessionResult
-      if (!active) return
-      if (authError || sessionError) {
-        console.warn('[auth] sign-in round-trip failed', {
-          code: authError,
-          session: sessionError ? sessionError.message || String(sessionError.status) : '',
-        })
-        /* A dead CONFIRMATION link lands here too, and with a session still in
-           hand: the reset flow was fenced off above by its ?reset=1 marker, so
-           a token code arriving at this point can only be the verification
-           one. It used to be swallowed for anyone holding a session — the
-           visitor was returned to the app with the link silently dead. */
-        const deadLink = authError === 'TOKEN_EXPIRED' || authError === 'INVALID_TOKEN'
-        if (deadLink) {
-          showError('That confirmation link has expired. Send yourself a new one.', 'form')
-        } else if (!data?.session) {
-          showError(
-            authError
-              ? authErrorText({ code: authError }, `Sign-in failed (${authError}).`)
-              : 'Sign-in failed. Try again.',
-            'oauth',
-          )
+      // The reason a return that another browser started carries is about
+      // that browser's account, so it is not repeated here.
+      const providerFailed =
+        authError && returned !== 'foreign'
+          ? authErrorText({ code: authError }, `Sign-in failed (${authError}).`)
+          : 'Sign-in failed. Try again.'
+      if (returned === 'failed') {
+        /* This browser's own Google or Microsoft sign-in came back without
+           signing in. A session the browser holds now is not the one the
+           person chose, and can be another person's, so it ends and the
+           sign-in screen says what failed. */
+        await signOutIfHeld()
+        if (!active) return
+        showError(providerFailed, 'oauth')
+        setPhase('signedOut')
+        return
+      }
+      /* A dead CONFIRMATION link lands here too, and with a session still in
+         hand: the reset flow was fenced off above by its ?reset=1 marker, so
+         a token code arriving at this point can only be the verification
+         one. It used to be swallowed for anyone holding a session — the
+         visitor was returned to the app with the link silently dead. */
+      const deadLink =
+        returned === 'none' && (authError === 'TOKEN_EXPIRED' || authError === 'INVALID_TOKEN')
+      if (deadLink)
+        pendingNotice.current = {
+          message: 'That confirmation link has expired. Send yourself a new one.',
+          at: 'form',
+          signedOutOnly: false,
         }
-      } else if (returnFailed && !data?.session) {
-        showError('Sign-in failed. Try again.', 'oauth')
-      }
-      if (!data?.session) {
-        setPhase('signedOut')
-        return
-      }
-      if (connection && oauthNeedsLogin(connection.oauthQuery, data.session.createdAt)) {
-        setPhase('signedOut')
-        return
-      }
-      rememberAccount(data.user as SessionUser)
-      // If Better Auth returned a session alongside an error, let initStore
-      // retry its own read rather than passing a result it will reject.
-      await load(undefined, sessionError ? undefined : sessionResult)
+      // A return this browser did not start signs nobody in, and says so
+      // only to a browser that is signed out.
+      else if (authError || returned !== 'none')
+        pendingNotice.current = { message: providerFailed, at: 'oauth', signedOutOnly: true }
+      await openSession(() => active)
     })().catch((e) => {
       if (!active) return
       /* The bootstrap was the one path with no handler of its own: load()'s
@@ -474,11 +563,7 @@ export function AuthGate() {
          here left the gate on "Loading…" for good, with nothing to click and
          nothing in the UI to read. That is exactly the shape a misconfigured
          deployment takes, so it has to end somewhere a person can act. */
-      // a session read the page's own next load cut off is expected
-      if (!pageLeaving()) console.error('[auth] could not establish the session', e)
-      showError('Check your connection, then try again.', 'form')
-      setBootFailed(true)
-      setPhase('loadFailed')
+      sessionUnread(e)
     })
     return () => {
       active = false
@@ -491,10 +576,7 @@ export function AuthGate() {
      even when the visitor already has the sign-in screen open. */
   useEffect(() => {
     const onHash = () => {
-      if (location.hash === '#signup') {
-        setMode('up')
-        clearMessages()
-      }
+      if (location.hash === '#signup') moveToForm('up')
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -514,8 +596,51 @@ export function AuthGate() {
     return () => window.removeEventListener('pageshow', onShow)
   }, [])
 
+  useEffect(
+    () => () => {
+      if (desktopWait.current) clearTimeout(desktopWait.current)
+    },
+    [],
+  )
+
+  /* Gives focus back to `provider`'s button, which lost it when it was
+     disabled, unless the person has put focus somewhere else meanwhile. */
+  function focusIfLost(provider: 'azure' | 'google') {
+    const active = document.activeElement
+    if (!active || active === document.body) btns[provider].current?.focus()
+  }
+
+  /* Ends the provider sign-in this browser started and has not finished,
+     also one that a reload or a new window lost track of. Its return must
+     sign nobody in once the person has chosen another way, so the browser
+     forgets that sign-in, and the desktop app asks the shell to begin a new
+     one in its place, which makes the shell drop the old return. Answers
+     endProviderSignIn's answer. */
+  function leaveProviderSignIn() {
+    if (desktopWait.current) clearTimeout(desktopWait.current)
+    desktopWait.current = null
+    setWaiting('')
+    const ended = endProviderSignIn()
+    if (ended !== null) void window.qivoDesktop?.auth.beginOAuth().catch(() => {})
+    return ended
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    // A provider sign-in that is starting signs out first, and that
+    // sign-out's answer would clear the session this one stores.
+    if (oauth || busy) return
+    const shown = formStillShown()
+    const ended = leaveProviderSignIn()
+    // a failed attempt says so, since the person may still finish that one
+    const failed = (message: string) => {
+      showError(message, 'form')
+      if (ended !== null)
+        setNote(
+          `The ${ended === 'azure' ? 'Microsoft' : ended === 'google' ? 'Google' : 'Google or Microsoft'} sign-in you started in your browser has ended.`,
+        )
+      setBusy(false)
+    }
     setBusy(true)
     clearMessages()
     if (mode === 'up') {
@@ -526,20 +651,22 @@ export function AuthGate() {
       // address goes in the form Qivo stores and mails (lib/email.ts), so a
       // Unicode domain signs up as the punycode one an invitation used.
       const addr = asciiEmail(email)
-      const { data, error } = await authClient.signUp.email({
-        email: addr,
-        password,
-        name: addr.split('@')[0] || addr,
-        // the confirmation link's landing; unset, Better Auth encodes "/" and
-        // the confirmed visitor is dropped on the marketing home instead
-        callbackURL: authReturnURL,
-      })
+      const answer = await withinRequestBudget((signal) =>
+        authClient.signUp.email({
+          email: addr,
+          password,
+          name: addr.split('@')[0] || addr,
+          // the confirmation link's landing; unset, Better Auth encodes "/" and
+          // the confirmed visitor is dropped on the marketing home instead
+          callbackURL: authReturnURL,
+          fetchOptions: { signal },
+        }),
+      ).catch(() => null)
+      if (!shown()) return
       setShowPw(false)
-      if (error) {
-        showError(authErrorText(error, 'Sign-up failed. Try again.'), 'form')
-        setBusy(false)
-        return
-      }
+      if (!answer) return failed(UNANSWERED_TEXT)
+      const { data, error } = answer
+      if (error) return failed(authErrorText(error, 'Sign-up failed. Try again.'))
       // email verification is on, so there is no session yet — say so instead
       // of dropping the user on a blank screen
       if (!data?.token) {
@@ -556,19 +683,23 @@ export function AuthGate() {
          hand-off to the app. The resend it would have addressed goes out with
          better-auth's own default landing; the confirm screen's own resend
          (sendVerification) is the one that carries /app. */
-      const { data, error } = await authClient.signIn.email({ email: asciiEmail(email), password })
+      const answer = await withinRequestBudget((signal) =>
+        authClient.signIn.email({ email: asciiEmail(email), password, fetchOptions: { signal } }),
+      ).catch(() => null)
+      if (!shown()) return
       setShowPw(false)
-      if (error) {
-        showError(authErrorText(error, 'Sign-in failed. Try again.'), 'form')
-        setBusy(false)
-        return
-      }
+      if (!answer) return failed(UNANSWERED_TEXT)
+      const { data, error } = answer
+      if (error) return failed(authErrorText(error, 'Sign-in failed. Try again.'))
       // The OAuth provider resumes authorization after password login. Its
       // client follows that validated redirect; do not mount the planner meanwhile.
       if (connection && data?.redirect && data.url) return
       rememberAccount((data as { user?: SessionUser } | null)?.user)
     }
-    await load()
+    // the session read gets the request deadline and ends on the card
+    await openSession(() => mounted.current).catch((e) => {
+      if (mounted.current) sessionUnread(e)
+    })
     setBusy(false)
   }
 
@@ -580,6 +711,7 @@ export function AuthGate() {
      re-enable has reached the DOM before .focus() — a disabled button
      swallows it). */
   async function social(provider: 'azure' | 'google') {
+    if (oauth || busy) return
     // A connection page whose address holds no signed request can connect
     // nothing, so it says so before a trip to the provider.
     clearMessages()
@@ -587,37 +719,83 @@ export function AuthGate() {
       showError(CONNECTION_REQUEST_INVALID, 'oauth')
       return
     }
+    leaveProviderSignIn()
     setOauth(provider)
     try {
+      // A session the browser holds ends first, so a sign-in that fails on
+      // its way back ends signed out instead of in that session.
+      if (!(await signOutIfHeld())) {
+        // another tab stored a session while the sign-out ran
+        flushSync(() => {
+          setOauth('')
+          showError('Sign-in failed. Try again.', 'oauth')
+        })
+        btns[provider].current?.focus()
+        return
+      }
       const desktop = window.qivoDesktop
       const callbackURL = startProviderSignIn(
         desktop ? (await desktop.auth.beginOAuth()).callbackURL : authReturnURL,
+        provider,
       )
-      const { data, error } = await authClient.signIn.social({
-        provider: provider === 'azure' ? 'microsoft' : 'google',
-        callbackURL,
-        /* A refused round trip redirects to errorCallbackURL, and unset it is
-         * Better Auth's OWN error page on the convex.site origin — a raw code
-         * on a page with no route back to Qivo. Bring it home, where the mount
-         * effect turns the code into a sentence under these buttons. */
-        errorCallbackURL: callbackURL,
-        // Electron hands the provider URL to the system browser. The hosted
-        // callback then returns its one-time token through qivo://.
-        disableRedirect: Boolean(desktop),
-      })
-      if (!error && desktop && data?.url) {
+      const { data, error } = await withinRequestBudget((signal) =>
+        authClient.signIn.social({
+          provider: provider === 'azure' ? 'microsoft' : 'google',
+          callbackURL,
+          /* A refused round trip redirects to errorCallbackURL, and unset it is
+           * Better Auth's OWN error page on the convex.site origin — a raw code
+           * on a page with no route back to Qivo. Bring it home, where the mount
+           * effect turns the code into a sentence under these buttons. */
+          errorCallbackURL: callbackURL,
+          // Electron hands the provider URL to the system browser. The hosted
+          // callback then returns its one-time token through qivo://.
+          disableRedirect: Boolean(desktop),
+          fetchOptions: { signal },
+        }),
+      )
+      if (error) throw error
+      if (desktop && data?.url) {
         const opened = await desktop.auth.openOAuth(data.url)
         if (!opened) throw new Error('The sign-in provider could not be opened.')
+        // The window stays usable while it waits, so the person can sign in
+        // another way.
+        flushSync(() => {
+          setOauth('')
+          setWaiting(provider)
+        })
+        focusIfLost(provider)
+        /* The shell drops a return that comes after its 10 minutes and tells
+           the window nothing, so the window stops waiting by itself. It says
+           so on a form with the provider buttons, not on a reset form. */
+        desktopWait.current = setTimeout(() => {
+          desktopWait.current = null
+          if (!mounted.current) return
+          if (shownMode.current !== 'in' && shownMode.current !== 'up') return setWaiting('')
+          flushSync(() => {
+            setWaiting('')
+            showError('Sign-in failed. Try again.', 'oauth')
+          })
+          focusIfLost(provider)
+        }, PROVIDER_SIGN_IN_MS)
       }
-      if (error) throw error
     } catch (error) {
+      // a sign-in that did not start leaves no record to end later
+      endProviderSignIn()
+      // fetch fails on the network with a TypeError, and the deadline aborts
+      const unanswered =
+        error instanceof TypeError ||
+        (error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name))
+      // Only a server's answer carries a status, so only its words are quoted.
       const detail =
-        error && typeof error === 'object' && 'message' in error ? String(error.message) : ''
+        error && typeof error === 'object' && 'status' in error && 'message' in error
+          ? String(error.message)
+          : ''
       // a connection request the server refused before the trip to the provider
       const refusal = serverSentence(error)
       flushSync(() => {
         setOauth('')
         if (refusal) showError(refusal, 'oauth')
+        else if (unanswered) showError(UNANSWERED_TEXT, 'oauth')
         else showError('Sign-in failed. Try again.', 'oauth', detail)
       })
       btns[provider].current?.focus()
@@ -630,15 +808,25 @@ export function AuthGate() {
      oracle it withholds. */
   async function requestReset(e: React.FormEvent) {
     e.preventDefault()
+    const shown = formStillShown()
     setBusy(true)
     clearMessages()
     const returnURL = new URL(authReturnURL)
     returnURL.searchParams.set('reset', '1')
-    const { error } = await authClient.requestPasswordReset({
-      email: asciiEmail(email),
-      redirectTo: returnURL.href,
-    })
+    const answer = await withinRequestBudget((signal) =>
+      authClient.requestPasswordReset({
+        email: asciiEmail(email),
+        redirectTo: returnURL.href,
+        fetchOptions: { signal },
+      }),
+    ).catch(() => null)
+    if (!shown()) return
     setBusy(false)
+    if (!answer) {
+      showError(UNANSWERED_TEXT, 'form')
+      return
+    }
+    const { error } = answer
     if (error) {
       showError(authErrorText(error, "Couldn't send the reset link. Try again."), 'form')
       return
@@ -651,11 +839,24 @@ export function AuthGate() {
   // sign-in on success — the reset never signs anyone in by itself.
   async function applyReset(e: React.FormEvent) {
     e.preventDefault()
+    const shown = formStillShown()
     setBusy(true)
     clearMessages()
-    const { error } = await authClient.resetPassword({ newPassword: password, token: resetToken })
+    const answer = await withinRequestBudget((signal) =>
+      authClient.resetPassword({
+        newPassword: password,
+        token: resetToken,
+        fetchOptions: { signal },
+      }),
+    ).catch(() => null)
+    if (!shown()) return
     setShowPw(false)
     setBusy(false)
+    if (!answer) {
+      showError(UNANSWERED_TEXT, 'form')
+      return
+    }
+    const { error } = answer
     if (error) {
       showError(authErrorText(error, "Couldn't set the new password. Try again."), 'form')
       return
@@ -674,19 +875,27 @@ export function AuthGate() {
   async function sendVerification(manual: boolean) {
     const addr = account.current?.email || ''
     if (!addr) return
-    if (manual) {
-      setBusy(true)
-      clearMessages()
-    }
+    // One send at a time, also the one on arrival, so a slow send's answer
+    // cannot follow a later send's and one press sends one email.
+    setBusy(true)
+    if (manual) clearMessages()
     const releaseUpdateBlock = beginUpdateBlock()
-    const { error } = await authClient
-      .sendVerificationEmail({
+    const answer = await withinRequestBudget((signal) =>
+      authClient.sendVerificationEmail({
         email: addr,
         // without it the link's own callbackURL defaults to the marketing root
         callbackURL: authReturnURL,
-      })
+        fetchOptions: { signal },
+      }),
+    )
+      .catch(() => null)
       .finally(releaseUpdateBlock)
-    if (manual) setBusy(false)
+    setBusy(false)
+    if (!answer) {
+      showError(UNANSWERED_TEXT, 'form')
+      return
+    }
+    const { error } = answer
     if (error) {
       showError(authErrorText(error, "Couldn't send the confirmation email. Try again."), 'form')
       return
@@ -791,9 +1000,11 @@ export function AuthGate() {
             clearMessages()
             setBootFailed(false)
             setPhase('loading')
-            /* load() re-enters initStore, which fetches the session itself, so
-               it is a real retry of the boot as well as of the snapshot. */
-            void load()
+            // The session may have ended, or become another login's, since
+            // the card opened.
+            void openSession(() => mounted.current).catch((e) => {
+              if (mounted.current) sessionUnread(e)
+            })
           }}
         >
           Try again
@@ -850,12 +1061,7 @@ export function AuthGate() {
         <div className="[font-size:var(--fs-md)] [font-weight:600] [margin-bottom:8px]">
           Confirm your email address
         </div>
-        <div className="[display:flex] [align-items:center] [gap:8px] [margin-bottom:8px] [font-size:var(--fs-base)] [color:var(--text-1)]">
-          <Icon name="mail" size={16} />
-          <span data-confirm-address className="[overflow-wrap:anywhere]">
-            {account.current?.email}
-          </span>
-        </div>
+        {account.current?.email && <SignedInAddress email={account.current.email} />}
         <div className="[color:var(--text-2)] [font-size:var(--fs-base)] [line-height:1.5] [margin-bottom:24px]">
           The link expires in one hour.
         </div>
@@ -925,6 +1131,7 @@ export function AuthGate() {
               ? 'You no longer have access'
               : 'Create your organization'}
         </div>
+        {account.current?.email && <SignedInAddress email={account.current.email} />}
         <div className="[color:var(--text-2)] [font-size:var(--fs-base)] [line-height:1.5] [margin-bottom:24px]">
           {deleting
             ? SEATS_DELETING_TEXT[create]
@@ -1040,10 +1247,7 @@ export function AuthGate() {
           <Button
             type="button"
             className={textLinkClass}
-            onClick={() => {
-              setMode('in')
-              clearMessages()
-            }}
+            onClick={() => moveToForm('in')}
             variant="unstyled"
           >
             Back to sign in
@@ -1101,10 +1305,9 @@ export function AuthGate() {
             type="button"
             className={textLinkClass}
             onClick={() => {
-              setMode('in')
+              moveToForm('in')
               setResetToken('')
               setPassword('')
-              clearMessages()
             }}
             variant="unstyled"
           >
@@ -1145,7 +1348,7 @@ export function AuthGate() {
          buys nothing and breaks every drive that keys on it. */
       {...{ [`data-oauth-${provider}`]: true }}
       className={`w-full justify-center ${extraClass ?? ''}`}
-      disabled={oauth !== ''}
+      disabled={oauth !== '' || busy}
       aria-busy={oauth === provider}
       onClick={() => void social(provider)}
     >
@@ -1170,6 +1373,11 @@ export function AuthGate() {
       {error && errorAt === 'oauth' && errorLine()}
       {providerButton('azure', 'Microsoft', <MicrosoftMark />)}
       {providerButton('google', 'Google', <GoogleMark />, 'mt-2')}
+      {waiting && (
+        <p role="status" data-oauth-waiting className="mt-2 text-sm text-text-2">
+          Finish signing in with {waiting === 'azure' ? 'Microsoft' : 'Google'} in your browser.
+        </p>
+      )}
       <div className="[display:flex] [align-items:center] [gap:8px] [margin:24px_0]">
         <span className="[flex:1] [height:1px] [background:var(--border)]" />
         <span className="text-xs text-text-2">or</span>
@@ -1196,10 +1404,9 @@ export function AuthGate() {
             <Button
               type="button"
               data-auth-forgot
-              onClick={() => {
-                setMode('forgot')
-                clearMessages()
-              }}
+              // a sign-in that runs keeps its form, as the mode toggle does
+              disabled={busy || !!oauth}
+              onClick={() => moveToForm('forgot')}
               className={textLinkClass}
               variant="unstyled"
             >
@@ -1236,7 +1443,7 @@ export function AuthGate() {
       <Button
         variant="primary"
         className="[width:100%] [justify-content:center]"
-        disabled={busy || !email.trim() || !password}
+        disabled={busy || !!oauth || !email.trim() || !password}
         type="submit"
       >
         {busy
@@ -1261,11 +1468,10 @@ export function AuthGate() {
           disabled={busy || !!oauth}
           onClick={() => {
             const nextMode = mode === 'up' ? 'in' : 'up'
-            setMode(nextMode)
+            moveToForm(nextMode)
             const url = new URL(location.href)
             url.hash = nextMode === 'up' ? 'signup' : ''
             history.replaceState(null, '', url)
-            clearMessages()
           }}
           className={textLinkClass}
           variant="unstyled"

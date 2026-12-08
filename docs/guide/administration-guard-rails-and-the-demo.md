@@ -205,14 +205,31 @@ reset for an address with no account emails a note saying so, so the answer
 looks the same for every address. Resetting your password keeps you signed
 in on your other devices and browsers, and your connected apps, personal
 tokens and agent keys keep working. Google sign-in supplies a verified email address; Microsoft
-sign-in still requires confirmation. A Google or Microsoft sign-in completes
-only in the browser or desktop app where you started it, within 10 minutes.
-Its return opened anywhere else signs nobody in. A browser that is signed in
-there stays signed in as before, and a signed-out browser shows
-**Sign-in failed. Try again.** A browser hands the return of a sign-in started
-in the desktop app to the desktop app. A confirmed address claims its pending
-invitations. Without an invitation, Qivo offers to create an organization with
-you as its first admin. Creating it accepts the terms on the organization's
+sign-in still requires confirmation. Choosing Google or Microsoft on the
+sign-in page first signs the browser or desktop app out of any account it is
+still signed in to. A Google or Microsoft sign-in completes only in the
+browser or desktop app where you started it, within 10 minutes. When it fails,
+or you come back from Google or Microsoft after those 10 minutes, Qivo stays
+signed out and shows **Sign-in failed. Try again.** or the reason. Starting
+another sign-in, with a password, a new account or a provider, ends a Google
+or Microsoft sign-in you started and have not finished, in a browser and in
+the desktop app, also when the new attempt fails. Its return then signs
+nobody in, and a password sign-in or new account that fails says the earlier
+sign-in has ended. While the desktop app waits for the browser, it says so
+under the provider buttons, and you can still sign in another way. When 10
+minutes pass without a return while the provider buttons are on screen, it
+shows **Sign-in failed. Try again.** A sign-in's return opened anywhere else
+signs nobody in. A browser that is
+signed in there stays signed in as before, and a signed-out browser shows
+**Sign-in failed. Try again.** A browser hands
+the return of a sign-in started in the desktop app to the desktop app. When
+Qivo cannot check whether you are signed in, because the service cannot be
+reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
+of the sign-in page. **Confirm your email address** and the screens for an
+account without an organization show the address you are signed in with
+under their heading. A confirmed address claims its pending invitations.
+Without an invitation, Qivo offers to create an organization with you as its
+first admin. Creating it accepts the terms on the organization's
 behalf. Someone whose only organization deactivated them is
 told so instead, because they cannot create another while they are still a
 member there. An admin can reactivate them, or remove them so they can create
