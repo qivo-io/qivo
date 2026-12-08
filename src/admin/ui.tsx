@@ -126,24 +126,31 @@ export function Loading() {
   return <div className="py-2 text-base text-text-2">Loading…</div>
 }
 
+export type RecoveryLink = { url: string; name?: string; email: string }
+
 /* One-shot reveal for a generated recovery link: shown once, copy and done.
-   Rendered inline (not a browser dialog) so nothing blocks the session. */
-export function LinkReveal({ link, onClose }: { link: string; onClose: () => void }) {
+   It names whose link it is, so it is not sent to someone else. Rendered
+   inline (not a browser dialog) so nothing blocks the session. */
+export function LinkReveal({ link, onClose }: { link: RecoveryLink; onClose: () => void }) {
   useUpdateBlocker(true)
   return (
     <div
       data-link-reveal
       className="animate-in fade-in zoom-in-95 my-6 rounded-lg border border-border-strong bg-surface-2 p-5"
     >
-      <div className="mb-2 text-md font-semibold">One-time recovery link</div>
+      <div className="mb-2 break-words text-md font-semibold">
+        One-time recovery link for {link.name ? `${link.name} (${link.email})` : link.email}
+      </div>
       <p className="mb-2 text-sm text-text-2">Copy it now. It won’t be shown again.</p>
-      <div className="mb-2 break-all whitespace-normal font-mono text-sm text-text-1">{link}</div>
+      <div className="mb-2 break-all whitespace-normal font-mono text-sm text-text-1">
+        {link.url}
+      </div>
       <div className="flex gap-2">
         <Button
           type="button"
           variant="primary"
           onClick={() => {
-            void navigator.clipboard.writeText(link)
+            void navigator.clipboard.writeText(link.url)
           }}
         >
           Copy link

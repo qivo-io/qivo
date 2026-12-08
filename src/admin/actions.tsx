@@ -5,16 +5,18 @@
    login and no other login with its address: a seat's row names its seat
    (profileId), and a login that holds no seat, which has no profileId or
    orgRole and so gets only the login's actions, names the login
-   (authUserId).
+   (authUserId). A recovery request clears the link shown before it, so a
+   refusal never sits beside another person's link.
    An operator's own login (ownLogin) gets no Ban: Better Auth refuses a
    self-ban. */
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { authAction, promoteOrgAdmin } from './api'
-import { StableLabel } from './ui'
+import { type RecoveryLink, StableLabel } from './ui'
 
 export function UserActions({
+  name,
   email,
   authUserId,
   profileId,
@@ -27,6 +29,7 @@ export function UserActions({
   onChanged,
   onError,
 }: {
+  name: string
   email: string | null
   authUserId?: string
   profileId?: string
@@ -35,7 +38,7 @@ export function UserActions({
   banned: boolean
   ownLogin: boolean
   promote?: boolean
-  onLink: (link: string) => void
+  onLink: (link: RecoveryLink | null) => void
   onChanged: () => void
   onError: (message: string) => void
 }) {
@@ -88,8 +91,9 @@ export function UserActions({
           title="One-time password reset link"
           onClick={() =>
             run('link', async () => {
+              onLink(null)
               const { link } = await authAction({ action: 'recovery_link', email, ...row })
-              if (link) onLink(link)
+              if (link) onLink({ url: link, name, email })
             })
           }
         >

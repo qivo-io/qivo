@@ -95,6 +95,8 @@ vi.mock('../convex', () => ({
     if (name === 'adminPeople:userPage') return { rows: SEATS, next: null }
     if (name === 'adminPeople:orphanLoginPage') return { rows: LOGINS, next: null }
     sent.push([name, args])
+    if ((args as { auth_user_id?: string }).auth_user_id === 'u-fresh')
+      throw new Error('this login has no recovery link')
     return { link: 'https://reset.example.test/link' }
   },
 }))
@@ -179,6 +181,16 @@ describe('the Users page', () => {
       ['adminAuth:unbanUser', { email: 'loose@leftover.test', auth_user_id: 'u-loose' }],
       ['adminAuth:recoveryLink', { email: 'ada@pine.test', profile_id: 'p-ada' }],
     ])
+  })
+
+  it('names whose recovery link is shown, and drops it when the next request is refused', async () => {
+    const reveal = () => host.querySelector('[data-link-reveal]')?.textContent
+    await click('Loose', 'Recovery link')
+    expect(reveal()).toContain('One-time recovery link for Loose (loose@leftover.test)')
+    expect(reveal()).toContain('https://reset.example.test/link')
+    await click('Fresh', 'Recovery link')
+    expect(reveal()).toBeUndefined()
+    expect(host.textContent).toContain('this login has no recovery link')
   })
 
   it('filters the logins with no organization by role and access', async () => {

@@ -29,7 +29,7 @@ import {
   setMemberRole,
   signupLink,
 } from '../api'
-import { Badge, ConfirmAction, StableLabel } from '../ui'
+import { Badge, ConfirmAction, type RecoveryLink, StableLabel } from '../ui'
 import { EditInviteDialog, InvitePeopleDialog } from './InviteDialogs'
 import { LockedRole, RoleSelect } from './RoleControls'
 
@@ -49,7 +49,7 @@ export function OrgPeople({
   members: OrgMember[]
   /* Reloads the organization. Resolves once the page shows the change. */
   onChanged: () => Promise<void>
-  onLink: (link: string) => void
+  onLink: (link: RecoveryLink | null) => void
 }) {
   const [error, setError] = useState('')
   const [inviting, setInviting] = useState(false)
@@ -189,7 +189,7 @@ function PersonRow({
   alone: boolean
   onChanged: () => Promise<void>
   onEdit: () => void
-  onLink: (link: string) => void
+  onLink: (link: RecoveryLink | null) => void
   onError: (message: string) => void
 }) {
   const [busy, setBusy] = useState('')
@@ -281,6 +281,7 @@ function PersonRow({
       <TableCell className="text-right">
         {m.has_login ? (
           <UserActions
+            name={m.name}
             email={m.email}
             profileId={m.profile_id}
             orgRole={m.org_role}

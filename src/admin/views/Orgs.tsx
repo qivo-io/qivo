@@ -35,6 +35,7 @@ import {
   ErrorNote,
   LinkReveal,
   Loading,
+  type RecoveryLink,
 } from '../ui'
 
 /* The organization whose page is open. A just-created organization may not
@@ -257,7 +258,7 @@ export function Orgs() {
 function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
   const [detail, setDetail] = useState<OrgDetail | null>(null)
   const [error, setError] = useState('')
-  const [link, setLink] = useState('')
+  const [link, setLink] = useState<RecoveryLink | null>(null)
   const [bgEmail, setBgEmail] = useState('')
   const [bgBusy, setBgBusy] = useState(false)
   /* Counts the reloads, so the billing card recounts seats after people
@@ -294,9 +295,11 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
     const releaseUpdateBlock = beginUpdateBlock()
     setBgBusy(true)
     setError('')
-    authAction({ action: 'create_break_glass', org_id: org.id, email: bgEmail.trim() })
+    setLink(null)
+    const email = bgEmail.trim()
+    authAction({ action: 'create_break_glass', org_id: org.id, email })
       .then((r) => {
-        if (r.link) setLink(r.link)
+        if (r.link) setLink({ url: r.link, email })
         setBgEmail('')
         refresh()
       })
@@ -324,7 +327,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
         }
       />
       {error && detail && <ErrorNote message={error} />}
-      {link && <LinkReveal link={link} onClose={() => setLink('')} />}
+      {link && <LinkReveal link={link} onClose={() => setLink(null)} />}
       {!detail ? (
         error ? (
           <div className="space-y-2" role="alert">

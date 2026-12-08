@@ -22,6 +22,7 @@ import {
   ErrorNote,
   LinkReveal,
   Loading,
+  type RecoveryLink,
 } from '../ui'
 
 export function Users() {
@@ -31,7 +32,7 @@ export function Users() {
   const [sort, setSort] = useState('organization')
   const [rows, setRows] = useState<UserRow[] | null>(null)
   const [error, setError] = useState('')
-  const [link, setLink] = useState('')
+  const [link, setLink] = useState<RecoveryLink | null>(null)
   const [tick, setTick] = useState(0)
   const [loading, setLoading] = useState(true)
 
@@ -160,7 +161,7 @@ export function Users() {
         )}
       </AdminToolbar>
       {error && <ErrorNote message={error} />}
-      {link && <LinkReveal link={link} onClose={() => setLink('')} />}
+      {link && <LinkReveal link={link} onClose={() => setLink(null)} />}
       {loading ? (
         <Loading />
       ) : (
@@ -247,6 +248,7 @@ export function Users() {
                           </TableCell>
                           <TableCell className="max-w-80 text-right whitespace-normal">
                             <UserActions
+                              name={user.name}
                               email={user.email}
                               authUserId={'profile_id' in user ? undefined : user.auth_user_id}
                               profileId={seat?.profile_id}
