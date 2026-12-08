@@ -2362,9 +2362,6 @@ describe('the access check of every machine call, without the adapter', () => {
 })
 
 describe('Convex refresh-token compare-and-set adapter', () => {
-  /* lib/oauthProvider.ts withOrdinaryLinkIndex relies on this: a client is
-   * stored only by registration, never from a client id that is the URL of
-   * a metadata document, which two requests could name at once. */
   it('stores no client for a client id that is a metadata document URL', async () => {
     const f = await fixture()
     const clientId = 'https://client.example.test/oauth/client.json'

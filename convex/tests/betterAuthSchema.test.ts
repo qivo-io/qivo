@@ -1,12 +1,10 @@
-/* The component schema Qivo builds from the generated one, and the one
- * change Qivo makes to the tables the OAuth provider declares. The adapter
+/* The component schema Qivo builds from the generated one, and the unique
+ * indexes of several fields that the OAuth provider declares. The adapter
  * itself is the published @convex-dev/better-auth, which tests its own
  * reads and writes. */
 import { oauthProvider } from '@better-auth/oauth-provider'
-import { getAuthTables } from 'better-auth/db'
 import { describe, expect, it } from 'vitest'
 import { components } from '../_generated/api'
-import { createAuthOptions } from '../auth'
 import authSchema from '../betterAuth/schema'
 import { tables as generated } from '../betterAuth/schema.generated'
 import { takeScans } from './env.setup'
@@ -26,23 +24,14 @@ const compoundUnique = (tables: Declared) =>
       .map((index) => `${name} (${index.fields.join(', ')})`),
   )
 
-describe('unique indexes of several fields, which the Convex adapter refuses', () => {
-  /* A release that declares another fails here. Decide for that index what
-   * lib/oauthProvider.ts withOrdinaryLinkIndex decided for this one: whether
-   * anything Qivo serves can store its fields twice, and what a second row
-   * would change. */
+describe('unique indexes of several fields, which the Convex adapter checks only on create', () => {
+  /* A release that declares another fails here. The adapter checks such an
+   * index when a row is created, through an index of betterAuth/schema.ts
+   * that starts with its fields, and refuses any update that changes one of
+   * them, so check that the provider never updates those fields. */
   it("are one in the OAuth provider as shipped, a client's link to a resource", () => {
     const provider = oauthProvider({ loginPage: '/sign-in', consentPage: '/consent' })
     expect(compoundUnique(provider.schema)).toEqual(['oauthClientResource (clientId, resourceId)'])
-  })
-
-  it('are none in the tables Qivo hands the adapter', () => {
-    const tables = getAuthTables(createAuthOptions({} as never, { schemaOnly: true }))
-    expect(compoundUnique(tables)).toEqual([])
-    // the link is still declared as an index, only not as a unique one
-    expect(tables.oauthClientResource.indexes).toEqual([
-      { fields: ['clientId', 'resourceId'], unique: false },
-    ])
   })
 })
 
