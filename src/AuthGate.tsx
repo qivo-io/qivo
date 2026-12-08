@@ -267,6 +267,9 @@ export function AuthGate() {
   const [mode, setMode] = useState<'in' | 'up' | 'forgot' | 'reset'>(() =>
     location.hash === '#signup' ? 'up' : 'in',
   )
+  /* Counts the person's moves between the gate's forms, so that a request
+     answered after the person left its form leaves the screen alone. */
+  const formVisit = useRef(0)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   /* the reset-password token, lifted off ?reset=1&token=… at mount. Only the
@@ -332,6 +335,21 @@ export function AuthGate() {
     setError('')
     setErrorDetail('')
     setNote('')
+  }
+
+  // The person's move to another form, which drops the request of the one
+  // they leave.
+  function moveToForm(next: typeof mode) {
+    formVisit.current++
+    setBusy(false)
+    setMode(next)
+    clearMessages()
+  }
+
+  /** Answers a check that the form shown now is still shown. */
+  function formStillShown() {
+    const visit = formVisit.current
+    return () => visit === formVisit.current
   }
 
   /* `answered` says whether the server answered, with a fault or a rate
@@ -553,10 +571,7 @@ export function AuthGate() {
      even when the visitor already has the sign-in screen open. */
   useEffect(() => {
     const onHash = () => {
-      if (location.hash === '#signup') {
-        setMode('up')
-        clearMessages()
-      }
+      if (location.hash === '#signup') moveToForm('up')
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -610,6 +625,7 @@ export function AuthGate() {
     // A provider sign-in that is starting signs out first, and that
     // sign-out's answer would clear the session this one stores.
     if (oauth || busy) return
+    const shown = formStillShown()
     const ended = leaveProviderSignIn()
     // a failed attempt says so, since the person may still finish that one
     const failed = (message: string) => {
@@ -641,6 +657,7 @@ export function AuthGate() {
           fetchOptions: { signal },
         }),
       ).catch(() => null)
+      if (!shown()) return
       setShowPw(false)
       if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
@@ -664,6 +681,7 @@ export function AuthGate() {
       const answer = await withinRequestBudget((signal) =>
         authClient.signIn.email({ email: asciiEmail(email), password, fetchOptions: { signal } }),
       ).catch(() => null)
+      if (!shown()) return
       setShowPw(false)
       if (!answer) return failed(UNANSWERED_TEXT)
       const { data, error } = answer
@@ -741,11 +759,14 @@ export function AuthGate() {
           setWaiting(provider)
         })
         focusIfLost(provider)
+        const shown = formStillShown()
         /* The shell drops a return that comes after its 10 minutes and tells
-           the window nothing, so the window stops waiting by itself. */
+           the window nothing, so the window stops waiting by itself. It says
+           so only on the form the wait began on. */
         desktopWait.current = setTimeout(() => {
           desktopWait.current = null
           if (!mounted.current) return
+          if (!shown()) return setWaiting('')
           flushSync(() => {
             setWaiting('')
             showError('Sign-in failed. Try again.', 'oauth')
@@ -754,6 +775,8 @@ export function AuthGate() {
         }, PROVIDER_SIGN_IN_MS)
       }
     } catch (error) {
+      // a sign-in that did not start leaves no record to end later
+      endProviderSignIn()
       // fetch fails on the network with a TypeError, and the deadline aborts
       const unanswered =
         error instanceof TypeError ||
@@ -781,6 +804,7 @@ export function AuthGate() {
      oracle it withholds. */
   async function requestReset(e: React.FormEvent) {
     e.preventDefault()
+    const shown = formStillShown()
     setBusy(true)
     clearMessages()
     const returnURL = new URL(authReturnURL)
@@ -792,6 +816,7 @@ export function AuthGate() {
         fetchOptions: { signal },
       }),
     ).catch(() => null)
+    if (!shown()) return
     setBusy(false)
     if (!answer) {
       showError(UNANSWERED_TEXT, 'form')
@@ -810,6 +835,7 @@ export function AuthGate() {
   // sign-in on success — the reset never signs anyone in by itself.
   async function applyReset(e: React.FormEvent) {
     e.preventDefault()
+    const shown = formStillShown()
     setBusy(true)
     clearMessages()
     const answer = await withinRequestBudget((signal) =>
@@ -819,6 +845,7 @@ export function AuthGate() {
         fetchOptions: { signal },
       }),
     ).catch(() => null)
+    if (!shown()) return
     setShowPw(false)
     setBusy(false)
     if (!answer) {
@@ -844,10 +871,10 @@ export function AuthGate() {
   async function sendVerification(manual: boolean) {
     const addr = account.current?.email || ''
     if (!addr) return
-    if (manual) {
-      setBusy(true)
-      clearMessages()
-    }
+    // One send at a time, also the one on arrival, so a slow send's answer
+    // cannot follow a later send's and one press sends one email.
+    setBusy(true)
+    if (manual) clearMessages()
     const releaseUpdateBlock = beginUpdateBlock()
     const answer = await withinRequestBudget((signal) =>
       authClient.sendVerificationEmail({
@@ -859,7 +886,7 @@ export function AuthGate() {
     )
       .catch(() => null)
       .finally(releaseUpdateBlock)
-    if (manual) setBusy(false)
+    setBusy(false)
     if (!answer) {
       showError(UNANSWERED_TEXT, 'form')
       return
@@ -1216,10 +1243,7 @@ export function AuthGate() {
           <Button
             type="button"
             className={textLinkClass}
-            onClick={() => {
-              setMode('in')
-              clearMessages()
-            }}
+            onClick={() => moveToForm('in')}
             variant="unstyled"
           >
             Back to sign in
@@ -1277,10 +1301,9 @@ export function AuthGate() {
             type="button"
             className={textLinkClass}
             onClick={() => {
-              setMode('in')
+              moveToForm('in')
               setResetToken('')
               setPassword('')
-              clearMessages()
             }}
             variant="unstyled"
           >
@@ -1377,10 +1400,9 @@ export function AuthGate() {
             <Button
               type="button"
               data-auth-forgot
-              onClick={() => {
-                setMode('forgot')
-                clearMessages()
-              }}
+              // a sign-in that runs keeps its form, as the mode toggle does
+              disabled={busy || !!oauth}
+              onClick={() => moveToForm('forgot')}
               className={textLinkClass}
               variant="unstyled"
             >
@@ -1442,11 +1464,10 @@ export function AuthGate() {
           disabled={busy || !!oauth}
           onClick={() => {
             const nextMode = mode === 'up' ? 'in' : 'up'
-            setMode(nextMode)
+            moveToForm(nextMode)
             const url = new URL(location.href)
             url.hash = nextMode === 'up' ? 'signup' : ''
             history.replaceState(null, '', url)
-            clearMessages()
           }}
           className={textLinkClass}
           variant="unstyled"

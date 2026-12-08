@@ -69,13 +69,15 @@ function forgetPending() {
 }
 
 /** Ends this browser's pending provider sign-in, so that its return signs
-    nobody in (claimProviderReturn answers `foreign`). Answers the provider
-    it was for, '' when its record names none, or null when there was no
-    sign-in to end. */
+    nobody in (claimProviderReturn answers `foreign`), whatever its age.
+    Answers the provider of one that could still finish, '' when its record
+    names none, or null when there was none, or only one older than
+    PROVIDER_SIGN_IN_MS. */
 export function endProviderSignIn(): Provider | '' | null {
   const pending = readPending()
   if (!pending) return null
   forgetPending()
+  if (Date.now() - pending.at > PROVIDER_SIGN_IN_MS) return null
   return pending.provider ?? ''
 }
 
