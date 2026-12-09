@@ -10,6 +10,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownChevron } from '@/components/ui/select'
+import { cn } from '@/lib/utils'
 import { LIMITS } from '../../../convex/lib/limits'
 import { ChoiceEnd, PickerSearch } from '../../components/pickerParts'
 import { escapeClearsFirst, TEAM_WORDS } from '../../components/pickerWords'
@@ -174,11 +175,16 @@ function TeamChoiceList({
         label="Search teams"
         probe={SEARCH}
       />
-      {/* The cap is a share of the window, not the room Radix finds free.
-          A list capped to that room never outgrows the side it opened on,
-          so it stays squeezed on the short side where the long one would
-          hold it. */}
-      <div className="max-h-[min(300px,40vh)] overflow-y-auto overscroll-contain">
+      {/* The list takes at most the room Radix finds free on its side,
+          less the search box above it. A list of several teams also keeps a
+          least height, so it does not fit a side with almost no room and
+          Radix moves it to the other one. */}
+      <div
+        className={cn(
+          'max-h-[min(300px,calc(var(--radix-popover-content-available-height)_-_var(--ctl-md)_-_16px))] overflow-y-auto overscroll-contain',
+          list.rows.length > 3 && 'min-h-[min(132px,25vh)]',
+        )}
+      >
         {selected && (
           <fieldset
             data-add-teams-selected=""
