@@ -35,7 +35,11 @@ function OrgAddressField() {
   // from the live origin, so it reads truthfully in dev and on previews rather
   // than promising a production domain this build may not be served from
   const stem = `${location.host}/app/`
-  const draft = useSavedDraft(`${P.org.id}:slug`, P.org.slug || '', ADDRESS, 'address')
+  // the Save below, which the close's question offers too
+  const saveRef = useRefS(async () => false)
+  const draft = useSavedDraft(`${P.org.id}:slug`, P.org.slug || '', ADDRESS, 'address', false, () =>
+    saveRef.current(),
+  )
   const [err, setErr] = useStateS('')
   const [busy, setBusy] = useStateS(false)
   // a refusal was about the address it found; a new one makes it old news
@@ -46,18 +50,21 @@ function OrgAddressField() {
   const tooLong = overLimit(LIMITS.slug, next)
   useUpdateBlocker(busy)
   const save = async () => {
-    if (busy || !changed || tooLong || draft.conflict) return
+    if (busy || !changed || tooLong || draft.conflict) return false
     setBusy(true)
     const saving = draft.save(next.toLowerCase())
     const e = await P.setOrgSlug(next, saving.as('slug'))
     setBusy(false)
     setErr(e || '')
-    if (e) saving.refused()
-    else {
-      saving.accepted()
-      window.showToast?.(`Address changed to ${stem}${next}`)
+    if (e) {
+      saving.refused()
+      return false
     }
+    saving.accepted()
+    window.showToast?.(`Address changed to ${stem}${next}`)
+    return true
   }
+  saveRef.current = save
   return (
     <SettingsField
       label="Address"

@@ -229,7 +229,7 @@ describe('a new task the server refuses', { timeout: 30_000 }, () => {
     const composer = await editorOf('Leave a comment')
     await act(async () => composer.commands.insertContent('Drift is under 2%'))
     const post = [...document.querySelectorAll('button')].find(
-      (b) => b.textContent?.trim() === 'Comment',
+      (b) => b.textContent?.trim() === 'Save',
     )
     await act(async () => post?.click())
     await refused()

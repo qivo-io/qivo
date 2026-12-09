@@ -425,7 +425,7 @@ describe('an Archived tasks row', { timeout: 30_000 }, () => {
       vi.waitFor(
         () =>
           expect(document.querySelector('[data-discard-prompt] h2')?.textContent).toBe(
-            'Discard your unsent comment?',
+            'Save your comment?',
           ),
         { timeout: 5_000 },
       ),

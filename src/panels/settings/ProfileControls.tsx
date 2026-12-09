@@ -143,7 +143,11 @@ export function AvatarField({ user }: { user: UserVM }) {
 // A draft stays against the name it began from (lib/savedDraft.ts), and Save
 // waits while a name changed elsewhere shows under the field.
 export function NameField({ me }: { me: Pick<UserVM, 'id' | 'name'> }) {
-  const draft = useSavedDraft(`${me.id}:name`, me.name, PERSON_NAME, 'name')
+  // the Save below, which the close's question offers too
+  const saveRef = useRef(async () => false)
+  const draft = useSavedDraft(`${me.id}:name`, me.name, PERSON_NAME, 'name', false, () =>
+    saveRef.current(),
+  )
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   // a refusal was about the name it found; a new one makes it old news
@@ -154,18 +158,21 @@ export function NameField({ me }: { me: Pick<UserVM, 'id' | 'name'> }) {
   const tooLong = overLimit(LIMITS.personName, next)
   useUpdateBlocker(busy)
   const save = async () => {
-    if (busy || !changed || tooLong || draft.conflict) return
+    if (busy || !changed || tooLong || draft.conflict) return false
     setBusy(true)
     const saving = draft.save(next)
     const e = await P.setDisplayName(next, saving.as('name'))
     setBusy(false)
     setErr(e || '')
-    if (e) saving.refused()
-    else {
-      saving.accepted()
-      window.showToast?.(`You are now “${next}”`)
+    if (e) {
+      saving.refused()
+      return false
     }
+    saving.accepted()
+    window.showToast?.(`You are now “${next}”`)
+    return true
   }
+  saveRef.current = save
   return (
     <SettingsField label="Your name" width={470}>
       <div className="flex min-h-10 items-center gap-2">

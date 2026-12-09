@@ -150,8 +150,16 @@ Closing a window or dialog that holds text you haven't sent, such as a comment,
 a description edit or a new task's title, asks first. So does opening another
 task in the task window, moving elsewhere in Qivo or going back in your browser.
 **Keep editing** returns to the text, and **Discard** closes the window and the
-text is gone. **Esc** in a description or comment editor, in its text or on its
-buttons, asks the same, and there **Discard** clears only that text. Without
+text is gone. When every text it asks about has a **Save** of its own, such as a
+description, a comment, a milestone name, **Your name** or the organization's
+**Address**, it also offers **Save**. **Save** saves the text as that button
+does, then closes the window or goes where you were going, such as the other
+task. If Qivo cannot save the text, the window stays open with it and says why.
+**Keep editing** still works while Qivo saves. A Team sync note offers **Send**
+in the same way. A dialog that creates something, such as a new task, asks with
+**Keep editing** and **Discard** only. **Esc** in a description or comment
+editor, in its text or on its buttons, asks the same, and there **Discard**
+clears only that text and **Save** saves it and leaves you in the editor. Without
 changes, **Esc** leaves a comment you are editing, or leaves the description so
 the next **Esc** closes the window. A dialog's **Cancel** and an editor's
 **Discard changes** throw the text away without asking. A field that saves when

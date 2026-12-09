@@ -351,10 +351,38 @@ describe('the Team sync @ window', () => {
     expect(note()?.value).toBe('')
   })
 
+  it('sends the note once from the question about the page, then leaves', async () => {
+    const { createUnsentScope } = await import('../../lib/leaveGuard')
+    const { closeOrAsk } = await import('../../lib/discardQuestion')
+    const page = createUnsentScope()
+    const onSent = vi.fn()
+    const leave = vi.fn()
+    await write('Can you check the soak report?', onSent, page)
+    await act(async () => {
+      closeOrAsk([page], leave)
+      await pastCloseTicks()
+    })
+    expect(question()).toBe('Send your note?')
+    expect(document.querySelector('[data-discard-prompt] p')?.textContent).toBe(
+      'It is not sent yet. If you discard it, Qivo keeps no copy.',
+    )
+    await act(async () => document.querySelector<HTMLElement>('[data-discard-save]')?.click())
+    await flush()
+    expect(writes).toHaveLength(1)
+    // the page stays until the server saved the note
+    expect(leave).not.toHaveBeenCalled()
+    await act(async () => writes[0].resolve(null))
+    await flush()
+    expect(leave).toHaveBeenCalledTimes(1)
+    expect(onSent).toHaveBeenCalledTimes(1)
+    expect(windowOpen()).toBe(false)
+    expect(question()).toBeNull()
+  })
+
   it('asks before closing with a note that was neither sent nor kept', async () => {
     await write('Can you check the soak report?', vi.fn())
     await toggle()
-    expect(question()).toBe('Discard your unsent note?')
+    expect(question()).toBe('Send your note?')
     await act(async () => document.querySelector<HTMLElement>('[data-discard-keep]')?.click())
     expect(windowOpen()).toBe(true)
     expect(note()?.value).toBe('Can you check the soak report?')

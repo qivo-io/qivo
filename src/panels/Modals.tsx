@@ -51,6 +51,7 @@ import {
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { useConfirmArm } from '../lib/useConfirmArm'
+import { useLatest } from '../lib/useLatest'
 import { useMobile, useMobileBackLayer } from '../lib/useMobile'
 import { useViewVisibility } from '../lib/viewVisibility'
 import { exactWeekForDate } from '../lib/weekDrafts'
@@ -3481,8 +3482,6 @@ function MilestoneEditor({
   }, [m.name, m.week])
   // trimmed, as a name saved before names were trimmed can hold spaces
   const [name, setName] = useStateM(m.name.trim())
-  // a rename typed and not saved yet
-  useUnsaved(name.trim() !== m.name.trim(), 'milestone name')
   const [date, setDate] = useStateM(() => weekToISO(m.week))
   const week = exactWeekForDate(date)
   // a save in flight: the editor stays open, its fields read-only, until
@@ -3535,7 +3534,7 @@ function MilestoneEditor({
     return () => document.removeEventListener('keydown', onKey, { capture: true })
   }, [])
   const save = () => {
-    if (!canSave) return
+    if (!canSave) return false
     // a refused save (paused, a name over the cap, or refused by the server)
     // keeps the editor open with the draft
     setSaving(true)
@@ -3545,14 +3544,24 @@ function MilestoneEditor({
       return true
     }
     const moved = week !== m.week && week < P.TODAY_WEEK ? onPastMove?.() : undefined
-    void P.updateMilestone(m.id, { name: name.trim(), week }, seen, keepDraft).then((saved) => {
+    return P.updateMilestone(m.id, { name: name.trim(), week }, seen, keepDraft).then((saved) => {
       moved?.(saved)
       setSaving(false)
-      if (!saved) return
+      if (!saved) return false
       window.showToast?.('Milestone updated')
       if (mounted.current) closeRef.current()
+      return true
     })
   }
+  // a rename typed and not saved yet
+  const saveEdit = useLatest(save)
+  useUnsaved(
+    name.trim() !== m.name.trim(),
+    'milestone name',
+    undefined,
+    undefined,
+    canSave ? saveEdit : undefined,
+  )
   // Two-click arm-then-confirm with the app-wide timing (lib/useConfirmArm).
   const deletion = useConfirmArm<'delete'>()
   const armDel = deletion.armed !== null

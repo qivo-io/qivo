@@ -202,12 +202,12 @@ describe('comment drafts in the task window', { timeout: 20_000 }, () => {
     await act(async () => deliver({ comments: range(1, 4), earlier: false }))
     const composer = await editorOf('Leave a comment')
     await act(async () => composer.commands.insertContent('One more comment'))
-    await click('Comment')
+    await click('Save')
     // posted at once, and the draft waits, locked, for the server
     expect(thread()).toEqual(['Check 1', 'Check 2', 'Check 3', 'One more comment'])
     expect(composer.getText()).toBe('One more comment')
     expect(composer.isEditable).toBe(false)
-    expect(button('Comment').disabled).toBe(true)
+    expect(button('Save').disabled).toBe(true)
     expect(button('Discard changes').disabled).toBe(true)
     await act(async () => writes[0].answer.reject(new ConvexError({ code: 'rule', message: RULE })))
     expect(window.showToast).toHaveBeenCalledWith(
@@ -217,7 +217,7 @@ describe('comment drafts in the task window', { timeout: 20_000 }, () => {
     expect(thread()).toEqual(['Check 1', 'Check 2', 'Check 3'])
     expect(composer.getText()).toBe('One more comment')
     expect(composer.isEditable).toBe(true)
-    expect(button('Comment').disabled).toBe(false)
+    expect(button('Save').disabled).toBe(false)
   })
 
   it('clears the composer once the server saves the comment', async () => {
@@ -226,7 +226,7 @@ describe('comment drafts in the task window', { timeout: 20_000 }, () => {
     await act(async () => deliver({ comments: range(1, 4), earlier: false }))
     const composer = await editorOf('Leave a comment')
     await act(async () => composer.commands.insertContent('Soak run finished'))
-    await click('Comment')
+    await click('Save')
     expect(composer.getText()).toBe('Soak run finished')
     await act(async () => writes[0].answer.resolve(null))
     expect(composer.getText()).toBe('')
@@ -251,7 +251,7 @@ describe('comment drafts in the task window', { timeout: 20_000 }, () => {
       expect(leave()).toBe(false)
       await act(async () => composer.commands.insertContent('Soak run finished'))
       expect(leave()).toBe(true)
-      await click('Comment')
+      await click('Save')
       // sent, not yet confirmed
       expect(leave()).toBe(true)
       await act(async () => writes[0].answer.resolve(null))
@@ -268,7 +268,7 @@ describe('comment drafts in the task window', { timeout: 20_000 }, () => {
     await act(async () => deliver({ comments: range(1, 4), earlier: false }))
     const composer = await editorOf('Leave a comment')
     await act(async () => composer.commands.insertContent('Soak run finished'))
-    await click('Comment')
+    await click('Save')
     const sent = composer.getJSON()
     const field = composer.view.dom.closest('.mdwrap')
     const toolbar = [...(field?.querySelectorAll('[data-mdtoolbar] button') ?? [])]
@@ -300,7 +300,7 @@ describe('comment drafts in the task window', { timeout: 20_000 }, () => {
     const send = async (text: string) => {
       const composer = await editorOf('Leave a comment')
       await act(async () => composer.commands.insertContent(text))
-      await click('Comment')
+      await click('Save')
       await act(async () => root.render(null))
     }
     // Tiptap destroys an unmounted editor on a 1 ms timer. Held here, the
@@ -390,24 +390,24 @@ describe('comment drafts in the task window', { timeout: 20_000 }, () => {
     expect(editing()).toBeNull()
   })
 
-  it('turns Comment and Save off while the text is over its limit', async () => {
+  it('turns Save off while a comment or a description is over its limit', async () => {
     await load()
     await open()
     await act(async () => deliver({ comments: range(1, 4), earlier: false }))
-    const cases: [string, string, number][] = [
-      ['Leave a comment', 'Comment', LIMITS.comment.max],
-      ['Task description', 'Save', LIMITS.description.max],
+    const cases: [string, number][] = [
+      ['Leave a comment', LIMITS.comment.max],
+      ['Task description', LIMITS.description.max],
     ]
-    for (const [label, submit, max] of cases) {
+    for (const [label, max] of cases) {
       const editor = await editorOf(label)
       await act(async () => editor.commands.insertContent('a'.repeat(max + 1)))
       // the count follows once typing rests
-      await vi.waitFor(() => expect(button(submit).disabled, label).toBe(true))
+      await vi.waitFor(() => expect(button('Save').disabled, label).toBe(true))
       expect(document.querySelector('[data-limit-count]')?.getAttribute('data-limit-count')).toBe(
         'over',
       )
       await act(async () => editor.commands.setContent('a'.repeat(max)))
-      await vi.waitFor(() => expect(button(submit).disabled, label).toBe(false))
+      await vi.waitFor(() => expect(button('Save').disabled, label).toBe(false))
       // nothing goes out on the way
       expect(writes).toEqual([])
       await act(async () => editor.commands.setContent(''))

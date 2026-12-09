@@ -1460,7 +1460,6 @@ const CommentRow = memo(function CommentRow({
                 ariaLabel="Edit comment"
                 autoFocus
                 comment={{
-                  label: 'Save',
                   onCommit: (text, keep) => P.updateComment(c.id, text, keep),
                   onClose: () => onEdit(null),
                 }}
@@ -3106,7 +3105,6 @@ function IssueDetail({
                   placeholder="Leave a comment…"
                   ariaLabel="Leave a comment"
                   comment={{
-                    label: 'Comment',
                     reset: true,
                     onCommit: postComment,
                     task: it.uuid,

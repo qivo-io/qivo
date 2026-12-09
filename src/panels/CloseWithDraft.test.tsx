@@ -171,6 +171,23 @@ const renames = () =>
   network.mutation.mock.calls
     .filter(([ref, args]) => getFunctionName(ref) === 'issues:update' && 'title' in args.patch)
     .map(([, args]) => args.patch.title)
+/** The descriptions sent to the server. */
+const descriptions = () =>
+  network.mutation.mock.calls
+    .filter(
+      ([ref, args]) => getFunctionName(ref) === 'issues:update' && 'description' in args.patch,
+    )
+    .map(([, args]) => args.patch.description)
+/** Types ` Twice.` at the end of the description, with focus in its text. */
+async function editDescription() {
+  const description = await editorOf('Task description')
+  await act(async () => {
+    description.view.focus()
+    const end = description.state.doc.content.size - 1
+    description.chain().setTextSelection(end).insertContent(' Twice.').run()
+  })
+  return description
+}
 /** Drops the connection long enough that edits pause, once the window's
     editors have loaded, as they had after the real wait this replaces. The
     wait runs on fake timers. The status reads Date.now() when its timer
@@ -217,7 +234,7 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     const composer = await editorOf('Leave a comment')
     await act(async () => composer.commands.insertContent('Drift is under 2%'))
     await close()
-    expect(question()).toBe('Discard your unsent comment?')
+    expect(question()).toBe('Save your comment?')
     await press('[data-discard-keep]')
     expect(question()).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
@@ -225,6 +242,32 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     await close()
     await press('[data-discard-confirm]')
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves a description edit from the question, then goes on with the close', async () => {
+    await open()
+    await editDescription()
+    await close()
+    expect(question()).toBe('Save your description?')
+    await press('[data-discard-save]')
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(question()).toBeNull()
+    expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+  })
+
+  it('keeps the window and the description when the save from the question is refused', async () => {
+    await open()
+    await goOffline()
+    const description = await editDescription()
+    await close()
+    expect(question()).toBe('Save your description?')
+    await press('[data-discard-save]')
+    await vi.waitFor(() => expect(question()).toBeNull())
+    expect(onClose).not.toHaveBeenCalled()
+    expect(descriptions()).toEqual([])
+    expect(description.getText()).toBe('Measure the drift. Twice.')
+    // back in the text, as after Keep editing
+    await vi.waitFor(() => expect(description.view.hasFocus()).toBe(true))
   })
 
   it('closes without asking when nothing was typed, or the typed text was removed', async () => {
@@ -271,7 +314,7 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     const description = await editorOf('Task description')
     await act(async () => description.commands.insertContent(' Twice.'))
     await close()
-    expect(question()).toBe('Discard your unsent description?')
+    expect(question()).toBe('Save your description?')
     await press('[data-discard-keep]')
     expect(onClose).not.toHaveBeenCalled()
   })
@@ -301,12 +344,12 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     })
     expect(question()).toBeNull()
     await escapeOn()
-    await asked('Discard your unsent comment?')
+    await asked('Save your comment?')
     await press('[data-discard-confirm]')
     expect(composer.getText()).toBe('')
     await act(async () => composer.commands.insertContent('Drift is under 3%'))
     await escapeOn()
-    await asked('Discard your unsent comment?')
+    await asked('Save your comment?')
     await press('[data-discard-keep]')
     expect(composer.getText()).toBe('Drift is under 3%')
     // the editor's own question never closes the window
@@ -334,11 +377,11 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     const description = await editorOf('Task description')
     await act(async () => description.commands.insertContent(' Twice.'))
     await escapeIn('Task description')
-    await asked('Discard your unsent description?')
+    await asked('Save your description?')
     await press('[data-discard-keep]')
     expect(description.getText()).toContain('Twice.')
     await escapeIn('Task description')
-    await asked('Discard your unsent description?')
+    await asked('Save your description?')
     await press('[data-discard-confirm]')
     expect(description.getText()).toBe('Measure the drift.')
     // a clean editor lets go of the text, and the window stays for the next
@@ -351,6 +394,19 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     await act(() =>
       vi.waitFor(() => expect(description.view.hasFocus()).toBe(false), { timeout: 5_000 }),
     )
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('saves a description from the question Escape asks, and keeps the window and the text', async () => {
+    await open()
+    const description = await editDescription()
+    await escapeIn('Task description')
+    await asked('Save your description?')
+    await press('[data-discard-save]')
+    await vi.waitFor(() => expect(question()).toBeNull())
+    expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+    expect(description.getText()).toBe('Measure the drift. Twice.')
+    await vi.waitFor(() => expect(description.view.hasFocus()).toBe(true))
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -368,12 +424,12 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     const editor = await editorOf('Edit comment')
     await act(async () => editor.commands.insertContent(' rerun'))
     await escapeIn('Edit comment')
-    await asked('Discard your unsent comment?')
+    await asked('Save your comment?')
     await press('[data-discard-keep]')
     expect(editing()).not.toBeNull()
     expect(editor.getText()).toBe('Check 2 rerun')
     await escapeIn('Edit comment')
-    await asked('Discard your unsent comment?')
+    await asked('Save your comment?')
     await press('[data-discard-confirm]')
     await act(() => vi.waitFor(() => expect(editing()).toBeNull(), { timeout: 5_000 }))
     expect(document.querySelector(`[data-comment="${COMMENT}"]`)?.textContent).toContain('Check 2')
@@ -388,7 +444,7 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     const column = await editorOf('Task description')
     await act(async () => column.commands.insertContent(' Twice.'))
     await press('[data-desc-popout]')
-    expect(question()).toBe('Discard your unsent description?')
+    expect(question()).toBe('Save your description?')
     await press('[data-discard-keep]')
     expect(document.querySelector('[data-focus-window]')).toBeNull()
     await press('[data-desc-popout]')
@@ -400,7 +456,7 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     const lifted = await editorOf('Task description')
     await act(async () => lifted.commands.insertContent(' Three times.'))
     await press('[data-focus-close]')
-    expect(question()).toBe('Discard your unsent description?')
+    expect(question()).toBe('Save your description?')
     // Escape answers the question, Keep editing, and leaves the window open
     await act(async () => {
       document.activeElement?.dispatchEvent(
@@ -420,7 +476,7 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     const description = await editorOf('Task description')
     await act(async () => description.commands.insertContent(' Twice.'))
     await press('[data-desc-toggle]')
-    expect(question()).toBe('Discard your unsent description?')
+    expect(question()).toBe('Save your description?')
     await press('[data-discard-keep]')
     expect(description.getText()).toContain('Twice.')
     await press('[data-desc-toggle]')
@@ -458,7 +514,7 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     await open()
     const composer = await editorOf('Leave a comment')
     await act(async () => composer.commands.insertContent('Drift is under 2%'))
-    const send = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Comment')
+    const send = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save')
     await act(async () => send?.click())
     await close()
     expect(question()).toBeNull()

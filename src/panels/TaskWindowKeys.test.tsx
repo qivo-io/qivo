@@ -199,7 +199,7 @@ describe('keys in the task window', { timeout: 20_000 }, () => {
     expect(await press(composer.view.dom, 's', { metaKey: true })).toBe(false)
     expect(saved()).toEqual([])
     expect(composer.getText()).toBe('Soak run finished')
-    await act(async () => button('Comment').click())
+    await act(async () => button('Save').click())
     expect(saved()).toEqual(['Soak run finished'])
   })
 
