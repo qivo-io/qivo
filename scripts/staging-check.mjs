@@ -320,7 +320,11 @@
  * The steps between the setup and the archive of the run's project run in
  * parts side by side, PARTS of them unless --parts names another count from
  * 1 to PARTS_MAX, each part with a page of its own in a browser context
- * that takes the setup's session from its storage. Each step names the
+ * that takes the setup's session from its storage. Between its steps a
+ * part's page is blank, once the writes it owed have landed, so it does
+ * nothing on the deployment while no step uses it, and each step loads the
+ * app it needs (leavePart). A part whose page crashed takes a new blank
+ * one before its next step (mendPart). Each step names the
  * steps it needs first and what it holds or shares on the deployment, such
  * as a list it checks whole, and runs beside no step it clashes with
  * (BODY_PLAN, runPlan). The billing pause runs alone. The cleanup's
@@ -966,9 +970,11 @@ function clash(a, b) {
  * throws an Abort too, as check() does after a signal. With one part the
  * steps run one at a time in the plan's order. `prepare(part, step)`, when
  * given, runs in the step's part right before it, and the step waits for
- * it when it answers a promise.
+ * it when it answers a promise. `release(part, step)`, when given, runs in
+ * the step's part once the step ended, passed or failed, before its claims
+ * go and before the part takes another step.
  */
-export async function runPlan(plan, parts, { stopped = () => false, prepare } = {}) {
+export async function runPlan(plan, parts, { stopped = () => false, prepare, release } = {}) {
   const problems = planProblems(plan)
   if (problems.length > 0) throw new Error(`the run's plan is wrong: ${problems.join('; ')}`)
   const ended = new Set()
@@ -1018,7 +1024,11 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare } = 
         // starts does so before the plan starts the next step
         const ready = prepare?.(p, step)
         if (ready) await ready
-        return await step.fn()
+        try {
+          return await step.fn()
+        } finally {
+          await release?.(p, step)
+        }
       })
       .catch((error) => {
         if (failure === null || (failure instanceof Abort && !(error instanceof Abort)))
@@ -1867,11 +1877,10 @@ const app = new Proxy(
 const VIEWPORT = { width: 1360, height: 900 }
 
 /** A new page in part `p`'s context, with the run's timeouts, whose open
- *  WebSockets `p.open` keeps for recordFrames, and which sets `p.crashed`
- *  when it crashes. */
+ *  WebSockets `p.open` keeps for recordFrames, and which marks the part
+ *  lost (`p.lost`) when it crashes. */
 async function partPage(p) {
   const page = await p.context.newPage()
-  p.crashed = false
   page.setDefaultTimeout(30_000)
   page.setDefaultNavigationTimeout(90_000)
   page.on('websocket', (ws) => {
@@ -1879,31 +1888,79 @@ async function partPage(p) {
     ws.on('close', () => p.open.delete(ws))
   })
   page.on('crash', () => {
-    if (p.page === page) p.crashed = true
+    if (p.page === page) p.lost = true
   })
   return page
 }
 
-/** Gives part `p` a new page on the app when its page crashed or closed,
- *  before step `step` runs in it, so the crash fails the step it hit and
- *  not every later step of the part. A page that cannot open is a FAIL,
- *  and the step then meets the dead page. Answers nothing while the page
- *  lives, so the step starts at once (runPlan). */
+/** Gives part `p` a new blank page when its page is lost, crashed, closed or
+ *  not left blank (leavePart), before step `step` runs in it, so the loss
+ *  fails the step it hit and not every later step of the part. The step
+ *  loads the app itself. A part whose new page could not open stays lost,
+ *  with a FAIL, so its next step tries again. Answers nothing while the
+ *  page lives, so the step starts at once (runPlan). */
 function mendPart(p, step) {
-  if (!p.crashed && !p.page.isClosed()) return undefined
-  return openNewPage(p, step)
+  if (!p.lost && !p.page.isClosed()) return undefined
+  return newPartPage(p, step)
 }
 
-async function openNewPage(p, step) {
+async function newPartPage(p, step) {
   try {
     await p.page.close().catch(() => {})
     p.page = await partPage(p)
-    await p.page.goto(`${cfg.appOrigin}/app/~/projects`, { waitUntil: 'domcontentloaded' })
-    await p.page.waitForSelector('[data-all-nav]', { timeout: 60_000 })
-    say('NOTE', 'parts', `a part's page had crashed, so it opened a new one before ${step.name}`)
+    p.lost = false
+    say('NOTE', 'parts', `a part's page was lost, so it took a new one before ${step.name}`)
   } catch (error) {
+    p.lost = true
     results.fail.push('parts/page')
     say('FAIL', 'parts/page', `a part could not open a new page: ${describe(error)}`)
+  }
+}
+
+/** Waits until the writes the app on `page` owes have landed: its waiting
+ *  preference save goes at once (P.saveUINow), as the app sends it 600 ms
+ *  after a change, and every write the store sent has answered
+ *  (P.roadmapUndo.busy). A page without the app owes nothing. */
+async function owedWrites(page) {
+  const app = await evaluate(page, () => {
+    const P = window.PLANNER
+    if (typeof P?.saveUINow !== 'function' || !P.roadmapUndo) return false
+    P.saveUINow({})
+    return true
+  })
+  if (app)
+    await page.waitForFunction(() => !window.PLANNER.roadmapUndo.busy, undefined, {
+      timeout: 30_000,
+    })
+}
+
+/** Leaves part `p`'s page blank once step `step` ended, passed or failed,
+ *  after its owed writes landed (owedWrites), so it does nothing on the
+ *  deployment until the part's next step loads what it needs: no task
+ *  window reads Nora's messages, no subscription answers and no preference
+ *  is saved. A warning before the page goes, for text a failed step left
+ *  unsent, is accepted. A page that cannot be left so marks the part lost,
+ *  and its next step gets a new page (mendPart). */
+async function leavePart(p, step) {
+  const page = p.page
+  if (p.lost || page.isClosed()) return
+  const leave = (dialog) =>
+    (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()).catch(() => {})
+  page.on('dialog', leave)
+  try {
+    if (page.url() !== 'about:blank') {
+      if (new URL(page.url()).origin === cfg.appOrigin) await owedWrites(page)
+      await page.goto('about:blank', { timeout: 30_000 })
+    }
+  } catch (error) {
+    p.lost = true
+    say(
+      'NOTE',
+      'parts',
+      `a part's page was not left blank after ${step.name}, so its next step gets a new one: ${describe(error)}`,
+    )
+  } finally {
+    page.off('dialog', leave)
   }
 }
 
@@ -1917,6 +1974,9 @@ async function openPart() {
   try {
     await routeBypass(p.context)
     p.page = await partPage(p)
+    p.lost = false
+    // the session works in the new context, proved before the plan starts,
+    // while no step holds anything
     await p.page.goto(`${cfg.appOrigin}/app/~/projects`, { waitUntil: 'domcontentloaded' })
     await p.page.waitForSelector('[data-all-nav]', { timeout: 60_000 })
     return p
@@ -1926,8 +1986,9 @@ async function openPart() {
   }
 }
 
-/** The main part and `count - 1` parts beside it (openPart). A part that
- *  does not open is left out with a FAIL, so its steps run in the others. */
+/** The main part and `count - 1` parts beside it (openPart), each page left
+ *  blank (leavePart). A part that does not open is left out with a FAIL,
+ *  so its steps run in the others. */
 async function openParts(count) {
   const opened = await Promise.all(
     Array.from({ length: count - 1 }, () =>
@@ -1939,6 +2000,7 @@ async function openParts(count) {
     ),
   )
   const parts = [mainPart, ...opened.filter(Boolean)]
+  for (const p of parts) await leavePart(p, { name: 'the setup' })
   say(
     'NOTE',
     'parts',
@@ -2024,6 +2086,7 @@ async function openBrowser() {
   await routeBypass(mainPart.context)
   mainPart.open = new Set()
   mainPart.page = await partPage(mainPart)
+  mainPart.lost = false
   // recorded from the first navigation on, because the app's Convex client
   // connects as soon as the page loads, before verifyTarget runs
   appSockets = []
@@ -3964,6 +4027,7 @@ async function peopleListChecks() {
       [label.id],
       'the label list_labels finds without its accent',
     )
+    await showApp()
     expect(
       await evaluate(app, removeLabelInApp, { id: label.id, name: label.name, color: label.color }),
       'the app could not delete the label',
@@ -6074,6 +6138,7 @@ async function nameCapChecks() {
     eq(teams.filter((t) => t.name.startsWith(`${run.tag} `)).length, 1, 'teams of this run')
   })
   await check('name-caps/app/organization', async () => {
+    await showApp()
     const out = await appMessages(
       (name) => window.PLANNER.setOrg({ name }),
       `${run.orgName} ${'n'.repeat(LIMITS.orgName.max)}`,
@@ -8487,10 +8552,9 @@ export function notificationCall(text) {
 }
 
 /** A desktop alert from the deployment's feed. Nora's context is granted
- *  notifications for the app's origin, and the app page leaves the app
- *  meanwhile, so no other tab of her session claims the alerts, and comes
- *  back to it at the end, as the steps and the in-app cleanup after this
- *  one expect; a failed return fails a step that passed. A new page,
+ *  notifications for the app's origin, and the part's own page stays
+ *  blank meanwhile, so no other tab of her session claims the alerts. A
+ *  new page,
  *  whose Convex sync socket the step can close (page.routeWebSocket, set
  *  before it loads, since it reaches only new sockets), loads Alpha's
  *  Board; once it sent its fresh start's beat, its baseline claim with no
@@ -8520,7 +8584,6 @@ async function inboxFeedCheck() {
     await app.goto('about:blank')
     const page = await part().context.newPage()
     let note = null
-    let back = null
     const sent = []
     // the page's newest sync socket, and whether a new one is refused
     let socket = null
@@ -8640,23 +8703,17 @@ async function inboxFeedCheck() {
       note = `one alert for the mention from ${INBOX_FEED_QUERY}, tagged with its message, and one summary after the dropped socket, asked before any claim`
     } finally {
       await part().context.clearPermissions()
+      // while the step still shares Nora's preferences
+      await owedWrites(page).catch(() => {})
       await page.close()
-      back = await showApp().then(
-        () => null,
-        (error) => error,
-      )
-      if (back && note === null)
-        say('NOTE', INBOX_FEED_STEP, `the app page did not come back: ${describe(back)}`)
     }
-    // reached only once the step passed, which a failed return fails
-    if (back) throw back
     return note
   })
 }
 
-/** Brings the run's app page back to the app and waits for its
- *  navigation, for a step that sent it elsewhere, since later steps and
- *  the in-app cleanup (deleteProjectInApp) run on it. */
+/** Loads the app on the calling part's page and waits until it shows, for
+ *  a step that uses the app on a page the plan left blank (leavePart), and
+ *  for the cleanup after the plan. */
 async function showApp() {
   await app.goto(`${cfg.appOrigin}/app/~/projects`, { waitUntil: 'domcontentloaded' })
   await app.waitForSelector('[data-all-nav]', { timeout: 60_000 })
@@ -9226,6 +9283,7 @@ async function roadmapMilestonesCheck() {
     const record = (ws) => ws.on('framesent', (frame) => sent.push(String(frame.payload)))
     app.on('websocket', record)
     try {
+      await showApp()
       await evaluate(app, () =>
         window.PLANNER.saveUINow({ roadmapWin: window.PLANNER.DEFAULT_WIN }),
       )
@@ -11408,6 +11466,7 @@ export function byIdsProblems(answer, { M, A, Z, unknown, archived }) {
  *  release that adds projectNav.byIds on. */
 async function projectByIdsCheck() {
   await check(PROJECT_BY_IDS_STEP, async () => {
+    await showApp()
     const { M, A, Z } = run.projects
     const archived = (
       await projectRows(run.creds.writeToken, { archived: true, search: run.tag })
@@ -12224,6 +12283,7 @@ async function orgExportCheck() {
     const onDownload = (download) => downloads.push(download)
     await part().context.addInitScript(ORG_EXPORT_PICKER)
     try {
+      await showApp()
       await evaluate(app, (flag) => sessionStorage.setItem(flag, '1'), ORG_EXPORT_PICKER_FLAG)
       await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/settings/org-general`, {
         waitUntil: 'domcontentloaded',
@@ -14447,7 +14507,7 @@ export const BODY_PLAN = [
     name: 'name-caps',
     fn: () => nameCapChecks(),
     holds: [S.mMilestones, S.taggedTeams],
-    shares: [S.taggedProjects, S.tokens],
+    shares: [S.taggedProjects, S.tokens, S.prefs],
   },
   { name: 'body-cap', fn: () => bodyCapChecks() },
   {
@@ -14463,7 +14523,7 @@ export const BODY_PLAN = [
     fn: () => peopleListChecks(),
     after: ['name-caps'],
     holds: [S.runTeam, S.taggedTeams],
-    shares: [S.labels],
+    shares: [S.labels, S.prefs],
   },
   // the Standard agent follows a task Nora then attaches files to
   {
@@ -14681,6 +14741,7 @@ export const BODY_PLAN = [
     name: PROJECT_BY_IDS_STEP,
     fn: () => projectByIdsCheck(),
     after: [SETTINGS_PROJECTS_STEP, STARTUP_SELECTION_STEP],
+    shares: [S.prefs],
   },
   { name: PROJECTS_PART_STEP, fn: () => projectsPartCheck(), shares: [S.prefs] },
   {
@@ -14807,9 +14868,15 @@ async function main() {
   run.created.push(run.t0, run.tz)
   const parts = await openParts(cfg.parts)
   try {
-    await runPlan(BODY_PLAN, parts, { stopped: () => interrupted, prepare: mendPart })
-    // the archived project, then delete the projects in the app
+    await runPlan(BODY_PLAN, parts, {
+      stopped: () => interrupted,
+      prepare: mendPart,
+      release: leavePart,
+    })
+    // the archived project, then delete the projects in the app, which the
+    // main part's page shows again, as the plan left it blank
     await mendPart(mainPart, { name: 'the archive of the run project' })
+    await showApp()
     await archivedProjectChecks()
     await check('cleanup/app/delete-project', async () => {
       await deleteProjectInApp(c.writeToken, run.projects.M)
@@ -14837,7 +14904,11 @@ async function main() {
     })
     // the projects and tasks it deleted, which wait in Deleted items
     await purgeDeletedCheck()
-    await runPlan(REVOKE_PLAN, parts, { stopped: () => interrupted, prepare: mendPart })
+    await runPlan(REVOKE_PLAN, parts, {
+      stopped: () => interrupted,
+      prepare: mendPart,
+      release: leavePart,
+    })
   } finally {
     await closeParts(parts)
   }
@@ -14985,22 +15056,31 @@ async function start() {
         results.fail.push('billing-pause/lift')
         say('FAIL', 'billing-pause/lift', describe(error))
       }
-    // The sweep works through the app, so a browser that crashed is opened
-    // and signed in again first.
-    if (
-      !cfg.cleanup &&
-      verified &&
-      (!browser?.isConnected() || mainPart.page?.isClosed() || mainPart.crashed)
-    )
-      try {
-        await browser?.close().catch(() => {})
-        consent = undefined
-        await openBrowser()
-        await signIn(cfg.nora)
-        say('NOTE', 'cleanup', 'the browser or its page had gone, so the sweep signed in again')
-      } catch (error) {
-        say('NOTE', 'cleanup', `the browser could not be opened again: ${describe(error)}`)
+    // The sweep works through the app, so the main part's page shows it
+    // first, a lost page gets a new one, and a browser or a page that still
+    // cannot show the app is opened and signed in again.
+    if (!cfg.cleanup && verified) {
+      let shown = false
+      if (browser?.isConnected()) {
+        await mendPart(mainPart, { name: 'the sweep' })
+        shown =
+          !mainPart.lost &&
+          (await showApp().then(
+            () => true,
+            () => false,
+          ))
       }
+      if (!shown)
+        try {
+          await browser?.close().catch(() => {})
+          consent = undefined
+          await openBrowser()
+          await signIn(cfg.nora)
+          say('NOTE', 'cleanup', 'the app could not be shown, so the sweep signed in again')
+        } catch (error) {
+          say('NOTE', 'cleanup', `the browser could not be opened again: ${describe(error)}`)
+        }
+    }
     if (!cfg.cleanup && verified) {
       let swept = { removed: 0, problems: [] }
       try {

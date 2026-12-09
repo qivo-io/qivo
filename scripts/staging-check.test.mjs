@@ -1749,10 +1749,6 @@ describe('staging check REST contract', () => {
     expect(step.indexOf('page.routeWebSocket(')).toBeGreaterThan(0)
     expect(step.indexOf('page.routeWebSocket(')).toBeLessThan(step.indexOf('page.goto('))
     expect(step).toContain('context.clearPermissions()')
-    // the app page comes back to the app for the steps and the cleanup after
-    expect(step.indexOf('await showApp()')).toBeGreaterThan(
-      step.indexOf('context.clearPermissions()'),
-    )
     // a notification call's name and arguments, and nothing for any other frame
     const frame = (udfPath, args) =>
       JSON.stringify({ type: 'Mutation', requestId: 4, udfPath, args: [args] })
@@ -4034,6 +4030,38 @@ describe('staging check parts', () => {
       ['a', 1],
       ['b', 2],
     ])
+  })
+
+  it("releases a step's part once the step ended, also after it threw, before its claims go", async () => {
+    const log = []
+    let open
+    const gate = new Promise((done) => {
+      open = done
+    })
+    const plan = [
+      { name: 'a', holds: ['x'], fn: async () => log.push('a') },
+      {
+        name: 'b',
+        shares: ['x'],
+        fn: async () => {
+          log.push('b')
+          throw new Error('b failed')
+        },
+      },
+    ]
+    const done = runPlan(plan, [{ id: 1 }, { id: 2 }], {
+      release: async (p, step) => {
+        log.push(`release ${step.name} in ${p.id}`)
+        if (step.name === 'a') await gate
+      },
+    })
+    const rejected = expect(done).rejects.toThrow('b failed')
+    await new Promise((settle) => setTimeout(settle, 0))
+    // b shares what a holds, and a holds it until its release ended
+    expect(log).toEqual(['a', 'release a in 1'])
+    open()
+    await rejected
+    expect(log).toEqual(['a', 'release a in 1', 'b', 'release b in 1'])
   })
 
   it('gets each step ready in its own part right before the step runs', async () => {
