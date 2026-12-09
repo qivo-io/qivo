@@ -226,7 +226,7 @@ Useful field rules:
   characters, and project, milestone and team names nonblank and at most 80.
 - Descriptions and comments use Markdown, up to 20,000 characters each,
   formatting included. A task holds at most 1,000 comments, and you can post
-  at most 10 on one task in any 60 seconds. Past the rate, wait the seconds
+  at most 60 on one task in any 60 seconds. Past the rate, wait the seconds
   the refusal names (REST `429` with `Retry-After`) before posting there
   again; deleting a comment gives no post back. A task at 1,000 takes no
   comment until some are deleted, so stop and tell the user. `Qivo is still
