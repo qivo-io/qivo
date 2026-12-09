@@ -497,7 +497,7 @@ requested manual setup; agent keys give automation its own identity.
   line and cut to 80 characters followed by `…` when it is longer. Approval
   binds the client to the displayed home profile and organization. A client
   that follows the 401 challenge requests `qivo:read` and `qivo:write`, and
-  it adds `offline_access` for automatic renewal
+  it can add `offline_access` for automatic renewal
   (see [OAuth protocol and deployment](#oauth-protocol-and-deployment));
   the person can turn off **Allow changes** to approve reading only. Opaque
   access tokens (`qvo_…`) go directly to the client, and so do rotating
@@ -1082,8 +1082,9 @@ A client that requests the challenge's scope alone gets an access token and
 no refresh token. That token works for at most one hour, and stops sooner
 when the person signs out of the browser session that approved it. The
 client then needs a new approval, which makes a new connection. The earlier
-connection stays in the person's list, and its webhook subscriptions keep
-getting events, until the person deletes it. A connection whose
+connection stays in the person's list until the person deletes it. The end
+of its access cancels none of its webhook subscriptions, and deleting the
+connection stops them. A connection whose
 authorization request named `offline_access` keeps renewing with its refresh
 token, unless its client names a `scope` without `offline_access` on a
 refresh, as a client does that sends the challenge's scope on a refresh. The

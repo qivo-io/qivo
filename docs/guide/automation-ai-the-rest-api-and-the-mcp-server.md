@@ -199,7 +199,8 @@ The consent screen lists what it asks for, and automatic renewal reads
 assistant's access ends after at most an hour, or sooner when you sign out of
 Qivo in that browser, and it then needs your approval again. Each approval
 adds a connection to **Connected apps**. An earlier connection stays in that
-list, and its task event subscriptions keep working, until you delete it.
+list until you delete it. The end of its access cancels none of its task
+event subscriptions, and deleting the connection stops them.
 Approve only a connection you started in the intended assistant; the client
 supplies its displayed app name, and Qivo shows at most its first 80
 characters.

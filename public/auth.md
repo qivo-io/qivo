@@ -41,11 +41,12 @@ someone's plannable hours, need a person's credential.
 For OAuth, add `https://api.qivo.io/mcp` to the assistant's remote MCP
 connections and start its authorization flow. Sign in to Qivo, review the
 app, organization and requested access, and choose **Connect**. An
-assistant that follows the challenge requests reading and changes, and
-automatic renewal when it also asks for that. **Allow changes** starts on for a write request; turn
-it off for reading only. The client receives its credentials directly; the
-person does not copy a token.
-Only approve a connection you started in the intended assistant. For Codex,
+assistant that follows the MCP endpoint's HTTP 401 challenge requests
+reading and changes, and automatic renewal when it also asks for that.
+**Allow changes** starts on for a write request; turn it off for reading
+only. The client receives its credentials directly; the person does not copy
+a token. Only approve a connection you started in the intended assistant.
+For Codex,
 [Connecting Codex](https://github.com/qivo-io/qivo/blob/main/docs/mcp.md#connecting-codex)
 gives the commands and the setting that makes it wait for Qivo when a thread
 starts.
