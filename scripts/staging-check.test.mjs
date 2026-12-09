@@ -32,6 +32,7 @@ import {
   answeredNum,
   answersMutation,
   appBatches,
+  appOutsideClaim,
   atProject,
   authCorsProblems,
   authRoutesStep,
@@ -39,6 +40,7 @@ import {
   BILLING_ACCOUNTS_STEP,
   BILLING_STORAGE_EXPECTED,
   BILLING_STORAGE_STEP,
+  BODY_PLAN,
   BROWSERS,
   byIdsProblems,
   CREATE_ANSWER_STEP,
@@ -68,6 +70,7 @@ import {
   HIDDEN_WINDOW_READS,
   hasTag,
   historyRows,
+  holding,
   IMAGE_ANSWER_DELAY_MS,
   IMAGE_DOWNLOADS,
   IMAGE_SPACER,
@@ -129,6 +132,8 @@ import {
   OWNER_PICKERS_STEP,
   overviewSubLabel,
   PARENT_READ_STEP,
+  PARTS,
+  PARTS_MAX,
   PEOPLE_PAGE,
   PEOPLE_REFUSALS,
   PHONE_SELECTS_STEP,
@@ -154,8 +159,10 @@ import {
   pace,
   parentReadFaults,
   parseArgs,
+  part,
   peoplePagesMax,
   phoneSelectPages,
+  planProblems,
   pressFor,
   pressSettled,
   projectDeleteRoute,
@@ -172,6 +179,7 @@ import {
   REMOVAL_STEP,
   REMOVED_PARTS,
   REST_BODY_FIELDS,
+  REVOKE_PLAN,
   ROADMAP_MILESTONES_STEP,
   ROADMAP_QUERY,
   ROSTER_PARTS_STEP,
@@ -181,11 +189,13 @@ import {
   request,
   resolveConfig,
   results,
+  runPlan,
   SEARCH_LOST,
   SETTINGS_PROJECTS_MARKS,
   SETTINGS_PROJECTS_STEP,
   SETTINGS_USERS_EXPECTED,
   SETTINGS_USERS_STEP,
+  SHARED,
   SIDEBAR_PROJECTS_MARKS,
   SIDEBAR_PROJECTS_STEP,
   STARTUP_LOST_NOTE,
@@ -229,6 +239,26 @@ import {
   withQuery,
   workloadPeople,
 } from './staging-check.mjs'
+
+/** The steps of the run's plan that step `name` waits for, through its own
+ *  `after` and theirs. */
+function waitsFor(name) {
+  const byName = new Map(BODY_PLAN.map((step) => [step.name, step]))
+  const found = new Set()
+  const walk = (n) => {
+    for (const before of byName.get(n)?.after ?? [])
+      if (!found.has(before)) {
+        found.add(before)
+        walk(before)
+      }
+  }
+  walk(name)
+  return found
+}
+
+/** Whether step `name` is in the run's plan, every step of which ends
+ *  before the run archives its project. */
+const beforeArchive = (name) => BODY_PLAN.some((step) => step.name === name)
 
 describe('staging check REST contract', () => {
   it('expects the body fields the access and member routes take', () => {
@@ -494,13 +524,9 @@ describe('staging check REST contract', () => {
       'utf8',
     )
     expect(row).toContain('data-track={isTrack ? row.pid : undefined}')
-    // it runs after ui/milestones in the run's order
+    // it runs after ui/milestones
+    expect(waitsFor(ROADMAP_MILESTONES_STEP).has(MILESTONE_STEP)).toBe(true)
     const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const main = script.slice(script.indexOf('await milestoneWindowCheck()\n'))
-    expect(main.indexOf('await roadmapMilestonesCheck()')).toBeGreaterThan(0)
-    expect(main.indexOf('await roadmapMilestonesCheck()')).toBeLessThan(
-      main.indexOf('await teamSyncCheck()'),
-    )
     // the window is two weeks back to six on, with a week to spare at each end
     expect(inDefaultWindow('2026-11-23', '2026-11-06', 1)).toBe(true)
     expect(inDefaultWindow('2026-12-07', '2026-11-06', 1)).toBe(true)
@@ -559,13 +585,8 @@ describe('staging check REST contract', () => {
       "aria-busy={view.more === 'loading' || undefined}",
     ])
       expect(sections, mark).toContain(mark)
-    // it runs after ui/roadmap-milestones and before ui/team-sync
-    const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const main = script.slice(script.indexOf('await roadmapMilestonesCheck()\n'))
-    expect(main.indexOf('await overviewMilestonesCheck()')).toBeGreaterThan(0)
-    expect(main.indexOf('await overviewMilestonesCheck()')).toBeLessThan(
-      main.indexOf('await teamSyncCheck()'),
-    )
+    // it runs after ui/roadmap-milestones
+    expect(waitsFor(OVERVIEW_MILESTONES_STEP).has(ROADMAP_MILESTONES_STEP)).toBe(true)
     // the arguments of each subscription a frame adds
     const add = (udfPath, args) =>
       JSON.stringify({
@@ -669,12 +690,9 @@ describe('staging check REST contract', () => {
     expect(settings).toContain('data-project-review-hours')
     expect(PROJECT_SETTINGS_STEP).toBe('ui/project-settings')
     expect(PROJECT_SETTINGS_EXPECTED).toEqual({ team: 'viewer', nora: 'user', reviewHours: 3 })
-    const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    expect(check.indexOf('await projectSettingsCheck()')).toBeGreaterThan(
-      check.indexOf('await removalWindowCheck()'),
-    )
+    expect(waitsFor(PROJECT_SETTINGS_STEP).has(REMOVAL_STEP)).toBe(true)
   })
-  it("checks the New project and New sub-project dialogs on their own marks, after a project's Settings page", () => {
+  it('checks the New project and New sub-project dialogs on their own marks', () => {
     const source = [
       '../src/panels/Modals.tsx',
       '../src/components/ProjectAccessSelect.tsx',
@@ -704,9 +722,6 @@ describe('staging check REST contract', () => {
     expect(PROJECT_DIALOGS_STEP).toBe('ui/project-dialogs')
     expect(PROJECT_DIALOGS_EXPECTED).toEqual({ team: 'viewer', nora: 'user' })
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    expect(check.indexOf('await projectDialogsCheck()')).toBeGreaterThan(
-      check.indexOf('await projectSettingsCheck()'),
-    )
     // New sub-project opens on the run's project M and picks the step's
     // own project from the list, so only a pick that changes the parent
     // passes
@@ -745,7 +760,7 @@ describe('staging check REST contract', () => {
     )
   })
 
-  it("checks an admin's management of a project she takes no part in, after the dialogs step, and deletes that project itself", () => {
+  it("checks an admin's management of a project she takes no part in, and deletes that project itself", () => {
     const pages = [
       '../src/panels/settings/ProjectLists.tsx',
       '../src/panels/settings/ArchivedTasks.tsx',
@@ -763,12 +778,7 @@ describe('staging check REST contract', () => {
     expect(pages).toContain(ADMIN_MANAGEMENT_MARKS.unavailable)
     expect(ADMIN_MANAGEMENT_STEP).toBe('ui/admin-management')
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    expect(check.indexOf('await adminManagementCheck()')).toBeGreaterThan(
-      check.indexOf('await projectDialogsCheck()'),
-    )
-    expect(check.indexOf('await adminManagementCheck()')).toBeLessThan(
-      check.indexOf('await archiveChecks()'),
-    )
+    expect(beforeArchive(ADMIN_MANAGEMENT_STEP)).toBe(true)
     const step = check.slice(
       check.indexOf('async function adminManagementCheck()'),
       check.indexOf('export const BILLING_STORAGE_STEP'),
@@ -850,7 +860,7 @@ describe('staging check REST contract', () => {
     const left = sweep.slice(sweep.indexOf("step('the check for leftovers in the app'"))
     expect(left).toContain('[...(await managedLive()), ...(await managedArchived())]')
   })
-  it("checks Settings › Projects and Archived projects on the pages' own marks, after a project's Settings page", () => {
+  it("checks Settings › Projects and Archived projects on the pages' own marks", () => {
     const pages = readFileSync(
       new URL('../src/panels/settings/ProjectLists.tsx', import.meta.url),
       'utf8',
@@ -858,9 +868,6 @@ describe('staging check REST contract', () => {
     expect(SETTINGS_PROJECTS_STEP).toBe('ui/settings-projects')
     for (const mark of Object.values(SETTINGS_PROJECTS_MARKS)) expect(pages).toContain(mark)
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    expect(check.indexOf('await settingsProjectsCheck()')).toBeGreaterThan(
-      check.indexOf('await projectSettingsCheck()'),
-    )
     // its project goes in the cleanup with its sub-projects
     expect(check).toContain(
       'if (run.projects.L) await deleteProjectInApp(c.writeToken, run.projects.L)',
@@ -869,13 +876,11 @@ describe('staging check REST contract', () => {
   it("reads the run's projects by id while M is active, and finds what a wrong answer gets wrong", () => {
     expect(PROJECT_BY_IDS_STEP).toBe('ui/project-by-ids')
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    // after the last UI step before the archive, and through the store's read
-    expect(check.indexOf('await projectByIdsCheck()')).toBeGreaterThan(
-      check.indexOf('await inboxListCheck()'),
-    )
-    expect(check.indexOf('await projectByIdsCheck()')).toBeLessThan(
-      check.indexOf('await archiveChecks()'),
-    )
+    // after the steps that leave the run an archived project, before the
+    // archive of M, and through the store's read
+    for (const step of [SETTINGS_PROJECTS_STEP, STARTUP_SELECTION_STEP])
+      expect(waitsFor(PROJECT_BY_IDS_STEP).has(step)).toBe(true)
+    expect(beforeArchive(PROJECT_BY_IDS_STEP)).toBe(true)
     expect(check).toContain('window.PLANNER.projectsByIds(asked)')
     const ids = { M: 'm', A: 'a', Z: 'z', unknown: 'u', archived: 'x' }
     const row = (id, parent_id, level = 'user') => ({ id, parent_id, level })
@@ -906,13 +911,8 @@ describe('staging check REST contract', () => {
   it("checks the boot, the Board's status columns and the scope menu with no projects part, and finds what wrong frames get wrong", () => {
     expect(PROJECTS_PART_STEP).toBe('ui/projects-part')
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    // after the reads by id, while M is active, before the archive
-    expect(check.indexOf('await projectsPartCheck()')).toBeGreaterThan(
-      check.indexOf('await projectByIdsCheck()'),
-    )
-    expect(check.indexOf('await projectsPartCheck()')).toBeLessThan(
-      check.indexOf('await archiveChecks()'),
-    )
+    // while M is active, before the archive
+    expect(beforeArchive(PROJECTS_PART_STEP)).toBe(true)
     // the search types the run's tag, so the run's row shows on staging
     expect(check).toMatch(/\[\$\{marks\.scopeSearch\}\]`\),\s*run\.tag,/)
     const board = readFileSync(new URL('../src/views/Kanban.tsx', import.meta.url), 'utf8')
@@ -950,7 +950,7 @@ describe('staging check REST contract', () => {
     expect(check).toContain(clause('M'))
     expect(check).toContain(clause('My view'))
   })
-  it('checks the All projects directory on its own marks and words, after Settings › Projects', () => {
+  it('checks the All projects directory on its own marks and words', () => {
     const page = readFileSync(
       new URL('../src/components/ProjectDirectory.tsx', import.meta.url),
       'utf8',
@@ -961,14 +961,8 @@ describe('staging check REST contract', () => {
     // a row's project at once, so the step presses once
     expect(page).toContain('const open = useNavOpen(')
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    expect(check.indexOf('await projectDirectoryCheck()')).toBeGreaterThan(
-      check.indexOf('await settingsProjectsCheck()'),
-    )
-    // on the run's own project, while it is active, adding no project the
-    // later tag searches would list
-    expect(check.indexOf('await projectDirectoryCheck()')).toBeLessThan(
-      check.indexOf('await archiveChecks()'),
-    )
+    // on the run's own project, while it is active
+    expect(beforeArchive(PROJECT_DIRECTORY_STEP)).toBe(true)
     const step = check.slice(
       check.indexOf('async function projectDirectoryCheck()'),
       check.indexOf('/** The step that checks Settings › Projects › Deleted items'),
@@ -998,12 +992,8 @@ describe('staging check REST contract', () => {
     expect(SIDEBAR_PROJECTS_STEP).toBe('ui/sidebar-projects')
     for (const mark of Object.values(SIDEBAR_PROJECTS_MARKS)) expect(tree).toContain(mark)
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    expect(check.indexOf('await sidebarProjectsCheck()')).toBeGreaterThan(
-      check.indexOf('await projectDirectoryCheck()'),
-    )
-    expect(check.indexOf('await sidebarProjectsCheck()')).toBeLessThan(
-      check.indexOf('await archiveChecks()'),
-    )
+    expect(waitsFor(SIDEBAR_PROJECTS_STEP).has(PROJECT_DIRECTORY_STEP)).toBe(true)
+    expect(beforeArchive(SIDEBAR_PROJECTS_STEP)).toBe(true)
     const step = check.slice(
       check.indexOf('async function sidebarProjectsCheck()'),
       check.indexOf('/** The step that checks Settings › Projects › Deleted items'),
@@ -1030,7 +1020,7 @@ describe('staging check REST contract', () => {
     expect(step).toContain(`[\${m.child}="\${Z.id}"][data-on]`)
     expect(step).toContain('getComputedStyle(el).scrollbarWidth')
   })
-  it('checks the old All projects address and a numbered project page on their own marks, after startup selection and before the archive', () => {
+  it('checks the old All projects address and a numbered project page on their own marks, before the archive', () => {
     const sources = [
       '../src/App.tsx',
       '../src/components/ProjectChooser.tsx',
@@ -1044,10 +1034,7 @@ describe('staging check REST contract', () => {
     expect(OLD_PATHS_STEP).toBe('ui/old-paths')
     expect(OLD_PATHS_CLEANUP).toBe('cleanup/old-paths')
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const at = check.indexOf('await oldPathsCheck()')
-    expect(at).toBeGreaterThan(check.indexOf('await startupSelectionCheck()'))
-    expect(at).toBeGreaterThan(check.indexOf('await adminManagementCheck()'))
-    expect(at).toBeLessThan(check.indexOf('await archiveChecks()'))
+    expect(beforeArchive(OLD_PATHS_STEP)).toBe(true)
     const step = check.slice(
       check.indexOf('async function oldPathsCheck()'),
       check.indexOf('/** The step that checks startup selection (startupSelectionCheck). */'),
@@ -1077,7 +1064,7 @@ describe('staging check REST contract', () => {
     expect(check).toContain(`app.goto(\`\${cfg.appOrigin}/app/~/projects\``)
   })
 
-  it('checks startup selection on its own marks and note, after the tree and before the deleted items and the archive', () => {
+  it('checks startup selection on its own marks and note, before the archive', () => {
     const chooser = readFileSync(
       new URL('../src/components/ProjectChooser.tsx', import.meta.url),
       'utf8',
@@ -1092,10 +1079,7 @@ describe('staging check REST contract', () => {
     const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
     expect(app).toContain(`'${STARTUP_LOST_NOTE}'`)
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const at = check.indexOf('await startupSelectionCheck()')
-    expect(at).toBeGreaterThan(check.indexOf('await sidebarProjectsCheck()'))
-    expect(at).toBeLessThan(check.indexOf('await deletedItemsCheck()'))
-    expect(at).toBeLessThan(check.indexOf('await archiveChecks()'))
+    expect(beforeArchive(STARTUP_SELECTION_STEP)).toBe(true)
     // its own project goes in the cleanup
     expect(check).toContain(
       'if (run.projects.S) await deleteProjectInApp(c.writeToken, run.projects.S)',
@@ -1178,9 +1162,8 @@ describe('staging check REST contract', () => {
     expect(general).toContain('data-creators-state')
     expect(general).toMatch(/\{' '\}\s*can create projects\./)
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    expect(check.indexOf('await settingsUsersCheck()')).toBeGreaterThan(
-      check.indexOf('await settingsLabelsCheck()'),
-    )
+    // after the Default key's revoke, which leaves the named key the only one
+    expect(waitsFor(SETTINGS_USERS_STEP).has('standard-default-key')).toBe(true)
     // the app's key list is read per organization, never the deprecated query
     expect(check).not.toContain('listAgentKeys')
   })
@@ -1264,11 +1247,7 @@ describe('staging check REST contract', () => {
     expect(ORG_EXPORT_READY_MS).toBe(5 * 60_000)
     const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     // it runs after Deleted items' step
-    const at = ['await deletedItemsCheck()', 'await orgExportCheck()'].map((call) =>
-      script.indexOf(call),
-    )
-    expect(at.every((n) => n > 0)).toBe(true)
-    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(waitsFor(ORG_EXPORT_STEP).has(DELETED_ITEMS_STEP)).toBe(true)
     const step = script.slice(
       script.indexOf('async function orgExportCheck()'),
       script.indexOf('/** The Settings page Archived tasks opens'),
@@ -1474,9 +1453,6 @@ describe('staging check REST contract', () => {
     const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
     expect(app).toContain(`<div className="${TOAST_HOST}">`)
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    expect(check.indexOf('await deletedItemsCheck()')).toBeGreaterThan(
-      check.indexOf('await settingsProjectsCheck()'),
-    )
     const step = check.slice(
       check.indexOf('async function deletedItemsCheck()'),
       check.indexOf('/** The Settings page Archived tasks opens'),
@@ -1572,11 +1548,8 @@ describe('staging check REST contract', () => {
     expect(card).toContain(`can no longer be mentioned on this task. Pick someone else.`)
     expect(card).toContain(MENTION_GONE)
     const check = read('./staging-check.mjs')
-    // it runs after Team sync's step and before the Inbox badge's, while M
-    // is active
-    const at = check.indexOf('await ownerPickersCheck()')
-    expect(at).toBeGreaterThan(check.indexOf('await teamSyncCheck()'))
-    expect(at).toBeLessThan(check.indexOf('await inboxBadgeCheck()'))
+    // it runs while M is active
+    expect(beforeArchive(OWNER_PICKERS_STEP)).toBe(true)
     const step = check.slice(
       check.indexOf('async function ownerPickersCheck()'),
       check.indexOf('export const INBOX_BADGE_STEP'),
@@ -1603,12 +1576,8 @@ describe('staging check REST contract', () => {
     expect(store).toContain('inboxItem: null as InboxItemVM | null')
     const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
     expect(app).toContain('data-inbox-badge-state={badge.state ?? undefined}')
-    // it runs after Team sync and before the archive, while t0 is active
-    const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const order = ['await teamSyncCheck()', 'await inboxBadgeCheck()', 'await archiveChecks()']
-    const at = order.map((call) => script.indexOf(call))
-    expect(at.every((n) => n > 0)).toBe(true)
-    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    // it runs before the archive, while t0 is active
+    expect(beforeArchive(INBOX_BADGE_STEP)).toBe(true)
   })
   it("names the hidden task window's step and reads, and names a Remove by its Add", () => {
     expect(HIDDEN_TASK_WINDOW_STEP).toBe('ui/hidden-task-window')
@@ -1624,15 +1593,10 @@ describe('staging check REST contract', () => {
     const window = readFileSync(new URL('../src/panels/IssueDetail.tsx', import.meta.url), 'utf8')
     expect(window).toContain('data-task-window-reads=')
     // it runs after the badge's step and before the Inbox list's, while t0 is active
+    expect(waitsFor(HIDDEN_TASK_WINDOW_STEP).has(INBOX_BADGE_STEP)).toBe(true)
+    expect(waitsFor(INBOX_LIST_STEP).has(HIDDEN_TASK_WINDOW_STEP)).toBe(true)
+    expect(beforeArchive(INBOX_LIST_STEP)).toBe(true)
     const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const order = [
-      'await inboxBadgeCheck()',
-      'await hiddenTaskWindowCheck()',
-      'await inboxListCheck()',
-    ]
-    const at = order.map((call) => script.indexOf(call))
-    expect(at.every((n) => n > 0)).toBe(true)
-    expect([...at].sort((a, b) => a - b)).toEqual(at)
     const step = script.slice(
       script.indexOf('async function hiddenTaskWindowCheck()'),
       script.indexOf('export const INBOX_LIST_STEP'),
@@ -1687,11 +1651,8 @@ describe('staging check REST contract', () => {
       if (!fromHook.includes(mark)) expect(inbox).toContain(mark)
     expect(fromHook).toEqual(['data-inbox-page-next', 'data-inbox-page-previous'])
     // it runs after the badge's step and before the archive, while t0 is active
-    const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const order = ['await inboxBadgeCheck()', 'await inboxListCheck()', 'await archiveChecks()']
-    const at = order.map((call) => script.indexOf(call))
-    expect(at.every((n) => n > 0)).toBe(true)
-    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(waitsFor(INBOX_LIST_STEP).has(INBOX_BADGE_STEP)).toBe(true)
+    expect(beforeArchive(INBOX_LIST_STEP)).toBe(true)
     // a mutation frame's arguments, and a page's arguments from its Add
     const mutation = (udfPath, args) =>
       JSON.stringify({ type: 'Mutation', requestId: 3, udfPath, args: [args] })
@@ -1727,14 +1688,8 @@ describe('staging check REST contract', () => {
     expect(field).toContain(`${NOTIFICATION_DELIVERY_MARKS.control}={shown}`)
     expect(field).toContain(`${NOTIFICATION_DELIVERY_MARKS.state}=`)
     const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const order = [
-      'await inboxFeedCheck()',
-      'await notificationDeliveryCheck()',
-      'await archiveChecks()',
-    ]
-    const at = order.map((call) => script.indexOf(call))
-    expect(at.every((n) => n > 0)).toBe(true)
-    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(waitsFor(NOTIFICATION_DELIVERY_STEP).has(INBOX_FEED_STEP)).toBe(true)
+    expect(beforeArchive(NOTIFICATION_DELIVERY_STEP)).toBe(true)
     const step = script.slice(
       script.indexOf('async function notificationDeliveryCheck()'),
       script.indexOf("/** What the Overview of the run's own sub-project shows"),
@@ -1784,11 +1739,9 @@ describe('staging check REST contract', () => {
     const notify = readFileSync(new URL('../src/lib/notify.ts', import.meta.url), 'utf8')
     expect(notify).toContain(`window.${INBOX_FEED_MARKS.notes}.push`)
     // it runs after the list's step and before the archive, while t0 is active
+    expect(waitsFor(INBOX_FEED_STEP).has(INBOX_LIST_STEP)).toBe(true)
+    expect(beforeArchive(INBOX_FEED_STEP)).toBe(true)
     const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const order = ['await inboxListCheck()', 'await inboxFeedCheck()', 'await archiveChecks()']
-    const at = order.map((call) => script.indexOf(call))
-    expect(at.every((n) => n > 0)).toBe(true)
-    expect([...at].sort((a, b) => a - b)).toEqual(at)
     // the route is set before the page loads, and the step gives the
     // permission back
     const step = script.slice(
@@ -1798,10 +1751,6 @@ describe('staging check REST contract', () => {
     expect(step.indexOf('page.routeWebSocket(')).toBeGreaterThan(0)
     expect(step.indexOf('page.routeWebSocket(')).toBeLessThan(step.indexOf('page.goto('))
     expect(step).toContain('context.clearPermissions()')
-    // the app page comes back to the app for the steps and the cleanup after
-    expect(step.indexOf('await showApp()')).toBeGreaterThan(
-      step.indexOf('context.clearPermissions()'),
-    )
     // a notification call's name and arguments, and nothing for any other frame
     const frame = (udfPath, args) =>
       JSON.stringify({ type: 'Mutation', requestId: 4, udfPath, args: [args] })
@@ -1922,13 +1871,9 @@ describe('staging check REST contract', () => {
     expect(mutationRequest('not json', CREATE_MUTATION)).toBeNull()
     expect(answersMutation('not json', 7)).toBe(false)
     expect(addsQueryFor('not json', 'taskWindow:task', uuid)).toBe(false)
-    // the step runs after ui/own-reads and before the run archives M
+    // the step runs before the run archives M
+    expect(beforeArchive(CREATE_ANSWER_STEP)).toBe(true)
     const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    const at = ['await ownReadsCheck()', 'await createAnswerCheck()', 'await archiveChecks()'].map(
-      (call) => script.indexOf(call),
-    )
-    expect(at.every((n) => n > 0)).toBe(true)
-    expect([...at].sort((a, b) => a - b)).toEqual(at)
     // in a sub-project of its own, with the run's tag
     const step = script.slice(
       script.indexOf('async function createAnswerCheck()'),
@@ -1975,7 +1920,7 @@ describe('staging check REST contract', () => {
     })
   })
 
-  it("checks Billing's API calls by account and Who counts toward your bill on the run's agents, after the storage step", () => {
+  it("checks Billing's API calls by account and Who counts toward your bill on the run's agents", () => {
     const sources = [
       '../src/panels/BillingUsage.tsx',
       '../src/panels/BillingApiAccounts.tsx',
@@ -1991,9 +1936,6 @@ describe('staging check REST contract', () => {
     // the step tells a counted figure from the counting sentence
     expect(BILLING_STORAGE_EXPECTED.counting).toBe(CALLS_COUNTING)
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
-    expect(check.indexOf('await billingAccountsCheck()')).toBeGreaterThan(
-      check.indexOf('await billingStorageCheck()'),
-    )
     const step = check.slice(
       check.indexOf('async function billingAccountsCheck()'),
       check.indexOf('export const SETTINGS_PROJECTS_STEP'),
@@ -2014,7 +1956,7 @@ describe('staging check REST contract', () => {
     expect(step).toContain(`eq(await app.locator(\`[\${m.accessPeriod}]\`).inputValue(), period`)
   })
 
-  it("checks MCP access's two lists on the run's connections and tokens, after the Billing accounts step", () => {
+  it("checks MCP access's two lists on the run's connections and tokens", () => {
     const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
     const sources = [
       read('../src/panels/ConnectedApps.tsx'),
@@ -2025,11 +1967,9 @@ describe('staging check REST contract', () => {
     expect(sources).toContain(`line('${MCP_ACCESS_EXPECTED.none}')`)
     expect(MCP_ACCESS_LISTS_STEP).toBe('ui/mcp-access-lists')
     const check = read('./staging-check.mjs')
-    const at = check.indexOf('await mcpAccessListsCheck()')
-    expect(at).toBeGreaterThan(check.indexOf('await billingAccountsCheck()'))
-    // while the run's tokens and connections are still live
-    expect(at).toBeLessThan(check.indexOf("check('read-token/ui/revoke'"))
-    expect(at).toBeLessThan(check.indexOf("check('oauth-read/ui/delete'"))
+    // while the run's tokens and connections are still live, before the
+    // cleanup revokes them
+    expect(beforeArchive(MCP_ACCESS_LISTS_STEP)).toBe(true)
     // every read of the app's two lists names its search and its cursor,
     // a batch at a time, and the sweep and its check for leftovers go on
     // from each batch's cursor
@@ -2116,13 +2056,10 @@ describe('staging check REST contract', () => {
     expect(reads).toBe(APP_BATCHES_MAX)
   })
 
-  it("loads a description's images near view at phone size, after the upload step", () => {
+  it("loads a description's images near view at phone size", () => {
     const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
     const check = read('./staging-check.mjs')
     expect(DESCRIPTION_IMAGES_STEP).toBe('ui/description-images')
-    const at = check.indexOf('await descriptionImagesCheck()')
-    expect(at).toBeGreaterThan(check.indexOf('await attachmentUploadCheck()'))
-    expect(at).toBeLessThan(check.indexOf('await settingsProjectsCheck()'))
     // both image views mark their wrapper with the attachment, around its img
     expect(read('../src/components/markdown.tsx')).toContain("'data-att': attId")
     expect(read('../src/components/descEditor.tsx')).toContain('data-att={attId || undefined}')
@@ -2198,23 +2135,21 @@ describe('staging check REST contract', () => {
     const window = read('../src/panels/IssueDetail.tsx')
     expect(LABEL_MENTION_STEP).toBe('ui/label-mention-pickers')
     expect(LABEL_MENTION_NAMES).toEqual({ found: 'Found in picker', made: 'Made in picker' })
-    // ui/settings-labels searches for `<tag> Label` later and must find its
-    // own label alone, so neither name holds that word, and the step
-    // deletes both of its labels before it returns
+    // ui/settings-labels searches for `<tag> Label` and must find its own
+    // label alone, so neither name holds that word, and the step deletes
+    // both of its labels before it returns
     for (const name of Object.values(LABEL_MENTION_NAMES))
       expect(name.toLowerCase()).not.toContain('label')
     const check = read('./staging-check.mjs')
-    expect(check.indexOf('await settingsLabelsCheck()')).toBeGreaterThan(
-      check.indexOf('await labelMentionPickersCheck()'),
-    )
     const step = check.slice(
       check.indexOf('async function labelMentionPickersCheck()'),
       check.indexOf('export const OWN_READS_STEP'),
     )
     expect(step).toContain('const names = [found.name, madeName]')
     // the app deletes each label as the REST row shows it, in the home
-    // organization, without waiting for the store, which holds no label
-    expect(step).toContain('evaluate(app, removeLabelInApp, {')
+    // organization, without waiting for the store, which holds no label,
+    // and shows itself first, as the cleanup can come before the step's load
+    expect(step).toContain('inApp(removeLabelInApp, {')
     expect(step).not.toContain('orgLabels')
     expect(check).toContain('function removeLabelInApp(label) {')
     expect(check).toContain('orgId: window.PLANNER.homeOrg,')
@@ -2571,6 +2506,15 @@ describe('staging check arguments', () => {
     expect(parseArgs(['--staging', '--cleanup', '--run', 'a1b2c3']).run).toBe('a1b2c3')
     expect([...parseArgs(['--local', '--require', 'all']).require]).toEqual(['billing-pause-leave'])
   })
+  it('runs PARTS parts side by side unless --parts names a count from 1 to PARTS_MAX', () => {
+    expect(parseArgs(['--staging']).parts).toBe(PARTS)
+    expect(parseArgs(['--local', '--parts', '1']).parts).toBe(1)
+    expect(parseArgs(['--staging', '--parts', String(PARTS_MAX)]).parts).toBe(PARTS_MAX)
+    for (const count of ['0', String(PARTS_MAX + 1), '2.5', 'four', '-1'])
+      expect(() => parseArgs(['--staging', '--parts', count])).toThrow(
+        `--parts takes a whole number from 1 to ${PARTS_MAX}.`,
+      )
+  })
   it('drives Chromium unless a local run names another browser', () => {
     expect(parseArgs(['--staging']).browser).toBe('chromium')
     expect(parseArgs(['--local']).browser).toBe('chromium')
@@ -2733,7 +2677,7 @@ describe('a search that lost its typed text', () => {
       new URL('../.github/workflows/webkit-check.yml', import.meta.url),
       'utf8',
     )
-    expect(workflow).toContain(`^NOTE +(browser|${SEARCH_LOST})`)
+    expect(workflow).toContain(`^NOTE +(browser|parts|${SEARCH_LOST})`)
   })
 })
 
@@ -3497,7 +3441,7 @@ describe("the cleanup's Deleted items", () => {
     )
     // before the credentials go, as it needs only the signed-in app
     expect(main.indexOf('await purgeDeletedCheck()')).toBeLessThan(
-      main.indexOf("check('read-token/ui/revoke'"),
+      main.indexOf('await runPlan(REVOKE_PLAN'),
     )
     const sweep = script.slice(
       script.indexOf('async function sweep('),
@@ -3930,5 +3874,248 @@ describe('task list pages', () => {
     // word fragment
     for (const name of ['stgchk-0a1b2c team', 'stgchk-ffffff Standard agent'])
       expect(name.toLowerCase().includes(searchOf(TAG_ANY))).toBe(true)
+  })
+})
+
+describe('staging check parts', () => {
+  /** A plan's steps that each wait for the test to end them: `log` holds
+   *  `start NAME` and `end NAME` in the order they happened, `end(name)`
+   *  ends a running step, `fail(name, error)` makes it throw, and `settle()`
+   *  lets the plan start whatever it may. */
+  function steps() {
+    const log = []
+    const gates = new Map()
+    const make = (name, extra = {}, body = async () => {}) => ({
+      name,
+      ...extra,
+      fn: async () => {
+        log.push(`start ${name}`)
+        await body()
+        const outcome = await new Promise((done) => gates.set(name, done))
+        log.push(`end ${name}`)
+        if (outcome) throw outcome
+      },
+    })
+    const settle = () => new Promise((done) => setTimeout(done, 0))
+    const end = async (name, error) => {
+      await settle()
+      expect(gates.has(name), `${name} runs`).toBe(true)
+      gates.get(name)(error)
+      gates.delete(name)
+      await settle()
+    }
+    const running = () => [...gates.keys()].sort()
+    return { log, make, settle, end, running }
+  }
+
+  it('keeps a step that holds a thing apart from every step that shares it, and lets the sharers run side by side', async () => {
+    const { make, end, running, settle } = steps()
+    const plan = [
+      make('a', { shares: ['x'] }),
+      make('b', { shares: ['x'] }),
+      make('count', { holds: ['x'] }),
+      make('later', { shares: ['x'] }),
+      make('other', { shares: ['y'] }),
+    ]
+    const done = runPlan(plan, [{}, {}, {}])
+    await settle()
+    // `later` waits behind `count`, which waits for a and b, though a part is free
+    expect(running()).toEqual(['a', 'b', 'other'])
+    await end('a')
+    expect(running()).toEqual(['b', 'other'])
+    await end('b')
+    expect(running()).toEqual(['count', 'other'])
+    await end('other')
+    expect(running()).toEqual(['count'])
+    await end('count')
+    expect(running()).toEqual(['later'])
+    await end('later')
+    await done
+  })
+
+  it('starts a step only once every step its after names has ended', async () => {
+    const { make, end, running, settle } = steps()
+    const done = runPlan(
+      [make('team'), make('members', { after: ['team'] }), make('free')],
+      [{}, {}],
+    )
+    await settle()
+    expect(running()).toEqual(['free', 'team'])
+    await end('free')
+    expect(running()).toEqual(['team'])
+    await end('team')
+    expect(running()).toEqual(['members'])
+    await end('members')
+    await done
+  })
+
+  it('runs a step that runs alone with nothing beside it, without holding up the steps after it meanwhile', async () => {
+    const { log, make, end, running, settle } = steps()
+    const done = runPlan([make('a'), make('pause', { alone: true }), make('c')], [{}, {}])
+    await settle()
+    expect(running()).toEqual(['a', 'c'])
+    await end('a')
+    expect(running()).toEqual(['c'])
+    await end('c')
+    expect(running()).toEqual(['pause'])
+    await end('pause')
+    await done
+    expect(log.indexOf('start pause')).toBeGreaterThan(log.indexOf('end c'))
+  })
+
+  it('starts no step after one failed, lets the running steps end, and then throws the failure', async () => {
+    const { log, make, end, running, settle } = steps()
+    const failure = new Error('the fixture could not be made')
+    const done = runPlan([make('a'), make('b'), make('c')], [{}, {}])
+    let thrown = null
+    done.catch((error) => {
+      thrown = error
+    })
+    const rejected = expect(done).rejects.toBe(failure)
+    await settle()
+    expect(running()).toEqual(['a', 'b'])
+    await end('a', failure)
+    expect(running()).toEqual(['b'])
+    expect(thrown).toBeNull()
+    await end('b')
+    await rejected
+    expect(log).not.toContain('start c')
+  })
+
+  it('starts no step once stopped, and says the run was interrupted', async () => {
+    const { log, make, end, settle } = steps()
+    let stopped = false
+    const done = runPlan([make('a'), make('b', { after: ['a'] })], [{}, {}], {
+      stopped: () => stopped,
+    })
+    const thrown = expect(done).rejects.toThrow('interrupted by a signal')
+    await settle()
+    stopped = true
+    await end('a')
+    expect(log).toEqual(['start a', 'end a'])
+    await thrown
+  })
+
+  it('lets a running step hold a thing for part of its time, once its sharers ended, and keeps new sharers out meanwhile', async () => {
+    const { log, make, end, running, settle } = steps()
+    const plan = [
+      make('sharer', { shares: ['labels'] }),
+      make('thread', {}, () => holding(['labels'], async () => log.push('rounds'))),
+      make('later', { shares: ['labels'] }),
+    ]
+    const done = runPlan(plan, [{}, {}, {}])
+    await settle()
+    expect(log).toEqual(['start sharer', 'start thread'])
+    expect(running()).toEqual(['sharer'])
+    await end('sharer')
+    expect(log).toEqual(['start sharer', 'start thread', 'end sharer', 'rounds', 'start later'])
+    expect(running()).toEqual(['later', 'thread'])
+    await end('thread')
+    await end('later')
+    await done
+  })
+
+  it('gives each step the part it runs in, also when steps run side by side', async () => {
+    const seen = []
+    const parts = [{ id: 1 }, { id: 2 }]
+    const look = (name) => async () => {
+      await new Promise((done) => setTimeout(done, 5))
+      seen.push([name, part().id])
+    }
+    await runPlan(
+      [
+        { name: 'a', fn: look('a') },
+        { name: 'b', fn: look('b') },
+      ],
+      parts,
+    )
+    expect(seen.sort()).toEqual([
+      ['a', 1],
+      ['b', 2],
+    ])
+  })
+
+  it("releases a step's part once the step ended, also after it threw, before its claims go", async () => {
+    const log = []
+    let open
+    const gate = new Promise((done) => {
+      open = done
+    })
+    const plan = [
+      { name: 'a', holds: ['x'], fn: async () => log.push('a') },
+      {
+        name: 'b',
+        shares: ['x'],
+        fn: async () => {
+          log.push('b')
+          throw new Error('b failed')
+        },
+      },
+    ]
+    const done = runPlan(plan, [{ id: 1 }, { id: 2 }], {
+      release: async (p, step) => {
+        log.push(`release ${step.name} in ${p.id}`)
+        if (step.name === 'a') await gate
+      },
+    })
+    const rejected = expect(done).rejects.toThrow('b failed')
+    await new Promise((settle) => setTimeout(settle, 0))
+    // b shares what a holds, and a holds it until its release ended
+    expect(log).toEqual(['a', 'release a in 1'])
+    open()
+    await rejected
+    expect(log).toEqual(['a', 'release a in 1', 'b', 'release b in 1'])
+  })
+
+  it('gets each step ready in its own part right before the step runs', async () => {
+    const seen = []
+    const parts = [{ id: 1 }, { id: 2 }]
+    const step = (name) => ({ name, fn: async () => seen.push(`${name} in ${part().id}`) })
+    await runPlan([step('a'), step('b')], parts, {
+      prepare: async (p, s) => {
+        await new Promise((done) => setTimeout(done, 5))
+        seen.push(`ready ${s.name} in ${p.id}`)
+      },
+    })
+    expect(seen.toSorted()).toEqual(['a in 1', 'b in 2', 'ready a in 1', 'ready b in 2'])
+    for (const name of ['a', 'b'])
+      expect(seen.indexOf(`ready ${name} in ${name === 'a' ? 1 : 2}`)).toBeLessThan(
+        seen.indexOf(`${name} in ${name === 'a' ? 1 : 2}`),
+      )
+  })
+
+  it("reports the app on a part's page only while its step claims no share of Nora's preferences", () => {
+    const origin = 'https://qivo.test'
+    const shown = `${origin}/app/~/projects`
+    const claim = (more) => ({ holds: [], shares: [SHARED.mTasks], alone: false, ...more })
+    expect(appOutsideClaim(shown, origin, claim())).toBe(true)
+    expect(appOutsideClaim(shown, origin, claim({ shares: [SHARED.mTasks, SHARED.prefs] }))).toBe(
+      false,
+    )
+    expect(appOutsideClaim(shown, origin, claim({ holds: [SHARED.prefs] }))).toBe(false)
+    expect(appOutsideClaim(shown, origin, claim({ alone: true }))).toBe(false)
+    expect(appOutsideClaim('about:blank', origin, claim())).toBe(false)
+    expect(appOutsideClaim(`${origin}/pricing`, origin, claim())).toBe(false)
+    expect(appOutsideClaim('https://other.test/app/~/projects', origin, claim())).toBe(false)
+  })
+
+  it("refuses a plan whose step waits for a later or missing step, or comes twice, and the run's plans are sound", async () => {
+    const fn = async () => {}
+    expect(
+      planProblems([
+        { name: 'a', fn, after: ['b'] },
+        { name: 'b', fn },
+        { name: 'b', fn, holds: [undefined] },
+      ]),
+    ).toEqual([
+      'a runs after b, which does not come before it',
+      'b comes twice',
+      'b holds something that is not a name',
+    ])
+    await expect(runPlan([{ name: 'a', fn, after: ['z'] }], [{}])).rejects.toThrow(
+      "the run's plan is wrong: a runs after z, which does not come before it",
+    )
+    expect(planProblems(BODY_PLAN)).toEqual([])
+    expect(planProblems(REVOKE_PLAN)).toEqual([])
   })
 })

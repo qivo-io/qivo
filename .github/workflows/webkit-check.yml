@@ -143,14 +143,17 @@ jobs:
             || { tail -n 20 "$STACK/out/seed.log"; exit 1; }
 
       # The check prints status lines only, never a secret, and takes a
-      # screenshot of a failed step unless a secret is on screen.
+      # screenshot of a failed step unless a secret is on screen. It runs
+      # three parts rather than the check's four, so the WebKit pages leave
+      # room beside the backend in the runner's 7 GB; the thread step's
+      # comment waits bound the run either way.
       - name: Run the end-to-end check in WebKit
         id: check
         run: |
           export QIVO_FIXTURE_CREDENTIALS_DIR="$STACK/fixtures"
           QIVO_LOCAL_ADMIN_KEY="$(cat "$STACK/backend/admin-key")"
           export QIVO_LOCAL_ADMIN_KEY
-          node scripts/staging-check.mjs --local --browser webkit --app-url "$APP_URL" \
+          node scripts/staging-check.mjs --local --browser webkit --parts 3 --app-url "$APP_URL" \
             --convex-url "$BACKEND_URL" --api-url "$BACKEND_SITE_URL" --deployment "$DEPLOYMENT" \
             --shots "$STACK/out/shots" 2>&1 | tee "$STACK/out/staging-check.log"
 
@@ -180,7 +183,7 @@ jobs:
             echo
             echo '```'
             if [ -f "$STACK/out/staging-check.log" ]; then
-              grep -E '^(FAIL|SKIP|DONE)|^NOTE +(browser|search-lost)' "$STACK/out/staging-check.log" | cut -c1-400 \
+              grep -E '^(FAIL|SKIP|DONE)|^NOTE +(browser|parts|search-lost)' "$STACK/out/staging-check.log" | cut -c1-400 \
                 || echo "The check printed no result line."
             else
               echo "The check did not start."
