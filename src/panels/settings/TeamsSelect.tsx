@@ -49,7 +49,6 @@ export function TeamsSelect({
     <Popover
       width={280}
       label="Choose teams"
-      fitHeight
       backLayer
       collisionPadding={12}
       onEscapeKeyDown={escapeClearsFirst(SEARCH)}
@@ -165,7 +164,7 @@ function TeamChoiceList({
     <legend className="w-full px-2 pt-2 pb-1 text-xs font-semibold text-text-2">{words}</legend>
   )
   return (
-    <div data-add-teams-choices="" className="flex min-h-0 flex-col gap-1">
+    <div data-add-teams-choices="" className="flex flex-col gap-1">
       <PickerSearch
         text={text}
         onText={(next) => {
@@ -175,7 +174,11 @@ function TeamChoiceList({
         label="Search teams"
         probe={SEARCH}
       />
-      <div className="max-h-[300px] min-h-0 overflow-y-auto overscroll-contain">
+      {/* The cap is a share of the window, not the room Radix finds free.
+          A list capped to that room never outgrows the side it opened on,
+          so it stays squeezed on the short side where the long one would
+          hold it. */}
+      <div className="max-h-[min(300px,40vh)] overflow-y-auto overscroll-contain">
         {selected && (
           <fieldset
             data-add-teams-selected=""

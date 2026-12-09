@@ -285,9 +285,7 @@ function ProjectNameOf({ id, withOwner }: { id: string | null | undefined; withO
    needs to scroll its own list (components/ProjectPicker.tsx inside
    Search). `collisionPadding` keeps the open popover that far inside the
    viewport's edges. `label` names the open Radix popover for screen
-   readers. `fitHeight` keeps the open Radix popover within the height
-   Radix finds free, as a flex column whose content must shrink (min-h-0)
-   and scroll. */
+   readers. */
 type PopoverProps = {
   button: (toggle: () => void, open: boolean) => ReactNode
   children: (close: (then?: () => void) => void) => ReactNode
@@ -299,7 +297,6 @@ type PopoverProps = {
   modal?: boolean
   collisionPadding?: number
   label?: string
-  fitHeight?: boolean
 }
 
 function landscapeBottomAnchor(
@@ -434,7 +431,6 @@ function LivePopover({
   modal = false,
   collisionPadding,
   label,
-  fitHeight = false,
 }: PopoverProps) {
   const [open, setOpen] = useState(false)
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
@@ -452,10 +448,7 @@ function LivePopover({
         sideOffset={6}
         collisionPadding={collisionPadding}
         aria-label={label}
-        className={cn(
-          'z-[120] rounded-lg p-1 shadow-pop',
-          fitHeight && 'flex max-h-(--radix-popover-content-available-height) flex-col',
-        )}
+        className="z-[120] rounded-lg p-1 shadow-pop"
         style={{ width }}
         onEscapeKeyDown={onEscapeKeyDown}
       >
