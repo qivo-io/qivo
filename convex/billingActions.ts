@@ -20,6 +20,7 @@ import {
   listPolarSubscriptions,
   PolarError,
   polarConfigured,
+  sameEmail,
   validatePolarProduct,
 } from './lib/polar'
 import { enrollOrganization, isoNow, validatePlan } from './model/billing'
@@ -205,8 +206,8 @@ export const finishCheckout = internalMutation({
 })
 
 // Callers clear only a session they read from Polar as expired or failed, or,
-// in `checkout`, an open one Polar has not linked to a customer. Compare the
-// ID so a stale action cannot clear a newer checkout.
+// in `checkout`, an open one without a customer or opened by another admin.
+// Compare the ID so a stale action cannot clear a newer checkout.
 export const clearEndedCheckout = internalMutation({
   args: { org_id: v.string(), checkout_id: v.string() },
   handler: async (ctx, { org_id, checkout_id }) => {
@@ -248,12 +249,13 @@ export const checkout = orgAction({
         session.productId === reservation.plan.polar_product_id, badRequest(
         'Checkout ownership mismatch.',
       ))
-      // Polar would put the payment of an open session without a customer on
-      // any customer with the admin's address, so a linked one replaces it.
+      // Polar matches an open session without a customer by address, and one
+      // another admin opened is in that admin's name, so the caller gets a new one.
       if (
         session.status === 'expired' ||
         session.status === 'failed' ||
-        (session.status === 'open' && session.customerId === undefined)
+        (session.status === 'open' &&
+          (session.customerId === undefined || !sameEmail(session.customerEmail, ctx.email)))
       ) {
         await ctx.runMutation(clearEndedRef, { org_id: ctx.orgId, checkout_id: session.id })
         reservation = await ctx.runMutation(reserveRef, { org_id: ctx.orgId })

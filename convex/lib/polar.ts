@@ -366,6 +366,12 @@ function hostedUrl(value: unknown): string {
   return url
 }
 
+/** Whether `a` is the address `b`, ignoring case and surrounding blanks. No
+ * address is never the same. */
+export function sameEmail(a: string | undefined, b: string): boolean {
+  return a !== undefined && a.trim().toLowerCase() === b.trim().toLowerCase()
+}
+
 async function polarOwner(externalCustomerId: string): Promise<Record<string, unknown>> {
   const members = object(
     await request(
@@ -412,7 +418,7 @@ export async function ensurePolarCustomer(input: {
   }
   if (exists && input.neverSubscribed) {
     const owner = string((await polarOwner(externalCustomerId)).email)
-    if (owner.trim().toLowerCase() !== ownerEmail.trim().toLowerCase()) {
+    if (!sameEmail(owner, ownerEmail)) {
       await deletePolarCustomer(externalCustomerId)
       exists = false
     }
@@ -483,6 +489,7 @@ export type PolarCheckout = {
   productId: string
   externalCustomerId: string
   customerId?: string
+  customerEmail?: string
   seats: number
 }
 function parseCheckout(input: unknown): PolarCheckout {
@@ -499,6 +506,7 @@ function parseCheckout(input: unknown): PolarCheckout {
     productId: uuid(checkout.product_id),
     externalCustomerId: string(checkout.external_customer_id),
     customerId: optional(checkout.customer_id, uuid),
+    customerEmail: optional(checkout.customer_email, string),
     seats,
   })
 }

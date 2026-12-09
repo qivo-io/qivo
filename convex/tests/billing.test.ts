@@ -510,6 +510,7 @@ describe('billing authority and plan versions', () => {
       product_id: productId,
       external_customer_id: f.org.id,
       customer_id: customerId,
+      customer_email: 'admin@testbed.test',
       seats: 5,
       min_seats: 5,
       max_seats: 5,
@@ -962,6 +963,82 @@ describe('the Polar customer of a checkout', () => {
     const saved = await stored(t, f.org.id)
     expect(saved?.checkout_url).toBe('https://sandbox.polar.sh/checkout/session')
     expect(saved?.checkout_id).not.toBe(oldId)
+  })
+
+  /* A saved open checkout that the admin opened, linked to the
+   * organization's customer, which the admin owns, with the user made a
+   * second admin. */
+  async function savedByAdmin() {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    await t.run((ctx) => ctx.db.patch(f.user._id, { org_role: 'admin' }))
+    const old = {
+      id: '66666666-6666-4666-8666-666666666666',
+      url: 'https://sandbox.polar.sh/checkout/old',
+      expires_at: iso(60),
+      status: 'open',
+      product_id: productId,
+      external_customer_id: f.org.id,
+      customer_id: customerId,
+      customer_email: ' Admin@Testbed.test ',
+      seats: 5,
+      min_seats: 5,
+      max_seats: 5,
+    }
+    const sub = (await stored(t, f.org.id))!
+    await t.run((ctx) =>
+      ctx.db.patch(sub._id, {
+        checkout_id: old.id,
+        checkout_url: old.url,
+        checkout_expires_at: old.expires_at,
+      }),
+    )
+    const asked = await polarForCheckout(t, f, planId, { customer: 'exists', saved: old })
+    return { t, f, old, asked }
+  }
+
+  it('gives the admin who opened the saved checkout, in other letters, the same checkout again and creates nothing', async () => {
+    const { t, f, old, asked } = await savedByAdmin()
+    expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toEqual({
+      url: old.url,
+      slug: 'testbed',
+    })
+    expect(asked.map((call) => [call.method, call.path])).toEqual([['GET', `/checkouts/${old.id}`]])
+    expect(await stored(t, f.org.id)).toMatchObject({ checkout_id: old.id })
+  })
+
+  it("gives a second admin a new linked checkout in place of the first admin's, and makes them the owner", async () => {
+    const { t, f, old, asked } = await savedByAdmin()
+    expect(await as(t, f.user).action(checkout, { org_id: f.org.id })).toEqual({
+      url: 'https://sandbox.polar.sh/checkout/session',
+      slug: 'testbed',
+    })
+    expect(customerCalls(asked)).toEqual([
+      ['GET', `/customers/external/${f.org.id}`, undefined],
+      ['GET', `/customers/external/${f.org.id}/members?role=owner&limit=1`, undefined],
+      ['DELETE', `/customers/external/${f.org.id}?anonymize=true`, undefined],
+      [
+        'POST',
+        '/customers/',
+        {
+          type: 'team',
+          external_id: f.org.id,
+          name: 'Testbed Labs',
+          owner: { email: 'user@testbed.test' },
+        },
+      ],
+      [
+        'POST',
+        '/checkouts/',
+        expect.objectContaining({
+          external_customer_id: f.org.id,
+          customer_email: 'user@testbed.test',
+        }),
+      ],
+    ])
+    const saved = await stored(t, f.org.id)
+    expect(saved?.checkout_url).toBe('https://sandbox.polar.sh/checkout/session')
+    expect(saved?.checkout_id).not.toBe(old.id)
   })
 
   it('opens no checkout when Polar fails to create the customer, and the next try opens one', async () => {
