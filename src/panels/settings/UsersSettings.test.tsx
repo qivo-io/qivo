@@ -257,6 +257,16 @@ async function type(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+/* Pastes `text` into `input` and answers whether the page took the paste
+   over; the browser inserts it otherwise, which jsdom does not. */
+async function paste(input: HTMLInputElement, text: string) {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    value: { getData: (format: string) => (format === 'text/plain' ? text : '') },
+  })
+  await act(async () => input.dispatchEvent(event))
+  return event.defaultPrevented
+}
 /* Presses `element` as a pointer does in a browser, focus moving to it
    first and then the click. */
 async function click(element: HTMLElement) {
@@ -1803,6 +1813,45 @@ describe('Add person', () => {
     const tooltip = document.querySelector('[role="tooltip"]')
     expect(tooltip?.textContent).toBe('The email address they will use to sign in')
     expect(email.getAttribute('aria-describedby')).toBe(tooltip?.id)
+  })
+
+  it('splits a pasted name and address across the two fields, filling the other one only when empty', async () => {
+    await load()
+    await show()
+    const email = () => find<HTMLInputElement>('[data-add-email]')
+    const outlook = 'Mattias Lindén Müller <mattias.linden.muller@example.com>'
+    expect(await paste(email(), outlook)).toBe(true)
+    expect([nameInput().value, email().value]).toEqual([
+      'Mattias Lindén Müller',
+      'mattias.linden.muller@example.com',
+    ])
+    // a typed name stays, and the email field still takes the address alone
+    await type(nameInput(), 'Mattias Müller')
+    expect(await paste(email(), '"Müller, Mattias" <mm@example.com>')).toBe(true)
+    expect([nameInput().value, email().value]).toEqual(['Mattias Müller', 'mm@example.com'])
+    // into the name field, the name replaces the selection like a paste of
+    // the name alone, and the typed address stays
+    await type(nameInput(), 'Name Müller')
+    await act(async () => nameInput().setSelectionRange(0, 4))
+    expect(await paste(nameInput(), 'Mattias <mattias@example.com>')).toBe(true)
+    expect([nameInput().value, email().value]).toEqual(['Mattias Müller', 'mm@example.com'])
+    expect([nameInput().selectionStart, nameInput().selectionEnd]).toEqual([7, 7])
+    // with both empty, a paste into the name field fills both
+    await type(nameInput(), '')
+    await type(email(), '')
+    expect(await paste(nameInput(), outlook)).toBe(true)
+    expect([nameInput().value, email().value]).toEqual([
+      'Mattias Lindén Müller',
+      'mattias.linden.muller@example.com',
+    ])
+    // a plain address and a list of recipients are the browser's to paste
+    expect(await paste(email(), 'bo@example.com')).toBe(false)
+    expect(await paste(email(), 'Anna <anna@example.com>, Bo <bo@example.com>')).toBe(false)
+    expect(await paste(nameInput(), 'bo@example.com')).toBe(false)
+    expect([nameInput().value, email().value]).toEqual([
+      'Mattias Lindén Müller',
+      'mattias.linden.muller@example.com',
+    ])
   })
 })
 

@@ -40,6 +40,7 @@ import { pagesState, useMoveFocus } from '../../components/pageMoves'
 import { Avatar, Icon, Seg } from '../../components/qivo'
 import { FieldHint, PageTitle, SettingsGroup, SettingsSection } from '../../components/settingsPage'
 import { usePeople } from '../../components/usePeople'
+import { type Contact, pasteIntoEmail, pasteIntoName } from '../../lib/contactPaste'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, overLimit, sentence } from '../../lib/fieldLimits'
 import { type InviteReads, InviteRows, useInviteDeliveries } from '../../lib/inviteDeliveries'
@@ -1048,6 +1049,10 @@ export function OrgUsersPage({
   // person typed on
   const formNow = useRefS({ name: addName, email: addEmail, role: addRole })
   formNow.current = { name: addName, email: addEmail, role: addRole }
+  const fillAdd = (patch: Partial<Contact>) => {
+    if (patch.name !== undefined) setAddName(patch.name)
+    if (patch.email !== undefined) setAddEmail(patch.email)
+  }
   const addUser = async () => {
     if (!addName.trim() || nameTooLong || emailBad || emailMissing || adding) return
     const submitted = { name: addName, email: addEmail, role: addRole }
@@ -1350,6 +1355,7 @@ export function OrgUsersPage({
                   clean={cleanName}
                   value={addName}
                   onChange={(e) => setAddName(e.target.value)}
+                  onPaste={agentMode ? undefined : (e) => pasteIntoName(e, addEmail, fillAdd)}
                   placeholder={agentMode ? 'Agent name, e.g. Release Bot' : 'Full name'}
                   aria-label={agentMode ? 'New agent name' : 'New person name'}
                   onKeyDown={(e) => {
@@ -1362,6 +1368,7 @@ export function OrgUsersPage({
                   <Input
                     value={addEmail}
                     onChange={(e) => setAddEmail(e.target.value)}
+                    onPaste={(e) => pasteIntoEmail(e, addName, fillAdd)}
                     placeholder="Email address"
                     data-add-email
                     aria-label="New person email address"

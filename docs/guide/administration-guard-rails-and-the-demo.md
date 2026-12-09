@@ -385,7 +385,11 @@ organization starts with a team of the same name, led by the first org admin
 you add while creating it. Choose its billing plan.
 
 Add each person with a name, email address and role, either **Org admin**,
-**Standard user** or **Viewer**. The first person must be an org admin, and no
+**Standard user** or **Viewer**. When you paste a name together with its
+address, as a mail program copies it, into the name or the email field of a
+row, Qivo Admin puts the name in the name field and the address in the email
+field. It fills the other field only when that field is empty. The first
+person must be an org admin, and no
 other role can be invited until the organization has one. Each person
 receives an invitation email from no-reply@qivo.io and joins by signing in or
 creating an account with that address. People keep the role on their
