@@ -58,20 +58,15 @@ import type {
   NavSearch,
 } from '../../../convex/model/projectNavReads'
 import { CommandChoiceEnd } from '../../components/pickerParts'
-import { type ChoiceWords, ESCAPE_CLEARS, escapeClearsFirst } from '../../components/pickerWords'
+import {
+  type ChoiceWords,
+  ESCAPE_CLEARS,
+  escapeClearsFirst,
+  TEAM_WORDS,
+} from '../../components/pickerWords'
 
 /** The data attribute that marks the menu's search box. */
 const SCOPE_SEARCH = 'data-sync-scope-search'
-
-/** The words of the scope menu's teams. */
-const SCOPE_TEAM_WORDS: ChoiceWords = {
-  held: (held) =>
-    held?.state === 'refused' && held.message ? held.message : "Teams can't be listed yet.",
-  failed: "Couldn't load teams.",
-  stopped: 'Showing the teams found so far.',
-  empty: 'No teams yet.',
-  none: 'No matching teams.',
-}
 
 /** The words of the scope menu's projects. */
 const SCOPE_PROJECT_WORDS: ChoiceWords = {
@@ -377,7 +372,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
             </CommandItem>
           )
         })}
-        <CommandChoiceEnd end={end} tooLong={search.tooLong} list={list} words={SCOPE_TEAM_WORDS} />
+        <CommandChoiceEnd end={end} tooLong={search.tooLong} list={list} words={TEAM_WORDS} />
         <div data-sync-scope-group="projects" className="px-2 pt-2 pb-1 text-xs text-text-3">
           Projects
         </div>

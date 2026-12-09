@@ -6,7 +6,7 @@ import { act, Profiler, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { NO_PASSWORD_LOGIN } from '../../../convex/lib/email'
-import { LIMITS } from '../../../convex/lib/limits'
+import { CHOSEN_TEAM_GONE, LIMITS } from '../../../convex/lib/limits'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { limitSentence, sentence } from '../../lib/fieldLimits'
 import type { InviteDeliveryRow } from '../../lib/inviteDeliveries'
@@ -18,6 +18,7 @@ import {
   type StandInKey,
 } from '../../store/peopleSettingsStandIn.setup'
 import { plannerFixture, type Snapshot } from '../../store/plannerFixture.setup'
+import { isTeamSettingsRead, teamSettingsServer } from '../../store/teamSettingsStandIn.setup'
 
 /* Organization > Users on the real store, its people read from the server
    a page at a time (people.settingsPage), which the people stand-in
@@ -64,6 +65,7 @@ let safety: typeof import('../../lib/updateSafety')
 let snap: Snapshot
 let me: Profile
 let server: ReturnType<typeof peopleSettingsServer>
+let teamReads: ReturnType<typeof teamSettingsServer>
 let force: ForcedPeopleSettings
 let extra: { keys: StandInKey[]; deliveries: InviteDeliveryRow[] }
 let pending: Pending[]
@@ -122,9 +124,12 @@ async function load(build: (s: Snapshot) => void = () => {}) {
     () => force,
     () => extra,
   )
+  teamReads = teamSettingsServer(() => snap)
   network.query.mockImplementation((ref, args) => {
     const name = getFunctionName(ref)
-    return isPeopleSettingsRead(name) ? server.query(name, args) : Promise.resolve([])
+    if (isPeopleSettingsRead(name)) return server.query(name, args)
+    if (isTeamSettingsRead(name)) return teamReads.query(name, args)
+    return Promise.resolve([])
   })
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
@@ -229,8 +234,8 @@ async function render(page: () => React.ReactNode) {
 /* Renders the Users page. */
 const show = () => render(() => <pages.users.OrgUsersPage setPage={vi.fn()} />)
 
-function find<T extends Element = HTMLElement>(selector: string) {
-  const element = container.querySelector<T>(selector)
+function find<T extends Element = HTMLElement>(selector: string, within: ParentNode = container) {
+  const element = within.querySelector<T>(selector)
   if (!element) throw new Error(`Missing ${selector}`)
   return element
 }
@@ -1852,6 +1857,212 @@ describe('Add person', () => {
       'Mattias Lindén Müller',
       'mattias.linden.muller@example.com',
     ])
+  })
+})
+
+describe('Add person: weekly hours and teams', () => {
+  const nameInput = () =>
+    find<HTMLInputElement>(
+      'input[aria-label="New person name"], input[aria-label="New agent name"]',
+    )
+  const email = () => find<HTMLInputElement>('[data-add-email]')
+  const hours = () => find<HTMLInputElement>('[data-add-hours]')
+  const addButton = () => find<HTMLButtonElement>('[data-add-user]')
+  const teams = () => find<HTMLButtonElement>('[data-add-teams]')
+  /* A checkbox of the open Teams list, which is outside the page's root. */
+  const option = (id: string, hook = 'data-add-team-option') => {
+    const box = document.querySelector<HTMLElement>(`[${hook}="${id}"]`)
+    if (!box) throw new Error(`Missing team ${id}`)
+    return box
+  }
+  const options = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-add-team-option]')].map(
+      (box) => box.dataset.addTeamOption,
+    )
+  const creates = () => pending.filter((p) => p.name === 'profiles:create')
+  /* Teams of the fixture's organization, team-0 and on, with these names. */
+  const withTeams = (names: readonly string[]) => (s: Snapshot) => {
+    for (const [i, name] of names.entries())
+      s.teams.push({
+        id: `team-${i}`,
+        org_id: s.orgs[0].id,
+        name,
+        track_delay_default: true,
+        created_at: '2026-01-01T00:00:00.000Z',
+      })
+  }
+  const chooseTeams = async (...ids: string[]) => {
+    await click(teams())
+    for (const id of ids) await click(option(id))
+    await click(teams())
+  }
+
+  it('sends the typed hours and the chosen teams in the one create, shows the hours on the added row, and resets both after it', async () => {
+    await load(withTeams(['Design', 'Platform', 'Sales']))
+    await show()
+    expect([hours().value, teams().textContent]).toEqual(['40', 'Teams'])
+    await type(nameInput(), 'Mattias Lindén Müller')
+    await type(email(), 'mattias@example.test')
+    await type(hours(), '20')
+    await chooseTeams('team-0', 'team-2')
+    expect(teams().textContent).toBe('2 teams')
+    // the name holds the words, so voice control finds the button by them
+    expect(teams().getAttribute('aria-label')).toBe('2 teams: Design, Sales')
+    await click(addButton())
+    expect(creates()).toHaveLength(1)
+    const args = creates()[0].args
+    expect(args).toMatchObject({ plannable_hours: 20, teams: ['team-0', 'team-2'] })
+    expect(find<HTMLInputElement>(`[data-plannable-for="${args.id}"]`).value).toBe('20')
+    await act(async () => creates()[0].resolve(null))
+    await settle()
+    expect([nameInput().value, email().value, hours().value, teams().textContent]).toEqual([
+      '',
+      '',
+      '40',
+      'Teams',
+    ])
+  })
+
+  it('keeps Add disabled while the hours are not a whole number from 1 to 168, and puts the default back in an emptied field', async () => {
+    await load()
+    await show()
+    await type(nameInput(), 'Bo Lind')
+    await type(email(), 'bo@example.test')
+    for (const typed of ['0', '169', '20.5']) {
+      await type(hours(), typed)
+      expect(addButton().disabled, typed).toBe(true)
+      expect(hours().getAttribute('aria-invalid'), typed).toBe('true')
+      const why = document.getElementById(hours().getAttribute('aria-describedby') ?? '')
+      expect(why?.textContent, typed).toBe(limitSentence(LIMITS.plannableHours))
+    }
+    // leaving the field says why, as the hours field of a row does
+    await act(async () => {
+      hours().focus()
+      hours().blur()
+    })
+    expect(window.showToast).toHaveBeenLastCalledWith(limitSentence(LIMITS.plannableHours), 'error')
+    await type(hours(), '168')
+    expect(addButton().disabled).toBe(false)
+    expect(hours().getAttribute('aria-invalid')).toBeNull()
+    await type(hours(), '')
+    await act(async () => {
+      hours().focus()
+      hours().blur()
+    })
+    expect(hours().value).toBe('40')
+    await click(addButton())
+    expect(creates()[0].args).not.toHaveProperty('plannable_hours')
+  })
+
+  it('takes text the hours field cannot read for invalid hours, and keeps it through a blur', async () => {
+    await load()
+    await show()
+    await type(nameInput(), 'Bo Lind')
+    await type(email(), 'bo@example.test')
+    await act(async () => hours().focus())
+    // an entry such as 2e: the browser marks it badInput and its value ''
+    Object.defineProperty(hours(), 'validity', { configurable: true, value: { badInput: true } })
+    await type(hours(), '')
+    expect(addButton().disabled).toBe(true)
+    expect(hours().getAttribute('aria-invalid')).toBe('true')
+    await act(async () => hours().blur())
+    expect(window.showToast).toHaveBeenLastCalledWith(limitSentence(LIMITS.plannableHours), 'error')
+    // the default would replace the typed text
+    expect(hours().value).toBe('')
+    Reflect.deleteProperty(hours(), 'validity')
+    await type(hours(), '20')
+    expect(addButton().disabled).toBe(false)
+  })
+
+  it('says nothing of invalid hours when the admin switches to Agent', async () => {
+    await load()
+    await show()
+    await act(async () => hours().focus())
+    await type(hours(), '0')
+    const agent = all('button').find((b) => b.textContent === 'Agent')
+    if (!agent) throw new Error('Missing Agent')
+    await act(async () => agent.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    await click(agent)
+    expect(find('[data-add-unbounded]').textContent).toBe('no weekly limit')
+    expect(window.showToast).not.toHaveBeenCalled()
+  })
+
+  it('sends an agent its teams and no hours, with the teams kept through the switch from Person', async () => {
+    await load(withTeams(['Design', 'Platform']))
+    await show()
+    await type(hours(), '20')
+    await chooseTeams('team-1')
+    const agent = all('button').find((b) => b.textContent === 'Agent')
+    if (!agent) throw new Error('Missing Agent')
+    await click(agent)
+    expect(teams().textContent).toBe('Platform')
+    expect(has('[data-add-hours]')).toBe(false)
+    expect(find('[data-add-unbounded]').textContent).toBe('no weekly limit')
+    await type(nameInput(), 'Release Bot')
+    await click(addButton())
+    const args = creates()[0].args
+    expect(args).toMatchObject({ kind: 'agent', teams: ['team-1'] })
+    expect(args).not.toHaveProperty('plannable_hours')
+  })
+
+  it('keeps the chosen teams through a search, another refusal and a change while the create waits, and clears them when the server says a chosen team is gone', async () => {
+    await load(withTeams(['Design', 'Platform', 'Sales']))
+    await show()
+    await type(nameInput(), 'Bo Lind')
+    await type(email(), 'bo@example.test')
+    await click(teams())
+    await click(option('team-0'))
+    await click(option('team-1'))
+    const search = find<HTMLInputElement>('[data-add-teams-search]', document)
+    await type(search, 'plat')
+    await rest()
+    expect(options()).toEqual(['team-1'])
+    await type(search, '')
+    await rest()
+    expect(options()).toEqual(['team-0', 'team-1', 'team-2'])
+    await click(teams())
+    expect(teams().textContent).toBe('2 teams')
+    const refuse = async (message: string) => {
+      await act(async () =>
+        creates()
+          .at(-1)
+          ?.reject(new ConvexError({ code: 'rule', message })),
+      )
+      await settle()
+    }
+    await click(addButton())
+    await refuse('bo@example.test already has a seat in this organization')
+    expect([nameInput().value, teams().textContent]).toEqual(['Bo Lind', '2 teams'])
+    // a team the admin checks while the create waits stays chosen
+    await click(addButton())
+    await chooseTeams('team-2')
+    await refuse(CHOSEN_TEAM_GONE)
+    expect(teams().textContent).toBe('3 teams')
+    await click(addButton())
+    await refuse(CHOSEN_TEAM_GONE)
+    expect(window.showToast).toHaveBeenLastCalledWith(
+      'A team you chose no longer exists. Choose the teams again.',
+      'error',
+    )
+    expect([nameInput().value, teams().textContent]).toEqual(['Bo Lind', 'Teams'])
+    expect(creates()).toHaveLength(3)
+  })
+
+  it('lists 50 teams 25 at a time, and keeps a team of the second batch in view under Selected', async () => {
+    await load(
+      withTeams(Array.from({ length: 50 }, (_, i) => `Team ${String(i).padStart(2, '0')}`)),
+    )
+    await show()
+    await click(teams())
+    expect(options()).toHaveLength(25)
+    await click(find('[data-add-teams-more]', document))
+    expect(options()).toHaveLength(50)
+    await click(option('team-40'))
+    await click(teams())
+    expect(teams().textContent).toBe('Team 40')
+    await click(teams())
+    expect(options()).toHaveLength(25)
+    expect(option('team-40', 'data-add-team-selected').getAttribute('aria-checked')).toBe('true')
   })
 })
 

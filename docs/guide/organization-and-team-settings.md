@@ -227,6 +227,11 @@ the Team strip, auto-fit and delay projections. Enter a whole number from
 
 **Default plannable hours per week** in **Organization → General** starts at
 **32** and applies to new users. Changing it leaves existing users' hours intact.
+The **h/wk** field of the form that adds a person in **Organization → Users**
+shows the default until you change it, and the person starts on the hours it
+shows. An emptied field goes back to the default. **Add** stays off while
+the field holds anything but a whole number from 1 to 168. An agent has no
+weekly hours, so the form shows **no weekly limit** in their place.
 
 Set individual hours in the **h/wk** field in **Organization → Users** or a
 team's member list. Organization admins can change anyone's hours. Team
@@ -251,6 +256,17 @@ the organization's people, agents and Viewers who are not members yet,
 switched-off and invited people included, and never guests. After 200
 members, or 500 people in **Add member**, the list asks you to search for the
 rest.
+
+**Teams** in the form that adds a person or an agent in **Organization →
+Users** lists the organization's teams 25 at a time in name order, with a
+search and **Load more**, and you check the teams the new person or agent
+joins. They join as members, never as leaders. No team is chosen at first,
+because each team gives access to the projects shared with it. **Selected**
+at the top of the list shows the teams that were checked when you opened the
+list or last changed the search. If a chosen team is deleted before you add
+the person, Qivo adds no one, says "A team you chose no longer exists.
+Choose the teams again." and clears the chosen teams. Guests never join
+teams.
 
 Open **Settings → Organization → Teams → the team** to edit its name,
 membership, **Leader** checkboxes and planning hours. Organization admins and

@@ -249,6 +249,11 @@ export const LABEL_RIGHTS_UNCHECKED =
  * as a label deleted since it was listed (src/store/planner.ts P.labelGone). */
 export const LABEL_NOT_IN_TASK_ORG = 'label and task must belong to the same organization'
 
+/** The refusal of a new seat whose chosen teams hold one that is gone or of
+ * another organization (profiles.create). The Users page's add form clears
+ * its chosen teams on it (src/store/planner.ts P.addUser). */
+export const CHOSEN_TEAM_GONE = 'a team you chose no longer exists. Choose the teams again'
+
 /** The refusal of a send again while the seat's newest invitation email is
  * still being sent. */
 export const INVITE_SENDING = 'this invitation email is being sent; wait for it to finish'

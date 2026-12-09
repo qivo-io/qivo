@@ -12,8 +12,8 @@ import type { Doc } from '../_generated/dataModel'
 import { ACCESS_NEEDS_A_PERSON, ACCESS_UNCHECKED, OWN_READS } from '../lib/access'
 import { AVATAR_COLORS } from '../lib/avatarColors'
 import { NO_PASSWORD_LOGIN } from '../lib/email'
-import { LIMITS } from '../lib/limits'
-import { newOrgDefaults, PLANNABLE_HOURS_UNCHECKED } from '../model/orgs'
+import { CHOSEN_TEAM_GONE, LIMITS } from '../lib/limits'
+import { AGENT_HAS_NO_WEEK, newOrgDefaults, PLANNABLE_HOURS_UNCHECKED } from '../model/orgs'
 import { avatarColor } from '../model/people'
 import {
   activityFor,
@@ -236,12 +236,71 @@ describe('profiles.create — the org-seat invitation', () => {
       'rule',
     )
     expect(dup.data.message).toBe('user@testbed.test already has a seat in this organization')
-    await expectRefusal(
-      as(t, f.admin).mutation(api.profiles.create, personArgs(f, { teams: [uuid()] })),
-      'not_found',
-      /^team not found$/,
-    )
     await expectRefusal(as(t, f.user).mutation(api.profiles.create, personArgs(f)), 'forbidden')
+  })
+
+  it('starts a person on the hours sent, and refuses hours outside the limit or for an agent', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const twenty = personArgs(f, { plannable_hours: 20 })
+    await as(t, f.admin).mutation(api.profiles.create, twenty)
+    expect((await profileById(t, twenty.id))?.plannable_hours).toBe(20)
+    for (const plannable_hours of [0, 169]) {
+      const args = personArgs(f, { plannable_hours })
+      const refused = await expectRefusal(
+        as(t, f.admin).mutation(api.profiles.create, args),
+        'rule',
+      )
+      expect(refused.data.message, String(plannable_hours)).toBe(LIMITS.plannableHours.refusal)
+      expect(await profileById(t, args.id)).toBeNull()
+    }
+    const agent = personArgs(f, { kind: 'agent', email: null, plannable_hours: 20 })
+    const unbounded = await expectRefusal(
+      as(t, f.admin).mutation(api.profiles.create, agent),
+      'rule',
+    )
+    expect(unbounded.data.message).toBe(AGENT_HAS_NO_WEEK)
+    expect(await profileById(t, agent.id)).toBeNull()
+  })
+
+  it('refuses the whole create when a chosen team is gone or of another organization', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const foreign = uuid()
+    await as(t, f.otherAdmin).mutation(api.teams.create, {
+      org_id: f.otherOrg.id,
+      id: foreign,
+      name: 'Elsewhere',
+    })
+    for (const gone of [uuid(), foreign]) {
+      const args = personArgs(f, { teams: [f.team.id, gone] })
+      const refused = await expectRefusal(
+        as(t, f.admin).mutation(api.profiles.create, args),
+        'rule',
+      )
+      expect(refused.data.message).toBe(CHOSEN_TEAM_GONE)
+      expect(await profileById(t, args.id)).toBeNull()
+      expect(await membership(t, f.team.id, args.id)).toBeNull()
+    }
+    expect(await activityFor(t, f.org.id)).toEqual([])
+  })
+
+  it('makes a person a plain member of 5 teams, the design size, with one activity entry', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const teams = [f.team.id]
+    for (const name of ['Design', 'Platform', 'Sales', 'Support']) {
+      const id = uuid()
+      await as(t, f.admin).mutation(api.teams.create, { org_id: f.org.id, id, name })
+      teams.push(id)
+    }
+    const before = (await activityFor(t, f.org.id)).length
+    const args = personArgs(f, { teams })
+    await as(t, f.admin).mutation(api.profiles.create, args)
+    for (const team of teams)
+      expect((await membership(t, team, args.id))?.is_leader, team).toBe(false)
+    const events = (await activityFor(t, f.org.id)).slice(before)
+    expect(events.map((e) => [e.verb, e.target_id])).toEqual([['added', args.id]])
   })
 
   it('avatar color: #rrggbb in either case is stored; any other text is refused and nothing lands', async () => {

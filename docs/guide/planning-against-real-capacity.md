@@ -89,7 +89,8 @@ could not read it, for example past the bounds of one read, a cell says
 workload of the 50 people with the most tasks on the Roadmap, and shows the
 others as unknown.
 Their weekly capacity appears beside their name. New people start with the
-organization default, initially 32 hours ([Planning hours](./organization-and-team-settings.md#planning-hours-and-teams)).
+hours the admin sets when adding them, which are the organization default,
+initially 32 hours, unless the admin changes them ([Planning hours](./organization-and-team-settings.md#planning-hours-and-teams)).
 While Qivo loads a person's details their row says **Loading…**, and a
 person whose weekly hours Qivo could not read shows their hours without a
 percentage or line, apart from the dashed line of a week with paused work,

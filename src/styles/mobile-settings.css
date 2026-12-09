@@ -240,16 +240,18 @@
     max-width: 100%;
   }
   .settings-content-scroll .settings-add-user-form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
   }
-  .settings-add-user-form > input,
-  .settings-add-user-form > [data-limited-field] {
+  .settings-content-scroll .settings-add-user-form > * {
     grid-column: 1 / -1;
-    width: 100%;
+    grid-row: auto;
   }
-  .settings-add-user-form > select {
-    width: 100%;
+  .settings-content-scroll .settings-add-user-form select {
+    flex: 1;
+  }
+  /* the size mobile.css gives the role select beside it */
+  .settings-content-scroll .settings-add-user-form [data-add-teams] {
+    font-size: 16px;
   }
   .settings-content-scroll .settings-mobile-people-jump {
     display: flex;

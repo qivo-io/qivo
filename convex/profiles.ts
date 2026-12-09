@@ -60,7 +60,7 @@ import {
   rule,
 } from './lib/functions'
 import { limitedEmail, limitedWhole } from './lib/limitRules'
-import { LIMITS, overText } from './lib/limits'
+import { CHOSEN_TEAM_GONE, LIMITS, overText } from './lib/limits'
 import { named, nameKey } from './lib/nameKey'
 import { projectRightAfterUpdate } from './lib/projectCreators'
 import { logActivity } from './model/activity'
@@ -68,7 +68,12 @@ import { usageNamesProfile } from './model/billingUsage'
 import { pendingRemoval, removeProfile } from './model/cascade'
 import { lowerSweepDue } from './model/messages'
 import { copyNameKey, inlineBudget } from './model/nameKeys'
-import { assertNotLastAdmin, nameInitials, setPlannableHoursCore } from './model/orgs'
+import {
+  AGENT_HAS_NO_WEEK,
+  assertNotLastAdmin,
+  nameInitials,
+  setPlannableHoursCore,
+} from './model/orgs'
 import {
   assertNameShape,
   assertProfileExpected,
@@ -113,7 +118,8 @@ async function myMatchedSeats(ctx: QueryCtx & { authUserId: string }): Promise<D
  * P.addUser — the org-seat invitation, admin only. One mutation replaces the
  * old two-step insert (profile, then team_members): shape rules, per-org
  * address uniqueness, the trigger-filled defaults, membership
- * rows, and the 'added' narration all land or none do. */
+ * rows, and the 'added' narration all land or none do. A person starts on
+ * `plannable_hours` when sent, else on the organization default. */
 export const create = adminMutation({
   args: {
     id: v.string(),
@@ -123,6 +129,7 @@ export const create = adminMutation({
     kind: vProfileKind,
     color: v.string(),
     teams: v.optional(v.array(v.string())),
+    plannable_hours: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     refuseDemoFeature()
@@ -148,6 +155,7 @@ export const create = adminMutation({
       }
       if (args.org_role === 'guest')
         throw badRequest('an agent is a user or a viewer, never a guest')
+      if (args.plannable_hours !== undefined) throw rule(AGENT_HAS_NO_WEEK)
     } else {
       email = limitedEmail(
         args.email ?? '',
@@ -160,10 +168,14 @@ export const create = adminMutation({
         .first()
       if (dup !== null) throw rule(`${email} already has a seat in this organization`)
     }
+    const hours =
+      args.plannable_hours === undefined
+        ? undefined
+        : limitedWhole(LIMITS.plannableHours, args.plannable_hours)
     const teams: Doc<'teams'>[] = []
     for (const tid of new Set(args.teams ?? [])) {
       const team = await byId(ctx, 'teams', tid)
-      if (team === null || team.org_id !== org.id) throw notFound('team not found')
+      if (team === null || team.org_id !== org.id) throw rule(CHOSEN_TEAM_GONE)
       teams.push(team)
     }
     if (teams.length > 0 && args.org_role === 'guest')
@@ -191,8 +203,8 @@ export const create = adminMutation({
         org_role: args.org_role,
         active: true,
         kind: args.kind,
-        // (kind='agent') = (hours is null), 0103; a person starts at the org default (0092)
-        plannable_hours: isAgent ? undefined : org.default_plannable_hours,
+        // (kind='agent') = (hours is null), 0103
+        plannable_hours: isAgent ? undefined : (hours ?? org.default_plannable_hours),
         message_retention_days: await inheritedRetention(ctx, { email }),
         // accepted_at ABSENT: the seat IS the invitation (0118's kept column)
         created_at: now,

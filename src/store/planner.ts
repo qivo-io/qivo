@@ -32,6 +32,7 @@ import { descriptionForm, FIELD_CHANGED, printOf, trimmedForm } from '../../conv
 import type { FieldChange } from '../../convex/lib/functions'
 import { imageRefs } from '../../convex/lib/imageRefs'
 import {
+  CHOSEN_TEAM_GONE,
   COMMENTS_COUNTING,
   DEFAULT_MESSAGE_RETENTION_DAYS,
   DEMO_FILE_BYTES,
@@ -10616,6 +10617,8 @@ export type NewUserInput = {
   kind?: Row<'profiles'>['kind']
   orgRole?: Row<'profiles'>['org_role']
   teams?: string[]
+  /** a person's weekly hours, left out for the organization's default */
+  plannableHours?: number
 }
 /** A person P.addUser created as Settings › Users shows them until a page
     holds them: the fields a page row of people.settingsPage carries, from
@@ -13472,7 +13475,7 @@ export const PLANNER = {
     ),
 
   /** One batch of organization `org`'s teams for Team sync's scope menu
-      (teams.picker), read once and never subscribed to: the teams whose
+      and the Users page's Teams (teams.picker), read once and never subscribed to: the teams whose
       name holds every word of `search`, after `cursor`, an earlier
       answer's `next`, or from the start. Null for a failed read, which the
       menu shows with Try again. */
@@ -15968,17 +15971,25 @@ export const PLANNER = {
 
   /** Adds a person or an agent to the home organization. Answers null when
       a client rule refused it first (toasted): a person's address must
-      look valid and a name fit LIMITS.personName. Else it answers the new
+      look valid, a name fit LIMITS.personName and hours, when given,
+      LIMITS.plannableHours. An agent's hours are never sent. Else it answers the new
       person as the page showed them (`row`, from what it sent, with a color
       from the new id) and whether the server created them (`saved`),
       after a refusal, such as an address that already has a seat, which
       the server checks over the whole organization, false and toasted with
-      the server's sentence. It paints nothing: the workspace holds only the
-      signed-in person's own seats, so Settings › Users keeps the added row
-      from `row` until a page holds them. */
+      the server's sentence. `teamGone` answers, with `saved`, whether the
+      refusal was that a chosen team is gone (CHOSEN_TEAM_GONE). It paints
+      nothing: the workspace holds only the signed-in person's own seats, so
+      Settings › Users keeps the added row from `row` until a page holds
+      them. */
   addUser: (
     rec: NewUserInput,
-  ): { id: string; row: AddedPerson; saved: Promise<boolean> } | null => {
+  ): {
+    id: string
+    row: AddedPerson
+    saved: Promise<boolean>
+    teamGone: Promise<boolean>
+  } | null => {
     const org = homeRow()
     if (!org || refusePausedEdit()) return null
     // A person's address is REQUIRED (0104) — it is what their login is
@@ -15995,10 +16006,13 @@ export const PLANNER = {
     // the cap counts the name as stored
     const name = cleanName(String(rec.name ?? ''))
     if (refuseOver(LIMITS.personName, name)) return null
+    const hours = isAgent ? undefined : rec.plannableHours
+    if (hours !== undefined && refuseOutside(LIMITS.plannableHours, hours)) return null
     const uuid = crypto.randomUUID()
     const orgRole = rec.orgRole === 'viewer' ? 'viewer' : isAgent ? 'user' : rec.orgRole || 'user'
     const color = avatarColorFor(uuid)
     const teams: string[] = [...(rec.teams || [])]
+    let teamGone = false
     // ONE mutation: profile + memberships land or none do (the two-step
     // insert died with the phase-5 port)
     const saved = send(
@@ -16012,8 +16026,16 @@ export const PLANNER = {
         kind: isAgent ? 'agent' : 'person',
         color,
         teams,
+        ...(hours === undefined ? {} : { plannable_hours: hours }),
       },
       'none',
+      {
+        onError: (e) => {
+          const d = errData(e)
+          teamGone = d.code === 'rule' && d.message === CHOSEN_TEAM_GONE
+          toastWriteError(e, false)
+        },
+      },
     )
     const row: AddedPerson = {
       id: uuid,
@@ -16027,13 +16049,13 @@ export const PLANNER = {
       pending: !isAgent && !DEMO_MODE,
       email,
       can_create_projects: false,
-      // the server stamps the organization's default week
+      // without hours the server stamps the organization's default week
       plannable_hours: isAgent
         ? null
-        : Number(org.default_plannable_hours) || DEFAULT_PLANNABLE_HOURS,
+        : (hours ?? (Number(org.default_plannable_hours) || DEFAULT_PLANNABLE_HOURS)),
       guest: orgRole === 'guest' ? { projects: [], more: false } : null,
     }
-    return { id: uuid, row, saved }
+    return { id: uuid, row, saved, teamGone: saved.then(() => teamGone) }
   },
 
   /** Emails pending seat `profileId` of organization `orgId` its invitation

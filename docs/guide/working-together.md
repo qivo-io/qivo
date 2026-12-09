@@ -2,7 +2,10 @@
 
 Each person has a name and email address. An admin adds them in
 **Settings → Organization → Users**, and Qivo emails them an invitation,
-which links to the [Privacy notice](/privacy/).
+which links to the [Privacy notice](/privacy/). Beside the name and address,
+the form sets the person's weekly hours (**h/wk**), which start at the
+organization's default, their role and, under **Teams**, the teams they join.
+Qivo adds the person with all of these at once, or not at all.
 When you paste a name together with its address, as a mail program copies
 it, such as `Anna Berg <anna@example.com>`, into the name or the email field,
 Qivo puts the name in the name field and the address in the email field. It

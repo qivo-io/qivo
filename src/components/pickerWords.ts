@@ -40,6 +40,17 @@ export const ACCESS_WORDS: ChoiceWords = {
   none: 'Nothing matches.',
 }
 
+/** The words of a list of the organization's teams (teams.picker): Team
+    sync's scope menu and the Users page's add form. */
+export const TEAM_WORDS: ChoiceWords = {
+  held: (held) =>
+    held?.state === 'refused' && held.message ? held.message : "Teams can't be listed yet.",
+  failed: "Couldn't load teams.",
+  stopped: 'Showing the teams found so far.',
+  empty: 'No teams yet.',
+  none: 'No matching teams.',
+}
+
 /** The Add member picker's words on a team's page. A team that is gone
     says so in its own words, since heldLine speaks of a project. */
 export const MEMBER_WORDS: ChoiceWords = {
