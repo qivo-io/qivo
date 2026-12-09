@@ -24,6 +24,15 @@ describe('parseContact', () => {
     ['From: Mattias Lindén Müller <mattias.linden.muller@example.com>', 'Mattias Lindén Müller'],
     ['Reply-To: Mattias Müller <mattias.linden.muller@example.com>', 'Mattias Müller'],
     ['发件人：张伟 <mattias.linden.muller@example.com>', '张伟'],
+    // a colon inside quotation marks belongs to the name
+    ['"Müller: Support" <mattias.linden.muller@example.com>', 'Müller: Support'],
+    ['’t Hooft “Matte” <mattias.linden.muller@example.com>', '’t Hooft “Matte”'],
+    // a line of a plain-text list
+    ['- Mattias Müller <mattias.linden.muller@example.com>', 'Mattias Müller'],
+    [
+      'İpek Müller (mattias.linden.muller@example.com) <mattias.linden.muller@example.com>',
+      'İpek Müller',
+    ],
     // a name that holds the address, as Outlook names a contact
     [
       '"Mattias Lindén Müller (mattias.linden.muller@example.com)" <mattias.linden.muller@example.com>',
@@ -33,7 +42,9 @@ describe('parseContact', () => {
     ["'Mattias.Linden.Muller@Example.com' <mattias.linden.muller@example.com>", ''],
     // two cells of a spreadsheet row, in either order
     ['Mattias Lindén  Müller\tmattias.linden.muller@example.com\r\n', 'Mattias Lindén Müller'],
-    ['mattias.linden.muller@example.com\tMattias Lindén Müller', 'Mattias Lindén Müller'],
+    ['mattias.linden.muller@example.com \tMattias Lindén Müller', 'Mattias Lindén Müller'],
+    ['Mattias Lindén Müller\t mattias.linden.muller@example.com', 'Mattias Lindén Müller'],
+    ['"Mattias ""Matte"" Müller"\tmattias.linden.muller@example.com', 'Mattias "Matte" Müller'],
     // the direction marks Windows copies around an address
     [
       'Mattias Lindén Müller\u200e <\u202amattias.linden.muller@example.com\u202c>',
@@ -66,6 +77,10 @@ describe('parseContact', () => {
     'Anna Berg <anna@example.com>, Bo Lind <bo@example.com>',
     'Anna <anna@example.com>, Billing <anna@example.com>',
     'bo@example.com <anna@example.com>',
+    'joanna@example.com <anna@example.com>',
+    "'sales.anna@example.com' <anna@example.com>",
+    'Anna (anna@example.com); Billing (anna@example.com)',
+    'Smith, Bob; Anna Berg <anna@example.com>',
     // text where nothing marks the name
     'Anna Berg, anna@example.com',
     'Email anna@example.com',
