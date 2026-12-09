@@ -1073,10 +1073,17 @@ export const holding = (names, fn) => claimWhile('holds', names, fn)
  *  other running step holds one of them (holding). */
 export const sharing = (names, fn) => claimWhile('shares', names, fn)
 
-async function claimWhile(kind, names, fn) {
+/** Makes the calling step of a plan hold or share (`kind`) `names` too,
+ *  as holding and sharing do, until it calls the answered function, for a
+ *  stretch that no one function wraps. Outside a plan it answers a
+ *  function that does nothing. */
+async function claim(kind, names) {
   const acquire = stepStore.getStore()?.acquire
-  if (!acquire) return await fn()
-  const release = await acquire(kind, names)
+  return acquire ? await acquire(kind, names) : () => {}
+}
+
+async function claimWhile(kind, names, fn) {
+  const release = await claim(kind, names)
   try {
     return await fn()
   } finally {
@@ -9804,6 +9811,7 @@ async function rosterPartsCheck() {
     let granted = false
     let earlier = null
     let unrestored = false
+    let releasePrefs = () => {}
     // The pick below is saved as Nora's own and the run deletes its team,
     // so her earlier pick goes back, or none where she had none.
     const restorePick = async () => {
@@ -9958,6 +9966,10 @@ async function rosterPartsCheck() {
         `Team sync's scope menu does not list ${team.name} for the run tag`,
       )
       eq(sent.filter((f) => addsQuery(f, ROSTER_READS.teams)).length > 0, true, 'the scope read')
+      // held from the read of her earlier scope until it is saved again, so
+      // no other page loads the app meanwhile, reads the run's team as her
+      // scope and saves it after the restore
+      releasePrefs = await claim('holds', [SHARED.prefs])
       earlier = await evaluate(app, () => window.PLANNER.loadUI().teamSyncScope ?? null)
       // a saved team that no longer exists is no scope to put back
       const savedTeam = /^team:(.+)$/.exec(earlier ?? '')?.[1]
@@ -10008,6 +10020,7 @@ async function rosterPartsCheck() {
           },
           { afterSignal: true },
         )
+      releasePrefs()
       if (scoped)
         await app
           .goto(`${cfg.appOrigin}/app/${ORG_SLUG}/sync/p/${M.num}`, {
