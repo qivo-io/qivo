@@ -30,6 +30,8 @@ import React, { useEffect as useEffectS, useRef as useRefS, useState as useState
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
+import { HoverTooltip } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { emailRefusal } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
@@ -42,7 +44,7 @@ import { FieldHint, PageTitle, SettingsGroup, SettingsSection } from '../../comp
 import { usePeople } from '../../components/usePeople'
 import { type Contact, pasteIntoEmail, pasteIntoName } from '../../lib/contactPaste'
 import { DEMO_MODE } from '../../lib/demoMode'
-import { cleanName, overLimit, sentence } from '../../lib/fieldLimits'
+import { cleanName, limitSentence, overLimit, sentence, wholeIn } from '../../lib/fieldLimits'
 import { type InviteReads, InviteRows, useInviteDeliveries } from '../../lib/inviteDeliveries'
 import { useUnsaved } from '../../lib/leaveGuard'
 import { pageEnd, usePagedPages, useSettledSearch } from '../../lib/pagedList'
@@ -60,8 +62,10 @@ import type {
 import { P, personShownOf } from '../../store/planner'
 import { BackLink, DemoCapabilityNotice } from './controls'
 import { AvatarPicker } from './ProfileControls'
+import { type ChosenTeam, TeamsSelect } from './TeamsSelect'
 import {
   InviteLabel,
+  PLANNABLE_HOURS_HINT,
   PlannableHoursInput,
   ProjectRightCell,
   ProjectRightHeader,
@@ -765,10 +769,20 @@ export function OrgUsersPage({
   const [addEmail, setAddEmail] = useStateS('')
   const [addRole, setAddRole] = useStateS<NewUserInput['orgRole']>('user')
   const [addKind, setAddKind] = useStateS<NonNullable<NewUserInput['kind']>>('person')
+  // the typed hours, or null to follow the organization's default
+  const [addHours, setAddHours] = useStateS<string | null>(null)
+  const [addTeams, setAddTeams] = useStateS<readonly ChosenTeam[]>([])
   const confirm = useConfirmArm<string>()
   const [openKeys, setOpenKeys] = useStateS<string | null>(null)
   const [freshAgent, setFreshAgent] = useStateS<{ name: string; secret: string } | null>(null)
-  useUpdateBlocker(!!addName || !!addEmail || addRole !== 'user' || !!freshAgent)
+  useUpdateBlocker(
+    !!addName ||
+      !!addEmail ||
+      addRole !== 'user' ||
+      addHours !== null ||
+      addTeams.length > 0 ||
+      !!freshAgent,
+  )
   useUnsaved(!!addName.trim(), 'name')
   useUnsaved(!!addEmail.trim(), 'email')
   // the per-person project-creation right only counts under Selected users
@@ -1045,21 +1059,38 @@ export function OrgUsersPage({
   const emailNoteId = React.useId()
   // counted as the server stores it, with whitespace runs collapsed
   const nameTooLong = overLimit(LIMITS.personName, cleanName(addName))
+  // an emptied field goes back to the default on blur, and adds with it
+  const hoursText = addHours ?? String(P.org.defaultPlannableHours)
+  const hoursTyped = addHours !== null && addHours.trim() !== ''
+  const hours = hoursTyped ? wholeIn(LIMITS.plannableHours, addHours) : null
+  const hoursBad = !agentMode && hoursTyped && hours === null
+  const hoursId = React.useId()
+  const hoursWhyId = React.useId()
+  const addBlocked =
+    !addName.trim() || nameTooLong || emailBad || emailMissing || hoursBad || adding
   // the add form as it reads now, for a create that answers after the
   // person typed on
-  const formNow = useRefS({ name: addName, email: addEmail, role: addRole })
-  formNow.current = { name: addName, email: addEmail, role: addRole }
+  const form = { name: addName, email: addEmail, role: addRole, hours: addHours, teams: addTeams }
+  const formNow = useRefS(form)
+  formNow.current = form
   const fillAdd = (patch: Partial<Contact>) => {
     if (patch.name !== undefined) setAddName(patch.name)
     if (patch.email !== undefined) setAddEmail(patch.email)
   }
   const addUser = async () => {
-    if (!addName.trim() || nameTooLong || emailBad || emailMissing || adding) return
-    const submitted = { name: addName, email: addEmail, role: addRole }
+    if (addBlocked) return
+    const submitted = form
+    const teams = addTeams.map((team) => team.id)
     const made = P.addUser(
       agentMode
-        ? { name: cleanName(addName), kind: 'agent', orgRole: addRole }
-        : { name: cleanName(addName), email: addEmail, orgRole: addRole },
+        ? { name: cleanName(addName), kind: 'agent', orgRole: addRole, teams }
+        : {
+            name: cleanName(addName),
+            email: addEmail,
+            orgRole: addRole,
+            teams,
+            ...(hours === null ? {} : { plannableHours: hours }),
+          },
     )
     if (!made) return
     const name = cleanName(addName)
@@ -1080,12 +1111,15 @@ export function OrgUsersPage({
     })
     if (!saved) return
     // the fields that still hold the person just added clear; a next
-    // person typed while the create waited stays, with the role on screen
+    // person typed while the create waited stays, with the role, hours and
+    // teams on screen
     const now = formNow.current
     const typedOn = now.name !== submitted.name || now.email !== submitted.email
     if (now.name === submitted.name) setAddName('')
     if (now.email === submitted.email) setAddEmail('')
     if (!typedOn && now.role === submitted.role) setAddRole('user')
+    if (!typedOn && now.hours === submitted.hours) setAddHours(null)
+    if (!typedOn && now.teams === submitted.teams) setAddTeams([])
     if (!agentMode) {
       window.showToast?.(`${name} added to the organization`)
       return
@@ -1349,7 +1383,7 @@ export function OrgUsersPage({
                   ]}
                 />
               </div>
-              <div className="settings-add-user-form [display:flex] [gap:8px] [align-items:center]">
+              <div className="settings-add-user-form grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                 <LimitedInput
                   limit={LIMITS.personName}
                   clean={cleanName}
@@ -1361,7 +1395,7 @@ export function OrgUsersPage({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') addUser()
                   }}
-                  wrapperClassName="[flex:1.2]"
+                  wrapperClassName="col-start-1 row-start-1"
                   className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
                 />
                 {!agentMode && (
@@ -1383,40 +1417,107 @@ export function OrgUsersPage({
                     aria-invalid={emailBad}
                     // an absent key, not undefined, keeps the tooltip's description
                     {...(emailNote ? { 'aria-describedby': emailNoteId } : {})}
-                    className="h-control flex-[1.4] bg-surface-1 px-2.5 text-base font-sans"
+                    className="col-start-1 row-start-2 h-control w-full bg-surface-1 px-2.5 text-base font-sans"
                   />
                 )}
-                {/* Agents may be read-only but cannot be org admins. */}
-                <NativeSelect
-                  data-add-role
-                  aria-label="New user role"
-                  value={addRole}
-                  onChange={(e) => setAddRole(e.target.value as NewUserInput['orgRole'])}
-                  className="h-control w-[132px] shrink-0 bg-surface-1 font-sans text-sm"
+                <div
+                  data-add-line="hours"
+                  className="col-start-2 row-start-1 flex items-center justify-between gap-2"
                 >
-                  <option value="user">Standard user</option>
-                  <option value="viewer">Viewer</option>
-                  {!agentMode && <option value="admin">Org admin</option>}
-                </NativeSelect>
-                <Button
-                  type="button"
-                  data-add-user
-                  disabled={!addName.trim() || nameTooLong || emailBad || emailMissing || adding}
-                  aria-busy={adding || undefined}
-                  title={
-                    emailBad
-                      ? emailWhy
-                      : emailMissing
-                        ? 'Email address required'
-                        : agentMode
-                          ? 'Create the agent and its first key'
-                          : undefined
-                  }
-                  onClick={addUser}
+                  {agentMode ? (
+                    <span
+                      data-add-unbounded
+                      className="[font-size:var(--fs-xs)] [color:var(--text-2)] [font-style:italic]"
+                    >
+                      no weekly limit
+                    </span>
+                  ) : (
+                    <HoverTooltip content={PLANNABLE_HOURS_HINT}>
+                      {/* the field is the Tab stop; the tooltip shows on its focus too */}
+                      <label
+                        htmlFor={hoursId}
+                        tabIndex={-1}
+                        className="flex shrink-0 cursor-text items-center gap-2 text-xs text-text-2"
+                      >
+                        <Input
+                          id={hoursId}
+                          type="number"
+                          min={LIMITS.plannableHours.min}
+                          max={LIMITS.plannableHours.max}
+                          step={1}
+                          data-add-hours
+                          aria-label="Plannable hours per week for the new person"
+                          aria-invalid={hoursBad || undefined}
+                          {...(hoursBad ? { 'aria-describedby': hoursWhyId } : {})}
+                          value={hoursText}
+                          onChange={(e) => setAddHours(e.target.value)}
+                          onBlur={() => {
+                            if (addHours !== null && addHours.trim() === '') setAddHours(null)
+                            if (hoursBad)
+                              window.showToast?.(limitSentence(LIMITS.plannableHours), 'error')
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') addUser()
+                          }}
+                          className="h-control w-12 bg-surface-1 px-1.5 text-right text-sm font-sans text-text-1"
+                        />
+                        h/wk
+                        {hoursBad && (
+                          <span id={hoursWhyId} className="sr-only">
+                            {limitSentence(LIMITS.plannableHours)}
+                          </span>
+                        )}
+                      </label>
+                    </HoverTooltip>
+                  )}
+                  {/* Agents may be read-only but cannot be org admins. */}
+                  <NativeSelect
+                    data-add-role
+                    aria-label="New user role"
+                    value={addRole}
+                    onChange={(e) => setAddRole(e.target.value as NewUserInput['orgRole'])}
+                    className="h-control w-[132px] shrink-0 bg-surface-1 font-sans text-sm"
+                  >
+                    <option value="user">Standard user</option>
+                    <option value="viewer">Viewer</option>
+                    {!agentMode && <option value="admin">Org admin</option>}
+                  </NativeSelect>
+                </div>
+                <div
+                  data-add-line="teams"
+                  className={cn(
+                    'row-start-2 flex items-center gap-2',
+                    agentMode ? 'col-span-2 col-start-1' : 'col-start-2',
+                  )}
                 >
-                  <Icon name="plus" size={16} />
-                  {agentMode ? 'Add agent' : 'Add'}
-                </Button>
+                  {/* no width of its own, so a long team name never widens
+                      the column and narrows the name and address */}
+                  <div className="w-0 min-w-0 flex-1">
+                    <TeamsSelect chosen={addTeams} setChosen={setAddTeams} />
+                  </div>
+                  <Button
+                    type="button"
+                    data-add-user
+                    disabled={addBlocked}
+                    aria-busy={adding || undefined}
+                    title={
+                      emailBad
+                        ? emailWhy
+                        : emailMissing
+                          ? 'Email address required'
+                          : hoursBad
+                            ? limitSentence(LIMITS.plannableHours)
+                            : agentMode
+                              ? 'Create the agent and its first key'
+                              : undefined
+                    }
+                    onClick={addUser}
+                    className="shrink-0"
+                  >
+                    <Icon name="plus" size={16} />
+                    {agentMode ? 'Add agent' : 'Add'}
+                  </Button>
+                </div>
               </div>
               {/* always present, so a screen reader hears the note when it appears */}
               <div aria-live="polite">

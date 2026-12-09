@@ -674,6 +674,8 @@ export const PLANNABLE_HOURS_RIGHTS =
 export const PLANNABLE_HOURS_UNCHECKED =
   "Qivo could not finish checking this person's teams in one request. Ask an organization admin to change these hours."
 
+export const AGENT_HAS_NO_WEEK = 'an agent has no plannable week, because its capacity is unbounded'
+
 export async function setPlannableHoursCore(
   ctx: MutationCtx,
   a: {
@@ -713,9 +715,7 @@ export async function setPlannableHoursCore(
     }
     if (!leads) throw rights
   }
-  if (target.kind === 'agent') {
-    throw rule('an agent has no plannable week, because its capacity is unbounded')
-  }
+  if (target.kind === 'agent') throw rule(AGENT_HAS_NO_WEEK)
   const h = limitedWhole(LIMITS.plannableHours, a.hours)
   // after the rules, so a request no check can let through says why
   await assertProfileExpected(ctx, {

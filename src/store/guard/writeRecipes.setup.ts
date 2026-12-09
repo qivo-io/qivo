@@ -1677,7 +1677,13 @@ export const recipes: Recipe[] = [
     mutator: 'addUser',
     what: 'a new person',
     pause: 'P',
-    act: (P) => P.addUser({ name: 'New Person', email: 'new@example.test', teams: ['team-b'] }),
+    act: (P) =>
+      P.addUser({
+        name: 'New Person',
+        email: 'new@example.test',
+        teams: ['team-b'],
+        plannableHours: 20,
+      }),
     truth: (snap, args) => {
       snap.profiles.push({
         id: str(args.id),
@@ -1689,7 +1695,7 @@ export const recipes: Recipe[] = [
         org_role: 'user',
         kind: 'person',
         active: true,
-        plannable_hours: 40,
+        plannable_hours: 20,
         message_retention_days: 7,
         created_at: SERVER,
       })

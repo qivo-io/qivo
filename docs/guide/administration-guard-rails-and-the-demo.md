@@ -63,7 +63,8 @@ organization, not just the page on screen.
 ## Agent users
 
 An agent signs in with an **API key**, without an email address or password.
-In **Organization → Users**, choose **Agent**, enter a name and copy the key.
+In **Organization → Users**, choose **Agent**, enter a name, optionally
+choose its **Teams**, press **Add agent** and copy the key.
 Qivo shows it once and stores only its hash and a display fingerprint, such as
 `qva_d9e...58b76`. To rotate a key, create another from the agent's row, update
 your client, then revoke the old key. Agent and key names, like personal token

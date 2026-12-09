@@ -151,11 +151,13 @@ export const addable = orgQuery({
 })
 
 /* ----------------------------------------------------------------- picker
- * Team sync's scope menu, read once a batch while it is open. */
+ * Team sync's scope menu and the Users page's add form, read once a batch
+ * while open. */
 
 /** One batch of the organization's teams in name order, each its id and
  * name, with a search over every team (model/teams.ts teamPickerOf), for
- * Team sync's scope menu (src/views/teamSync/SyncScopeMenu.tsx). Any active
+ * Team sync's scope menu (src/views/teamSync/SyncScopeMenu.tsx) and the
+ * Users page's Teams (src/panels/settings/TeamsSelect.tsx). Any active
  * seat of the organization may read it, guests and Viewers included, as
  * every seat received every team's name through the workspace's catalog
  * part before it was removed. It reads teams.by_org_name alone, no

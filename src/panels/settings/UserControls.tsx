@@ -491,6 +491,10 @@ export function UserEmail({
   )
 }
 
+/** What a plannable hours field's tooltip says to someone who may edit it. */
+export const PLANNABLE_HOURS_HINT =
+  'Weekly time for project work, excluding meetings and other commitments. Shared across projects.'
+
 /** How the plannable hours field shows and compares hours: a seat that
     stores none plans the default week. */
 const HOURS = wholeNumber<number | null>(DEFAULT_PLANNABLE_HOURS)
@@ -573,7 +577,7 @@ export function PlannableHoursInput({
           waiting
             ? WAITING
             : canEdit
-              ? 'Weekly time for project work, excluding meetings and other commitments. Shared across projects.'
+              ? PLANNABLE_HOURS_HINT
               : 'Only an organization admin or one of this person’s team leaders can change these hours.'
         }
       >

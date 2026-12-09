@@ -136,6 +136,8 @@ export async function assertTeamFits(
 
 export const TEAM_RUNS_RULE = 'requires an organization admin or a leader of this team'
 
+export const CHOSEN_TEAM_GONE = 'a team you chose no longer exists. Choose the teams again'
+
 /** A team name as stored: trimmed, and refused when nothing is left or past
  * LIMITS.teamName. */
 export function cleanTeamName(raw: string): string {

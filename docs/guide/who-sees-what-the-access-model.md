@@ -159,7 +159,9 @@ revocation an admin makes on
 task restored from Deleted items shows its history again to everyone who can
 open it, and deleting a task for good deletes its history.
 
-Organization admins add people through **Organization → Users**. There is no
+Organization admins add people through **Organization → Users**. A team
+chosen there gives the new person the projects shared with that team, as
+any team membership does. There is no
 purchased-seat limit on adding or reactivating users, though online billing
 supports up to 1,000 active billable users ([Limits](./limits.md)). Billing counts active
 users at renewal, including pending invitations ([Billing](./administration-guard-rails-and-the-demo.md#billing)). Signing up does not
