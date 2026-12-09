@@ -320,14 +320,15 @@ export const portal = orgAction({
         code: error.code,
         status: error.status,
       })
-      // Polar answers a status under 500 the same way each time, except 429.
-      const lasting =
-        error.code !== 'unavailable' ||
-        (error.status !== undefined && error.status < 500 && error.status !== 429)
+      // No status means that no answer came. Polar answers any other status
+      // under 500 the same way each time, except a timeout and a rate limit.
+      const passing =
+        error.code === 'unavailable' &&
+        (error.status === undefined || error.status >= 500 || [408, 429].includes(error.status))
       throw rule(
-        lasting
-          ? 'Polar could not open the customer portal. Contact support@qivo.io so we can help.'
-          : 'Polar could not open the customer portal. Try again later.',
+        passing
+          ? 'Polar could not open the customer portal. Try again later.'
+          : 'Polar could not open the customer portal. Contact support@qivo.io so we can help.',
       )
     }
   },

@@ -814,6 +814,8 @@ describe('Manage billing', () => {
   it.each([
     ['a refusal that a new try cannot change', 403, /Contact support@qivo\.io so we can help\.$/],
     ['a failure of Polar', 503, /Try again later\.$/],
+    ['a timeout that Polar reports', 408, /Try again later\.$/],
+    ['a rate limit', 429, /Try again later\.$/],
   ])('says what to do after %s, and asks for no portal', async (_, status, said) => {
     const { asked, open } = await polarAnswering(() => new Response('{}', { status }))
     const refusal = await expectRefusal(open(), 'rule', said)
