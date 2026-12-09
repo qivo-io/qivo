@@ -477,8 +477,9 @@ be refused.
   `end_week` from it. `week_one_rule` is **Week 1 of the year** (`first4day`, `jan1` or
   `firstfull`), `date_format` is how the app displays dates (the API always
   uses `YYYY-MM-DD`), `default_plannable_hours` is the weekly capacity a new
-  person starts with, and `max_attachment_mb` is the upload limit per file
-  in MiB. `slug` is the organization's part of app links such as
+  person starts with unless the admin who adds them sets other hours, and
+  `max_attachment_mb` is the upload limit per file in MiB. `slug` is the
+  organization's part of app links such as
   `https://qivo.io/app/<slug>/tasks/qn-26`.
 - `project_creators` is the **Who can create new projects?** setting:
   `admins`, `users` (the default) or `selected`. `can_create_projects` says

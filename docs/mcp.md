@@ -1649,8 +1649,9 @@ at https://qivo.io/app.
   `week_one_rule` is **Week 1 of the year** (`first4day`, `jan1` or
   `firstfull`), and `date_format` is how the app displays dates; tools always
   use `YYYY-MM-DD`. `default_plannable_hours` is the capacity a new person
-  starts with, `max_attachment_mb` the upload limit per file in MiB, and
-  `slug` the organization's part of app links.
+  starts with unless the admin who adds them sets other hours,
+  `max_attachment_mb` the upload limit per file in MiB, and `slug` the
+  organization's part of app links.
 - `project_creators` is the **Who can create new projects?** setting
   (`admins`, `users`, the default, or `selected`). `can_create_projects` says
   whether this user may create a top-level project under it, by the same
