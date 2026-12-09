@@ -739,6 +739,27 @@ describe('creating an organization', () => {
     },
   )
 
+  it('opens Billing after Try again when the workspace did not load once checkout had failed', async () => {
+    signIn()
+    billingOn()
+    backend.answers['billingActions:checkout'] = () => {
+      throw new Error('[CONVEX A(billingActions:checkout)] Server Error')
+    }
+    // no seat at the boot, no answer to the load after the failed checkout,
+    // and the new organization's seat for the load that Try again starts
+    planner.initStore
+      .mockImplementationOnce(async () => null)
+      .mockRejectedValueOnce(new Error('Server Error'))
+      .mockImplementation(async () => true)
+    await render()
+    await create()
+    await vi.waitFor(() => expect(container.textContent).toContain("Couldn't load your workspace"))
+    expect(location.pathname).toBe('/app')
+    await act(async () => buttonNamed('Try again')?.click())
+    await vi.waitFor(() => expect(location.pathname).toBe('/app/acme/settings/org-billing'))
+    expect(checkoutFailure('org-new')).toBe('Try again in a moment.')
+  })
+
   it.each([
     {
       how: 'is shown again after Back',

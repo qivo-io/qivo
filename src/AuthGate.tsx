@@ -264,6 +264,12 @@ export function AuthGate() {
   const [appearanceAccount, setAppearanceAccount] = useState<string | null>(null)
   const loadAttempt = useRef(0)
   const reloadAfterCodeFailure = useRef(false)
+  // the organization the form created and where it opens, until a load of
+  // the workspace succeeds
+  const opening = useRef<{
+    orgId: string
+    landing: 'status' | 'billing' | 'workspace'
+  } | null>(null)
   const mounted = useRef(true)
   const signingOut = useRef(false)
   // a sign-out under way, which disables the screen's other controls
@@ -456,6 +462,10 @@ export function AuthGate() {
     reloadAfterCodeFailure.current = false
     setAppearanceAccount(null)
     setPhase('loading')
+    // A load that fails keeps where the new organization opens, for the
+    // load that Try again starts.
+    if (createdOrgId) opening.current = { orgId: createdOrgId, landing }
+    const open = opening.current
     try {
       // Download the shell and addressed page while authentication and data
       // loading run. Consent-only visits do not need the planner UI.
@@ -482,15 +492,16 @@ export function AuthGate() {
       if (storeResult.status === 'rejected') throw storeResult.reason
       const ok = storeResult.value
       if (attempt !== loadAttempt.current) return
-      if (landing !== 'workspace' && createdOrgId && P.org.id === createdOrgId && !connection) {
+      opening.current = null
+      if (open && open.landing !== 'workspace' && P.org.id === open.orgId && !connection) {
         const billing =
-          landing === 'billing'
+          open.landing === 'billing'
             ? null
             : await withinRequestBudget(() =>
-                convex.query(api.billing.status, { org_id: createdOrgId }),
+                convex.query(api.billing.status, { org_id: open.orgId }),
               ).catch(() => null)
         if (attempt !== loadAttempt.current) return
-        if (landing === 'billing' || (billing?.enabled && !billing.writable)) {
+        if (open.landing === 'billing' || (billing?.enabled && !billing.writable)) {
           history.replaceState(
             null,
             '',
