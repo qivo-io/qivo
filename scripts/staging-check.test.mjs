@@ -4238,6 +4238,26 @@ describe('staging check parts', () => {
     })
   })
 
+  it('stops counting idle parts and waits to start when the run stops, not when the plan next wakes', async () => {
+    const { make, end, settle } = steps()
+    let clock = 0
+    times.begin(() => clock)
+    let stopped = false
+    const done = runPlan([make('a'), make('b', { after: ['a'] })], [{}, {}], {
+      stopped: () => stopped,
+    })
+    const thrown = expect(done).rejects.toThrow('interrupted by a signal')
+    await settle()
+    // part 2 stands idle while b waits for a, until a signal at 10 s
+    clock = 10_000
+    stopped = true
+    times.endWaits()
+    clock = 50_000
+    await end('a')
+    await thrown
+    expect(times.snapshot().idle).toEqual({ 1: 0, 2: 10_000 })
+  })
+
   it('gives each step the part it runs in, also when steps run side by side', async () => {
     const seen = []
     const parts = [{ id: 1 }, { id: 2 }]

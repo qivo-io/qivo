@@ -973,6 +973,11 @@ function timeRecorder() {
     idle(part, idle) {
       move(stateOf(r.idle, part), idle ? 'idle' : null)
     },
+    /** Ends every wait to start and every idle time now, for a plan that
+     *  starts no more steps. */
+    endWaits() {
+      for (const state of [...r.queued.values(), ...r.idle.values()]) move(state, null)
+    },
     /** Starts plan step `name`, and answers its record for ended and wait. */
     started(name) {
       recorder.queued(name, null)
@@ -15371,6 +15376,8 @@ async function start() {
     process.on(signal, () => {
       if (interrupted) process.exit(130)
       interrupted = true
+      // a plan notices the signal only when a step ends or a claim changes
+      times.endWaits()
       say(
         'NOTE',
         'interrupt',
