@@ -15320,6 +15320,7 @@ async function main() {
       release: endPart,
     })
   } finally {
+    times.stretch('close-parts')
     await closeParts(parts)
   }
   run.completed = true
@@ -15460,6 +15461,7 @@ async function start() {
       if (interrupted) results.fail.push('interrupted')
       say('NOTE', 'run', error.message)
     }
+    if (cfg.shots) times.stretch('failure-shots')
     await shot(mainPart.page, 'failure-app')
     await shot(consent, 'failure-consent')
   } finally {
