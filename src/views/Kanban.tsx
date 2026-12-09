@@ -397,23 +397,20 @@ const SNAP_ROOM = '--board-snap-room'
 function bindSnapRoom(pane: HTMLDivElement) {
   const grid = pane.querySelector<HTMLElement>('[data-lane-grid]')
   if (!grid) return () => {}
-  let taken = false
-  const take = (away: boolean) => {
-    if (away === taken) return
-    taken = away
-    if (taken) grid.style.setProperty(SNAP_ROOM, '0px')
-    else grid.style.removeProperty(SNAP_ROOM)
-  }
+  let fits = false
   const measure = () => {
     const last = grid.lastElementChild
     const natural = last
       ? last.getBoundingClientRect().bottom - grid.getBoundingClientRect().top
       : 0
-    if (Math.floor(natural) > pane.clientHeight) return take(false)
-    take(true)
-    // The browser rounds the content's height its own way before it decides
-    // whether the pane scrolls, so it settles the last pixel.
-    if (pane.scrollHeight > pane.clientHeight) take(false)
+    // Rounded up, less the noise of a zoomed measure: the browser rounds the
+    // content's height either way before it decides whether the pane
+    // scrolls, and lanes that fit must leave it nothing to scroll.
+    const fit = Math.ceil(natural - 0.01) <= pane.clientHeight
+    if (fit === fits) return
+    fits = fit
+    if (fits) grid.style.setProperty(SNAP_ROOM, '0px')
+    else grid.style.removeProperty(SNAP_ROOM)
   }
   // Every lane is watched, as an earlier lane that grows moves the last one
   // without resizing it. Observing an element reports its size once, so
