@@ -14871,9 +14871,9 @@ async function oauthRevokeChecks() {
 /** The cleanup's revocations, each kind of credential on its own list in
  *  the app, which runPlan takes side by side once the run's projects went. */
 export const REVOKE_PLAN = [
-  { name: 'personal tokens', fn: () => tokenRevokeChecks() },
-  { name: 'agent keys', fn: () => agentRevokeChecks() },
-  { name: 'OAuth connections', fn: () => oauthRevokeChecks() },
+  { name: 'personal tokens', fn: () => tokenRevokeChecks(), shares: [S.prefs] },
+  { name: 'agent keys', fn: () => agentRevokeChecks(), shares: [S.prefs] },
+  { name: 'OAuth connections', fn: () => oauthRevokeChecks(), shares: [S.prefs] },
 ]
 
 async function main() {
