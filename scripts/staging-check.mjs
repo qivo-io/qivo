@@ -2034,28 +2034,44 @@ async function owedWrites(page) {
  *  deployment until the part's next step loads what it needs: no task
  *  window reads Nora's messages, no subscription answers and no preference
  *  is saved. A warning before the page goes, for text a failed step left
- *  unsent, is accepted. A page that cannot be left so marks the part lost,
- *  and its next step gets a new page (mendPart). */
+ *  unsent, is accepted. A page that crashed or cannot be left so is
+ *  closed, as one left open could still do those things once its
+ *  connection came back, and the part is marked lost, so its next step
+ *  gets a new page (mendPart). A page that does not close is a FAIL. */
 async function leavePart(p, step) {
   const page = p.page
-  if (p.lost || page.isClosed()) return
-  const leave = (dialog) =>
-    (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()).catch(() => {})
-  page.on('dialog', leave)
-  try {
-    if (page.url() !== 'about:blank') {
-      if (new URL(page.url()).origin === cfg.appOrigin) await owedWrites(page)
-      await page.goto('about:blank', { timeout: 30_000 })
+  if (page.isClosed()) return
+  let why = null
+  if (!p.lost) {
+    const leave = (dialog) =>
+      (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()).catch(() => {})
+    page.on('dialog', leave)
+    try {
+      if (page.url() !== 'about:blank') {
+        if (new URL(page.url()).origin === cfg.appOrigin) await owedWrites(page)
+        await page.goto('about:blank', { timeout: 30_000 })
+      }
+      return
+    } catch (error) {
+      why = describe(error)
+    } finally {
+      page.off('dialog', leave)
     }
-  } catch (error) {
-    p.lost = true
+  }
+  p.lost = true
+  const unclosed = await within(page.close(), 30_000, 'the page did not close in 30 s').then(
+    () => null,
+    (error) => describe(error),
+  )
+  if (why)
     say(
       'NOTE',
       'parts',
-      `a part's page was not left blank after ${step.name}, so its next step gets a new one: ${describe(error)}`,
+      `a part's page was not left blank after ${step.name}, so it was closed and its next step gets a new one: ${why}`,
     )
-  } finally {
-    page.off('dialog', leave)
+  if (unclosed) {
+    results.fail.push('parts/page')
+    say('FAIL', 'parts/page', `a part's page could not be closed after ${step.name}: ${unclosed}`)
   }
 }
 
