@@ -169,10 +169,9 @@ that names no project, such as `…/tasks/qn-12`, keeps the project you are
 on or opened last when that project holds the task, and otherwise opens the
 task's sub-project ([Links you can share](#links-you-can-share)).
 
-To create a task, open its sub-project. On its project's Board, in
-**Swimlanes by project** and **Side-by-side boards**, the heading of a
-sub-project that holds a task, or of any sub-project while the Board holds
-none, also has a **+** ([Creating a task](./how-work-is-organized.md#creating-a-task)).
+To create a task, open its sub-project. On its project's Board, the
+sub-project headings that **Swimlanes by project** and **Side-by-side
+boards** show also have a **+** ([The Board](./the-board.md)).
 
 When you can see no active project, Qivo opens on the project list. It says
 that you have no active projects and that an organization admin or a

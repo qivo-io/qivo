@@ -1,14 +1,16 @@
 Board has five status columns with pinned headers and live counts. On a
 Board that shows one sub-project, each column's **+** creates a task there
-in that status. A project's **Side-by-side boards** have no status columns,
-so there the sub-project heading's **+** creates the task, in Backlog. On a
-Board of several sub-projects the columns have no **+**: **Swimlanes by
-project** and **Side-by-side boards** have a **+** on each sub-project
-heading, which creates in Backlog, and **Swimlanes by assignee**, **Pooled,
-one board** and My view have none. A sub-project has a heading while it
-holds a task, and every sub-project has one while the Board holds no task
-at all. To add the first task to a sub-project without a heading, open that
-sub-project ([Creating a task](./how-work-is-organized.md#creating-a-task)).
+in that status, and an empty one offers **New task**. A project's
+**Side-by-side boards** have no status columns, so there the sub-project
+heading's **+** creates the task, in Backlog. On a Board of several
+sub-projects the columns have no **+**: **Swimlanes by project** and
+**Side-by-side boards** have a **+** on each sub-project heading, which
+creates in Backlog, and **Swimlanes by assignee**, **Pooled, one board**
+and My view have none. A sub-project has a heading while it holds a task,
+unless a filter other than **Focus** matches none of its tasks, and every
+sub-project has one while such a Board holds no task at all. To add the
+first task to a sub-project without a heading, open that sub-project
+([Creating a task](./how-work-is-organized.md#creating-a-task)).
 A **+** shows only where you can add tasks. Tasks sort by priority within
 their card groups.
 A Board shows one project, one sub-project or My view. An address that once

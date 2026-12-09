@@ -285,10 +285,30 @@ describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () =>
     expect(several.setScope).toHaveBeenLastCalledWith('two')
     expect(several.setView).toHaveBeenLastCalledWith('kanban')
     await remount()
-    // a person who may only view them is pointed nowhere
+    await remount()
+    // a person who may only view them gets the list, with no word of adding
     await overview(plan(3, { empty: true, readOnly: true }))
     expect(message()).toBe('No tasks yet')
-    expect(document.querySelector('[data-empty-state]')?.textContent).toBe('No tasks yet')
+    expect(
+      [...document.querySelectorAll<HTMLElement>('[data-ov-choice]')]
+        .map((c) => c.dataset.ovChoice)
+        .sort(),
+    ).toEqual(['one', 'three', 'two'])
+    expect(document.querySelector('[data-empty-state]')?.textContent).not.toContain(
+      'Open a sub-project to add tasks.',
+    )
+    await remount()
+    // and of 26 sub-projects, the first 25 and where the rest are
+    await overview((snap) => {
+      plan(3, { empty: true, readOnly: true })(snap)
+      const base = snap.projects[0]
+      for (let n = 0; n < 23; n++)
+        snap.projects.push({ ...base, id: `sub-${n}`, key: `S${n}`, num: 10 + n, name: `Sub ${n}` })
+    })
+    expect(document.querySelectorAll('[data-ov-choice]')).toHaveLength(25)
+    const said = document.querySelector('[data-empty-state]')?.textContent ?? ''
+    expect(said).toContain('The sidebar lists the rest.')
+    expect(said).not.toContain('Open a sub-project to add tasks.')
   })
 })
 

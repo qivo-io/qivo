@@ -811,23 +811,25 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           onAction={() => actions.newIssue({ project: onlySub })}
         />
       )
-    else if (noTask && listed.some((id) => P.canWrite(id))) {
+    else if (noTask) {
       // the listed sub-projects the project cache has named
       const named = listed.flatMap((id) => {
         const p = P.project(id)
         return p ? [{ id, name: p.name }] : []
       })
+      const hint = [
+        listed.some((id) => P.canWrite(id)) && 'Open a sub-project to add tasks.',
+        subs.length > listed.length && rest,
+      ]
+        .filter(Boolean)
+        .join(' ')
       emptyNote = (
         <ViewNote
           hooks="ov"
           phone={mobile}
           icon="chart"
           title="No tasks yet"
-          hint={
-            subs.length > listed.length
-              ? `Open a sub-project to add tasks. ${rest}`
-              : 'Open a sub-project to add tasks.'
-          }
+          hint={hint || undefined}
           projects={named}
           onProject={(id) => {
             actions.setScope(id)
@@ -835,7 +837,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           }}
         />
       )
-    } else if (noTask) emptyNote = <EmptyState icon="chart" title="No tasks yet" />
+    }
   }
   const replaced = note ?? emptyNote
   const alone = replaced !== null && !ms.stands

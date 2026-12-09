@@ -107,9 +107,6 @@ const fail = async (msg) => {
 let passed = false
 let appearanceBefore = null
 let appearanceNeedsRestore = false
-// Nora's saved Board layout, which the create step changes to Swimlanes by
-// project and the cleanup puts back
-let layoutBefore = null
 
 browser = await chromium.launch({ headless: true })
 
@@ -2354,35 +2351,25 @@ try {
   log('B: Leo signed in, and the Luma Sensor board renders')
 
   // ---- 3. create through the real UI in A. Luma Sensor holds several
-  // sub-projects, so its status columns have no +, and a sub-project
-  // heading's + opens the window on that sub-project, in Backlog. Only
-  // Swimlanes by project and Side-by-side boards head the sub-projects.
+  // sub-projects, so its status columns have no +; its sub-project
+  // Electronics' own Board has one in every layout, and the task created
+  // there shows on Luma Sensor's Board, where B waits for it.
   if (await pageA.locator('[data-status-add]').count())
     await fail("Luma Sensor's Board offers a status column + over several sub-projects")
-  // the closed switcher names the layout in a word
-  if (!(await pageA.locator('[data-group-menu]').innerText()).includes('Project')) {
-    layoutBefore = await pageA.evaluate(() => window.PLANNER.loadUI().metaViz || 'swimlanes')
-    await pageA.locator('[data-group-menu]').click()
-    await pageA.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
-  }
-  const createButton = pageA.locator('[data-lane-add]').first()
+  await pageA.locator('aside').getByText('Electronics', { exact: true }).click()
+  const createButton = pageA.locator('[data-status-add="todo"]')
   await createButton.waitFor({ timeout: 30000 })
-  const subProj = await createButton.getAttribute('data-lane-add')
-  const expectedStatus = 'backlog'
+  const expectedStatus = 'todo'
   await createButton.click()
   const newTask = pageA.getByRole('dialog', { name: 'New task', exact: true })
   const taskTitle = newTask.getByRole('textbox', { name: 'Title', exact: true })
   await taskTitle.waitFor({ timeout: 10000 })
-  // the window names the heading's sub-project under Luma Sensor and offers
-  // no other
-  if (
-    (await newTask
-      .locator('[data-new-issue-subproject]')
-      .getAttribute('data-new-issue-subproject')) !== subProj
-  )
-    await fail('New task names another sub-project than the heading it opened from')
+  // the window names Electronics under Luma Sensor and offers no other
+  const subProj = await newTask
+    .locator('[data-new-issue-subproject]')
+    .getAttribute('data-new-issue-subproject')
   const place = (await newTask.locator('[data-new-issue-place]').textContent()) ?? ''
-  if (!place.startsWith('Luma Sensor,')) await fail(`New task names its place as "${place}"`)
+  if (place !== 'Luma Sensor, Electronics') await fail(`New task names its place as "${place}"`)
   if (
     (await newTask.locator('[data-target-picker], select').count()) ||
     (await newTask.getByRole('textbox', { name: 'Find a sub-project', exact: true }).count())
@@ -2406,7 +2393,7 @@ try {
     document.querySelector('[data-task-scrim]')?.contains(document.activeElement),
   )
   log(
-    "A: a sub-project heading's + opened New task on that sub-project, which created and focused the task window",
+    "A: a sub-project's status column + opened New task on that sub-project, which created and focused the task window",
   )
 
   await pageA.waitForSelector('text=/Created QN-\\d+/', { timeout: 10000 })
@@ -3056,23 +3043,15 @@ try {
   await pageB.screenshot({ path: `${SHOTS}/smoke-failure-b.png` }).catch(() => {})
 } finally {
   try {
-    if ((appearanceNeedsRestore && appearanceBefore) || layoutBefore) {
+    if (appearanceNeedsRestore && appearanceBefore) {
       const restoreContext = await browser.newContext()
       try {
         const restorePage = await restoreContext.newPage()
         await signInDemo(restorePage, demo, 'nora')
-        if (appearanceNeedsRestore && appearanceBefore)
-          await restorePage.evaluate(async (original) => {
-            const { convex } = await import('/src/lib/convex.ts')
-            await convex.mutation('appearance:save', original)
-          }, appearanceBefore)
-        if (layoutBefore)
-          await restorePage.evaluate(async (metaViz) => {
-            const P = window.PLANNER
-            P.saveUINow({ metaViz })
-            const { convex } = await import('/src/lib/convex.ts')
-            await convex.mutation('prefs:save', { profile_id: P.CURRENT_USER, prefs: P.loadUI() })
-          }, layoutBefore)
+        await restorePage.evaluate(async (original) => {
+          const { convex } = await import('/src/lib/convex.ts')
+          await convex.mutation('appearance:save', original)
+        }, appearanceBefore)
       } finally {
         await restoreContext.close()
       }
