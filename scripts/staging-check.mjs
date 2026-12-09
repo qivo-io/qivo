@@ -14898,7 +14898,7 @@ async function start() {
       say(
         'NOTE',
         'interrupt',
-        'stopping after this step and cleaning up; a second signal exits without cleanup',
+        'starting no new step; the steps that run stop at their next check, then the run cleans up, which can take minutes; a second signal exits without cleanup',
       )
     })
   const runId = randomBytes(3).toString('hex')
