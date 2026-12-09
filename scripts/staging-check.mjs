@@ -1233,6 +1233,9 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare, rel
   const acquire = (own, timing) => async (kind, names) => {
     const want = { holds: kind === 'holds' ? names : [], shares: kind === 'shares' ? names : [] }
     asked.add(want)
+    // the steps it now keeps from starting wait for a claim; once given, the
+    // claim keeps the same steps back until its release wakes the loop
+    noteWaits()
     let waited
     try {
       while ([...running.values()].some((r) => r.claim !== own && clash(r.claim, want))) {

@@ -4194,6 +4194,50 @@ describe('staging check parts', () => {
     })
   })
 
+  it('puts a wait down to a claim from the moment a running step takes it midway', async () => {
+    let clock = 0
+    times.begin(() => clock)
+    const gate = () => {
+      let open
+      const opened = new Promise((done) => {
+        open = done
+      })
+      return { opened, open }
+    }
+    const take = gate()
+    const give = gate()
+    const finish = gate()
+    const plan = [
+      {
+        name: 't',
+        fn: async () => {
+          await take.opened
+          await holding(['x'], () => give.opened)
+          await finish.opened
+        },
+      },
+      { name: 'q', shares: ['x'], fn: async () => {} },
+    ]
+    const done = runPlan(plan, [{}])
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+    await settle()
+    // q waits for the one part, and for t's claim on x from 10 s to 30 s
+    clock = 10_000
+    take.open()
+    await settle()
+    clock = 30_000
+    give.open()
+    await settle()
+    clock = 40_000
+    finish.open()
+    await done
+    expect(times.snapshot().steps.find((step) => step.name === 'q').queued).toEqual({
+      needs: 0,
+      claim: 20_000,
+      part: 20_000,
+    })
+  })
+
   it('gives each step the part it runs in, also when steps run side by side', async () => {
     const seen = []
     const parts = [{ id: 1 }, { id: 2 }]
