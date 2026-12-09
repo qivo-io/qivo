@@ -419,6 +419,12 @@ reading the field. The catalogue just before this change says so in the
 descriptions of `get_task` and `update_task`, and a client holding an
 earlier one learns it only after it refreshes its tool list.
 
+In December 2026 the comment posting rate rose from 10 to 60 comments by one
+person or agent on one task in any 60 seconds, and the `add_comment`
+description says so. The tool takes the same arguments, so a client holding
+the older catalogue keeps working, but its model reads the old figure until
+the client refreshes its tool list.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -732,7 +738,7 @@ the range.
 | Links per task | 100 links | this task already has 100 links, the most a task can have. Remove one of its links first. |
 | Labels per task | 20 labels | this task already has 20 labels, the most a task can have. Remove one first. |
 | Comments per task | 1,000 comments | this task has reached 1,000 comments, the most a task can have. Ask a project lead to delete comments until it has fewer than 1,000, then post again. |
-| Comments one person or agent posts on one task | 10 comments in any 60 seconds | too many comments on this task, at most 10 in any 60 seconds from one person or agent. Try again in 60 seconds. |
+| Comments one person or agent posts on one task | 60 comments in any 60 seconds | too many comments on this task, at most 60 in any 60 seconds from one person or agent. Try again in 60 seconds. |
 | Followers per task | 100 followers | this task already has 100 followers, the most a task can have. Someone must unfollow it first. |
 | People mentioned in one text | 100 people | a text can mention at most 100 people. Remove some mentions and save again. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | this project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |
@@ -1445,7 +1451,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `get_task` | One task with full description and reporter, assignee and reviewer, `progress` for a group, `delay` and `last_comment_at`, plus its `labels`, whether you follow it (`following`), the first 50 of each of its `subtasks`, `links`, `followers` and `attachments` (with download links), each with its cursor before it (`subtasks_next_cursor` and so on, `null` when the list ends there, and `has_more_subtasks` when the subtasks go on), and, for a group, `group_remaining_hours` (see [Task results](#task-results)); `ref` is `QN-482`, `482`, or a uuid. It resolves archived tasks too (`archived_at` is non-null on them) |
 | `list_task_related` | One page of one of a task's lists, `list` being `subtasks`, `links`, `followers` or `attachments`, as `{next_cursor, <list>}` with the rows of `get_task`'s same list, in its order, `limit` of them (50 by default, at most 200). Pass `get_task`'s `<list>_next_cursor`, or the page's `next_cursor`, as `cursor` with the same `ref` and `list` until it is `null`. An archived group's subtask page can hold fewer rows than `limit`, or none, while `next_cursor` is set. `offset` is refused unless `0`. Download links are minted for the page's files alone. See [Task results](#task-results) |
 | `list_comments` | The task's newest comments, oldest first, with author and edit attribution. `limit` (50 by default, at most 50) caps how many, and `before`, a comment's `id`, reads the comments posted before it. See [Comments, inbox and following](#comments-inbox-and-following) |
-| `add_comment` | Comment on a task **as yourself** (the credential's user is the pinned author); markdown body of at most 20,000 characters; returns the comment `id`, task reference as `task`, and `created_at`; leaves no activity row, because the comment is its own feed entry. A task holds at most 1,000 comments, and you post at most 10 on one task in any 60 seconds (see [Comments, inbox and following](#comments-inbox-and-following)) |
+| `add_comment` | Comment on a task **as yourself** (the credential's user is the pinned author); markdown body of at most 20,000 characters; returns the comment `id`, task reference as `task`, and `created_at`; leaves no activity row, because the comment is its own feed entry. A task holds at most 1,000 comments, and you post at most 60 on one task in any 60 seconds (see [Comments, inbox and following](#comments-inbox-and-following)) |
 | `create_task` | New task in a sub-project you can write to; `project` names it directly, or names a meta with `sub_project` naming one of ITS subs. Another project's sub-project is a hard error; move a task later with `update_task`. `parent` (a task ref) makes it a subtask; you need Edit access on the parent's project, because the parent becomes a group, and the parent must be in the same sub-project. `start_week` and `end_week` plan it (week starts, both or neither), and `paused` holds it. Optional `reporter_id` is a user returned by `list_project_users`; omission defaults it to the credential's user. `null` is refused, and the reporter cannot be changed after creation. Optional `reviewer_id` follows the `assignee_id` rule. Created straight into `review`, the task gets its project's review time as `remaining_hours` unless the call sends hours. `title` holds at most 255 characters and `description` 20,000 (see [Limits](#limits)). Returns `id` and `key` |
 | `update_task` | Patch title/description/status/priority/assignee/reviewer/due date/plan weeks/remaining hours/paused (`paused: true` holds work; only a To Do, In Progress or In Review task without subtasks can be paused, and a move to Done or Backlog resumes it), plus `archived: true/false` to archive/restore (archiving carries the subtasks along; restoring surfaces the parent chain, and a subtask whose parent already has 100 active subtasks comes back without it) and `archive_reason`, posted as your comment when the call archives the task, which the comment limits can refuse, archiving nothing. It also moves the task (`project`, `sub_project`; its subtasks move along, and a subtask must leave its parent in the same call or get one in the destination), sets or clears its parent (`parent`, `null` detaches) and adds or removes labels (`add_labels`, `remove_labels`, label ids or names). See [Moving, parents and labels](#moving-parents-and-labels). The reporter is immutable: any `reporter_id` argument, including `null` or the current reporter, is refused before any other field is changed. `title` holds at most 255 characters, `description` 20,000 and `archive_reason` 500 (see [Limits](#limits)). The result's `updated` lists the fields you sent (`parent_id` for `parent`, `project_id` for a move, `labels` for label changes, and `archived_at` for a toggle), never a value the server set on its own, such as the review time. `expected` holds what you last read of the fields the call changes, keyed as `get_task` reads them, with `parent_id` for `parent` and `project_id` for a move. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_task` | Move a task to Deleted items with its comments, attachments, links, labels and follows; its subtasks become top-level tasks, the active ones at once and the archived ones a moment later, and their followers hear of it moments later; its inbox messages are deleted. A person can restore it in the app for 30 days, and no tool restores. Answers `{deleted: true, key}` |
@@ -2866,12 +2872,12 @@ it under 1,000. Each comment deleted frees one place, and editing a comment
 changes nothing. A delete that is refused, or of a comment already gone,
 frees nothing.
 
-You may post at most **10 comments on one task in any 60 seconds** of server
+You may post at most **60 comments on one task in any 60 seconds** of server
 time, shared by every credential of yours, the app and REST, archive
 reasons included. Each post stops counting 60 seconds after it was saved; a
 deleted comment still counts until then. Past the allowance `add_comment` is
 refused with a sentence that names the wait, such as `too many comments on
-this task, at most 10 in any 60 seconds from one person or agent. Try again
+this task, at most 60 in any 60 seconds from one person or agent. Try again
 in 42 seconds.` Other authors, and your posts on other tasks, are not
 affected. Waiting does not promise that the task still has room then.
 
@@ -3178,7 +3184,7 @@ characters. Shorten it.` before the call changes anything, also for a task that 
 already archived. The reason is a comment, so it needs room under the
 comment limits (see [Comments, inbox and
 following](#comments-inbox-and-following)). On a task with 1,000 comments or
-more, past your 10 comments in 60 seconds there, or while Qivo counts its
+more, past your 60 comments in 60 seconds there, or while Qivo counts its
 comments, the call archives nothing, changes no other field and is refused
 with the limit's sentence, which says that the task was not archived and
 what to do, such as archiving without a reason or asking a project lead to

@@ -8,7 +8,7 @@ export const CHANGE_KINDS = ['rename', 'move', 'status', 'comment']
 
 /** The comments one person may post on one task in any 60 seconds
     (convex/lib/limits.ts LIMITS.commentRate, which the test compares). */
-export const COMMENT_RATE_MAX = 10
+export const COMMENT_RATE_MAX = 60
 
 /** The comments a run of the changes phase posts in a minute at one
     change a second. */

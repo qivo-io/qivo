@@ -382,7 +382,7 @@ into the range.
 | Links per task | 100 links | this task already has 100 links, the most a task can have. Remove one of its links first. |
 | Labels per task | 20 labels | this task already has 20 labels, the most a task can have. Remove one first. |
 | Comments per task | 1,000 comments | this task has reached 1,000 comments, the most a task can have. Ask a project lead to delete comments until it has fewer than 1,000, then post again. |
-| Comments one person or agent posts on one task | 10 comments in any 60 seconds | too many comments on this task, at most 10 in any 60 seconds from one person or agent. Try again in 60 seconds. |
+| Comments one person or agent posts on one task | 60 comments in any 60 seconds | too many comments on this task, at most 60 in any 60 seconds from one person or agent. Try again in 60 seconds. |
 | Followers per task | 100 followers | this task already has 100 followers, the most a task can have. Someone must unfollow it first. |
 | People mentioned in one text | 100 people | a text can mention at most 100 people. Remove some mentions and save again. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | this project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |
@@ -1948,7 +1948,7 @@ Deleted items. A longer one is a `400` (`an archive reason must be at most 500
 characters. Shorten it.`) and the PATCH changes nothing, also for a task that is already
 archived. Until October 2026 the limit was 20,000 characters. The reason is a
 comment, so it needs room under [the comment limits](#comments): on a task with
-1,000 comments or more, past your 10 comments in 60 seconds there, or while
+1,000 comments or more, past your 60 comments in 60 seconds there, or while
 Qivo counts its comments, the PATCH archives nothing, changes no other field
 and answers as a comment `POST` would, with the sentence saying that the task
 was not archived, such as `this task has reached 1,000 comments, the most a
@@ -2362,14 +2362,14 @@ keeps them all and takes no new comment until deletes bring it under 1,000.
 Each comment deleted frees one place, and editing a comment changes nothing.
 A delete that is refused, or of a comment already gone, frees nothing.
 
-One caller may post at most **10 comments on one task in any 60 seconds**
+One caller may post at most **60 comments on one task in any 60 seconds**
 of server time. Every key, token and OAuth connection of the same agent or
 person shares the allowance, with the app and MCP, and so do archive
 reasons. Each post stops counting 60 seconds after it was saved; a deleted
 comment still counts until then. Past the allowance a `POST` is a `429` with
 `Retry-After` set to the whole seconds until the oldest of those posts stops
 counting, and the same number in its sentence: `{"error": "too many comments
-on this task, at most 10 in any 60 seconds from one person or agent. Try
+on this task, at most 60 in any 60 seconds from one person or agent. Try
 again in 42 seconds."}`. Other authors, and your posts on other tasks, are
 not affected. Waiting does not promise that the task still has room for the
 comment then.

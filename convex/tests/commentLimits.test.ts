@@ -5,8 +5,8 @@
  *      deletes bring it under, a delete frees one slot and a refused or
  *      repeated one none, and an archive with a reason at the cap is
  *      refused whole while one without a reason goes through.
- *   2. The rate: 10 posts by one author on one task in any 60 seconds, the
- *      11th refused with the wait until the oldest is a minute old, no post
+ *   2. The rate: 60 posts by one author on one task in any 60 seconds, the
+ *      61st refused with the wait until the oldest is a minute old, no post
  *      given back by a delete, one allowance per author and task shared by
  *      the app, REST and MCP, archive reasons included.
  *   3. Counting: a task not counted yet is counted by its first post, a
@@ -365,33 +365,34 @@ describe('the cap of 1,000 comments on a task', () => {
   })
 })
 
-describe('the posting rate of 10 comments in any 60 seconds', () => {
-  it('refuses the 11th post with the wait until the oldest is a minute old', async () => {
+describe('the posting rate of 60 comments in any 60 seconds', () => {
+  it('refuses the 61st post with the wait until the oldest is a minute old', async () => {
     const fx = await setup()
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 60; i++) {
       await appPost(fx)
-      later(1000)
+      later(500)
     }
-    // the oldest post was at START, ten seconds ago
+    // the oldest post was at START, thirty seconds ago
     const refused = await refusal(appPost(fx))
     expect(refused).toMatchObject({
       reason: COMMENT_RATE,
-      retry_after: 50,
-      message: tooManyComments(50),
+      retry_after: 30,
+      message:
+        'too many comments on this task, at most 60 in any 60 seconds from one person or agent. Try again in 30 seconds.',
     })
     vi.setSystemTime(START + 59_999)
     expect((await refusal(appPost(fx))).retry_after).toBe(1)
     vi.setSystemTime(START + 60_000)
     await appPost(fx)
-    // the next waits for the post made a second after the first
+    // the next waits for the post made half a second after the first
     expect((await refusal(appPost(fx))).retry_after).toBe(1)
-    expect(await countOf(fx.t, fx.task.id)).toBe(11)
-    expect((await rateOf(fx.t, fx.user.id, fx.task.id))?.posts).toHaveLength(10)
+    expect(await countOf(fx.t, fx.task.id)).toBe(61)
+    expect((await rateOf(fx.t, fx.user.id, fx.task.id))?.posts).toHaveLength(60)
   })
 
-  it('takes 10 posts at one instant, gives none back for a delete, and an edit changes nothing', async () => {
+  it('takes 60 posts at one instant, gives none back for a delete, and an edit changes nothing', async () => {
     const fx = await setup()
-    for (let i = 0; i < 10; i++) await appPost(fx)
+    for (let i = 0; i < 60; i++) await appPost(fx)
     const thread = await commentsOn(fx.t, fx.task.id)
     await appDelete(fx, fx.user, thread[0])
     await as(fx.t, fx.user).mutation(api.comments.update, {
@@ -400,7 +401,7 @@ describe('the posting rate of 10 comments in any 60 seconds', () => {
       body: 'Edited',
     })
     expect(await refusal(appPost(fx))).toMatchObject({ reason: COMMENT_RATE, retry_after: 60 })
-    expect(await countOf(fx.t, fx.task.id)).toBe(9)
+    expect(await countOf(fx.t, fx.task.id)).toBe(59)
     later(60_000)
     await appPost(fx)
   })
@@ -408,9 +409,9 @@ describe('the posting rate of 10 comments in any 60 seconds', () => {
   it('keeps one allowance per author and task, shared by the app, REST and MCP', async () => {
     const fx = await setup()
     // a person posts through the app and a token of theirs, REST and MCP
-    for (let i = 0; i < 4; i++) await appPost(fx)
-    for (let i = 0; i < 3; i++) await restPost(fx, fx.user)
-    for (let i = 0; i < 3; i++) await mcpPost(fx, fx.user)
+    for (let i = 0; i < 20; i++) await appPost(fx)
+    for (let i = 0; i < 20; i++) await restPost(fx, fx.user)
+    for (let i = 0; i < 20; i++) await mcpPost(fx, fx.user)
     for (const post of [appPost(fx), restPost(fx, fx.user), mcpPost(fx, fx.user)])
       expect((await refusal(post)).reason).toBe(COMMENT_RATE)
     // another author on the task, and the person on another task, post on
@@ -418,27 +419,27 @@ describe('the posting rate of 10 comments in any 60 seconds', () => {
     await restPost(fx, fx.agent)
     const other = await createTask(fx.t, fx, 'Another thread')
     await appPost(fx, fx.user, other)
-    expect(await countOf(fx.t, fx.task.id)).toBe(12)
+    expect(await countOf(fx.t, fx.task.id)).toBe(62)
   })
 
   it('counts archive reasons, and lets an archive without a reason through', async () => {
     const fx = await setup()
-    for (let i = 0; i < 10; i++) await appPost(fx)
+    for (let i = 0; i < 60; i++) await appPost(fx)
     later(15_000)
     expect(await refusal(appArchive(fx, 'Out of scope'))).toMatchObject({
       reason: COMMENT_RATE,
       retry_after: 45,
       message:
-        'too many comments on this task, at most 10 in any 60 seconds from one person or agent, so the archive reason cannot be posted and the task was not archived. Try again in 45 seconds.',
+        'too many comments on this task, at most 60 in any 60 seconds from one person or agent, so the archive reason cannot be posted and the task was not archived. Try again in 45 seconds.',
     })
     expect((await fx.t.run((ctx) => byId(ctx, 'issues', fx.task.id)))?.archived_at).toBeUndefined()
     await appArchive(fx)
     expect((await fx.t.run((ctx) => byId(ctx, 'issues', fx.task.id)))?.archived_at).toBeDefined()
     await unarchive(fx)
     later(45_000)
-    // the reason is the author's 11th post in 60 seconds, so it waits
+    // the reason is the author's 61st post in 60 seconds, so it waits
     await appArchive(fx, 'Out of scope')
-    expect(await countOf(fx.t, fx.task.id)).toBe(11)
+    expect(await countOf(fx.t, fx.task.id)).toBe(61)
   })
 })
 
@@ -676,7 +677,7 @@ describe('counting a task', () => {
     expect(left.map((row) => row.issue_id)).toEqual([fx.task.id])
     // a row the sweep has not reached gives the author no fewer posts
     later(60_000)
-    for (let i = 0; i < 10; i++) await appPost(fx)
+    for (let i = 0; i < 60; i++) await appPost(fx)
   })
 })
 
@@ -923,7 +924,7 @@ describe('over HTTP', () => {
       ) as unknown,
     })
 
-    for (let i = 0; i < 10; i++) expect((await post(fx.task)).status).toBe(201)
+    for (let i = 0; i < 60; i++) expect((await post(fx.task)).status).toBe(201)
     later(20_000)
     const limited = await post(fx.task)
     // a browser can read the wait
@@ -1338,7 +1339,7 @@ describe('ids that come back', () => {
   it('gives a task that takes a purged id no count and no posts of the task before', async () => {
     const fx = await setup()
     const id = fx.task.id
-    for (let i = 0; i < 10; i++) await appPost(fx)
+    for (let i = 0; i < 60; i++) await appPost(fx)
     await deleteTask(fx.t, fx, id)
     await runSteps(fx.t)
     await as(fx.t, fx.admin).mutation(api.deletedItems.purge, {
@@ -1352,8 +1353,8 @@ describe('ids that come back', () => {
     // which a create refuses otherwise
     await forgetUsedId(fx.t, id)
     const again = await createTask(fx.t, fx, 'Same id', { id })
-    for (let i = 0; i < 10; i++) await appPost(fx, fx.user, again)
-    expect(await countOf(fx.t, id)).toBe(10)
+    for (let i = 0; i < 60; i++) await appPost(fx, fx.user, again)
+    expect(await countOf(fx.t, id)).toBe(60)
   })
 
   it("counts nothing from rows another organization's task left under the id", async () => {
@@ -1370,7 +1371,7 @@ describe('ids that come back', () => {
         org_id: fx.otherOrg.id,
         issue_id: id,
         author: fx.user.id,
-        posts: Array.from({ length: 10 }, () => Date.now()),
+        posts: Array.from({ length: 60 }, () => Date.now()),
         until: Date.now() + 60_000,
       })
     })
@@ -1453,8 +1454,8 @@ describe('Deleted items, project items and subtasks', () => {
 describe('archive refusals over REST and MCP', () => {
   it('refuses the whole update past the rate and while the count runs, its field changes too', async () => {
     const fx = await setup()
-    for (let i = 0; i < 5; i++) await restPost(fx)
-    for (let i = 0; i < 5; i++) await mcpPost(fx)
+    for (let i = 0; i < 30; i++) await restPost(fx)
+    for (let i = 0; i < 30; i++) await mcpPost(fx)
     const rest = (task: Doc<'issues'>) =>
       fx.t.mutation(internal.machine.rest.updateIssue, {
         callerId: fx.agent.id,

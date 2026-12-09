@@ -200,7 +200,7 @@ export function rateRefusal(archive: boolean, seconds: number): ConvexError<Refu
   const wait = seconds === 1 ? '1 second' : `${seconds} seconds`
   return refusal(
     true,
-    'too many comments on this task, at most 10 in any 60 seconds from one person or agent',
+    'too many comments on this task, at most 60 in any 60 seconds from one person or agent',
     `Try again in ${wait}.`,
     more,
   )

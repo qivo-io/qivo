@@ -238,7 +238,7 @@ vi.mock('convex/browser', () => ({
         throw Object.assign(new Error('rate'), {
           data: {
             message:
-              'too many comments on this task, at most 10 in any 60 seconds from one person or agent. Try again in 0 seconds.',
+              'too many comments on this task, at most 60 in any 60 seconds from one person or agent. Try again in 0 seconds.',
           },
         })
       }

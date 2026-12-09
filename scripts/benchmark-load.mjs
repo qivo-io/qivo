@@ -121,8 +121,9 @@
 //   - changes: --changes changes, one a second, as Nora on the recorded
 //     Board's open tasks: a rename, a move to a sibling sub-project and
 //     back, a status change between two open statuses and a comment, the
-//     comments on four other tasks in turn so the rule of 10 comments a
-//     minute from one person on one task refuses none (changes.mjs). The
+//     comments on as few other tasks, in turn, as keep the rule of 60
+//     comments a minute from one person on one task from refusing any,
+//     which is one task (changes.mjs commentTargets). The
 //     title, the status and the move are put back and the posted comments
 //     removed after, so a later run reads the same tasks, titles and
 //     statuses, while each run's activity, Inbox items and removed comments
