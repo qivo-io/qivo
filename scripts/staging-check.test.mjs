@@ -218,6 +218,7 @@ import {
   TEAM_SYNC_STEP,
   TEAMS_EXPECTED,
   TEAMS_STEP,
+  THREAD_COMMENTS,
   THREAD_PAGE,
   TOAST_HOST,
   taskPages,
@@ -3669,11 +3670,16 @@ describe('thread pages', () => {
 
 describe("the task window's budget in the thread step", () => {
   it('checks Show newer activity only when the thread passes the budget', () => {
-    // the staging task: 60 comments and about 510 changes
-    expect(threadFitsBudget(60, 511, 150)).toBe(false)
-    expect(threadFitsBudget(60, 511, 1000)).toBe(true)
-    expect(threadFitsBudget(60, 90, 150)).toBe(true)
-    expect(threadFitsBudget(60, 91, 150)).toBe(false)
+    // the staging task: 55 comments and about 510 changes
+    expect(threadFitsBudget(55, 511, 150)).toBe(false)
+    expect(threadFitsBudget(55, 511, 1000)).toBe(true)
+    expect(threadFitsBudget(55, 95, 150)).toBe(true)
+    expect(threadFitsBudget(55, 96, 150)).toBe(false)
+  })
+
+  it('posts more than a page of comments and no more than the comment rate takes at once', () => {
+    expect(THREAD_COMMENTS).toBeGreaterThan(THREAD_PAGE.comments)
+    expect(THREAD_COMMENTS).toBeLessThanOrEqual(LIMITS.commentRate.max)
   })
 
   it('counts a press once its loading row went and its place moved or its control went', () => {

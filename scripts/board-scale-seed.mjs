@@ -233,8 +233,8 @@
  * few sentences each, some with a list or a link, posted through
  * comments:create as Nora and the people with a login who own work in the
  * task's sub-project, in turn, so every post passes the app's own checks.
- * The posting rate lets each of them post 10 a minute on one task, so the
- * run waits when the server says to, and takes about N ÷ (10 × posters)
+ * The posting rate lets each of them post 60 a minute on one task, so the
+ * run waits when the server says to, and takes about N ÷ (60 × posters)
  * minutes; a sandbox's auto-stop must cover that. Each comment's id comes
  * from its number, so a rerun posts only what is missing. N goes up to the
  * 1,000-comment cap (LIMITS.comments). The arguments' check refuses a

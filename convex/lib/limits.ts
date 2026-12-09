@@ -565,7 +565,7 @@ export const LIMITS = {
   commentRate: {
     label: 'Comments one person or agent posts on one task',
     group: 'tasks',
-    max: 10,
+    max: 60,
     unit: 'comments in any 60 seconds',
     refusal: tooManyComments(60),
     on: ALL,
@@ -1041,10 +1041,10 @@ export const COMMENT_RATE = 'comment_rate'
 export const COMMENTS_COUNTING = 'comments_counting'
 
 /** The refusal of a comment past LIMITS.commentRate, `seconds` before the
- * oldest of the author's last 10 posts on the task stops counting. */
+ * oldest of the author's last 60 posts on the task stops counting. */
 export function tooManyComments(seconds: number): string {
   const wait = seconds === 1 ? '1 second' : `${seconds} seconds`
-  return `too many comments on this task, at most 10 in any 60 seconds from one person or agent. Try again in ${wait}.`
+  return `too many comments on this task, at most 60 in any 60 seconds from one person or agent. Try again in ${wait}.`
 }
 
 /** The refusal of a request when every person and agent together pass

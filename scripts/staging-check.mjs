@@ -424,6 +424,10 @@ export const FIXTURE_STATUS = 'todo'
  *  window opens with one page of comments, and loads one page of history
  *  once All is chosen. */
 export const THREAD_PAGE = { comments: LIMITS.listComments.max, history: 500, windowHistory: 50 }
+/** The comments the thread step posts on its task: a page and a little
+ *  more, and no more than one profile may post on one task in 60 seconds
+ *  (LIMITS.commentRate), so the step posts them without waiting. */
+export const THREAD_COMMENTS = THREAD_PAGE.comments + 5
 
 /** The sentences REST GET /v1/tasks and MCP list_tasks refuse a page's
  *  `offset` and `cursor` with, on active and archived lists alike for the
@@ -1192,8 +1196,7 @@ export function rateLimitWait(header) {
  *  the deployment's own limit is reached, or a profile posts more than
  *  LIMITS.commentRate.max comments on one task in 60 seconds, the comment
  *  posting rate, whose Retry-After is the seconds until its oldest post
- *  there stops counting. threadPageChecks paces its posts to stay inside
- *  that rate. A read that answers a
+ *  there stops counting. A read that answers a
  *  server error (5xx) or fails on the network is sent once more after
  *  WAITS.readRetry (two seconds), with a NOTE, because a read changes
  *  nothing. A write answered with the 503 of a write conflict or time out,
@@ -5814,23 +5817,12 @@ async function threadPageChecks() {
       }),
     )
     run.created.push(task)
-    const count = THREAD_PAGE.comments + 10
-    // One profile posts at most LIMITS.commentRate.max comments on a task in
-    // any 60 seconds, so each post past them waits until the post that many
-    // before it is a minute old, timed from after its answer, with a margin.
-    // The posts take minutes while other parts run, so a signal ends the
-    // waits rather than the step's end, which would hold up the cleanup.
-    const posted = []
-    for (let n = 1; n <= count; n++) {
-      const earlier = posted[posted.length - LIMITS.commentRate.max]
-      const due = earlier === undefined ? 0 : earlier + 61_000
-      while (!interrupted && Date.now() < due) await sleep(Math.min(500, due - Date.now()))
+    for (let n = 1; n <= THREAD_COMMENTS; n++) {
       if (interrupted) throw new Abort('interrupted by a signal')
       comments.push(
         (await restOk(w, 'POST', `/tasks/${task.key}/comments`, { body: `${run.tag} thread ${n}` }))
           .id,
       )
-      posted.push(Date.now())
     }
     // Each label a PATCH adds or removes writes its own history row, so
     // putting all of them on and taking them off again fills the history
@@ -5847,7 +5839,7 @@ async function threadPageChecks() {
       }
       return 1 + rounds * 2 * labels.length
     })
-    return `${task.key} with ${count} comments and ${changes} changes`
+    return `${task.key} with ${THREAD_COMMENTS} comments and ${changes} changes`
   })
   if (!made) {
     for (const id of [
@@ -14597,10 +14589,8 @@ const S = SHARED
 
 /** The run's steps between its setup and the archive of its project, which
  *  runPlan takes side by side, with what each needs before it and what it
- *  holds and shares (SHARED). One part takes them in this order. The thread
- *  step comes first: the comment rate keeps it waiting for minutes, which
- *  makes it the longest. The billing pause runs alone, as it makes the
- *  whole organization read-only. */
+ *  holds and shares (SHARED). One part takes them in this order. The billing
+ *  pause runs alone, as it makes the whole organization read-only. */
 export const BODY_PLAN = [
   { name: 'thread-pages', fn: () => threadPageChecks() },
   { name: 'identity', fn: () => identityChecks() },

@@ -80,7 +80,7 @@ editing one changes nothing. Only a comment's author or a lead of the task's
 project can delete it, so ask a project lead when the comments are not
 yours. A task that had more than 1,000 comments before this limit keeps them
 all, but takes no new comment until it has fewer than 1,000. You can post at
-most 10 comments on one task in any minute, wherever you post them from.
+most 60 comments on one task in any minute, wherever you post them from.
 Past that, Qivo says how many seconds to wait before you can post there
 again. Deleting a comment does not give that post back, and other people,
 and your comments on other tasks, are not affected. On a task created before
@@ -424,7 +424,7 @@ archived earlier stays under the task.
 
 Archiving unfinished work requires a reason, which becomes a task comment.
 Because it is a comment, it follows the comment limits above. On a task with
-1,000 comments, or after you posted 10 comments there within a minute, Qivo
+1,000 comments, or after you posted 60 comments there within a minute, Qivo
 archives nothing and says why, and the window keeps your reason and choices
 for another try. Archiving without a reason, where that is allowed, still
 works, so at 1,000 comments you can mark the work Done and archive it without
