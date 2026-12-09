@@ -317,6 +317,19 @@
  * organization admin, and checks that Deleted items lists nothing with its
  * tag (cleanup/app/purge-deleted); the sweep does the same.
  *
+ * The steps between the setup and the archive of the run's project run in
+ * parts side by side, PARTS of them unless --parts names another count from
+ * 1 to PARTS_MAX, each part with a page of its own in a browser context
+ * that takes the setup's session from its storage. Each step names the
+ * steps it needs first and what it holds or shares on the deployment, such
+ * as a list it checks whole, and runs beside no step it clashes with
+ * (BODY_PLAN, runPlan). The billing pause runs alone. The cleanup's
+ * revocations run side by side too, one kind of credential each
+ * (REVOKE_PLAN). The parts share the run's tag, its fixture, its tally and
+ * its log, so one DONE line counts the whole run, and their requests share
+ * each profile's budget. --parts 1 takes the steps one at a time in the
+ * plan's order.
+ *
  * The billing pause checks need an organization whose billing pauses
  * editing. Staging runs without billing, so they report SKIP there. A local
  * run given its backend's admin key in QIVO_LOCAL_ADMIN_KEY pauses billing
@@ -346,7 +359,9 @@
  *       --deployment local-name-3236
  *   A local run drives Chromium, or with --browser firefox or --browser
  *   webkit that Playwright browser. A staging run drives Chromium alone.
+ *   --parts 1 to PARTS_MAX sets how many parts run side by side.
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -556,6 +571,7 @@ export function parseArgs(argv) {
     '--run',
     '--shots',
     '--browser',
+    '--parts',
   ])
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -581,6 +597,10 @@ export function parseArgs(argv) {
         if (!BROWSERS.includes(value))
           throw new UsageError(`--browser takes one of ${BROWSERS.join(', ')}.`)
         o.browser = value
+      } else if (arg === '--parts') {
+        if (!/^[1-9][0-9]?$/.test(value) || Number(value) > PARTS_MAX)
+          throw new UsageError(`--parts takes a whole number from 1 to ${PARTS_MAX}.`)
+        o.parts = Number(value)
       } else o[arg.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value
     } else throw unknownArgument(arg)
   }
@@ -588,6 +608,7 @@ export function parseArgs(argv) {
   if (o.run && !o.cleanup) throw new UsageError('--run is for --cleanup.')
   if (o.browser && o.target !== 'local') throw new UsageError('--browser is for --local.')
   o.browser ??= 'chromium'
+  o.parts ??= PARTS
   return o
 }
 
@@ -778,7 +799,9 @@ let interrupted = false
 
 /** Runs one check and records PASS or FAIL. The run continues either way.
  *  After a signal it throws without running `fn`, unless `afterSignal`
- *  says the check undoes something the step must not leave behind. */
+ *  says the check undoes something the step must not leave behind, and
+ *  `fn` that a signal stopped with an Abort throws it on, as no failure of
+ *  its own. */
 async function check(id, fn, { afterSignal = false } = {}) {
   if (interrupted && !afterSignal) throw new Abort('interrupted by a signal')
   try {
@@ -787,10 +810,11 @@ async function check(id, fn, { afterSignal = false } = {}) {
     say('PASS', id, typeof note === 'string' ? note : '')
     return true
   } catch (error) {
+    if (interrupted && error instanceof Abort) throw error
     results.fail.push(id)
     say('FAIL', id, describe(error))
     // the app's page as the step left it, with --shots
-    await shot(app, failedShot(id)).catch(() => {})
+    await shot(part().page, failedShot(id)).catch(() => {})
     return false
   }
 }
@@ -868,6 +892,185 @@ export async function within(promise, ms, what) {
     ])
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/* ------------------------------------------------------------------ parts */
+
+/** How many parts take the run's steps side by side, each with a browser
+ *  page of its own, unless --parts names another count. */
+export const PARTS = 4
+
+/** The most parts --parts takes. */
+export const PARTS_MAX = 8
+
+/** The step that runs now and its part: `part`, the part's browser context
+ *  and page, `claim`, what the step holds and shares (runPlan), and
+ *  `acquire`, the plan's way to claim more while the step runs. */
+const stepStore = new AsyncLocalStorage()
+
+/** The part that signs in, sets up, archives and cleans up, and whose page
+ *  is one of the parts a plan takes. */
+const mainPart = { context: undefined, page: undefined, open: new Set() }
+
+/** The part of the step that calls it, else the main part. */
+export const part = () => stepStore.getStore()?.part ?? mainPart
+
+/** What is wrong with `plan`, a list of steps runPlan takes, as lines: a
+ *  name that comes twice, a step that runs after a step that does not come
+ *  before it, and a claim that is not a list of names. Empty when nothing
+ *  is. */
+export function planProblems(plan) {
+  const problems = []
+  const before = new Set()
+  for (const step of plan) {
+    if (before.has(step.name)) problems.push(`${step.name} comes twice`)
+    for (const name of step.after ?? [])
+      if (!before.has(name))
+        problems.push(`${step.name} runs after ${name}, which does not come before it`)
+    for (const kind of ['holds', 'shares'])
+      if (!(step[kind] ?? []).every((name) => typeof name === 'string' && name !== ''))
+        problems.push(`${step.name} ${kind} something that is not a name`)
+    before.add(step.name)
+  }
+  return problems
+}
+
+/** Whether two claims on the run's shared state, each `{ holds, shares,
+ *  alone }`, keep their steps from running at the same time: one runs
+ *  alone, or one holds a name the other holds or shares. */
+function clash(a, b) {
+  if (a.alone || b.alone) return true
+  const touches = (claim, name) =>
+    (claim.holds ?? []).includes(name) || (claim.shares ?? []).includes(name)
+  return (
+    (a.holds ?? []).some((name) => touches(b, name)) ||
+    (b.holds ?? []).some((name) => touches(a, name))
+  )
+}
+
+/**
+ * Runs the steps of `plan` in `parts`, side by side. Each step is
+ * `{ name, fn, after, holds, shares, alone }` (planProblems), and runs in
+ * the part it starts in, which part() answers. A step starts once every
+ * step its `after` names has ended, passed or failed, and while its claim
+ * clashes with no running step's (clash). Steps start in the plan's order.
+ * A step whose `after` has ended but whose claim clashes keeps every later
+ * step that clashes with it from starting, so a step that holds what many
+ * steps share gets its turn, except a step that runs alone, which starts
+ * once nothing runs. A running step can claim more (holding, sharing).
+ * Once `stopped()` answers true no step starts. An error a step throws,
+ * such as the Abort of a failed must(), also stops the plan: the running
+ * steps end, and then the first such error is thrown, an unexpected one
+ * before an Abort. A plan that stopped before all its steps started
+ * throws an Abort too, as check() does after a signal. With one part the
+ * steps run one at a time in the plan's order. `prepare(part, step)`, when
+ * given, runs in the step's part right before it, and the step waits for
+ * it when it answers a promise.
+ */
+export async function runPlan(plan, parts, { stopped = () => false, prepare } = {}) {
+  const problems = planProblems(plan)
+  if (problems.length > 0) throw new Error(`the run's plan is wrong: ${problems.join('; ')}`)
+  const ended = new Set()
+  const started = new Set()
+  const running = new Map()
+  // claims steps asked for while they run, which no new step may clash with
+  const asked = new Set()
+  let failure = null
+  let wake
+  let changed
+  const renew = () => {
+    changed = new Promise((done) => {
+      wake = done
+    })
+  }
+  renew()
+  const change = () => {
+    wake()
+    renew()
+  }
+  const acquire = (own) => async (kind, names) => {
+    const want = { holds: kind === 'holds' ? names : [], shares: kind === 'shares' ? names : [] }
+    asked.add(want)
+    try {
+      while ([...running.values()].some((r) => r.claim !== own && clash(r.claim, want)))
+        await changed
+    } finally {
+      asked.delete(want)
+    }
+    own[kind].push(...names)
+    return () => {
+      for (const name of names) own[kind].splice(own[kind].indexOf(name), 1)
+      change()
+    }
+  }
+  const start = (step, p) => {
+    started.add(step.name)
+    const claim = {
+      holds: [...(step.holds ?? [])],
+      shares: [...(step.shares ?? [])],
+      alone: step.alone === true,
+    }
+    running.set(p, { claim })
+    stepStore
+      .run({ part: p, claim, acquire: acquire(claim) }, async () => {
+        // awaited only when it has work, so a step that claims more as it
+        // starts does so before the plan starts the next step
+        const ready = prepare?.(p, step)
+        if (ready) await ready
+        return await step.fn()
+      })
+      .catch((error) => {
+        if (failure === null || (failure instanceof Abort && !(error instanceof Abort)))
+          failure = error
+      })
+      .finally(() => {
+        running.delete(p)
+        ended.add(step.name)
+        change()
+      })
+  }
+  for (;;) {
+    if (failure === null && !stopped()) {
+      const waiting = []
+      for (const step of plan) {
+        const free = parts.find((p) => !running.has(p))
+        if (free === undefined) break
+        if (started.has(step.name) || !(step.after ?? []).every((name) => ended.has(name))) continue
+        if (step.alone) {
+          if (running.size === 0) start(step, free)
+          continue
+        }
+        const claims = [...[...running.values()].map((r) => r.claim), ...asked, ...waiting]
+        if (claims.some((claim) => clash(step, claim))) waiting.push(step)
+        else start(step, free)
+      }
+    }
+    if (running.size === 0) break
+    await changed
+  }
+  if (failure !== null) throw failure
+  if (started.size < plan.length) throw new Abort('interrupted by a signal')
+}
+
+/** Runs `fn` while the calling step of a plan holds `names` too (runPlan),
+ *  once no other running step holds or shares one of them, for a step that
+ *  needs a thing whole only for part of its time. Outside a plan it runs
+ *  `fn` at once. */
+export const holding = (names, fn) => claimWhile('holds', names, fn)
+
+/** Runs `fn` while the calling step of a plan shares `names` too, once no
+ *  other running step holds one of them (holding). */
+export const sharing = (names, fn) => claimWhile('shares', names, fn)
+
+async function claimWhile(kind, names, fn) {
+  const acquire = stepStore.getStore()?.acquire
+  if (!acquire) return await fn()
+  const release = await acquire(kind, names)
+  try {
+    return await fn()
+  } finally {
+    release()
   }
 }
 
@@ -1637,17 +1840,119 @@ async function tokenRequest(clientId, fields) {
 /* ------------------------------------------------------------ the browser */
 
 let browser
-let context
-let app
 let consent
 let callbacks
 let callbackServer
 let redirectUri
-/** The WebSocket URLs the app page opened, which name its Convex backend. */
+/** The WebSocket URLs the main part's page opened, which name its Convex
+ *  backend. */
 let appSockets = []
-/** The app page's WebSockets that are still open, whose frames
- *  recordFrames reads. */
-let openSockets = new Set()
+
+/** The page of the calling step's part (part()). Parts run side by side,
+ *  each on a page of its own, and every step names its page `app`, so this
+ *  stands in for the page of whichever part the step runs in. */
+const app = new Proxy(
+  {},
+  {
+    get(_, key) {
+      const page = part().page
+      if (!page) throw new Error('the part has no browser page')
+      const value = Reflect.get(page, key)
+      return typeof value === 'function' ? value.bind(page) : value
+    },
+  },
+)
+
+/** The size of every part's page. */
+const VIEWPORT = { width: 1360, height: 900 }
+
+/** A new page in part `p`'s context, with the run's timeouts, whose open
+ *  WebSockets `p.open` keeps for recordFrames, and which sets `p.crashed`
+ *  when it crashes. */
+async function partPage(p) {
+  const page = await p.context.newPage()
+  p.crashed = false
+  page.setDefaultTimeout(30_000)
+  page.setDefaultNavigationTimeout(90_000)
+  page.on('websocket', (ws) => {
+    p.open.add(ws)
+    ws.on('close', () => p.open.delete(ws))
+  })
+  page.on('crash', () => {
+    if (p.page === page) p.crashed = true
+  })
+  return page
+}
+
+/** Gives part `p` a new page on the app when its page crashed or closed,
+ *  before step `step` runs in it, so the crash fails the step it hit and
+ *  not every later step of the part. A page that cannot open is a FAIL,
+ *  and the step then meets the dead page. Answers nothing while the page
+ *  lives, so the step starts at once (runPlan). */
+function mendPart(p, step) {
+  if (!p.crashed && !p.page.isClosed()) return undefined
+  return openNewPage(p, step)
+}
+
+async function openNewPage(p, step) {
+  try {
+    await p.page.close().catch(() => {})
+    p.page = await partPage(p)
+    await p.page.goto(`${cfg.appOrigin}/app/~/projects`, { waitUntil: 'domcontentloaded' })
+    await p.page.waitForSelector('[data-all-nav]', { timeout: 60_000 })
+    say('NOTE', 'parts', `a part's page had crashed, so it opened a new one before ${step.name}`)
+  } catch (error) {
+    results.fail.push('parts/page')
+    say('FAIL', 'parts/page', `a part could not open a new page: ${describe(error)}`)
+  }
+}
+
+/** A part for a plan beside the main part: a browser context of its own
+ *  that takes the main part's session from its storage, kept in memory,
+ *  with a page on the app. */
+async function openPart() {
+  const storageState = await mainPart.context.storageState()
+  const p = { open: new Set() }
+  p.context = await browser.newContext({ viewport: VIEWPORT, storageState })
+  try {
+    await routeBypass(p.context)
+    p.page = await partPage(p)
+    await p.page.goto(`${cfg.appOrigin}/app/~/projects`, { waitUntil: 'domcontentloaded' })
+    await p.page.waitForSelector('[data-all-nav]', { timeout: 60_000 })
+    return p
+  } catch (error) {
+    await p.context.close().catch(() => {})
+    throw error
+  }
+}
+
+/** The main part and `count - 1` parts beside it (openPart). A part that
+ *  does not open is left out with a FAIL, so its steps run in the others. */
+async function openParts(count) {
+  const opened = await Promise.all(
+    Array.from({ length: count - 1 }, () =>
+      openPart().catch((error) => {
+        results.fail.push('parts/open')
+        say('FAIL', 'parts/open', describe(error))
+        return null
+      }),
+    ),
+  )
+  const parts = [mainPart, ...opened.filter(Boolean)]
+  say(
+    'NOTE',
+    'parts',
+    parts.length === 1
+      ? 'one part takes the steps one at a time'
+      : `${parts.length} parts take the steps side by side`,
+  )
+  return parts
+}
+
+/** Closes the parts beside the main part. */
+async function closeParts(parts) {
+  for (const p of parts) if (p !== mainPart) await p.context.close().catch(() => {})
+}
 
 /** Starts the loopback OAuth callback. Codes stay in memory. */
 async function startCallback() {
@@ -1715,20 +2020,14 @@ async function openBrowser() {
     ),
   })
   say('NOTE', 'browser', `${cfg.browser} ${browser.version()}`)
-  context = await browser.newContext({ viewport: { width: 1360, height: 900 } })
-  await routeBypass(context)
-  app = await context.newPage()
-  app.setDefaultTimeout(30_000)
-  app.setDefaultNavigationTimeout(90_000)
+  mainPart.context = await browser.newContext({ viewport: VIEWPORT })
+  await routeBypass(mainPart.context)
+  mainPart.open = new Set()
+  mainPart.page = await partPage(mainPart)
   // recorded from the first navigation on, because the app's Convex client
   // connects as soon as the page loads, before verifyTarget runs
   appSockets = []
-  openSockets = new Set()
-  app.on('websocket', (ws) => {
-    appSockets.push(ws.url())
-    openSockets.add(ws)
-    ws.on('close', () => openSockets.delete(ws))
-  })
+  mainPart.page.on('websocket', (ws) => appSockets.push(ws.url()))
 }
 
 /** Routes the Vercel bypass on browser context `target`, when the run has
@@ -2316,7 +2615,7 @@ function recordFrames() {
       ws.off('framereceived', received)
     })
   }
-  for (const ws of openSockets) listen(ws)
+  for (const ws of part().open) listen(ws)
   app.on('websocket', listen)
   return {
     frames,
@@ -3391,6 +3690,29 @@ const GROUP_STATUS = 'status cannot be set on a task with subtasks, so update it
 
 /** The state the checks share. */
 const run = {}
+
+/** What the run's steps share on the deployment, as the plan's claims name
+ *  it (runPlan). A step holds a thing when it checks it whole, as a count
+ *  or a full list, or would race another step over it, and shares it when
+ *  it changes it in a way only a step that holds it notices. */
+export const SHARED = {
+  mTasks: "the active tasks of the run's project",
+  mArchived: "the archived tasks of the run's project",
+  mMilestones: "the milestones of the run's project",
+  taggedProjects: 'the live projects with the run tag that the Standard agent reads',
+  taggedTeams: 'the teams with the run tag',
+  runTeam: "the run's team, its members and its grants on the run's project",
+  labels: "the organization's labels and the tasks they are on",
+  alphaGrants: "Alpha's grants and the people who read it",
+  tokens: "Nora's personal tokens with the run tag",
+  deleted: "Deleted items of the run's project",
+  counts: "the organization's overview counts, which an archive, a restore or a delete regroups",
+  favorites: "Nora's star on the run's project",
+  prefs: "Nora's view preferences, which every load of the app saves whole, as it read them",
+  noraInbox: "Nora's Inbox and her item of t0",
+  stdInbox: "the Standard agent's Inbox",
+  secondProject: "the run's second project, or the project a step makes in its place",
+}
 
 /** Whether `cred` may write `project` (one of run.projects). */
 function writes(cred, project) {
@@ -5306,19 +5628,25 @@ async function threadPageChecks() {
   const comments = []
   let changes = 0
   const made = await check('thread-pages/setup', async () => {
-    task = await restOk(w, 'POST', '/tasks', {
-      project: run.projects.A.id,
-      title: `${run.tag} thread pages`,
-    })
+    task = await sharing([SHARED.mTasks], () =>
+      restOk(w, 'POST', '/tasks', {
+        project: run.projects.A.id,
+        title: `${run.tag} thread pages`,
+      }),
+    )
     run.created.push(task)
     const count = THREAD_PAGE.comments + 10
     // One profile posts at most LIMITS.commentRate.max comments on a task in
     // any 60 seconds, so each post past them waits until the post that many
     // before it is a minute old, timed from after its answer, with a margin.
+    // The posts take minutes while other parts run, so a signal ends the
+    // waits rather than the step's end, which would hold up the cleanup.
     const posted = []
     for (let n = 1; n <= count; n++) {
       const earlier = posted[posted.length - LIMITS.commentRate.max]
-      if (earlier !== undefined) await sleep(Math.max(0, earlier + 61_000 - Date.now()))
+      const due = earlier === undefined ? 0 : earlier + 61_000
+      while (!interrupted && Date.now() < due) await sleep(Math.min(500, due - Date.now()))
+      if (interrupted) throw new Abort('interrupted by a signal')
       comments.push(
         (await restOk(w, 'POST', `/tasks/${task.key}/comments`, { body: `${run.tag} thread ${n}` }))
           .id,
@@ -5327,15 +5655,19 @@ async function threadPageChecks() {
     }
     // Each label a PATCH adds or removes writes its own history row, so
     // putting all of them on and taking them off again fills the history
-    // with few requests.
-    const labels = (await readOk(w, `/labels?limit=${LIMITS.labels.max}`)).labels.map((l) => l.id)
-    expect(labels.length > 0, 'the organization has no labels to put on the task')
-    const rounds = Math.ceil((THREAD_PAGE.history + 10) / (2 * labels.length))
-    for (let i = 0; i < rounds; i++) {
-      await restOk(w, 'PATCH', `/tasks/${task.key}`, { add_labels: labels })
-      await restOk(w, 'PATCH', `/tasks/${task.key}`, { remove_labels: labels })
-    }
-    changes = 1 + rounds * 2 * labels.length
+    // with few requests. The labels stay held meanwhile: a label another
+    // step deletes would fail a PATCH, and one whose tasks a step counts
+    // would count this one.
+    changes = await holding([SHARED.labels], async () => {
+      const labels = (await readOk(w, `/labels?limit=${LIMITS.labels.max}`)).labels.map((l) => l.id)
+      expect(labels.length > 0, 'the organization has no labels to put on the task')
+      const rounds = Math.ceil((THREAD_PAGE.history + 10) / (2 * labels.length))
+      for (let i = 0; i < rounds; i++) {
+        await restOk(w, 'PATCH', `/tasks/${task.key}`, { add_labels: labels })
+        await restOk(w, 'PATCH', `/tasks/${task.key}`, { remove_labels: labels })
+      }
+      return 1 + rounds * 2 * labels.length
+    })
     return `${task.key} with ${count} comments and ${changes} changes`
   })
   if (!made) {
@@ -5391,7 +5723,9 @@ async function threadPageChecks() {
     if (created) eq(r.created, created, 'the created row REST answered')
     return `${r.count} rows in 2 pages`
   })
-  await earlierThreadChecks(task, comments, { created, newest, ids }, changes)
+  await sharing([SHARED.prefs], () =>
+    earlierThreadChecks(task, comments, { created, newest, ids }, changes),
+  )
 }
 
 /** Whether a task's thread of `comments` comments and `changes` changes
@@ -7074,8 +7408,7 @@ export function imageDownloads(ids) {
  *  the task afresh at 1440 by 8000, where the description's box (32vh, its
  *  cap on a wide window) is tall enough that all six are near at once, and
  *  the most downloads in flight must be IMAGE_DOWNLOADS, reached and not
- *  passed. A phone's box is at most 400 pixels tall, which holds two. It deletes the task over REST. It runs after
- *  ui/attachment-upload. */
+ *  passed. A phone's box is at most 400 pixels tall, which holds two. It deletes the task over REST. */
 async function descriptionImagesCheck() {
   const w = run.creds.writeToken
   const { A } = run.projects
@@ -7281,7 +7614,7 @@ async function phoneSelectsCheck() {
         // at phone size, since the step's own picture comes after the
         // viewport went back
         if (found.length > 0)
-          await shot(app, `${failedShot(PHONE_SELECTS_STEP)}-${path.replaceAll('/', '-')}`)
+          await shot(part().page, `${failedShot(PHONE_SELECTS_STEP)}-${path.replaceAll('/', '-')}`)
         problems.push(...found)
       }
       expect(problems.length === 0, problems.join('; '))
@@ -8183,9 +8516,9 @@ async function inboxFeedCheck() {
   if (!(await alertsCan(INBOX_FEED_STEP))) return
   await check(INBOX_FEED_STEP, async () => {
     const origin = cfg.appOrigin
-    await context.grantPermissions(['notifications'], { origin })
+    await part().context.grantPermissions(['notifications'], { origin })
     await app.goto('about:blank')
-    const page = await context.newPage()
+    const page = await part().context.newPage()
     let note = null
     let back = null
     const sent = []
@@ -8306,7 +8639,7 @@ async function inboxFeedCheck() {
       await removeInboxRow(page, t0)
       note = `one alert for the mention from ${INBOX_FEED_QUERY}, tagged with its message, and one summary after the dropped socket, asked before any claim`
     } finally {
-      await context.clearPermissions()
+      await part().context.clearPermissions()
       await page.close()
       back = await showApp().then(
         () => null,
@@ -8724,7 +9057,7 @@ export function freePastMilestoneWeek(milestones, today, weekStart) {
  *  saved with Save reaches GET /projects/M, and its Delete, pressed twice,
  *  leaves GET /projects/M without it. The milestones live on M, so the
  *  cleanup that deletes M removes any a failure left. It runs while M is
- *  active, after ui/settings-projects. */
+ *  active. */
 async function milestoneWindowCheck() {
   const w = run.creds.writeToken
   const { M } = run.projects
@@ -9222,7 +9555,7 @@ export const LABELS_EXPECTED = {
  *  longer lists. A count reads Counting… only while a label count backfill
  *  runs on the deployment, and the step then fails with that reason. The
  *  sweep finds a label a failure left by its tag. It runs while the run's
- *  tasks are active, after ui/overview. */
+ *  tasks are active. */
 async function settingsLabelsCheck() {
   const w = run.creds.writeToken
   await check(LABELS_STEP, async () => {
@@ -9387,9 +9720,8 @@ export function tookMutation(text, requestId) {
  *  and a failure clears the filter and Team sync's scope in a `finally`.
  *  There a grant the step may have left goes as a check of its own
  *  (`ui/roster-parts/revoke`), so the run counts a grant it could not
- *  remove among its failures. It writes that one task. It runs after
- *  ui/settings-teams and before the run archives M, and needs a backend
- *  from this release on. */
+ *  remove among its failures. It writes that one task. It runs before the
+ *  run archives M, and needs a backend from this release on. */
 async function rosterPartsCheck() {
   const w = run.creds.writeToken
   const { M, A } = run.projects
@@ -9674,8 +10006,8 @@ export const TEAMS_EXPECTED = { none: '0 members', one: '1 member' }
  *  agent with two presses and no window, which leaves a count of 0, and
  *  deletes the team from the list with two presses, after which GET
  *  /teams/{id} answers 404. The sweep finds a team a failure left by its
- *  tag. It runs after ui/settings-labels, and needs a backend from the
- *  release whose app reads the team pages from the server or later.
+ *  tag. It needs a backend from the release whose app reads the team
+ *  pages from the server or later.
  *  Against an older one Settings › Teams cannot load, and the step fails
  *  waiting for its ok state. */
 async function settingsTeamsCheck() {
@@ -9854,9 +10186,9 @@ export function selectedCreatorsStarts(admins) {
  *  under Standard users, every active standard user, each in name order,
  *  agents marked. REST does not carry the per-user right, so under
  *  Selected users the step checks the admins the line names, the first
- *  two (selectedCreatorsStarts), and says so. It runs after
- *  ui/settings-labels, while the run's agents hold their keys, and needs a
- *  backend from the release whose app reads Settings › Users from the
+ *  two (selectedCreatorsStarts), and says so. It runs after the run
+ *  revoked the Default key, while the run's agents hold their keys, and
+ *  needs a backend from the release whose app reads Settings › Users from the
  *  server; against an older one the page cannot load and the step fails
  *  waiting for it. */
 async function settingsUsersCheck() {
@@ -9937,8 +10269,8 @@ export const REASSIGN_PEOPLE_QUERY = 'accessRemovals:reassignChoices'
  *  would take no task out of sight and open no window. Without an N it makes
  *  a tagged top-level project of its own (run.projects.R), which the cleanup
  *  deletes and the sweep finds by its tag. The task goes to run.created. It
- *  runs while the run's projects are active, after ui/settings-teams, and
- *  needs a backend from the release of the removal window or later. Against
+ *  runs while the run's projects are active, and needs a backend from the
+ *  release of the removal window or later. Against
  *  an older one the press cannot read the preview, so the window never opens
  *  and the step fails waiting for it. */
 async function removalWindowCheck() {
@@ -10614,8 +10946,8 @@ export const BILLING_STORAGE_EXPECTED = {
  *  the deployment's totals are counted and that the page reads them. The
  *  file is deleted over REST at the end, also after a failure, and the
  *  cleanup, which deletes M, takes the sub-project and its task. It runs
- *  while the run's projects are active, after ui/removal-window, and needs
- *  a backend from the release that ships billing.usageFigures and
+ *  while the run's projects are active, and needs a backend from the
+ *  release that ships billing.usageFigures and
  *  billing.details. Against an older one the page cannot read its details
  *  or its usage and the step fails waiting for them. */
 async function billingStorageCheck() {
@@ -11890,7 +12222,7 @@ async function orgExportCheck() {
     // the downloads the page starts, by the link way
     const downloads = []
     const onDownload = (download) => downloads.push(download)
-    await context.addInitScript(ORG_EXPORT_PICKER)
+    await part().context.addInitScript(ORG_EXPORT_PICKER)
     try {
       await evaluate(app, (flag) => sessionStorage.setItem(flag, '1'), ORG_EXPORT_PICKER_FLAG)
       await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/settings/org-general`, {
@@ -12610,7 +12942,7 @@ async function projectPickerCheck(tasks) {
   })
 }
 
-/** The description of the archived task Search opens (archiveChecks). */
+/** The description of the archived task Search opens (archivedTaskChecks). */
 const archivedNotes = () => `${run.tag} notes kept with the archived task`
 
 /** Main Search in the browser finds `active`, an active task the run made,
@@ -12759,13 +13091,16 @@ async function taskLinkCheck(target, active) {
   })
 }
 
-/** Archived task lists need a project and page with a cursor; archived
- *  projects are listed first (#128). Archives the run's project at the end. */
-async function archiveChecks() {
+/** Archived task lists need a project and page with a cursor (#128): three
+ *  archived tasks of the run's own across Alpha and Zulu, which
+ *  run.archived keeps for the archive of the run's project, and the lists,
+ *  pages and searches that read them while the project is active. */
+async function archivedTaskChecks() {
   const w = run.creds.writeToken
   const { M, A, Z } = run.projects
   // three archived tasks across both sub-projects
   const archived = []
+  run.archived = archived
   const archivedTasks = []
   const made = await check('archived-lists/setup', async () => {
     for (const [p, n] of [
@@ -12917,8 +13252,15 @@ async function archiveChecks() {
       TASK_LINK_STEP,
     ])
       skip(id, 'the three archived tasks could not be made')
+}
 
-  // Archive the project, find it among archived projects, then read its tasks.
+/** Archives the run's project, finds it among the archived projects, then
+ *  reads its tasks, the archived ones of archivedTaskChecks among them;
+ *  archived projects are listed first (#128). */
+async function archivedProjectChecks() {
+  const w = run.creds.writeToken
+  const { M, A, Z } = run.projects
+  const archived = run.archived ?? []
   await check('archived-projects/archive', async () => {
     const p = await restOk(w, 'PATCH', `/projects/${M.id}`, { archived: true })
     eq(p.archived, true, 'archived')
@@ -13689,8 +14031,8 @@ async function billingPauseChecks() {
   }
 }
 
-/** Every check of the merged task and project facts, the live group rule
- *  and the billing pause. */
+/** Every check of the merged task and project facts and the live group
+ *  rule. */
 async function factChecks() {
   const f = await factsFixture()
   if (!f) {
@@ -13702,8 +14044,6 @@ async function factChecks() {
     await delayChecks(f)
     await liveTaskChecks(f)
   }
-  if (run.projects.N1) await billingPauseChecks()
-  else skipProbe('billing-pause-leave', 'the second project could not be made')
 }
 
 /* --------------------------------------------------------------- the run */
@@ -13934,7 +14274,7 @@ async function authorize(clientId, clientName, allowChanges) {
     prompt: 'consent',
     resource: oauth.resource,
   }).toString()
-  consent ??= await context.newPage()
+  consent ??= await mainPart.context.newPage()
   consent.setDefaultTimeout(30_000)
   consent.setDefaultNavigationTimeout(90_000)
   await consent.goto(url.toString(), { waitUntil: 'domcontentloaded' })
@@ -14010,9 +14350,9 @@ async function purgeDeletedCheck() {
   })
 }
 
-async function main() {
+/** Every credential's identity over REST and MCP. */
+async function identityChecks() {
   const c = run.creds
-  // every credential: identity and reads
   for (const cred of [
     c.writeToken,
     c.readToken,
@@ -14023,23 +14363,12 @@ async function main() {
     c.oauthRead,
   ])
     await checkIdentity(cred)
-  // writes: the full lifecycle where allowed
-  run.created.push(run.t0, run.tz)
-  await restLifecycle(c.writeToken, 'write token')
-  await mcpLifecycle(c.writeToken, 'write token')
-  await restLifecycle(c.stdKey, 'Standard agent')
-  await mcpLifecycle(c.stdKey, 'Standard agent')
-  await mcpLifecycle(c.oauthWrite, 'OAuth write connection')
-  for (const cred of [c.writeToken, c.readToken, c.stdKey, c.viewerKey, c.oauthWrite, c.oauthRead])
-    await checkReads(cred)
-  // refusals
-  await checkReadOnly(c.readToken, PERSON_READ_ONLY)
-  await checkReadOnly(c.viewerKey, VIEWER_READ_ONLY)
-  await checkReadOnly(c.oauthRead, null)
-  await checkOtherProject(c.stdKey)
-  // files over REST and MCP
-  await uploadChecks()
-  // revoke one agent key mid-run: it stops, the agent's other key does not
+}
+
+/** Revokes one of the Standard agent's keys in the app mid-run: it stops,
+ *  and the agent's other key does not. */
+async function defaultKeyChecks() {
+  const c = run.creds
   await check('standard-default-key/ui/revoke', () =>
     revokeAgentKeyInUi(run.agents.std, 'Default key'),
   )
@@ -14051,165 +14380,337 @@ async function main() {
   await check('standard-key/still-works', async () => {
     eq((await restOk(c.stdKey, 'GET', '/me')).credential.name, c.stdKey.name, 'the other key')
   })
-  // limits and rules that merged
-  await textCapChecks()
-  await listLimitChecks()
-  await commentPageChecks()
-  await threadPageChecks()
-  await nameCapChecks()
-  await bodyCapChecks()
-  await unknownArgumentChecks()
-  await listOrderChecks()
-  await workloadPageChecks()
-  await peopleListChecks()
-  await taskDetailChecks()
-  await projectListChecks()
-  await projectDetailChecks()
-  await inboxChecks()
-  await subtaskRuleChecks()
-  // task and project facts, the live group rule and the billing pause
-  await factChecks()
-  // the Board of the run's project, while it is active
-  await boardCheck()
-  // the task window's relation pickers, while it is active
-  await relationPickersCheck()
-  // the label picker and the @ mention popup in the same window
-  await labelMentionPickersCheck()
-  // the Overview of a sub-project of its own, while the project is active
-  await overviewCheck()
-  // the Board, a task address and the Roadmap, each on its own read, while
-  // the project is active
-  await ownReadsCheck()
-  // a task created through the Board and changed in its window at once, in
-  // a sub-project of its own, while the project is active
-  await createAnswerCheck()
-  // Settings › Labels with a label of its own on a fixture task
-  await settingsLabelsCheck()
-  // Settings › Teams and a team's page on the server's reads, with a team
-  // of its own
-  await settingsTeamsCheck()
-  // the workspace without its people and catalog parts, Team sync's teams,
-  // the Board's Assignee menu and a task's follower popover on the
-  // server's reads, while M is active
-  await rosterPartsCheck()
-  // Settings › Users with the run's Standard agent, and the creators line
-  await settingsUsersCheck()
-  // the removal window and its Reassign picker on a sub-project of its own
-  await removalWindowCheck()
-  // a refused move names who blocks it, over REST, MCP and in the Move
-  // window, on two sub-projects of its own
-  await moveBlockersCheck()
-  // a project's Settings page on the server's reads, on a sub-project of its own
-  await projectSettingsCheck()
-  // the New project and New sub-project dialogs on the server's pickers, on
-  // a project of its own
-  await projectDialogsCheck()
-  // an admin's management of a project she takes no part in, which it
-  // deletes itself, while M is active
-  await adminManagementCheck()
-  // Billing's current storage and Storage by project, with a file of its own
-  await billingStorageCheck()
-  // Billing's API calls by account and Who counts toward your bill, with
-  // the run's agents
-  await billingAccountsCheck()
-  // MCP access's two lists on the server's batches, with the run's two
-  // connections and two tokens
-  await mcpAccessListsCheck()
-  // a file attached through the task window, on an upload ticket
-  await attachmentUploadCheck()
-  // a description's images loaded near view through fetch, with a task of
-  // its own
-  await descriptionImagesCheck()
-  // the closed dropdowns of a phone show what they hold
-  await phoneSelectsCheck()
-  // Settings › Projects and Archived projects on the server's lists, on a
-  // project of its own
-  await settingsProjectsCheck()
-  // the All projects directory on the server's navigation reads, its star
-  // and its sub-project list, on its project while it is active
-  await projectDirectoryCheck()
-  // the sidebar's project tree on the server's navigation reads, a star
-  // and the scope's sub-projects, on its project while it is active
-  await sidebarProjectsCheck()
-  // startup selection: the remembered sub-project opened from the bare
-  // address after the server's check, and the project chooser once its
-  // project is archived, with a project and a sub-project of its own
-  await startupSelectionCheck()
-  // the old All projects address, which takes the startup rule, and a
-  // numbered Settings page of a project Nora only manages, opened by
-  // organization and number
-  await oldPathsCheck()
-  // Deleted items on the server's page, with tasks and a sub-project of its
-  // own, restored past 25 in steps and deleted for good
-  await deletedItemsCheck()
-  // the organization's export on the deployment's job, saved into a chosen
-  // file, unzipped and recorded, with a Deleted item of its own
-  await orgExportCheck()
-  // the Milestones window opened from the project's Overview, on a
-  // milestone of its own, while the project is active
-  await milestoneWindowCheck()
-  // the Roadmap's flags from the deployment's range read, in M's header
-  // and on M's row in My view, with a milestone and a task of its own
-  await roadmapMilestonesCheck()
-  // the Overview's Upcoming and collapsed Past from the deployment's
-  // section read, in M and in My view with `mine`, with milestones and a
-  // task of its own
-  await overviewMilestonesCheck()
-  // Team sync on the deployment's agenda, with a task of its own, while
-  // the project is active
-  await teamSyncCheck()
-  // a task's owner lists and Team sync's Mention window on the deployment's
-  // people pickers, with a sub-project and a task of its own under M
-  await ownerPickersCheck()
-  // the Inbox badge from the deployment's unread summary, and the read of
-  // a mentioned task on opening it, while t0 is active
-  await inboxBadgeCheck()
-  // an open task window's reads leave a hidden page and come back on show,
-  // with the read on open held until then, while t0 is active
-  await hiddenTaskWindowCheck()
-  // the Inbox list from the deployment's pages, with a row's actions by
-  // organization and task, while t0 is active
-  await inboxListCheck()
-  // the run's projects read by id, while M is active
-  await projectByIdsCheck()
-  // the boot, M's Board without a status column + and Team sync's scope
-  // menu with no projects part, while M is active
-  await projectsPartCheck()
-  // a desktop alert from the deployment's feed and the summary after a
-  // dropped socket, while t0 is active
-  await inboxFeedCheck()
-  // one leader tab of a browser profile, the Notification delivery control
-  // and a takeover, while t0 is active
-  await notificationDeliveryCheck()
-  // archived tasks and projects, then delete the projects in the app
-  await archiveChecks()
-  await check('cleanup/app/delete-project', async () => {
-    await deleteProjectInApp(c.writeToken, run.projects.M)
-    if (run.projects.N) await deleteProjectInApp(c.writeToken, run.projects.N)
-    if (run.projects.R) await deleteProjectInApp(c.writeToken, run.projects.R)
-    if (run.projects.L) await deleteProjectInApp(c.writeToken, run.projects.L)
-    if (run.projects.D) await deleteProjectInApp(c.writeToken, run.projects.D)
-    if (run.projects.S) await deleteProjectInApp(c.writeToken, run.projects.S)
-    for (const t of run.created)
-      eq(
-        (await rest(c.writeToken, 'GET', `/tasks/${t.id}`)).status,
-        404,
-        `task ${t.key} after its project went`,
-      )
-  })
-  if (run.team)
-    await check('cleanup/app/delete-team', async () => {
-      // the name the server holds now, which a step may have changed
-      const team = await restOk(c.writeToken, 'GET', `/teams/${run.team.id}`)
-      expect(await evaluate(app, deleteTeamInApp, { id: team.id, name: team.name }), 'refused')
-      eq((await rest(c.writeToken, 'GET', `/teams/${run.team.id}`)).status, 404, 'the team')
-    })
-  await check('cleanup/rest/no-tagged-tasks', async () => {
-    eq((await findTasks(c.writeToken, run.tag)).length, 0, 'tasks with this run tag')
-  })
-  // the projects and tasks it deleted, which wait in Deleted items
-  await purgeDeletedCheck()
-  // revoke everything in the app; the next call is refused
+}
+
+/** The billing pause checks on the run's second project (billingPauseChecks). */
+async function billingPauseStep() {
+  if (run.projects.N1) await billingPauseChecks()
+  else skipProbe('billing-pause-leave', 'the second project could not be made')
+}
+
+const S = SHARED
+
+/** The run's steps between its setup and the archive of its project, which
+ *  runPlan takes side by side, with what each needs before it and what it
+ *  holds and shares (SHARED). One part takes them in this order. The thread
+ *  step comes first: the comment rate keeps it waiting for minutes, which
+ *  makes it the longest. The billing pause runs alone, as it makes the
+ *  whole organization read-only. */
+export const BODY_PLAN = [
+  { name: 'thread-pages', fn: () => threadPageChecks() },
+  { name: 'identity', fn: () => identityChecks() },
+  {
+    name: 'write-token/rest/lifecycle',
+    fn: () => restLifecycle(run.creds.writeToken, 'write token'),
+    shares: [S.mTasks, S.mArchived],
+  },
+  {
+    name: 'write-token/mcp/lifecycle',
+    fn: () => mcpLifecycle(run.creds.writeToken, 'write token'),
+    shares: [S.mTasks, S.mArchived],
+  },
+  {
+    name: 'standard-key/rest/lifecycle',
+    fn: () => restLifecycle(run.creds.stdKey, 'Standard agent'),
+    shares: [S.mTasks, S.mArchived],
+  },
+  {
+    name: 'standard-key/mcp/lifecycle',
+    fn: () => mcpLifecycle(run.creds.stdKey, 'Standard agent'),
+    shares: [S.mTasks, S.mArchived],
+  },
+  {
+    name: 'oauth-write/mcp/lifecycle',
+    fn: () => mcpLifecycle(run.creds.oauthWrite, 'OAuth write connection'),
+    shares: [S.mTasks, S.mArchived],
+  },
+  ...['writeToken', 'readToken', 'stdKey', 'viewerKey', 'oauthWrite', 'oauthRead'].map((key) => ({
+    name: `reads/${key}`,
+    fn: () => checkReads(run.creds[key]),
+  })),
+  { name: 'read-token/refusals', fn: () => checkReadOnly(run.creds.readToken, PERSON_READ_ONLY) },
+  { name: 'viewer-key/refusals', fn: () => checkReadOnly(run.creds.viewerKey, VIEWER_READ_ONLY) },
+  { name: 'oauth-read/refusals', fn: () => checkReadOnly(run.creds.oauthRead, null) },
+  { name: 'standard-key/other-project', fn: () => checkOtherProject(run.creds.stdKey) },
+  // the Standard agent attaches files to a task Nora follows
+  { name: 'uploads', fn: () => uploadChecks(), shares: [S.mTasks, S.noraInbox] },
+  {
+    name: 'standard-default-key',
+    fn: () => defaultKeyChecks(),
+    after: ['identity'],
+    shares: [S.prefs],
+  },
+  { name: 'text-caps', fn: () => textCapChecks(), shares: [S.mTasks] },
+  { name: 'list-limits', fn: () => listLimitChecks() },
+  { name: 'comment-pages', fn: () => commentPageChecks(), shares: [S.mTasks] },
+  {
+    name: 'name-caps',
+    fn: () => nameCapChecks(),
+    holds: [S.mMilestones, S.taggedTeams],
+    shares: [S.taggedProjects, S.tokens],
+  },
+  { name: 'body-cap', fn: () => bodyCapChecks() },
+  {
+    name: 'unknown-args',
+    fn: () => unknownArgumentChecks(),
+    after: ['name-caps'],
+    holds: [S.runTeam, S.alphaGrants],
+  },
+  { name: 'task-lists', fn: () => listOrderChecks(), holds: [S.mTasks] },
+  { name: 'machine/workload-pages', fn: () => workloadPageChecks() },
+  {
+    name: 'machine/people-lists',
+    fn: () => peopleListChecks(),
+    after: ['name-caps'],
+    holds: [S.runTeam, S.taggedTeams],
+    shares: [S.labels],
+  },
+  // the Standard agent follows a task Nora then attaches files to
+  {
+    name: 'machine/task-details',
+    fn: () => taskDetailChecks(),
+    shares: [S.mTasks, S.stdInbox],
+  },
+  { name: 'machine/project-lists', fn: () => projectListChecks(), holds: [S.taggedProjects] },
+  {
+    name: 'machine/project-details',
+    fn: () => projectDetailChecks(),
+    holds: [S.mMilestones, S.alphaGrants],
+  },
+  { name: 'machine/inbox', fn: () => inboxChecks(), holds: [S.stdInbox], shares: [S.mTasks] },
+  { name: 'subtask-rule', fn: () => subtaskRuleChecks(), shares: [S.mTasks] },
+  // after the project lists, which must see no project of the Standard
+  // agent's outside the run's project, as the facts give it one
+  {
+    name: 'facts',
+    fn: () => factChecks(),
+    after: ['subtask-rule', 'machine/project-lists'],
+    holds: [S.counts],
+  },
+  {
+    name: 'billing-pause',
+    fn: () => billingPauseStep(),
+    after: ['facts', 'name-caps'],
+    alone: true,
+  },
+  { name: 'ui/board', fn: () => boardCheck(), shares: [S.prefs] },
+  // after the facts, whose counts of the second project its task would change
+  {
+    name: RELATION_STEP,
+    fn: () => relationPickersCheck(),
+    after: ['subtask-rule', 'facts'],
+    shares: [S.noraInbox, S.prefs],
+  },
+  {
+    name: LABEL_MENTION_STEP,
+    fn: () => labelMentionPickersCheck(),
+    shares: [S.labels, S.noraInbox, S.stdInbox, S.prefs],
+  },
+  {
+    name: 'ui/overview',
+    fn: () => overviewCheck(),
+    holds: [S.counts],
+    shares: [S.taggedProjects, S.mTasks, S.prefs],
+  },
+  { name: OWN_READS_STEP, fn: () => ownReadsCheck(), shares: [S.prefs, S.noraInbox] },
+  {
+    name: CREATE_ANSWER_STEP,
+    fn: () => createAnswerCheck(),
+    shares: [S.taggedProjects, S.mTasks, S.prefs],
+  },
+  {
+    name: LABELS_STEP,
+    fn: () => settingsLabelsCheck(),
+    holds: [S.labels],
+    shares: [S.stdInbox, S.prefs],
+  },
+  { name: TEAMS_STEP, fn: () => settingsTeamsCheck(), shares: [S.taggedTeams, S.prefs] },
+  {
+    name: ROSTER_PARTS_STEP,
+    fn: () => rosterPartsCheck(),
+    after: ['name-caps'],
+    shares: [S.alphaGrants, S.mTasks, S.prefs, S.noraInbox],
+  },
+  {
+    name: SETTINGS_USERS_STEP,
+    fn: () => settingsUsersCheck(),
+    after: ['standard-default-key'],
+    shares: [S.prefs],
+  },
+  // the second project's steps come after the facts, whose counts of it
+  // their tasks would change, and after the project lists, as each lets the
+  // Standard agent read a project outside the run's project
+  {
+    name: REMOVAL_STEP,
+    fn: () => removalWindowCheck(),
+    after: ['subtask-rule', 'facts', 'machine/project-lists'],
+    holds: [S.secondProject],
+    shares: [S.stdInbox, S.prefs],
+  },
+  {
+    name: MOVE_BLOCKERS_STEP,
+    fn: () => moveBlockersCheck(),
+    after: ['subtask-rule', 'facts', 'machine/project-lists'],
+    holds: [S.secondProject],
+    shares: [S.stdInbox, S.prefs],
+  },
+  {
+    name: PROJECT_SETTINGS_STEP,
+    fn: () => projectSettingsCheck(),
+    shares: [S.prefs],
+    after: ['name-caps', 'machine/project-lists', REMOVAL_STEP],
+    holds: [S.secondProject],
+  },
+  {
+    name: PROJECT_DIALOGS_STEP,
+    fn: () => projectDialogsCheck(),
+    after: ['name-caps', 'machine/project-lists'],
+    shares: [S.prefs],
+  },
+  {
+    name: ADMIN_MANAGEMENT_STEP,
+    fn: () => adminManagementCheck(),
+    after: ['machine/project-lists'],
+    shares: [S.taggedProjects, S.mTasks, S.counts, S.deleted, S.prefs],
+  },
+  {
+    name: BILLING_STORAGE_STEP,
+    fn: () => billingStorageCheck(),
+    shares: [S.taggedProjects, S.mTasks, S.prefs],
+  },
+  { name: BILLING_ACCOUNTS_STEP, fn: () => billingAccountsCheck(), shares: [S.prefs] },
+  {
+    name: MCP_ACCESS_LISTS_STEP,
+    fn: () => mcpAccessListsCheck(),
+    holds: [S.tokens],
+    shares: [S.prefs],
+  },
+  {
+    name: UPLOAD_STEP,
+    fn: () => attachmentUploadCheck(),
+    shares: [S.noraInbox, S.stdInbox, S.prefs],
+  },
+  {
+    name: DESCRIPTION_IMAGES_STEP,
+    fn: () => descriptionImagesCheck(),
+    shares: [S.mTasks, S.deleted, S.counts, S.prefs],
+  },
+  { name: PHONE_SELECTS_STEP, fn: () => phoneSelectsCheck(), shares: [S.prefs] },
+  { name: SETTINGS_PROJECTS_STEP, fn: () => settingsProjectsCheck(), shares: [S.counts, S.prefs] },
+  {
+    name: PROJECT_DIRECTORY_STEP,
+    fn: () => projectDirectoryCheck(),
+    holds: [S.favorites],
+    shares: [S.prefs],
+  },
+  {
+    name: SIDEBAR_PROJECTS_STEP,
+    fn: () => sidebarProjectsCheck(),
+    after: [PROJECT_DIRECTORY_STEP],
+    holds: [S.favorites],
+    shares: [S.prefs],
+  },
+  {
+    name: STARTUP_SELECTION_STEP,
+    fn: () => startupSelectionCheck(),
+    holds: [S.prefs],
+    shares: [S.counts],
+  },
+  {
+    name: OLD_PATHS_STEP,
+    fn: () => oldPathsCheck(),
+    after: ['machine/project-lists'],
+    shares: [S.prefs, S.counts, S.deleted],
+  },
+  {
+    name: DELETED_ITEMS_STEP,
+    fn: () => deletedItemsCheck(),
+    holds: [S.deleted],
+    shares: [S.mTasks, S.taggedProjects, S.counts, S.prefs],
+  },
+  // after Deleted items, whose search its own deleted task would answer too
+  {
+    name: ORG_EXPORT_STEP,
+    fn: () => orgExportCheck(),
+    after: [DELETED_ITEMS_STEP],
+    shares: [S.mTasks, S.deleted, S.counts, S.prefs],
+  },
+  {
+    name: MILESTONE_STEP,
+    fn: () => milestoneWindowCheck(),
+    holds: [S.mMilestones],
+    shares: [S.prefs],
+  },
+  {
+    name: ROADMAP_MILESTONES_STEP,
+    fn: () => roadmapMilestonesCheck(),
+    after: [MILESTONE_STEP],
+    holds: [S.mMilestones, S.prefs],
+    shares: [S.mTasks, S.deleted, S.counts],
+  },
+  {
+    name: OVERVIEW_MILESTONES_STEP,
+    fn: () => overviewMilestonesCheck(),
+    after: [ROADMAP_MILESTONES_STEP],
+    holds: [S.mMilestones],
+    shares: [S.mTasks, S.deleted, S.counts, S.prefs],
+  },
+  { name: TEAM_SYNC_STEP, fn: () => teamSyncCheck(), shares: [S.mTasks, S.stdInbox, S.prefs] },
+  {
+    name: OWNER_PICKERS_STEP,
+    fn: () => ownerPickersCheck(),
+    shares: [S.taggedProjects, S.mTasks, S.stdInbox, S.prefs],
+  },
+  { name: INBOX_BADGE_STEP, fn: () => inboxBadgeCheck(), holds: [S.noraInbox], shares: [S.prefs] },
+  {
+    name: HIDDEN_TASK_WINDOW_STEP,
+    fn: () => hiddenTaskWindowCheck(),
+    shares: [S.prefs],
+    after: [INBOX_BADGE_STEP],
+    holds: [S.noraInbox],
+  },
+  {
+    name: INBOX_LIST_STEP,
+    fn: () => inboxListCheck(),
+    after: [HIDDEN_TASK_WINDOW_STEP],
+    holds: [S.noraInbox],
+    shares: [S.prefs],
+  },
+  // after the steps that leave an archived project of the run
+  {
+    name: PROJECT_BY_IDS_STEP,
+    fn: () => projectByIdsCheck(),
+    after: [SETTINGS_PROJECTS_STEP, STARTUP_SELECTION_STEP],
+  },
+  { name: PROJECTS_PART_STEP, fn: () => projectsPartCheck(), shares: [S.prefs] },
+  {
+    name: INBOX_FEED_STEP,
+    fn: () => inboxFeedCheck(),
+    after: [INBOX_LIST_STEP],
+    holds: [S.noraInbox],
+    shares: [S.prefs],
+  },
+  {
+    name: NOTIFICATION_DELIVERY_STEP,
+    fn: () => notificationDeliveryCheck(),
+    shares: [S.prefs],
+    after: [INBOX_FEED_STEP],
+    holds: [S.noraInbox],
+  },
+  // last in the plan's order, as other parts have time to spare at its end
+  {
+    name: 'archived-lists',
+    fn: () => archivedTaskChecks(),
+    after: ['subtask-rule'],
+    holds: [S.mArchived],
+    shares: [S.mTasks, S.prefs],
+  },
+]
+
+/** Revokes and deletes the run's personal tokens in the app, and checks
+ *  that each next call is refused while the other token still works. */
+async function tokenRevokeChecks() {
+  const c = run.creds
   await check('read-token/ui/revoke', () => revokeTokenInUi(c.readToken.name))
   await checkRevoked(
     c.readToken,
@@ -14229,6 +14730,17 @@ async function main() {
     'this personal access token has been revoked or has expired',
     'unknown, expired or revoked MCP token',
   )
+  await check('read-token/ui/delete', () => deleteTokenInUi(c.readToken.name))
+  await check('write-token/ui/delete', () => deleteTokenInUi(c.writeToken.name))
+  await refused('write-token/deleted/rest', 'revoked', async () =>
+    restOutcome(await rest(c.writeToken, 'GET', '/me'), 401, 'unknown personal access token'),
+  )
+}
+
+/** Revokes and deletes the run's agent keys in the app, checks that each
+ *  next call is refused, and removes the agents. */
+async function agentRevokeChecks() {
+  const c = run.creds
   await check('standard-key/ui/revoke', () => revokeAgentKeyInUi(run.agents.std, c.stdKey.name))
   await checkRevoked(
     c.stdKey,
@@ -14241,6 +14753,25 @@ async function main() {
     'this agent key has been revoked',
     'unknown, revoked or deactivated agent key',
   )
+  await check('standard-agent/ui/delete-keys', async () => {
+    await deleteAgentKeyInUi(run.agents.std, 'Default key')
+    await deleteAgentKeyInUi(run.agents.std, c.stdKey.name)
+  })
+  await refused('standard-key/deleted/rest', 'revoked', async () =>
+    restOutcome(await rest(c.stdKey, 'GET', '/me'), 401, 'unknown agent key'),
+  )
+  await check('viewer-agent/ui/delete-key', () =>
+    deleteAgentKeyInUi(run.agents.viewer, 'Default key'),
+  )
+  await check('standard-agent/ui/remove', () => removeAgentInUi(run.agents.std))
+  await check('viewer-agent/ui/remove', () => removeAgentInUi(run.agents.viewer))
+}
+
+/** Deletes the run's OAuth connections in the app, and checks that each
+ *  next call and refresh is refused while the other connection still
+ *  works. */
+async function oauthRevokeChecks() {
+  const c = run.creds
   await check('oauth-read/ui/delete', () => deleteConnectionInUi(c.oauthRead.name))
   await checkRevoked(c.oauthRead, null, OAUTH_GONE)
   await check('oauth-write/still-works', async () =>
@@ -14261,24 +14792,55 @@ async function main() {
         want: '400 invalid_grant',
       }
     })
-  // delete revoked credentials and the agents in the app
-  await check('read-token/ui/delete', () => deleteTokenInUi(c.readToken.name))
-  await check('write-token/ui/delete', () => deleteTokenInUi(c.writeToken.name))
-  await refused('write-token/deleted/rest', 'revoked', async () =>
-    restOutcome(await rest(c.writeToken, 'GET', '/me'), 401, 'unknown personal access token'),
-  )
-  await check('standard-agent/ui/delete-keys', async () => {
-    await deleteAgentKeyInUi(run.agents.std, 'Default key')
-    await deleteAgentKeyInUi(run.agents.std, c.stdKey.name)
-  })
-  await refused('standard-key/deleted/rest', 'revoked', async () =>
-    restOutcome(await rest(c.stdKey, 'GET', '/me'), 401, 'unknown agent key'),
-  )
-  await check('viewer-agent/ui/delete-key', () =>
-    deleteAgentKeyInUi(run.agents.viewer, 'Default key'),
-  )
-  await check('standard-agent/ui/remove', () => removeAgentInUi(run.agents.std))
-  await check('viewer-agent/ui/remove', () => removeAgentInUi(run.agents.viewer))
+}
+
+/** The cleanup's revocations, each kind of credential on its own list in
+ *  the app, which runPlan takes side by side once the run's projects went. */
+export const REVOKE_PLAN = [
+  { name: 'personal tokens', fn: () => tokenRevokeChecks() },
+  { name: 'agent keys', fn: () => agentRevokeChecks() },
+  { name: 'OAuth connections', fn: () => oauthRevokeChecks() },
+]
+
+async function main() {
+  const c = run.creds
+  run.created.push(run.t0, run.tz)
+  const parts = await openParts(cfg.parts)
+  try {
+    await runPlan(BODY_PLAN, parts, { stopped: () => interrupted, prepare: mendPart })
+    // the archived project, then delete the projects in the app
+    await mendPart(mainPart, { name: 'the archive of the run project' })
+    await archivedProjectChecks()
+    await check('cleanup/app/delete-project', async () => {
+      await deleteProjectInApp(c.writeToken, run.projects.M)
+      if (run.projects.N) await deleteProjectInApp(c.writeToken, run.projects.N)
+      if (run.projects.R) await deleteProjectInApp(c.writeToken, run.projects.R)
+      if (run.projects.L) await deleteProjectInApp(c.writeToken, run.projects.L)
+      if (run.projects.D) await deleteProjectInApp(c.writeToken, run.projects.D)
+      if (run.projects.S) await deleteProjectInApp(c.writeToken, run.projects.S)
+      for (const t of run.created)
+        eq(
+          (await rest(c.writeToken, 'GET', `/tasks/${t.id}`)).status,
+          404,
+          `task ${t.key} after its project went`,
+        )
+    })
+    if (run.team)
+      await check('cleanup/app/delete-team', async () => {
+        // the name the server holds now, which a step may have changed
+        const team = await restOk(c.writeToken, 'GET', `/teams/${run.team.id}`)
+        expect(await evaluate(app, deleteTeamInApp, { id: team.id, name: team.name }), 'refused')
+        eq((await rest(c.writeToken, 'GET', `/teams/${run.team.id}`)).status, 404, 'the team')
+      })
+    await check('cleanup/rest/no-tagged-tasks', async () => {
+      eq((await findTasks(c.writeToken, run.tag)).length, 0, 'tasks with this run tag')
+    })
+    // the projects and tasks it deleted, which wait in Deleted items
+    await purgeDeletedCheck()
+    await runPlan(REVOKE_PLAN, parts, { stopped: () => interrupted, prepare: mendPart })
+  } finally {
+    await closeParts(parts)
+  }
   run.completed = true
 }
 
@@ -14411,7 +14973,7 @@ async function start() {
       if (interrupted) results.fail.push('interrupted')
       say('NOTE', 'run', error.message)
     }
-    await shot(app, 'failure-app')
+    await shot(mainPart.page, 'failure-app')
     await shot(consent, 'failure-consent')
   } finally {
     // the sweep needs writes, so a pause this run made goes first
@@ -14425,13 +14987,17 @@ async function start() {
       }
     // The sweep works through the app, so a browser that crashed is opened
     // and signed in again first.
-    if (!cfg.cleanup && verified && (!browser?.isConnected() || app?.isClosed()))
+    if (
+      !cfg.cleanup &&
+      verified &&
+      (!browser?.isConnected() || mainPart.page?.isClosed() || mainPart.crashed)
+    )
       try {
         await browser?.close().catch(() => {})
         consent = undefined
         await openBrowser()
         await signIn(cfg.nora)
-        say('NOTE', 'cleanup', 'the browser had closed, so the sweep signed in again')
+        say('NOTE', 'cleanup', 'the browser or its page had gone, so the sweep signed in again')
       } catch (error) {
         say('NOTE', 'cleanup', `the browser could not be opened again: ${describe(error)}`)
       }
@@ -14474,11 +15040,12 @@ async function start() {
     }
     try {
       // signOut does not wait for its request, so wait for the answer here
-      if (app && !app.isClosed()) {
-        const signedOut = app
+      const page = mainPart.page
+      if (page && !page.isClosed()) {
+        const signedOut = page
           .waitForResponse((r) => r.url().includes('/sign-out'), { timeout: 10_000 })
           .catch(() => {})
-        await evaluate(app, () => window.PLANNER?.signOut?.()).catch(() => {})
+        await evaluate(page, () => window.PLANNER?.signOut?.()).catch(() => {})
         await signedOut
       }
       await browser?.close()
