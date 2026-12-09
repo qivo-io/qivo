@@ -403,10 +403,13 @@ function bindSnapRoom(pane: HTMLDivElement) {
     const natural = last
       ? last.getBoundingClientRect().bottom - grid.getBoundingClientRect().top
       : 0
-    // Rounded up, less the noise of a zoomed measure: the browser rounds the
-    // content's height either way before it decides whether the pane
-    // scrolls, and lanes that fit must leave it nothing to scroll.
-    const fit = Math.ceil(natural - 0.01) <= pane.clientHeight
+    // The pane's height without its horizontal scrollbar, in fractions of a
+    // pixel like the lanes' own. Browsers round both heights, each in its own
+    // way, before they decide whether the pane scrolls, and lanes no taller
+    // than the pane leave none of them anything to scroll. The hundredth
+    // absorbs the noise of a zoomed measure.
+    const paneHeight = pane.getBoundingClientRect().height - (pane.offsetHeight - pane.clientHeight)
+    const fit = natural <= paneHeight + 0.01
     if (fit === fits) return
     fits = fit
     if (fits) grid.style.setProperty(SNAP_ROOM, '0px')
