@@ -8,11 +8,12 @@ sub-projects the columns have no **+**: **Swimlanes by project** and
 creates in Backlog, and **Swimlanes by assignee**, **Pooled, one board**
 and My view have none. A sub-project has a heading while it holds a task,
 unless a filter other than **Focus** matches none of its tasks, and every
-sub-project has one while such a Board holds no task at all. To add the
-first task to a sub-project without a heading, open that sub-project
-([Creating a task](./how-work-is-organized.md#creating-a-task)).
-A **+** shows only where you can add tasks. Tasks sort by priority within
-their card groups.
+sub-project has one while such a Board holds no task at all and no filter
+other than **Focus** is on. To add the first task to a sub-project without
+a heading, open that sub-project
+([Creating a task](./how-work-is-organized.md#creating-a-task)). A **+** or
+**New task** shows only where you can add tasks. Tasks sort by priority
+within their card groups.
 A Board shows one project, one sub-project or My view. An address that once
 named all projects opens as the Board's own address does
 ([All projects](./finding-your-way-around.md#all-projects)).

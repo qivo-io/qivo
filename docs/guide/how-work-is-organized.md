@@ -122,8 +122,9 @@ A Board that shows several sub-projects has no **+** in its columns.
 **Swimlanes by project** and **Side-by-side boards** have a **+** on each
 sub-project heading. A sub-project has a heading while it holds a task,
 unless a filter other than **Focus** matches none of its tasks, and every
-sub-project has one while the Board holds no task at all, so to add the
-first task to a sub-project without a heading, open that sub-project.
+sub-project has one while the Board holds no task at all and no filter
+other than **Focus** is on, so to add the first task to a sub-project
+without a heading, open that sub-project.
 **Swimlanes by assignee** and **Pooled, one board** have no **+** then;
 when you can add tasks to one of the sub-projects, an empty Board in those
 two layouts says to open a sub-project. The empty Overview of a project

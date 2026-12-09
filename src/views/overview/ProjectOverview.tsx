@@ -711,7 +711,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
   const subs = ok?.sub_projects ?? []
   const noTask = !!ok && given(anyTask)?.value === false
   const listed = noTask ? subs.slice(0, LIST_BATCH) : []
-  useProjects(listed)
+  const retryListed = useProjects(listed)
   // the one sub-project a sub-project's own Overview or a top-level
   // project's with one holds, which the empty Overview's New task creates in
   const onlySub = subs.length === 1 ? subs[0] : null
@@ -817,9 +817,16 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
         const p = P.project(id)
         return p ? [{ id, name: p.name }] : []
       })
+      // a listed sub-project the cache could not read or check is missing
+      // from the list, which then says so with Try again
+      const unread = listed.some((id) => {
+        const known = P.projectState(id)
+        return known === 'failed' || known === 'unchecked'
+      })
       const hint = [
         listed.some((id) => P.canWrite(id)) && 'Open a sub-project to add tasks.',
         subs.length > listed.length && rest,
+        unread && 'Some sub-projects could not be loaded.',
       ]
         .filter(Boolean)
         .join(' ')
@@ -830,6 +837,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           icon="chart"
           title="No tasks yet"
           hint={hint || undefined}
+          action={unread ? { label: 'Try again', onClick: retryListed } : undefined}
           projects={named}
           onProject={(id) => {
             actions.setScope(id)

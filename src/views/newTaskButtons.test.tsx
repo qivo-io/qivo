@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Snapshot } from '../store/plannerFixture.setup'
+import { NAV_UNCHECKED, projectNavStandIn } from '../store/projectNavStandIn.setup'
 import { BOARD_TEST_TIMEOUT, loadBoard, taskRow } from './boardFixture.setup'
 
 /* Where New task shows: only where the screen names the one sub-project a
@@ -13,10 +15,15 @@ import { BOARD_TEST_TIMEOUT, loadBoard, taskRow } from './boardFixture.setup'
    three sub-projects. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
-vi.mock('../lib/convex', async () => ({
-  convex: network,
-  live: (await import('../store/guard/liveDouble.setup')).liveOver(network),
+// the live double of the store that loaded last, whose project cache reads
+// a case can leave to the client's onUpdate
+const double = vi.hoisted(() => ({
+  live: null as null | { forceProjectNav(force: 'client' | null): void },
 }))
+vi.mock('../lib/convex', async () => {
+  double.live = (await import('../store/guard/liveDouble.setup')).liveOver(network)
+  return { convex: network, live: double.live }
+})
 vi.mock('../lib/auth', () => ({
   armConvexAuth: async () => true,
   authClient: {
@@ -66,6 +73,9 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
+  // the double outlives the store, so the next load answers its project
+  // cache reads itself again
+  double.live?.forceProjectNav(null)
 })
 
 /** A fresh root for the next load of a case that loads several times. */
@@ -247,9 +257,14 @@ describe("the desktop Board's New task", { timeout: BOARD_TEST_TIMEOUT }, () => 
 
 describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () => {
   /** Renders the Overview of Plan, loaded with `prepare`, its Needs
-      attention read failing. */
-  async function overview(prepare: (snap: Snapshot) => void) {
+      attention read failing, after `before` has its way with the loaded
+      Board's reads. */
+  async function overview(
+    prepare: (snap: Snapshot) => void,
+    before: (board: Awaited<ReturnType<typeof loadBoard>>) => void = () => {},
+  ) {
     const board = await loadBoard(network, prepare, { scope: 'plan' })
+    before(board)
     board.server.overview.fail = new Error('the Needs attention read fails')
     board.server.overview.failing = (query) => query === 'needs'
     const { Overview } = await import('./Overview')
@@ -285,7 +300,6 @@ describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () =>
     expect(several.setScope).toHaveBeenLastCalledWith('two')
     expect(several.setView).toHaveBeenLastCalledWith('kanban')
     await remount()
-    await remount()
     // a person who may only view them gets the list, with no word of adding
     await overview(plan(3, { empty: true, readOnly: true }))
     expect(message()).toBe('No tasks yet')
@@ -309,6 +323,49 @@ describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () =>
     const said = document.querySelector('[data-empty-state]')?.textContent ?? ''
     expect(said).toContain('The sidebar lists the rest.')
     expect(said).not.toContain('Open a sub-project to add tasks.')
+  })
+
+  it('says that some listed sub-projects could not be loaded, with Try again, until they are', async () => {
+    // the project cache's check of Two is refused until `checked`
+    let checked = false
+    await overview(plan(3, { empty: true }), (board) => {
+      const inner = network.onUpdate.getMockImplementation()
+      network.onUpdate.mockImplementation((ref, args, next, fail) => {
+        if (getFunctionName(ref) !== 'projectNav:byIds') return inner?.(ref, args, next, fail)
+        const answer = projectNavStandIn(
+          board.snapshot,
+          'projectNav:byIds',
+          args as { ids: string[] },
+        )
+        next(
+          checked
+            ? answer
+            : {
+                rows: answer.rows.filter((row) => row.id !== 'two'),
+                unchecked: [...answer.unchecked, 'two'],
+                message: NAV_UNCHECKED,
+              },
+        )
+        return () => {}
+      })
+      double.live?.forceProjectNav('client')
+    })
+    const choices = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-ov-choice]')]
+        .map((c) => c.dataset.ovChoice)
+        .sort()
+    expect(choices()).toEqual(['one', 'three'])
+    // must fail for a list that shows itself as complete
+    expect(document.querySelector('[data-empty-state]')?.textContent).toContain(
+      'Some sub-projects could not be loaded.',
+    )
+    checked = true
+    await click(button('Try again'))
+    await vi.waitFor(() => expect(choices()).toEqual(['one', 'three', 'two']))
+    expect(document.querySelector('[data-empty-state]')?.textContent).not.toContain(
+      'could not be loaded',
+    )
+    expect(button('Try again')).toBeUndefined()
   })
 })
 
