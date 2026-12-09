@@ -645,7 +645,8 @@ function MobileTaskBoard({
                   ? 'Try another status or adjust your filters.'
                   : info.mine
                     ? 'Tasks assigned to you will appear here.'
-                    : (view.selection?.length ?? 0) > 1
+                    : (view.selection?.length ?? 0) > 1 &&
+                        view.selection?.some((id) => P.canWrite(id))
                       ? 'Open a sub-project to add tasks.'
                       : 'Create a task to get started.'}
             </p>

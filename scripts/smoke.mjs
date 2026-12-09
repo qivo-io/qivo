@@ -107,6 +107,9 @@ const fail = async (msg) => {
 let passed = false
 let appearanceBefore = null
 let appearanceNeedsRestore = false
+// Nora's saved Board layout, which the create step changes to Swimlanes by
+// project and the cleanup puts back
+let layoutBefore = null
 
 browser = await chromium.launch({ headless: true })
 
@@ -2352,9 +2355,16 @@ try {
 
   // ---- 3. create through the real UI in A. Luma Sensor holds several
   // sub-projects, so its status columns have no +, and a sub-project
-  // heading's + opens the window on that sub-project, in Backlog.
+  // heading's + opens the window on that sub-project, in Backlog. Only
+  // Swimlanes by project and Side-by-side boards head the sub-projects.
   if (await pageA.locator('[data-status-add]').count())
     await fail("Luma Sensor's Board offers a status column + over several sub-projects")
+  // the closed switcher names the layout in a word
+  if (!(await pageA.locator('[data-group-menu]').innerText()).includes('Project')) {
+    layoutBefore = await pageA.evaluate(() => window.PLANNER.loadUI().metaViz || 'swimlanes')
+    await pageA.locator('[data-group-menu]').click()
+    await pageA.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
+  }
   const createButton = pageA.locator('[data-lane-add]').first()
   await createButton.waitFor({ timeout: 30000 })
   const subProj = await createButton.getAttribute('data-lane-add')
@@ -3046,15 +3056,23 @@ try {
   await pageB.screenshot({ path: `${SHOTS}/smoke-failure-b.png` }).catch(() => {})
 } finally {
   try {
-    if (appearanceNeedsRestore && appearanceBefore) {
+    if ((appearanceNeedsRestore && appearanceBefore) || layoutBefore) {
       const restoreContext = await browser.newContext()
       try {
         const restorePage = await restoreContext.newPage()
         await signInDemo(restorePage, demo, 'nora')
-        await restorePage.evaluate(async (original) => {
-          const { convex } = await import('/src/lib/convex.ts')
-          await convex.mutation('appearance:save', original)
-        }, appearanceBefore)
+        if (appearanceNeedsRestore && appearanceBefore)
+          await restorePage.evaluate(async (original) => {
+            const { convex } = await import('/src/lib/convex.ts')
+            await convex.mutation('appearance:save', original)
+          }, appearanceBefore)
+        if (layoutBefore)
+          await restorePage.evaluate(async (metaViz) => {
+            const P = window.PLANNER
+            P.saveUINow({ metaViz })
+            const { convex } = await import('/src/lib/convex.ts')
+            await convex.mutation('prefs:save', { profile_id: P.CURRENT_USER, prefs: P.loadUI() })
+          }, layoutBefore)
       } finally {
         await restoreContext.close()
       }

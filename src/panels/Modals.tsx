@@ -446,18 +446,17 @@ function NewIssueModal({
     >
       <MField label="Sub-project">
         <div data-new-issue-subproject={projId}>
+          {/* wraps rather than truncates, so a long project name never hides
+              the sub-project name that tells two siblings apart */}
           {place && (
-            <p
-              data-new-issue-place
-              className="flex min-w-0 items-baseline gap-1 text-base text-text-1"
-            >
+            <p data-new-issue-place className="text-base [overflow-wrap:anywhere] text-text-1">
               {place.owner && (
-                <span className="min-w-0 shrink truncate text-text-2">
-                  <ProjectName project={place.owner} />,{' '}
+                <span className="text-text-2">
+                  <ProjectName project={place.owner} wrap />,{' '}
                 </span>
               )}
-              <span className="min-w-0 truncate font-semibold">
-                <ProjectName project={place.project} />
+              <span className="font-semibold">
+                <ProjectName project={place.project} wrap />
               </span>
             </p>
           )}

@@ -703,13 +703,20 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
   else if (summaryAnswer?.state === 'over_budget') state = 'over_budget'
   else state = read.summary.current ? 'ok' : 'refreshing'
   const ok = summaryAnswer?.state === 'ok' ? summaryAnswer : null
-  // the one sub-project the scope holds, a sub-project's own Overview's or
-  // a top-level project's only one, which the empty Overview's New task
-  // creates in; named so the project cache answers whether it is writable
-  const onlySub = ok?.sub_projects?.length === 1 ? ok.sub_projects[0] : null
-  useProjects([onlySub])
   const counts = shownOf(read.summary, (s) => s.counts)
   const anyTask = shownOf(read.summary, (s) => s.any_task)
+  // the scope's sub-projects as the summary names them; while it holds no
+  // task, the first LIST_BATCH are named, so the project cache answers
+  // their names and whether the person may write in them for the empty note
+  const subs = ok?.sub_projects ?? []
+  const noTask = !!ok && given(anyTask)?.value === false
+  const listed = noTask ? subs.slice(0, LIST_BATCH) : []
+  useProjects(listed)
+  // the one sub-project a sub-project's own Overview or a top-level
+  // project's with one holds, which the empty Overview's New task creates in
+  const onlySub = subs.length === 1 ? subs[0] : null
+  // where the phone and the desktop list every project
+  const rest = mobile ? 'The Projects tab lists the rest.' : 'The sidebar lists the rest.'
   const c = given(counts)
   const tasksLeft = c
     ? c.leaves.backlog + c.leaves.todo + c.leaves.progress + c.leaves.review
@@ -795,7 +802,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           onAction={() => actions.newProject({ parent: info.id })}
         />
       )
-    else if (given(anyTask)?.value === false && onlySub !== null)
+    else if (noTask && onlySub !== null)
       emptyNote = (
         <EmptyState
           icon="chart"
@@ -804,13 +811,12 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           onAction={() => actions.newIssue({ project: onlySub })}
         />
       )
-    else if (given(anyTask)?.value === false) {
-      // the sub-projects the Needs attention answer's health table lists
-      const table = needsAnswer?.health
-      const subs = (table?.rows ?? []).slice(0, LIST_BATCH).map((row) => ({
-        id: row.project_id,
-        name: P.project(row.project_id)?.name ?? row.name,
-      }))
+    else if (noTask && listed.some((id) => P.canWrite(id))) {
+      // the listed sub-projects the project cache has named
+      const named = listed.flatMap((id) => {
+        const p = P.project(id)
+        return p ? [{ id, name: p.name }] : []
+      })
       emptyNote = (
         <ViewNote
           hooks="ov"
@@ -818,18 +824,18 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           icon="chart"
           title="No tasks yet"
           hint={
-            table && table.total > subs.length
-              ? 'Open a sub-project to add tasks. The sidebar lists the rest.'
+            subs.length > listed.length
+              ? `Open a sub-project to add tasks. ${rest}`
               : 'Open a sub-project to add tasks.'
           }
-          projects={subs}
+          projects={named}
           onProject={(id) => {
             actions.setScope(id)
             actions.setView('kanban')
           }}
         />
       )
-    }
+    } else if (noTask) emptyNote = <EmptyState icon="chart" title="No tasks yet" />
   }
   const replaced = note ?? emptyNote
   const alone = replaced !== null && !ms.stands

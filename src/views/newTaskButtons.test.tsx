@@ -210,7 +210,7 @@ describe("the desktop Board's New task", { timeout: BOARD_TEST_TIMEOUT }, () => 
     }
   })
 
-  it('offers no New task to a person who may only view the sub-project', async () => {
+  it('offers no New task, and points nowhere to add tasks, to a person who may only view the sub-projects', async () => {
     await (await loadBoard(network, plan(1, { readOnly: true }), { scope: 'plan' })).render(root)
     expect(document.querySelectorAll('[data-card]')).toHaveLength(1)
     expect(statusAdds()).toEqual([])
@@ -221,6 +221,16 @@ describe("the desktop Board's New task", { timeout: BOARD_TEST_TIMEOUT }, () => 
     ).render(root)
     expect(message()).toBe('No tasks yet')
     expect(button('New task')).toBeUndefined()
+    await remount()
+    await (
+      await loadBoard(network, plan(3, { empty: true, readOnly: true }), {
+        scope: 'plan',
+        metaViz: 'pool',
+      })
+    ).render(root)
+    expect(message()).toBe('No tasks yet')
+    // must fail for a hint that sends a viewer to add tasks
+    expect(document.querySelector('[data-empty-state]')?.textContent).toBe('No tasks yet')
   })
 
   it('offers no New task in My view, whose lanes and boards name top-level projects', async () => {
@@ -236,9 +246,12 @@ describe("the desktop Board's New task", { timeout: BOARD_TEST_TIMEOUT }, () => 
 })
 
 describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () => {
-  /** Renders the Overview of Plan, loaded with `prepare`. */
+  /** Renders the Overview of Plan, loaded with `prepare`, its Needs
+      attention read failing. */
   async function overview(prepare: (snap: Snapshot) => void) {
     const board = await loadBoard(network, prepare, { scope: 'plan' })
+    board.server.overview.fail = new Error('the Needs attention read fails')
+    board.server.overview.failing = (query) => query === 'needs'
     const { Overview } = await import('./Overview')
     const actions = {
       setScope: vi.fn(),
@@ -254,7 +267,7 @@ describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () =>
     return actions
   }
 
-  it('offers New task in a project of one sub-project, and lists several to open in its place', async () => {
+  it('offers New task in a project of one sub-project, and lists several to open in its place from the summary alone', async () => {
     const one = await overview(plan(1, { empty: true }))
     expect(message()).toBe('No tasks yet')
     await click(button('New task'))
@@ -271,6 +284,11 @@ describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () =>
     await click(document.querySelector('[data-ov-choice="two"]'))
     expect(several.setScope).toHaveBeenLastCalledWith('two')
     expect(several.setView).toHaveBeenLastCalledWith('kanban')
+    await remount()
+    // a person who may only view them is pointed nowhere
+    await overview(plan(3, { empty: true, readOnly: true }))
+    expect(message()).toBe('No tasks yet')
+    expect(document.querySelector('[data-empty-state]')?.textContent).toBe('No tasks yet')
   })
 })
 
@@ -305,6 +323,22 @@ describe("the phone's New task", { timeout: BOARD_TEST_TIMEOUT }, () => {
         await click(add)
         expect(newIssue, what).toHaveBeenLastCalledWith({ project: names })
       }
+      await remount()
+    }
+  })
+
+  it('points the empty task list of several sub-projects to one only where the person may write in one', async () => {
+    phone = true
+    for (const [readOnly, points] of [
+      [false, true],
+      [true, false],
+    ] as const) {
+      await (
+        await loadBoard(network, plan(3, { empty: true, readOnly }), { scope: 'plan', phone: true })
+      ).render(root)
+      const empty = document.querySelector('[data-empty-state]')?.textContent ?? ''
+      expect(empty, String(readOnly)).toContain('No tasks here')
+      expect(empty.includes('Open a sub-project to add tasks.'), String(readOnly)).toBe(points)
       await remount()
     }
   })

@@ -562,9 +562,10 @@ export async function runDemoSmoke(env = process.env) {
       .getByRole('radio', { name: 'Board', exact: true })
       .click()
     await pageA.locator('[data-workspace-view="kanban"]').waitFor({ timeout: 30_000 })
-    // Luma Sensor holds several sub-projects, so a sub-project heading's +
-    // opens New task on that sub-project
-    await pageA.locator('[data-lane-add]').first().click()
+    // Luma Sensor holds several sub-projects, so the status column + of its
+    // sub-project Electronics, which every layout shows, opens New task
+    await pageA.locator('aside').getByText('Electronics', { exact: true }).click()
+    await pageA.locator('[data-status-add="todo"]').click()
     const dialog = pageA.getByRole('dialog', { name: 'New task', exact: true })
     const title = `Private demo smoke ${randomUUID().slice(0, 8)}`
     await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill(title)
@@ -678,7 +679,8 @@ export async function runDemoSmoke(env = process.env) {
     // Visit A remains open with an unsaved dialog, proving expiration unmounts
     // drafts and cached content without a final save or a user gesture.
     await pageA.keyboard.press('Escape')
-    await pageA.locator('[data-lane-add]').first().click()
+    // still on Electronics, which holds the new task
+    await pageA.locator('[data-status-add="todo"]').click()
     const abandonedDraft = 'Unsaved private demo draft'
     await pageA
       .getByRole('dialog', { name: 'New task', exact: true })

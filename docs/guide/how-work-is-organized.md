@@ -119,12 +119,14 @@ status; other entry points start in Backlog. Creating in **In Review** sets
 Remaining to the project's review time ([Review time](./will-it-be-ready-in-time-the-delay-status.md#review-time)).
 
 A Board that shows several sub-projects has no **+** in its columns.
-**Swimlanes by project** and **Side-by-side boards** keep the **+** on each
-sub-project heading, also while the Board holds no task. **Swimlanes by
-assignee** and **Pooled, one board** have no **+** then, and an empty one
-says to open a sub-project. The empty Overview of a project with several
-sub-projects lists them to open. **My view** has no **New task** and no
-**+**.
+**Swimlanes by project** and **Side-by-side boards** have a **+** on each
+sub-project heading. A sub-project has a heading while it holds a task, and
+every sub-project has one while the Board holds no task at all, so to add
+the first task to a sub-project without a heading, open that sub-project.
+**Swimlanes by assignee** and **Pooled, one board** have no **+** then.
+When you can add tasks to one of the sub-projects, an empty Board in those
+two layouts says to open a sub-project, and the empty Overview lists the
+sub-projects to open. **My view** has no **New task** and no **+**.
 
 On a phone, **New task** in the header creates a task in the sub-project you
 are in, or in a project's only sub-project, where you can add tasks to it.

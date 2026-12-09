@@ -1168,10 +1168,19 @@ function KanbanBoard({
           onAction={() => actions.newIssue({ project: onlySub })}
         />
       )
-    // several sub-projects: the layouts that head them show the Board
+    // several sub-projects: the layouts that head them show the Board, and
+    // the others point a person who may write in one of them there
     if (!headsEvery || (!swimlanes && !sideBoards))
       return (
-        <EmptyState icon="board" title="No tasks yet" hint="Open a sub-project to add tasks." />
+        <EmptyState
+          icon="board"
+          title="No tasks yet"
+          hint={
+            view.selection?.some((id) => P.canWrite(id))
+              ? 'Open a sub-project to add tasks.'
+              : undefined
+          }
+        />
       )
   }
   // a filter that matches nothing keeps the status columns standing (empty)
