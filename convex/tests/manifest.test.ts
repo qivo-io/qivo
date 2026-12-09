@@ -641,6 +641,7 @@ orgRemovals:recordExport mutation public {"type":"object","value":{"org_id":{"fi
 orgRemovals:recordRequest mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"auth_user_id":{"fieldType":{"type":"string"},"optional":false}}}
 orgRemovals:recover mutation internal {"type":"object","value":{}}
 orgRemovals:request action public {"type":"object","value":{"confirm":{"fieldType":{"type":"string"},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
+orgRemovals:retryCustomerDeletion action internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"attempt":{"fieldType":{"type":"number"},"optional":false}}}
 orgRemovals:sendNotice action internal {"type":"object","value":{"notice_key":{"fieldType":{"type":"string"},"optional":false},"attempt":{"fieldType":{"type":"number"},"optional":true}}}
 orgRemovals:startNoCheckout mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 orgRemovals:state query public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}

@@ -131,6 +131,11 @@ const noCheckoutCandidateRef = makeFunctionReference<
 const startNoCheckoutRef = makeFunctionReference<'mutation', OrgArg, boolean>(
   'orgRemovals:startNoCheckout',
 )
+const retryCustomerDeletionRef = makeFunctionReference<
+  'action',
+  OrgArg & { attempt: number },
+  null
+>('orgRemovals:retryCustomerDeletion')
 const recordRequestRef = makeFunctionReference<
   'mutation',
   { org_id: string; auth_user_id: string },
@@ -197,13 +202,38 @@ async function checkoutOpen(
   return false
 }
 
-/** Deletes the Polar customer of an organization whose deletion has begun
- * and that Polar lists no subscription for, with its personal data. A
- * failure is logged and the deletion goes on without it. */
-async function deleteUnbilledCustomer(orgId: string): Promise<void> {
+// The waits after a failed try, so the later tries come about an hour and
+// about a day after the first.
+const CUSTOMER_RETRY_MS = [60 * 60_000, 23 * 60 * 60_000]
+
+/** Deletes, with Polar's anonymize option, the Polar customer of an
+ * organization whose deletion has begun and that Polar listed no
+ * subscription for. Every try after the first asks Polar again and deletes
+ * nothing while it lists a subscription. A failed try is scheduled again
+ * (CUSTOMER_RETRY_MS), and the last is logged. The organization's deletion
+ * never waits for it. */
+async function deleteUnbilledCustomer(
+  ctx: Pick<ActionCtx, 'scheduler'>,
+  orgId: string,
+  attempt = 1,
+): Promise<void> {
   try {
+    if (attempt > 1 && (await listPolarSubscriptions(orgId)).length > 0) {
+      console.warn('Polar customer of a deleted organization kept for its subscription', {
+        org_id: orgId,
+      })
+      return
+    }
     await deletePolarCustomer(orgId)
   } catch (error) {
+    const wait = CUSTOMER_RETRY_MS[attempt - 1]
+    if (wait !== undefined) {
+      await ctx.scheduler.runAfter(wait, retryCustomerDeletionRef, {
+        org_id: orgId,
+        attempt: attempt + 1,
+      })
+      return
+    }
     console.warn('Polar customer of a deleted organization not deleted', {
       org_id: orgId,
       code: error instanceof PolarError ? error.code : undefined,
@@ -211,6 +241,18 @@ async function deleteUnbilledCustomer(orgId: string): Promise<void> {
     })
   }
 }
+
+/** Tries again to delete the Polar customer of an organization being
+ * deleted (deleteUnbilledCustomer). Billing off or Polar not configured
+ * stops it. */
+export const retryCustomerDeletion = internalAction({
+  args: { org_id: v.string(), attempt: v.number() },
+  handler: async (ctx, { org_id, attempt }): Promise<null> => {
+    if (!billingEnabled() || !polarConfigured()) return null
+    await deleteUnbilledCustomer(ctx, org_id, attempt)
+    return null
+  },
+})
 
 /** Sets the first phase, which refuses all access from here on, and starts
  * the steps. Answers whether it began the deletion. */
@@ -363,8 +405,8 @@ export const noCheckoutCandidate = internalQuery({
 
 /** Deletes an organization whose checkout deadline passed, once Polar
  * confirms it has no subscription and no checkout that is open or
- * completing, and then its Polar customer. Any doubt waits for the next
- * sweep. */
+ * completing, and then deletes its Polar customer with Polar's anonymize
+ * option (deleteUnbilledCustomer). Any doubt waits for the next sweep. */
 export const verifyNoCheckout = internalAction({
   args: orgArg,
   handler: async (ctx, { org_id }): Promise<null> => {
@@ -381,7 +423,8 @@ export const verifyNoCheckout = internalAction({
       console.warn('Checkout deadline check deferred', { org_id, error: String(error) })
       return null
     }
-    if (await ctx.runMutation(startNoCheckoutRef, { org_id })) await deleteUnbilledCustomer(org_id)
+    if (await ctx.runMutation(startNoCheckoutRef, { org_id }))
+      await deleteUnbilledCustomer(ctx, org_id)
     return null
   },
 })
@@ -421,9 +464,10 @@ export const beginDue = internalQuery({
  * lost. A deletion an admin asked for waits instead, until an admin keeps
  * the organization or the subscription ends. Missing Polar credentials or a
  * Polar error also wait. Once the deletion has begun, it deletes the Polar
- * customer of an organization that Polar lists no subscription for. One
- * with any subscription, also an ended one, keeps its customer, which holds
- * its invoices. */
+ * customer of an organization that Polar lists no subscription for, with
+ * Polar's anonymize option (deleteUnbilledCustomer). One with any
+ * subscription, also an ended one, keeps its customer, which holds its
+ * invoices. */
 export const begin = internalAction({
   args: orgArg,
   handler: async (ctx, { org_id }): Promise<null> => {
@@ -450,7 +494,7 @@ export const begin = internalAction({
       }
     }
     if ((await ctx.runMutation(markDeletingRef, { org_id })) && unbilled)
-      await deleteUnbilledCustomer(org_id)
+      await deleteUnbilledCustomer(ctx, org_id)
     return null
   },
 })

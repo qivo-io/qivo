@@ -204,8 +204,9 @@ export const finishCheckout = internalMutation({
   },
 })
 
-// The action calls this only after fetching an expired/failed session from
-// Polar. Compare the ID so a stale action cannot clear a newer checkout.
+// Callers clear only a session they read from Polar as expired or failed, or,
+// in `checkout`, an open one Polar has not linked to a customer. Compare the
+// ID so a stale action cannot clear a newer checkout.
 export const clearEndedCheckout = internalMutation({
   args: { org_id: v.string(), checkout_id: v.string() },
   handler: async (ctx, { org_id, checkout_id }) => {
@@ -247,7 +248,13 @@ export const checkout = orgAction({
         session.productId === reservation.plan.polar_product_id, badRequest(
         'Checkout ownership mismatch.',
       ))
-      if (session.status === 'expired' || session.status === 'failed') {
+      // Polar would put the payment of an open session without a customer on
+      // any customer with the admin's address, so a linked one replaces it.
+      if (
+        session.status === 'expired' ||
+        session.status === 'failed' ||
+        (session.status === 'open' && session.customerId === undefined)
+      ) {
         await ctx.runMutation(clearEndedRef, { org_id: ctx.orgId, checkout_id: session.id })
         reservation = await ctx.runMutation(reserveRef, { org_id: ctx.orgId })
         require(!reservation.checkout_id, rule(
@@ -285,6 +292,7 @@ export const checkout = orgAction({
         externalCustomerId: ctx.orgId,
         name: ctx.org_name,
         ownerEmail: ctx.email,
+        neverSubscribed: existing.length === 0,
       })
       const session = await createPolarCheckout({
         externalCustomerId: ctx.orgId,
@@ -306,6 +314,11 @@ export const checkout = orgAction({
       })
       return { url: session.url, slug: ctx.org_slug }
     } catch (error) {
+      if (error instanceof PolarError)
+        console.error('[billing] Polar did not open checkout', {
+          code: error.code,
+          status: error.status,
+        })
       await ctx
         .runMutation(finishRef, { org_id: ctx.orgId, token: reservation.token })
         .catch(() => {})

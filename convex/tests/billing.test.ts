@@ -509,6 +509,7 @@ describe('billing authority and plan versions', () => {
       status: 'open',
       product_id: productId,
       external_customer_id: f.org.id,
+      customer_id: customerId,
       seats: 5,
       min_seats: 5,
       max_seats: 5,
@@ -653,18 +654,30 @@ describe('the price on the organization form', () => {
   })
 })
 
-/* Answers the Polar calls of a first checkout of the fixture's organization
- * as Polar does: the product, its seller settings and its meters match the
- * plan, and no subscription is listed. Polar holds the organization's
- * customer once Qivo creates it, or from the start when `customer` is
- * 'exists', refuses a second one, and links a new checkout to it. With
- * 'fails once' its first creation fails. Answers each call Qivo made, with
- * the body it sent. */
+/* Answers the Polar calls of a checkout of the fixture's organization as
+ * Polar does: the product, its seller settings and its meters match the
+ * plan, and Polar lists `subscriptions` (none by default). Polar holds the
+ * organization's customer once Qivo creates it, or from the start when
+ * `customer` is 'exists', with `owner` as its owner's address (the admin's
+ * by default). It refuses a second customer, deletes the customer, and
+ * links a new checkout to it. With 'fails once' its first creation fails.
+ * It answers a saved checkout `saved` by its id. Answers each call Qivo
+ * made, with the body it sent. */
 async function polarForCheckout(
   t: T,
   f: Fixture['f'],
   planId: string,
-  { customer }: { customer?: 'exists' | 'fails once' } = {},
+  {
+    customer,
+    owner = 'admin@testbed.test',
+    subscriptions = [],
+    saved,
+  }: {
+    customer?: 'exists' | 'fails once'
+    owner?: string
+    subscriptions?: unknown[]
+    saved?: { id: string } & Record<string, unknown>
+  } = {},
 ) {
   const plan = await t.run(
     async (ctx) =>
@@ -677,6 +690,7 @@ async function polarForCheckout(
   const polarCustomer = { id: uuid(), external_id: f.org.id, type: 'team' }
   let customerExists = customer === 'exists'
   let customerFailure = customer === 'fails once'
+  let ownerEmail = owner
   const metered = (meterId: string | undefined) => ({
     id: uuid(),
     product_id: productId,
@@ -706,8 +720,18 @@ async function polarForCheckout(
         ...(init.body ? { body: JSON.parse(init.body) as Record<string, unknown> } : {}),
       })
       const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+      const notFound = () => reply({ detail: 'Not found' }, 404)
       if (url.endsWith(`/customers/external/${f.org.id}`))
-        return customerExists ? reply(polarCustomer) : reply({ detail: 'Not found' }, 404)
+        return customerExists ? reply(polarCustomer) : notFound()
+      if (url.endsWith(`/customers/external/${f.org.id}/members?role=owner&limit=1`))
+        return customerExists
+          ? reply({ items: [{ id: uuid(), role: 'owner', email: ownerEmail }] })
+          : notFound()
+      if (url.endsWith(`/customers/external/${f.org.id}?anonymize=true`)) {
+        if (init.method !== 'DELETE' || !customerExists) return notFound()
+        customerExists = false
+        return new Response(null, { status: 204 })
+      }
       if (url.endsWith('/customers/')) {
         if (customerFailure) {
           customerFailure = false
@@ -715,9 +739,14 @@ async function polarForCheckout(
         }
         if (customerExists) return reply({ detail: 'external ID taken' }, 422)
         customerExists = true
+        ownerEmail = String(
+          (JSON.parse(init.body ?? '{}') as { owner?: { email?: string } }).owner?.email,
+        )
         return reply(polarCustomer, 201)
       }
-      if (url.includes('/subscriptions/')) return reply({ items: [], pagination: { max_page: 1 } })
+      if (saved && url.endsWith(`/checkouts/${saved.id}`)) return reply(saved)
+      if (url.includes('/subscriptions/'))
+        return reply({ items: subscriptions, pagination: { max_page: 1 } })
       if (url.includes('/products/'))
         return reply({
           id: productId,
@@ -839,17 +868,100 @@ describe('the Polar customer of a checkout', () => {
     ])
   })
 
-  it('opens checkout on the customer of an organization that has one, and creates no second', async () => {
+  it('makes the admin who opens checkout the owner of the customer of an organization that never subscribed', async () => {
     const { t, f, planId } = await fixture()
     vi.stubEnv('SITE_URL', 'https://qivo.test')
-    const asked = await polarForCheckout(t, f, planId, { customer: 'exists' })
+    // an admin who opened checkout earlier and left it
+    const asked = await polarForCheckout(t, f, planId, {
+      customer: 'exists',
+      owner: 'former-admin@testbed.test',
+    })
     expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toMatchObject({
       url: 'https://sandbox.polar.sh/checkout/session',
     })
     expect(customerCalls(asked)).toEqual([
       ['GET', `/customers/external/${f.org.id}`, undefined],
+      ['GET', `/customers/external/${f.org.id}/members?role=owner&limit=1`, undefined],
+      ['DELETE', `/customers/external/${f.org.id}?anonymize=true`, undefined],
+      [
+        'POST',
+        '/customers/',
+        {
+          type: 'team',
+          external_id: f.org.id,
+          name: 'Testbed Labs',
+          owner: { email: 'admin@testbed.test' },
+        },
+      ],
       ['POST', '/checkouts/', expect.objectContaining({ external_customer_id: f.org.id })],
     ])
+  })
+
+  it.each([
+    ['whose owner is the admin, in other letters', ' Admin@Testbed.TEST ', false],
+    ['that had a subscription, whoever owns it', 'former-admin@testbed.test', true],
+  ] as const)(
+    'keeps the Polar customer of an organization %s, and opens checkout on it',
+    async (_, owner, subscribed) => {
+      const { t, f, planId } = await fixture()
+      vi.stubEnv('SITE_URL', 'https://qivo.test')
+      const asked = await polarForCheckout(t, f, planId, {
+        customer: 'exists',
+        owner,
+        subscriptions: subscribed
+          ? [JSON.parse(remote(f.org.id, { status: 'canceled', ended_at: NOW }))]
+          : [],
+      })
+      expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toMatchObject({
+        url: 'https://sandbox.polar.sh/checkout/session',
+      })
+      expect(customerCalls(asked)).toEqual([
+        ['GET', `/customers/external/${f.org.id}`, undefined],
+        ...(subscribed
+          ? []
+          : [['GET', `/customers/external/${f.org.id}/members?role=owner&limit=1`, undefined]]),
+        ['POST', '/checkouts/', expect.objectContaining({ external_customer_id: f.org.id })],
+      ])
+    },
+  )
+
+  it('replaces a saved open checkout that Polar has not linked to a customer with a linked one', async () => {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    const oldId = '66666666-6666-4666-8666-666666666666'
+    const old = {
+      id: oldId,
+      url: 'https://sandbox.polar.sh/checkout/old',
+      expires_at: iso(60),
+      status: 'open',
+      product_id: productId,
+      external_customer_id: f.org.id,
+      customer_id: null,
+      seats: 5,
+      min_seats: 5,
+      max_seats: 5,
+    }
+    const sub = (await stored(t, f.org.id))!
+    await t.run((ctx) =>
+      ctx.db.patch(sub._id, {
+        checkout_id: oldId,
+        checkout_url: old.url,
+        checkout_expires_at: old.expires_at,
+      }),
+    )
+    const asked = await polarForCheckout(t, f, planId, { saved: old })
+    expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toEqual({
+      url: 'https://sandbox.polar.sh/checkout/session',
+      slug: 'testbed',
+    })
+    expect(customerCalls(asked).map(([method, path]) => [method, path])).toEqual([
+      ['GET', `/customers/external/${f.org.id}`],
+      ['POST', '/customers/'],
+      ['POST', '/checkouts/'],
+    ])
+    const saved = await stored(t, f.org.id)
+    expect(saved?.checkout_url).toBe('https://sandbox.polar.sh/checkout/session')
+    expect(saved?.checkout_id).not.toBe(oldId)
   })
 
   it('opens no checkout when Polar fails to create the customer, and the next try opens one', async () => {

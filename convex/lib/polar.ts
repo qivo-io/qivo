@@ -366,35 +366,62 @@ function hostedUrl(value: unknown): string {
   return url
 }
 
+async function polarOwner(externalCustomerId: string): Promise<Record<string, unknown>> {
+  const members = object(
+    await request(
+      `/customers/external/${encodeURIComponent(externalCustomerId)}/members?role=owner&limit=1`,
+    ),
+  )
+  if (!Array.isArray(members.items) || members.items.length !== 1) return invalid()
+  const owner = object(members.items[0])
+  if (owner.role !== 'owner') return invalid()
+  return owner
+}
+
 /** Creates the organization's Polar customer unless it exists: a team named
  * `name`, with the organization's id as external ID and `ownerEmail` as its
- * owner member. */
+ * owner member. While Polar lists no subscription for the organization
+ * (`neverSubscribed`), an existing customer whose owner has another address
+ * is deleted with Polar's anonymize option and created again, because Polar
+ * sends a team's invoices and portal sign-in to its owner. */
 export async function ensurePolarCustomer(input: {
   externalCustomerId: string
   name: string
   ownerEmail: string
+  neverSubscribed: boolean
 }): Promise<void> {
   const externalCustomerId = string(input.externalCustomerId)
+  const ownerEmail = string(input.ownerEmail)
   const team = {
     type: 'team',
     external_id: externalCustomerId,
     name: string(input.name),
-    owner: { email: string(input.ownerEmail) },
+    owner: { email: ownerEmail },
   }
-  let customer: unknown
+  const check = (customer: unknown) => {
+    const parsed = object(customer)
+    uuid(parsed.id)
+    if (parsed.external_id !== externalCustomerId) invalid()
+  }
+  let exists = true
   try {
-    customer = await request(`/customers/external/${encodeURIComponent(externalCustomerId)}`)
+    check(await request(`/customers/external/${encodeURIComponent(externalCustomerId)}`))
   } catch (error) {
     if (!(error instanceof PolarError) || error.status !== 404) throw error
-    customer = await request('/customers/', 'POST', team)
+    exists = false
   }
-  const parsed = object(customer)
-  uuid(parsed.id)
-  if (parsed.external_id !== externalCustomerId) invalid()
+  if (exists && input.neverSubscribed) {
+    const owner = string((await polarOwner(externalCustomerId)).email)
+    if (owner.trim().toLowerCase() !== ownerEmail.trim().toLowerCase()) {
+      await deletePolarCustomer(externalCustomerId)
+      exists = false
+    }
+  }
+  if (!exists) check(await request('/customers/', 'POST', team))
 }
 
-/** Deletes the organization's Polar customer, and Polar anonymizes its
- * personal data. A customer that does not exist counts as deleted. */
+/** Deletes the organization's Polar customer with Polar's anonymize option.
+ * A customer that does not exist counts as deleted. */
 export async function deletePolarCustomer(externalCustomerId: string): Promise<void> {
   try {
     await request(
@@ -490,14 +517,7 @@ export async function createPolarPortal(input: {
   // portal for a team only as a named member (422 without one). The team can
   // hand its ownership on in the portal and remove any other member, so the
   // owner is read each time instead of remembered.
-  const members = object(
-    await request(
-      `/customers/external/${encodeURIComponent(externalCustomerId)}/members?role=owner&limit=1`,
-    ),
-  )
-  if (!Array.isArray(members.items) || members.items.length !== 1) return invalid()
-  const owner = object(members.items[0])
-  if (owner.role !== 'owner') return invalid()
+  const owner = await polarOwner(externalCustomerId)
   const result = object(
     await request('/customer-sessions/', 'POST', {
       external_customer_id: externalCustomerId,

@@ -995,16 +995,10 @@ describe('deleting the organization', () => {
       })
       vi.setSystemTime(Date.parse(at(30)) + 60_000)
       fetchMock.mockClear()
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       await t.action(internal.orgRemovals.begin, { org_id: f.org.id })
       expect((await removalOf(t, f.org.id))?.phase).toBe('profiles')
       expect(requests(fetchMock)).toEqual(
         deletes ? [listRequest(f.org.id), customerDelete(f.org.id)] : [listRequest(f.org.id)],
-      )
-      expect(customerWarnings(warn)).toEqual(
-        answer === 204
-          ? []
-          : [[expect.any(String), { org_id: f.org.id, code: 'unavailable', status: 503 }]],
       )
     },
   )
@@ -1714,41 +1708,72 @@ describe('an organization that never completes checkout', () => {
     expect((await summary()).checkout_due_at).toBeNull()
   })
 
-  it.each([
-    ['deletes its Polar customer', 204],
-    ['goes on when Polar fails to delete its customer', 503],
-  ] as const)(
-    'is deleted 3 days after enrollment once Polar confirms nothing is pending, and %s',
-    async (_, answer) => {
-      const { t, f } = await billed()
-      const sub = await t.run((ctx) =>
-        ctx.db
-          .query('billing_subscriptions')
-          .withIndex('by_org', (q) => q.eq('org_id', f.org.id))
-          .unique(),
-      )
-      expect(sub?.checkout_due_at).toBe(at(3))
-      const fetchMock = polar({ list: () => [], deleteCustomer: answer })
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  it('is deleted 3 days after enrollment once Polar confirms nothing is pending, and then its Polar customer', async () => {
+    const { t, f } = await billed()
+    const sub = await t.run((ctx) =>
+      ctx.db
+        .query('billing_subscriptions')
+        .withIndex('by_org', (q) => q.eq('org_id', f.org.id))
+        .unique(),
+    )
+    expect(sub?.checkout_due_at).toBe(at(3))
+    const fetchMock = polar({ list: () => [] })
 
-      vi.setSystemTime(Date.parse(at(3)) - 60_000)
-      await t.mutation(internal.orgRemovals.sweep, {})
-      await runSteps(t)
-      expect((await orgRows(t, f.org.id)).profiles).toBeGreaterThan(0)
+    vi.setSystemTime(Date.parse(at(3)) - 60_000)
+    await t.mutation(internal.orgRemovals.sweep, {})
+    await runSteps(t)
+    expect((await orgRows(t, f.org.id)).profiles).toBeGreaterThan(0)
 
-      vi.setSystemTime(Date.parse(at(3)) + 60_000)
-      await t.mutation(internal.orgRemovals.sweep, {})
-      await runSteps(t)
-      expect(await orgRows(t, f.org.id)).toMatchObject({ profiles: 0, projects: 0 })
-      expect((await orgRows(t, f.otherOrg.id)).profiles).toBeGreaterThan(0)
-      expect(requests(fetchMock)).toEqual([listRequest(f.org.id), customerDelete(f.org.id)])
-      expect(customerWarnings(warn)).toEqual(
-        answer === 204
-          ? []
-          : [[expect.any(String), { org_id: f.org.id, code: 'unavailable', status: 503 }]],
-      )
-    },
-  )
+    vi.setSystemTime(Date.parse(at(3)) + 60_000)
+    await t.mutation(internal.orgRemovals.sweep, {})
+    await runSteps(t)
+    expect(await orgRows(t, f.org.id)).toMatchObject({ profiles: 0, projects: 0 })
+    expect((await orgRows(t, f.otherOrg.id)).profiles).toBeGreaterThan(0)
+    expect(requests(fetchMock)).toEqual([listRequest(f.org.id), customerDelete(f.org.id)])
+  })
+
+  it('is deleted when Polar fails to delete its customer, which is tried again an hour and a day later, then given up with a warning', async () => {
+    const { t, f } = await billed()
+    const start = Date.parse(at(3)) + 60_000
+    const listedAfter: number[] = []
+    const fetchMock = polar({
+      list: () => {
+        listedAfter.push(Date.now() - start)
+        return []
+      },
+      deleteCustomer: 503,
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.setSystemTime(start)
+    await t.mutation(internal.orgRemovals.sweep, {})
+    await runSteps(t)
+    expect(await orgRows(t, f.org.id)).toMatchObject({ profiles: 0, projects: 0 })
+    const tryAgain = [listRequest(f.org.id), customerDelete(f.org.id)]
+    expect(requests(fetchMock)).toEqual([...tryAgain, ...tryAgain, ...tryAgain])
+    // each try comes right after a list, so these are the times of the tries
+    expect(listedAfter).toEqual([0, 60 * 60_000, DAY])
+    expect(customerWarnings(warn)).toEqual([
+      [expect.any(String), { org_id: f.org.id, code: 'unavailable', status: 503 }],
+    ])
+  })
+
+  it('keeps the Polar customer when a later try to delete it finds a subscription', async () => {
+    const { t, f } = await billed()
+    let lists = 0
+    const fetchMock = polar({
+      list: () => (lists++ === 0 ? [] : [remote(f.org.id)]),
+      deleteCustomer: 503,
+    })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.setSystemTime(Date.parse(at(3)) + 60_000)
+    await t.mutation(internal.orgRemovals.sweep, {})
+    await runSteps(t)
+    expect(requests(fetchMock)).toEqual([
+      listRequest(f.org.id),
+      customerDelete(f.org.id),
+      listRequest(f.org.id),
+    ])
+  })
 
   it.each([
     ['open', true],
