@@ -766,7 +766,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
         hint={
           info.isMeta
             ? overBudgetChoices.next || overBudgetChoices.stopped
-              ? 'Choose a sub-project to see its figures. The sidebar lists the rest.'
+              ? `Choose a sub-project to see its figures. ${rest}`
               : 'Choose a sub-project to see its figures.'
             : 'Open its Board, or find its tasks with Search.'
         }

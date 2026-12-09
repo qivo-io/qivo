@@ -470,6 +470,20 @@ function MobileTaskBoard({
   // IncompleteNote says
   const empty =
     count === 0 && (view.shows || noProjects) && view.state !== 'incomplete' && !noSubProjects
+  // what the empty note says, where to add a task only to a person who may
+  // write in a sub-project the answer names
+  const selection = view.selection ?? []
+  const emptyHint = noProjects
+    ? noProjectsHint()
+    : activeFilters || selectedStatus !== 'all'
+      ? 'Try another status or adjust your filters.'
+      : info.mine
+        ? 'Tasks assigned to you will appear here.'
+        : !selection.some((id) => P.canWrite(id))
+          ? null
+          : selection.length > 1
+            ? 'Open a sub-project to add tasks.'
+            : 'Create a task to get started.'
   // Focus stays on a task's row when a change moves it to another section.
   const listRef = useRef<HTMLDivElement>(null)
   const followFocus = useFollowTaskFocus(listRef)
@@ -637,20 +651,7 @@ function MobileTaskBoard({
           <Icon name="board" size={24} />
           <h2 data-empty-state-title>{waiting ? 'Loading tasks…' : 'No tasks here'}</h2>
           {/* the frame says only that it loads: no task is arriving */}
-          {!waiting && (
-            <p>
-              {noProjects
-                ? noProjectsHint()
-                : activeFilters || selectedStatus !== 'all'
-                  ? 'Try another status or adjust your filters.'
-                  : info.mine
-                    ? 'Tasks assigned to you will appear here.'
-                    : (view.selection?.length ?? 0) > 1 &&
-                        view.selection?.some((id) => P.canWrite(id))
-                      ? 'Open a sub-project to add tasks.'
-                      : 'Create a task to get started.'}
-            </p>
-          )}
+          {!waiting && emptyHint && <p>{emptyHint}</p>}
           {noProjects && P.canCreateProject() && (
             <Button onClick={() => actions.newProject({ kind: 'program' })}>
               <Icon name="plus" size={16} /> New project

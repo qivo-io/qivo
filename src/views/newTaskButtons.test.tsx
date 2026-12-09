@@ -327,18 +327,23 @@ describe("the phone's New task", { timeout: BOARD_TEST_TIMEOUT }, () => {
     }
   })
 
-  it('points the empty task list of several sub-projects to one only where the person may write in one', async () => {
+  it('says on the empty task list where to add a task only to a person who may write there', async () => {
     phone = true
-    for (const [readOnly, points] of [
-      [false, true],
-      [true, false],
+    for (const [subs, readOnly, says] of [
+      [3, false, 'No tasks hereOpen a sub-project to add tasks.'],
+      [3, true, 'No tasks here'],
+      [1, false, 'No tasks hereCreate a task to get started.'],
+      [1, true, 'No tasks here'],
     ] as const) {
       await (
-        await loadBoard(network, plan(3, { empty: true, readOnly }), { scope: 'plan', phone: true })
+        await loadBoard(network, plan(subs, { empty: true, readOnly }), {
+          scope: 'plan',
+          phone: true,
+        })
       ).render(root)
-      const empty = document.querySelector('[data-empty-state]')?.textContent ?? ''
-      expect(empty, String(readOnly)).toContain('No tasks here')
-      expect(empty.includes('Open a sub-project to add tasks.'), String(readOnly)).toBe(points)
+      expect(document.querySelector('[data-empty-state]')?.textContent, `${subs} ${readOnly}`).toBe(
+        says,
+      )
       await remount()
     }
   })
