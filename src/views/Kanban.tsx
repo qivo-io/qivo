@@ -398,17 +398,19 @@ function bindSnapRoom(pane: HTMLDivElement) {
   const grid = pane.querySelector<HTMLElement>('[data-lane-grid]')
   if (!grid) return () => {}
   let fits = false
+  // The pane's content height as its resize entry gives it: without a
+  // horizontal scrollbar and in fractions of a pixel like the lanes' own,
+  // where clientHeight is rounded.
+  let paneHeight = 0
   const measure = () => {
     const last = grid.lastElementChild
     const natural = last
       ? last.getBoundingClientRect().bottom - grid.getBoundingClientRect().top
       : 0
-    // The pane's height without its horizontal scrollbar, in fractions of a
-    // pixel like the lanes' own. Browsers round both heights, each in its own
-    // way, before they decide whether the pane scrolls, and lanes no taller
-    // than the pane leave none of them anything to scroll. The hundredth
-    // absorbs the noise of a zoomed measure.
-    const paneHeight = pane.getBoundingClientRect().height - (pane.offsetHeight - pane.clientHeight)
+    // Browsers round both heights, each in its own way, before they decide
+    // whether the pane scrolls, and lanes no taller than the pane leave none
+    // of them anything to scroll. The hundredth absorbs the noise of a
+    // zoomed measure.
     const fit = natural <= paneHeight + 0.01
     if (fit === fits) return
     fits = fit
@@ -418,8 +420,14 @@ function bindSnapRoom(pane: HTMLDivElement) {
   // Every lane is watched, as an earlier lane that grows moves the last one
   // without resizing it. Observing an element reports its size once, so
   // observing them all again when lanes come or go also measures after a
-  // lane leaves, which resizes none of the others.
-  const resizeObserver = new ResizeObserver(measure)
+  // lane leaves, which resizes none of the others. It reports the pane too,
+  // so the first report measures.
+  const resizeObserver = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.target === pane) paneHeight = entry.contentRect.height
+    }
+    measure()
+  })
   const observe = () => {
     resizeObserver.disconnect()
     resizeObserver.observe(pane)
@@ -427,7 +435,6 @@ function bindSnapRoom(pane: HTMLDivElement) {
   }
   const mutationObserver = new MutationObserver(observe)
   mutationObserver.observe(grid, { childList: true })
-  measure()
   observe()
   return () => {
     mutationObserver.disconnect()
