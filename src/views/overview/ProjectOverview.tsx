@@ -828,7 +828,8 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
       const hint = [
         listed.some((id) => P.canWrite(id)) && 'Open a sub-project to add tasks.',
         subs.length > listed.length && rest,
-        loading ? 'Loading sub-projects…' : unread && 'Some sub-projects could not be loaded.',
+        unread && 'Some sub-projects could not be loaded.',
+        loading && 'Loading sub-projects…',
       ]
         .filter(Boolean)
         .join(' ')
