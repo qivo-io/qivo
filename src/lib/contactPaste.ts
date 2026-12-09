@@ -60,7 +60,7 @@ function nameBeside(email: string, text: string) {
   if (/\S@\S/.test(name)) return null
   if (quoted === undefined) {
     // outside quotation marks a semicolon stands between recipients
-    if (/[;；]/.test(name)) return null
+    if (/[;；]/.test(name) || BETWEEN_RECIPIENTS.some((between) => between.test(name))) return null
     // a colon is left by a label of several words or by a date, not by a name
     if (/[:：]/.test(name)) return ''
   }
@@ -87,7 +87,7 @@ function recipient(link: string) {
     mentions an address. */
 export function parseContact(text: string): Contact | null {
   const pasted = text.replace(DIRECTION_MARKS, '').trim()
-  if (/[\r\n]/.test(pasted)) return null
+  if (/[\r\n\u2028\u2029]/.test(pasted)) return null
   if (/^mailto:/i.test(pasted)) {
     const email = /\s/.test(pasted) ? null : recipient(pasted)
     return email === null ? null : { name: '', email }

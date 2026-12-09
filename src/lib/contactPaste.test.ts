@@ -84,7 +84,7 @@ describe('parseContact', () => {
 
   it('reads a name of many doubled quotation marks without stalling', () => {
     const text = `"a${'""'.repeat(200)}, x" y <anna@example.com>`
-    expect(parseContact(text)?.email).toBe('anna@example.com')
+    expect(parseContact(text)).toBeNull()
   })
 
   it.each([
@@ -100,6 +100,8 @@ describe('parseContact', () => {
     '“Smith”；“Anna Berg” <anna@example.com>',
     '"Smith, Bob" (Sales); "Anna Berg" <anna@example.com>',
     "'Smith, Bob', 'Anna Berg' <anna@example.com>",
+    '"Smith, Bob", Anna Berg <anna@example.com>',
+    '«Dupont», Martin <anna@example.com>',
     '”Smith, Bob”, ”Anna Berg” <anna@example.com>',
     '“张伟”，“李娜” <anna@example.com>',
     'anna@example.com\t\t(Billing)',
@@ -117,6 +119,7 @@ describe('parseContact', () => {
     'mailto:anna@example.com\tAnna',
     'mailto:anna@example.com\nCustomer support',
     'Anna Berg\nanna@example.com',
+    'anna@example.com\u2028(Billing)',
     'Anna Berg',
     '',
   ])('leaves %j alone', (text) => {
