@@ -653,116 +653,214 @@ describe('the price on the organization form', () => {
   })
 })
 
+/* Answers the Polar calls of a first checkout of the fixture's organization
+ * as Polar does: the product, its seller settings and its meters match the
+ * plan, and no subscription is listed. Polar holds the organization's
+ * customer once Qivo creates it, or from the start when `customer` is
+ * 'exists', refuses a second one, and links a new checkout to it. With
+ * 'fails once' its first creation fails. Answers each call Qivo made, with
+ * the body it sent. */
+async function polarForCheckout(
+  t: T,
+  f: Fixture['f'],
+  planId: string,
+  { customer }: { customer?: 'exists' | 'fails once' } = {},
+) {
+  const plan = await t.run(
+    async (ctx) =>
+      (await ctx.db
+        .query('billing_plans')
+        .withIndex('by_uuid', (q) => q.eq('id', planId))
+        .unique())!,
+  )
+  const polarOrg = uuid()
+  const polarCustomer = { id: uuid(), external_id: f.org.id, type: 'team' }
+  let customerExists = customer === 'exists'
+  let customerFailure = customer === 'fails once'
+  const metered = (meterId: string | undefined) => ({
+    id: uuid(),
+    product_id: productId,
+    amount_type: 'metered_unit',
+    price_currency: 'usd',
+    is_archived: false,
+    tax_behavior: 'exclusive',
+    unit_amount: '100',
+    meter_id: meterId,
+    meter: {},
+  })
+  const meter = (id: string | undefined, eventName: string) => ({
+    id,
+    filter: {
+      conjunction: 'and',
+      clauses: [{ property: 'name', operator: 'eq', value: eventName }],
+    },
+    aggregation: { func: 'sum', property: 'units' },
+  })
+  const asked: { method: string; path: string; body?: Record<string, unknown> }[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: { method: string; body?: string }) => {
+      asked.push({
+        method: init.method,
+        path: url.replace('https://sandbox-api.polar.sh/v1', ''),
+        ...(init.body ? { body: JSON.parse(init.body) as Record<string, unknown> } : {}),
+      })
+      const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+      if (url.endsWith(`/customers/external/${f.org.id}`))
+        return customerExists ? reply(polarCustomer) : reply({ detail: 'Not found' }, 404)
+      if (url.endsWith('/customers/')) {
+        if (customerFailure) {
+          customerFailure = false
+          return reply({ detail: 'unavailable' }, 503)
+        }
+        if (customerExists) return reply({ detail: 'external ID taken' }, 422)
+        customerExists = true
+        return reply(polarCustomer, 201)
+      }
+      if (url.includes('/subscriptions/')) return reply({ items: [], pagination: { max_page: 1 } })
+      if (url.includes('/products/'))
+        return reply({
+          id: productId,
+          organization_id: polarOrg,
+          name: 'Qivo Founding',
+          is_archived: false,
+          is_recurring: true,
+          recurring_interval: 'month',
+          recurring_interval_count: 1,
+          prices: [
+            {
+              id: uuid(),
+              product_id: productId,
+              amount_type: 'seat_based',
+              price_currency: 'usd',
+              is_archived: false,
+              tax_behavior: 'exclusive',
+              seat_tiers: {
+                minimum_seats: 5,
+                maximum_seats: null,
+                tiers: [{ min_seats: 5, max_seats: null, price_per_seat: 100 }],
+              },
+            },
+            metered(plan.api_meter_id),
+            metered(plan.storage_meter_id),
+          ],
+        })
+      if (url.includes('/organizations/'))
+        return reply({
+          id: polarOrg,
+          subscription_settings: {
+            allow_multiple_subscriptions: false,
+            allow_customer_updates: false,
+            proration_behavior: 'next_period',
+          },
+          customer_portal_settings: {
+            subscription: { update_seats: false, update_plan: false },
+          },
+        })
+      if (url.endsWith(`/meters/${plan.api_meter_id}`))
+        return reply(meter(plan.api_meter_id, 'qivo_api_overage'))
+      if (url.endsWith(`/meters/${plan.storage_meter_id}`))
+        return reply(meter(plan.storage_meter_id, 'qivo_storage_overage'))
+      if (url.endsWith('/checkouts/')) {
+        const body = JSON.parse(init.body ?? '{}') as { seats: number }
+        return reply({
+          id: uuid(),
+          url: 'https://sandbox.polar.sh/checkout/session',
+          expires_at: iso(60),
+          status: 'open',
+          product_id: productId,
+          external_customer_id: f.org.id,
+          customer_id: customerExists ? polarCustomer.id : null,
+          seats: body.seats,
+          min_seats: body.seats,
+          max_seats: body.seats,
+        })
+      }
+      throw new Error(`unexpected Polar call ${url}`)
+    }),
+  )
+  return asked
+}
+
 /* Polar sends a finished checkout to the address Qivo gave it, and a
  * checkout left unfinished back to the other. */
 describe('where checkout returns', () => {
   it('sends a finished checkout to the workspace and one left unfinished to Billing, and answers the slug', async () => {
     const { t, f, planId } = await fixture()
     vi.stubEnv('SITE_URL', 'https://qivo.test')
-    const plan = await t.run(
-      async (ctx) =>
-        (await ctx.db
-          .query('billing_plans')
-          .withIndex('by_uuid', (q) => q.eq('id', planId))
-          .unique())!,
-    )
-    const polarOrg = uuid()
-    const metered = (meterId: string | undefined) => ({
-      id: uuid(),
-      product_id: productId,
-      amount_type: 'metered_unit',
-      price_currency: 'usd',
-      is_archived: false,
-      tax_behavior: 'exclusive',
-      unit_amount: '100',
-      meter_id: meterId,
-      meter: {},
-    })
-    const meter = (id: string | undefined, eventName: string) => ({
-      id,
-      filter: {
-        conjunction: 'and',
-        clauses: [{ property: 'name', operator: 'eq', value: eventName }],
-      },
-      aggregation: { func: 'sum', property: 'units' },
-    })
-    const created: Record<string, unknown>[] = []
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init?: { body?: string }) => {
-        const reply = (body: unknown) => new Response(JSON.stringify(body))
-        if (url.includes('/subscriptions/'))
-          return reply({ items: [], pagination: { max_page: 1 } })
-        if (url.includes('/products/'))
-          return reply({
-            id: productId,
-            organization_id: polarOrg,
-            name: 'Qivo Founding',
-            is_archived: false,
-            is_recurring: true,
-            recurring_interval: 'month',
-            recurring_interval_count: 1,
-            prices: [
-              {
-                id: uuid(),
-                product_id: productId,
-                amount_type: 'seat_based',
-                price_currency: 'usd',
-                is_archived: false,
-                tax_behavior: 'exclusive',
-                seat_tiers: {
-                  minimum_seats: 5,
-                  maximum_seats: null,
-                  tiers: [{ min_seats: 5, max_seats: null, price_per_seat: 100 }],
-                },
-              },
-              metered(plan.api_meter_id),
-              metered(plan.storage_meter_id),
-            ],
-          })
-        if (url.includes('/organizations/'))
-          return reply({
-            id: polarOrg,
-            subscription_settings: {
-              allow_multiple_subscriptions: false,
-              allow_customer_updates: false,
-              proration_behavior: 'next_period',
-            },
-            customer_portal_settings: {
-              subscription: { update_seats: false, update_plan: false },
-            },
-          })
-        if (url.endsWith(`/meters/${plan.api_meter_id}`))
-          return reply(meter(plan.api_meter_id, 'qivo_api_overage'))
-        if (url.endsWith(`/meters/${plan.storage_meter_id}`))
-          return reply(meter(plan.storage_meter_id, 'qivo_storage_overage'))
-        if (url.endsWith('/checkouts/')) {
-          const body = JSON.parse(init?.body ?? '{}') as { seats: number }
-          created.push(body)
-          return reply({
-            id: uuid(),
-            url: 'https://sandbox.polar.sh/checkout/session',
-            expires_at: iso(60),
-            status: 'open',
-            product_id: productId,
-            external_customer_id: f.org.id,
-            seats: body.seats,
-            min_seats: body.seats,
-            max_seats: body.seats,
-          })
-        }
-        throw new Error(`unexpected Polar call ${url}`)
-      }),
-    )
+    const asked = await polarForCheckout(t, f, planId)
     // the slug, for the app's Back from checkout to Billing
     expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toEqual({
       url: 'https://sandbox.polar.sh/checkout/session',
       slug: 'testbed',
     })
+    const created = asked.filter((call) => call.path === '/checkouts/')
     expect(created).toHaveLength(1)
-    expect(created[0]).toMatchObject({
+    expect(created[0].body).toMatchObject({
       success_url: 'https://qivo.test/app/testbed?checkout=complete',
       return_url: 'https://qivo.test/app/testbed/settings/org-billing',
+    })
+  })
+})
+
+/* Polar puts a paid checkout that has no customer on whichever customer
+ * has the same email address, whatever its external ID. */
+describe('the Polar customer of a checkout', () => {
+  const customerCalls = (asked: Awaited<ReturnType<typeof polarForCheckout>>) =>
+    asked
+      .filter((call) => call.path.startsWith('/customers') || call.path === '/checkouts/')
+      .map((call) => [call.method, call.path, call.body])
+
+  it('creates the organization as a team that the admin owns before its first checkout', async () => {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    const asked = await polarForCheckout(t, f, planId)
+    await as(t, f.admin).action(checkout, { org_id: f.org.id })
+    expect(customerCalls(asked)).toEqual([
+      ['GET', `/customers/external/${f.org.id}`, undefined],
+      [
+        'POST',
+        '/customers/',
+        {
+          type: 'team',
+          external_id: f.org.id,
+          name: 'Testbed Labs',
+          owner: { email: 'admin@testbed.test' },
+        },
+      ],
+      [
+        'POST',
+        '/checkouts/',
+        expect.objectContaining({
+          external_customer_id: f.org.id,
+          customer_email: 'admin@testbed.test',
+        }),
+      ],
+    ])
+  })
+
+  it('opens checkout on the customer of an organization that has one, and creates no second', async () => {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    const asked = await polarForCheckout(t, f, planId, { customer: 'exists' })
+    expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toMatchObject({
+      url: 'https://sandbox.polar.sh/checkout/session',
+    })
+    expect(customerCalls(asked)).toEqual([
+      ['GET', `/customers/external/${f.org.id}`, undefined],
+      ['POST', '/checkouts/', expect.objectContaining({ external_customer_id: f.org.id })],
+    ])
+  })
+
+  it('opens no checkout when Polar fails to create the customer, and the next try opens one', async () => {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    const asked = await polarForCheckout(t, f, planId, { customer: 'fails once' })
+    await expect(as(t, f.admin).action(checkout, { org_id: f.org.id })).rejects.toThrow()
+    expect(asked.some((call) => call.path === '/checkouts/')).toBe(false)
+    expect(await stored(t, f.org.id)).not.toHaveProperty('checkout_id')
+    expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toMatchObject({
+      url: 'https://sandbox.polar.sh/checkout/session',
     })
   })
 })

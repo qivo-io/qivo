@@ -14,6 +14,7 @@ import {
   cancelPolarSubscription,
   createPolarCheckout,
   createPolarPortal,
+  ensurePolarCustomer,
   getPolarCheckout,
   LIVE_POLAR_STATUSES,
   listPolarSubscriptions,
@@ -277,9 +278,17 @@ export const checkout = orgAction({
       require(reservation.plan.polar_product_id, rule(
         'This plan is not connected to checkout yet.',
       ))
+      require(ctx.email, rule(
+        'Your profile has no email address for checkout. Contact support@qivo.io so we can help.',
+      ))
+      await ensurePolarCustomer({
+        externalCustomerId: ctx.orgId,
+        name: ctx.org_name,
+        ownerEmail: ctx.email,
+      })
       const session = await createPolarCheckout({
         externalCustomerId: ctx.orgId,
-        customerEmail: ctx.email || undefined,
+        customerEmail: ctx.email,
         customerName: ctx.org_name,
         productId: reservation.plan.polar_product_id,
         seats: reservation.seats,

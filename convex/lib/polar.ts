@@ -175,6 +175,7 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<un
       throw new PolarError('unavailable', response.status)
     const responseVersion = response.headers.get('Polar-Version')
     if (responseVersion && responseVersion !== POLAR_API_VERSION) return invalid()
+    if (response.status === 204) return undefined
     const length = Number(response.headers.get('Content-Length'))
     if (length > POLAR_MAX_BODY_BYTES || !response.body) return invalid()
     const reader = response.body.getReader()
@@ -365,6 +366,46 @@ function hostedUrl(value: unknown): string {
   return url
 }
 
+/** Creates the organization's Polar customer unless it exists: a team named
+ * `name`, with the organization's id as external ID and `ownerEmail` as its
+ * owner member. */
+export async function ensurePolarCustomer(input: {
+  externalCustomerId: string
+  name: string
+  ownerEmail: string
+}): Promise<void> {
+  const externalCustomerId = string(input.externalCustomerId)
+  const team = {
+    type: 'team',
+    external_id: externalCustomerId,
+    name: string(input.name),
+    owner: { email: string(input.ownerEmail) },
+  }
+  let customer: unknown
+  try {
+    customer = await request(`/customers/external/${encodeURIComponent(externalCustomerId)}`)
+  } catch (error) {
+    if (!(error instanceof PolarError) || error.status !== 404) throw error
+    customer = await request('/customers/', 'POST', team)
+  }
+  const parsed = object(customer)
+  uuid(parsed.id)
+  if (parsed.external_id !== externalCustomerId) invalid()
+}
+
+/** Deletes the organization's Polar customer, and Polar anonymizes its
+ * personal data. A customer that does not exist counts as deleted. */
+export async function deletePolarCustomer(externalCustomerId: string): Promise<void> {
+  try {
+    await request(
+      `/customers/external/${encodeURIComponent(string(externalCustomerId))}?anonymize=true`,
+      'DELETE',
+    )
+  } catch (error) {
+    if (!(error instanceof PolarError) || error.status !== 404) throw error
+  }
+}
+
 export async function createPolarCheckout(input: {
   externalCustomerId: string
   customerEmail?: string
@@ -395,7 +436,10 @@ export async function createPolarCheckout(input: {
     ),
   )
   const checkout = parseCheckout(result)
+  // Polar puts a paid checkout that has no customer on any customer with the
+  // same email address, whatever its external ID. ensurePolarCustomer runs first.
   if (
+    checkout.customerId === undefined ||
     checkout.productId !== input.productId ||
     checkout.externalCustomerId !== input.externalCustomerId ||
     checkout.seats !== seats
@@ -411,6 +455,7 @@ export type PolarCheckout = {
   status: 'open' | 'expired' | 'confirmed' | 'succeeded' | 'failed'
   productId: string
   externalCustomerId: string
+  customerId?: string
   seats: number
 }
 function parseCheckout(input: unknown): PolarCheckout {
@@ -419,15 +464,16 @@ function parseCheckout(input: unknown): PolarCheckout {
   if (!['open', 'expired', 'confirmed', 'succeeded', 'failed'].includes(status)) return invalid()
   const seats = integer(checkout.seats, 1, MAX_SEATS)
   if (checkout.min_seats !== seats || checkout.max_seats !== seats) return invalid()
-  return {
+  return withoutUndefined({
     id: uuid(checkout.id),
     url: hostedUrl(checkout.url),
     expiresAt: date(checkout.expires_at),
     status: status as PolarCheckout['status'],
     productId: uuid(checkout.product_id),
     externalCustomerId: string(checkout.external_customer_id),
+    customerId: optional(checkout.customer_id, uuid),
     seats,
-  }
+  })
 }
 export async function getPolarCheckout(id: string): Promise<PolarCheckout> {
   const checkout = parseCheckout(await request(`/checkouts/${uuid(id)}`))
