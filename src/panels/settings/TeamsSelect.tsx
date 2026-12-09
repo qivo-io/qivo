@@ -30,6 +30,14 @@ const SEARCH = 'data-add-teams-search'
 const teamsLabel = (chosen: readonly ChosenTeam[]) =>
   chosen.length === 0 ? 'Teams' : chosen.length === 1 ? chosen[0].name : `${chosen.length} teams`
 
+/** The trigger's accessible name, which holds its words, so voice control
+    finds the button by what it shows. */
+function teamsName(chosen: readonly ChosenTeam[]) {
+  if (chosen.length === 0) return 'Teams: none chosen'
+  const names = chosen.map((t) => t.name).join(', ')
+  return chosen.length === 1 ? `Teams: ${names}` : `${chosen.length} teams: ${names}`
+}
+
 export function TeamsSelect({
   chosen,
   setChosen,
@@ -40,6 +48,8 @@ export function TeamsSelect({
   return (
     <Popover
       width={280}
+      label="Choose teams"
+      fitHeight
       backLayer
       collisionPadding={12}
       onEscapeKeyDown={escapeClearsFirst(SEARCH)}
@@ -48,7 +58,7 @@ export function TeamsSelect({
           type="button"
           data-add-teams={chosen.map((t) => t.id).join(' ')}
           data-field-trigger
-          aria-label={`Teams: ${chosen.length > 0 ? chosen.map((t) => t.name).join(', ') : 'none chosen'}`}
+          aria-label={teamsName(chosen)}
           className="h-control w-full justify-between gap-2 bg-surface-1 pr-2 pl-2.5 text-sm font-normal text-text-1 has-[>svg]:pr-2"
         >
           <span className={chosen.length > 0 ? 'min-w-0 truncate' : 'min-w-0 truncate text-text-2'}>
@@ -146,7 +156,7 @@ function TeamChoiceList({
     <legend className="w-full px-2 pt-2 pb-1 text-xs font-semibold text-text-2">{words}</legend>
   )
   return (
-    <div data-add-teams-choices="" className="flex flex-col gap-1">
+    <div data-add-teams-choices="" className="flex min-h-0 flex-col gap-1">
       <PickerSearch
         text={text}
         onText={(next) => {
@@ -156,7 +166,7 @@ function TeamChoiceList({
         label="Search teams"
         probe={SEARCH}
       />
-      <div className="max-h-[300px] overflow-y-auto overscroll-contain">
+      <div className="max-h-[300px] min-h-0 overflow-y-auto overscroll-contain">
         {selected && (
           <fieldset
             data-add-teams-selected=""

@@ -1906,6 +1906,8 @@ describe('Add person: weekly hours and teams', () => {
     await type(hours(), '20')
     await chooseTeams('team-0', 'team-2')
     expect(teams().textContent).toBe('2 teams')
+    // the name holds the words, so voice control finds the button by them
+    expect(teams().getAttribute('aria-label')).toBe('2 teams: Design, Sales')
     await click(addButton())
     expect(creates()).toHaveLength(1)
     const args = creates()[0].args

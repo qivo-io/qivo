@@ -284,7 +284,10 @@ function ProjectNameOf({ id, withOwner }: { id: string | null | undefined; withO
    hides the rest from screen readers, which a popover over a modal dialog
    needs to scroll its own list (components/ProjectPicker.tsx inside
    Search). `collisionPadding` keeps the open popover that far inside the
-   viewport's edges. */
+   viewport's edges. `label` names the open Radix popover for screen
+   readers. `fitHeight` keeps the open Radix popover within the height
+   Radix finds free, as a flex column whose content must shrink (min-h-0)
+   and scroll. */
 type PopoverProps = {
   button: (toggle: () => void, open: boolean) => ReactNode
   children: (close: (then?: () => void) => void) => ReactNode
@@ -295,6 +298,8 @@ type PopoverProps = {
   onEscapeKeyDown?: (event: KeyboardEvent) => void
   modal?: boolean
   collisionPadding?: number
+  label?: string
+  fitHeight?: boolean
 }
 
 function landscapeBottomAnchor(
@@ -428,6 +433,8 @@ function LivePopover({
   onEscapeKeyDown,
   modal = false,
   collisionPadding,
+  label,
+  fitHeight = false,
 }: PopoverProps) {
   const [open, setOpen] = useState(false)
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
@@ -444,7 +451,11 @@ function LivePopover({
         align={align === 'right' ? 'end' : 'start'}
         sideOffset={6}
         collisionPadding={collisionPadding}
-        className="z-[120] rounded-lg p-1 shadow-pop"
+        aria-label={label}
+        className={cn(
+          'z-[120] rounded-lg p-1 shadow-pop',
+          fitHeight && 'flex max-h-(--radix-popover-content-available-height) flex-col',
+        )}
         style={{ width }}
         onEscapeKeyDown={onEscapeKeyDown}
       >
