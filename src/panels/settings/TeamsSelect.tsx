@@ -128,8 +128,15 @@ function TeamChoiceList({
   }
 
   const chosenIds = new Set(chosen.map((team) => team.id))
-  // a team renamed since it was checked reads the same in both groups
+  // a team renamed since it was checked reads the same in both groups and
+  // on the button
   const loadedNames = new Map(list.rows.map((team) => [team.id, team.name]))
+  const renamed = chosen.some((team) => (loadedNames.get(team.id) ?? team.name) !== team.name)
+  useLayoutEffect(() => {
+    if (!renamed) return
+    const names = new Map(list.rows.map((team) => [team.id, team.name]))
+    setChosen((was) => was.map((team) => ({ id: team.id, name: names.get(team.id) ?? team.name })))
+  }, [renamed, list.rows, setChosen])
   const check = (team: ChosenTeam, on: boolean) =>
     setChosen((was) =>
       on

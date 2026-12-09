@@ -1392,9 +1392,13 @@ export function OrgUsersPage({
               <div
                 className="mb-2"
                 onPointerDown={(e) => {
-                  // the row is wider than the switch, and a press beside it changes nothing
-                  if (e.target instanceof Element && e.target.closest('button'))
-                    kindPressed.current = true
+                  // only a press on the kind that is not chosen changes the form
+                  kindPressed.current =
+                    e.target instanceof Element &&
+                    e.target.closest('button[data-state="off"]') !== null
+                }}
+                onPointerCancel={() => {
+                  kindPressed.current = false
                 }}
               >
                 <Seg
