@@ -1,7 +1,8 @@
 /* Read-only swimlane wheel and panel-paint regression against the Northstar development demo.
  * It drives the sub-project lanes of Luma Sensor's Board: the lane boundary
  * legs in a pane short enough for two neighbouring lanes to outgrow it, then
- * the short and tall lanes at full height.
+ * the short and tall lanes at full height. Last, My view's lanes, which fit
+ * at full height.
  * Usage: node scripts/board-scroll-smoke.mjs [baseURL]
  * Requires the running dev server; never seeds, resets, or edits demo data. */
 import assert from 'node:assert/strict'
@@ -776,6 +777,47 @@ try {
   log(
     'Tall subprojects return at their last tasks, then scroll up before entering a shorter predecessor',
   )
+
+  // My view's lanes, Nora's own tasks, fit in the full-height pane, so the
+  // Board must not scroll. A pane too short for them gets the last lane's
+  // room back, and loses it again once they fit, without a reload.
+  await page.setViewportSize({ width: 1556, height: 1286 })
+  await page.goto(`${demo.base}/app/${demo.orgSlug}/board/mine`, {
+    waitUntil: 'domcontentloaded',
+  })
+  await page.locator('[data-group-menu]', { hasText: 'Project' }).waitFor()
+  await page.locator(`${SCROLL} [data-swimlane-panel]`).nth(1).waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  await settle()
+  const lanesInPane = () =>
+    page.locator(SCROLL).evaluate((scroll) => {
+      const lanes = [...scroll.querySelectorAll('[data-swimlane-panel]')]
+      return {
+        names: lanes.map((lane) => lane.querySelector('[data-lane-open]').textContent),
+        bottom: lanes.at(-1).getBoundingClientRect().bottom - scroll.getBoundingClientRect().top,
+        clientHeight: scroll.clientHeight,
+        range: scroll.scrollHeight - scroll.clientHeight,
+      }
+    })
+  const mine = await lanesInPane()
+  assert.ok(
+    mine.names.length > 1 && mine.bottom < mine.clientHeight,
+    'My view must show two or more lanes that fit in the full-height pane',
+  )
+  assert.equal(mine.range, 0, 'Lanes that fit in the pane must not scroll')
+  await page.setViewportSize({
+    width: 1556,
+    height: Math.floor(1286 - (mine.clientHeight - mine.bottom) - 120),
+  })
+  await positionAt(mine.names[0])
+  for (const name of mine.names.slice(1)) {
+    await wheel(120)
+    await assertAt(name)
+  }
+  await page.setViewportSize({ width: 1556, height: 1286 })
+  await settle()
+  assert.equal((await lanesInPane()).range, 0, 'Lanes that fit again must stop scrolling')
+  log('Lanes that fit do not scroll; a pane too short for them lets the last heading reach the top')
 
   for (const [kind, samples] of Object.entries(paintProof)) {
     assert.ok(samples > 0, `Panel clipping checks must exercise actual ${kind}`)

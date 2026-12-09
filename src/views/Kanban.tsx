@@ -378,6 +378,56 @@ function useLaneWheelSnap(enabled: boolean) {
   )
 }
 
+const SNAP_ROOM = '--board-snap-room'
+
+/* Takes away the room below the last headed lane while the lanes, at their
+   natural height, fit in the pane, so that Board neither scrolls nor shows
+   a scrollbar. Lanes that overflow keep the room, which lets the last one
+   scroll up to the snap line like any earlier lane. The room moves no lane,
+   since each sits at the top of its grid row, and the pane's gutter is
+   always reserved, so taking it away never changes the measure that decides
+   it. The grid, which alone reads the property, carries it, and Board.css
+   registers it as not inherited, so a write restyles no card. Binds without
+   setting state and returns the unbinding. A pane without a lane grid, the
+   side-by-side boards, is left alone. */
+function bindSnapRoom(pane: HTMLDivElement) {
+  const grid = pane.querySelector<HTMLElement>('[data-lane-grid]')
+  if (!grid) return () => {}
+  let fits = false
+  const measure = () => {
+    const last = grid.lastElementChild
+    const natural = last
+      ? last.getBoundingClientRect().bottom - grid.getBoundingClientRect().top + CANVAS_PAD_B
+      : 0
+    // rounded as the browser rounds the content's height before it compares
+    // it with clientHeight and decides whether the pane scrolls
+    const fit = Math.round(natural) <= pane.clientHeight
+    if (fit === fits) return
+    fits = fit
+    if (fits) grid.style.setProperty(SNAP_ROOM, '0px')
+    else grid.style.removeProperty(SNAP_ROOM)
+  }
+  // Every lane is watched, as an earlier lane that grows moves the last one
+  // without resizing it. Observing an element reports its size once, so
+  // observing them all again when lanes come or go also measures after a
+  // lane leaves, which resizes none of the others.
+  const resizeObserver = new ResizeObserver(measure)
+  const observe = () => {
+    resizeObserver.disconnect()
+    resizeObserver.observe(pane)
+    for (const lane of grid.children) resizeObserver.observe(lane)
+  }
+  const mutationObserver = new MutationObserver(observe)
+  mutationObserver.observe(grid, { childList: true })
+  measure()
+  observe()
+  return () => {
+    mutationObserver.disconnect()
+    resizeObserver.disconnect()
+    grid.style.removeProperty(SNAP_ROOM)
+  }
+}
+
 /* The Overview's card, whole — for the panels one element can draw by itself
    (the status-column header, a side-board). A swimlane's box is drawn by two
    elements and assembles the same look out of FRAME and PANEL_R piece by
@@ -714,10 +764,12 @@ function KanbanBoard({
       bodyRef.current = pane
       lastBoardWidth = pane.clientWidth || lastBoardWidth
       const unbindSnap = bindSnap(pane)
+      const unbindRoom = bindSnapRoom(pane)
       const unbindClipping = bindClipping(pane)
       scheduler.setRoot(pane)
       return () => {
         unbindClipping()
+        unbindRoom()
         unbindSnap()
         if (bodyRef.current === pane) bodyRef.current = null
       }
@@ -1444,14 +1496,16 @@ function KanbanBoard({
         >
           {/* "pool" keys the unlabelled lane below — it is not a scope id */}
           <div
+            data-lane-grid
             style={{
               padding: `0 ${CANVAS_PAD_X}px ${CANVAS_PAD_B}px`,
-              // The last headed lane needs room to reach the snap line even
-              // when its cards are shorter than the pane. Grow its grid row,
-              // leaving the panel at its natural height with blank canvas below.
-              // cqh follows this scrollport, including resizes and toolbar changes.
+              // The last headed lane's row grows to the pane's height, the
+              // room it needs to reach the snap line, leaving the panel at
+              // its natural height with blank canvas below. cqh follows this
+              // scrollport, including resizes and toolbar changes. Lanes
+              // that fit in the pane get no room (bindSnapRoom).
               gridTemplateRows: headed(lanes[lanes.length - 1])
-                ? `${lanes.length > 1 ? `repeat(${lanes.length - 1}, auto) ` : ''}minmax(max(0px, calc(100cqh - ${CANVAS_PAD_B}px)), auto)`
+                ? `${lanes.length > 1 ? `repeat(${lanes.length - 1}, auto) ` : ''}minmax(var(${SNAP_ROOM}, max(0px, calc(100cqh - ${CANVAS_PAD_B}px))), auto)`
                 : undefined,
             }}
             className="[display:grid] [align-items:start] [gap:var(--panel-gap)]"
