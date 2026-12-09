@@ -1952,6 +1952,39 @@ describe('Add person: weekly hours and teams', () => {
     expect(creates()[0].args).not.toHaveProperty('plannable_hours')
   })
 
+  it('takes text the hours field cannot read for invalid hours, and keeps it through a blur', async () => {
+    await load()
+    await show()
+    await type(nameInput(), 'Bo Lind')
+    await type(email(), 'bo@example.test')
+    await act(async () => hours().focus())
+    // an entry such as 2e: the browser marks it badInput and its value ''
+    Object.defineProperty(hours(), 'validity', { configurable: true, value: { badInput: true } })
+    await type(hours(), '')
+    expect(addButton().disabled).toBe(true)
+    expect(hours().getAttribute('aria-invalid')).toBe('true')
+    await act(async () => hours().blur())
+    expect(window.showToast).toHaveBeenLastCalledWith(limitSentence(LIMITS.plannableHours), 'error')
+    // the default would replace the typed text
+    expect(hours().value).toBe('')
+    Reflect.deleteProperty(hours(), 'validity')
+    await type(hours(), '20')
+    expect(addButton().disabled).toBe(false)
+  })
+
+  it('says nothing of invalid hours when the admin switches to Agent', async () => {
+    await load()
+    await show()
+    await act(async () => hours().focus())
+    await type(hours(), '0')
+    const agent = all('button').find((b) => b.textContent === 'Agent')
+    if (!agent) throw new Error('Missing Agent')
+    await act(async () => agent.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+    await click(agent)
+    expect(find('[data-add-unbounded]').textContent).toBe('no weekly limit')
+    expect(window.showToast).not.toHaveBeenCalled()
+  })
+
   it('sends an agent its teams and no hours, with the teams kept through the switch from Person', async () => {
     await load(withTeams(['Design', 'Platform']))
     await show()

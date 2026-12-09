@@ -771,6 +771,8 @@ export function OrgUsersPage({
   const [addKind, setAddKind] = useStateS<NonNullable<NewUserInput['kind']>>('person')
   // the typed hours, or null to follow the organization's default
   const [addHours, setAddHours] = useStateS<string | null>(null)
+  // text the hours field cannot read, such as 2e, which it reports as ''
+  const [hoursUnreadable, setHoursUnreadable] = useStateS(false)
   const [addTeams, setAddTeams] = useStateS<readonly ChosenTeam[]>([])
   const confirm = useConfirmArm<string>()
   const [openKeys, setOpenKeys] = useStateS<string | null>(null)
@@ -1063,14 +1065,25 @@ export function OrgUsersPage({
   const hoursText = addHours ?? String(P.org.defaultPlannableHours)
   const hoursTyped = addHours !== null && addHours.trim() !== ''
   const hours = hoursTyped ? wholeIn(LIMITS.plannableHours, addHours) : null
-  const hoursBad = !agentMode && hoursTyped && hours === null
+  const hoursBad = !agentMode && (hoursUnreadable || (hoursTyped && hours === null))
+  // whether a press on the Person or Agent switch blurred the hours field,
+  // which then says nothing of the hours. Safari does not focus a clicked
+  // button, so the blur's relatedTarget cannot tell.
+  const kindPressed = useRefS(false)
   const hoursId = React.useId()
   const hoursWhyId = React.useId()
   const addBlocked =
     !addName.trim() || nameTooLong || emailBad || emailMissing || hoursBad || adding
   // the add form as it reads now, for a create that answers after the
   // person typed on
-  const form = { name: addName, email: addEmail, role: addRole, hours: addHours, teams: addTeams }
+  const form = {
+    name: addName,
+    email: addEmail,
+    role: addRole,
+    hours: addHours,
+    hoursUnreadable,
+    teams: addTeams,
+  }
   const formNow = useRefS(form)
   formNow.current = form
   const fillAdd = (patch: Partial<Contact>) => {
@@ -1118,7 +1131,12 @@ export function OrgUsersPage({
     if (now.name === submitted.name) setAddName('')
     if (now.email === submitted.email) setAddEmail('')
     if (!typedOn && now.role === submitted.role) setAddRole('user')
-    if (!typedOn && now.hours === submitted.hours) setAddHours(null)
+    if (
+      !typedOn &&
+      now.hours === submitted.hours &&
+      now.hoursUnreadable === submitted.hoursUnreadable
+    )
+      setAddHours(null)
     if (!typedOn && now.teams === submitted.teams) setAddTeams([])
     if (!agentMode) {
       window.showToast?.(`${name} added to the organization`)
@@ -1367,7 +1385,7 @@ export function OrgUsersPage({
               {/* Person or agent is the FIRST choice, because it decides what the rest
             of the form even means: a person is an address to sign in with, an
             agent is a key to hand to a machine. */}
-              <div className="mb-2">
+              <div className="mb-2" onPointerDown={() => (kindPressed.current = true)}>
                 <Seg
                   value={addKind}
                   // Clear person-only state when switching to an agent: admin
@@ -1376,6 +1394,11 @@ export function OrgUsersPage({
                     setAddKind(next)
                     setAddEmail('')
                     if (next === 'agent' && addRole === 'admin') setAddRole('user')
+                    // the hours field unmounts, and its unreadable text with it
+                    if (hoursUnreadable) {
+                      setHoursUnreadable(false)
+                      setAddHours(null)
+                    }
                   }}
                   options={[
                     { value: 'person', label: 'Person', icon: 'user' },
@@ -1451,9 +1474,14 @@ export function OrgUsersPage({
                           {...(hoursBad ? { 'aria-describedby': hoursWhyId } : {})}
                           value={hoursText}
                           onChange={(e) => setAddHours(e.target.value)}
+                          // an edit of unreadable text keeps the value '', on which
+                          // React fires no change
+                          onInput={(e) => setHoursUnreadable(e.currentTarget.validity.badInput)}
+                          onFocus={() => (kindPressed.current = false)}
                           onBlur={() => {
-                            if (addHours !== null && addHours.trim() === '') setAddHours(null)
-                            if (hoursBad)
+                            if (!hoursUnreadable && addHours !== null && addHours.trim() === '')
+                              setAddHours(null)
+                            if (hoursBad && !kindPressed.current)
                               window.showToast?.(limitSentence(LIMITS.plannableHours), 'error')
                           }}
                           onKeyDown={(e) => {
