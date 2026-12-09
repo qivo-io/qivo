@@ -320,7 +320,15 @@ export const portal = orgAction({
         code: error.code,
         status: error.status,
       })
-      throw rule('Polar could not open the customer portal. Try again later.')
+      // Polar answers a status under 500 the same way each time, except 429.
+      const lasting =
+        error.code !== 'unavailable' ||
+        (error.status !== undefined && error.status < 500 && error.status !== 429)
+      throw rule(
+        lasting
+          ? 'Polar could not open the customer portal. Contact support@qivo.io so we can help.'
+          : 'Polar could not open the customer portal. Try again later.',
+      )
     }
   },
 })

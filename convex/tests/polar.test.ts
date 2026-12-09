@@ -195,6 +195,7 @@ describe('Polar outbound billing boundary', () => {
       status: 401,
       message: 'Polar billing is temporarily unavailable.',
     })
+    transport.mockResolvedValueOnce(json({ items: [{ id: customerId, role: 'owner' }] }))
     transport.mockResolvedValueOnce(
       json({ customer_portal_url: 'https://polar.sh.attacker.test/steal' }),
     )

@@ -768,45 +768,57 @@ describe('where checkout returns', () => {
 })
 
 /* A customer who buys seats is a team in Polar, and Polar opens the portal
- * for a team only as one of its members. Checkout gives the team's owner
- * the customer's own external id, the organization's. */
+ * for a team only as one of its members. */
 describe('Manage billing', () => {
-  it("opens Polar's portal as the owner of the organization's team, and says so when Polar refuses", async () => {
+  async function polarAnswering(members: () => Response) {
     const { t, f } = await fixture()
     vi.stubEnv('SITE_URL', 'https://qivo.test')
     const asked: unknown[] = []
-    let status = 201
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, init?: { body?: string }) => {
-        if (!url.endsWith('/customer-sessions/')) throw new Error(`unexpected Polar call ${url}`)
-        asked.push(JSON.parse(init?.body ?? '{}'))
-        return new Response(
-          JSON.stringify(
-            status === 201
-              ? { customer_portal_url: 'https://sandbox.polar.sh/techqi/portal?session=one' }
-              : { detail: [{ msg: 'member_id is required for team customers.' }] },
-          ),
-          { status },
-        )
+      vi.fn(async (url: string, init?: { method: string; body?: string }) => {
+        asked.push(init?.body ? [url, JSON.parse(init.body)] : [url])
+        if (init?.method === 'GET' && url.includes('/members?')) return members()
+        if (init?.method === 'POST' && url.endsWith('/customer-sessions/'))
+          return new Response(
+            JSON.stringify({
+              customer_portal_url: 'https://sandbox.polar.sh/techqi/portal?session=one',
+            }),
+            { status: 201 },
+          )
+        throw new Error(`unexpected Polar call ${url}`)
       }),
     )
-    expect(await as(t, f.admin).action(portal, { org_id: f.org.id })).toEqual({
-      url: 'https://sandbox.polar.sh/techqi/portal?session=one',
-    })
-    expect(asked).toEqual([
-      {
-        external_customer_id: f.org.id,
-        external_member_id: f.org.id,
-        return_url: 'https://qivo.test/app/testbed/settings/org-billing',
-      },
-    ])
-    status = 422
-    await expectRefusal(
-      as(t, f.admin).action(portal, { org_id: f.org.id }),
-      'rule',
-      /^Polar could not open the customer portal\. Try again later\.$/,
+    return { asked, org: f.org.id, open: () => as(t, f.admin).action(portal, { org_id: f.org.id }) }
+  }
+
+  it("opens Polar's portal as the member who owns the organization's team now", async () => {
+    const owner = uuid()
+    const { asked, org, open } = await polarAnswering(
+      () => new Response(JSON.stringify({ items: [{ id: owner, role: 'owner' }] })),
     )
+    expect(await open()).toEqual({ url: 'https://sandbox.polar.sh/techqi/portal?session=one' })
+    expect(asked).toEqual([
+      [`https://sandbox-api.polar.sh/v1/customers/external/${org}/members?role=owner&limit=1`],
+      [
+        'https://sandbox-api.polar.sh/v1/customer-sessions/',
+        {
+          external_customer_id: org,
+          member_id: owner,
+          return_url: 'https://qivo.test/app/testbed/settings/org-billing',
+        },
+      ],
+    ])
+  })
+
+  it.each([
+    ['a refusal that a new try cannot change', 403, /Contact support@qivo\.io so we can help\.$/],
+    ['a failure of Polar', 503, /Try again later\.$/],
+  ])('says what to do after %s, and asks for no portal', async (_, status, said) => {
+    const { asked, open } = await polarAnswering(() => new Response('{}', { status }))
+    const refusal = await expectRefusal(open(), 'rule', said)
+    expect(refusal.data.message).toMatch(/^Polar could not open the customer portal\. /)
+    expect(asked).toHaveLength(1)
   })
 })
 
