@@ -6,6 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Seatless } from '../convex/lib/workspaceJoin'
 import {
+  checkoutFailure,
+  clearCheckoutFailure,
+  endCheckoutReturn,
+  returnedFromCheckout,
+} from './lib/checkoutLanding'
+import {
   claimProviderReturn,
   type ProviderReturn,
   SIGN_IN_PARAM,
@@ -56,7 +62,22 @@ vi.mock('./lib/auth', () => ({
   signOut: auth.signOut,
   signOutIfHeld: auth.signOutIfHeld,
 }))
-vi.mock('./lib/convex', () => ({ convex: { query: vi.fn(), mutation: vi.fn() } }))
+/* The backend's answers, by function name, which a test sets: a read or
+   write without one answers undefined, as the gate's tests before billing
+   expect. */
+const backend = vi.hoisted(() => ({
+  answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
+  calls: [] as { name: string; args: Record<string, unknown> }[],
+}))
+vi.mock('./lib/convex', async () => {
+  const { getFunctionName } = await import('convex/server')
+  const call = async (ref: unknown, args: Record<string, unknown> = {}) => {
+    const name = getFunctionName(ref as never)
+    backend.calls.push({ name, args })
+    return await backend.answers[name]?.(args)
+  }
+  return { convex: { query: call, mutation: call, action: call } }
+})
 /* What the gate passes the store's boot. */
 type InitArgs = Parameters<typeof import('./store/planner').initStore>
 // a login with no seat, unless a test says otherwise
@@ -82,6 +103,8 @@ vi.mock('./store/planner', () => ({
   P: {
     seatless: planner.seatless,
     getOAuthConnectionContext: planner.getOAuthConnectionContext,
+    // the organization a boot after a create opens
+    org: { id: 'org-new', slug: 'acme' },
   },
 }))
 vi.mock('./lib/workspacePreload', () => ({
@@ -102,6 +125,13 @@ beforeEach(() => {
   auth.getSession.mockReset()
   auth.getSession.mockImplementation(async () => auth.session)
   planner.seatless.mockReturnValue(null)
+  backend.answers = {}
+  backend.calls = []
+  assign.mockReset()
+  planner.initStore.mockReset()
+  planner.initStore.mockImplementation(async () => null)
+  endCheckoutReturn()
+  clearCheckoutFailure()
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -170,12 +200,16 @@ function signIn(verified = true) {
 // the connect page with a signed authorization request (lib/oauthConnection.ts)
 const CONNECT_URL = 'http://localhost:3000/app/~/connect?sig=s&ba_param=client_id&client_id=c'
 
-/* Replaces jsdom's location, whose reload cannot be replaced, with a copy at
-   `href` whose reload is a mock. afterEach puts the real one back. */
+// where the page was sent last (location.assign), on a stubbed location
+const assign = vi.fn<(url: string) => void>()
+
+/* Replaces jsdom's location, whose reload and assign cannot be replaced,
+   with a copy at `href` whose reload is a mock and whose assign is
+   `assign`. afterEach puts the real one back. */
 function stubLocation(href = 'http://localhost:3000/app') {
   const { origin, pathname, search, hash } = new URL(href)
   const reload = vi.fn()
-  vi.stubGlobal('location', { href, origin, pathname, search, hash, reload })
+  vi.stubGlobal('location', { href, origin, pathname, search, hash, reload, assign })
   return reload
 }
 
@@ -378,7 +412,9 @@ describe('a reset or confirmation request that gets no answer', () => {
     expect(resend.disabled).toBe(true)
     await act(async () => sent({ error: null }))
     expect(button('Resend confirmation email').disabled).toBe(false)
-    expect(container.textContent).toContain('Confirmation email sent. Check your inbox.')
+    expect(container.textContent).toContain(
+      'Confirmation email sent. Check your inbox and spam folder.',
+    )
   })
 
   it('for a reset link says so when it does not finish within 15 seconds', async () => {
@@ -446,7 +482,7 @@ describe('a login with no seat', () => {
     expect(container.textContent).toContain(
       'You no longer have access to it. You can create a new organization.',
     )
-    expect(container.textContent).not.toContain('If you expected an invitation')
+    expect(container.textContent).not.toContain('Invited to an existing organization?')
   })
 
   it('offers no new organization while the deletion still holds the home seat, and checks again', async () => {
@@ -503,7 +539,7 @@ describe('a login with no seat', () => {
     )
     expect(heading()).toBeNull()
     expect(container.textContent).not.toContain('being deleted')
-    expect(container.textContent).not.toContain('If you expected an invitation')
+    expect(container.textContent).not.toContain('Invited to an existing organization?')
     expect(field('organization-name')).toBeNull()
     expect(buttonNamed('Create organization')).toBeUndefined()
     expect(buttonNamed('Use another account')).toBeDefined()
@@ -550,6 +586,168 @@ describe('a login with no seat', () => {
     await render()
     await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
     expect(buttonNamed('Check again')).toBeUndefined()
+  })
+})
+
+/* Creating an organization that needs a subscription goes straight to
+   checkout, and lands on Billing whenever checkout does not open. Without
+   billing the form and its result are as they always were. */
+describe('creating an organization', () => {
+  const CHECKOUT = 'https://sandbox.polar.sh/checkout/session'
+  const priceLine = () => container.querySelector('[data-org-price]')?.textContent
+  const buttonNamed = (name: string) =>
+    [...container.querySelectorAll('button')].find((b) => b.textContent === name)
+
+  /* Billing is on with a connected default plan, and a created
+     organization needs a subscription. */
+  function billingOn() {
+    backend.answers['billing:newOrganizationPrice'] = () => ({
+      seat_price_cents: 100,
+      currency: 'usd',
+      minimum_seats: 5,
+    })
+    backend.answers['billing:status'] = () => ({ enabled: true, writable: false })
+    backend.answers['identity:createOrganization'] = () => 'org-new'
+    backend.answers['billingActions:checkout'] = () => ({ url: CHECKOUT })
+  }
+
+  // the boot after the create finds the new organization's seat
+  function seatAfterCreate() {
+    planner.initStore.mockImplementationOnce(async () => null).mockImplementation(async () => true)
+  }
+
+  async function create() {
+    await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
+    await type(field('organization-name'), 'Acme')
+    await submit(field('organization-name'))
+  }
+
+  const checkouts = () => backend.calls.filter((c) => c.name === 'billingActions:checkout')
+
+  it('with billing on names the price and sends the browser to checkout without opening the workspace', async () => {
+    signIn()
+    billingOn()
+    await render()
+    await vi.waitFor(() => expect(buttonNamed('Continue to payment')).toBeDefined())
+    expect(priceLine()).toBe(
+      '$1.00 per active user per month, with a 5-user minimum. Pay by card through Polar. Applicable taxes are shown at checkout.',
+    )
+    stubLocation()
+    await create()
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(CHECKOUT))
+    expect(checkouts()).toEqual([{ name: 'billingActions:checkout', args: { org_id: 'org-new' } }])
+    // the form waits for the page to leave, and the workspace never boots
+    expect(buttonNamed('Opening payment…')?.disabled).toBe(true)
+    expect(planner.initStore).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    {
+      failure: 'a refusal of Qivo’s own',
+      thrown: new ConvexError({
+        code: 'rule',
+        message: 'This plan is not connected to checkout yet.',
+      }),
+      said: 'This plan is not connected to checkout yet.',
+    },
+    {
+      failure: 'Polar failing',
+      thrown: new Error('[CONVEX A(billingActions:checkout)] Server Error'),
+      said: 'Try again in a moment.',
+    },
+  ])(
+    'opens Billing, which says why, when checkout fails with $failure',
+    async ({ thrown, said }) => {
+      signIn()
+      billingOn()
+      backend.answers['billingActions:checkout'] = () => {
+        throw thrown
+      }
+      seatAfterCreate()
+      await render()
+      await create()
+      await vi.waitFor(() => expect(location.pathname).toBe('/app/acme/settings/org-billing'))
+      expect(container.querySelector('[data-workspace-loading]')).not.toBeNull()
+      expect(checkoutFailure('org-new')).toBe(said)
+    },
+  )
+
+  it.each([
+    {
+      how: 'is shown again after Back',
+      leave: () =>
+        act(async () =>
+          window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+        ),
+    },
+    {
+      how: 'is still here 20 seconds later',
+      leave: () => act(async () => vi.advanceTimersByTimeAsync(20_000)),
+    },
+  ])('opens Billing when the page that left for checkout $how', async ({ leave }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    signIn()
+    billingOn()
+    seatAfterCreate()
+    await render()
+    stubLocation()
+    await create()
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(CHECKOUT))
+    expect(buttonNamed('Opening payment…')).toBeDefined()
+    expect(planner.initStore).toHaveBeenCalledOnce()
+    await leave()
+    await vi.waitFor(() =>
+      expect(document.location.pathname).toBe('/app/acme/settings/org-billing'),
+    )
+  })
+
+  it('in the desktop app opens the workspace once checkout went to the system browser', async () => {
+    vi.stubGlobal('qivoDesktop', {})
+    signIn()
+    billingOn()
+    seatAfterCreate()
+    await render()
+    stubLocation()
+    await create()
+    await vi.waitFor(() => expect(planner.initStore).toHaveBeenCalledTimes(2))
+    expect(assign).toHaveBeenCalledWith(CHECKOUT)
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-workspace-loading]')).not.toBeNull(),
+    )
+    // the workspace, not Billing
+    expect(document.location.pathname).toBe('/app')
+  })
+
+  it('with billing off keeps the form and opens the workspace, as before', async () => {
+    signIn()
+    backend.answers['billing:newOrganizationPrice'] = () => null
+    backend.answers['billing:status'] = () => ({ enabled: false, writable: true })
+    backend.answers['identity:createOrganization'] = () => 'org-new'
+    seatAfterCreate()
+    await render()
+    await vi.waitFor(() => expect(buttonNamed('Create organization')).toBeDefined())
+    expect(priceLine()).toBeUndefined()
+    await create()
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-workspace-loading]')).not.toBeNull(),
+    )
+    expect(planner.initStore).toHaveBeenCalledTimes(2)
+    expect(location.pathname).toBe('/app')
+    expect(checkouts()).toEqual([])
+  })
+})
+
+/* Polar's success address carries ?checkout=complete. The gate keeps it for
+   the workspace's banner and takes it off the address, so a reload does
+   not confirm the payment again. */
+describe('the return from a finished checkout', () => {
+  it('is kept for the organization it names and taken off the address', async () => {
+    history.replaceState(null, '', '/app/acme?checkout=complete')
+    await render()
+    await vi.waitFor(() => expect(location.search).toBe(''))
+    expect(location.pathname).toBe('/app/acme')
+    expect(returnedFromCheckout('acme')).toBe(true)
+    expect(returnedFromCheckout('other')).toBe(false)
   })
 })
 

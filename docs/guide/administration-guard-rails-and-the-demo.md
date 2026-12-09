@@ -229,13 +229,18 @@ of the sign-in page. **Confirm your email address** and the screens for an
 account without an organization show the address you are signed in with
 under their heading. A confirmed address claims its pending invitations.
 Without an invitation, Qivo offers to create an organization with you as its
-first admin. Creating it accepts the terms on the organization's
-behalf. Someone whose only organization deactivated them is
+first admin, and reminds you to sign in with the address an invitation was
+sent to if you expected one. Creating it accepts the terms on the
+organization's behalf. Someone whose only organization deactivated them is
 told so instead, because they cannot create another while they are still a
 member there. An admin can reactivate them, or remove them so they can create
 their own organization, and **Check again** on that screen then opens the
-workspace or the form. When billing is enabled, a new unpaid organization
-opens Billing.
+workspace or the form. When billing is enabled, the form shows the price per
+active user and its button reads **Continue to payment**. It creates the
+organization and opens Polar checkout. If checkout cannot open, the new
+organization opens on Billing, which says why. The desktop app opens checkout
+in your browser and opens the organization, read-only until the subscription
+is active.
 
 If Microsoft blocks sign-in until an administrator approves Qivo, follow
 [Microsoft sign-in and administrator approval](./microsoft-sign-in-and-administrator-approval.md).
@@ -266,7 +271,11 @@ or delete teams.
 Admins can view the plan, billable accounts, renewal date and usage in
 **Settings → Organization → Billing**. **Subscribe** opens Polar checkout;
 **Manage billing** opens payment details, invoices and cancellation. Confirmed
-payment activates access automatically.
+payment activates access automatically. After you pay, checkout returns to
+the organization, which says **Waiting for payment confirmation. Your
+subscription will activate automatically.** until Polar confirms the payment.
+When the subscription becomes active while Qivo is open, it says **Your
+subscription is active.** Leaving checkout without paying returns to Billing.
 
 When billing is disabled, the page says so and the organization remains
 usable. When enabled, the page says whether the organization must subscribe

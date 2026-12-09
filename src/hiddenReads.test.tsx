@@ -239,6 +239,7 @@ async function mount(page: () => React.ReactNode) {
         <TooltipProvider>
           <BillingNotice
             orgId={org}
+            orgSlug={P.org.slug}
             orgName={P.org.name}
             admin={P.isAdmin()}
             onBilling={vi.fn()}

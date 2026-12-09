@@ -3176,6 +3176,7 @@ function App() {
             <BillingNotice
               key={P.org.id}
               orgId={P.org.id}
+              orgSlug={P.org.slug}
               orgName={P.org.name}
               admin={P.isAdmin()}
               onBilling={() => actions.openSettings('org-billing')}

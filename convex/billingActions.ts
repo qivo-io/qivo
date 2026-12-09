@@ -219,7 +219,7 @@ export const clearEndedCheckout = internalMutation({
   },
 })
 
-function billingUrl(slug: string): string {
+function workspaceUrl(slug: string): string {
   const base = process.env.SITE_URL
   if (!base) throw rule('Billing is not configured.')
   const url = new URL(base)
@@ -228,8 +228,10 @@ function billingUrl(slug: string): string {
     (!base.startsWith('https://') && !base.startsWith('http://localhost:'))
   )
     throw badRequest('Invalid billing return origin.')
-  return `${url.origin}/app/${encodeURIComponent(slug)}/settings/org-billing`
+  return `${url.origin}/app/${encodeURIComponent(slug)}`
 }
+
+const billingUrl = (slug: string) => `${workspaceUrl(slug)}/settings/org-billing`
 
 export const checkout = orgAction({
   args: {},
@@ -272,15 +274,16 @@ export const checkout = orgAction({
       require(reservation.plan.polar_product_id, rule(
         'This plan is not connected to checkout yet.',
       ))
-      const url = billingUrl(ctx.org_slug)
       const session = await createPolarCheckout({
         externalCustomerId: ctx.orgId,
         customerEmail: ctx.email || undefined,
         customerName: ctx.org_name,
         productId: reservation.plan.polar_product_id,
         seats: reservation.seats,
-        successUrl: `${url}?checkout=complete`,
-        returnUrl: url,
+        // the app's banner waits there for the subscription and confirms it
+        // (src/components/BillingNotice.tsx)
+        successUrl: `${workspaceUrl(ctx.org_slug)}?checkout=complete`,
+        returnUrl: billingUrl(ctx.org_slug),
       })
       await ctx.runMutation(finishRef, {
         org_id: ctx.orgId,
