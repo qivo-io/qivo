@@ -337,6 +337,13 @@
  * each profile's budget. --parts 1 takes the steps one at a time in the
  * plan's order.
  *
+ * Right before its DONE line, also after a failure or a first signal, the
+ * run prints where its time went in NOTE lines whose ids start with times
+ * (timeReport): how long each stretch of the run took, how long each part
+ * stood idle while steps waited to start, each profile's requests and
+ * their waits in pace(), the waits after a 429, and the ten longest plan
+ * steps with what each waited for.
+ *
  * The billing pause checks need an organization whose billing pauses
  * editing. Staging runs without billing, so they report SKIP there. A local
  * run given its backend's admin key in QIVO_LOCAL_ADMIN_KEY pauses billing
@@ -906,6 +913,228 @@ export async function within(promise, ms, what) {
   }
 }
 
+/* ------------------------------------------------------------------ times */
+
+/** A record of where a run's time goes, which timeReport turns into the
+ *  NOTE lines before its DONE line. Times are milliseconds since begin(). */
+function timeRecorder() {
+  let clock
+  let t0
+  let r
+  const at = () => clock() - t0
+  // the time during which one or more waits of one kind were open
+  const gauge = () => ({ open: 0, since: 0, ms: 0 })
+  const open = (g) => {
+    if (g.open++ === 0) g.since = at()
+  }
+  const shut = (g) => {
+    if (--g.open === 0) g.ms += at() - g.since
+  }
+  const move = (state, why) => {
+    if (state.why === why) return
+    if (state.why) state.ms[state.why] = (state.ms[state.why] ?? 0) + at() - state.since
+    state.why = why
+    state.since = at()
+  }
+  const stateOf = (map, key) => {
+    if (!map.has(key)) map.set(key, { why: null, since: 0, ms: {} })
+    return map.get(key)
+  }
+  const profileOf = (name) => {
+    if (!r.profiles.has(name)) r.profiles.set(name, { requests: 0, waits: 0, ms: 0, span: gauge() })
+    return r.profiles.get(name)
+  }
+  const stretch = () => r.stretches.at(-1)?.name ?? 'run'
+  const recorder = {
+    /** Starts afresh, with `now` answering the time in milliseconds. */
+    begin(now = () => Date.now()) {
+      clock = now
+      t0 = clock()
+      r = {
+        stretches: [],
+        steps: [],
+        queued: new Map(),
+        idle: new Map(),
+        profiles: new Map(),
+        retries: new Map(),
+      }
+    },
+    /** Starts the run's stretch `name`, which lasts until the next starts. */
+    stretch(name) {
+      r.stretches.push({ name, start: at() })
+    },
+    /** Says why plan step `name` waits to start: for steps it needs
+     *  ('needs'), for a claim ('claim') or for a free part ('part'), or
+     *  null once it waits no more. */
+    queued(name, why) {
+      move(stateOf(r.queued, name), why)
+    },
+    /** Says whether part number `part` stands idle while steps wait. */
+    idle(part, idle) {
+      move(stateOf(r.idle, part), idle ? 'idle' : null)
+    },
+    /** Ends every wait to start and every idle time now, for a plan that
+     *  starts no more steps. */
+    endWaits() {
+      for (const state of [...r.queued.values(), ...r.idle.values()]) move(state, null)
+    },
+    /** Starts plan step `name`, and answers its record for ended and wait. */
+    started(name) {
+      recorder.queued(name, null)
+      const step = {
+        name,
+        stretch: stretch(),
+        start: at(),
+        end: undefined,
+        queued: r.queued.get(name).ms,
+        during: { claim: gauge(), pace: gauge(), retry: gauge() },
+      }
+      r.steps.push(step)
+      return step
+    },
+    ended(step) {
+      step.end = at()
+    },
+    /** Counts a request that pace() let profile `name` send. */
+    request(name) {
+      profileOf(name).requests++
+    },
+    /** Starts a wait of `kind` in plan step `step` (started), if any:
+     *  'claim', 'pace' for profile `name`, or 'retry' after a 429. Answers
+     *  the function that ends it. */
+    wait(kind, step, name) {
+      const since = at()
+      const g = step?.during[kind]
+      const p = kind === 'pace' ? profileOf(name) : undefined
+      if (g) open(g)
+      if (p) open(p.span)
+      return () => {
+        if (g) shut(g)
+        if (p) {
+          shut(p.span)
+          p.waits++
+          p.ms += at() - since
+        }
+        if (kind === 'retry') {
+          const where = step?.name ?? stretch()
+          r.retries.set(where, (r.retries.get(where) ?? 0) + at() - since)
+        }
+      }
+    },
+    /** The times so far, as timeReport takes them. */
+    snapshot() {
+      return {
+        end: at(),
+        stretches: r.stretches.map((s) => ({ ...s })),
+        steps: r.steps.map((s) => ({
+          name: s.name,
+          stretch: s.stretch,
+          start: s.start,
+          end: s.end,
+          queued: { needs: 0, part: 0, claim: 0, ...s.queued },
+          during: { claim: s.during.claim.ms, pace: s.during.pace.ms, retry: s.during.retry.ms },
+        })),
+        pace: Object.fromEntries(
+          [...r.profiles].map(([name, p]) => [
+            name,
+            { requests: p.requests, waits: p.waits, ms: p.ms, span: p.span.ms },
+          ]),
+        ),
+        idle: Object.fromEntries([...r.idle].map(([part, s]) => [part, s.ms.idle ?? 0])),
+        retries: Object.fromEntries(r.retries),
+      }
+    },
+  }
+  recorder.begin()
+  return recorder
+}
+
+export const times = timeRecorder()
+
+/**
+ * The NOTE lines, each [id, message], that say where a run's time went,
+ * from `t`, a snapshot of its times (timeRecorder), in whole seconds since
+ * the run's start: `times`, each stretch of the run and the plan step that
+ * ended last in it; `times/parts`, how long each part stood idle while
+ * steps waited to start; `times/pace`, each profile's requests and their
+ * waits in pace(), in all and as time of the run during which one or more
+ * waited; `times/rate-limit`, the waits after a 429, by step or stretch;
+ * and `times/longest`, the `top` longest plan steps, longest first, each
+ * with when it ran and what it waited for before it started and while it
+ * ran. A wait under half a second is left out.
+ */
+export function timeReport(t, top = 10) {
+  const s = (ms) => Math.round(ms / 1000)
+  // from the rounded ends, so that the seconds shown add up
+  const span = (from, to) => s(to) - s(from)
+  const lasting = (step) => step.end - step.start
+  const listed = (waits) =>
+    waits
+      .filter(([, ms]) => s(ms) > 0)
+      .map(([what, ms]) => `${s(ms)} s ${what}`)
+      .join(', ')
+  const stretches = t.stretches.map((stretch, i) => {
+    const end = t.stretches[i + 1]?.start ?? t.end
+    const last = t.steps
+      .filter((step) => step.stretch === stretch.name)
+      .toSorted((a, b) => b.end - a.end)[0]
+    return `${stretch.name} ${span(stretch.start, end)} s${last ? ` (${last.name} ended last)` : ''}`
+  })
+  const lines = [['times', `${stretches.join(', ')}; ${s(t.end)} s in all`]]
+  const idle = Object.entries(t.idle)
+  if (idle.length > 0)
+    lines.push([
+      'times/parts',
+      `idle while steps waited to start: ${idle.map(([part, ms]) => `part ${part} ${s(ms)} s`).join(', ')}`,
+    ])
+  const profiles = Object.entries(t.pace).toSorted(([a], [b]) => (a < b ? -1 : 1))
+  if (profiles.length > 0)
+    lines.push([
+      'times/pace',
+      profiles
+        .map(
+          ([name, p]) =>
+            `${name} ${p.requests} requests, ${p.waits ? `${p.waits} waited, ${s(p.ms)} s in all within ${s(p.span)} s of the run` : 'none waited'}`,
+        )
+        .join('; '),
+    ])
+  const retries = Object.entries(t.retries)
+  if (retries.length > 0)
+    lines.push([
+      'times/rate-limit',
+      `waited after a 429: ${retries.map(([where, ms]) => `${where} ${s(ms)} s`).join(', ')}`,
+    ])
+  const longest = t.steps.toSorted((a, b) => lasting(b) - lasting(a) || a.start - b.start)
+  for (const step of longest.slice(0, top)) {
+    const { queued: q, during: d } = step
+    const waits = [
+      [
+        'waited to start',
+        listed([
+          ['for steps it needs', q.needs],
+          ['for a claim', q.claim],
+          ['for a free part', q.part],
+        ]),
+      ],
+      [
+        'while running',
+        listed([
+          ['for a claim', d.claim],
+          ['in pace', d.pace],
+          ['after a 429', d.retry],
+        ]),
+      ],
+    ]
+      .filter(([, text]) => text)
+      .map(([when, text]) => `${when} ${text}`)
+    lines.push([
+      'times/longest',
+      `${step.name}  ${s(step.start)}-${s(step.end)} s, ${span(step.start, step.end)} s; ${waits.join('; ') || 'no waits'}`,
+    ])
+  }
+  return lines
+}
+
 /* ------------------------------------------------------------------ parts */
 
 /** How many parts take the run's steps side by side, each with a browser
@@ -917,8 +1146,8 @@ export const PARTS_MAX = 8
 
 /** The step that runs now and its part: `step`, its entry in the plan,
  *  `part`, the part's browser context and page, `claim`, what the step
- *  holds and shares (runPlan), and `acquire`, the plan's way to claim more
- *  while the step runs. */
+ *  holds and shares (runPlan), `acquire`, the plan's way to claim more
+ *  while the step runs, and `timing`, its record in the run's times. */
 const stepStore = new AsyncLocalStorage()
 
 /** The part that signs in, sets up, archives and cleans up, and whose page
@@ -980,7 +1209,10 @@ function clash(a, b) {
  * given, runs in the step's part right before it, and the step waits for
  * it when it answers a promise. `release(part, step)`, when given, runs in
  * the step's part once the step ended, passed or failed, before its claims
- * go and before the part takes another step.
+ * go and before the part takes another step. The run's times (timeRecorder)
+ * get each step's start and end, why each step waits to start, its waits
+ * for claims while it runs, and how long each part stands idle while steps
+ * wait to start.
  */
 export async function runPlan(plan, parts, { stopped = () => false, prepare, release } = {}) {
   const problems = planProblems(plan)
@@ -1003,14 +1235,21 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare, rel
     wake()
     renew()
   }
-  const acquire = (own) => async (kind, names) => {
+  const acquire = (own, timing) => async (kind, names) => {
     const want = { holds: kind === 'holds' ? names : [], shares: kind === 'shares' ? names : [] }
     asked.add(want)
+    // the steps it now keeps from starting wait for a claim; once given, the
+    // claim keeps the same steps back until its release wakes the loop
+    noteWaits()
+    let waited
     try {
-      while ([...running.values()].some((r) => r.claim !== own && clash(r.claim, want)))
+      while ([...running.values()].some((r) => r.claim !== own && clash(r.claim, want))) {
+        waited ??= times.wait('claim', timing)
         await changed
+      }
     } finally {
       asked.delete(want)
+      waited?.()
     }
     own[kind].push(...names)
     return () => {
@@ -1020,6 +1259,7 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare, rel
   }
   const start = (step, p) => {
     started.add(step.name)
+    const timing = times.started(step.name)
     const claim = {
       holds: [...(step.holds ?? [])],
       shares: [...(step.shares ?? [])],
@@ -1027,7 +1267,7 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare, rel
     }
     running.set(p, { claim })
     stepStore
-      .run({ step, part: p, claim, acquire: acquire(claim) }, async () => {
+      .run({ step, part: p, claim, acquire: acquire(claim, timing), timing }, async () => {
         // awaited only when it has work, so a step that claims more as it
         // starts does so before the plan starts the next step
         const ready = prepare?.(p, step)
@@ -1043,10 +1283,33 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare, rel
           failure = error
       })
       .finally(() => {
+        times.ended(timing)
         running.delete(p)
         ended.add(step.name)
         change()
       })
+  }
+  // why each step that has not started waits, by the rules of the loop
+  // below, so the two change together: for steps it needs, else for a
+  // claim, as a running or asking step or an earlier step waiting for a
+  // claim clashes with it, else for a free part
+  const noteWaits = () => {
+    const open = failure === null && !stopped()
+    const claims = [...[...running.values()].map((r) => r.claim), ...asked]
+    let waits = false
+    for (const step of plan) {
+      if (started.has(step.name)) continue
+      let why = null
+      if (open) {
+        waits = true
+        if (!(step.after ?? []).every((name) => ended.has(name))) why = 'needs'
+        else if (step.alone ? running.size > 0 : claims.some((c) => clash(step, c))) why = 'claim'
+        else why = 'part'
+        if (why === 'claim' && !step.alone) claims.push(step)
+      }
+      times.queued(step.name, why)
+    }
+    for (const [i, p] of parts.entries()) times.idle(i + 1, waits && !running.has(p))
   }
   for (;;) {
     if (failure === null && !stopped()) {
@@ -1064,6 +1327,7 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare, rel
         else start(step, free)
       }
     }
+    noteWaits()
     if (running.size === 0) break
     await changed
   }
@@ -1121,15 +1385,19 @@ const windows = new Map()
 /** Keeps each profile under RATE_BUDGET requests in any 60 seconds, which
  *  also keeps it under the deployment's fixed minute window. */
 export async function pace(profile) {
+  let waited
   for (;;) {
     const now = Date.now()
     const recent = (windows.get(profile) ?? []).filter((t) => now - t < 60_000)
     if (recent.length < RATE_BUDGET) {
       recent.push(now)
       windows.set(profile, recent)
+      times.request(profile)
+      waited?.()
       return
     }
     windows.set(profile, recent)
+    waited ??= times.wait('pace', stepStore.getStore()?.timing, profile)
     await sleep(60_000 - (now - recent[0]) + 100)
   }
 }
@@ -1226,7 +1494,9 @@ export async function send(profile, url, init, { read = false } = {}) {
       const wait = Math.min(WAITS.rateLimit, rateLimitWait(response.headers.get('Retry-After')))
       say('NOTE', 'rate-limit', `${profile} hit a rate limit; waiting ${wait / 1000} seconds`)
       await response.arrayBuffer().catch(() => {})
+      const waitEnds = times.wait('retry', stepStore.getStore()?.timing)
       await sleep(wait)
+      waitEnds()
       continue
     }
     if (response.status >= 500 && read && !retried) {
@@ -15001,8 +15271,10 @@ export const REVOKE_PLAN = [
 async function main() {
   const c = run.creds
   run.created.push(run.t0, run.tz)
+  times.stretch('open-parts')
   const parts = await openParts(cfg.parts)
   try {
+    times.stretch('plan')
     await runPlan(BODY_PLAN, parts, {
       stopped: () => interrupted,
       prepare: startPart,
@@ -15011,7 +15283,9 @@ async function main() {
     // the archived project over REST and MCP, then the deletes in the app,
     // each of which shows the app on the page the plan left blank (inApp),
     // so a page that cannot show it fails those checks and no others
+    times.stretch('archive')
     await archivedProjectChecks()
+    times.stretch('deletes')
     await check('cleanup/app/delete-project', async () => {
       await deleteProjectInApp(c.writeToken, run.projects.M)
       if (run.projects.N) await deleteProjectInApp(c.writeToken, run.projects.N)
@@ -15037,13 +15311,16 @@ async function main() {
       eq((await findTasks(c.writeToken, run.tag)).length, 0, 'tasks with this run tag')
     })
     // the projects and tasks it deleted, which wait in Deleted items
+    times.stretch('purge')
     await purgeDeletedCheck()
+    times.stretch('revoke')
     await runPlan(REVOKE_PLAN, parts, {
       stopped: () => interrupted,
       prepare: startPart,
       release: endPart,
     })
   } finally {
+    times.stretch('close-parts')
     await closeParts(parts)
   }
   run.completed = true
@@ -15100,6 +15377,8 @@ async function start() {
     process.on(signal, () => {
       if (interrupted) process.exit(130)
       interrupted = true
+      // a plan notices the signal only when a step ends or a claim changes
+      times.endWaits()
       say(
         'NOTE',
         'interrupt',
@@ -15120,6 +15399,8 @@ async function start() {
       `expectations inverted for ${[...cfg.invert].join(', ')}; those checks must fail`,
     )
   const began = Date.now()
+  times.begin()
+  times.stretch('sign-in')
   let verified = false
   try {
     const auth = { appOrigin: cfg.appOrigin, local: cfg.target.target === 'local' }
@@ -15150,6 +15431,7 @@ async function start() {
       }
     if (cfg.cleanup) {
       const tag = cfg.run ? `${TAG_PREFIX}${cfg.run}` : TAG_ANY
+      times.stretch('sweep')
       const { removed, problems } = await sweep(tag, 'cleanup')
       if (problems.length) {
         results.fail.push('cleanup/sweep')
@@ -15165,6 +15447,7 @@ async function start() {
       }
       return
     }
+    times.stretch('setup')
     await startCallback()
     oauth = await must('setup/oauth/discovery', discoverOAuth)
     await setup()
@@ -15178,9 +15461,12 @@ async function start() {
       if (interrupted) results.fail.push('interrupted')
       say('NOTE', 'run', error.message)
     }
+    if (cfg.shots) times.stretch('failure-shots')
     await shot(mainPart.page, 'failure-app')
     await shot(consent, 'failure-consent')
   } finally {
+    const sweeps = !cfg.cleanup && verified
+    if (sweeps) times.stretch('sweep')
     // the sweep needs writes, so a pause this run made goes first
     if (run.billingPaused)
       try {
@@ -15193,7 +15479,7 @@ async function start() {
     // The sweep works through the app, so the main part's page shows it
     // first, a lost page gets a new one, and a browser or a page that still
     // cannot show the app is opened and signed in again.
-    if (!cfg.cleanup && verified) {
+    if (sweeps) {
       let shown = false
       if (browser?.isConnected()) {
         await mendPart(mainPart, { name: 'the sweep' })
@@ -15215,7 +15501,7 @@ async function start() {
           say('NOTE', 'cleanup', `the browser could not be opened again: ${describe(error)}`)
         }
     }
-    if (!cfg.cleanup && verified) {
+    if (sweeps) {
       let swept = { removed: 0, problems: [] }
       try {
         swept = await sweep(run.tag, 'cleanup')
@@ -15252,6 +15538,7 @@ async function start() {
           `${name}: its client registration and its deleted connection's revoked row stay, so an old consent or token cannot revive it`,
         )
     }
+    times.stretch('close')
     try {
       // signOut does not wait for its request, so wait for the answer here
       const page = mainPart.page
@@ -15265,6 +15552,7 @@ async function start() {
       await browser?.close()
     } catch {}
     if (callbackServer) await new Promise((done) => callbackServer.close(done))
+    for (const [id, message] of timeReport(times.snapshot())) say('NOTE', id, message)
     const failed = results.fail.length
     say(
       'DONE',

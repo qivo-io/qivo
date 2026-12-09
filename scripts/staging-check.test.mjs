@@ -223,6 +223,8 @@ import {
   TOAST_HOST,
   taskPages,
   threadFitsBudget,
+  timeReport,
+  times,
   tookMutation,
   typeSearch,
   UPLOAD_STEP,
@@ -2678,7 +2680,7 @@ describe('a search that lost its typed text', () => {
       new URL('../.github/workflows/webkit-check.yml', import.meta.url),
       'utf8',
     )
-    expect(workflow).toContain(`^NOTE +(browser|parts|${SEARCH_LOST})`)
+    expect(workflow).toContain(`^NOTE +(browser|parts|${SEARCH_LOST}|times)`)
   })
 })
 
@@ -3265,6 +3267,104 @@ describe('request pacing', () => {
     await vi.advanceTimersByTimeAsync(101)
     expect(next && late).toBe(true)
   })
+  it("counts each profile's requests, and each call that waited once with its whole wait", async () => {
+    vi.useFakeTimers()
+    times.begin()
+    const profile = `pace-${randomUUID()}`
+    for (let i = 0; i < RATE_BUDGET; i++) pace(profile)
+    await vi.advanceTimersByTimeAsync(30_000)
+    // both wait for the first calls to age, 30.1 s and 10.1 s, which is
+    // 30.1 s of the run
+    const first = pace(profile)
+    await vi.advanceTimersByTimeAsync(20_000)
+    const second = pace(profile)
+    await vi.advanceTimersByTimeAsync(10_100)
+    await Promise.all([first, second])
+    expect(times.snapshot().pace[profile]).toEqual({
+      requests: RATE_BUDGET + 2,
+      waits: 2,
+      ms: 40_200,
+      span: 30_100,
+    })
+  })
+})
+
+describe("the report of the run's times", () => {
+  const step = (name, start, end, queued = {}, during = {}, stretch = 'plan') => ({
+    name,
+    stretch,
+    start,
+    end,
+    queued: { needs: 0, claim: 0, part: 0, ...queued },
+    during: { claim: 0, pace: 0, retry: 0, ...during },
+  })
+
+  it('gives each stretch, idle parts, waits in pace and after a 429, and the longest steps with their waits', () => {
+    const t = {
+      end: 535_400,
+      stretches: [
+        { name: 'sign-in', start: 0 },
+        { name: 'setup', start: 20_000 },
+        { name: 'plan', start: 90_000 },
+        { name: 'revoke', start: 400_000 },
+        { name: 'sweep', start: 450_000 },
+      ],
+      steps: [
+        step('facts', 90_000, 180_000),
+        step(
+          'ui/deleted-items',
+          140_000,
+          262_000,
+          { needs: 20_000, claim: 15_000, part: 10_000 },
+          { claim: 30_000, pace: 12_000 },
+        ),
+        step('archived-lists', 300_000, 395_000, { part: 400 }, { retry: 31_000 }),
+        step('short', 100_000, 101_000),
+        step('agent keys', 400_600, 440_000, {}, {}, 'revoke'),
+      ],
+      pace: {
+        viewer: { requests: 301, waits: 0, ms: 0, span: 0 },
+        nora: { requests: 3104, waits: 61, ms: 1_430_000, span: 112_000 },
+      },
+      idle: { 1: 12_000, 2: 0 },
+      retries: { 'archived-lists': 31_000, setup: 61_000 },
+    }
+    expect(timeReport(t, 4)).toEqual([
+      [
+        'times',
+        'sign-in 20 s, setup 70 s, plan 310 s (archived-lists ended last), revoke 50 s (agent keys ended last), sweep 85 s; 535 s in all',
+      ],
+      ['times/parts', 'idle while steps waited to start: part 1 12 s, part 2 0 s'],
+      [
+        'times/pace',
+        'nora 3104 requests, 61 waited, 1430 s in all within 112 s of the run; viewer 301 requests, none waited',
+      ],
+      ['times/rate-limit', 'waited after a 429: archived-lists 31 s, setup 61 s'],
+      [
+        'times/longest',
+        'ui/deleted-items  140-262 s, 122 s; waited to start 20 s for steps it needs, 15 s for a claim, 10 s for a free part; while running 30 s for a claim, 12 s in pace',
+      ],
+      // a wait under half a second is left out
+      ['times/longest', 'archived-lists  300-395 s, 95 s; while running 31 s after a 429'],
+      ['times/longest', 'facts  90-180 s, 90 s; no waits'],
+      ['times/longest', 'agent keys  401-440 s, 39 s; no waits'],
+    ])
+  })
+
+  it('gives only the stretches for a run that stopped before its steps', () => {
+    const t = {
+      end: 12_000,
+      stretches: [
+        { name: 'sign-in', start: 0 },
+        { name: 'close', start: 9_000 },
+      ],
+      steps: [],
+      pace: {},
+      idle: {},
+      retries: {},
+    }
+    expect(timeReport(t)).toEqual([['times', 'sign-in 9 s, close 3 s; 12 s in all']])
+  })
 })
 
 describe('run tags', () => {
@@ -3572,8 +3672,13 @@ describe('staging check requests', () => {
     }
 
     it('waits out one 429 and answers what comes next', async () => {
+      times.begin()
+      times.stretch('setup')
       expect(await exchange([[429], [200]], true)).toEqual({ status: 200, hits: 2 })
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('waiting 0.02 seconds'))
+      // outside a plan step the wait counts for the stretch it was in
+      expect(Object.keys(times.snapshot().retries)).toEqual(['setup'])
+      expect(times.snapshot().retries.setup).toBeGreaterThanOrEqual(15)
     })
     it("waits a 429's Retry-After seconds and one more, else the most it waits", () => {
       Object.assign(WAITS, { rateLimit: 61_000 })
@@ -4019,6 +4124,141 @@ describe('staging check parts', () => {
     await end('thread')
     await end('later')
     await done
+  })
+
+  it('puts each wait to start down to the steps it needs, a claim or a free part, counts a claim taken while running, and the idle time of a part', async () => {
+    const { make, end, settle } = steps()
+    let clock = 0
+    times.begin(() => clock)
+    const plan = [
+      make('a', { shares: ['x'] }),
+      make('b', { holds: ['x'] }),
+      make('c', { after: ['a'] }, () => holding(['x'], async () => {})),
+      make('d'),
+      make('e'),
+      make('f', { after: ['c'] }),
+    ]
+    const done = runPlan(plan, [{}, {}])
+    await settle()
+    // a and d run; b waits for a's claim, c for a, and e for a part
+    clock = 10_000
+    await end('d')
+    clock = 20_000
+    await end('a')
+    clock = 30_000
+    await end('e')
+    // c waits to hold x while b runs, and f waits for c with part 1 idle
+    clock = 40_000
+    await end('b')
+    clock = 50_000
+    await end('c')
+    clock = 60_000
+    await end('f')
+    await done
+    const t = times.snapshot()
+    const waits = (needs, claim, part) => ({ needs, claim, part })
+    expect(
+      Object.fromEntries(
+        t.steps.map((step) => [step.name, [step.start, step.end, step.queued, step.during.claim]]),
+      ),
+    ).toEqual({
+      a: [0, 20_000, waits(0, 0, 0), 0],
+      d: [0, 10_000, waits(0, 0, 0), 0],
+      e: [10_000, 30_000, waits(0, 0, 10_000), 0],
+      b: [20_000, 40_000, waits(0, 20_000, 0), 0],
+      c: [30_000, 50_000, waits(20_000, 0, 10_000), 10_000],
+      f: [50_000, 60_000, waits(50_000, 0, 0), 0],
+    })
+    expect(t.idle).toEqual({ 1: 10_000, 2: 0 })
+  })
+
+  it('puts a wait down to a free part while the step ahead in line also waits only for a part', async () => {
+    const { make, end, settle } = steps()
+    let clock = 0
+    times.begin(() => clock)
+    const done = runPlan(
+      [make('r'), make('s', { shares: ['x'] }), make('h', { holds: ['x'] })],
+      [{}],
+    )
+    await settle()
+    // r holds the one part; s and h wait for it, and no running step claims x
+    clock = 10_000
+    await end('r')
+    // s runs and shares x, so h now waits for its claim
+    clock = 25_000
+    await end('s')
+    clock = 30_000
+    await end('h')
+    await done
+    expect(times.snapshot().steps.find((step) => step.name === 'h').queued).toEqual({
+      needs: 0,
+      claim: 15_000,
+      part: 10_000,
+    })
+  })
+
+  it('puts a wait down to a claim from the moment a running step takes it midway', async () => {
+    let clock = 0
+    times.begin(() => clock)
+    const gate = () => {
+      let open
+      const opened = new Promise((done) => {
+        open = done
+      })
+      return { opened, open }
+    }
+    const take = gate()
+    const give = gate()
+    const finish = gate()
+    const plan = [
+      {
+        name: 't',
+        fn: async () => {
+          await take.opened
+          await holding(['x'], () => give.opened)
+          await finish.opened
+        },
+      },
+      { name: 'q', shares: ['x'], fn: async () => {} },
+    ]
+    const done = runPlan(plan, [{}])
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+    await settle()
+    // q waits for the one part, and for t's claim on x from 10 s to 30 s
+    clock = 10_000
+    take.open()
+    await settle()
+    clock = 30_000
+    give.open()
+    await settle()
+    clock = 40_000
+    finish.open()
+    await done
+    expect(times.snapshot().steps.find((step) => step.name === 'q').queued).toEqual({
+      needs: 0,
+      claim: 20_000,
+      part: 20_000,
+    })
+  })
+
+  it('stops counting idle parts and waits to start when the run stops, not when the plan next wakes', async () => {
+    const { make, end, settle } = steps()
+    let clock = 0
+    times.begin(() => clock)
+    let stopped = false
+    const done = runPlan([make('a'), make('b', { after: ['a'] })], [{}, {}], {
+      stopped: () => stopped,
+    })
+    const thrown = expect(done).rejects.toThrow('interrupted by a signal')
+    await settle()
+    // part 2 stands idle while b waits for a, until a signal at 10 s
+    clock = 10_000
+    stopped = true
+    times.endWaits()
+    clock = 50_000
+    await end('a')
+    await thrown
+    expect(times.snapshot().idle).toEqual({ 1: 0, 2: 10_000 })
   })
 
   it('gives each step the part it runs in, also when steps run side by side', async () => {
