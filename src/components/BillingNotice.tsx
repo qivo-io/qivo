@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { billingDate, PAYMENT_WAITING } from '@/lib/billingDisplay'
-import { endCheckoutReturn, returnedFromCheckout } from '@/lib/checkoutLanding'
+import {
+  checkoutReturnEnds,
+  endCheckoutReturn,
+  returnedFromCheckout,
+  waitingForPayment,
+} from '@/lib/checkoutLanding'
 import { convex } from '@/lib/convex'
 import { DEMO_MODE } from '@/lib/demoMode'
 import { api } from '../../convex/_generated/api'
@@ -20,12 +25,14 @@ type BillingStatus = {
  * will be deleted, the date. After a finished checkout of the organization
  * with address `orgSlug` it says that the payment awaits confirmation. A
  * toast says when the subscription turns active while the banner is
- * mounted, and once after a checkout that finished with it already active. */
+ * mounted, also while `hidden` keeps it off the screen, and once after a
+ * checkout that finished with it already active. */
 export function BillingNotice({
   orgId,
   orgSlug,
   orgName,
   admin,
+  hidden = false,
   onBilling,
   onExport,
 }: {
@@ -33,6 +40,7 @@ export function BillingNotice({
   orgSlug: string
   orgName: string
   admin: boolean
+  hidden?: boolean
   onBilling: () => void
   onExport: () => void
 }) {
@@ -70,11 +78,27 @@ export function BillingNotice({
     return () => window.clearTimeout(timer)
   }, [status?.complimentary_until, status?.writable, refresh])
 
+  // the waiting sentence ends with the return's time limit, also in a tab
+  // left alone
+  const [, setLapsed] = useState(0)
+  const waitEnds = checkoutReturnEnds(orgSlug)
+  useEffect(() => {
+    if (waitEnds === null) return
+    const timer = window.setTimeout(
+      () => setLapsed((value) => value + 1),
+      Math.min(Math.max(waitEnds - Date.now(), 0) + 1000, 2_147_483_647),
+    )
+    return () => window.clearTimeout(timer)
+  }, [waitEnds])
+
+  if (hidden) return null
+  const waiting = waitingForPayment(orgSlug, status?.status)
   if (status?.deletion)
     return (
       <DeletionNotice
         orgName={orgName}
         admin={admin}
+        waiting={waiting}
         onExport={onExport}
         deleteAfter={status.deletion.delete_after}
       />
@@ -87,8 +111,7 @@ export function BillingNotice({
   const freeEnding = daysLeft !== null && daysLeft > 0 && daysLeft <= 14
   const freeExpired = daysLeft !== null && daysLeft <= 0 && status.status === 'pending'
   if (status.writable && !freeExpired && status.status !== 'past_due' && !freeEnding) return null
-  const waiting =
-    !freeEnding && !['active', 'past_due'].includes(status.status) && returnedFromCheckout(orgSlug)
+  const saysWaiting = waiting && !freeEnding
   return (
     <div
       role="status"
@@ -100,12 +123,12 @@ export function BillingNotice({
           ? `Complimentary access for ${orgName} ends ${billingDate(status.complimentary_until)}. Subscribe when it ends to continue editing.`
           : status.status === 'past_due'
             ? `Payment for ${orgName} needs attention. Update the payment method in Billing.`
-            : waiting
+            : saysWaiting
               ? PAYMENT_WAITING
               : status.status === 'pending' && status.checkout_due_at
                 ? `Editing in ${orgName} is paused until a subscription is active. Without one, the organization is deleted on ${billingDate(status.checkout_due_at)}.`
                 : `Editing in ${orgName} is paused until a subscription is active. Existing work remains available.`}
-        {!admin && !waiting && ' Contact an organization admin.'}
+        {!admin && !saysWaiting && ' Contact an organization admin.'}
       </p>
       {admin && (
         <Button type="button" size="sm" onClick={onBilling}>
@@ -117,15 +140,19 @@ export function BillingNotice({
 }
 
 /** A read-only organization waiting for deletion. Members learn the date;
- * admins get the export, which still works until then. */
+ * admins get the export, which still works until then. While a finished
+ * checkout waits for Polar (`waiting`) it says so first, since the date
+ * holds until the subscription is active. */
 function DeletionNotice({
   orgName,
   admin,
+  waiting,
   deleteAfter,
   onExport,
 }: {
   orgName: string
   admin: boolean
+  waiting: boolean
   deleteAfter: string
   onExport: () => void
 }) {
@@ -136,6 +163,7 @@ function DeletionNotice({
       className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-2 px-4 py-3"
     >
       <p className="min-w-0 text-sm text-text-1">
+        {waiting && `${PAYMENT_WAITING} `}
         {`${orgName} is read-only and will be deleted on ${billingDate(deleteAfter)}.`}
         {admin ? ' Export its data before then.' : ' Contact an organization admin for a copy.'}
       </p>

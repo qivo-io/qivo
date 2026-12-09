@@ -3172,17 +3172,18 @@ function App() {
         }
       >
         <main className="[flex:1] [display:flex] [flex-direction:column] [overflow:hidden] [min-width:0] [position:relative]">
-          {!settingsPage && (
-            <BillingNotice
-              key={P.org.id}
-              orgId={P.org.id}
-              orgSlug={P.org.slug}
-              orgName={P.org.name}
-              admin={P.isAdmin()}
-              onBilling={() => actions.openSettings('org-billing')}
-              onExport={() => actions.openSettings('org-general')}
-            />
-          )}
+          {/* mounted under Settings too, hidden, so the subscription's
+              confirmation reaches a person who waits on Billing */}
+          <BillingNotice
+            key={P.org.id}
+            orgId={P.org.id}
+            orgSlug={P.org.slug}
+            orgName={P.org.name}
+            admin={P.isAdmin()}
+            hidden={!!settingsPage}
+            onBilling={() => actions.openSettings('org-billing')}
+            onExport={() => actions.openSettings('org-general')}
+          />
           {/* Every main page the person opened stays loaded, hidden, while
              another one shows (lib/keptPages.ts, ViewKeeper): coming back
              shows it as it was, without mounting it again. A new scope

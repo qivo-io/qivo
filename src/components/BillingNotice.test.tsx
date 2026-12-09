@@ -61,10 +61,11 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   window.showToast = null
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-const mount = () =>
+const mount = ({ hidden = false } = {}) =>
   act(async () =>
     root.render(
       <TooltipProvider>
@@ -73,6 +74,7 @@ const mount = () =>
           orgSlug="acme"
           orgName="Acme"
           admin
+          hidden={hidden}
           onBilling={vi.fn()}
           onExport={vi.fn()}
         />
@@ -115,7 +117,7 @@ describe('the billing banner', () => {
     await mount()
     await hear(ACTIVE)
     expect(toast.mock.calls).toEqual([['Your subscription is active.']])
-    // the workspace opened again, as on another page of the same load
+    // the banner mounted again, as after a reload
     await act(async () => root.unmount())
     root = createRoot(container)
     await mount()
@@ -127,5 +129,39 @@ describe('the billing banner', () => {
     await mount()
     await hear(ACTIVE)
     expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('says that the subscription is active while Settings hides it, and shows nothing there', async () => {
+    await mount({ hidden: true })
+    await hear(PENDING)
+    expect(banner()).toBeUndefined()
+    await hear(ACTIVE)
+    expect(toast.mock.calls).toEqual([['Your subscription is active.']])
+  })
+
+  it('waits for the payment confirmation beside the deletion date after a checkout of an organization due for deletion', async () => {
+    noteCheckoutReturn('acme')
+    await mount()
+    await hear({
+      ...PENDING,
+      status: 'canceled',
+      checkout_due_at: null,
+      deletion: { reason: 'service_ended', delete_after: '2026-12-31T10:00:00.000Z' },
+    })
+    expect(container.querySelector('[data-deletion-notice]')?.textContent).toMatch(
+      /^Waiting for payment confirmation\. Your subscription will activate automatically\. Acme is read-only and will be deleted on .+\. Export its data before then\.Export data$/,
+    )
+  })
+
+  it('stops saying it waits 30 minutes after the tab came back, also in a tab left alone', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    noteCheckoutReturn('acme')
+    await mount()
+    await hear(PENDING)
+    expect(banner()).toContain('Waiting for payment confirmation.')
+    await act(async () => vi.advanceTimersByTimeAsync(30 * 60_000 - 1_000))
+    expect(banner()).toContain('Waiting for payment confirmation.')
+    await act(async () => vi.advanceTimersByTimeAsync(2_000))
+    expect(banner()).toContain('Editing in Acme is paused until a subscription is active.')
   })
 })

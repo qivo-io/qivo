@@ -12,10 +12,11 @@ import { plannerFixture, type Snapshot, underProgram } from './store/plannerFixt
 
 /* A hidden page holds only the reads the register in lib/viewVisibility.ts
    keeps running. Each case mounts what the app shows at once, the
-   appearance provider, the read-only banner, a task window with its
-   details and its history under All, its subscriber popover open, the
-   desktop alert leader on a page that can notify, and one Settings page,
-   since Settings shows one page at a time. It hides the page, and every
+   appearance provider, the read-only banner, which Settings hides but
+   keeps watching, a task window with its details and its history under
+   All, its subscriber popover open, the desktop alert leader on a page
+   that can notify, and one Settings page, since Settings shows one page
+   at a time. It hides the page, and every
    subscription still open, on the live transport and on convex.onUpdate,
    must be one the register names, and every one of those the case mounts
    must still run; it shows the page again, and the view reads come back.
@@ -242,6 +243,7 @@ async function mount(page: () => React.ReactNode) {
             orgSlug={P.org.slug}
             orgName={P.org.name}
             admin={P.isAdmin()}
+            hidden
             onBilling={vi.fn()}
             onExport={vi.fn()}
           />

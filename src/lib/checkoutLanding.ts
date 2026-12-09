@@ -1,29 +1,85 @@
-/* What this page load knows about a checkout beyond the screen that learned
-   it, which is that it came back from a finished one, or why one that the
-   organization form asked for did not open. Both last until the page
-   reloads. */
+/* What the app knows about a checkout beyond the screen that learned it,
+   which is that this tab came back from a finished one, or why one that the
+   organization form asked for did not open. The return outlasts a reload
+   and a Google or Microsoft sign-in in this tab, for CHECKOUT_RETURN_MS.
+   The reason lasts until the page reloads. */
 
-// the address segment of the organization whose checkout finished
-let returned: string | null = null
+/** How long a finished checkout's return counts after the tab came back,
+    so a payment that never confirms does not keep saying it waits. */
+export const CHECKOUT_RETURN_MS = 30 * 60_000
+
+const KEY = 'qivo:checkout-return'
+
+// the address segment, after /app/, of the organization whose checkout
+// finished, and when the tab came back
+type Return = { segment: string; at: number }
+
+let returned: Return | null = null
 let failure: { orgId: string; message: string } | null = null
 
-/** Notes that this page load came back from a finished checkout of the
+/* The return this tab's storage holds, or null. Storage can be missing or
+   refuse, and the app works without it. */
+function stored(): Return | null {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? 'null')
+    if (
+      value &&
+      typeof value === 'object' &&
+      'segment' in value &&
+      typeof value.segment === 'string' &&
+      'at' in value &&
+      typeof value.at === 'number'
+    )
+      return { segment: value.segment, at: value.at }
+  } catch {}
+  return null
+}
+
+/* The return that still counts, or null once it ran out. */
+function current(): Return | null {
+  const found = returned ?? stored()
+  if (found && Date.now() - found.at < CHECKOUT_RETURN_MS) return found
+  if (found) endCheckoutReturn()
+  return null
+}
+
+/** Notes that this tab came back from a finished checkout of the
     organization whose address segment, after /app/, is `segment`. Polar's
     success address carries `?checkout=complete` (convex/billingActions.ts
     checkout), which the sign-in gate takes off the address before the
     workspace rewrites it. */
 export function noteCheckoutReturn(segment: string) {
-  returned = segment
+  returned = { segment, at: Date.now() }
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(returned))
+  } catch {}
 }
 
-/** Whether this page load came back from a finished checkout of the
-    organization with address `slug`. */
+/** Whether this tab came back from a finished checkout of the organization
+    with address `slug`, within CHECKOUT_RETURN_MS. */
 export const returnedFromCheckout = (slug: string) =>
-  returned !== null && returned === encodeURIComponent(slug)
+  current()?.segment === encodeURIComponent(slug)
 
-/** Forgets the return, once its confirmation has shown. */
+/** When the return of the organization with address `slug` stops counting,
+    in ms, or null when there is none. */
+export function checkoutReturnEnds(slug: string): number | null {
+  const found = current()
+  return found?.segment === encodeURIComponent(slug) ? found.at + CHECKOUT_RETURN_MS : null
+}
+
+/** Whether the organization with address `slug`, whose subscription status
+    is `status`, waits for Polar to confirm a checkout this tab came back
+    from: still in a status a checkout starts from, without a subscription
+    (`pending`) or after one ended (`canceled`). */
+export const waitingForPayment = (slug: string, status: string | undefined) =>
+  (status === 'pending' || status === 'canceled') && returnedFromCheckout(slug)
+
+/** Forgets the return, once its confirmation has shown or it ran out. */
 export function endCheckoutReturn() {
   returned = null
+  try {
+    sessionStorage.removeItem(KEY)
+  } catch {}
 }
 
 /** Keeps why the checkout of a new organization `orgId` did not open, for

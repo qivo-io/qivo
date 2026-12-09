@@ -3,7 +3,7 @@ import { PageTitle, SettingsField, SettingsSection } from '@/components/settings
 import { Button } from '@/components/ui/button'
 import type { ApiAccessEntry } from '@/lib/apiAccess'
 import { billingDate, billingError, PAYMENT_WAITING } from '@/lib/billingDisplay'
-import { checkoutFailure, clearCheckoutFailure, returnedFromCheckout } from '@/lib/checkoutLanding'
+import { checkoutFailure, clearCheckoutFailure, waitingForPayment } from '@/lib/checkoutLanding'
 import { convex } from '@/lib/convex'
 import { DEMO_MODE, WORKSPACE_SIGNUP_URL } from '@/lib/demoMode'
 import { holdUnsaved } from '@/lib/leaveGuard'
@@ -211,7 +211,7 @@ function LiveBillingSettings({
           {`Payment could not be opened. ${openFailure}`}
         </p>
       )}
-      {summary?.status === 'pending' && returnedFromCheckout(P.org.slug) && (
+      {waitingForPayment(P.org.slug, summary?.status) && (
         <p role="status" className="mb-4 text-sm text-text-2">
           {PAYMENT_WAITING}
         </p>

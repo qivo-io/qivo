@@ -83,7 +83,7 @@ const orgBilling = makeFunctionReference<'query', { org_id: string }, BillingDet
 const status = makeFunctionReference<'query', { org_id: string }, { writable: boolean }>(
   'billing:status',
 )
-const checkout = makeFunctionReference<'action', { org_id: string }, { url: string }>(
+const checkout = makeFunctionReference<'action', { org_id: string }, { url: string; slug: string }>(
   'billingActions:checkout',
 )
 const newOrganizationPrice = makeFunctionReference<
@@ -656,7 +656,7 @@ describe('the price on the organization form', () => {
 /* Polar sends a finished checkout to the address Qivo gave it, and a
  * checkout left unfinished back to the other. */
 describe('where checkout returns', () => {
-  it('sends a finished checkout to the workspace and one left unfinished to Billing', async () => {
+  it('sends a finished checkout to the workspace and one left unfinished to Billing, and answers the slug', async () => {
     const { t, f, planId } = await fixture()
     vi.stubEnv('SITE_URL', 'https://qivo.test')
     const plan = await t.run(
@@ -754,8 +754,10 @@ describe('where checkout returns', () => {
         throw new Error(`unexpected Polar call ${url}`)
       }),
     )
+    // the slug, for the app's Back from checkout to Billing
     expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toEqual({
       url: 'https://sandbox.polar.sh/checkout/session',
+      slug: 'testbed',
     })
     expect(created).toHaveLength(1)
     expect(created[0]).toMatchObject({

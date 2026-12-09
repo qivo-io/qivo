@@ -390,13 +390,18 @@ describe('Billing after a checkout', () => {
     expect(failure()).toBeUndefined()
   })
 
-  it('waits for the payment confirmation after a finished checkout of this organization', async () => {
-    shown = { ...DETAILS, status: 'pending', writable: false }
-    noteCheckoutReturn('acme')
-    await open()
-    await settle()
-    expect(container.textContent).toContain(
-      'Waiting for payment confirmation. Your subscription will activate automatically.',
-    )
-  })
+  // a first subscription, and one after an earlier one ended, as the
+  // workspace's banner says
+  it.each(['pending', 'canceled'] as const)(
+    'waits for the payment confirmation after a finished checkout of this organization, while %s',
+    async (status) => {
+      shown = { ...DETAILS, status, writable: false }
+      noteCheckoutReturn('acme')
+      await open()
+      await settle()
+      expect(container.textContent).toContain(
+        'Waiting for payment confirmation. Your subscription will activate automatically.',
+      )
+    },
+  )
 })

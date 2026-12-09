@@ -235,12 +235,13 @@ organization's behalf. Someone whose only organization deactivated them is
 told so instead, because they cannot create another while they are still a
 member there. An admin can reactivate them, or remove them so they can create
 their own organization, and **Check again** on that screen then opens the
-workspace or the form. When billing is enabled, the form shows the price per
-active user and its button reads **Continue to payment**. It creates the
-organization and opens Polar checkout. If checkout cannot open, the new
-organization opens on Billing, which says why. The desktop app opens checkout
-in your browser and opens the organization, read-only until the subscription
-is active.
+workspace or the form. When creating an organization goes on to payment,
+the form shows the price per active user and its button reads **Continue to
+payment**. It creates the organization and opens Polar checkout. If checkout
+cannot open, the new organization opens on Billing, which says why. The
+browser's Back button on the checkout page also opens Billing. The desktop
+app opens checkout in your browser and opens the organization, read-only
+until the subscription is active.
 
 If Microsoft blocks sign-in until an administrator approves Qivo, follow
 [Microsoft sign-in and administrator approval](./microsoft-sign-in-and-administrator-approval.md).
@@ -273,8 +274,10 @@ Admins can view the plan, billable accounts, renewal date and usage in
 **Manage billing** opens payment details, invoices and cancellation. Confirmed
 payment activates access automatically. After you pay, checkout returns to
 the organization, which says **Waiting for payment confirmation. Your
-subscription will activate automatically.** until Polar confirms the payment.
-When the subscription becomes active while Qivo is open, it says **Your
+subscription will activate automatically.** while Polar confirms the payment,
+for up to 30 minutes. Billing says the same, and an organization due for
+deletion shows its deletion date beside it. When the subscription becomes
+active while Qivo is open, also on a Settings page, it says **Your
 subscription is active.** Leaving checkout without paying returns to Billing.
 
 When billing is disabled, the page says so and the organization remains

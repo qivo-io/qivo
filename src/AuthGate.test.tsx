@@ -608,7 +608,7 @@ describe('creating an organization', () => {
     })
     backend.answers['billing:status'] = () => ({ enabled: true, writable: false })
     backend.answers['identity:createOrganization'] = () => 'org-new'
-    backend.answers['billingActions:checkout'] = () => ({ url: CHECKOUT })
+    backend.answers['billingActions:checkout'] = () => ({ url: CHECKOUT, slug: 'acme' })
   }
 
   // the boot after the create finds the new organization's seat
@@ -625,6 +625,16 @@ describe('creating an organization', () => {
   const checkouts = () => backend.calls.filter((c) => c.name === 'billingActions:checkout')
 
   it('with billing on names the price and sends the browser to checkout without opening the workspace', async () => {
+    // the price as a US English browser formats it, whatever this machine's
+    // locale
+    const NumberFormat = Intl.NumberFormat
+    // biome-ignore lint/complexity/useArrowFunction: the code under test calls it with new, which an arrow function cannot take
+    vi.spyOn(Intl, 'NumberFormat').mockImplementation(function (
+      _locales?: string | string[],
+      options?: Intl.NumberFormatOptions,
+    ) {
+      return new NumberFormat('en-US', options)
+    })
     signIn()
     billingOn()
     await render()
@@ -633,12 +643,71 @@ describe('creating an organization', () => {
       '$1.00 per active user per month, with a 5-user minimum. Pay by card through Polar. Applicable taxes are shown at checkout.',
     )
     stubLocation()
+    // the page's address as the browser leaves it, which Back loads anew
+    let leftFrom = ''
+    assign.mockImplementation(() => {
+      leftFrom = document.location.pathname
+    })
     await create()
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(CHECKOUT))
     expect(checkouts()).toEqual([{ name: 'billingActions:checkout', args: { org_id: 'org-new' } }])
+    expect(leftFrom).toBe('/app/acme/settings/org-billing')
     // the form waits for the page to leave, and the workspace never boots
     expect(buttonNamed('Opening payment…')?.disabled).toBe(true)
     expect(planner.initStore).toHaveBeenCalledOnce()
+  })
+
+  it('opens no checkout and no workspace when Use another account was pressed while payment opens', async () => {
+    signIn()
+    billingOn()
+    let answer!: (opened: object) => void
+    backend.answers['billingActions:checkout'] = () =>
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    // the sign-out is still under way when the checkout answers
+    auth.signOut.mockReturnValueOnce(new Promise(() => {}))
+    seatAfterCreate()
+    await render()
+    stubLocation()
+    await create()
+    await vi.waitFor(() => expect(buttonNamed('Opening payment…')).toBeDefined())
+    await act(async () => buttonNamed('Use another account')?.click())
+    await act(async () => answer({ url: CHECKOUT, slug: 'acme' }))
+    expect(checkouts()).toHaveLength(1)
+    expect(buttonNamed('Signing out…')).toBeDefined()
+    expect(assign).not.toHaveBeenCalled()
+    expect(planner.initStore).toHaveBeenCalledOnce()
+    expect(document.location.pathname).toBe('/app')
+  })
+
+  it('opens Billing, which asks to check the connection, when checkout does not answer within 15 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    signIn()
+    billingOn()
+    backend.answers['billingActions:checkout'] = () => new Promise(() => {})
+    seatAfterCreate()
+    await render()
+    await create()
+    await vi.waitFor(() => expect(buttonNamed('Opening payment…')).toBeDefined())
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+    await vi.waitFor(() => expect(location.pathname).toBe('/app/acme/settings/org-billing'))
+    expect(checkoutFailure('org-new')).toBe('Check your connection, then try again.')
+  })
+
+  it('leaves the form when the status read after the create does not answer within 15 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    signIn()
+    billingOn()
+    backend.answers['billing:status'] = () => new Promise(() => {})
+    seatAfterCreate()
+    await render()
+    await create()
+    await vi.waitFor(() => expect(buttonNamed('Creating…')).toBeDefined())
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+    await vi.waitFor(() => expect(planner.initStore).toHaveBeenCalledTimes(2))
+    expect(field('organization-name')).toBeNull()
+    expect(checkouts()).toEqual([])
   })
 
   it.each([
@@ -696,9 +765,9 @@ describe('creating an organization', () => {
     expect(buttonNamed('Opening payment…')).toBeDefined()
     expect(planner.initStore).toHaveBeenCalledOnce()
     await leave()
-    await vi.waitFor(() =>
-      expect(document.location.pathname).toBe('/app/acme/settings/org-billing'),
-    )
+    await vi.waitFor(() => expect(planner.initStore).toHaveBeenCalledTimes(2))
+    expect(container.querySelector('[data-workspace-loading]')).not.toBeNull()
+    expect(document.location.pathname).toBe('/app/acme/settings/org-billing')
   })
 
   it('in the desktop app opens the workspace once checkout went to the system browser', async () => {

@@ -233,9 +233,12 @@ function workspaceUrl(slug: string): string {
 
 const billingUrl = (slug: string) => `${workspaceUrl(slug)}/settings/org-billing`
 
+/** Opens Polar checkout for the organization and answers its address, with
+ * the organization's slug, so the app can make Billing the page that Back
+ * from checkout opens. */
 export const checkout = orgAction({
   args: {},
-  handler: async (ctx): Promise<{ url: string }> => {
+  handler: async (ctx): Promise<{ url: string; slug: string }> => {
     let reservation = await ctx.runMutation(reserveRef, { org_id: ctx.orgId })
     if (reservation.checkout_id) {
       const session = await getPolarCheckout(reservation.checkout_id)
@@ -256,7 +259,7 @@ export const checkout = orgAction({
         require(session.seats === reservation.seats, rule(
           'The organization user count changed after checkout opened. Let this checkout expire, then subscribe again.',
         ))
-        return { url: session.url }
+        return { url: session.url, slug: ctx.org_slug }
       }
     }
     try {
@@ -292,7 +295,7 @@ export const checkout = orgAction({
         url: session.url,
         expires_at: new Date(session.expiresAt).toISOString(),
       })
-      return { url: session.url }
+      return { url: session.url, slug: ctx.org_slug }
     } catch (error) {
       await ctx
         .runMutation(finishRef, { org_id: ctx.orgId, token: reservation.token })

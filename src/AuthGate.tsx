@@ -477,9 +477,9 @@ export function AuthGate() {
       const ok = storeResult.value
       if (attempt !== loadAttempt.current) return
       if (toBilling && createdOrgId && P.org.id === createdOrgId && !connection) {
-        const billing = await convex
-          .query(api.billing.status, { org_id: createdOrgId })
-          .catch(() => null)
+        const billing = await withinRequestBudget(() =>
+          convex.query(api.billing.status, { org_id: createdOrgId }),
+        ).catch(() => null)
         if (attempt !== loadAttempt.current) return
         if (billing?.enabled && !billing.writable) {
           history.replaceState(
@@ -992,10 +992,13 @@ export function AuthGate() {
     }
     // the name is saved now, so leaving for checkout asks nothing
     flushSync(() => setCreated(true))
+    // nothing goes on for a login that a sign-out under way leaves
+    if (signingOut.current) return
     if (price) {
-      const billing = await convex
-        .query(api.billing.status, { org_id: createdOrgId })
-        .catch(() => null)
+      const billing = await withinRequestBudget(() =>
+        convex.query(api.billing.status, { org_id: createdOrgId }),
+      ).catch(() => null)
+      if (signingOut.current) return
       if (billing?.enabled && !billing.writable) {
         await openCheckout(createdOrgId)
         setOpeningPayment(false)
@@ -1014,21 +1017,36 @@ export function AuthGate() {
      whose banner says editing waits for the subscription. */
   async function openCheckout(orgId: string) {
     setOpeningPayment(true)
-    let url: string
+    let opened: FunctionReturnType<typeof api.billingActions.checkout>
     try {
-      url = (await convex.action(api.billingActions.checkout, { org_id: orgId })).url
+      opened = await withinRequestBudget(() =>
+        convex.action(api.billingActions.checkout, { org_id: orgId }),
+      )
     } catch (cause) {
+      if (signingOut.current) return
       // A refusal of Qivo's own says why; anything else, such as Polar
-      // failing, reaches the app as a bare server error.
+      // failing, reaches the app as a bare server error. A checkout that
+      // answers after the deadline saves its session, which Subscribe on
+      // Billing opens.
       noteCheckoutFailure(
         orgId,
-        cause instanceof ConvexError ? billingError(cause) : 'Try again in a moment.',
+        cause instanceof DOMException && cause.name === 'TimeoutError'
+          ? UNANSWERED_TEXT
+          : cause instanceof ConvexError
+            ? billingError(cause)
+            : 'Try again in a moment.',
       )
       await load(orgId)
       return
     }
-    location.assign(url)
+    // never the checkout of the login a sign-out under way leaves
+    if (signingOut.current) return
     const desktop = !!window.qivoDesktop
+    // Back from checkout opens Billing, also where the browser loads this
+    // page anew instead of restoring it
+    if (!desktop)
+      history.replaceState(null, '', `/app/${encodeURIComponent(opened.slug)}/settings/org-billing`)
+    location.assign(opened.url)
     if (!desktop) await stillHereAfterLeaving()
     await load(orgId, undefined, !desktop)
   }
