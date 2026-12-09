@@ -37,6 +37,17 @@ function type(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+/* Pastes `text` into `input` and answers whether the page took the paste
+   over; the browser inserts it otherwise, which jsdom does not. */
+function paste(input: HTMLInputElement, text: string) {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    value: { getData: (format: string) => (format === 'text/plain' ? text : '') },
+  })
+  act(() => input.dispatchEvent(event))
+  return event.defaultPrevented
+}
+
 const field = (label: string) => {
   const id = [...document.querySelectorAll('label')]
     .find((l) => l.textContent === label)
@@ -78,5 +89,48 @@ describe('Edit invite', () => {
     await open('jorn@example.no')
     await act(async () => type(field('Email address'), 'jørn@example.no'))
     expect(save()?.disabled).toBe(true)
+  })
+})
+
+describe('Invite people', () => {
+  it("splits a pasted name and address across a row's fields, filling the other one only when empty", async () => {
+    const { InvitePeopleDialog } = await import('./InviteDialogs')
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <InvitePeopleDialog
+            orgId="org-1"
+            orgName="Northstar"
+            adminFirst={false}
+            onClose={() => {}}
+            onInvited={async () => {}}
+          />
+        </TooltipProvider>,
+      ),
+    )
+    const input = (label: string) =>
+      document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) as HTMLInputElement
+    const row = (n: number) => [
+      input(`Name, person ${n}`).value,
+      input(`Email address, person ${n}`).value,
+    ]
+    expect(
+      paste(
+        input('Email address, person 1'),
+        'Mattias Lindén Müller <mattias.linden.muller@example.com>',
+      ),
+    ).toBe(true)
+    expect(row(1)).toEqual(['Mattias Lindén Müller', 'mattias.linden.muller@example.com'])
+    await act(async () =>
+      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Add person')?.click(),
+    )
+    await act(async () => type(input('Name, person 2'), 'Bo Lind'))
+    expect(paste(input('Email address, person 2'), '"Lind, Bo" <bo@example.com>')).toBe(true)
+    expect(row(2)).toEqual(['Bo Lind', 'bo@example.com'])
+    await act(async () => type(input('Name, person 2'), ''))
+    expect(paste(input('Name, person 2'), 'Bo Lind <other@example.com>')).toBe(true)
+    expect(row(2)).toEqual(['Bo Lind', 'bo@example.com'])
+    expect(paste(input('Email address, person 2'), 'bo@example.com')).toBe(false)
+    expect(row(1)).toEqual(['Mattias Lindén Müller', 'mattias.linden.muller@example.com'])
   })
 })

@@ -30,6 +30,7 @@ import {
   SettingsGroup,
   SettingsSection,
 } from '../../components/settingsPage'
+import { pasteIntoEmail } from '../../lib/contactPaste'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { limitSentence, sentence } from '../../lib/fieldLimits'
 import { focusAround } from '../../lib/focusWhenGone'
@@ -766,6 +767,10 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
   const viewerOnly = viewerAddress !== null && viewerAddress === typed.toLowerCase()
   const sending = viewerOnly ? 'viewer' : level
   const canInvite = answer.can_invite && !blocked
+  const change = (value: string) => {
+    setEmail(value)
+    setNote(null)
+  }
   const invite = async () => {
     if (!canInvite || !typed || inviting) return
     // the lookup would wait for the connection a pause lost
@@ -811,10 +816,8 @@ function InviteForm({ answer, blocked }: { answer: SettingsOk; blocked: boolean 
           data-invite-email
           disabled={!canInvite || inviting}
           value={email}
-          onChange={(e) => {
-            setEmail(e.target.value)
-            setNote(null)
-          }}
+          onChange={(e) => change(e.target.value)}
+          onPaste={(e) => pasteIntoEmail(e, null, (patch) => change(patch.email))}
           placeholder="Email address"
           aria-label="Invite by email"
           type="email"

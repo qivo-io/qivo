@@ -224,6 +224,8 @@ created. You don't have access to it.**
 ## People outside your organization
 
 Invite a guest by email in project settings, choosing **Viewer** or **User**.
+When you paste a name together with its address, as a mail program copies
+it, the field keeps only the address.
 Qivo emails them an invitation to join your organization as a guest, and
 says once the email went out. If it could not be sent, a line under the form
 says so. Check the address. They can join later by creating an account with it,

@@ -28,6 +28,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { billingDate, billingMoney } from '@/lib/billingDisplay'
+import { pasteIntoEmail, pasteIntoName } from '@/lib/contactPaste'
 import { overLimit } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
@@ -279,6 +280,9 @@ function PeopleRows({
                   id={fieldId('name', row.id)}
                   value={row.name}
                   onChange={(event) => people.update(row.id, { name: event.target.value })}
+                  onPaste={(event) =>
+                    pasteIntoName(event, row.email, (patch) => people.update(row.id, patch))
+                  }
                   placeholder="Full name"
                   aria-label={`Name, ${person}`}
                   aria-invalid={shown?.field === 'name' ? true : undefined}
@@ -293,6 +297,9 @@ function PeopleRows({
                   id={fieldId('email', row.id)}
                   value={row.email}
                   onChange={(event) => people.update(row.id, { email: event.target.value })}
+                  onPaste={(event) =>
+                    pasteIntoEmail(event, row.name, (patch) => people.update(row.id, patch))
+                  }
                   placeholder="Email address"
                   aria-label={`Email address, ${person}`}
                   aria-invalid={shown?.field === 'email' ? true : undefined}

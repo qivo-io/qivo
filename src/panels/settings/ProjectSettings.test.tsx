@@ -322,6 +322,16 @@ async function type(field: HTMLInputElement | HTMLTextAreaElement, value: string
     field.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+/* Pastes `text` into `input` and answers whether the page took the paste
+   over; the browser inserts it otherwise, which jsdom does not. */
+async function paste(input: HTMLInputElement, text: string) {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    value: { getData: (format: string) => (format === 'text/plain' ? text : '') },
+  })
+  await act(async () => input.dispatchEvent(event))
+  return event.defaultPrevented
+}
 async function select(el: HTMLSelectElement, value: string) {
   await act(async () => {
     el.value = value
@@ -1195,6 +1205,18 @@ describe('changing access', () => {
     expect(sent('projects:inviteGuest')).toEqual([
       expect.objectContaining({ email: 'new@example.test', level: 'user' }),
     ])
+  })
+
+  it('keeps only the address of a pasted name and address, and clears the note of the address before', async () => {
+    await open()
+    const email = find<HTMLInputElement>('[data-invite-email]')
+    await type(email, 'val@example.test')
+    await click(find('[data-invite-send]'))
+    expect(has('[data-invite-note]')).toBe(true)
+    expect(await paste(email, 'Leo Berg <leo@example.test>')).toBe(true)
+    expect(email.value).toBe('leo@example.test')
+    expect(has('[data-invite-note]')).toBe(false)
+    expect(await paste(email, 'leo@example.test')).toBe(false)
   })
 
   it("gives the server's sentence for an address past the limit, and sends nothing", async () => {
