@@ -60,7 +60,7 @@ import {
   rule,
 } from './lib/functions'
 import { limitedEmail, limitedWhole } from './lib/limitRules'
-import { LIMITS, overText } from './lib/limits'
+import { CHOSEN_TEAM_GONE, LIMITS, overText } from './lib/limits'
 import { named, nameKey } from './lib/nameKey'
 import { projectRightAfterUpdate } from './lib/projectCreators'
 import { logActivity } from './model/activity'
@@ -86,7 +86,6 @@ import {
   vProfileExpected,
 } from './model/people'
 import { countingOrg, countMemberAdded, countMemberRemoved } from './model/teamCounts'
-import { CHOSEN_TEAM_GONE } from './model/teams'
 
 /* The 0112/0116 fan-out predicate: every profile carrying the caller's login,
  * OR the address held by one of the caller's claimed seats (the unclaimed-

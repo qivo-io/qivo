@@ -12,10 +12,9 @@ import type { Doc } from '../_generated/dataModel'
 import { ACCESS_NEEDS_A_PERSON, ACCESS_UNCHECKED, OWN_READS } from '../lib/access'
 import { AVATAR_COLORS } from '../lib/avatarColors'
 import { NO_PASSWORD_LOGIN } from '../lib/email'
-import { LIMITS } from '../lib/limits'
+import { CHOSEN_TEAM_GONE, LIMITS } from '../lib/limits'
 import { AGENT_HAS_NO_WEEK, newOrgDefaults, PLANNABLE_HOURS_UNCHECKED } from '../model/orgs'
 import { avatarColor } from '../model/people'
-import { CHOSEN_TEAM_GONE } from '../model/teams'
 import {
   activityFor,
   as,

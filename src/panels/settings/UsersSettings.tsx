@@ -1122,7 +1122,11 @@ export function OrgUsersPage({
       else next.delete(made.id)
       return next
     })
-    if (!saved) return
+    // the refusal of a team that is gone asks for the teams again
+    if (!saved) {
+      if ((await made.teamGone) && formNow.current.teams === submitted.teams) setAddTeams([])
+      return
+    }
     // the fields that still hold the person just added clear; a next
     // person typed while the create waited stays, with the role, hours and
     // teams on screen

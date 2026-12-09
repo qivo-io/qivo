@@ -5,9 +5,7 @@
    is open. While the search is empty, Selected lists the teams chosen when
    the popover opened or the search last changed, before the server's rows,
    so a team past the loaded batches stays in view and a check never moves
-   the rows under the pointer. A loaded row renames a chosen team, and the
-   whole list, read to its end without a search, drops a chosen team it no
-   longer holds. */
+   the rows under the pointer. */
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -21,7 +19,7 @@ import { restoreFocus } from '../../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../../lib/pagedList'
 import { P, type ScopeTeamChoice, type ScopeTeamChoices } from '../../store/planner'
 
-/** A chosen team, by id with the name the list last showed. */
+/** A chosen team, by id with its name when it was checked. */
 export type ChosenTeam = { id: string; name: string }
 
 type SetChosen = (update: (was: readonly ChosenTeam[]) => readonly ChosenTeam[]) => void
@@ -79,9 +77,8 @@ function TeamChoiceList({
   const [text, setText] = useState('')
   const { typed, tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
   const org = P.homeOrg
-  const listKey = `${org}\n${query}`
   const list = usePagedList<ScopeTeamChoices, ScopeTeamChoice>({
-    key: org ? listKey : null,
+    key: org ? `${org}\n${query}` : null,
     source: {
       kind: 'once',
       read: (at) => P.teamChoices({ org, search: query, cursor: at.after }),
@@ -92,25 +89,6 @@ function TeamChoiceList({
   })
   const end = listEnd(list, query !== '')
   const [members, setMembers] = useState(chosen)
-  // the render that names a new search still holds the rows of the one
-  // before, which must not drop a team the new search would show
-  const opened = useRef<string | null>(null)
-  const current = opened.current === listKey
-  useLayoutEffect(() => {
-    opened.current = listKey
-  })
-  useLayoutEffect(() => {
-    if (!current || list.phase === 'first') return
-    const names = new Map(list.rows.map((row) => [row.id, row.name]))
-    const whole = typed === '' && query === '' && end === 'end'
-    setChosen((was) => {
-      const next = was
-        .filter((team) => names.has(team.id) || !whole)
-        .map((team) => ({ id: team.id, name: names.get(team.id) ?? team.name }))
-      const same = next.length === was.length && next.every((team, i) => team.name === was[i].name)
-      return same ? was : next
-    })
-  }, [current, list.phase, list.rows, typed, query, end, setChosen])
 
   // Load more keeps focus while it reads; then focus moves to the first new
   // row's checkbox, else the search box
@@ -139,7 +117,7 @@ function TeamChoiceList({
     list.more()
   }
 
-  const chosenNames = new Map(chosen.map((team) => [team.id, team.name]))
+  const chosenIds = new Set(chosen.map((team) => team.id))
   const check = (team: ChosenTeam, on: boolean) =>
     setChosen((was) =>
       on
@@ -157,7 +135,7 @@ function TeamChoiceList({
       <Checkbox
         id={id}
         {...{ [hook]: team.id }}
-        checked={chosenNames.has(team.id)}
+        checked={chosenIds.has(team.id)}
         onCheckedChange={(on) => check(team, on === true)}
       />
       <span className="min-w-0 truncate text-sm">{team.name}</span>
@@ -186,11 +164,7 @@ function TeamChoiceList({
           >
             {legend('Selected')}
             {members.map((team) =>
-              row(
-                { id: team.id, name: chosenNames.get(team.id) ?? team.name },
-                'data-add-team-selected',
-                `${boxId}-selected-${team.id}`,
-              ),
+              row(team, 'data-add-team-selected', `${boxId}-selected-${team.id}`),
             )}
           </fieldset>
         )}

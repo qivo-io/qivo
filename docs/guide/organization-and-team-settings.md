@@ -262,10 +262,10 @@ Users** lists the organization's teams 25 at a time in name order, with a
 search and **Load more**, and you check the teams the new person or agent
 joins. They join as members, never as leaders. No team is chosen at first,
 because each team gives access to the projects shared with it. **Selected**
-at the top of the list shows the teams you have checked. If a chosen team is
-deleted before you add the person, Qivo adds no one and says "A team you
-chose no longer exists. Choose the teams again.", and the list leaves that
-team out once you open it again and it shows every team. Guests never join
+at the top of the list shows the teams that were checked when you opened the
+list or last changed the search. If a chosen team is deleted before you add
+the person, Qivo adds no one, says "A team you chose no longer exists.
+Choose the teams again." and clears the chosen teams. Guests never join
 teams.
 
 Open **Settings → Organization → Teams → the team** to edit its name,

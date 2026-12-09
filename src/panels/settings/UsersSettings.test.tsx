@@ -6,7 +6,7 @@ import { act, Profiler, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { NO_PASSWORD_LOGIN } from '../../../convex/lib/email'
-import { LIMITS } from '../../../convex/lib/limits'
+import { CHOSEN_TEAM_GONE, LIMITS } from '../../../convex/lib/limits'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { limitSentence, sentence } from '../../lib/fieldLimits'
 import type { InviteDeliveryRow } from '../../lib/inviteDeliveries'
@@ -2003,7 +2003,7 @@ describe('Add person: weekly hours and teams', () => {
     expect(args).not.toHaveProperty('plannable_hours')
   })
 
-  it('keeps the chosen teams through a search and its clearing, and drops a team that is gone once the whole list shows', async () => {
+  it('keeps the chosen teams through a search, another refusal and a change while the create waits, and clears them when the server says a chosen team is gone', async () => {
     await load(withTeams(['Design', 'Platform', 'Sales']))
     await show()
     await type(nameInput(), 'Bo Lind')
@@ -2020,25 +2020,30 @@ describe('Add person: weekly hours and teams', () => {
     expect(options()).toEqual(['team-0', 'team-1', 'team-2'])
     await click(teams())
     expect(teams().textContent).toBe('2 teams')
-    // the server refuses a team deleted meanwhile, and the fields stay
+    const refuse = async (message: string) => {
+      await act(async () =>
+        creates()
+          .at(-1)
+          ?.reject(new ConvexError({ code: 'rule', message })),
+      )
+      await settle()
+    }
     await click(addButton())
-    await act(async () =>
-      creates()[0].reject(
-        new ConvexError({
-          code: 'rule',
-          message: 'a team you chose no longer exists. Choose the teams again',
-        }),
-      ),
-    )
-    await settle()
+    await refuse('bo@example.test already has a seat in this organization')
+    expect([nameInput().value, teams().textContent]).toEqual(['Bo Lind', '2 teams'])
+    // a team the admin checks while the create waits stays chosen
+    await click(addButton())
+    await chooseTeams('team-2')
+    await refuse(CHOSEN_TEAM_GONE)
+    expect(teams().textContent).toBe('3 teams')
+    await click(addButton())
+    await refuse(CHOSEN_TEAM_GONE)
     expect(window.showToast).toHaveBeenLastCalledWith(
       'A team you chose no longer exists. Choose the teams again.',
       'error',
     )
-    expect([nameInput().value, teams().textContent]).toEqual(['Bo Lind', '2 teams'])
-    snap.teams = snap.teams.filter((team) => team.id !== 'team-0')
-    await click(teams())
-    expect(teams().textContent).toBe('Platform')
+    expect([nameInput().value, teams().textContent]).toEqual(['Bo Lind', 'Teams'])
+    expect(creates()).toHaveLength(3)
   })
 
   it('lists 50 teams 25 at a time, and keeps a team of the second batch in view under Selected', async () => {

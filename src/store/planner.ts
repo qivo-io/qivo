@@ -32,6 +32,7 @@ import { descriptionForm, FIELD_CHANGED, printOf, trimmedForm } from '../../conv
 import type { FieldChange } from '../../convex/lib/functions'
 import { imageRefs } from '../../convex/lib/imageRefs'
 import {
+  CHOSEN_TEAM_GONE,
   COMMENTS_COUNTING,
   DEFAULT_MESSAGE_RETENTION_DAYS,
   DEMO_FILE_BYTES,
@@ -15976,12 +15977,19 @@ export const PLANNER = {
       from the new id) and whether the server created them (`saved`),
       after a refusal, such as an address that already has a seat, which
       the server checks over the whole organization, false and toasted with
-      the server's sentence. It paints nothing: the workspace holds only the
-      signed-in person's own seats, so Settings › Users keeps the added row
-      from `row` until a page holds them. */
+      the server's sentence. `teamGone` answers, with `saved`, whether the
+      refusal was that a chosen team is gone (CHOSEN_TEAM_GONE). It paints
+      nothing: the workspace holds only the signed-in person's own seats, so
+      Settings › Users keeps the added row from `row` until a page holds
+      them. */
   addUser: (
     rec: NewUserInput,
-  ): { id: string; row: AddedPerson; saved: Promise<boolean> } | null => {
+  ): {
+    id: string
+    row: AddedPerson
+    saved: Promise<boolean>
+    teamGone: Promise<boolean>
+  } | null => {
     const org = homeRow()
     if (!org || refusePausedEdit()) return null
     // A person's address is REQUIRED (0104) — it is what their login is
@@ -16004,6 +16012,7 @@ export const PLANNER = {
     const orgRole = rec.orgRole === 'viewer' ? 'viewer' : isAgent ? 'user' : rec.orgRole || 'user'
     const color = avatarColorFor(uuid)
     const teams: string[] = [...(rec.teams || [])]
+    let teamGone = false
     // ONE mutation: profile + memberships land or none do (the two-step
     // insert died with the phase-5 port)
     const saved = send(
@@ -16020,6 +16029,13 @@ export const PLANNER = {
         ...(hours === undefined ? {} : { plannable_hours: hours }),
       },
       'none',
+      {
+        onError: (e) => {
+          const d = errData(e)
+          teamGone = d.code === 'rule' && d.message === CHOSEN_TEAM_GONE
+          toastWriteError(e, false)
+        },
+      },
     )
     const row: AddedPerson = {
       id: uuid,
@@ -16039,7 +16055,7 @@ export const PLANNER = {
         : (hours ?? (Number(org.default_plannable_hours) || DEFAULT_PLANNABLE_HOURS)),
       guest: orgRole === 'guest' ? { projects: [], more: false } : null,
     }
-    return { id: uuid, row, saved }
+    return { id: uuid, row, saved, teamGone: saved.then(() => teamGone) }
   },
 
   /** Emails pending seat `profileId` of organization `orgId` its invitation
