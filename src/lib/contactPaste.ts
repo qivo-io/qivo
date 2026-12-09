@@ -1,42 +1,72 @@
 import type { ClipboardEvent } from 'react'
 import { flushSync } from 'react-dom'
+import { cleanEmail } from '../../convex/lib/email'
 
 export type Contact = { name: string; email: string }
 
+const OPENING = '<＜\\p{Ps}\\p{Pi}'
+const CLOSING = '>＞\\p{Pe}\\p{Pf}'
+/* „ and ‚ open a quotation in German and count as brackets in Unicode. */
+const QUOTE = `"'\\p{Pi}\\p{Pf}„‚`
+const OUTSIDE = `\\s"',;:|@，；：、${OPENING}${CLOSING}`
+
 /* Loose on purpose, so that an address the server refuses is still split
    out and the email field shows its usual refusal. An apostrophe may only
-   sit inside the part before the @, where Qivo accepts one. */
-const ADDRESS =
-  /[^\s<>()[\]"'“”‘’,;:@|]+(?:'[^\s<>()[\]"'“”‘’,;:@|]+)*@[^\s<>()[\]"'“”‘’,;:@|?]*[\p{L}\p{M}\p{N}]/gu
+   sit inside the part before the @. */
+const ADDRESS = new RegExp(
+  `[^${OUTSIDE}]+(?:'[^${OUTSIDE}]+)*@[^${OUTSIDE}?]*[\\p{L}\\p{M}\\p{N}]`,
+  'gu',
+)
+const BEFORE_ADDRESS = new RegExp(`[${OPENING}]?(?:mailto:)?$`, 'iu')
+const AFTER_ADDRESS = new RegExp(`^[${CLOSING}]`, 'u')
+const LABEL = /^[\p{L}-]+(?: [\p{L}-]+)? ?:/u
+const EDGES = new RegExp(`^[\\s,;:|，；：、–—${QUOTE}-]+|[\\s,;:|，；：、–—${QUOTE}-]+$`, 'gu')
+const WRAPPED = /^\p{Ps}([^\p{Ps}\p{Pe}]*)\p{Pe}$/u
+/* The marks Windows and Outlook copy around an address, which nobody sees. */
+const DIRECTION_MARKS = /[‎‏‪-‮⁦-⁩﻿]/g
 
 function nameIn(piece: string, afterAddress: boolean, beforeAddress: boolean) {
   let name = piece.replace(/\s+/g, ' ').trim()
-  if (afterAddress) name = name.replace(/^\?\S*/, '')
-  if (beforeAddress) name = name.replace(/mailto:$/i, '').replace(/[<([]$/, '')
+  if (afterAddress) name = name.replace(AFTER_ADDRESS, '')
+  if (beforeAddress) name = name.replace(BEFORE_ADDRESS, '')
   name = name
     .trim()
-    .replace(/^[\p{L}-]+:/u, '')
-    .replace(/^[\s,;:|–—-]+|[\s,;:|–—-]+$/g, '')
-    .replace(/^\(([^()]*)\)$|^\[([^[\]]*)\]$|^"(.*)"$|^'(.*)'$|^“(.*)”$|^‘(.*)’$/, '$1$2$3$4$5$6')
+    .replace(LABEL, '')
+    .replace(EDGES, '')
+    .replace(WRAPPED, '$1')
+    .replace(EDGES, '')
     .replace(/\\"/g, '"')
-    .trim()
   return /[\p{L}\p{N}]/u.test(name) ? name : ''
+}
+
+function decoded(link: string) {
+  try {
+    return decodeURIComponent(link)
+  } catch {
+    return link
+  }
 }
 
 /** The name and the address in one line such as `Anna Berg <anna@example.com>`,
     as mail programs and spreadsheets copy them. Null unless the line holds
     exactly one address, compared without case. The name is empty when none
-    is found, or when there is text on both sides of the address. */
+    is found, when there is text on both sides of the address, and for a
+    `mailto:` link or a line that ends in a colon, as the line above a quoted
+    reply does. A line that is one address Qivo takes comes back as it is. */
 export function parseContact(text: string): Contact | null {
-  const line = text.trim()
-  if (/[\r\n]/.test(line)) return null
+  const pasted = text.replace(DIRECTION_MARKS, '').trim()
+  if (cleanEmail(pasted) !== null) return { name: '', email: pasted }
+  const link = /^mailto:/i.test(pasted)
+  const line = link ? decoded(pasted) : pasted
   const found = line.match(ADDRESS) ?? []
   if (new Set(found.map((email) => email.toLowerCase())).size !== 1) return null
+  if (link) return { name: '', email: found[0] }
+  if (/[\r\n]/.test(line)) return null
   const pieces = line.split(ADDRESS)
   const names = pieces
     .map((piece, i) => nameIn(piece, i > 0, i < pieces.length - 1))
     .filter(Boolean)
-  return { name: names.length === 1 ? names[0] : '', email: found[0] }
+  return { name: names.length === 1 && !line.endsWith(':') ? names[0] : '', email: found[0] }
 }
 
 type Paste = ClipboardEvent<HTMLInputElement>
