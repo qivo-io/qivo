@@ -309,10 +309,19 @@ export const portal = orgAction({
   args: {},
   handler: async (ctx): Promise<{ url: string }> => {
     require(billingEnabled() && polarConfigured(), rule('Billing is not available yet.'))
-    return await createPolarPortal({
-      externalCustomerId: ctx.orgId,
-      returnUrl: billingUrl(ctx.org_slug),
-    })
+    try {
+      return await createPolarPortal({
+        externalCustomerId: ctx.orgId,
+        returnUrl: billingUrl(ctx.org_slug),
+      })
+    } catch (error) {
+      if (!(error instanceof PolarError)) throw error
+      console.error('[billing] Polar did not open the customer portal', {
+        code: error.code,
+        status: error.status,
+      })
+      throw rule('Polar could not open the customer portal. Try again later.')
+    }
   },
 })
 

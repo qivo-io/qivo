@@ -767,6 +767,49 @@ describe('where checkout returns', () => {
   })
 })
 
+/* A customer who buys seats is a team in Polar, and Polar opens the portal
+ * for a team only as one of its members. Checkout gives the team's owner
+ * the customer's own external id, the organization's. */
+describe('Manage billing', () => {
+  it("opens Polar's portal as the owner of the organization's team, and says so when Polar refuses", async () => {
+    const { t, f } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    const asked: unknown[] = []
+    let status = 201
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        if (!url.endsWith('/customer-sessions/')) throw new Error(`unexpected Polar call ${url}`)
+        asked.push(JSON.parse(init?.body ?? '{}'))
+        return new Response(
+          JSON.stringify(
+            status === 201
+              ? { customer_portal_url: 'https://sandbox.polar.sh/techqi/portal?session=one' }
+              : { detail: [{ msg: 'member_id is required for team customers.' }] },
+          ),
+          { status },
+        )
+      }),
+    )
+    expect(await as(t, f.admin).action(portal, { org_id: f.org.id })).toEqual({
+      url: 'https://sandbox.polar.sh/techqi/portal?session=one',
+    })
+    expect(asked).toEqual([
+      {
+        external_customer_id: f.org.id,
+        external_member_id: f.org.id,
+        return_url: 'https://qivo.test/app/testbed/settings/org-billing',
+      },
+    ])
+    status = 422
+    await expectRefusal(
+      as(t, f.admin).action(portal, { org_id: f.org.id }),
+      'rule',
+      /^Polar could not open the customer portal\. Try again later\.$/,
+    )
+  })
+})
+
 describe('the plan writers behind the operator actions', () => {
   /* createPlan and connectPlan refuse demo mode, and the dashboard and
    * deploy keys can run these mutations without them. */

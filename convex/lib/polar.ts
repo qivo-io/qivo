@@ -439,9 +439,15 @@ export async function createPolarPortal(input: {
   externalCustomerId: string
   returnUrl: string
 }): Promise<{ url: string }> {
+  const externalCustomerId = string(input.externalCustomerId)
   const result = object(
     await request('/customer-sessions/', 'POST', {
-      external_customer_id: string(input.externalCustomerId),
+      external_customer_id: externalCustomerId,
+      // A customer with a seat-based subscription is a team, and Polar opens
+      // the portal for a team only as a named member (422 without one). The
+      // checkout that creates the customer gives its owner member the
+      // customer's own external ID.
+      external_member_id: externalCustomerId,
       return_url: string(input.returnUrl, 2083),
     }),
   )
