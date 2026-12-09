@@ -167,7 +167,7 @@ describe('transport shells', () => {
       expect(res.status).toBe(401)
       expect(await res.text()).toBe(expected)
       expect(res.headers.get('www-authenticate')).toBe(
-        `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp", scope="qivo:read qivo:write offline_access"`,
+        `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp", scope="qivo:read qivo:write"`,
       )
       expect(res.headers.get('content-type')).toBe('application/json')
     }
@@ -871,7 +871,7 @@ describe('finale — exchange 44', () => {
     expect(res.status).toBe(401)
     expect(await res.text()).toBe(E401_PERSON)
     expect(res.headers.get('www-authenticate')).toBe(
-      `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp", scope="qivo:read qivo:write offline_access"`,
+      `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp", scope="qivo:read qivo:write"`,
     )
   })
 })

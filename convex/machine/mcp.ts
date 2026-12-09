@@ -99,7 +99,7 @@ import {
   tooManyRequests,
 } from '../lib/limits'
 import { utcToday } from '../lib/machineDelay'
-import { mcpResource, mcpResourceMetadata, OAUTH_SCOPES } from '../lib/oauth'
+import { MCP_RESOURCE_SCOPES, mcpResource, mcpResourceMetadata } from '../lib/oauth'
 import { answerAfterBody } from '../lib/requestBody'
 import { DEFAULT_REVIEW_HOURS } from '../lib/review'
 import {
@@ -2600,7 +2600,7 @@ const unauthorized = (message: string): Response =>
       'Content-Type': 'application/json',
       // Clients use this scope set for their first authorization request.
       // Planning needs writes; consent can still narrow the grant to reading.
-      'WWW-Authenticate': `Bearer resource_metadata="${mcpResourceMetadata()}", scope="${OAUTH_SCOPES.join(' ')}"`,
+      'WWW-Authenticate': `Bearer resource_metadata="${mcpResourceMetadata()}", scope="${MCP_RESOURCE_SCOPES.join(' ')}"`,
     }),
   })
 

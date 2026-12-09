@@ -192,9 +192,14 @@ administrator the [Microsoft sign-in and administrator approval guide](./microso
 After approval, restart the assistant's connection flow. Microsoft approval
 and the assistant's Qivo access approval are separate steps.
 
-The default request includes reading, changes and automatic renewal. Approve
-only a connection you started in the intended assistant; the client supplies
-its displayed app name, and Qivo shows at most its first 80 characters.
+The assistant asks for reading and changes, and it can also ask for automatic
+renewal, which keeps the connection working after you sign out of Qivo. The
+consent screen lists what it asks for, and automatic renewal reads **Renew
+access automatically.** there. Without automatic renewal the connection stops
+after at most an hour, or sooner when you sign out of Qivo in that browser,
+and the assistant then needs your approval again. Approve only a connection
+you started in the intended assistant; the client supplies its displayed app
+name, and Qivo shows at most its first 80 characters.
 
 Manage connections in **Settings → Your preferences → MCP access → Connected
 apps**. The list shows your newest connections first, 25 at a time, and
@@ -258,9 +263,9 @@ the other organization's admin for an agent with access.
 
 Task changes appear under your name with **via MCP** attribution. Comments
 use your name. Manual tokens and agent keys show creation and last-used dates
-and can be revoked individually. OAuth access tokens expire and can renew
-when you approve offline access. Deactivating the account stops all its
-credentials.
+and can be revoked individually. OAuth access tokens expire and renew when
+the assistant asked for automatic renewal. Deactivating the account stops all
+its credentials.
 
 Organization admins can see every member's personal tokens and connected apps,
 with their calls, and revoke any of them on

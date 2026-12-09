@@ -495,13 +495,16 @@ requested manual setup; agent keys give automation its own identity.
 - **OAuth approval.** A supported client opens Qivo's browser sign-in and
   consent screen, which shows the name the client registered, folded to one
   line and cut to 80 characters followed by `…` when it is longer. Approval
-  binds the client to the displayed home profile and organization. The default
-  request includes `qivo:read`, `qivo:write` and `offline_access`; the person
-  can turn off **Allow changes** to approve reading only. Opaque access tokens
-  (`qvo_…`) and rotating refresh tokens (`qvr_…`, when `offline_access` is
-  approved) go directly to the client. Delete the connection under **Settings
-  → Your preferences → MCP access → Connected apps** to stop its access and
-  remove it from the list. Previously revoked connections can also be deleted.
+  binds the client to the displayed home profile and organization. The
+  request names `qivo:read` and `qivo:write`, the scopes of the 401
+  challenge, and `offline_access` when the client adds it for automatic
+  renewal (see [OAuth protocol and deployment](#oauth-protocol-and-deployment));
+  the person can turn off **Allow changes** to approve reading only. Opaque
+  access tokens (`qvo_…`) go directly to the client, and so do rotating
+  refresh tokens (`qvr_…`) when the request named `offline_access`. Delete
+  the connection under **Settings → Your preferences → MCP access →
+  Connected apps** to stop its access and remove it from the list.
+  Previously revoked connections can also be deleted.
 - **A person's token.** Each person mints their own under **Settings → Your
   preferences → MCP access → Personal access tokens**; the secret (`qvt_…`, shown once,
   stored as SHA-256 + display prefix, migration 0030) maps to that account,
@@ -853,9 +856,10 @@ the range.
 
 For an OAuth-capable remote MCP client, add `https://api.qivo.io/mcp` and start
 its browser authorization flow. Qivo asks the person to sign in and approve
-the named client, organization and requested access. The default request
-includes reading, changes and automatic renewal. **Allow changes** starts
-checked for a write request; turning it off narrows access to reading only.
+the named client, organization and requested access. The request includes
+reading and changes, and automatic renewal when the client asks for it
+(`offline_access`). **Allow changes** starts checked for a write request;
+turning it off narrows access to reading only.
 The client handles code exchange and credential storage; users do not paste
 secrets. The app name is
 client-supplied, so users should approve only a flow they initiated.
@@ -1058,12 +1062,30 @@ header or field counts as absent. Qivo serves no token introspection endpoint, w
 endpoint does not need, so the metadata names none. Qivo serves the
 endpoints that metadata names and the browser sign-in and consent routes. Every other path under `/api/auth` gets HTTP `404`, for
 example an OpenID Connect userinfo or end-session request.
-The initial 401 challenge advertises
-`scope="qivo:read qivo:write offline_access"` so clients following it request
-normal task access and automatic renewal. A client can request a smaller
-scope set, and consent can remove write access. Authorization sends a login
-that belongs to no organization to the consent page, which says why and what
-to do next. Consent refuses such a login, or one whose organization seat left
+
+The initial 401 challenge names the scopes of the MCP resource,
+`scope="qivo:read qivo:write"`, so a client that follows it requests normal
+task access. A client can request a smaller scope set, and consent can remove
+write access. As MCP's
+[SEP-2207](https://modelcontextprotocol.io/seps/2207-oidc-refresh-token-guidance)
+recommends, neither the challenge nor the protected-resource metadata names
+`offline_access`, which asks the authorization server for a refresh token and
+is no scope of the resource. The authorization server metadata lists it in
+`scopes_supported`. A client adds `offline_access` to the scope of its
+authorization request to get a refresh token and keep renewing access after
+the browser session that approved the connection ends. It may add it
+whatever scope it registered with. A client that requests the challenge's
+scope alone gets an access token and no refresh token. That token works for
+at most one hour, and stops sooner when the browser session that approved it
+ends, such as at sign-out. The client then needs a new approval. Earlier
+releases named `offline_access` in the challenge too, so a client that copied
+the challenge's scope got a refresh token without adding it. Such a client
+must now add `offline_access` itself. A connection approved before keeps its
+refresh token and renews as before.
+
+Authorization sends a login that belongs to no organization to the consent
+page, which says why and what to do next. Consent refuses such a login, or
+one whose organization seat left
 after the consent page opened, with `403` and `access_denied`. Its
 `error_description` says why and what to do next, and the refusal grants
 nothing and issues no code.
@@ -1122,8 +1144,10 @@ provider token's expiry are checked when authenticating requests. Deleting a
 connection prevents access and refresh and hides the grant from the person's
 list. Signing out of the browser session that approved a connection ends the
 access tokens issued in that session, so the client's next request gets HTTP
-`401`; its refresh token, which `offline_access` keeps, renews access without
-a new approval. A refresh request that names a `scope` without
+`401`. A connection whose authorization request named `offline_access`
+renews access with its refresh token, without a new approval. One whose
+request did not holds no refresh token, so its client needs a new approval.
+A refresh request that names a `scope` without
 `offline_access` gives that renewal up. Once the browser session has ended,
 such a request is refused with `invalid_grant`. Before then it returns a
 refresh token that renews access one more time, while the session lasts, and
@@ -3487,7 +3511,7 @@ layer looks like the object not existing, matching the app.
 - The bearer is an OAuth `qvo_` access token, a `qvt_` token or a `qva_` agent
   key; the HTTP action is the authenticator. A `401` carries
   `WWW-Authenticate: Bearer` with protected-resource metadata and
-  `qivo:read qivo:write offline_access` scope guidance. Existing manual
+  `qivo:read qivo:write` scope guidance. Existing manual
   credentials keep three refusal sentences:
   `missing credential (Authorization: Bearer qvt_… or qva_…)`,
   `unknown, revoked or deactivated agent key` and

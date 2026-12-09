@@ -260,7 +260,7 @@ describe('transport shells (405 / OPTIONS / 401)', () => {
       expect(res.status).toBe(401)
       expect(await bodyOf(res)).toBe(expected)
       expect(res.headers.get('WWW-Authenticate')).toBe(
-        `Bearer resource_metadata="${process.env.CONVEX_SITE_URL}/.well-known/oauth-protected-resource/mcp", scope="qivo:read qivo:write offline_access"`,
+        `Bearer resource_metadata="${process.env.CONVEX_SITE_URL}/.well-known/oauth-protected-resource/mcp", scope="qivo:read qivo:write"`,
       )
       expect(res.headers.get('Content-Type')).toBe('application/json')
     }

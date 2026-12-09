@@ -3,7 +3,13 @@ import { CONNECTION_REQUEST_INVALID } from './connectionRequest'
 import { badRequest, forbidden } from './functions'
 import { cutText, NAME_MAX } from './limits'
 
-export const OAUTH_SCOPES = ['qivo:read', 'qivo:write', 'offline_access']
+/** The scopes of the MCP resource, which its 401 challenge and its protected
+ * resource metadata name. `offline_access` is not among them. It asks the
+ * authorization server for a refresh token, which the resource never
+ * requires, and MCP (SEP-2207) has a client add it from the authorization
+ * server's own metadata. */
+export const MCP_RESOURCE_SCOPES = ['qivo:read', 'qivo:write']
+export const OAUTH_SCOPES = [...MCP_RESOURCE_SCOPES, 'offline_access']
 /** How long an OAuth access token lasts, as Better Auth's default. An ended
  * session's record lasts as long (lib/sessionEnd.ts endSessionAccess). */
 export const OAUTH_ACCESS_TOKEN_TTL_SECONDS = 3_600

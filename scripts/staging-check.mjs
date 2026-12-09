@@ -2086,18 +2086,17 @@ export async function authRoutesStep(api, { appOrigin, local = false, earlier } 
 /** Discovers the authorization server from MCP's 401 challenge and keeps
  *  every endpoint on the deployment's own API origin. The backend's own
  *  resource URL becomes the API origin, because file links and token
- *  audiences use that spelling. */
+ *  audiences use that spelling. The scopes it returns are the challenge's
+ *  and offline_access, which the authorization server's metadata lists, as
+ *  a client that wants refresh tokens requests them (MCP SEP-2207). */
 async function discoverOAuth() {
   const challenge = await request(cfg.mcpUrl, { method: 'POST' })
   eq(challenge.status, 401, 'unauthenticated MCP status')
   const header = challenge.headers.get('www-authenticate') ?? ''
   const metadataUrl = header.match(/resource_metadata="([^"]+)"/)?.[1]
   expect(metadataUrl, 'the challenge names no protected-resource metadata')
-  eq(
-    header.match(/\bscope="([^"]+)"/)?.[1],
-    'qivo:read qivo:write offline_access',
-    'challenge scope',
-  )
+  const challengeScope = header.match(/\bscope="([^"]+)"/)?.[1]
+  eq(challengeScope, 'qivo:read qivo:write', 'challenge scope')
   expect(onApi(metadataUrl), 'metadata is on another origin')
   const resource = await (await request(metadataUrl)).json()
   expect(
@@ -2118,7 +2117,11 @@ async function discoverOAuth() {
   ).json()
   for (const key of ['authorization_endpoint', 'token_endpoint', 'registration_endpoint'])
     expect(onApi(meta[key]), `${key} is on another origin`)
-  return { meta, resource: resource.resource, scopes: 'qivo:read qivo:write offline_access' }
+  expect(
+    meta.scopes_supported?.includes('offline_access'),
+    'the authorization server metadata lists no offline_access',
+  )
+  return { meta, resource: resource.resource, scopes: `${challengeScope} offline_access` }
 }
 
 async function registerClient(name, redirectUri) {

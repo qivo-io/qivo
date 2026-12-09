@@ -478,7 +478,7 @@ async function initialScopes(t: T) {
   expect(response.status, JSON.stringify(result)).toBe(401)
   const challenge = response.headers.get('www-authenticate')
   expect(challenge).toBe(
-    `Bearer resource_metadata="${SITE}/.well-known/oauth-protected-resource/mcp", scope="qivo:read qivo:write offline_access"`,
+    `Bearer resource_metadata="${SITE}/.well-known/oauth-protected-resource/mcp", scope="qivo:read qivo:write"`,
   )
   return challenge!.match(/\bscope="([^"]+)"/)![1]
 }
@@ -513,7 +513,7 @@ describe('OAuth provider and MCP integration', () => {
     const metadata = await json(response)
     expect(response.status).toBe(200)
     expect(metadata.resource).toBe(RESOURCE)
-    expect(metadata.scopes_supported).toEqual(expect.arrayContaining(['qivo:read', 'qivo:write']))
+    expect(metadata.scopes_supported).toEqual(['qivo:read', 'qivo:write'])
     const issuer = (metadata.authorization_servers as string[])[0]
     const issuerUrl = new URL(issuer)
     expect(issuerUrl.origin).toBe(SITE)
@@ -744,12 +744,19 @@ describe('OAuth provider and MCP integration', () => {
     await deniedAccess(f, c.access_token)
   })
 
-  it('uses discovered scopes for DCR, S256 consent, task planning and rotating refresh', async () => {
+  it('uses the challenge scope and offline_access for DCR, S256 consent, task planning and renewal after sign-out', async () => {
     const f = await fixture()
     // A client follows the initial challenge; hard-coding WRITE here would
     // conceal a discovery default that silently creates read-only connections.
-    const scopes = await initialScopes(f.t)
-    const c = await connect(f, scopes, await register(f, scopes))
+    const challenge = await initialScopes(f.t)
+    // To renew it adds offline_access, which the authorization server lists
+    // (MCP SEP-2207). It registered with the challenge's scope alone, which
+    // limits nothing it may request.
+    const metadata = await http(f.t, '/.well-known/oauth-authorization-server/api/auth')
+    expect(metadata.status).toBe(200)
+    expect((await json(metadata)).scopes_supported).toContain('offline_access')
+    const scopes = `${challenge} offline_access`
+    const c = await connect(f, scopes, await register(f, challenge))
     expect(c.scope.split(' ').sort()).toEqual(scopes.split(' ').sort())
     const connections = await connectedApps(f.as)
     expect(connections).toHaveLength(1)
@@ -799,6 +806,8 @@ describe('OAuth provider and MCP integration', () => {
       expect(planned).toMatchObject(plan)
       plannedTaskId = created.id
     }
+    expect((await signOut(f)).status).toBe(200)
+    await deniedAccess(f, c.access_token)
     const renewed = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
     expect(renewed.access_token).not.toBe(c.access_token)
     expect(renewed.refresh_token).not.toBe(c.refresh_token)
@@ -811,6 +820,28 @@ describe('OAuth provider and MCP integration', () => {
     expect(
       await toolData(await mcp(f, renewed.access_token, 'get_task', { ref: plannedTaskId })),
     ).toMatchObject({ remaining_hours: 3 })
+    // the refresh token issued after the session ended renews too
+    const again = await tokens(await refresh(f, c.request.clientId, renewed.refresh_token))
+    expect(await projectRows(await mcp(f, again.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
+  })
+
+  it('gives a client that requests only the challenge scope no refresh token, so its access ends with the approving session', async () => {
+    const f = await fixture()
+    const scopes = await initialScopes(f.t)
+    const request = await authorization(f, await register(f, scopes), scopes)
+    const response = await exchange(request, await codeFor(request))
+    const issued = await json(response)
+    expect(response.status, JSON.stringify(issued)).toBe(200)
+    expect(issued.expires_in).toBe(3_600)
+    expect(issued.scope).toBe('qivo:read qivo:write')
+    expect(issued).not.toHaveProperty('refresh_token')
+    const access = issued.access_token as string
+    expect(access).toMatch(/^qvo_/)
+    expect(await projectRows(await mcp(f, access, 'list_projects'))).toBeInstanceOf(Array)
+    expect((await signOut(f)).status).toBe(200)
+    await deniedAccess(f, access)
   })
 
   it('rejects read-only writes on both MCP protocols and OAuth credentials on REST', async () => {
@@ -1623,7 +1654,7 @@ describe('OAuth organization selection', () => {
 })
 
 describe('OAuth revocation, replay and live account checks', () => {
-  it('ends the access token of a connection with the browser session it was granted in, and renews it', async () => {
+  it('ends the access token of a connection with the browser session it was granted in', async () => {
     const f = await fixture()
     const c = await connect(f)
     expect(await projectRows(await mcp(f, c.access_token, 'list_projects'))).toBeInstanceOf(Array)
@@ -1637,12 +1668,6 @@ describe('OAuth revocation, replay and live account checks', () => {
     ).toMatchObject([
       { args: [{ id: ended._id }], scheduledTime: ended.ended_at + (3_600 + 60) * 1_000 },
     ])
-    // An offline_access refresh token outlives the session, so the client
-    // renews without a new approval.
-    const renewed = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
-    expect(await projectRows(await mcp(f, renewed.access_token, 'list_projects'))).toBeInstanceOf(
-      Array,
-    )
   })
 
   it('ends the newest access token at sign-out after more than 100 refreshes in the session', async () => {

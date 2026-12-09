@@ -41,9 +41,10 @@ someone's plannable hours, need a person's credential.
 For OAuth, add `https://api.qivo.io/mcp` to the assistant's remote MCP
 connections and start its authorization flow. Sign in to Qivo, review the
 app, organization and requested access, and choose **Connect**. The
-default request includes reading, changes and automatic renewal. **Allow
-changes** starts on for a write request; turn it off for reading only. The
-client receives its credentials directly; the person does not copy a token.
+request includes reading and changes, and automatic renewal when the
+assistant asks for it. **Allow changes** starts on for a write request; turn
+it off for reading only. The client receives its credentials directly; the
+person does not copy a token.
 Only approve a connection you started in the intended assistant. For Codex,
 [Connecting Codex](https://github.com/qivo-io/qivo/blob/main/docs/mcp.md#connecting-codex)
 gives the commands and the setting that makes it wait for Qivo when a thread
@@ -75,8 +76,14 @@ the client turns three days old, unless an authorization for it is still in
 progress then. A deleted client must register again. OAuth access tokens are
 bound to the MCP server, so on REST they reach only webhook management; REST
 task, project and user routes take personal tokens and agent keys.
-The MCP endpoint's initial HTTP 401 challenge advertises
-`qivo:read qivo:write offline_access`; clients can request a smaller scope set.
+The MCP endpoint's initial HTTP 401 challenge names only the resource's
+scopes, `qivo:read qivo:write`, and clients can request a smaller set. The
+authorization server metadata lists `offline_access` in `scopes_supported`.
+Add `offline_access` to the authorization request to get a refresh token and
+keep renewing access after the person's browser session ends. Without it the
+client gets no refresh token, and its access token works for at most one
+hour, less if the person signs out of that browser session first. The client
+then needs the person's approval again.
 
 ## Manual credentials
 
@@ -237,9 +244,10 @@ apps**. Deleting removes the connection from the list and prevents subsequent
 access and refresh requests. Previously revoked connections can also be
 deleted. Connecting again requires fresh approval in the assistant. OAuth
 access tokens expire; clients can renew them with a rotating refresh token
-when offline access was approved. A refresh request that names a `scope`
-without `offline_access` gives that renewal up. The refresh token it returns
-renews access once more, while the browser session lasts, and a second use
+when the authorization request named `offline_access`. A refresh request
+that names a `scope` without `offline_access` gives that renewal up. The
+refresh token it returns renews access once more, while the browser session
+lasts, and a second use
 of it is refused and revokes the connection. Leave `scope` out of refresh
 requests, or include `offline_access` in it. Reusing a consumed authorization code, or
 a consumed refresh token for at least 31 days after its use, revokes that

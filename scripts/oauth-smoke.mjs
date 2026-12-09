@@ -167,11 +167,11 @@ try {
     .get('www-authenticate')
     ?.match(/resource_metadata="([^"]+)"/)?.[1]
   assert.ok(metadataUrl, 'Challenge contains protected-resource metadata')
-  requestedScopes = challenge.headers.get('www-authenticate')?.match(/\bscope="([^"]+)"/)?.[1]
+  const challengeScope = challenge.headers.get('www-authenticate')?.match(/\bscope="([^"]+)"/)?.[1]
   assert.deepEqual(
-    requestedScopes?.split(' '),
-    ['qivo:read', 'qivo:write', 'offline_access'],
-    'Default discovery requests reading, writing and automatic renewal',
+    challengeScope?.split(' '),
+    ['qivo:read', 'qivo:write'],
+    'The challenge names reading and writing',
   )
   assert.equal(new URL(metadataUrl).origin, apiOrigin, 'Discovery stays on the development API')
   const protectedResource = await jsonResponse(await fetch(metadataUrl), 200, 'Protected resource')
@@ -184,6 +184,13 @@ try {
   for (const endpoint of ['authorization_endpoint', 'token_endpoint', 'registration_endpoint']) {
     assert.equal(new URL(metadata[endpoint]).origin, apiOrigin, `${endpoint} stays on the issuer`)
   }
+  // a client that wants refresh tokens adds offline_access when the
+  // authorization server lists it (MCP SEP-2207)
+  assert.ok(
+    metadata.scopes_supported?.includes('offline_access'),
+    'The authorization server offers automatic renewal',
+  )
+  requestedScopes = `${challengeScope} offline_access`
   const registration = await jsonResponse(
     await fetch(metadata.registration_endpoint, {
       method: 'POST',

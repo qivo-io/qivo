@@ -29,7 +29,7 @@ import { appOrigins } from './lib/deployment'
 import { FILE_TOKEN_TTL_SECONDS, type FileTokenKind, verifyFileToken } from './lib/fileTokens'
 import { badRequest } from './lib/functions'
 import { AUTH_BODY_MAX_BYTES } from './lib/limits'
-import { mcpResource, OAUTH_SCOPES, oauthIssuer } from './lib/oauth'
+import { MCP_RESOURCE_SCOPES, mcpResource, oauthIssuer } from './lib/oauth'
 import { dosTime, type ZipPart, zipCentralRecord, zipEnd, zipLocalHeader } from './lib/orgExport'
 import {
   manualImageDimensions,
@@ -316,7 +316,7 @@ const resourceMetadata = answerAfterBody(
       JSON.stringify({
         resource: mcpResource(),
         authorization_servers: [oauthIssuer()],
-        scopes_supported: OAUTH_SCOPES.filter((scope) => scope !== 'offline_access'),
+        scopes_supported: MCP_RESOURCE_SCOPES,
         bearer_methods_supported: ['header'],
       }),
       { headers: oauthMetadataHeaders },
