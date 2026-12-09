@@ -111,6 +111,7 @@ import {
 import {
   type IssueFilters,
   type NewProjectInput,
+  type NewTaskInit,
   P,
   type ProjectAsk,
   type ProjectCreated,
@@ -2061,40 +2062,7 @@ function App() {
   // another task in the open window, or none (the Inbox pane, Team sync)
   const openTask = (id: string | null) => move({ openIssue: id }, () => setOpenIssue(id))
 
-  // the newest New task opener, so an answer for an older one opens nothing
-  const newIssueAsk = useRef(0)
-  const openNewIssue = (init) => {
-    /* Desktop creates normally name a project. My view and the phone's My
-       tasks action open without one: the dialog lists the sub-projects the
-       person may add tasks to (projectNav.targets) and says so at a
-       confirmed empty end. */
-    const target = init.project || (P.isMineScope(scope) ? null : scope)
-    const proj = target ? P.project(target) : null
-    const ask = ++newIssueAsk.current
-    const open = () => {
-      if (newIssueAsk.current === ask)
-        setModal({ kind: 'issue', init: { ...init, project: target } })
-    }
-    // "tasks live in sub-projects": a top-level project with none can't
-    // receive one, which the first batch of its sub-projects the person
-    // sees (projectNav.children) says once it answers an empty last batch.
-    // The rule follows the TARGET, not just the scope. My view gives every
-    // project a lane and a track, and their + buttons name them. Any other
-    // answer opens the dialog, which lists what the person may write.
-    if (proj && proj.type === 'meta') {
-      void P.hasSubProjects(proj.id).then((has) => {
-        if (newIssueAsk.current !== ask) return
-        if (has === false) {
-          window.showToast?.('Create a sub-project first. Tasks live in sub-projects.', 'info')
-          openNewProject({ parent: proj.id })
-          return
-        }
-        open()
-      })
-      return
-    }
-    open()
-  }
+  const openNewIssue = (init: NewTaskInit) => setModal({ kind: 'issue', init })
   const clearFilters = () =>
     setFilters((f) => ({
       search: '',
@@ -2579,17 +2547,11 @@ function App() {
     // commit, takes the task's address (lib/pageHistory pushPage).
     setModal(null)
     window.showToast?.(`Created ${P.keyOfOpen(open)}`)
-    /* A create from a project that does not hold the task moves to the
+    /* A create from a scope that does not hold the task moves to the
        task's sub-project, whose parent the project cache names (the
-       create refused unless the cache answered it). My view shows it only
-       if it landed on me, by P.isMine's rule read from what was typed,
-       since the workspace holds no task: its assignee, or its reviewer for
-       a task born In Review. A task created from a side-board's + is
-       unassigned, so that one still jumps to its sub-project. */
-    const owner = issue.status === 'review' && issue.reviewer ? issue.reviewer : issue.assignee
+       create refused unless the cache answered it). */
     const inScope =
-      (P.isMineScope(scope) && !!owner && P.myProfileIds.includes(owner)) ||
-      (!!scope && (scope === issue.project || P.project(issue.project)?.parent === scope))
+      !!scope && (scope === issue.project || P.project(issue.project)?.parent === scope)
     // Keep the task visible underneath its editor when creation changes scope.
     if (!inScope) setScope(issue.project)
     navOpenIssue(open)

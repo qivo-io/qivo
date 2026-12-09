@@ -1,5 +1,7 @@
-Board has five status columns with pinned headers and live counts. Each
-column's **+** creates a task in that status, except in My view
+Board has five status columns with pinned headers and live counts. On a
+Board that shows one sub-project, each column's **+** creates a task there
+in that status. A Board of several sub-projects has a **+** on each
+sub-project heading instead, and My view has none
 ([Creating a task](./how-work-is-organized.md#creating-a-task)). Tasks sort by priority within their card groups.
 A Board shows one project, one sub-project or My view. An address that once
 named all projects opens as the Board's own address does

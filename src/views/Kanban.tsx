@@ -28,6 +28,7 @@ import {
   type IssueFilters,
   type IssueVM,
   type NamedPerson,
+  type NewTaskInit,
   P,
   type ProjectFacts,
   type ProjectPlace,
@@ -421,7 +422,8 @@ function LaneHeader({
   owner?: string | null
   stick: number
   onOpen?: (id: string) => void
-  /** opens the new-task window on the lane's own project or sub-project */
+  /** opens the new-task window on the lane's sub-project; none in My view,
+      whose lanes are top-level projects */
   onAdd?: (id: string) => void
 }) {
   // a project lane's lead, or a person lane's owner, as P.person names
@@ -476,11 +478,12 @@ function LaneHeader({
         </HoverTooltip>
       )}
       {/* …and the way to put something IN what it names (deviation #236): a +
-          right after the name opens the new-task window on this lane's own
-          project or sub-project — the promise the side-board's + keeps, behind
-          the same gate, since a viewer's grant can't hold a task. An assignee
-          lane names a person, not a place, so it has none. */}
-      {proj && P.canWrite(proj.id) && (
+          right after the name opens the new-task window on this lane's
+          sub-project, as the side-board's + does, behind the same gate, since
+          a viewer's grant can't hold a task. An assignee lane names a person,
+          not a place, and My view's lanes name top-level projects, so they
+          have none. */}
+      {proj && onAdd && P.canWrite(proj.id) && (
         <Button
           type="button"
           variant="ghost"
@@ -489,7 +492,7 @@ function LaneHeader({
           data-lane-add={proj.id}
           aria-label={`New task in ${name}`}
           title={`New task in ${name}`}
-          onClick={() => onAdd?.(proj.id)}
+          onClick={() => onAdd(proj.id)}
         >
           <Icon name="plus" size={16} />
         </Button>
@@ -571,9 +574,8 @@ function ColHeaderRow({
             {counted ? counts[s.id] || 0 : '…'}
           </span>
           <div className="[flex:1]" />
-          {/* a column names a status, not a place — across all projects there
-              is no project behind it to create in (each side-board's own + is
-              the affordance that still names one) */}
+          {/* a column names a status, not a place, so it has a + only where
+              the Board shows one sub-project to create in */}
           {onAdd && (
             <Button
               type="button"
@@ -619,7 +621,7 @@ type KanbanProps = {
   info: ScopeInfo
   filters: IssueFilters
   tweaks: { metaViz: string }
-  actions: Record<string, (...args: unknown[]) => void>
+  actions: { [name: string]: (...args: unknown[]) => void; newIssue?: (init: NewTaskInit) => void }
   /** A task to scroll to and ring for a moment, behind its task window */
   revealTask?: RevealRequest | null
   onRevealConsumed?: (n: number) => void
@@ -694,7 +696,6 @@ function KanbanBoard({
   // the groups and their sub-projects from the answer on screen
   // (useBoardView, store/scopeGroups.ts)
   const groups = view.groups
-  const subIds = groups.flatMap((g) => g.subIds)
   const bindSnap = useLaneWheelSnap(
     (byAssignee || (grouped && tweaks.metaViz === 'swimlanes')) && !dragId,
   )
@@ -757,7 +758,19 @@ function KanbanBoard({
        before an answer the loading frame holds no group (`dropsEmpty`). */
   const clearable = view.clearable
   const dropsEmpty = clearable && !view.frame
-  const holdsScoped = (g: ScopeGroup) => view.holds(g.id, g.subIds)
+  // the empty Board, whose My view note asks the server whether the person
+  // sees any project (useHolds), only while that note could show
+  const empty = visible.length === 0 && view.state !== 'incomplete' && view.empty()
+  const holds = useHolds(mine && view.shows && empty && !view.busy)
+  // a New task without a place of its own (a status column's +, the empty
+  // Board's button) creates in the Board's one sub-project, counted from its
+  // answer whatever lanes a filter leaves
+  const onlySub = view.selection?.length === 1 ? view.selection[0] : null
+  const addHere = onlySub !== null && P.canWrite(onlySub)
+  // an empty Board of several sub-projects shows every one's heading, each
+  // with its +, in the layouts that head them
+  const headsEvery = empty && (view.selection?.length ?? 0) > 1
+  const holdsScoped = (g: ScopeGroup) => headsEvery || view.holds(g.id, g.subIds)
   const byPrio = (a, b) => P.PRIORITIES[a.priority].rank - P.PRIORITIES[b.priority].rank
 
   const counts = {}
@@ -1107,18 +1120,10 @@ function KanbanBoard({
       moveCard(statusId, e.dataTransfer.getData(BOARD_TASK_TYPE), target)
     },
   })
-  const defaultProject = subIds[0] || null
-  // the empty Board, whose My view note asks the server whether the person
-  // sees any project (useHolds), only while that note could show
-  const empty = visible.length === 0 && view.state !== 'incomplete' && view.empty()
-  const holds = useHolds(mine && view.shows && empty && !view.busy)
-  // null in My view: a create needs a project, and a status column across
-  // every project names none, so ColHeaderRow drops the + rather than
-  // opening a dialog with nothing chosen
-  const addTo =
-    mine || !P.canWrite(info.id)
-      ? null
-      : (statusId) => actions.newIssue({ status: statusId, project: defaultProject })
+  const addTo = addHere
+    ? (statusId: string) =>
+        actions.newIssue({ status: statusId as IssueVM['status'], project: onlySub })
+    : null
 
   /* ---------- empty states ---------- */
   // a message in place of the columns: a selection past the Board's
@@ -1154,14 +1159,20 @@ function KanbanBoard({
         )
       return <EmptyState icon="user" title="Nothing assigned to you" />
     }
-    return (
-      <EmptyState
-        icon="board"
-        title="No tasks yet"
-        actionLabel={P.canWrite(info.id) ? 'New task' : undefined}
-        onAction={() => actions.newIssue({ project: defaultProject })}
-      />
-    )
+    if (onlySub !== null)
+      return (
+        <EmptyState
+          icon="board"
+          title="No tasks yet"
+          actionLabel={addHere ? 'New task' : undefined}
+          onAction={() => actions.newIssue({ project: onlySub })}
+        />
+      )
+    // several sub-projects: the layouts that head them show the Board
+    if (!headsEvery || (!swimlanes && !sideBoards))
+      return (
+        <EmptyState icon="board" title="No tasks yet" hint="Open a sub-project to add tasks." />
+      )
   }
   // a filter that matches nothing keeps the status columns standing (empty)
   // with an inline note — a full-screen empty state would hide the board.
@@ -1251,18 +1262,16 @@ function KanbanBoard({
                         </span>
                       )}
                       <div className="[flex:1]" />
-                      {/* the one create affordance left in a sentinel scope, so it
-                      has to keep its promise: a viewer's grant can't hold a
-                      task, and the dialog would silently fall back to some
-                      OTHER project's sub-projects. In My view the task it
-                      creates is unassigned, so it won't land on this board —
-                      createIssue's inScope jumps to its sub-project instead. */}
-                      {proj && ['lead', 'user'].includes(P.levelOn(proj.id) || '') && (
+                      {/* a side-board of a sub-project opens the new-task window
+                      on it, where the person may write; My view's boards are
+                      top-level projects, which hold no task */}
+                      {!mine && proj && P.canWrite(proj.id) && (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           className="w-control-xs h-control-xs"
+                          data-lane-add={proj.id}
                           aria-label={`New task in ${name}`}
                           title={`New task in ${name}`}
                           onClick={() => actions.newIssue({ project: proj.id })}
@@ -1289,7 +1298,7 @@ function KanbanBoard({
                             store={dropOver}
                             dropKey={dkey}
                             holdsDrag={items.some((it) => it.id === dragId)}
-                            laneId={proj.id}
+                            laneId={g.id}
                             status={s.id}
                             {...cardDropHandlers(dkey, s.id, { projectIds: g.subIds })}
                           >
@@ -1303,7 +1312,7 @@ function KanbanBoard({
                             {/* biome-ignore lint/a11y/useSemanticElements: a styled flex div inside the cell that takes drops */}
                             <div
                               role="list"
-                              aria-label={`${s.name}, ${proj.name}`}
+                              aria-label={`${s.name}, ${name}`}
                               className="[display:flex] [flex-direction:column] [gap:8px] [min-height:8px]"
                             >
                               {cardList(cell, sidePlace, sideCardWidth)}
@@ -1478,7 +1487,7 @@ function KanbanBoard({
                       owner={lane.owner}
                       stick={0}
                       onOpen={actions.setScope}
-                      onAdd={(id) => actions.newIssue({ project: id })}
+                      onAdd={mine ? undefined : (id) => actions.newIssue({ project: id })}
                     />
                   )}
                   {/* the lid — this lane's heading, or the fused header card above —

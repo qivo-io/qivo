@@ -556,18 +556,15 @@ export async function runDemoSmoke(env = process.env) {
     mark('The private demo opens on the project chooser with Northstar’s projects')
     await pageA.locator('aside').getByText('Luma Sensor', { exact: true }).click()
     // the project opens on the view shown, the Board for a person with no
-    // saved view, and a status column's + is the Board's
+    // saved view
     await pageA
       .locator('[data-view-switch]')
       .getByRole('radio', { name: 'Board', exact: true })
       .click()
     await pageA.locator('[data-workspace-view="kanban"]').waitFor({ timeout: 30_000 })
-    // the top bar carries no New task button (deviation #233): a status
-    // column's + opens the same dialog
-    await pageA
-      .getByRole('button', { name: /^New task in / })
-      .first()
-      .click()
+    // Luma Sensor holds several sub-projects, so a sub-project heading's +
+    // opens New task on that sub-project
+    await pageA.locator('[data-lane-add]').first().click()
     const dialog = pageA.getByRole('dialog', { name: 'New task', exact: true })
     const title = `Private demo smoke ${randomUUID().slice(0, 8)}`
     await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill(title)
@@ -681,10 +678,7 @@ export async function runDemoSmoke(env = process.env) {
     // Visit A remains open with an unsaved dialog, proving expiration unmounts
     // drafts and cached content without a final save or a user gesture.
     await pageA.keyboard.press('Escape')
-    await pageA
-      .getByRole('button', { name: /^New task in / })
-      .first()
-      .click()
+    await pageA.locator('[data-lane-add]').first().click()
     const abandonedDraft = 'Unsaved private demo draft'
     await pageA
       .getByRole('dialog', { name: 'New task', exact: true })

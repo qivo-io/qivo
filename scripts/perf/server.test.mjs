@@ -1730,7 +1730,7 @@ describe('the benchmark server', () => {
       sub: false,
     })
     expect(await ask('holds=loading', 'projectNav:holds')).toBeNull()
-    // the New task dialog's targets take projectnav's states
+    // the Move window's targets take projectnav's states
     const targets = await ask('', 'projectNav:targets')
     expect(targets.state).toBe('ok')
     expect(targets.rows.length).toBeGreaterThan(0)

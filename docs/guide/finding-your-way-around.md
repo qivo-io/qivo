@@ -169,8 +169,8 @@ that names no project, such as `…/tasks/qn-12`, keeps the project you are
 on or opened last when that project holds the task, and otherwise opens the
 task's sub-project ([Links you can share](#links-you-can-share)).
 
-To create a task, open its project first. On a phone, **New task** in the
-task list lets you choose its project.
+To create a task, open its sub-project, or use a sub-project heading's **+**
+on its project's Board ([Creating a task](./how-work-is-organized.md#creating-a-task)).
 
 When you can see no active project, Qivo opens on the project list. It says
 that you have no active projects and that an organization admin or a
@@ -208,9 +208,8 @@ Roadmap; Stale and Focus remain Board-only. The Team strip has no **All
 projects / This project** toggle here, because My view already spans every
 project.
 
-To create a task, use a project's **+** in Swimlanes by project or
-Side-by-side boards, or open that project first. A new task starts
-unassigned, so Qivo opens its sub-project where you can see and assign it.
+My view has no **New task** and no **+**. To create a task, open its
+sub-project or its project first ([Creating a task](./how-work-is-organized.md#creating-a-task)).
 
 ## The three views
 

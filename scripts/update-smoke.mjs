@@ -239,10 +239,9 @@ async function verifyLazyLoading() {
   )
 
   // Creation also loads the task window before submit can hand focus to it.
-  await page
-    .getByRole('button', { name: /^New task in / })
-    .first()
-    .click()
+  // Luma Sensor holds several sub-projects, so a sub-project heading's +
+  // opens New task.
+  await page.locator('[data-lane-add]').first().click()
   const creation = page.getByRole('dialog', { name: 'New task', exact: true })
   await creation.waitFor()
   assertChunkRequested('Modals', true)
@@ -347,12 +346,7 @@ try {
   log('Unchanged build stays open without a notice')
 
   await page.locator('aside').getByText('Luma Sensor', { exact: true }).click()
-  // the top bar carries no New task button (deviation #233): a status
-  // column's + opens the same dialog
-  await page
-    .getByRole('button', { name: /^New task in / })
-    .first()
-    .click()
+  await page.locator('[data-lane-add]').first().click()
   const newTask = page.getByRole('dialog', { name: 'New task', exact: true })
   const title = newTask.getByRole('textbox', { name: 'Title', exact: true })
   const draftTitle = `Unsaved update smoke ${STAMP}`

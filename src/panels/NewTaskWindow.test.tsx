@@ -129,8 +129,7 @@ async function app(path: string) {
       return () => boards.delete(read)
     } else if (name === 'taskWindow:task') taskReads.push({ args, next, fail })
     else if (name.startsWith('overview:')) answerOverview(snap, name, args, next, fail)
-    // the navigation reads the New task picker lists from, as the server
-    // answers them
+    // the navigation reads, as the server answers them
     else if (isProjectNavRead(name)) answerProjectNav(snap, name, args, next, fail)
     return () => {}
   })

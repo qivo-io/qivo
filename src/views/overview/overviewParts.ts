@@ -16,7 +16,7 @@ import type {
   OverviewView,
 } from '@/store/overviewLists'
 import type { Figure, Missing } from '../../../convex/lib/overview'
-import { P, type ScopeInfo } from '../../store/planner'
+import { type NewTaskInit, P, type ScopeInfo } from '../../store/planner'
 import { useViewsNews } from '../useViewsNews'
 import { overviewRequest } from './overviewArgs'
 
@@ -82,7 +82,7 @@ export type OverviewActions = {
   setScope: (id: string) => void
   setView: (view: string) => void
   openIssue: (id: string) => void
-  newIssue: (init: { project?: string }) => void
+  newIssue: (init: NewTaskInit) => void
   newProject: (init: { parent?: string; kind?: 'program' }) => void
   newMilestone: (init: { week?: number }) => void
   /** `focusAfterClose` is what takes focus as the Milestones window closes */

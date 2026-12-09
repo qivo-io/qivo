@@ -40,12 +40,14 @@ import { cn } from '@/lib/utils'
 import { fmtHours, hasPlannableWeek, loadTone } from '@/lib/workload'
 import { type NeedsView, OVERVIEW_BATCH } from '@/store/overviewLists'
 import { api } from '../../../convex/_generated/api'
+import { LIST_BATCH } from '../../../convex/lib/limits'
 import type { NeedsKind, NeedsRow } from '../../../convex/lib/overviewNeeds'
 import { taskOwnerId } from '../../../convex/lib/review'
 import type { NavChildRow, NavChildren } from '../../../convex/model/projectNavReads'
 import { navCursors } from '../../components/projectNavRows'
 import { Avatar, DateInput, EmptyState, Icon, ProjectName } from '../../components/qivo'
 import { personLabel, useOrgPeople, usePeople } from '../../components/usePeople'
+import { useProjects } from '../../components/useProjects'
 import { ViewNote } from '../../components/ViewNote'
 import { type IssueVM, OVERVIEW_MILESTONE_SLOTS, P, type ScopeInfo } from '../../store/planner'
 import { capacityOf } from '../capacity'
@@ -701,6 +703,11 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
   else if (summaryAnswer?.state === 'over_budget') state = 'over_budget'
   else state = read.summary.current ? 'ok' : 'refreshing'
   const ok = summaryAnswer?.state === 'ok' ? summaryAnswer : null
+  // the one sub-project the scope holds, a sub-project's own Overview's or
+  // a top-level project's only one, which the empty Overview's New task
+  // creates in; named so the project cache answers whether it is writable
+  const onlySub = ok?.sub_projects?.length === 1 ? ok.sub_projects[0] : null
+  useProjects([onlySub])
   const counts = shownOf(read.summary, (s) => s.counts)
   const anyTask = shownOf(read.summary, (s) => s.any_task)
   const c = given(counts)
@@ -788,15 +795,41 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           onAction={() => actions.newProject({ parent: info.id })}
         />
       )
-    else if (given(anyTask)?.value === false)
+    else if (given(anyTask)?.value === false && onlySub !== null)
       emptyNote = (
         <EmptyState
           icon="chart"
           title="No tasks yet"
-          actionLabel={P.canWrite(info.id) ? 'New task' : undefined}
-          onAction={() => actions.newIssue({ project: ok.sub_projects?.[0] ?? info.id })}
+          actionLabel={P.canWrite(onlySub) ? 'New task' : undefined}
+          onAction={() => actions.newIssue({ project: onlySub })}
         />
       )
+    else if (given(anyTask)?.value === false) {
+      // the sub-projects the Needs attention answer's health table lists
+      const table = needsAnswer?.health
+      const subs = (table?.rows ?? []).slice(0, LIST_BATCH).map((row) => ({
+        id: row.project_id,
+        name: P.project(row.project_id)?.name ?? row.name,
+      }))
+      emptyNote = (
+        <ViewNote
+          hooks="ov"
+          phone={mobile}
+          icon="chart"
+          title="No tasks yet"
+          hint={
+            table && table.total > subs.length
+              ? 'Open a sub-project to add tasks. The sidebar lists the rest.'
+              : 'Open a sub-project to add tasks.'
+          }
+          projects={subs}
+          onProject={(id) => {
+            actions.setScope(id)
+            actions.setView('kanban')
+          }}
+        />
+      )
+    }
   }
   const replaced = note ?? emptyNote
   const alone = replaced !== null && !ms.stands

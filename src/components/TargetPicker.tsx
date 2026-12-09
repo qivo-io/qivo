@@ -1,6 +1,5 @@
 /* The list of sub-projects a person may add tasks to, from the server
-   (convex/projectNav.ts targets): the New task dialog's Sub-project picker
-   across every seat and the Move window's targets in the task's
+   (convex/projectNav.ts targets): the Move window's targets in the task's
    organization. The store holds no project, and filtering a navigation
    list by levels in the browser would show a short batch as the whole
    list, so the server applies the write's rule (Edit or Lead) before it
@@ -13,8 +12,8 @@
    by what the project cache holds. It reads only while it is mounted and
    the page shows (lib/pagedList.ts usePagedList).
    A chosen row seeds its facts and its parent's into the project cache
-   (components/projectNavRows.tsx seedNavRow), so a create or a move into it
-   reads its organization and parent at once. */
+   (components/projectNavRows.tsx seedNavRow), so a move into it reads its
+   organization and parent at once. */
 
 import { useId, useState } from 'react'
 import { api } from '../../convex/_generated/api'
@@ -44,43 +43,38 @@ const parentOfTarget = (row: NavTargetRow) => ({
 })
 
 /**
- * The sub-projects the person may add tasks to, in organization `org` or
- * across every seat, as a list of radio rows grouped under their top-level
- * project; `value` the chosen sub-project's id, `onChoose` a pick, which
- * seeds the row's facts. `current` is marked and cannot be chosen (the
- * Move window's own sub-project). `pinned` is a row the caller chose for
- * it, as the New task dialog's default, shown chosen in a group of its own
- * at the top while the person browses and the list's batches have not
- * reached it, so the person sees its name. `words` words its end.
+ * The sub-projects the person may add tasks to in organization `org`, as a
+ * list of radio rows grouped under their top-level project; `value` the
+ * chosen sub-project's id, `onChoose` a pick, which seeds the row's facts.
+ * `current` is marked and cannot be chosen (the Move window's own
+ * sub-project). `words` words its end.
  */
 export function TargetPicker({
   org,
   value,
   onChoose,
   current,
-  pinned,
   words = TARGET_WORDS,
   label,
 }: {
-  org?: string
+  org: string
   value: string | null
   onChoose: (row: NavTargetRow) => void
   current?: string
-  pinned?: NavTargetRow | null
   words?: ChoiceWords
   label: string
 }) {
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
   const query = search.settled
-  const key = JSON.stringify(['targets', org ?? null, query])
+  const key = JSON.stringify(['targets', org, query])
   const list = usePagedList<NavTargets, NavTargetRow>({
     key,
     source: {
       kind: 'live',
       query: api.projectNav.targets,
       args: (at) => ({
-        ...(org ? { org_id: org } : {}),
+        org_id: org,
         ...(query ? { search: query } : {}),
         ...navCursors(at),
       }),
@@ -102,36 +96,20 @@ export function TargetPicker({
     seedTargetRow(row)
     onChoose(row)
   }
-  // the caller's chosen row the batches have not reached, shown first
-  // while the person browses, never beside a search's rows
-  const extra =
-    query === '' && pinned && pinned.id === value && !list.rows.some((row) => row.id === pinned.id)
-      ? pinned
-      : null
-  const shown = extra ? [extra, ...list.rows] : list.rows
   // equal names told apart among the rows shown and their parents, by
   // organization, parent and number
-  const tags = navTags(shown, parentOfTarget)
+  const tags = navTags(list.rows, parentOfTarget)
   const labelOf = (id: string, name: string) => {
     const tag = tags.get(id)
     return tag ? `${name} ${tag}` : name
   }
-  // the rows under their top-level project, in the server's order, after
-  // the pinned row's own group
-  const groups: { key: string; parent: string; name: string; rows: NavTargetRow[] }[] = []
-  if (extra)
-    groups.push({
-      key: `pinned:${extra.id}`,
-      parent: extra.parent_id,
-      name: labelOf(extra.parent_id, extra.parent_name),
-      rows: [extra],
-    })
+  // the rows under their top-level project, in the server's order
+  const groups: { parent: string; name: string; rows: NavTargetRow[] }[] = []
   for (const row of list.rows) {
     const last = groups.at(-1)
-    if (last && last.parent === row.parent_id && last.key === last.parent) last.rows.push(row)
+    if (last && last.parent === row.parent_id) last.rows.push(row)
     else
       groups.push({
-        key: row.parent_id,
         parent: row.parent_id,
         name: labelOf(row.parent_id, row.parent_name),
         rows: [row],
@@ -153,12 +131,12 @@ export function TargetPicker({
       >
         {groups.map((g) => (
           <fieldset
-            key={g.key}
-            aria-labelledby={`${group}-${g.key}`}
+            key={g.parent}
+            aria-labelledby={`${group}-${g.parent}`}
             data-target-group={g.parent}
             className="m-0 min-w-0 border-0 p-0"
           >
-            <div id={`${group}-${g.key}`} className="px-2 pt-2 pb-1 text-xs text-text-3">
+            <div id={`${group}-${g.parent}`} className="px-2 pt-2 pb-1 text-xs text-text-3">
               {g.name}
             </div>
             {g.rows.map((row) => {

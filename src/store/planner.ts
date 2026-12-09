@@ -9093,6 +9093,9 @@ export type IssuePatch = Partial<{
 }>
 /* …and the new-issue input — the same fields plus the target project. */
 export type NewIssueInput = IssuePatch & { project: string }
+/** What a New task button opens the New task window with: the one
+    sub-project it names, and the status of the column it was pressed in. */
+export type NewTaskInit = Pick<NewIssueInput, 'project' | 'status'>
 
 /* Wire arg mapper: the app patch's snake_case column form, exactly the
    patch shape issues.update validates (derived below, so a validator change
@@ -13316,23 +13319,6 @@ export const PLANNER = {
       )
     } catch (e) {
       console.error('[qivo] project resolve failed:', e)
-      return null
-    }
-  },
-  /** Whether top-level project `id` has a sub-project the person sees
-      (projectNav.children's first batch): true once it holds a row, false
-      at an empty last batch, null for a failed read, a stopped batch or an
-      answer that is not a batch, which the caller never reads as none. One
-      read, never subscribed, for New task's "Create a sub-project first"
-      redirect (App.tsx openNewIssue). */
-  hasSubProjects: async (id: string): Promise<boolean | null> => {
-    try {
-      const batch = await convex.query(api.projectNav.children, { project_id: id })
-      if (batch.state !== 'ok') return null
-      if (batch.rows.length > 0) return true
-      return batch.next === null && !batch.stopped ? false : null
-    } catch (e) {
-      console.error('[qivo] sub-project check failed:', e)
       return null
     }
   },

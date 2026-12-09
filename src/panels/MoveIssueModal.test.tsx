@@ -8,6 +8,11 @@ import { LIMITS } from '../../convex/lib/limits'
 import { moveSubtreeHolderRule } from '../../convex/model/issues'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
+import {
+  answerProjectNav,
+  type ForcedProjectNav,
+  NAV_UNCHECKED,
+} from '../store/projectNavStandIn.setup'
 
 /* The Move window on the real store. WEB holds the FE and BE sub-projects,
    HW holds FW. A subtask stays in its parent's sub-project, so every move
@@ -62,6 +67,8 @@ let failByIds = new Set<string>()
 /* The byIds reads open now, each answering again from the world as it
    stands, as the server reruns them after an access change. */
 let byIdsOpen = new Set<() => void>()
+// how the server answers the window's targets
+let targets: ForcedProjectNav = {}
 let world: Snapshot
 
 /** Loads the store on the world above, which `prepare` may change, given
@@ -119,7 +126,8 @@ async function load(prepare: (snap: Snapshot, web: string) => void = () => {}) {
     if (name === 'workspace:whole') next(structuredClone(snap))
     // the window's targets, the sub-projects the person may add tasks to in
     // the task's organization, as the server lists them
-    if (name === 'projectNav:targets') next(projectNavStandIn(snap, name, args))
+    if (name === 'projectNav:targets')
+      answerProjectNav(snap, name, args, next, fail, { force: targets })
     if (name === 'projectNav:byIds') {
       const asked = (args as { ids: string[] }).ids
       if (asked.some((id) => failByIds.has(id))) {
@@ -159,6 +167,7 @@ beforeEach(() => {
   byIdsHere = false
   failByIds = new Set()
   byIdsOpen = new Set()
+  targets = {}
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal(
     'matchMedia',
@@ -587,5 +596,44 @@ describe('Move window', () => {
       [...document.querySelectorAll<HTMLElement>('[data-target]')].map((r) => r.dataset.target),
     ).toEqual([ids.be, ids.fe])
     expect(picker()?.textContent).not.toContain('No other sub-project you can move it to.')
+  })
+
+  const picker = () => document.querySelector<HTMLElement>('[data-target-picker]')
+  const moveButton = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent === 'Move',
+    )
+
+  it('says a stopped batch beside Load more, never as the end', async () => {
+    carries = false
+    // the read budget stops each batch after one candidate it judged
+    targets = { stop: 1 }
+    await load()
+    await openFromAnswer(loneAnswer())
+    await vi.waitFor(() =>
+      expect(picker()?.textContent).toContain('Showing the sub-projects found so far.'),
+    )
+    // must fail for a stopped batch shown as the list's end
+    expect(picker()?.textContent).not.toContain('No other sub-project you can move it to.')
+    expect(moveButton()?.disabled).toBe(true)
+  })
+
+  it("says the refusal's sentence and a failure's, offering no choice, with Move off", async () => {
+    carries = false
+    for (const [force, sentence] of [
+      [{ unchecked: NAV_UNCHECKED }, NAV_UNCHECKED],
+      [{ fail: true }, "Couldn't load the sub-projects you can add tasks to."],
+    ] as const) {
+      targets = force
+      await load()
+      await openFromAnswer(loneAnswer())
+      await vi.waitFor(() => expect(picker()?.textContent).toContain(sentence))
+      // must fail for a refusal or a failure shown as an empty list
+      expect(picker()?.textContent).not.toContain('No other sub-project you can move it to.')
+      expect(document.querySelector('[data-target]')).toBeNull()
+      expect(moveButton()?.disabled).toBe(true)
+      await act(async () => root.unmount())
+      root = createRoot(container)
+    }
   })
 })

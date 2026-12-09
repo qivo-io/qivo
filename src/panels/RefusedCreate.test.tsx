@@ -131,8 +131,7 @@ async function openNewTask(path = '/app/testbed/overview/p/1') {
     }
     // the Overview's empty note, with New task, waits for its answer
     else if (name.startsWith('overview:')) answerOverview(snap, name, args, next, fail)
-    // the navigation reads the New task picker lists from, as the server
-    // answers them
+    // the navigation reads, as the server answers them
     else if (isProjectNavRead(name)) answerProjectNav(snap, name, args, next, fail)
     return () => {}
   })
