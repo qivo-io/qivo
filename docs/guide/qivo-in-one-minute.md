@@ -219,9 +219,9 @@ choose on the server.
 **My tasks** lists active work before backlog and completed tasks. Choose a
 status or open **Filters** to narrow the list. In a very long list, rows
 below the first screen appear in the first moments after it opens, in shaded
-space; searching the page or printing loads them all first. Use **+** to
-create a task with the **Sub-project** picker. Project pages also
-list tasks; tap one to edit it.
+space; searching the page or printing loads them all first. Project pages
+also list tasks; tap one to edit it. To create a task, open its sub-project
+and use **New task** in the header ([Creating a task](./how-work-is-organized.md#creating-a-task)).
 
 **Projects** opens the same project directory as the sidebar's **Projects**
 title on a desktop: your favorites first, 25 projects a page, a star on each project,

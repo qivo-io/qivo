@@ -405,20 +405,23 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     expect(document.activeElement).toBe(add)
   })
 
-  it("gives focus to the phone header's New task after a create from the Roadmap", async () => {
+  it("gives focus to the phone header's New task once App moves into a sub-project created from the Roadmap", async () => {
     phone(true)
     await boot()
     // the Roadmap of a project without sub-projects shows its empty note
     await openOnPhone('Roadmap')
-    await press(await find('New sub-project', document.querySelector('main') ?? document))
+    const opener = await find('New sub-project', document.querySelector('main') ?? document)
+    await press(opener)
     await finish(true)
+    // Plan holds no sub-project to name until the server took Docs, so the
+    // header offers no New task and the opener keeps focus
+    expect(document.querySelector('[data-mobile-new-task]')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+    await save()
     const add = await waitFor(
       () => document.querySelector<HTMLElement>('[data-mobile-new-task]'),
       'New task',
     )
-    expect(document.activeElement).toBe(add)
-    // the header stays as App moves into the saved sub-project
-    await save()
     expect(document.activeElement).toBe(add)
   })
 

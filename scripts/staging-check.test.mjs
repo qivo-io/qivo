@@ -903,7 +903,7 @@ describe('staging check REST contract', () => {
     ])
     expect(byIdsProblems({ ...right, unchecked: ['z'] }, ids)).toEqual(['listed apart ["z"]'])
   })
-  it('checks the boot, the New task picker and the scope menu with no projects part, and finds what wrong frames get wrong', () => {
+  it("checks the boot, the Board's status columns and the scope menu with no projects part, and finds what wrong frames get wrong", () => {
     expect(PROJECTS_PART_STEP).toBe('ui/projects-part')
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     // after the reads by id, while M is active, before the archive
@@ -913,19 +913,15 @@ describe('staging check REST contract', () => {
     expect(check.indexOf('await projectsPartCheck()')).toBeLessThan(
       check.indexOf('await archiveChecks()'),
     )
-    // the searches type the run's tag, so the run's rows show on staging
-    expect(check).toMatch(/\[\$\{marks\.pickerSearch\}\]`\),\s*run\.tag,/)
+    // the search types the run's tag, so the run's row shows on staging
     expect(check).toMatch(/\[\$\{marks\.scopeSearch\}\]`\),\s*run\.tag,/)
-    const picker = readFileSync(
-      new URL('../src/components/TargetPicker.tsx', import.meta.url),
-      'utf8',
-    )
+    const board = readFileSync(new URL('../src/views/Kanban.tsx', import.meta.url), 'utf8')
     const menu = readFileSync(
       new URL('../src/views/teamSync/SyncScopeMenu.tsx', import.meta.url),
       'utf8',
     )
     for (const mark of Object.values(PROJECTS_PART_MARKS))
-      expect(picker.includes(mark) || menu.includes(mark)).toBe(true)
+      expect(board.includes(mark) || menu.includes(mark)).toBe(true)
     expect(PROJECTS_PART).toBe('workspace:projects')
     const frame = (udfPath, args) =>
       JSON.stringify({

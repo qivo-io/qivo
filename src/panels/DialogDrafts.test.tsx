@@ -31,6 +31,8 @@ type Prompt = typeof import('../components/DiscardPrompt')
 
 let dialogs: Modals
 let prompt: Prompt
+// the fixture's sub-project, which New task names
+let project: string
 let container: HTMLDivElement
 let root: Root
 
@@ -43,6 +45,7 @@ beforeEach(async () => {
   window.showToast = vi.fn()
   vi.resetModules()
   const snap = plannerFixture()
+  project = snap.projects[0].id
   // a project the fixture's person leads, for milestones
   snap.projects.push({
     ...snap.projects[0],
@@ -126,7 +129,7 @@ const question = () => document.querySelector('[data-discard-prompt] h2')?.textC
 describe('closing a dialog with typed text', { timeout: 20_000 }, () => {
   it('asks before New task drops its title, and closes on Discard', async () => {
     const onClose = vi.fn()
-    await render(<dialogs.NewIssueModal init={{}} onClose={onClose} onCreate={vi.fn()} />)
+    await render(<dialogs.NewIssueModal init={{ project }} onClose={onClose} onCreate={vi.fn()} />)
     await type('Title', 'Calibrate the sensor')
     await pressEscape()
     expect(question()).toBe('Discard your unsent title?')
@@ -141,7 +144,7 @@ describe('closing a dialog with typed text', { timeout: 20_000 }, () => {
 
   it('closes at once with nothing typed, and on Cancel', async () => {
     const onClose = vi.fn()
-    await render(<dialogs.NewIssueModal init={{}} onClose={onClose} onCreate={vi.fn()} />)
+    await render(<dialogs.NewIssueModal init={{ project }} onClose={onClose} onCreate={vi.fn()} />)
     await type('Title', 'Calibrate')
     await type('Title', '  ')
     await pressEscape()
@@ -164,7 +167,7 @@ describe('closing a dialog with typed text', { timeout: 20_000 }, () => {
     onTestFinished(pageHistory.listenBackLayers())
     onTestFinished(removeHistory)
     const onClose = vi.fn()
-    await render(<dialogs.NewIssueModal init={{}} onClose={onClose} onCreate={vi.fn()} />)
+    await render(<dialogs.NewIssueModal init={{ project }} onClose={onClose} onCreate={vi.fn()} />)
     // the dialog's Back step is pushed after mounting
     await act(async () => await Promise.resolve())
     await type('Title', 'Calibrate the sensor')

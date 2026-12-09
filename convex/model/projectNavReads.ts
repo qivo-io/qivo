@@ -1803,9 +1803,9 @@ const targetParts = ({ key, tie: [parentId, childKey, childId, orgId] }: NamedAt
  * one batch of the live sub-projects under a live parent the person may
  * add tasks to, Edit (User) or Lead by lib/access.ts level, across every
  * seat or only the seat in `org_id` (an org_id without the caller's seat
- * answers an empty last batch, as the search does), which the New task
- * dialog, the Move window (src/components/TargetPicker.tsx) and the task
- * window's Link task offer read.
+ * answers an empty last batch, as the search does). The Move window
+ * (src/components/TargetPicker.tsx) and the task window's Link task offer
+ * read it in one organization; the app asks across every seat nowhere.
  *
  * The order is the parent's name key, the parent's id, the sub-project's
  * name key and its id, the positions of page and children joined: the
@@ -1820,8 +1820,7 @@ const targetParts = ({ key, tie: [parentId, childKey, childId, orgId] }: NamedAt
  * name or whose parent's name holds every word, in any order, ignoring case
  * and accents, matched before the cut, and is refused past LIMITS.search.
  * `parent_id` lists only the sub-projects under that top-level project, in
- * the same order, which the New task dialog reads for the first writable
- * sub-project of the project it opens in. The walk starts at the parent's
+ * the same order, which no caller in the app passes. The walk starts at the parent's
  * own place, reads no other parent's sub-projects and ends past it, and a
  * parent the caller has no seat for, a sub-project, an archived project or
  * an unknown id answers an empty last batch, as a parent with no writable

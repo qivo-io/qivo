@@ -1,35 +1,72 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { BoardScope } from '../../convex/lib/board'
+import { api } from '../../convex/_generated/api'
+import { LIST_BATCH } from '../../convex/lib/limits'
+import type { NavChildRow, NavChildren } from '../../convex/model/projectNavReads'
 import { SYNC_LIMIT } from '../lib/boardGroups'
 import { menuTrigger } from '../lib/focusWhenGone'
 import { inboxBadge } from '../lib/inboxBadge'
 import { StaticControlsContext, useLiveControls } from '../lib/liveControls'
 import { createMountScheduler, useMountGuards } from '../lib/mountScheduler'
 import { noProjectsHint } from '../lib/noProjects'
+import { listEnd, usePagedList } from '../lib/pagedList'
 import { type RevealRequest, useReveal } from '../lib/reveal'
 import { registerTaskMount, useFollowTaskFocus } from '../lib/taskFocus'
 import { useLatest } from '../lib/useLatest'
 import { useMobileBackLayer } from '../lib/useMobile'
-import { type IssueFilters, type IssueVM, P, type ScopeInfo } from '../store/planner'
+import {
+  type IssueFilters,
+  type IssueVM,
+  type NewTaskInit,
+  P,
+  type ScopeInfo,
+} from '../store/planner'
 import type { StoreVersion } from '../store/updates'
 import { usePlannerVersion } from '../store/usePlannerVersion'
 import { BoardFrame, BoardNote, IncompleteNote, NoSubProjectsNote } from '../views/board/BoardNote'
-import {
-  BOARD_SLOTS,
-  type BoardView,
-  holdsNoSubProject,
-  useBoardView,
-} from '../views/board/useBoardView'
+import { type BoardView, holdsNoSubProject, useBoardView } from '../views/board/useBoardView'
 import { DeferredList } from './DeferredList'
+import { navCursors } from './projectNavRows'
 import { Avatar, Icon, MenuItem, PausedMark, Popover, PriorityIcon, Seg, StatusDot } from './qivo'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 import { NativeSelect } from './ui/native-select'
 import { useHolds } from './useHolds'
 import { usePeople } from './usePeople'
+import { useProjects } from './useProjects'
 import { ViewFilters } from './viewFilters'
 
-type Actions = Record<string, (...args: unknown[]) => void>
+type Actions = {
+  [name: string]: (...args: unknown[]) => void
+  newIssue?: (init: NewTaskInit) => void
+}
+
+/** The sub-project the phone header's New task names for scope `info`: a
+    sub-project scope itself, or the only sub-project the person sees of a
+    top-level project, once the first batch of projectNav.children answers
+    as the last with one row. Null in My view, for none or several, and
+    while it is not known. It names the sub-project, so the project cache
+    answers whether the person may write there. */
+function useOneSubProject(info: ScopeInfo | null): string | null {
+  const top = info && !info.mine && info.isMeta ? info.id : null
+  const children = usePagedList<NavChildren, NavChildRow>({
+    key: top === null ? null : JSON.stringify(['header-children', top]),
+    source: {
+      kind: 'live',
+      query: api.projectNav.children,
+      args: (at) => ({ project_id: top ?? '', ...navCursors(at) }),
+    },
+    batch: (answer) => (answer.state === 'ok' ? answer : null),
+    id: (row) => row.id,
+    most: LIST_BATCH,
+  })
+  const only =
+    top !== null && listEnd(children, false) === 'end' && children.rows.length === 1
+      ? children.rows[0].id
+      : null
+  const one = info && !info.mine && info.proj?.type === 'project' ? info.id : only
+  useProjects([one])
+  return one
+}
 
 export function MobileHeader({
   scope,
@@ -60,25 +97,7 @@ export function MobileHeader({
         : info?.mine
           ? 'My tasks'
           : info?.name || 'Projects'
-  // New task where the cache says the scope, or a sub-project the phone
-  // list's answer names, is writable, and in My view always: the dialog's
-  // targets (projectNav.targets) decide. Over the task list of a top-level
-  // project it waits until this scope's answer names a sub-project, so none
-  // shows while the answer loads, and none where it names none, whose note
-  // offers New sub-project instead (NoSubProjectsNote), as the desktop
-  // Board offers no New task there. Right after a scope switch the read
-  // still holds the last scope's answer, which says nothing of this one.
-  const read = P.boardRead(BOARD_SLOTS.phone)
-  const asked = read.key === null ? null : (JSON.parse(read.key) as { scope: BoardScope }).scope
-  const listed =
-    read.value?.state === 'ok' && asked?.kind === 'project' && asked.project_id === info?.id
-      ? read.value
-      : null
-  const waits = view === 'kanban' && !!info?.isMeta && !listed?.projects?.length
-  const canCreate =
-    !!info &&
-    !waits &&
-    (info.mine || P.canWrite(info.id) || (listed?.projects ?? []).some((id) => P.canWrite(id)))
+  const oneSub = useOneSubProject(info)
   return (
     <header className="mobile-workspace-header">
       <div className="mobile-title-row">
@@ -182,8 +201,11 @@ export function MobileHeader({
                   {info.mine ? 'Assigned to you' : 'Across your projects'}
                 </span>
               )}
-              {canCreate && (
-                <Button data-mobile-new-task onClick={() => actions.newIssue({})}>
+              {oneSub !== null && P.canWrite(oneSub) && (
+                <Button
+                  data-mobile-new-task={oneSub}
+                  onClick={() => actions.newIssue({ project: oneSub })}
+                >
                   <Icon name="plus" size={16} /> New task
                 </Button>
               )}
@@ -448,6 +470,20 @@ function MobileTaskBoard({
   // IncompleteNote says
   const empty =
     count === 0 && (view.shows || noProjects) && view.state !== 'incomplete' && !noSubProjects
+  // what the empty note says, where to add a task only to a person who may
+  // write in a sub-project the answer names
+  const selection = view.selection ?? []
+  const emptyHint = noProjects
+    ? noProjectsHint()
+    : activeFilters || selectedStatus !== 'all'
+      ? 'Try another status or adjust your filters.'
+      : info.mine
+        ? 'Tasks assigned to you will appear here.'
+        : !selection.some((id) => P.canWrite(id))
+          ? null
+          : selection.length > 1
+            ? 'Open a sub-project to add tasks.'
+            : 'Create a task to get started.'
   // Focus stays on a task's row when a change moves it to another section.
   const listRef = useRef<HTMLDivElement>(null)
   const followFocus = useFollowTaskFocus(listRef)
@@ -540,16 +576,6 @@ function MobileTaskBoard({
         >
           <Icon name="filter" size={16} /> Filters{activeFilters > 0 ? `, ${activeFilters}` : ''}
         </Button>
-        {info.mine && (
-          <Button
-            size="icon"
-            aria-label="New task"
-            title="New task"
-            onClick={() => actions.newIssue({})}
-          >
-            <Icon name="plus" size={16} />
-          </Button>
-        )}
       </div>
       <Dialog
         open={filterOpen}
@@ -625,17 +651,7 @@ function MobileTaskBoard({
           <Icon name="board" size={24} />
           <h2 data-empty-state-title>{waiting ? 'Loading tasks…' : 'No tasks here'}</h2>
           {/* the frame says only that it loads: no task is arriving */}
-          {!waiting && (
-            <p>
-              {noProjects
-                ? noProjectsHint()
-                : activeFilters || selectedStatus !== 'all'
-                  ? 'Try another status or adjust your filters.'
-                  : info.mine
-                    ? 'Tasks assigned to you will appear here.'
-                    : 'Create a task to get started.'}
-            </p>
-          )}
+          {!waiting && emptyHint && <p>{emptyHint}</p>}
           {noProjects && P.canCreateProject() && (
             <Button onClick={() => actions.newProject({ kind: 'program' })}>
               <Icon name="plus" size={16} /> New project

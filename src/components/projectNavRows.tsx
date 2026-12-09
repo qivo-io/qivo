@@ -242,8 +242,8 @@ export function seedNavRow(row: NavOpenRow) {
 }
 
 /** Seeds target row `row`'s facts and its parent's (projectNav.targets,
-    components/TargetPicker.tsx), so a create or a move into it reads its
-    organization and parent at once. */
+    components/TargetPicker.tsx), so a move into it reads its organization
+    and parent at once. */
 export function seedTargetRow(row: NavTargetRow) {
   seedNavRow({
     id: row.id,

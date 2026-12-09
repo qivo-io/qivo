@@ -64,7 +64,7 @@ describe('task creation through the client store', () => {
   })
 
   it('sends no create into a project the project cache has not answered, and says why', async () => {
-    // a sub-project the New task picker only seeded, which no read answered
+    // a sub-project a navigation row only seeded, which no read answered
     P.seedProjects([
       {
         id: 'seeded-only',

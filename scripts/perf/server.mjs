@@ -114,9 +114,9 @@
 //                        read fails); several joined by commas
 //   projectnav           a state the navigation reads of the project
 //                        picker, the All projects directory, the
-//                        sidebar's project tree, the New task dialog's and
-//                        the Move window's Sub-project picker and Team
-//                        sync's scope menu (projectNav.page, with org_id
+//                        sidebar's project tree, the phone header's New
+//                        task, the Move window's Sub-project picker and
+//                        Team sync's scope menu (projectNav.page, with org_id
 //                        and team_id too, children, search, resolve and
 //                        targets) answer whatever the workspace says, for
 //                        screenshots of states a seeded backend cannot

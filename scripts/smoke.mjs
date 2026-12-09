@@ -1437,13 +1437,8 @@ try {
   await phoneFilters.waitFor({ state: 'detached' })
   if (pageA.url() !== myTasksURL)
     await fail(`Native Back from phone filters left My tasks: ${pageA.url()}`)
-  await phoneTools.getByRole('button', { name: 'New task', exact: true }).click()
-  const phoneNewTask = pageA.locator('[data-modal-shell]')
-  await phoneNewTask.waitFor({ state: 'visible' })
-  await pageA.goBack()
-  await phoneNewTask.waitFor({ state: 'detached' })
-  if (pageA.url() !== myTasksURL)
-    await fail(`Native Back from phone New task left My tasks: ${pageA.url()}`)
+  if (await pageA.getByRole('button', { name: 'New task', exact: true }).count())
+    await fail('Phone My tasks offers New task, which names no sub-project')
 
   await phoneNavigation.locator('[data-inbox-nav]').click()
   await pageA.waitForURL(`${BASE}/app/~/inbox`)
@@ -2355,27 +2350,31 @@ try {
   await pageB.waitForSelector('[data-card]', { timeout: 30000 })
   log('B: Leo signed in, and the Luma Sensor board renders')
 
-  // ---- 3. create through the real UI in A — the column supplies status,
-  // while the short dialog asks only where the task goes and its title.
-  const createButton = pageA.getByRole('button', { name: /^New task in / }).first()
-  const createContext = await createButton.getAttribute('aria-label')
-  const expectedStatus = await pageA.evaluate(
-    (label) =>
-      window.PLANNER.STATUSES.find((status) => `New task in ${status.name}` === label)?.id ||
-      'backlog',
-    createContext,
-  )
+  // ---- 3. create through the real UI in A. Luma Sensor holds several
+  // sub-projects, so its status columns have no +; its sub-project
+  // Electronics' own Board has one in every layout, and the task created
+  // there shows on Luma Sensor's Board, where B waits for it.
+  if (await pageA.locator('[data-status-add]').count())
+    await fail("Luma Sensor's Board offers a status column + over several sub-projects")
+  await pageA.locator('aside').getByText('Electronics', { exact: true }).click()
+  const createButton = pageA.locator('[data-status-add="todo"]')
+  await createButton.waitFor({ timeout: 30000 })
+  const expectedStatus = 'todo'
   await createButton.click()
   const newTask = pageA.getByRole('dialog', { name: 'New task', exact: true })
   const taskTitle = newTask.getByRole('textbox', { name: 'Title', exact: true })
   await taskTitle.waitFor({ timeout: 10000 })
-  // one Sub-project picker of the sub-projects Nora may add tasks to
-  // (projectNav.targets), its rows under their project's name, and Title
-  const targets = newTask.locator('[data-target-picker]')
-  await targets.locator('[data-target]').first().waitFor({ timeout: 30000 })
-  if (!(await newTask.getByRole('textbox', { name: 'Find a sub-project', exact: true }).count()))
-    await fail('New task has no Sub-project search')
-  if (await newTask.locator('select').count()) await fail('New task still shows a select')
+  // the window names Electronics under Luma Sensor and offers no other
+  const subProj = await newTask
+    .locator('[data-new-issue-subproject]')
+    .getAttribute('data-new-issue-subproject')
+  const place = (await newTask.locator('[data-new-issue-place]').textContent()) ?? ''
+  if (place !== 'Luma Sensor, Electronics') await fail(`New task names its place as "${place}"`)
+  if (
+    (await newTask.locator('[data-target-picker], select').count()) ||
+    (await newTask.getByRole('textbox', { name: 'Find a sub-project', exact: true }).count())
+  )
+    await fail('New task still offers a choice of sub-project')
   if (!(await taskTitle.evaluate((element) => element === document.activeElement))) {
     await fail('New task did not focus Title')
   }
@@ -2383,31 +2382,7 @@ try {
   await taskTitle.fill('   ')
   if (!(await submitTask.isDisabled())) await fail('New task accepts a whitespace-only title')
   await taskTitle.fill(TITLE)
-  // the dialog opens on the Board's sub-project, which Nora may write
-  const chosen = () =>
-    targets
-      .locator('input[type="radio"]:checked')
-      .evaluateAll((inputs) => inputs[0]?.closest('[data-target]')?.getAttribute('data-target'))
-  const subProj = await chosen()
-  if (!subProj) await fail('New task offers no sub-project')
-  // a sub-project of another project, chosen and left again, keeps the
-  // title and the choice
-  const otherSub = await targets.locator('[data-target-group]').evaluateAll(
-    (groups, current) =>
-      groups
-        .find((group) => !group.querySelector(`[data-target="${current}"]`))
-        ?.querySelector('[data-target]')
-        ?.getAttribute('data-target'),
-    subProj,
-  )
-  if (!otherSub) await fail('Northstar has no second writable project for the create picker')
-  await targets.locator(`[data-target="${otherSub}"]`).click()
-  if ((await chosen()) !== otherSub) await fail('Choosing another sub-project did not take')
-  await targets.locator(`[data-target="${subProj}"]`).click()
-  if ((await chosen()) !== subProj) await fail('Choosing the first sub-project again did not take')
-  if ((await taskTitle.inputValue()) !== TITLE)
-    await fail('Changing the sub-project lost the title')
-  // Create turns on once the project cache answers the choice writable
+  // Create turns on once the project cache answers the sub-project writable
   await newTask.getByRole('button', { name: 'Create', exact: true, disabled: false }).waitFor()
   await submitTask.click()
   await newTask.waitFor({ state: 'detached' })
@@ -2417,7 +2392,9 @@ try {
   await pageA.waitForFunction(() =>
     document.querySelector('[data-task-scrim]')?.contains(document.activeElement),
   )
-  log('A: the New task dialog with its Sub-project picker created and focused the task window')
+  log(
+    "A: a sub-project's status column + opened New task on that sub-project, which created and focused the task window",
+  )
 
   await pageA.waitForSelector('text=/Created QN-\\d+/', { timeout: 10000 })
   const toastText = await pageA.locator('text=/Created QN-\\d+/').first().textContent()

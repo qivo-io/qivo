@@ -40,12 +40,14 @@ import { cn } from '@/lib/utils'
 import { fmtHours, hasPlannableWeek, loadTone } from '@/lib/workload'
 import { type NeedsView, OVERVIEW_BATCH } from '@/store/overviewLists'
 import { api } from '../../../convex/_generated/api'
+import { LIST_BATCH } from '../../../convex/lib/limits'
 import type { NeedsKind, NeedsRow } from '../../../convex/lib/overviewNeeds'
 import { taskOwnerId } from '../../../convex/lib/review'
 import type { NavChildRow, NavChildren } from '../../../convex/model/projectNavReads'
 import { navCursors } from '../../components/projectNavRows'
 import { Avatar, DateInput, EmptyState, Icon, ProjectName } from '../../components/qivo'
 import { personLabel, useOrgPeople, usePeople } from '../../components/usePeople'
+import { useProjects } from '../../components/useProjects'
 import { ViewNote } from '../../components/ViewNote'
 import { type IssueVM, OVERVIEW_MILESTONE_SLOTS, P, type ScopeInfo } from '../../store/planner'
 import { capacityOf } from '../capacity'
@@ -703,6 +705,18 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
   const ok = summaryAnswer?.state === 'ok' ? summaryAnswer : null
   const counts = shownOf(read.summary, (s) => s.counts)
   const anyTask = shownOf(read.summary, (s) => s.any_task)
+  // the scope's sub-projects as the summary names them; while it holds no
+  // task, the first LIST_BATCH are named, so the project cache answers
+  // their names and whether the person may write in them for the empty note
+  const subs = ok?.sub_projects ?? []
+  const noTask = !!ok && given(anyTask)?.value === false
+  const listed = noTask ? subs.slice(0, LIST_BATCH) : []
+  const retryListed = useProjects(listed)
+  // the one sub-project a sub-project's own Overview or a top-level
+  // project's with one holds, which the empty Overview's New task creates in
+  const onlySub = subs.length === 1 ? subs[0] : null
+  // where the phone and the desktop list every project
+  const rest = mobile ? 'The Projects tab lists the rest.' : 'The sidebar lists the rest.'
   const c = given(counts)
   const tasksLeft = c
     ? c.leaves.backlog + c.leaves.todo + c.leaves.progress + c.leaves.review
@@ -752,7 +766,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
         hint={
           info.isMeta
             ? overBudgetChoices.next || overBudgetChoices.stopped
-              ? 'Choose a sub-project to see its figures. The sidebar lists the rest.'
+              ? `Choose a sub-project to see its figures. ${rest}`
               : 'Choose a sub-project to see its figures.'
             : 'Open its Board, or find its tasks with Search.'
         }
@@ -788,15 +802,53 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           onAction={() => actions.newProject({ parent: info.id })}
         />
       )
-    else if (given(anyTask)?.value === false)
+    else if (noTask && onlySub !== null)
       emptyNote = (
         <EmptyState
           icon="chart"
           title="No tasks yet"
-          actionLabel={P.canWrite(info.id) ? 'New task' : undefined}
-          onAction={() => actions.newIssue({ project: ok.sub_projects?.[0] ?? info.id })}
+          actionLabel={P.canWrite(onlySub) ? 'New task' : undefined}
+          onAction={() => actions.newIssue({ project: onlySub })}
         />
       )
+    else if (noTask) {
+      // the listed sub-projects the project cache has named
+      const named = listed.flatMap((id) => {
+        const p = P.project(id)
+        return p ? [{ id, name: p.name }] : []
+      })
+      // a listed sub-project the cache has not answered yet, or could not
+      // read or check, is missing from the list, which says so, the second
+      // with Try again
+      const loading = listed.some((id) => P.projectState(id) === 'loading')
+      const unread = listed.some((id) => {
+        const known = P.projectState(id)
+        return known === 'failed' || known === 'unchecked'
+      })
+      const hint = [
+        listed.some((id) => P.canWrite(id)) && 'Open a sub-project to add tasks.',
+        subs.length > listed.length && rest,
+        unread && 'Some sub-projects could not be loaded.',
+        loading && 'Loading sub-projects…',
+      ]
+        .filter(Boolean)
+        .join(' ')
+      emptyNote = (
+        <ViewNote
+          hooks="ov"
+          phone={mobile}
+          icon="chart"
+          title="No tasks yet"
+          hint={hint || undefined}
+          action={unread ? { label: 'Try again', onClick: retryListed } : undefined}
+          projects={named}
+          onProject={(id) => {
+            actions.setScope(id)
+            actions.setView('kanban')
+          }}
+        />
+      )
+    }
   }
   const replaced = note ?? emptyNote
   const alone = replaced !== null && !ms.stands

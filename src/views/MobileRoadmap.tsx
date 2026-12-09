@@ -11,7 +11,13 @@ import { createMountScheduler, useMountGuards } from '../lib/mountScheduler'
 import { TURN_OFF_HIDE_DONE } from '../lib/roadmapVisibility'
 import { autoMoveTitle } from '../lib/schedule'
 import { useLatest } from '../lib/useLatest'
-import { type IssueVM, type MilestoneVM, P, type ScopeInfo } from '../store/planner'
+import {
+  type IssueVM,
+  type MilestoneVM,
+  type NewTaskInit,
+  P,
+  type ScopeInfo,
+} from '../store/planner'
 import type { StoreVersion } from '../store/updates'
 import { MINE_MILESTONES_HINT, MINE_TOO_MANY } from './overview/overviewFacts'
 import type { ScopeMilestones } from './useScopeMilestones'
@@ -36,7 +42,7 @@ type MobileRoadmapProps = {
       hidden Done tasks offers it */
   filtered?: boolean
   filterControls: React.ReactNode
-  actions: Record<string, (...args: unknown[]) => void>
+  actions: { [name: string]: (...args: unknown[]) => void; newIssue?: (init: NewTaskInit) => void }
   onTimeline: () => void
   onAutoCorrect: () => void
   corrections: number
@@ -451,7 +457,7 @@ export function MobileRoadmap({
             ) : (
               <p className="mobile-roadmap-note">No tasks match these filters.</p>
             ))}
-          {!info.mine && P.canWrite(info.id) && !!selection && selection.length > 0 && (
+          {selection?.length === 1 && P.canWrite(selection[0]) && (
             <Button type="button" onClick={() => actions.newIssue({ project: selection[0] })}>
               <Icon name="plus" size={16} />
               New task

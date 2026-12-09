@@ -15,11 +15,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { hasTooltip } from '@/lib/passEscapeOn'
 import { cn } from '@/lib/utils'
-import { api } from '../../convex/_generated/api'
-import { grouped, LIMITS, LIST_BATCH } from '../../convex/lib/limits'
+import { grouped, LIMITS } from '../../convex/lib/limits'
 import { projectKeyBase, projectKeyCandidate } from '../../convex/lib/projectKeys'
 import { issueKey } from '../../convex/lib/taskRefs'
-import type { NavTargetRow, NavTargets } from '../../convex/model/projectNavReads'
 import { LegalLink } from '../components/LegalLink'
 import { LimitedInput, LimitedTextarea } from '../components/LimitedField'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
@@ -27,8 +25,7 @@ import { LeadPicker } from '../components/ProjectAccessEditor'
 import { ProjectAccessSelect } from '../components/ProjectAccessSelect'
 import { ChoiceEnd, PickerSearch } from '../components/pickerParts'
 import { type ChoiceWords, escapeClearsFirst, TARGET_WORDS } from '../components/pickerWords'
-import { navCursors, seedTargetRow } from '../components/projectNavRows'
-import { Avatar, DateSelect, Icon, MenuItem, Popover } from '../components/qivo'
+import { Avatar, DateSelect, Icon, MenuItem, Popover, ProjectName } from '../components/qivo'
 import { WAITS_FOR_SAVE } from '../components/rowElements'
 import { TargetPicker } from '../components/TargetPicker'
 import { useOrgPeople, usePeople } from '../components/usePeople'
@@ -64,6 +61,7 @@ import {
   type MilestoneVM,
   type NewIssueInput,
   type NewProjectInput,
+  type NewTaskInit,
   P,
   type ProjectFacts,
   type ProjectRemovalSummary,
@@ -330,14 +328,15 @@ function HoldUnsent({ what }: { what: string }) {
 }
 
 /**
- * What a dialog says under its destination picker about the sub-project
- * `id` it picked, `name` the row's, while the project cache has not
- * answered it as one the person may write in, which the dialog's button
- * waits for: "Opening <name>…" while the cache reads it, a failed read and
- * the access_unchecked refusal's sentence with Retry (`retry`, the
- * dialog's useProjects), which reads it again, the loss where the answer
- * left it out, and `readOnly` for a level without Edit. Nothing for no
- * pick or a writable one. The dialog keeps its draft meanwhile.
+ * What a dialog says about the sub-project `id` it names, `name` its name,
+ * while the project cache has not answered it as a sub-project the person
+ * may write in, which the dialog's button waits for: "Opening <name>…"
+ * while the cache reads it, a failed read and the access_unchecked
+ * refusal's sentence with Retry (`retry`, the dialog's useProjects), which
+ * reads it again, the loss where the answer left it out, and `readOnly`
+ * for a level without Edit or a project that is no sub-project. Nothing
+ * for no id or a writable sub-project. The dialog keeps its draft
+ * meanwhile.
  */
 function TargetNote({
   id,
@@ -352,7 +351,7 @@ function TargetNote({
 }) {
   if (!id) return null
   const state = P.projectState(id)
-  if (state === 'ok' && P.canWrite(id)) return null
+  if (state === 'ok' && P.project(id)?.type === 'project' && P.canWrite(id)) return null
   const text =
     state === 'loading'
       ? `Opening ${name}…`
@@ -388,99 +387,40 @@ function TargetNote({
 
 /* ---------- New issue ---------- */
 function NewIssueModal({
-  init = {},
+  init,
   onClose,
   onCreate,
 }: {
-  init?: Partial<Pick<NewIssueInput, 'project' | 'status' | 'start' | 'end' | 'due'>>
+  init: NewTaskInit
   onClose: () => void
   onCreate: (issue: NewIssueInput) => boolean
 }) {
-  /* A task is created into a SUB-project, chosen in one Sub-project picker
-     of the sub-projects the person may WRITE in, not merely see, grouped
-     under their project's name (projectNav.targets, components/
-     TargetPicker.tsx), 25 at a time with a search, across every seat: a
-     viewer's grant can't hold a new task, so the server applies the
-     write's rule before it cuts each batch, and a project with no
-     sub-project offers nothing. The dialog opens on the project it was
-     opened in, a default, not a fence: on that sub-project when the project
-     cache answers it writable, and in a top-level project on its first
-     writable sub-project, which one targets read narrowed to that project
-     (parent_id) answers wherever the browse list's batches would put it,
-     shown chosen at the top of the list until those batches reach it; else
-     on no choice, with Create off until one is chosen. (Moving an EXISTING task between
-     projects is still a move, not a re-create: the task window's Move
-     window, which is also the only one that can keep the number.) The
-     phone's My tasks action opens with no project context and the same
-     picker. */
-  const context = init.project ? P.project(init.project) : undefined
-  const contextWritable =
-    context && context.type === 'project' && init.project ? P.canWrite(init.project) : false
+  /* A task is created into the one sub-project the button that opened the
+     window named (`init.project`), which the window shows and never
+     changes. It names it while it shows, so the project cache reads it,
+     and Create waits for the cache to answer it as a sub-project the person
+     may write in, which the create reads too (P.addIssue). Anything else,
+     a project the cache does not know, has lost, answers read-only or
+     answers as a top-level project, keeps Create off, and the note under
+     the place says why. Moving an existing task to another sub-project is
+     the task window's Move window. */
+  const projId = init.project
   const created = useRefM(false)
   const [title, setTitle] = useStateM('')
-  const [projId, setProjId] = useStateM<string | null>(
-    contextWritable && init.project ? init.project : null,
-  )
-  // the name of the row the person chose, for the note under the picker
-  const [chosenName, setChosenName] = useStateM<string | null>(null)
-  // the default a top-level context opened on, which the picker shows
-  // chosen until its batches reach it
-  const [pinned, setPinned] = useStateM<NavTargetRow | null>(null)
-  // whether the person chose, after which no default moves the choice
-  const chose = useRefM(contextWritable)
-  // a context sub-project the cache answers writable once the dialog shows
-  useEffectM(() => {
-    if (!chose.current && contextWritable && init.project) {
-      chose.current = true
-      setProjId(init.project)
-    }
-  }, [contextWritable])
-  // a context the cache does not answer as a sub-project may be a
-  // top-level project, so the first batch of the targets under it, while
-  // nothing is chosen, gives its first writable sub-project; a sub-project
-  // or a project with none answers an empty batch
-  const defaults = usePagedList<NavTargets, NavTargetRow>({
-    key:
-      init.project && context?.type !== 'project' && projId === null
-        ? JSON.stringify(['targets-default', init.project])
-        : null,
-    source: {
-      kind: 'live',
-      query: api.projectNav.targets,
-      args: (at) => ({ parent_id: init.project ?? '', ...navCursors(at) }),
-    },
-    batch: (answer) => (answer.state === 'ok' ? answer : null),
-    id: (row) => row.id,
-    // its first batch alone, as nothing asks for more
-    most: LIST_BATCH,
-  })
-  const first = defaults.rows[0]
-  useEffectM(() => {
-    if (chose.current || !first) return
-    chose.current = true
-    seedTargetRow(first)
-    setProjId(first.id)
-    setChosenName(first.name)
-    setPinned(first)
-  }, [first])
-  // the chosen sub-project and the context, named while the dialog shows,
-  // so the project cache reads them; Create waits for the chosen one's
-  // answer, which the create reads (P.addIssue), and the note under the
-  // picker says where that stands, with Retry
-  const retryTarget = useProjects([projId, init.project])
-  const targetReady = !!projId && P.projectState(projId) === 'ok' && P.canWrite(projId)
+  const retryTarget = useProjects([projId])
+  // the place as the cache names it now, else as it named it at open, so a
+  // sub-project that is gone meanwhile keeps its name in the window
+  const [openedPlace] = useStateM(() => P.projectPlace(projId))
+  const place = P.projectPlace(projId) ?? openedPlace
+  const targetReady =
+    P.projectState(projId) === 'ok' && P.project(projId)?.type === 'project' && P.canWrite(projId)
   const canSave = targetReady && title.trim().length > 0 && !overLimit(LIMITS.title, title)
 
   const submit = () => {
     if (!canSave) return
-    // Keep the initiating column and date context; the remaining details
-    // are edited in the existing task window immediately after creation.
-    // No parent is passed on: the Project select can leave a parent's
-    // sub-project, and the server refuses a subtask outside it.
+    // Keep the initiating column; the remaining details are edited in the
+    // existing task window immediately after creation.
     created.current = onCreate({
-      start: init.start,
-      end: init.end,
-      due: init.due,
       title: title.trim(),
       project: projId,
       status: init.status || 'backlog',
@@ -505,20 +445,24 @@ function NewIssueModal({
       }
     >
       <MField label="Sub-project">
-        <div data-new-issue-subproject>
-          <TargetPicker
-            label="Sub-project"
-            value={projId}
-            onChoose={(row) => {
-              chose.current = true
-              setProjId(row.id)
-              setChosenName(row.name)
-            }}
-            pinned={pinned}
-          />
+        <div data-new-issue-subproject={projId}>
+          {/* wraps rather than truncates, so a long project name never hides
+              the sub-project name that tells two siblings apart */}
+          {place && (
+            <p data-new-issue-place className="text-base [overflow-wrap:anywhere] text-text-1">
+              {place.owner && (
+                <span className="text-text-2">
+                  <ProjectName project={place.owner} wrap />,{' '}
+                </span>
+              )}
+              <span className="font-semibold">
+                <ProjectName project={place.project} wrap />
+              </span>
+            </p>
+          )}
           <TargetNote
             id={projId}
-            name={P.project(projId)?.name ?? chosenName ?? 'this sub-project'}
+            name={place?.project.name ?? 'this sub-project'}
             retry={retryTarget}
             readOnly={(name) => `You can't add tasks to ${name}.`}
           />

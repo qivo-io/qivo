@@ -8,8 +8,8 @@ import { Icon, ProjectName } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import type { ProjectRef } from './rowElements'
 
-/** One message in place of a view: an icon, a title, a hint, the projects
-    it offers and one action. `hooks` names the choices' data attributes,
+/** One message in place of a view: an icon, a title, a hint if any, the
+    projects it offers and one action. `hooks` names the choices' data attributes,
     `data-<hooks>-choices` on the list and `data-<hooks>-choice` on each
     project, so each view's drives and tests find their own. `phone` draws
     it as the phone's card. */
@@ -27,7 +27,7 @@ export function ViewNote({
   phone: boolean
   icon: string
   title: string
-  hint: string
+  hint?: string
   projects?: readonly ProjectRef[]
   onProject?: (id: string) => void
   action?: { label: string; onClick: () => void }
@@ -61,7 +61,7 @@ export function ViewNote({
       <div className="mobile-task-empty" data-empty-state>
         <Icon name={icon} size={24} />
         <h2 data-empty-state-title>{title}</h2>
-        <p>{hint}</p>
+        {hint && <p>{hint}</p>}
         {list}
         {button}
       </div>
@@ -81,7 +81,11 @@ export function ViewNote({
         <div data-empty-state-title className="max-w-[460px] text-center text-md font-semibold">
           {title}
         </div>
-        <div className="max-w-[420px] text-center text-base leading-normal text-text-3">{hint}</div>
+        {hint && (
+          <div className="max-w-[420px] text-center text-base leading-normal text-text-3">
+            {hint}
+          </div>
+        )}
         {(list || button) && (
           <div className="mt-3 flex flex-col items-center gap-3">
             {list}

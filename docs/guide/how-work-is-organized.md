@@ -97,20 +97,20 @@ hundreds of them, and archived tasks within a few minutes.
 
 ## Creating a task
 
-Use a Board column's **+**, a project or sub-project heading's **+**, or
-**New task** on an empty Board. Choose a **Sub-project**, enter a required
-**Title**, then select **Create** or press Enter. Qivo opens the new task so
-you can add its other details.
+**New task** and **+** appear only where the screen shows the one
+sub-project a task goes in: a sub-project heading's **+** on a project's
+Board, a column's **+** on a Board that shows one sub-project, and
+**New task** on the empty Board or Overview of one sub-project. The window
+names that sub-project under its project's name and never asks for another.
+Enter a required **Title**, then select **Create** or press Enter. Qivo
+opens the new task so you can add its other details.
 
-The **Sub-project** picker lists the sub-projects you can add tasks to,
-under their project's name, 25 at a time with **Load more** and a search
-of either name. The dialog starts in the sub-project you opened it from,
-or in a project on its first sub-project you can add tasks to, shown at the
-top of the list until the list reaches it or you search. **Create**
-turns on once Qivo has checked the sub-project you choose. Under the picker
-the dialog says it is opening that sub-project while it checks it, and if
-the check fails or cannot finish it says so with **Retry**, keeping the
-title you typed. Creating outside the current scope opens the task's
+**Create** turns on once Qivo has checked that you can add tasks to the
+sub-project. While it checks, the window says it is opening that
+sub-project, and if the check fails or cannot finish it says so with
+**Retry**, keeping the title you typed. If the sub-project is no longer
+available to you, or you can't add tasks to it, the window says so and
+**Create** stays off. Creating outside the current scope opens the task's
 sub-project. A confirmation shows the new task ID, and the task window has a
 shareable URL.
 
@@ -118,13 +118,25 @@ New tasks start unassigned with Low priority. A column's **+** uses that
 status; other entry points start in Backlog. Creating in **In Review** sets
 Remaining to the project's review time ([Review time](./will-it-be-ready-in-time-the-delay-status.md#review-time)).
 
-**My view** columns have no **+**. Use a project heading's **+** in My
-view's Swimlanes by project or Side-by-side boards, or open the project
-first. A task you create in My view that is not yours opens in its
-sub-project, on the Board, the Overview or the Roadmap you were on.
-Phones use the same **Sub-project** picker. Relationship
-pickers keep their separate quick-create flow for subtasks, linked tasks and
-parents. Use **Move** to relocate an existing task while keeping its ID.
+A Board that shows several sub-projects has no **+** in its columns.
+**Swimlanes by project** and **Side-by-side boards** have a **+** on each
+sub-project heading. A sub-project has a heading while it holds a task,
+unless a filter other than **Focus** matches none of its tasks, and every
+sub-project has one while the Board holds no task at all and no filter
+other than **Focus** is on, so to add the first task to a sub-project
+without a heading, open that sub-project.
+**Swimlanes by assignee** and **Pooled, one board** have no **+** then;
+when you can add tasks to one of the sub-projects, an empty Board in those
+two layouts says to open a sub-project. The empty Overview of a project
+with several sub-projects lists them to open. **My view** has no **New
+task** and no **+**.
+
+On a phone, **New task** in the header creates a task in the sub-project you
+are in, or in a project's only sub-project, where you can add tasks to it.
+A project's **Task schedule** on the Roadmap offers **New task** the same
+way. Relationship pickers keep their separate quick-create flow for
+subtasks, linked tasks and parents. Use **Move** to relocate an existing
+task while keeping its ID.
 
 ## Permanent task IDs
 

@@ -72,8 +72,11 @@ import {
    access change. A test forces its states (forceProjectNav: a read that
    never answers, the refusal, a failure), lists the reads it opened
    (byIdsReads), or leaves it to the client's own onUpdate
-   (forceProjectNav('client')) to answer it by hand. The other
-   navigation reads go to the client like any other query.
+   (forceProjectNav('client')) to answer it by hand, where reads of equal
+   ids share one subscription and a `fresh` watch starts it again, so the
+   client answers it once more, as the real transport does
+   (lib/liveQueries.ts). The other navigation reads go to the client like
+   any other query.
 
    The inbox reads every store watches beside the parts, the unread
    summary and the open task's item (convex/inbox.ts summary and item), the
@@ -309,6 +312,9 @@ export function liveOver(
     value?: unknown
     error?: unknown
     stop?: () => void
+    /** the client subscription its answers come from, counted so a
+        restarted one's late answers are dropped */
+    run?: number
   }
   const watched = new Map<string, Watch>()
   let whole: { value: Published } | { error: unknown } | undefined
@@ -464,8 +470,46 @@ export function liveOver(
     stopWhole = typeof stop === 'function' ? (stop as () => void) : () => {}
   }
 
+  /** Subscribes watch `w` under `token` to `ref` with `args` through the
+      client's own onUpdate, its answers arriving in transitions of their
+      own once the store holds the subscription. */
+  const subscribeClient = (
+    token: string,
+    w: Watch,
+    ref: Parameters<LiveQueries['watch']>[0],
+    args: Record<string, Value>,
+  ) => {
+    const run = (w.run ?? 0) + 1
+    w.run = run
+    let subscribing = true
+    const arrive = (step: () => void) => {
+      const deliver = () => {
+        if (watched.get(token) !== w || w.run !== run) return
+        step()
+        fire(new Set([token]))
+      }
+      if (subscribing) queueMicrotask(deliver)
+      else deliver()
+    }
+    const stop = client.onUpdate(
+      ref,
+      args,
+      (value: unknown) =>
+        arrive(() => {
+          w.value = value
+          w.error = undefined
+        }),
+      (error: unknown) =>
+        arrive(() => {
+          w.error = error
+        }),
+    )
+    subscribing = false
+    w.stop = typeof stop === 'function' ? (stop as () => void) : undefined
+  }
+
   return {
-    watch(ref, args) {
+    watch(ref, args, sharing) {
       const name = getFunctionName(ref)
       if (name === BY_IDS) byIdsOpened.push([...((args as { ids?: string[] }).ids ?? [])])
       // A store starts with the root part, so each store, also one a test
@@ -475,17 +519,26 @@ export function liveOver(
       // Any other query is watched through the client's own onUpdate, one
       // subscription per watch, since a test resets the client between
       // stores while this double lives on, but a side query's watches of
-      // one store share one (SHARED).
+      // one store share one (SHARED), and so do the project cache's reads.
       const token = isPart(name)
         ? `${name}:${JSON.stringify(args)}`
-        : SHARED.has(name)
+        : SHARED.has(name) || name === BY_IDS
           ? `${name}:${JSON.stringify(args)}@${generation}`
           : `${name}:${JSON.stringify(args)}#${++watches}`
       const known = watched.get(token)
       // a side query's watch that joins one whose answer arrived reads it at
       // once and hears no transition for it
       let joined = false
-      if (known && !isPart(name)) {
+      if (known && name === BY_IDS && !isPart(name) && sharing?.fresh) {
+        // a fresh watch starts the shared subscription again, so the client
+        // runs the query once more and its answer comes in a transition;
+        // the side queries' watches (SHARED) keep the double's older rule
+        known.count++
+        known.stop?.()
+        known.value = undefined
+        known.error = undefined
+        subscribeClient(token, known, ref, args)
+      } else if (known && !isPart(name)) {
         known.count++
         joined = known.value !== undefined || known.error !== undefined
       } else if (known) {
@@ -514,35 +567,7 @@ export function liveOver(
             refresh(token)
             fire(new Set([token]))
           })
-        } else {
-          // an answer the client gives while it subscribes arrives in a
-          // later transition, once the store holds the subscription
-          let subscribing = true
-          const arrive = (step: () => void) => {
-            const run = () => {
-              if (watched.get(token) !== w) return
-              step()
-              fire(new Set([token]))
-            }
-            if (subscribing) queueMicrotask(run)
-            else run()
-          }
-          const stop = client.onUpdate(
-            ref,
-            args,
-            (value: unknown) =>
-              arrive(() => {
-                w.value = value
-                w.error = undefined
-              }),
-            (error: unknown) =>
-              arrive(() => {
-                w.error = error
-              }),
-          )
-          subscribing = false
-          w.stop = typeof stop === 'function' ? (stop as () => void) : undefined
-        }
+        } else subscribeClient(token, w, ref, args)
       }
       let stopped = false
       return {

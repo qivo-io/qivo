@@ -185,9 +185,9 @@ async function boot(address: string, phone: boolean, second = false) {
     else if (name.startsWith('overview:')) answerOverview(server, name, args, next, fail)
     else if (name === 'tasks:roadmap' || name === 'tasks:roadmapDependencies')
       next(answerRoadmap(server, name, args))
-    // the navigation lists the views and the New task dialog's picker read,
-    // as the server answers them; the store's project cache reads go
-    // through the live double
+    // the navigation lists the views and the phone header read, as the
+    // server answers them; the store's project cache reads go through the
+    // live double
     else if (isProjectNavRead(name) && name !== 'projectNav:byIds')
       answerProjectNav(server, name, args, next, fail)
     else if (name === 'taskWindow:task') {
@@ -338,8 +338,7 @@ describe('a phone layer that closes with the move it started', { timeout: 30_000
     await waitFor(() => document.querySelector('[data-modal-shell]'), 'the dialog')
     await settle()
     expect(history.state?.qivoLayer).toBeTruthy()
-    // the Sub-project picker (projectNav.targets) opens on the scope's
-    // sub-project, which the person may write
+    // the window names the scope's sub-project, which the person may write
     await type(
       await waitFor(
         () => document.querySelector<HTMLInputElement>('input[aria-label="Title"]'),
