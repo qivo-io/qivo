@@ -17,29 +17,34 @@ const FORMS = [
   `(?<name>[^<>\\t]+)\\((?<email>${ADDRESS})\\)`,
   `(?<email>${ADDRESS})\\s*\\((?<name>[^<>()\\t]+)\\)`,
   // two cells of a spreadsheet row
-  `(?<name>[^\\t]+)\\s*\\t\\s*(?<email>${ADDRESS})`,
-  `(?<email>${ADDRESS})\\s*\\t\\s*(?<name>[^\\t]+)`,
+  `(?<name>[^\\t]+)\\t[^\\S\\t]*(?<email>${ADDRESS})`,
+  `(?<email>${ADDRESS})[^\\S\\t]*\\t(?<name>[^\\t]+)`,
   `(?<name>)(?<email>${ADDRESS})`,
 ].map((form) => new RegExp(`^${form}$`, 'iu'))
 /* A header label such as From: or Från: in front of the name, one word. */
 const LABEL = /^[\p{L}-]+ ?[:：]\s*/u
-/* A name in one pair of quotation marks, which may hold \" or, from a
-   spreadsheet cell, "" for a quotation mark of its own. */
-const QUOTED =
-  /^(?:"((?:[^"\\]|\\.|"")*)"|'([^']*)'|[“”„]([^“”„]*)[“”]|[‘’‚]([^‘’‚]*)[‘’]|[«»]([^«»]*)[«»]|[‹›]([^‹›]*)[‹›])$/u
+/* A name in one pair of quotation marks of one kind. It may hold marks of
+   that kind, as in 'Anne O'Connor', but not one that ends a recipient in
+   a list, as in "Smith, Bob"; "Anna Berg". */
+const pair = (open: string, close = open) =>
+  `[${open}]((?:[^${open}${close}]|[${open}${close}](?!\\s*[;,]))*)[${close}]`
+const QUOTED = new RegExp(
+  `^(?:${[pair('"'), pair("'"), pair('“”„', '“”'), pair('‘’‚', '‘’'), pair('«»'), pair('‹›')].join('|')})$`,
+  'u',
+)
 /* What a line of a plain-text list leaves around a name. */
-const LIST_MARKS = /^[\s|•*·–—-]+|[\s|–—-]+$/gu
+const LIST_MARKS = /^[\s|•*·–—-]+|[\s|•*·–—-]+$/gu
 const COPY = /^(.*?)\s*[([]([^\s()[\]]+)[)\]]$/u
 /* The marks Windows and Outlook copy around an address, which nobody sees. */
 const DIRECTION_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g
 
 /* Null when the text beside the address names someone else too. */
 function nameBeside(email: string, text: string) {
-  const unlabelled = text.replace(/\s+/g, ' ').trim().replace(LABEL, '')
-  const quoted = QUOTED.exec(unlabelled)
+  const plain = text.replace(/\s+/g, ' ').replace(LIST_MARKS, '').replace(LABEL, '')
+  const quoted = QUOTED.exec(plain)
     ?.slice(1)
     .find((inside) => inside !== undefined)
-  let name = quoted?.replace(/\\"|""/g, '"') ?? unlabelled.replace(LIST_MARKS, '')
+  let name = quoted?.replace(/\\"|""/g, '"').trim() ?? plain
   // Outlook names a contact "Anna Berg (anna@example.com)", or by the
   // address alone where it knows no name
   const same = (other: string) => other.toLowerCase() === email.toLowerCase()
