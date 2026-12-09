@@ -18,6 +18,9 @@ describe('parseContact', () => {
     ['Mattias "Matte" <mattias.linden.muller@example.com>', 'Mattias "Matte"'],
     ['Mattias Lindén Müller < mattias.linden.muller@example.com >;', 'Mattias Lindén Müller'],
     ['mattias.linden.muller@example.com (Mattias Lindén Müller)', 'Mattias Lindén Müller'],
+    ['mattias.linden.muller@example.com\u00a0(Mattias Lindén Müller)', 'Mattias Lindén Müller'],
+    // a mark in front of a name that no pair closes stays
+    ['"Matte" Müller <mattias.linden.muller@example.com>', '"Matte" Müller'],
     ['Mattias Lindén Müller (mattias.linden.muller@example.com)', 'Mattias Lindén Müller'],
     // an Outlook reply header
     ['Mattias Lindén Müller [mailto:mattias.linden.muller@example.com]', 'Mattias Lindén Müller'],
@@ -79,6 +82,11 @@ describe('parseContact', () => {
     expect(parseContact(text)).toEqual({ name, email })
   })
 
+  it('reads a name of many doubled quotation marks without stalling', () => {
+    const text = `"a${'""'.repeat(200)}, x" y <anna@example.com>`
+    expect(parseContact(text)?.email).toBe('anna@example.com')
+  })
+
   it.each([
     'Anna Berg <anna@example.com>, Bo Lind <bo@example.com>',
     'Anna <anna@example.com>, Billing <anna@example.com>',
@@ -91,6 +99,9 @@ describe('parseContact', () => {
     '"Smith, Bob", "Anna Berg" <anna@example.com>',
     '“Smith”；“Anna Berg” <anna@example.com>',
     '"Smith, Bob" (Sales); "Anna Berg" <anna@example.com>',
+    "'Smith, Bob', 'Anna Berg' <anna@example.com>",
+    '”Smith, Bob”, ”Anna Berg” <anna@example.com>',
+    '“张伟”，“李娜” <anna@example.com>',
     'anna@example.com\t\t(Billing)',
     // three cells, the middle one empty
     'Finance\t\tanna@example.com',

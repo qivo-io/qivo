@@ -15,7 +15,7 @@ const FORMS = [
   // Anna Berg [mailto:anna@example.com], as Outlook writes a reply's header
   `(?<name>[^<>\\t]*)\\[(?:mailto:)?(?<email>${ADDRESS})\\]`,
   `(?<name>[^<>\\t]+)\\((?<email>${ADDRESS})\\)`,
-  `(?<email>${ADDRESS}) *\\((?<name>[^<>()\\t]+)\\)`,
+  `(?<email>${ADDRESS})[^\\S\\t]*\\((?<name>[^<>()\\t]+)\\)`,
   // two cells of a spreadsheet row
   `(?<name>[^\\t]+)\\t[^\\S\\t]*(?<email>${ADDRESS})`,
   `(?<email>${ADDRESS})[^\\S\\t]*\\t(?<name>[^\\t]+)`,
@@ -23,14 +23,17 @@ const FORMS = [
 ].map((form) => new RegExp(`^${form}$`, 'iu'))
 /* A header label such as From: or Från: in front of the name, one word. */
 const LABEL = /^[\p{L}-]+ ?[:：]\s*/u
-/* A name in one pair of quotation marks of one kind. It may hold marks of
-   that kind, as in 'Anne O'Connor', but not one that ends a recipient in
-   a list, as in "Smith, Bob"; "Anna Berg". */
-const pair = (open: string, close = open, escaped = '') =>
-  `[${open}]((?:${escaped}[^${open}${close}]|[${open}${close}](?!\\s*[;,；]))*)[${close}]`
+/* The quotation marks of each kind. A name may stand in one pair of a kind
+   and hold marks of that kind, as in 'Anne O'Connor'. */
+const QUOTES = ['"', "'", '“”„', '‘’‚', '«»', '‹›']
 const QUOTED = new RegExp(
-  `^(?:${[pair('"', '"', '\\\\.|""|'), pair("'"), pair('“”„', '“”'), pair('‘’‚', '‘’'), pair('«»'), pair('‹›')].join('|')})$`,
+  `^(?:${QUOTES.map((marks) => `[${marks}](.*)[${marks}]`).join('|')})$`,
   'u',
+)
+/* A mark beside a comma or a semicolon ends one recipient of a list, as in
+   "Smith, Bob", "Anna Berg", and does not belong to a name. */
+const BETWEEN_RECIPIENTS = QUOTES.map(
+  (marks) => new RegExp(`[;,；，]\\s*[${marks}]|[${marks}]\\s*[;,；，]`, 'u'),
 )
 /* What a line of a plain-text list leaves around a name. */
 const LIST_MARKS = /^[\s|•*·–—-]+|[\s|•*·–—-]+$/gu
@@ -41,9 +44,12 @@ const DIRECTION_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g
 /* Null when the text beside the address names someone else too. */
 function nameBeside(email: string, text: string) {
   const plain = text.replace(/\s+/g, ' ').replace(LIST_MARKS, '').replace(LABEL, '')
-  const quoted = QUOTED.exec(plain)
-    ?.slice(1)
-    .find((inside) => inside !== undefined)
+  const inside = QUOTED.exec(plain)?.slice(1) ?? []
+  const kind = inside.findIndex((text) => text !== undefined)
+  const quoted = inside[kind]
+  // \" and "" write a quotation mark inside a name, so they end no recipient
+  if (quoted !== undefined && BETWEEN_RECIPIENTS[kind].test(quoted.replace(/\\.|""/g, '')))
+    return null
   let name = quoted?.replace(/\\"|""/g, '"').trim() ?? plain
   // Outlook names a contact "Anna Berg (anna@example.com)", or by the
   // address alone where it knows no name
@@ -51,13 +57,13 @@ function nameBeside(email: string, text: string) {
   const copy = COPY.exec(name)
   if (same(name)) name = ''
   else if (copy && same(copy[2])) name = copy[1]
-  // a semicolon between names, or a quotation mark that opens and does not
-  // close around the whole name
-  const list =
-    quoted === undefined ? /[;；]|^["“„«]/.test(name) : /[;；]/.test(name) && /["“”„«»]/.test(name)
-  if (list || /\S@\S/.test(name)) return null
-  // a colon is left by a label of several words or by a date, not by a name
-  if (quoted === undefined && /[:：]/.test(name)) return ''
+  if (/\S@\S/.test(name)) return null
+  if (quoted === undefined) {
+    // outside quotation marks a semicolon stands between recipients
+    if (/[;；]/.test(name)) return null
+    // a colon is left by a label of several words or by a date, not by a name
+    if (/[:：]/.test(name)) return ''
+  }
   return /[\p{L}\p{N}]/u.test(name) ? name : ''
 }
 
