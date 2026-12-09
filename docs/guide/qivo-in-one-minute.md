@@ -156,8 +156,9 @@ description, a comment, a milestone name, **Your name** or the organization's
 does, then closes the window or goes where you were going, such as the other
 task. If Qivo cannot save the text, the window stays open with it and says why.
 **Keep editing** still works while Qivo saves. A Team sync note offers **Send**
-in the same way while its window is open. A dialog that creates something, such
-as a new task, asks with **Keep editing** and **Discard** only. **Esc** in a description or comment
+in the same way while its window is open and its own **Send** can be pressed. A
+dialog that creates something, such as a new task, asks with **Keep editing**
+and **Discard** only. **Esc** in a description or comment
 editor, in its text or on its buttons, asks the same, and there **Discard**
 clears only that text and **Save** saves it as the editor's own **Save** does. Without
 changes, **Esc** leaves a comment you are editing, or leaves the description so
