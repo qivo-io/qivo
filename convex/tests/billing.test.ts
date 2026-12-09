@@ -767,6 +767,63 @@ describe('where checkout returns', () => {
   })
 })
 
+/* A customer who buys seats is a team in Polar, and Polar opens the portal
+ * for a team only as one of its members. */
+describe('Manage billing', () => {
+  async function polarAnswering(members: () => Response) {
+    const { t, f } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    const asked: unknown[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: { method: string; body?: string }) => {
+        asked.push(init?.body ? [url, JSON.parse(init.body)] : [url])
+        if (init?.method === 'GET' && url.includes('/members?')) return members()
+        if (init?.method === 'POST' && url.endsWith('/customer-sessions/'))
+          return new Response(
+            JSON.stringify({
+              customer_portal_url: 'https://sandbox.polar.sh/techqi/portal?session=one',
+            }),
+            { status: 201 },
+          )
+        throw new Error(`unexpected Polar call ${url}`)
+      }),
+    )
+    return { asked, org: f.org.id, open: () => as(t, f.admin).action(portal, { org_id: f.org.id }) }
+  }
+
+  it("opens Polar's portal as the member who owns the organization's team now", async () => {
+    const owner = uuid()
+    const { asked, org, open } = await polarAnswering(
+      () => new Response(JSON.stringify({ items: [{ id: owner, role: 'owner' }] })),
+    )
+    expect(await open()).toEqual({ url: 'https://sandbox.polar.sh/techqi/portal?session=one' })
+    expect(asked).toEqual([
+      [`https://sandbox-api.polar.sh/v1/customers/external/${org}/members?role=owner&limit=1`],
+      [
+        'https://sandbox-api.polar.sh/v1/customer-sessions/',
+        {
+          external_customer_id: org,
+          member_id: owner,
+          return_url: 'https://qivo.test/app/testbed/settings/org-billing',
+        },
+      ],
+    ])
+  })
+
+  it.each([
+    ['a refusal that a new try cannot change', 403, /Contact support@qivo\.io so we can help\.$/],
+    ['a failure of Polar', 503, /Try again later\.$/],
+    ['a timeout that Polar reports', 408, /Try again later\.$/],
+    ['a rate limit', 429, /Try again later\.$/],
+  ])('says what to do after %s, and asks for no portal', async (_, status, said) => {
+    const { asked, open } = await polarAnswering(() => new Response('{}', { status }))
+    const refusal = await expectRefusal(open(), 'rule', said)
+    expect(refusal.data.message).toMatch(/^Polar could not open the customer portal\. /)
+    expect(asked).toHaveLength(1)
+  })
+})
+
 describe('the plan writers behind the operator actions', () => {
   /* createPlan and connectPlan refuse demo mode, and the dashboard and
    * deploy keys can run these mutations without them. */

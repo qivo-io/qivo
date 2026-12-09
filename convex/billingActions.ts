@@ -309,10 +309,28 @@ export const portal = orgAction({
   args: {},
   handler: async (ctx): Promise<{ url: string }> => {
     require(billingEnabled() && polarConfigured(), rule('Billing is not available yet.'))
-    return await createPolarPortal({
-      externalCustomerId: ctx.orgId,
-      returnUrl: billingUrl(ctx.org_slug),
-    })
+    try {
+      return await createPolarPortal({
+        externalCustomerId: ctx.orgId,
+        returnUrl: billingUrl(ctx.org_slug),
+      })
+    } catch (error) {
+      if (!(error instanceof PolarError)) throw error
+      console.error('[billing] Polar did not open the customer portal', {
+        code: error.code,
+        status: error.status,
+      })
+      // No status means that no answer came. Polar answers any other status
+      // under 500 the same way each time, except a timeout and a rate limit.
+      const passing =
+        error.code === 'unavailable' &&
+        (error.status === undefined || error.status >= 500 || [408, 429].includes(error.status))
+      throw rule(
+        passing
+          ? 'Polar could not open the customer portal. Try again later.'
+          : 'Polar could not open the customer portal. Contact support@qivo.io so we can help.',
+      )
+    }
   },
 })
 

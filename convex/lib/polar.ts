@@ -439,9 +439,23 @@ export async function createPolarPortal(input: {
   externalCustomerId: string
   returnUrl: string
 }): Promise<{ url: string }> {
+  const externalCustomerId = string(input.externalCustomerId)
+  // A customer with a seat-based subscription is a team, and Polar opens the
+  // portal for a team only as a named member (422 without one). The team can
+  // hand its ownership on in the portal and remove any other member, so the
+  // owner is read each time instead of remembered.
+  const members = object(
+    await request(
+      `/customers/external/${encodeURIComponent(externalCustomerId)}/members?role=owner&limit=1`,
+    ),
+  )
+  if (!Array.isArray(members.items) || members.items.length !== 1) return invalid()
+  const owner = object(members.items[0])
+  if (owner.role !== 'owner') return invalid()
   const result = object(
     await request('/customer-sessions/', 'POST', {
-      external_customer_id: string(input.externalCustomerId),
+      external_customer_id: externalCustomerId,
+      member_id: uuid(owner.id),
       return_url: string(input.returnUrl, 2083),
     }),
   )
