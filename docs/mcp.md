@@ -495,10 +495,10 @@ requested manual setup; agent keys give automation its own identity.
 - **OAuth approval.** A supported client opens Qivo's browser sign-in and
   consent screen, which shows the name the client registered, folded to one
   line and cut to 80 characters followed by `…` when it is longer. Approval
-  binds the client to the displayed home profile and organization. The
-  request names `qivo:read` and `qivo:write`, the scopes of the 401
-  challenge, and `offline_access` when the client adds it for automatic
-  renewal (see [OAuth protocol and deployment](#oauth-protocol-and-deployment));
+  binds the client to the displayed home profile and organization. A client
+  that follows the 401 challenge requests `qivo:read` and `qivo:write`, and
+  it adds `offline_access` for automatic renewal
+  (see [OAuth protocol and deployment](#oauth-protocol-and-deployment));
   the person can turn off **Allow changes** to approve reading only. Opaque
   access tokens (`qvo_…`) go directly to the client, and so do rotating
   refresh tokens (`qvr_…`) when the request named `offline_access`. Delete
@@ -856,9 +856,9 @@ the range.
 
 For an OAuth-capable remote MCP client, add `https://api.qivo.io/mcp` and start
 its browser authorization flow. Qivo asks the person to sign in and approve
-the named client, organization and requested access. The request includes
-reading and changes, and automatic renewal when the client asks for it
-(`offline_access`). **Allow changes** starts checked for a write request;
+the named client, organization and requested access. A client that follows
+the 401 challenge requests reading and changes, and automatic renewal when it
+adds `offline_access`. **Allow changes** starts checked for a write request;
 turning it off narrows access to reading only.
 The client handles code exchange and credential storage; users do not paste
 secrets. The app name is
@@ -1073,15 +1073,21 @@ recommends, neither the challenge nor the protected-resource metadata names
 is no scope of the resource. The authorization server metadata lists it in
 `scopes_supported`. A client adds `offline_access` to the scope of its
 authorization request to get a refresh token and keep renewing access after
-the browser session that approved the connection ends. It may add it
-whatever scope it registered with. A client that requests the challenge's
-scope alone gets an access token and no refresh token. That token works for
-at most one hour, and stops sooner when the browser session that approved it
-ends, such as at sign-out. The client then needs a new approval. Earlier
-releases named `offline_access` in the challenge too, so a client that copied
-the challenge's scope got a refresh token without adding it. Such a client
-must now add `offline_access` itself. A connection approved before keeps its
-refresh token and renews as before.
+the browser session that approved the connection ends. A registration made
+at the registration endpoint holds `offline_access` whatever scope it named.
+If a request that adds `offline_access` is refused with `invalid_scope`, the
+client's stored registration lacks it, and the client registers again.
+
+A client that requests the challenge's scope alone gets an access token and
+no refresh token. That token works for at most one hour, and stops sooner
+when the person signs out of the browser session that approved it. The
+client then needs a new approval, which makes a new connection. The earlier
+connection stays in the person's list, and its webhook subscriptions keep
+getting events, until the person deletes it. A connection whose
+authorization request named `offline_access` keeps renewing with its refresh
+token, unless its client names a `scope` without `offline_access` on a
+refresh, as a client does that sends the challenge's scope on a refresh. The
+paragraph on signing out below says what such a refresh gives up.
 
 Authorization sends a login that belongs to no organization to the consent
 page, which says why and what to do next. Consent refuses such a login, or

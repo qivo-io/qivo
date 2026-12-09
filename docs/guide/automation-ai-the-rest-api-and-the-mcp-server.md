@@ -192,14 +192,17 @@ administrator the [Microsoft sign-in and administrator approval guide](./microso
 After approval, restart the assistant's connection flow. Microsoft approval
 and the assistant's Qivo access approval are separate steps.
 
-The assistant asks for reading and changes, and it can also ask for automatic
-renewal, which keeps the connection working after you sign out of Qivo. The
-consent screen lists what it asks for, and automatic renewal reads **Renew
-access automatically.** there. Without automatic renewal the connection stops
-after at most an hour, or sooner when you sign out of Qivo in that browser,
-and the assistant then needs your approval again. Approve only a connection
-you started in the intended assistant; the client supplies its displayed app
-name, and Qivo shows at most its first 80 characters.
+An assistant usually asks for reading and changes, and it can also ask for
+automatic renewal, which keeps its access working after you sign out of Qivo.
+The consent screen lists what it asks for, and automatic renewal reads
+**Renew access automatically.** there. Without automatic renewal the
+assistant's access ends after at most an hour, or sooner when you sign out of
+Qivo in that browser, and it then needs your approval again. Each approval
+adds a connection to **Connected apps**. An earlier connection stays in that
+list, and its task event subscriptions keep working, until you delete it.
+Approve only a connection you started in the intended assistant; the client
+supplies its displayed app name, and Qivo shows at most its first 80
+characters.
 
 Manage connections in **Settings → Your preferences → MCP access → Connected
 apps**. The list shows your newest connections first, 25 at a time, and

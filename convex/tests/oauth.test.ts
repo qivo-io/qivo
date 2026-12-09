@@ -827,7 +827,7 @@ describe('OAuth provider and MCP integration', () => {
     )
   })
 
-  it('gives a client that requests only the challenge scope no refresh token, so its access ends with the approving session', async () => {
+  it('gives a client that requests only the challenge scope no refresh token, and its access ends at sign-out', async () => {
     const f = await fixture()
     const scopes = await initialScopes(f.t)
     const request = await authorization(f, await register(f, scopes), scopes)
