@@ -2001,7 +2001,8 @@ function mendPart(p, step) {
 
 async function newPartPage(p, step) {
   try {
-    await p.page.close().catch(() => {})
+    // bounded, as a page that leavePart could not close would hold the plan
+    await within(p.page.close(), 30_000, 'the page did not close in 30 s').catch(() => {})
     p.page = await partPage(p)
     p.lost = false
     say('NOTE', 'parts', `a part's page was lost, so it took a new one before ${step.name}`)
@@ -2124,7 +2125,9 @@ async function openParts(count) {
 
 /** Closes the parts beside the main part. */
 async function closeParts(parts) {
-  for (const p of parts) if (p !== mainPart) await p.context.close().catch(() => {})
+  for (const p of parts)
+    if (p !== mainPart)
+      await within(p.context.close(), 30_000, 'the context did not close in 30 s').catch(() => {})
 }
 
 /** Starts the loopback OAuth callback. Codes stay in memory. */
