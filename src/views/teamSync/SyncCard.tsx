@@ -592,9 +592,10 @@ export function MentionCtl({
       })
     })
   }
-  // the question's Send, which both leases carry, so it sends once
+  // the question's Send, which both leases carry, so it sends once. Only
+  // the open window shows why a send was refused.
   const sendLatest = useLatest(send)
-  const sendNote = ready ? sendLatest : undefined
+  const sendNote = ready && open ? sendLatest : undefined
   // a Discard throws the note away and closes the window, even while its
   // card stays on the page, hidden in a kept Team sync (components/KeptView)
   useUnsaved(

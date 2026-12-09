@@ -379,6 +379,23 @@ describe('the Team sync @ window', () => {
     expect(question()).toBeNull()
   })
 
+  it('offers no Send for a kept note whose window is closed', async () => {
+    const { createUnsentScope } = await import('../../lib/leaveGuard')
+    const { closeOrAsk } = await import('../../lib/discardQuestion')
+    const page = createUnsentScope()
+    await write('Can you check the soak report?', vi.fn(), page)
+    await pressSend()
+    await toggle()
+    await act(async () => writes[0].reject(new ConvexError({ code: 'rule', message: RULE })))
+    expect(windowOpen()).toBe(false)
+    await act(async () => {
+      closeOrAsk([page], vi.fn())
+      await pastCloseTicks()
+    })
+    expect(question()).toBe('Discard your unsent note?')
+    expect(document.querySelector('[data-discard-save]')).toBeNull()
+  })
+
   it('asks before closing with a note that was neither sent nor kept', async () => {
     await write('Can you check the soak report?', vi.fn())
     await toggle()

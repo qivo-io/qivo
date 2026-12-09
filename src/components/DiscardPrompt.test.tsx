@@ -118,6 +118,31 @@ describe('closing a window with unsent text', () => {
     expect(buttons()).toEqual(['Keep editing', 'Discard', 'Save'])
   })
 
+  it('holds the window while a save from the question is awaited', async () => {
+    let answer: (saved: boolean) => void = () => {}
+    const save = {
+      run: () => new Promise<boolean>((resolve) => (answer = resolve)),
+      verb: 'save' as const,
+    }
+    const go = vi.fn()
+    const back = vi.fn()
+    const release = scope.hold('comment', undefined, save)
+    await close(go)
+    await press('[data-discard-save]')
+    // the holder's lease ends as its save goes out
+    release()
+    expect(scope.held()).toEqual(['comment'])
+    expect(await close(back)).toBe(false)
+    expect(buttons()).toEqual(['Keep editing', 'Discard', 'Saving…'])
+    await act(async () => {
+      answer(true)
+      await vi.runAllTimersAsync()
+    })
+    expect(go).toHaveBeenCalledTimes(1)
+    expect(back).not.toHaveBeenCalled()
+    expect(scope.held()).toEqual([])
+  })
+
   it('does not close for a save that answers after Keep editing', async () => {
     const answers: ((saved: boolean) => void)[] = []
     const save = {

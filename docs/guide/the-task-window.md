@@ -95,7 +95,7 @@ Qivo says the comment was discarded. Closing the task, or opening another task
 in its window, while a comment, a description edit or a title edit is still
 unsent asks first, and offers **Save** when it asks only about comments and the
 description ([App updates](./qivo-in-one-minute.md#app-updates)). With **Save**,
-a comment is saved before the task closes or the other task opens. If the comments cannot load, for example
+the text is saved before the task closes or the other task opens. If the comments cannot load, for example
 after you are signed out or lose access to the organization, the thread says
 so with **Retry** instead of looking empty, and the comments already on screen
 stay. A task that was deleted or hidden from you shows an empty thread

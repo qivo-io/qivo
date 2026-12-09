@@ -159,7 +159,7 @@ task. If Qivo cannot save the text, the window stays open with it and says why.
 in the same way. A dialog that creates something, such as a new task, asks with
 **Keep editing** and **Discard** only. **Esc** in a description or comment
 editor, in its text or on its buttons, asks the same, and there **Discard**
-clears only that text and **Save** saves it and leaves you in the editor. Without
+clears only that text and **Save** saves it as the editor's own **Save** does. Without
 changes, **Esc** leaves a comment you are editing, or leaves the description so
 the next **Esc** closes the window. A dialog's **Cancel** and an editor's
 **Discard changes** throw the text away without asking. A field that saves when

@@ -336,6 +336,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const [linkPop, setLinkPop] = useState<LinkPop | null>(null)
   const [headMenu, setHeadMenu] = useState(false)
   const [dirty, setDirty] = useState(false)
+  // comment mode: the draft holds no text, which commit refuses unsaid
+  const [blank, setBlank] = useState(false)
   useUpdateBlocker(dirty || linkPop?.mode === 'create')
   const dirtyRef = useRef(false)
   // comment mode: a commit the server has not answered yet (see commit)
@@ -365,6 +367,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     const d = !!ed && !ed.isDestroyed && !!base && !ed.state.doc.eq(base)
     dirtyRef.current = d
     setDirty(d)
+    setBlank(!!ed && !ed.isDestroyed && !ed.state.doc.textContent.trim() && !serialize(ed).trim())
   }
   const refreshDirtyRef = useRef(refreshDirty)
   refreshDirtyRef.current = refreshDirty
@@ -746,8 +749,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     },
   })
 
-  /* Saves the draft and answers whether it is saved. A description counts
-     as saved once it goes out, a comment once the server answers. */
+  /* Saves the draft and answers whether the server saved it. */
   const commit = (): boolean | Promise<boolean> => {
     const ed = editorRef.current
     if (!ed) return false
@@ -821,6 +823,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     }
     if (issueKey === null) return false
     const text = serialize(ed)
+    let saved: boolean | Promise<boolean> = true
     if (text !== canonRef.current) {
       // no-op otherwise (undo-back-to-original too)
       const refusal = textRefusal(LIMITS.description, text)
@@ -852,7 +855,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       // description saves decide their lifetime, never this editor's reap
       const entering = sessionUploadsRef.current.filter((id) => text.includes(id))
       sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => !text.includes(id))
-      P.updateIssue(
+      saved = P.updateIssue(
         issueKey,
         { description: text || null },
         {
@@ -874,7 +877,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // would also yank the caret to the doc start.
     committedDocRef.current = ed.state.doc
     refreshDirty()
-    return true
+    return saved
   }
 
   const commitRef = useRef(commit)
@@ -884,7 +887,13 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // counts in the window's question and in this editor's own, which Escape
   // asks before it throws the draft away.
   const save = useLatest(() => commitRef.current())
-  useUnsaved(dirty && !sending, isComment ? 'comment' : 'description', draft, undefined, save)
+  useUnsaved(
+    dirty && !sending,
+    isComment ? 'comment' : 'description',
+    draft,
+    undefined,
+    isComment && blank ? undefined : save,
+  )
 
   const revert = () => {
     const ed = editorRef.current

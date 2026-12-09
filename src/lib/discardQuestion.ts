@@ -25,6 +25,8 @@ export type Ask = {
 
 let asking: Ask | null = null
 let saving = false
+// ends the leases saveAndClose holds while its saves are awaited
+let endSaving: (() => void) | null = null
 // the field focus returns to once the question closes, unless Discard or a
 // Save that ran the close
 let returnTo: HTMLElement | null = null
@@ -47,6 +49,8 @@ const show = (next: Ask | null) => {
   if (next) returnTo = next.field
   asking = next
   saving = false
+  endSaving?.()
+  endSaving = null
   notify()
 }
 export const subscribe = (listener: () => void) => {
@@ -111,12 +115,14 @@ export function unsentList(what: readonly string[]) {
     only after Discard, or after a Save that left nothing unsent. `saved`
     runs in place of `go` after such a Save. Null keeps everything as it is
     and returns focus to the field, for a question whose Discard only clears
-    the text, as Escape in an editor asks. */
+    the text, as Escape in an editor asks. While the question waits for its
+    saves, it answers false and runs nothing. */
 export function closeOrAsk(
   scopes: readonly (UnsentScope | null | undefined | false)[],
   go: () => void,
   saved: (() => void) | null = go,
 ): boolean {
+  if (saving) return false
   const live = scopes.filter((scope): scope is UnsentScope => !!scope)
   if (!heldIn(live).length) {
     go()
@@ -173,10 +179,18 @@ export function discardAndClose(ask: Ask) {
 export function saveAndClose(ask: Ask) {
   if (asking !== ask || saving || !ask.saves) return
   saving = true
+  // A save on its way ends its holder's lease. These hold the windows until
+  // the answers, so a Back meanwhile is refused as before the Save.
+  const holds = ask.scopes.map((scope) => scope.hold(ask.what[0]))
+  endSaving = () => {
+    for (const release of holds) release()
+  }
   notify()
   const settle = (allSaved: boolean) =>
     afterRenders(() => {
       if (asking !== ask) return
+      endSaving?.()
+      endSaving = null
       if (!allSaved || heldIn(ask.scopes).length || !ask.saved) return show(null)
       returnTo = null
       show(null)

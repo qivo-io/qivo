@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { TiptapEditorHTMLElement } from '@tiptap/core'
 import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -268,6 +269,41 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     expect(description.getText()).toBe('Measure the drift. Twice.')
     // back in the text, as after Keep editing
     await vi.waitFor(() => expect(description.view.hasFocus()).toBe(true))
+  })
+
+  it('keeps the window and the description when the server refuses the save from the question', async () => {
+    await open()
+    let refuse: (error: unknown) => void = () => {}
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'issues:update'
+        ? new Promise((_resolve, reject) => {
+            refuse = reject
+          })
+        : Promise.resolve(null),
+    )
+    const description = await editDescription()
+    await close()
+    await press('[data-discard-save]')
+    // the window waits for the server's answer
+    expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+    expect(question()).toBe('Save your description?')
+    expect(onClose).not.toHaveBeenCalled()
+    await act(async () => refuse(new ConvexError({ code: 'rule', message: 'A sample rule.' })))
+    await vi.waitFor(() => expect(question()).toBeNull())
+    expect(onClose).not.toHaveBeenCalled()
+    expect(description.getText()).toBe('Measure the drift. Twice.')
+    // unsaved again, so the next close asks
+    await close()
+    expect(question()).toBe('Save your description?')
+  })
+
+  it('offers no Save for a comment that holds only spaces', async () => {
+    await open()
+    const composer = await editorOf('Leave a comment')
+    await act(async () => composer.commands.insertContent({ type: 'text', text: '   ' }))
+    await close()
+    expect(question()).toBe('Discard your unsent comment?')
+    expect(document.querySelector('[data-discard-save]')).toBeNull()
   })
 
   it('closes without asking when nothing was typed, or the typed text was removed', async () => {
