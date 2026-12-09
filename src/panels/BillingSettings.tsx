@@ -3,7 +3,7 @@ import { PageTitle, SettingsField, SettingsSection } from '@/components/settings
 import { Button } from '@/components/ui/button'
 import type { ApiAccessEntry } from '@/lib/apiAccess'
 import { billingDate, billingError, PAYMENT_WAITING } from '@/lib/billingDisplay'
-import { checkoutFailure, clearCheckoutFailure, waitingForPayment } from '@/lib/checkoutLanding'
+import { checkoutFailure, clearCheckoutFailure, useWaitingForPayment } from '@/lib/checkoutLanding'
 import { convex } from '@/lib/convex'
 import { DEMO_MODE, WORKSPACE_SIGNUP_URL } from '@/lib/demoMode'
 import { holdUnsaved } from '@/lib/leaveGuard'
@@ -96,6 +96,7 @@ function LiveBillingSettings({
   )
   const summary = details.value
   const summaryError = details.state === 'failed' ? billingError(details.error) : ''
+  const waiting = useWaitingForPayment(P.org.slug, summary?.status)
 
   // API usage changes with every machine call. Read the figures once on
   // opening and on each Refresh (billing.usageFigures), rather than keeping
@@ -211,7 +212,7 @@ function LiveBillingSettings({
           {`Payment could not be opened. ${openFailure}`}
         </p>
       )}
-      {waitingForPayment(P.org.slug, summary?.status) && (
+      {waiting && (
         <p role="status" className="mb-4 text-sm text-text-2">
           {PAYMENT_WAITING}
         </p>

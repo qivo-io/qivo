@@ -442,9 +442,15 @@ export function AuthGate() {
   /* initStore returns null only when this login genuinely holds no seat, and
      THROWS when the load failed. Conflating the two would answer a network
      blip with "create your organization" — an invitation to a duplicate
-     tenant for someone who already has one. `toBilling` opens Billing for
-     the new organization `createdOrgId` while it needs a subscription. */
-  async function load(createdOrgId?: string, knownSession?: SessionResult, toBilling = true) {
+     tenant for someone who already has one. `landing` says where the new
+     organization `createdOrgId` opens. `status` opens Billing when the
+     billing status says it needs a subscription, `billing` opens Billing,
+     and `workspace` the workspace. */
+  async function load(
+    createdOrgId?: string,
+    knownSession?: SessionResult,
+    landing: 'status' | 'billing' | 'workspace' = 'status',
+  ) {
     if (!mounted.current || signingOut.current) return
     const attempt = ++loadAttempt.current
     reloadAfterCodeFailure.current = false
@@ -476,12 +482,15 @@ export function AuthGate() {
       if (storeResult.status === 'rejected') throw storeResult.reason
       const ok = storeResult.value
       if (attempt !== loadAttempt.current) return
-      if (toBilling && createdOrgId && P.org.id === createdOrgId && !connection) {
-        const billing = await withinRequestBudget(() =>
-          convex.query(api.billing.status, { org_id: createdOrgId }),
-        ).catch(() => null)
+      if (landing !== 'workspace' && createdOrgId && P.org.id === createdOrgId && !connection) {
+        const billing =
+          landing === 'billing'
+            ? null
+            : await withinRequestBudget(() =>
+                convex.query(api.billing.status, { org_id: createdOrgId }),
+              ).catch(() => null)
         if (attempt !== loadAttempt.current) return
-        if (billing?.enabled && !billing.writable) {
+        if (landing === 'billing' || (billing?.enabled && !billing.writable)) {
           history.replaceState(
             null,
             '',
@@ -994,27 +1003,23 @@ export function AuthGate() {
     flushSync(() => setCreated(true))
     // nothing goes on for a login that a sign-out under way leaves
     if (signingOut.current) return
+    /* The price shows only where creating an organization goes on to
+       payment, and createOrganization enrolls it on that plan with no
+       subscription yet (model/billing.ts enrollOrganization), so it needs
+       one. The checkout action refuses whatever should not open. */
     if (price) {
-      const billing = await withinRequestBudget(() =>
-        convex.query(api.billing.status, { org_id: createdOrgId }),
-      ).catch(() => null)
-      if (signingOut.current) return
-      if (billing?.enabled && !billing.writable) {
-        await openCheckout(createdOrgId)
-        setOpeningPayment(false)
-        setBusy(false)
-        return
-      }
-    }
-    await load(createdOrgId)
+      await openCheckout(createdOrgId)
+      setOpeningPayment(false)
+    } else await load(createdOrgId)
     setBusy(false)
   }
 
   /* Sends the browser to the checkout of the organization `orgId` the form
-     created, keeping the form busy until the page leaves. Without checkout
-     the workspace opens on Billing, which says why. The desktop app opens
-     checkout in the system browser and stays, so it opens the workspace,
-     whose banner says editing waits for the subscription. */
+     created, keeping the form busy until the page leaves. Whenever it does
+     not leave, the workspace opens on Billing, which says why when checkout
+     refused or did not answer. The desktop app opens checkout in the system
+     browser and stays, so it opens the workspace, whose banner says editing
+     waits for the subscription. */
   async function openCheckout(orgId: string) {
     setOpeningPayment(true)
     let opened: FunctionReturnType<typeof api.billingActions.checkout>
@@ -1036,7 +1041,7 @@ export function AuthGate() {
             ? billingError(cause)
             : 'Try again in a moment.',
       )
-      await load(orgId)
+      await load(orgId, undefined, 'billing')
       return
     }
     // never the checkout of the login a sign-out under way leaves
@@ -1048,7 +1053,7 @@ export function AuthGate() {
       history.replaceState(null, '', `/app/${encodeURIComponent(opened.slug)}/settings/org-billing`)
     location.assign(opened.url)
     if (!desktop) await stillHereAfterLeaving()
-    await load(orgId, undefined, !desktop)
+    await load(orgId, undefined, desktop ? 'workspace' : 'billing')
   }
 
   /* Signs out and reloads. The sign-out holds in this browser whatever the

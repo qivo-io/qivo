@@ -4,6 +4,8 @@
    and a Google or Microsoft sign-in in this tab, for CHECKOUT_RETURN_MS.
    The reason lasts until the page reloads. */
 
+import { useEffect, useState } from 'react'
+
 /** How long a finished checkout's return counts after the tab came back,
     so a payment that never confirms does not keep saying it waits. */
 export const CHECKOUT_RETURN_MS = 30 * 60_000
@@ -60,19 +62,32 @@ export function noteCheckoutReturn(segment: string) {
 export const returnedFromCheckout = (slug: string) =>
   current()?.segment === encodeURIComponent(slug)
 
-/** When the return of the organization with address `slug` stops counting,
-    in ms, or null when there is none. */
-export function checkoutReturnEnds(slug: string): number | null {
+/* When the return of the organization with address `slug` stops counting,
+   in ms, or null when there is none. */
+function returnEnds(slug: string): number | null {
   const found = current()
   return found?.segment === encodeURIComponent(slug) ? found.at + CHECKOUT_RETURN_MS : null
 }
 
 /** Whether the organization with address `slug`, whose subscription status
     is `status`, waits for Polar to confirm a checkout this tab came back
-    from: still in a status a checkout starts from, without a subscription
-    (`pending`) or after one ended (`canceled`). */
-export const waitingForPayment = (slug: string, status: string | undefined) =>
-  (status === 'pending' || status === 'canceled') && returnedFromCheckout(slug)
+    from, while still in a status a checkout starts from, without a
+    subscription (`pending`) or after one ended (`canceled`). Renders the
+    calling component again when the return stops counting, so what it says
+    ends with it also in a tab left alone. */
+export function useWaitingForPayment(slug: string, status: string | undefined): boolean {
+  const [, setLapsed] = useState(0)
+  const ends = returnEnds(slug)
+  useEffect(() => {
+    if (ends === null) return
+    const timer = window.setTimeout(
+      () => setLapsed((value) => value + 1),
+      Math.min(Math.max(ends - Date.now(), 0) + 1000, 2_147_483_647),
+    )
+    return () => window.clearTimeout(timer)
+  }, [ends])
+  return (status === 'pending' || status === 'canceled') && returnedFromCheckout(slug)
+}
 
 /** Forgets the return, once its confirmation has shown or it ran out. */
 export function endCheckoutReturn() {

@@ -681,11 +681,13 @@ describe('creating an organization', () => {
     expect(document.location.pathname).toBe('/app')
   })
 
-  it('opens Billing, which asks to check the connection, when checkout does not answer within 15 seconds', async () => {
+  it('opens Billing, which asks to check the connection, when checkout does not answer within 15 seconds, also with no billing status', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     signIn()
     billingOn()
     backend.answers['billingActions:checkout'] = () => new Promise(() => {})
+    // the connection that dropped answers no other read either
+    backend.answers['billing:status'] = () => new Promise(() => {})
     seatAfterCreate()
     await render()
     await create()
@@ -695,19 +697,15 @@ describe('creating an organization', () => {
     expect(checkoutFailure('org-new')).toBe('Check your connection, then try again.')
   })
 
-  it('leaves the form when the status read after the create does not answer within 15 seconds', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  it('with a price opens checkout without waiting for the billing status', async () => {
     signIn()
     billingOn()
     backend.answers['billing:status'] = () => new Promise(() => {})
     seatAfterCreate()
     await render()
+    stubLocation()
     await create()
-    await vi.waitFor(() => expect(buttonNamed('Creating…')).toBeDefined())
-    await act(async () => vi.advanceTimersByTimeAsync(15_000))
-    await vi.waitFor(() => expect(planner.initStore).toHaveBeenCalledTimes(2))
-    expect(field('organization-name')).toBeNull()
-    expect(checkouts()).toEqual([])
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(CHECKOUT))
   })
 
   it.each([

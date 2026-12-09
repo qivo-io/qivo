@@ -163,6 +163,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   Reflect.deleteProperty(document, 'visibilityState')
 })
@@ -404,4 +405,21 @@ describe('Billing after a checkout', () => {
       )
     },
   )
+
+  it('stops waiting for the payment confirmation 30 minutes after the tab came back, also left alone', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    shown = { ...DETAILS, status: 'pending', writable: false }
+    noteCheckoutReturn('acme')
+    await open()
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    const waiting = () => container.textContent?.includes('Waiting for payment confirmation.')
+    expect(waiting()).toBe(true)
+    await act(async () => vi.advanceTimersByTimeAsync(30 * 60_000 - 1_000))
+    expect(waiting()).toBe(true)
+    await act(async () => vi.advanceTimersByTimeAsync(2_000))
+    expect(waiting()).toBe(false)
+    expect(container.querySelector('[data-billing-status]')?.textContent).toBe(
+      'Subscription required',
+    )
+  })
 })

@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { billingDate, PAYMENT_WAITING } from '@/lib/billingDisplay'
 import {
-  checkoutReturnEnds,
   endCheckoutReturn,
   returnedFromCheckout,
-  waitingForPayment,
+  useWaitingForPayment,
 } from '@/lib/checkoutLanding'
 import { convex } from '@/lib/convex'
 import { DEMO_MODE } from '@/lib/demoMode'
@@ -78,21 +77,9 @@ export function BillingNotice({
     return () => window.clearTimeout(timer)
   }, [status?.complimentary_until, status?.writable, refresh])
 
-  // the waiting sentence ends with the return's time limit, also in a tab
-  // left alone
-  const [, setLapsed] = useState(0)
-  const waitEnds = checkoutReturnEnds(orgSlug)
-  useEffect(() => {
-    if (waitEnds === null) return
-    const timer = window.setTimeout(
-      () => setLapsed((value) => value + 1),
-      Math.min(Math.max(waitEnds - Date.now(), 0) + 1000, 2_147_483_647),
-    )
-    return () => window.clearTimeout(timer)
-  }, [waitEnds])
+  const waiting = useWaitingForPayment(orgSlug, status?.status)
 
   if (hidden) return null
-  const waiting = waitingForPayment(orgSlug, status?.status)
   if (status?.deletion)
     return (
       <DeletionNotice
