@@ -2944,7 +2944,8 @@ export const projectDeleteRoute = (current) =>
 
 /** Deletes a project of the run with the app's own store, which takes its
  *  sub-projects, tasks, comments, files, grants and milestones, then waits
- *  until REST no longer finds it. It goes the way projectDeleteRoute
+ *  until REST no longer finds it. It shows the app first when the page has
+ *  none (inApp), as a step's cleanup can run before the step's own load. It goes the way projectDeleteRoute
  *  answers, by the organization `shown` names (P.removeProject's third
  *  argument), Nora's home one unless it says another. A direct delete that
  *  fails leaves the project as it was, live or archived, where the
@@ -2960,8 +2961,7 @@ async function deleteProjectInApp(cred, project, shown) {
     const archived = await rest(cred, 'GET', `/projects/${project.id}`)
     expect(archived.json?.archived === true, `${project.name} did not archive`)
   }
-  const removed = await evaluate(
-    app,
+  const removed = await inApp(
     ([id, orgId]) =>
       window.PLANNER.removeProject(id, undefined, { orgId: orgId ?? window.PLANNER.homeOrg }),
     [project.id, shown?.orgId ?? null],
@@ -3116,14 +3116,15 @@ const deletedName = (row) =>
  *  her home organization as its scope, kind `kind` (All, Projects or Tasks)
  *  and `search`, and waits for its answer. It answers null once the page
  *  shows them, or the reason, safe to print, why this deployment has no
- *  such page to read: an app without Delete now in its store, or a page
- *  whose rows carry no title marks (before the release after v0.1.161),
- *  whose rows nobody could tell apart. Fails when the page does not show
+ *  such page to read: an app without Delete now in its store, read once
+ *  the page shows the app (inApp), or a page whose rows carry no title
+ *  marks (before the release after v0.1.161), whose rows nobody could
+ *  tell apart. Fails when the page does not show
  *  or does not take the scope, since an app that has Delete now has the
  *  page, and a page that fails to load is no missing feature. */
 async function openDeletedItems(kind, search) {
   const m = DELETED_ITEMS_MARKS
-  if (!(await evaluate(app, () => typeof window.PLANNER?.purgeDeletedItems === 'function')))
+  if (!(await inApp(() => typeof window.PLANNER?.purgeDeletedItems === 'function')))
     return 'the app has no Delete now'
   await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/settings/projects-deleted`, {
     waitUntil: 'domcontentloaded',
@@ -3785,10 +3786,10 @@ async function sweep(tag, label) {
 }
 
 /** Revokes (unless it already is) and deletes one of Nora's personal
- *  tokens through the app's store. Answers whether both were accepted. */
+ *  tokens through the app's store, which it shows first when the page has
+ *  none (inApp). Answers whether both were accepted. */
 async function removeTokenInApp(id, revoked) {
-  return await evaluate(
-    app,
+  return await inApp(
     async ({ id, revoked }) =>
       (revoked || (await window.PLANNER.revokeMcpToken(id))) &&
       (await window.PLANNER.deleteMcpToken(id)),
@@ -6269,7 +6270,7 @@ async function nameCapChecks() {
     // a failed read goes on to the check, so it cannot end the run
     if ((await name().catch(() => null)) === run.orgName) return
     await check('name-caps/app/organization-restored', async () => {
-      await evaluate(app, (name) => window.PLANNER.setOrg({ name }), run.orgName)
+      await inApp((name) => window.PLANNER.setOrg({ name }), run.orgName)
       expect(
         await until(async () => (await name()) === run.orgName),
         "Northstar's name was not restored",
@@ -7062,7 +7063,7 @@ async function labelMentionPickersCheck() {
         )
       for (const label of await mine())
         expect(
-          await evaluate(app, removeLabelInApp, {
+          await inApp(removeLabelInApp, {
             id: label.id,
             name: label.name,
             color: label.color,
@@ -8828,6 +8829,31 @@ async function inboxFeedCheck() {
 async function showApp() {
   await app.goto(`${cfg.appOrigin}/app/~/projects`, { waitUntil: 'domcontentloaded' })
   await app.waitForSelector('[data-all-nav]', { timeout: 60_000 })
+}
+
+/** Makes the calling part's page show the app, signed in, for a cleanup
+ *  that uses the app's store and may run on a page without it: after a
+ *  step failed before its own load of the app, or once the plan left the
+ *  page blank. A lost page is replaced first (mendPart), and a page whose
+ *  store knows no home organization loads the app (showApp). */
+async function appShown() {
+  const p = part()
+  await mendPart(p, { name: `the cleanup of ${stepStore.getStore()?.step.name ?? 'the run'}` })
+  if (p.lost) throw new Error("the part's page was lost, and no new page opened")
+  const signedIn = await evaluate(
+    app,
+    () => Boolean(window.PLANNER?.homeOrg),
+    undefined,
+    10_000,
+  ).catch(() => false)
+  if (!signedIn) await showApp()
+}
+
+/** `fn(arg)` in the app's store on the calling part's page, as evaluate
+ *  runs it, once the page shows the app (appShown). */
+async function inApp(fn, arg, ms) {
+  await appShown()
+  return await evaluate(app, fn, arg, ms)
 }
 
 /** Removes task `task`'s item from the Inbox page `page` shows, with its
@@ -12601,8 +12627,7 @@ async function purgeExportItem(itemId, gone, title) {
       return
     }
     const id = found.id
-    const outcome = await evaluate(
-      app,
+    const outcome = await inApp(
       (id) => window.PLANNER.purgeDeletedItems([{ id, org_id: window.PLANNER.homeOrg }]),
       id,
       60_000,

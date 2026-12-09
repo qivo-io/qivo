@@ -2147,8 +2147,9 @@ describe('staging check REST contract', () => {
     )
     expect(step).toContain('const names = [found.name, madeName]')
     // the app deletes each label as the REST row shows it, in the home
-    // organization, without waiting for the store, which holds no label
-    expect(step).toContain('evaluate(app, removeLabelInApp, {')
+    // organization, without waiting for the store, which holds no label,
+    // and shows itself first, as the cleanup can come before the step's load
+    expect(step).toContain('inApp(removeLabelInApp, {')
     expect(step).not.toContain('orgLabels')
     expect(check).toContain('function removeLabelInApp(label) {')
     expect(check).toContain('orgId: window.PLANNER.homeOrg,')
