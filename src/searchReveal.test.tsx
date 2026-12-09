@@ -675,7 +675,7 @@ describe("an Inbox row of another organization's task with the home task's id", 
       'the comment editor',
     )
     await act(async () => composer.chain().focus().insertContent('Rig calibrated').run())
-    const send = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Comment')
+    const send = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save')
     await act(async () => send?.click())
     expect(sentArgs('comments:create').map((args) => args.org_id)).toEqual([GUEST])
     // a title saved there goes to that organization's task through its own

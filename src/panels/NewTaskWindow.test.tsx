@@ -439,7 +439,7 @@ describe('the window of a task just created', { timeout: 30_000 }, () => {
     await enterIn(field)
     const update = sentArgs.filter((write) => write.name === 'issues:update')
     expect(update.map((write) => write.args.patch)).toEqual([{ title: 'Run the long soak test' }])
-    const post = buttonNamed('Comment')
+    const post = buttonNamed('Save')
     await act(async () => post?.click())
     const comment = sentArgs.filter((write) => write.name === 'comments:create')
     expect(comment.map((write) => [write.args.issue_id, write.args.body])).toEqual([

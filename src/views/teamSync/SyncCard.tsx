@@ -48,6 +48,7 @@ import {
   waitingLabel,
 } from '@/lib/teamSync'
 import { useUpdateBlocker } from '@/lib/updateSafety'
+import { useLatest } from '@/lib/useLatest'
 import { useMenuBackLayer, useMobileBackLayer } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
 import { fmtHours } from '@/lib/workload'
@@ -523,17 +524,9 @@ export function MentionCtl({
   // kept note holds back an app update even while the window is closed.
   const [kept, setKept] = useState(false)
   useUpdateBlocker((open || kept) && text.trim() !== '')
-  // a Discard throws the note away and closes the window, even while its
-  // card stays on the page, hidden in a kept Team sync (components/KeptView)
-  useUnsaved((open || kept) && text.trim() !== '', 'note', undefined, () => {
-    setKept(false)
-    setText('')
-    setOpen(false)
-  })
   // A note neither sent nor kept is gone once the window closes, so a close
   // asks first (DiscardPrompt), except the one Cancel or a saved note makes.
   const noteWindow = useUnsentScope()
-  useUnsaved(open && !kept && text.trim() !== '', 'note', noteWindow)
   // why the next close asks nothing: the note was saved, or Cancel or a
   // Discard let it go
   const letGo = useRef<'saved' | 'dropped' | null>(null)
@@ -560,7 +553,7 @@ export function MentionCtl({
   // the note is saved as a comment, so a comment's cap holds it
   const ready = !!person && text.trim() !== '' && !overLimit(LIMITS.comment, text) && !sending
   const send = () => {
-    if (!ready || !person) return
+    if (!ready || !person) return false
     // The press locks the window, then checks that the person can still be
     // mentioned (pickers.canOwn), and posts only on a current yes. The
     // window closes once the server saves the note. A refused one (the
@@ -571,7 +564,7 @@ export function MentionCtl({
     setSending(true)
     setLine(null)
     const body = mentionBody(person, text)
-    void P.ownerChecks({
+    return P.ownerChecks({
       task: { uuid: it.uuid, org: it.org },
       field: 'recipient',
       ids: [person.id],
@@ -584,17 +577,41 @@ export function MentionCtl({
         else if (answer?.state === 'refused') setLine(sentence(answer.message))
         else if (answer?.state === 'unavailable') setLine('This task is no longer available.')
         else setLine(`Couldn't check ${firstName(person.name)}. Press Send to try again.`)
-        return
+        return false
       }
-      void P.addComment(it.uuid, body).then((saved) => {
-        if (!saved) return setSending(false)
+      return P.addComment(it.uuid, body).then((saved) => {
+        if (!saved) {
+          setSending(false)
+          return false
+        }
         setKept(false)
         letGo.current = 'saved'
         close()
         onSent()
+        return true
       })
     })
   }
+  // the question's Send, which both leases carry, so it sends once. Only
+  // the open window shows why a send was refused.
+  const sendLatest = useLatest(send)
+  const sendNote = ready && open ? sendLatest : undefined
+  // a Discard throws the note away and closes the window, even while its
+  // card stays on the page, hidden in a kept Team sync (components/KeptView)
+  useUnsaved(
+    (open || kept) && text.trim() !== '',
+    'note',
+    undefined,
+    () => {
+      setKept(false)
+      setText('')
+      setOpen(false)
+    },
+    sendNote,
+    'send',
+  )
+  // the note in the window's own scope, for its close
+  useUnsaved(open && !kept && text.trim() !== '', 'note', noteWindow, undefined, sendNote, 'send')
   const cancel = () => {
     setKept(false)
     letGo.current = 'dropped'

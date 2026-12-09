@@ -24,7 +24,7 @@ import { useLatest } from './useLatest'
 
    A lease taken inside a window also counts in that window's UnsentScope,
    under a name such as "comment", so closing the window can ask before it
-   throws the text away (components/DiscardPrompt). */
+   throws the text away, or save it first (components/DiscardPrompt). */
 
 const leases = new Set<symbol>()
 // the leases of organization export saves (lib/orgExport.ts), so a
@@ -64,15 +64,24 @@ export function holdUnsaved(kind?: 'export'): () => void {
 /** Whether the only unsent work is an organization export's save. */
 export const onlyExportUnsaved = () => leases.size > 0 && exportLeases.size === leases.size
 
+/** A holder's own save of its unsent text, which the close's question
+    offers. `run` starts it as the holder's own button does, with that
+    button's refusals and messages, and answers whether the text is saved
+    or on its way as that button leaves it. The question runs each `run`
+    once, however many leases carry it. `verb` is the button's word. */
+export type UnsentSave = { run: () => boolean | Promise<boolean>; verb: 'save' | 'send' }
+
 /** The unsent text one window holds, so a close can ask first. A lease held
     in a window inside another one counts for both. */
 export type UnsentScope = {
   /** What the window holds unsent, such as "comment", each name once. */
   held: () => string[]
+  /** The saves of the leases behind held, or null when one of them has none. */
+  saves: () => UnsentSave[] | null
   /** Holds `what` until the answered function is called. `onDiscard` runs
       when a Discard on this window or one around it throws `what` away, for
       a holder that may outlive the close, so the text goes all the same. */
-  hold: (what: string, onDiscard?: () => void) => () => void
+  hold: (what: string, onDiscard?: () => void, save?: UnsentSave) => () => void
   /** Lets the close the person chose to discard go ahead, which can land a
       moment later, after a history step: the window, and every window
       inside it, reports nothing for DISCARD_MS, or until a new lease
@@ -95,22 +104,31 @@ export const DISCARD_MS = 1500
 
 /** A window's scope, inside `parent` when the window opens in another. */
 export function createUnsentScope(parent: UnsentScope | null = null): UnsentScope {
-  const own = new Map<symbol, { what: string; onDiscard?: () => void }>()
+  const own = new Map<symbol, { what: string; onDiscard?: () => void; save?: UnsentSave }>()
   let discardedAt: number | null = null
   let chosenAt: number | null = null
   const lasts = (at: number | null) => at !== null && Date.now() - at < DISCARD_MS
   const discarded = () => lasts(discardedAt) || !!parent?.discarded()
   return {
     held: () => (discarded() ? [] : [...new Set([...own.values()].map((lease) => lease.what))]),
+    saves: () => {
+      const saves: UnsentSave[] = []
+      if (discarded()) return saves
+      for (const { save } of own.values()) {
+        if (!save) return null
+        saves.push(save)
+      }
+      return saves
+    },
     discarded,
     chosen: () => lasts(chosenAt) || !!parent?.chosen(),
-    hold: (what, onDiscard) => {
+    hold: (what, onDiscard, save) => {
       const lease = Symbol()
-      own.set(lease, { what, onDiscard })
+      own.set(lease, { what, onDiscard, save })
       discardedAt = null
       chosenAt = null
       // the window around runs it, as a Discard there throws `what` away too
-      const outer = parent?.hold(what, onDiscard)
+      const outer = parent?.hold(what, onDiscard, save)
       return () => {
         own.delete(lease)
         outer?.()
@@ -140,12 +158,16 @@ export function useUnsentScope() {
     the lease out of it, for a lease that only the page's close warns about.
     `within` holds it in a scope of the component's own inside the window's
     (useUnsentScope). `onDiscard` runs when the person chooses Discard for
-    it (UnsentScope.hold). */
+    it (UnsentScope.hold). `save` and `verb` are the holder's own save
+    (UnsentSave), which the question offers; `save` must keep its identity
+    across renders (useLatest), or the lease begins again with each. */
 export function useUnsaved(
   unsaved: boolean,
   what: string | null = 'text',
   within?: UnsentScope,
   onDiscard?: () => void,
+  save?: UnsentSave['run'],
+  verb: UnsentSave['verb'] = 'save',
 ) {
   const windowScope = useContext(UnsentScopeContext)
   const scope = within ?? windowScope
@@ -153,12 +175,13 @@ export function useUnsaved(
   useLayoutEffect(() => {
     if (!unsaved) return
     const release = holdUnsaved()
-    const leave = what === null ? undefined : scope?.hold(what, discarded)
+    const leave =
+      what === null ? undefined : scope?.hold(what, discarded, save && { run: save, verb })
     return () => {
       release()
       leave?.()
     }
-  }, [unsaved, scope, what, discarded])
+  }, [unsaved, scope, what, discarded, save, verb])
 }
 
 /** Lets the page leave without the warning, for a reload the person chose

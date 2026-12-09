@@ -28,8 +28,9 @@ import { LIMITS } from '../../convex/lib/limits'
 import { roundReviewHours } from '../../convex/lib/review'
 import type { Writer } from '../store/fieldNotice'
 import { cleanName } from './fieldLimits'
-import { useUnsaved } from './leaveGuard'
+import { type UnsentSave, useUnsaved } from './leaveGuard'
 import { useUpdateBlocker } from './updateSafety'
+import { useLatest } from './useLatest'
 
 /** How a field shows its saved values and compares typed texts. */
 export type DraftForm<T> = {
@@ -275,13 +276,16 @@ export type DraftSave<T> = {
     warning's lease, named `what`, whose Discard drops the draft, and holds
     back a version reload. A save in flight holds both through the store
     (lib/updateSafety beginUpdateBlock and Convex's own count). `off`, for
-    a disabled field, shows the saved value and holds nothing. */
+    a disabled field, shows the saved value and holds nothing. `ownSave`,
+    for a field with a Save button of its own, is that button's save, which
+    the close's question offers (UnsentSave). */
 export function useSavedDraft<T>(
   key: string,
   saved: T,
   form: DraftForm<T>,
   what = 'text',
   off = false,
+  ownSave?: UnsentSave['run'],
 ) {
   const [state, dispatch] = useReducer(
     (s: DraftState<T>, a: DraftAction<T> | { type: 'reset'; key: string; value: T }) =>
@@ -308,7 +312,14 @@ export function useSavedDraft<T>(
   }, [key])
   const seq = useRef(0)
   const unsaved = !off && draftUnsaved(state, form)
-  useUnsaved(unsaved, what, undefined, () => dispatch({ type: 'discard', key: shown.current.key }))
+  const run = useLatest(() => ownSave?.() ?? false)
+  useUnsaved(
+    unsaved,
+    what,
+    undefined,
+    () => dispatch({ type: 'discard', key: shown.current.key }),
+    ownSave && run,
+  )
   useUpdateBlocker(unsaved)
   const conflictId = useId()
   return {

@@ -10,9 +10,10 @@ import { hasTooltip } from '@/lib/passEscapeOn'
    Save commits; blur retains drafts and dirty unmount discards with a
    toast, unless the person chose Discard. Escape, in the text or on the
    editor's controls (toolbar, link pop, buttons), closes popovers, then,
-   once the person confirms the discard (DiscardPrompt), reverts dirty
-   content and clears undo history so redo cannot resurrect reaped
-   attachments, and takes a comment out of edit mode. A clean editor blurs;
+   once the person chooses Discard in the question (DiscardPrompt), reverts
+   dirty content and clears undo history so redo cannot resurrect reaped
+   attachments, and takes a comment out of edit mode. Save there commits,
+   as the editor's own Save does. A clean editor blurs;
    from the controls the key then reaches the modal, from the text it waits
    for the next press. Toolbar mousedown preserves selection. Remote edits replace
    only unfocused clean documents; matching echoes advance committed refs to
@@ -69,6 +70,7 @@ import type { MdBlock, MdInline } from '../lib/md'
 import { MAX_PARSE, parseMd, sanitizeHref } from '../lib/md'
 import { astToMd } from '../lib/mdSerialize'
 import { beginUpdateBlock, useUpdateBlocker } from '../lib/updateSafety'
+import { useLatest } from '../lib/useLatest'
 import { P, textRefusal } from '../store/planner'
 import type { PMNode } from './descDoc'
 import { astToDoc, docToAst } from './descDoc'
@@ -271,15 +273,13 @@ export type DraftKeep = {
 /** Comment mode: commit goes to onCommit (the store's add/updateComment),
     not the issue description. onCommit resolves whether the server saved
     the text; the editor keeps the draft, locked, until it answers, and keeps
-    it after a refusal. `label` is the primary button ("Comment" for the
-    composer, "Save" for edit-in-place); `reset` clears the doc after a saved
+    it after a refusal. `reset` clears the doc after a saved
     commit (composer); `onClose` lets edit-in-place close on Esc/Discard and
     after a saved commit. `task` is the uuid of the task the comment goes
     to, where the editor names none (`issueKey` null), as the composer. */
 export type CommentMode = {
   onCommit: (text: string, keep: DraftKeep) => Promise<boolean>
   onClose?: () => void
-  label: string
   reset?: boolean
   task?: string
 }
@@ -336,16 +336,14 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const [linkPop, setLinkPop] = useState<LinkPop | null>(null)
   const [headMenu, setHeadMenu] = useState(false)
   const [dirty, setDirty] = useState(false)
+  // comment mode: the draft holds no text, which commit refuses unsaid
+  const [blank, setBlank] = useState(false)
   useUpdateBlocker(dirty || linkPop?.mode === 'create')
   const dirtyRef = useRef(false)
   // comment mode: a commit the server has not answered yet (see commit)
   const [sending, setSending] = useState(false)
-  // the description or comment typed here and not sent yet. One on its way
-  // is the store's to keep or report, so closing does not ask about it. It
-  // counts in the window's question and in this editor's own, which Escape
-  // asks before it throws the draft away.
+  // this editor's own scope of unsent text, which Escape asks about
   const draft = useUnsentScope()
-  useUnsaved(dirty && !sending, isComment ? 'comment' : 'description', draft)
   const sendingRef = useRef(false)
   // comment mode: whether this editor has unmounted, which Tiptap's own
   // isDestroyed reports only a tick later
@@ -369,6 +367,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     const d = !!ed && !ed.isDestroyed && !!base && !ed.state.doc.eq(base)
     dirtyRef.current = d
     setDirty(d)
+    setBlank(!!ed && !ed.isDestroyed && !ed.state.doc.textContent.trim() && !serialize(ed).trim())
   }
   const refreshDirtyRef = useRef(refreshDirty)
   refreshDirtyRef.current = refreshDirty
@@ -750,23 +749,24 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     },
   })
 
-  const commit = () => {
+  /* Saves the draft and answers whether the server saved it. */
+  const commit = (): boolean | Promise<boolean> => {
     const ed = editorRef.current
-    if (!ed) return
+    if (!ed) return false
     const cm = commentRef.current
     if (cm) {
-      if (sendingRef.current) return // one commit at a time
+      if (sendingRef.current) return false // one commit at a time
       const text = serialize(ed)
-      if (!text.trim()) return // an empty comment isn't a thing — Discard is the way out
+      if (!text.trim()) return false // an empty comment isn't a thing, Discard is the way out
       // the server's caps, on the trimmed text the store sends; refusing
       // here keeps the draft and the edit mode
       const refusal = textRefusal(LIMITS.comment, text)
       if (refusal) {
         toast(refusal)
-        return
+        return false
       }
       // while edits are paused (snapshot trouble) the draft and edit mode stay
-      if (P.refusePausedEdit()) return
+      if (P.refusePausedEdit()) return false
       // The draft stays until the server answers, locked so nothing typed
       // meanwhile is cleared with it. A refusal (a body over the length cap,
       // lost access, a deleted task) keeps it dirty for another try.
@@ -778,7 +778,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       rebaseRef.current = false
       // the task it goes to, whose create the server may still refuse
       const task = cm.task ?? taskUuid
-      void cm.onCommit(text, draftKeep(ed, rawRef.current)).then((saved) => {
+      return cm.onCommit(text, draftKeep(ed, rawRef.current)).then((saved) => {
         sendingRef.current = false
         setSending(false)
         if (closedRef.current || ed.isDestroyed) {
@@ -787,7 +787,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           // whose create the server refused went with the task, which the
           // create's refusal said already (P.refusedCreate).
           if (!saved && !(task && P.refusedCreate(task))) toast('Unsaved comment discarded')
-          return
+          return saved
         }
         ed.setEditable(true, false)
         // back to the text unless the reader has moved on meanwhile
@@ -799,7 +799,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           // and become the baseline. The rollback's own render reconciles,
           // and moves a kept draft's baseline (rebaseRef).
           if (idle) ed.commands.focus()
-          return
+          return false
         }
         if (cm.reset) {
           // composer: posting clears the field for the next comment
@@ -818,11 +818,12 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           refreshDirtyRef.current()
           cm.onClose?.()
         }
+        return true
       })
-      return
     }
-    if (issueKey === null) return
+    if (issueKey === null) return false
     const text = serialize(ed)
+    let saved: boolean | Promise<boolean> = true
     if (text !== canonRef.current) {
       // no-op otherwise (undo-back-to-original too)
       const refusal = textRefusal(LIMITS.description, text)
@@ -830,19 +831,19 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         // the server's caps. Returning before the baseline moves keeps the
         // draft dirty, with the Save bar up, as a refused comment does
         toast(refusal)
-        return
+        return false
       }
       // A paused save would roll back to the stale text and, once the editor
       // blurs, replace the draft. Keep the draft dirty with the Save bar up,
       // as for a task shown from an answer that is not current.
-      if (P.refusePausedEdit() || P.refuseStaleEdit(issueKey)) return
+      if (P.refusePausedEdit() || P.refuseStaleEdit(issueKey)) return false
       // A placeholder saved now could not become its image once the window
       // closes, so the draft waits, dirty, and saves as the upload finishes
       // (the upload routing below)
       if (holdsUpload(text) && P.taskShown(issueKey)) {
         saveAfterUploadRef.current = true
         toast('An image is still uploading. The description saves once it has finished.')
-        return
+        return false
       }
       saveAfterUploadRef.current = false
       // the text this draft began from, sent as what the person saw
@@ -854,7 +855,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       // description saves decide their lifetime, never this editor's reap
       const entering = sessionUploadsRef.current.filter((id) => text.includes(id))
       sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => !text.includes(id))
-      P.updateIssue(
+      saved = P.updateIssue(
         issueKey,
         { description: text || null },
         {
@@ -876,10 +877,23 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // would also yank the caret to the doc start.
     committedDocRef.current = ed.state.doc
     refreshDirty()
+    return saved
   }
 
   const commitRef = useRef(commit)
   commitRef.current = commit
+  // the description or comment typed here and not sent yet. One on its way
+  // is the store's to keep or report, so closing does not ask about it. It
+  // counts in the window's question and in this editor's own, which Escape
+  // asks before it throws the draft away.
+  const save = useLatest(() => commitRef.current())
+  useUnsaved(
+    dirty && !sending,
+    isComment ? 'comment' : 'description',
+    draft,
+    undefined,
+    isComment && blank ? undefined : save,
+  )
 
   const revert = () => {
     const ed = editorRef.current
@@ -1228,7 +1242,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     if (ed && dirtyRef.current) {
       // a stray Escape must not throw a draft away unasked; the Discard
       // changes button stays the one-press way
-      closeOrAsk([draft], revert)
+      closeOrAsk([draft], revert, null)
       return true
     }
     if (commentRef.current?.onClose) {
@@ -1565,7 +1579,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             disabled={sending || count > limit.max}
             onClick={commit}
           >
-            {comment ? comment.label : 'Save'}
+            Save
           </Button>
         </div>
       )}

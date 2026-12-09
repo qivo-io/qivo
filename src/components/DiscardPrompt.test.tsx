@@ -8,7 +8,8 @@ import { DiscardPrompt } from './DiscardPrompt'
 import { TooltipProvider } from './ui/tooltip'
 
 /* The question before a window closes with unsent text: none while the
-   window holds nothing, Keep editing keeps it open, Discard closes. */
+   window holds nothing, Keep editing keeps it open, Discard closes, and
+   Save, offered when every text has a save of its own, closes once saved. */
 
 let container: HTMLDivElement
 let root: Root
@@ -50,6 +51,10 @@ async function close(go: () => void) {
 }
 const press = (selector: string) =>
   act(async () => document.querySelector<HTMLElement>(selector)?.click())
+const button = (selector: string) => document.querySelector<HTMLButtonElement>(selector)
+/** The question's buttons, in their order. */
+const buttons = () =>
+  [...(prompt()?.querySelectorAll('button') ?? [])].map((found) => found.textContent)
 
 describe('closing a window with unsent text', () => {
   it('closes at once while the window holds nothing', async () => {
@@ -90,6 +95,86 @@ describe('closing a window with unsent text', () => {
     await press('[data-discard-keep]')
     await act(async () => vi.runAllTimers())
     expect(document.activeElement).toBe(field)
+  })
+
+  it('offers Save only when every text it names has a save of its own', async () => {
+    scope.hold('comment', undefined, { run: () => true, verb: 'save' })
+    const title = scope.hold('title')
+    await close(vi.fn())
+    expect(prompt()?.querySelector('h2')?.textContent).toBe(
+      'Discard your unsent comment and title?',
+    )
+    expect(prompt()?.querySelector('p')?.textContent).toBe(
+      'It was not sent, and Qivo keeps no copy.',
+    )
+    expect(buttons()).toEqual(['Keep editing', 'Discard'])
+    await press('[data-discard-keep]')
+    title()
+    await close(vi.fn())
+    expect(prompt()?.querySelector('h2')?.textContent).toBe('Save your comment?')
+    expect(prompt()?.querySelector('p')?.textContent).toBe(
+      'It is not saved yet. If you discard it, Qivo keeps no copy.',
+    )
+    expect(buttons()).toEqual(['Keep editing', 'Discard', 'Save'])
+  })
+
+  it('holds the window while a save from the question is awaited', async () => {
+    let answer: (saved: boolean) => void = () => {}
+    const save = {
+      run: () => new Promise<boolean>((resolve) => (answer = resolve)),
+      verb: 'save' as const,
+    }
+    const go = vi.fn()
+    const back = vi.fn()
+    const release = scope.hold('comment', undefined, save)
+    await close(go)
+    await press('[data-discard-save]')
+    // the holder's lease ends as its save goes out
+    release()
+    expect(scope.held()).toEqual(['comment'])
+    expect(await close(back)).toBe(false)
+    expect(buttons()).toEqual(['Keep editing', 'Discard', 'Saving…'])
+    await act(async () => {
+      answer(true)
+      await vi.runAllTimersAsync()
+    })
+    expect(go).toHaveBeenCalledTimes(1)
+    expect(back).not.toHaveBeenCalled()
+    expect(scope.held()).toEqual([])
+  })
+
+  it('does not close for a save that answers after Keep editing', async () => {
+    const answers: ((saved: boolean) => void)[] = []
+    const save = {
+      run: () => new Promise<boolean>((resolve) => answers.push(resolve)),
+      verb: 'save' as const,
+    }
+    const go = vi.fn()
+    let release = scope.hold('comment', undefined, save)
+    await close(go)
+    await press('[data-discard-save]')
+    // the question waits for the answer, with Discard off
+    expect(buttons()).toEqual(['Keep editing', 'Discard', 'Saving…'])
+    expect(button('[data-discard-confirm]')?.disabled).toBe(true)
+    await act(async () => {
+      release()
+      answers[0](true)
+      await vi.runAllTimersAsync()
+    })
+    expect(go).toHaveBeenCalledTimes(1)
+    expect(prompt()).toBeNull()
+
+    release = scope.hold('comment', undefined, save)
+    await close(go)
+    await press('[data-discard-save]')
+    await press('[data-discard-keep]')
+    expect(prompt()).toBeNull()
+    await act(async () => {
+      release()
+      answers[1](true)
+      await vi.runAllTimersAsync()
+    })
+    expect(go).toHaveBeenCalledTimes(1)
   })
 
   it('closes without asking when the text was saved by the blur the close caused', async () => {
