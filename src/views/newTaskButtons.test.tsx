@@ -325,27 +325,33 @@ describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () =>
     expect(said).not.toContain('Open a sub-project to add tasks.')
   })
 
-  it('says that some listed sub-projects could not be loaded, with Try again, until they are', async () => {
-    // the project cache's check of Two is refused until `checked`
+  it('says that listed sub-projects load, and that some could not be loaded, with Try again, until they are', async () => {
+    // the project cache's reads wait while `held` gathers them, and its
+    // check of Two is refused until `checked`
+    let held: (() => void)[] | null = []
     let checked = false
     await overview(plan(3, { empty: true }), (board) => {
       const inner = network.onUpdate.getMockImplementation()
       network.onUpdate.mockImplementation((ref, args, next, fail) => {
         if (getFunctionName(ref) !== 'projectNav:byIds') return inner?.(ref, args, next, fail)
-        const answer = projectNavStandIn(
-          board.snapshot,
-          'projectNav:byIds',
-          args as { ids: string[] },
-        )
-        next(
-          checked
-            ? answer
-            : {
-                rows: answer.rows.filter((row) => row.id !== 'two'),
-                unchecked: [...answer.unchecked, 'two'],
-                message: NAV_UNCHECKED,
-              },
-        )
+        const answer = () => {
+          const read = projectNavStandIn(
+            board.snapshot,
+            'projectNav:byIds',
+            args as { ids: string[] },
+          )
+          next(
+            checked
+              ? read
+              : {
+                  rows: read.rows.filter((row) => row.id !== 'two'),
+                  unchecked: [...read.unchecked, 'two'],
+                  message: NAV_UNCHECKED,
+                },
+          )
+        }
+        if (held) held.push(answer)
+        else answer()
         return () => {}
       })
       double.live?.forceProjectNav('client')
@@ -354,17 +360,23 @@ describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () =>
       [...document.querySelectorAll<HTMLElement>('[data-ov-choice]')]
         .map((c) => c.dataset.ovChoice)
         .sort()
-    expect(choices()).toEqual(['one', 'three'])
+    const said = () => document.querySelector('[data-empty-state]')?.textContent ?? ''
+    // must fail for an empty list that does not say it is on its way
+    expect(choices()).toEqual([])
+    expect(said()).toContain('Loading sub-projects…')
+    const waiting = held
+    held = null
+    await act(async () => {
+      for (const answer of waiting) answer()
+    })
+    await vi.waitFor(() => expect(choices()).toEqual(['one', 'three']))
     // must fail for a list that shows itself as complete
-    expect(document.querySelector('[data-empty-state]')?.textContent).toContain(
-      'Some sub-projects could not be loaded.',
-    )
+    expect(said()).toContain('Some sub-projects could not be loaded.')
+    expect(said()).not.toContain('Loading sub-projects…')
     checked = true
     await click(button('Try again'))
     await vi.waitFor(() => expect(choices()).toEqual(['one', 'three', 'two']))
-    expect(document.querySelector('[data-empty-state]')?.textContent).not.toContain(
-      'could not be loaded',
-    )
+    expect(said()).not.toContain('could not be loaded')
     expect(button('Try again')).toBeUndefined()
   })
 })

@@ -817,8 +817,10 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
         const p = P.project(id)
         return p ? [{ id, name: p.name }] : []
       })
-      // a listed sub-project the cache could not read or check is missing
-      // from the list, which then says so with Try again
+      // a listed sub-project the cache has not answered yet, or could not
+      // read or check, is missing from the list, which says so, the second
+      // with Try again
+      const loading = listed.some((id) => P.projectState(id) === 'loading')
       const unread = listed.some((id) => {
         const known = P.projectState(id)
         return known === 'failed' || known === 'unchecked'
@@ -826,7 +828,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
       const hint = [
         listed.some((id) => P.canWrite(id)) && 'Open a sub-project to add tasks.',
         subs.length > listed.length && rest,
-        unread && 'Some sub-projects could not be loaded.',
+        loading ? 'Loading sub-projects…' : unread && 'Some sub-projects could not be loaded.',
       ]
         .filter(Boolean)
         .join(' ')
