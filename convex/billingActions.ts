@@ -14,6 +14,8 @@ import {
   cancelPolarSubscription,
   createPolarCheckout,
   createPolarPortal,
+  ensurePolarCustomer,
+  ensurePolarOwner,
   getPolarCheckout,
   LIVE_POLAR_STATUSES,
   listPolarSubscriptions,
@@ -118,6 +120,7 @@ type Reservation = {
   seats: number
   url?: string
   checkout_id?: string
+  never_subscribed: boolean
 }
 const reserveRef = makeFunctionReference<'mutation', { org_id: string }, Reservation>(
   'billingActions:reserveCheckout',
@@ -153,13 +156,21 @@ export const reserveCheckout = internalMutation({
     ))
     const seats = Math.max(plan.minimum_seats, (await getBillableUsers(ctx, org_id)).total)
     require(seats <= LIMITS.billingSeats.max, rule(LIMITS.billingSeats.refusal))
+    const never_subscribed = !sub.polar_subscription_id
     if (
       sub.checkout_id &&
       sub.checkout_url &&
       sub.checkout_expires_at &&
       sub.checkout_expires_at > now
     )
-      return { token: '', plan, seats, url: sub.checkout_url, checkout_id: sub.checkout_id }
+      return {
+        token: '',
+        plan,
+        seats,
+        url: sub.checkout_url,
+        checkout_id: sub.checkout_id,
+        never_subscribed,
+      }
     require(!sub.checkout_lock_until || sub.checkout_lock_until <= now, rule(
       'Checkout is being prepared. Try again in a moment.',
     ))
@@ -168,7 +179,7 @@ export const reserveCheckout = internalMutation({
       checkout_lock: token,
       checkout_lock_until: new Date(Date.now() + 60_000).toISOString(),
     })
-    return { token, plan, seats }
+    return { token, plan, seats, never_subscribed }
   },
 })
 
@@ -239,30 +250,35 @@ const billingUrl = (slug: string) => `${workspaceUrl(slug)}/settings/org-billing
 export const checkout = orgAction({
   args: {},
   handler: async (ctx): Promise<{ url: string; slug: string }> => {
+    require(ctx.email, rule(
+      'Your profile has no email address for checkout. Contact support@qivo.io so we can help.',
+    ))
     let reservation = await ctx.runMutation(reserveRef, { org_id: ctx.orgId })
-    if (reservation.checkout_id) {
-      const session = await getPolarCheckout(reservation.checkout_id)
-      require(session.externalCustomerId === ctx.orgId &&
-        session.productId === reservation.plan.polar_product_id, badRequest(
-        'Checkout ownership mismatch.',
-      ))
-      if (session.status === 'expired' || session.status === 'failed') {
-        await ctx.runMutation(clearEndedRef, { org_id: ctx.orgId, checkout_id: session.id })
-        reservation = await ctx.runMutation(reserveRef, { org_id: ctx.orgId })
-        require(!reservation.checkout_id, rule(
-          'Checkout is being prepared. Try again in a moment.',
-        ))
-      } else {
-        require(session.status === 'open' && session.expiresAt > Date.now(), rule(
-          'Checkout is already processing or has ended. Refresh Billing in a moment.',
-        ))
-        require(session.seats === reservation.seats, rule(
-          'The organization user count changed after checkout opened. Let this checkout expire, then subscribe again.',
-        ))
-        return { url: session.url, slug: ctx.org_slug }
-      }
-    }
     try {
+      if (reservation.checkout_id) {
+        const session = await getPolarCheckout(reservation.checkout_id)
+        require(session.externalCustomerId === ctx.orgId &&
+          session.productId === reservation.plan.polar_product_id, badRequest(
+          'Checkout ownership mismatch.',
+        ))
+        if (session.status === 'expired' || session.status === 'failed') {
+          await ctx.runMutation(clearEndedRef, { org_id: ctx.orgId, checkout_id: session.id })
+          reservation = await ctx.runMutation(reserveRef, { org_id: ctx.orgId })
+          require(!reservation.checkout_id, rule(
+            'Checkout is being prepared. Try again in a moment.',
+          ))
+        } else {
+          require(session.status === 'open' && session.expiresAt > Date.now(), rule(
+            'Checkout is already processing or has ended. Refresh Billing in a moment.',
+          ))
+          require(session.seats === reservation.seats, rule(
+            'The organization user count changed after checkout opened. Let this checkout expire, then subscribe again.',
+          ))
+          if (session.customerId !== undefined && reservation.never_subscribed)
+            await ensurePolarOwner({ externalCustomerId: ctx.orgId, email: ctx.email })
+          return { url: session.url, slug: ctx.org_slug }
+        }
+      }
       // Recover a successful checkout whose webhook was delayed before allowing
       // another purchase. The external customer ID is the authenticated org UUID.
       const existing = await listPolarSubscriptions(ctx.orgId)
@@ -277,9 +293,16 @@ export const checkout = orgAction({
       require(reservation.plan.polar_product_id, rule(
         'This plan is not connected to checkout yet.',
       ))
+      const created = await ensurePolarCustomer({
+        externalCustomerId: ctx.orgId,
+        name: ctx.org_name,
+        ownerEmail: ctx.email,
+      })
+      if (!created && reservation.never_subscribed && existing.length === 0)
+        await ensurePolarOwner({ externalCustomerId: ctx.orgId, email: ctx.email })
       const session = await createPolarCheckout({
         externalCustomerId: ctx.orgId,
-        customerEmail: ctx.email || undefined,
+        customerEmail: ctx.email,
         customerName: ctx.org_name,
         productId: reservation.plan.polar_product_id,
         seats: reservation.seats,
@@ -297,9 +320,15 @@ export const checkout = orgAction({
       })
       return { url: session.url, slug: ctx.org_slug }
     } catch (error) {
-      await ctx
-        .runMutation(finishRef, { org_id: ctx.orgId, token: reservation.token })
-        .catch(() => {})
+      if (error instanceof PolarError)
+        console.error('[billing] Polar did not open checkout', {
+          code: error.code,
+          status: error.status,
+        })
+      if (reservation.token)
+        await ctx
+          .runMutation(finishRef, { org_id: ctx.orgId, token: reservation.token })
+          .catch(() => {})
       throw error
     }
   },

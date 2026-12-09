@@ -2,6 +2,7 @@
  * cross the public Convex boundary. Sources: polar.sh/docs/api-reference/2026-04
  * and polar.sh/docs/integrate/webhooks/delivery (including the Sep 8 key change). */
 import { ConvexError } from 'convex/values'
+import { asciiEmail } from './email'
 import { LIMITS } from './limits'
 
 export const POLAR_API_VERSION = '2026-04'
@@ -175,6 +176,7 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<un
       throw new PolarError('unavailable', response.status)
     const responseVersion = response.headers.get('Polar-Version')
     if (responseVersion && responseVersion !== POLAR_API_VERSION) return invalid()
+    if (response.status === 204) return undefined
     const length = Number(response.headers.get('Content-Length'))
     if (length > POLAR_MAX_BODY_BYTES || !response.body) return invalid()
     const reader = response.body.getReader()
@@ -365,6 +367,81 @@ function hostedUrl(value: unknown): string {
   return url
 }
 
+async function polarOwner(externalCustomerId: string): Promise<Record<string, unknown>> {
+  const members = object(
+    await request(
+      `/customers/external/${encodeURIComponent(externalCustomerId)}/members?role=owner&limit=1`,
+    ),
+  )
+  if (!Array.isArray(members.items) || members.items.length !== 1) return invalid()
+  const owner = object(members.items[0])
+  if (owner.role !== 'owner') return invalid()
+  return owner
+}
+
+/** Creates the organization's Polar customer unless it exists: a team named
+ * `name`, with the organization's id as external ID and `ownerEmail` as its
+ * owner member. Answers whether it created it. */
+export async function ensurePolarCustomer(input: {
+  externalCustomerId: string
+  name: string
+  ownerEmail: string
+}): Promise<boolean> {
+  const externalCustomerId = string(input.externalCustomerId)
+  const team = {
+    type: 'team',
+    external_id: externalCustomerId,
+    name: string(input.name),
+    owner: { email: string(input.ownerEmail) },
+  }
+  let customer: unknown
+  let created = false
+  try {
+    customer = await request(`/customers/external/${encodeURIComponent(externalCustomerId)}`)
+  } catch (error) {
+    if (!(error instanceof PolarError) || error.status !== 404) throw error
+    customer = await request('/customers/', 'POST', team)
+    created = true
+  }
+  const parsed = object(customer)
+  uuid(parsed.id)
+  if (parsed.external_id !== externalCustomerId) invalid()
+  return created
+}
+
+/** Gives the owner member of the organization's Polar customer the address
+ * `email`, unless it has it already (asciiEmail, so the ASCII and Unicode
+ * forms of a domain are one address). Polar sends a team's invoices and
+ * portal sign-in to its owner. */
+export async function ensurePolarOwner(input: {
+  externalCustomerId: string
+  email: string
+}): Promise<void> {
+  const email = string(input.email)
+  const owner = await polarOwner(string(input.externalCustomerId))
+  if (asciiEmail(string(owner.email)) === asciiEmail(email)) return
+  const memberId = uuid(owner.id)
+  const updated = object(
+    await request(`/customers/${uuid(owner.customer_id)}/members/${memberId}`, 'PATCH', {
+      email,
+    }),
+  )
+  if (uuid(updated.id) !== memberId || updated.role !== 'owner') invalid()
+}
+
+/** Deletes the organization's Polar customer with Polar's anonymize option.
+ * A customer that does not exist counts as deleted. */
+export async function deletePolarCustomer(externalCustomerId: string): Promise<void> {
+  try {
+    await request(
+      `/customers/external/${encodeURIComponent(string(externalCustomerId))}?anonymize=true`,
+      'DELETE',
+    )
+  } catch (error) {
+    if (!(error instanceof PolarError) || error.status !== 404) throw error
+  }
+}
+
 export async function createPolarCheckout(input: {
   externalCustomerId: string
   customerEmail?: string
@@ -395,7 +472,10 @@ export async function createPolarCheckout(input: {
     ),
   )
   const checkout = parseCheckout(result)
+  // Polar puts a paid checkout that has no customer on any customer with the
+  // same email address, whatever its external ID. ensurePolarCustomer runs first.
   if (
+    checkout.customerId === undefined ||
     checkout.productId !== input.productId ||
     checkout.externalCustomerId !== input.externalCustomerId ||
     checkout.seats !== seats
@@ -411,6 +491,7 @@ export type PolarCheckout = {
   status: 'open' | 'expired' | 'confirmed' | 'succeeded' | 'failed'
   productId: string
   externalCustomerId: string
+  customerId?: string
   seats: number
 }
 function parseCheckout(input: unknown): PolarCheckout {
@@ -419,15 +500,16 @@ function parseCheckout(input: unknown): PolarCheckout {
   if (!['open', 'expired', 'confirmed', 'succeeded', 'failed'].includes(status)) return invalid()
   const seats = integer(checkout.seats, 1, MAX_SEATS)
   if (checkout.min_seats !== seats || checkout.max_seats !== seats) return invalid()
-  return {
+  return withoutUndefined({
     id: uuid(checkout.id),
     url: hostedUrl(checkout.url),
     expiresAt: date(checkout.expires_at),
     status: status as PolarCheckout['status'],
     productId: uuid(checkout.product_id),
     externalCustomerId: string(checkout.external_customer_id),
+    customerId: optional(checkout.customer_id, uuid),
     seats,
-  }
+  })
 }
 export async function getPolarCheckout(id: string): Promise<PolarCheckout> {
   const checkout = parseCheckout(await request(`/checkouts/${uuid(id)}`))
@@ -444,14 +526,7 @@ export async function createPolarPortal(input: {
   // portal for a team only as a named member (422 without one). The team can
   // hand its ownership on in the portal and remove any other member, so the
   // owner is read each time instead of remembered.
-  const members = object(
-    await request(
-      `/customers/external/${encodeURIComponent(externalCustomerId)}/members?role=owner&limit=1`,
-    ),
-  )
-  if (!Array.isArray(members.items) || members.items.length !== 1) return invalid()
-  const owner = object(members.items[0])
-  if (owner.role !== 'owner') return invalid()
+  const owner = await polarOwner(externalCustomerId)
   const result = object(
     await request('/customer-sessions/', 'POST', {
       external_customer_id: externalCustomerId,

@@ -118,6 +118,7 @@ describe('Polar outbound billing boundary', () => {
       status: 'open',
       product_id: productId,
       external_customer_id: externalCustomerId,
+      customer_id: customerId,
       seats: 7,
       min_seats: 7,
       max_seats: 7,
@@ -155,6 +156,32 @@ describe('Polar outbound billing boundary', () => {
       allow_trial: false,
       allow_discount_codes: false,
     })
+  })
+
+  it('refuses a created checkout that Polar has not linked to a customer', async () => {
+    transport.mockResolvedValueOnce(
+      json({
+        id: checkoutId,
+        url: 'https://sandbox.polar.sh/checkout/session',
+        expires_at: '2026-09-20T13:30:00Z',
+        status: 'open',
+        product_id: productId,
+        external_customer_id: externalCustomerId,
+        customer_id: null,
+        seats: 7,
+        min_seats: 7,
+        max_seats: 7,
+      }),
+    )
+    await expect(
+      createPolarCheckout({
+        externalCustomerId,
+        productId,
+        seats: 7,
+        successUrl: 'https://qivo.test/settings/billing',
+        returnUrl: 'https://qivo.test/settings/billing',
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
   it('reads provider checkout status and refuses editable seat bounds', async () => {

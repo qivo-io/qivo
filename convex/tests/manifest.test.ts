@@ -632,8 +632,9 @@ orgExport:sweep mutation internal {"type":"object","value":{}}
 orgRemovals:abort mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 orgRemovals:begin action internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 orgRemovals:beginDue query internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
+orgRemovals:deleteCustomer action internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"attempt":{"fieldType":{"type":"number"},"optional":false}}}
 orgRemovals:keep mutation public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
-orgRemovals:markDeleting mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
+orgRemovals:markDeleting mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"no_subscription":{"fieldType":{"type":"boolean"},"optional":true}}}
 orgRemovals:noCheckoutCandidate query internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 orgRemovals:noticeReady query internal {"type":"object","value":{"key":{"fieldType":{"type":"string"},"optional":false}}}
 orgRemovals:noticeSent mutation internal {"type":"object","value":{"key":{"fieldType":{"type":"string"},"optional":false}}}
