@@ -1,39 +1,51 @@
 import type { ClipboardEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { cleanEmail } from '../../convex/lib/email'
 
 export type Contact = { name: string; email: string }
 
-const OPENING = '<＜\\p{Ps}\\p{Pi}\\p{Pf}'
-const CLOSING = '>＞\\p{Pe}\\p{Pi}\\p{Pf}'
-const OUTSIDE = `\\s"',;:|@，；：、${OPENING}${CLOSING}`
-/* Loose on purpose, so that an address the server refuses is still split
-   out and the email field shows its usual refusal. An apostrophe may only
-   sit inside the part before the @. */
-const LOOSE = `[^${OUTSIDE}]+(?:'[^${OUTSIDE}]+)*@[^${OUTSIDE}?]*[\\p{L}\\p{M}\\p{N}]`
-/* An apostrophe right after an opening bracket starts the address, as in
-   <'t.hart@example.org>. Anywhere else a quote in front of an address is a
-   quotation mark, as in Outlook's 'anna@example.com' <anna@example.com>. */
-const ADDRESS = new RegExp(`(?:[${OPENING}]('))?(${LOOSE})`, 'gu')
-const COPY = new RegExp(`\\s*[${OPENING}]?${LOOSE}[${CLOSING}]?`, 'gu')
-const BEFORE_ADDRESS = new RegExp(`[${OPENING}]?["']?(?:mailto:)?$`, 'iu')
-const AFTER_ADDRESS = new RegExp(`^(?:\\?\\S*)?["']?[${CLOSING}]?`, 'u')
-const LABEL = /^[\p{L}-]+ ?[:：]/u
-const EDGES = /^[\s,;:|，；：、–—-]+|[\s,;:|，；：、–—-]+$/gu
-const WRAPPED = /^(?:"(.*)"|'(.*)'|[“„](.*)[”“]|‘(.*)’|«(.*)»|\p{Ps}([^\p{Ps}\p{Pe}]*)\p{Pe})$/u
+/* Loose on purpose, so that an address the server refuses still lands in
+   the email field, which then shows its usual refusal. */
+const ADDRESS = '[^\\s<>()[\\]@,;]+@[^\\s<>()[\\]@,;?]+'
+/* Each form is a whole line. A line in no form is left alone, because a
+   guess at which of its words are the name or the address can send an
+   invitation to the wrong name or mailbox. */
+const FORMS = [
+  // Anna Berg <anna@example.com>, as mail programs write a recipient
+  `(?<name>[^<>\\t]*)<\\s*(?:mailto:)?(?<email>${ADDRESS})\\s*>`,
+  // Anna Berg [mailto:anna@example.com], as Outlook writes a reply's header
+  `(?<name>[^<>\\t]*)\\[(?:mailto:)?(?<email>${ADDRESS})\\]`,
+  `(?<name>[^<>\\t]+)\\((?<email>${ADDRESS})\\)`,
+  `(?<email>${ADDRESS})\\s*\\((?<name>[^<>()\\t]+)\\)`,
+  // two cells of a spreadsheet row
+  `(?<name>[^\\t]+)\\t(?<email>${ADDRESS})`,
+  `(?<email>${ADDRESS})\\t(?<name>[^\\t]+)`,
+  `(?<name>)(?<email>${ADDRESS})`,
+].map((form) => new RegExp(`^${form}$`, 'iu'))
+/* A header label such as From: or Från: in front of the name, one word. */
+const LABEL = /^[\p{L}-]+ ?[:：]\s*/u
+const QUOTED = /^(?:"(.*)"|'(.*)'|[\p{Pi}\p{Pf}„‚](.*)[\p{Pi}\p{Pf}])$/u
 /* The marks Windows and Outlook copy around an address, which nobody sees. */
-const DIRECTION_MARKS = /[‎‏‪-‮⁦-⁩﻿]/g
+const DIRECTION_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g
 
-function nameIn(piece: string) {
-  const name = piece
+/* Null when the text beside the address holds another address. */
+function nameBeside(email: string, text: string) {
+  let name = text
     .replace(/\s+/g, ' ')
     .trim()
     .replace(LABEL, '')
-    .replace(EDGES, '')
-    .replace(WRAPPED, '$1$2$3$4$5$6')
-    .replace(/\\"|""/g, '"')
-    .trim()
-  return /[\p{L}\p{N}]/u.test(name) ? name : ''
+    .replace(QUOTED, '$1$2$3')
+    .replace(/\\"/g, '"')
+  // Outlook names a contact "Anna Berg (anna@example.com)", or by the
+  // address alone where it knows no name
+  const copy = name.toLowerCase().lastIndexOf(email.toLowerCase())
+  if (copy >= 0)
+    name =
+      name.slice(0, copy).replace(/[([]$/, '') +
+      name.slice(copy + email.length).replace(/^[)\]]/, '')
+  name = name.trim()
+  if (/\S@\S/.test(name)) return null
+  // a colon is left by a label of several words or by a date, not by a name
+  return /[\p{L}\p{N}]/u.test(name) && !/[:：]/.test(name) ? name : ''
 }
 
 /* The address a mailto link writes to, when it names exactly one. */
@@ -49,34 +61,26 @@ function recipient(link: string) {
 }
 
 /** The name and the address in one line such as `Anna Berg <anna@example.com>`,
-    as mail programs and spreadsheets copy them. Null unless the line holds
-    exactly one address, compared without case. The name is empty when none
-    is found, when there is text on both sides of the address, and for a
-    `mailto:` link or a line that ends in a colon, as the line above a quoted
-    reply does. A line that is one address Qivo takes comes back as it is. */
+    as mail programs copy a recipient, or in two cells of a spreadsheet row.
+    The address comes back exactly as it stands in the line. The name is
+    empty when the line holds an address alone, also as a `mailto:` link.
+    Null for any other text, such as several recipients or a sentence that
+    mentions an address. */
 export function parseContact(text: string): Contact | null {
-  const line = text.replace(DIRECTION_MARKS, '').trim()
-  if (/[\r\n]/.test(line)) return null
-  if (cleanEmail(line) !== null) return { name: '', email: line }
-  if (/^mailto:/i.test(line)) {
-    const email = recipient(line)
+  const pasted = text.replace(DIRECTION_MARKS, '').trim()
+  if (/[\r\n]/.test(pasted)) return null
+  if (/^mailto:/i.test(pasted)) {
+    const email = /\s/.test(pasted) ? null : recipient(pasted)
     return email === null ? null : { name: '', email }
   }
-  const found = [...line.matchAll(ADDRESS)]
-  const emails = found.map((match) => `${match[1] ?? ''}${match[2]}`)
-  if (new Set(emails.map((email) => email.toLowerCase())).size !== 1) return null
-  // a mail program writes the address last, and a copy before it is part of the name
-  const last = found[found.length - 1]
-  const names = [
-    line.slice(0, last.index).replace(COPY, '').replace(BEFORE_ADDRESS, ''),
-    line.slice(last.index + last[0].length).replace(AFTER_ADDRESS, ''),
-  ]
-    .map(nameIn)
-    .filter(Boolean)
-  return {
-    name: names.length === 1 && !line.endsWith(':') ? names[0] : '',
-    email: emails[emails.length - 1],
+  const line = pasted.replace(/\s*[;,]$/, '')
+  for (const form of FORMS) {
+    const groups = form.exec(line)?.groups
+    if (!groups) continue
+    const name = nameBeside(groups.email, groups.name)
+    return name === null ? null : { name, email: groups.email }
   }
+  return null
 }
 
 type Paste = ClipboardEvent<HTMLInputElement>
