@@ -59,6 +59,10 @@
     "count": 3,
     "reason": "team member colors and protected/deleting row emphasis"
   },
+  "src/panels/settings/TeamsSelect.tsx": {
+    "count": 1,
+    "reason": "the Teams list's least height, a quarter of the height in view above a phone's keyboard"
+  },
   "src/panels/settings/UserControls.tsx": {
     "count": 5,
     "reason": "measured name width and face, capacity field width and permission-derived opacity"

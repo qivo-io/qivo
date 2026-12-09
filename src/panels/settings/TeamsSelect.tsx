@@ -6,11 +6,10 @@
    the popover opened or the search last changed, before the server's rows,
    so a team past the loaded batches stays in view and a check never moves
    the rows under the pointer. */
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownChevron } from '@/components/ui/select'
-import { cn } from '@/lib/utils'
 import { LIMITS } from '../../../convex/lib/limits'
 import { ChoiceEnd, PickerSearch } from '../../components/pickerParts'
 import { escapeClearsFirst, TEAM_WORDS } from '../../components/pickerWords'
@@ -73,6 +72,20 @@ export function TeamsSelect({
   )
 }
 
+/* The height in view. A phone's keyboard shortens it and leaves vh as it
+   was, so a share of vh would reach under the keyboard. */
+function useVisibleHeight() {
+  const [height, setHeight] = useState(() => window.visualViewport?.height ?? window.innerHeight)
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const update = () => setHeight(viewport.height)
+    viewport.addEventListener('resize', update)
+    return () => viewport.removeEventListener('resize', update)
+  }, [])
+  return height
+}
+
 /* The open choice: the search, Selected while the search is empty, and the
    server's teams with their end line. It mounts with the popover's
    content, so a closed choice reads nothing. */
@@ -84,6 +97,7 @@ function TeamChoiceList({
   setChosen: SetChosen
 }) {
   const boxId = useId()
+  const visible = useVisibleHeight()
   const [text, setText] = useState('')
   const { typed, tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
   const org = P.homeOrg
@@ -175,15 +189,14 @@ function TeamChoiceList({
         label="Search teams"
         probe={SEARCH}
       />
-      {/* The list takes at most the room Radix finds free on its side,
-          less the search box above it. A list of several teams also keeps a
-          least height, so it does not fit a side with almost no room and
-          Radix moves it to the other one. */}
+      {/* The list takes the room Radix finds free on its side, less the
+          search box above it, but never less than a floor. On a side with
+          less room than the floor the list overflows, which makes Radix
+          move it to the other side, where the room then lets it grow. A
+          list shorter than the floor keeps its own height either way. */}
       <div
-        className={cn(
-          'max-h-[min(300px,calc(var(--radix-popover-content-available-height)_-_var(--ctl-md)_-_16px))] overflow-y-auto overscroll-contain',
-          list.rows.length > 3 && 'min-h-[min(132px,25vh)]',
-        )}
+        style={{ '--list-floor': `${Math.min(132, Math.round(visible / 4))}px` } as CSSProperties}
+        className="max-h-[max(var(--list-floor),min(300px,calc(var(--radix-popover-content-available-height)_-_var(--ctl-md)_-_16px)))] overflow-y-auto overscroll-contain"
       >
         {selected && (
           <fieldset
