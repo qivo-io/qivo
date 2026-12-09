@@ -8824,8 +8824,8 @@ async function inboxFeedCheck() {
 }
 
 /** Loads the app on the calling part's page and waits until it shows, for
- *  a step that uses the app on a page the plan left blank (leavePart), and
- *  for the cleanup after the plan. */
+ *  a step that uses the app on a page the plan left blank (leavePart), for
+ *  a cleanup on a page without it (appShown) and for the sweep. */
 async function showApp() {
   await app.goto(`${cfg.appOrigin}/app/~/projects`, { waitUntil: 'domcontentloaded' })
   await app.waitForSelector('[data-all-nav]', { timeout: 60_000 })
@@ -15015,10 +15015,9 @@ async function main() {
       prepare: startPart,
       release: endPart,
     })
-    // the archived project, then delete the projects in the app, which the
-    // main part's page shows again, as the plan left it blank
-    await mendPart(mainPart, { name: 'the archive of the run project' })
-    await showApp()
+    // the archived project over REST and MCP, then the deletes in the app,
+    // each of which shows the app on the page the plan left blank (inApp),
+    // so a page that cannot show it fails those checks and no others
     await archivedProjectChecks()
     await check('cleanup/app/delete-project', async () => {
       await deleteProjectInApp(c.writeToken, run.projects.M)
@@ -15038,7 +15037,7 @@ async function main() {
       await check('cleanup/app/delete-team', async () => {
         // the name the server holds now, which a step may have changed
         const team = await restOk(c.writeToken, 'GET', `/teams/${run.team.id}`)
-        expect(await evaluate(app, deleteTeamInApp, { id: team.id, name: team.name }), 'refused')
+        expect(await inApp(deleteTeamInApp, { id: team.id, name: team.name }), 'refused')
         eq((await rest(c.writeToken, 'GET', `/teams/${run.team.id}`)).status, 404, 'the team')
       })
     await check('cleanup/rest/no-tagged-tasks', async () => {
