@@ -15465,7 +15465,8 @@ async function start() {
     await shot(mainPart.page, 'failure-app')
     await shot(consent, 'failure-consent')
   } finally {
-    if (!cfg.cleanup) times.stretch('sweep')
+    const sweeps = !cfg.cleanup && verified
+    if (sweeps) times.stretch('sweep')
     // the sweep needs writes, so a pause this run made goes first
     if (run.billingPaused)
       try {
@@ -15478,7 +15479,7 @@ async function start() {
     // The sweep works through the app, so the main part's page shows it
     // first, a lost page gets a new one, and a browser or a page that still
     // cannot show the app is opened and signed in again.
-    if (!cfg.cleanup && verified) {
+    if (sweeps) {
       let shown = false
       if (browser?.isConnected()) {
         await mendPart(mainPart, { name: 'the sweep' })
@@ -15500,7 +15501,7 @@ async function start() {
           say('NOTE', 'cleanup', `the browser could not be opened again: ${describe(error)}`)
         }
     }
-    if (!cfg.cleanup && verified) {
+    if (sweeps) {
       let swept = { removed: 0, problems: [] }
       try {
         swept = await sweep(run.tag, 'cleanup')
