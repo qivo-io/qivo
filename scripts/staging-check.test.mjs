@@ -32,6 +32,7 @@ import {
   answeredNum,
   answersMutation,
   appBatches,
+  appOutsideClaim,
   atProject,
   authCorsProblems,
   authRoutesStep,
@@ -194,6 +195,7 @@ import {
   SETTINGS_PROJECTS_STEP,
   SETTINGS_USERS_EXPECTED,
   SETTINGS_USERS_STEP,
+  SHARED,
   SIDEBAR_PROJECTS_MARKS,
   SIDEBAR_PROJECTS_STEP,
   STARTUP_LOST_NOTE,
@@ -4079,6 +4081,21 @@ describe('staging check parts', () => {
       expect(seen.indexOf(`ready ${name} in ${name === 'a' ? 1 : 2}`)).toBeLessThan(
         seen.indexOf(`${name} in ${name === 'a' ? 1 : 2}`),
       )
+  })
+
+  it("reports the app on a part's page only while its step claims no share of Nora's preferences", () => {
+    const origin = 'https://qivo.test'
+    const shown = `${origin}/app/~/projects`
+    const claim = (more) => ({ holds: [], shares: [SHARED.mTasks], alone: false, ...more })
+    expect(appOutsideClaim(shown, origin, claim())).toBe(true)
+    expect(appOutsideClaim(shown, origin, claim({ shares: [SHARED.mTasks, SHARED.prefs] }))).toBe(
+      false,
+    )
+    expect(appOutsideClaim(shown, origin, claim({ holds: [SHARED.prefs] }))).toBe(false)
+    expect(appOutsideClaim(shown, origin, claim({ alone: true }))).toBe(false)
+    expect(appOutsideClaim('about:blank', origin, claim())).toBe(false)
+    expect(appOutsideClaim(`${origin}/pricing`, origin, claim())).toBe(false)
+    expect(appOutsideClaim('https://other.test/app/~/projects', origin, claim())).toBe(false)
   })
 
   it("refuses a plan whose step waits for a later or missing step, or comes twice, and the run's plans are sound", async () => {

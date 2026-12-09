@@ -323,8 +323,11 @@
  * that takes the setup's session from its storage. Between its steps a
  * part's page is blank, once the writes it owed have landed, so it does
  * nothing on the deployment while no step uses it, and each step loads the
- * app it needs (leavePart). A part whose page crashed takes a new blank
- * one before its next step (mendPart). Each step names the
+ * app it needs (leavePart). The app shows on a part's page only while its
+ * step claims Nora's view preferences, which every load of the app saves,
+ * and a load outside such a claim is a FAIL (appOutsideClaim). A part
+ * whose page crashed takes a new blank one before its next step
+ * (mendPart). Each step names the
  * steps it needs first and what it holds or shares on the deployment, such
  * as a list it checks whole, and runs beside no step it clashes with
  * (BODY_PLAN, runPlan). The billing pause runs alone. The cleanup's
@@ -908,9 +911,10 @@ export const PARTS = 4
 /** The most parts --parts takes. */
 export const PARTS_MAX = 8
 
-/** The step that runs now and its part: `part`, the part's browser context
- *  and page, `claim`, what the step holds and shares (runPlan), and
- *  `acquire`, the plan's way to claim more while the step runs. */
+/** The step that runs now and its part: `step`, its entry in the plan,
+ *  `part`, the part's browser context and page, `claim`, what the step
+ *  holds and shares (runPlan), and `acquire`, the plan's way to claim more
+ *  while the step runs. */
 const stepStore = new AsyncLocalStorage()
 
 /** The part that signs in, sets up, archives and cleans up, and whose page
@@ -1019,7 +1023,7 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare, rel
     }
     running.set(p, { claim })
     stepStore
-      .run({ part: p, claim, acquire: acquire(claim) }, async () => {
+      .run({ step, part: p, claim, acquire: acquire(claim) }, async () => {
         // awaited only when it has work, so a step that claims more as it
         // starts does so before the plan starts the next step
         const ready = prepare?.(p, step)
@@ -1074,12 +1078,26 @@ export const holding = (names, fn) => claimWhile('holds', names, fn)
 export const sharing = (names, fn) => claimWhile('shares', names, fn)
 
 /** Makes the calling step of a plan hold or share (`kind`) `names` too,
- *  as holding and sharing do, until it calls the answered function, for a
- *  stretch that no one function wraps. Outside a plan it answers a
- *  function that does nothing. */
+ *  as holding and sharing do, until it awaits the answered function, for a
+ *  stretch that no one function wraps. A stretch that claimed Nora's
+ *  preferences ends with its part's page blank (leavePart) when the step
+ *  does not claim them otherwise (claimsPrefs), as the app on the page
+ *  saves them. Outside a plan it answers a function that does nothing. */
 async function claim(kind, names) {
-  const acquire = stepStore.getStore()?.acquire
-  return acquire ? await acquire(kind, names) : () => {}
+  const store = stepStore.getStore()
+  if (!store) return async () => {}
+  const release = await store.acquire(kind, names)
+  return async () => {
+    try {
+      if (names.includes(SHARED.prefs)) {
+        const left = [...store.claim[kind]]
+        left.splice(left.indexOf(SHARED.prefs), 1)
+        if (!claimsPrefs({ ...store.claim, [kind]: left })) await leavePart(store.part, store.step)
+      }
+    } finally {
+      release()
+    }
+  }
 }
 
 async function claimWhile(kind, names, fn) {
@@ -1087,7 +1105,7 @@ async function claimWhile(kind, names, fn) {
   try {
     return await fn()
   } finally {
-    release()
+    await release()
   }
 }
 
@@ -1884,8 +1902,10 @@ const app = new Proxy(
 const VIEWPORT = { width: 1360, height: 900 }
 
 /** A new page in part `p`'s context, with the run's timeouts, whose open
- *  WebSockets `p.open` keeps for recordFrames, and which marks the part
- *  lost (`p.lost`) when it crashes. */
+ *  WebSockets `p.open` keeps for recordFrames, which marks the part lost
+ *  (`p.lost`) when it crashes, and which reports the step that runs in
+ *  the part (`p.running`, startPart) when it loads the app outside a claim
+ *  on Nora's preferences (appOutsideClaim). */
 async function partPage(p) {
   const page = await p.context.newPage()
   page.setDefaultTimeout(30_000)
@@ -1897,7 +1917,75 @@ async function partPage(p) {
   page.on('crash', () => {
     if (p.page === page) p.lost = true
   })
+  page.on('framenavigated', (frame) => {
+    const running = p.running
+    if (
+      frame === page.mainFrame() &&
+      running &&
+      appOutsideClaim(frame.url(), cfg.appOrigin, running.claim)
+    )
+      unclaimedApp(running.name)
+  })
   return page
+}
+
+/** Whether claim `claim` ({ holds, shares, alone }, runPlan) covers Nora's
+ *  view preferences (SHARED.prefs): it runs alone, or holds or shares
+ *  them. */
+const claimsPrefs = (claim) =>
+  claim.alone === true ||
+  (claim.holds ?? []).includes(SHARED.prefs) ||
+  (claim.shares ?? []).includes(SHARED.prefs)
+
+/** Whether address `url` shows the app of `appOrigin` while the claim
+ *  `claim` of the step on that page does not cover Nora's preferences
+ *  (claimsPrefs), which every load of the app saves whole, so that the
+ *  page could undo what a step that holds them set. */
+export function appOutsideClaim(url, appOrigin, claim) {
+  let at
+  try {
+    at = new URL(url)
+  } catch {
+    return false
+  }
+  const shows =
+    at.origin === appOrigin && (at.pathname === '/app' || at.pathname.startsWith('/app/'))
+  return shows && !claimsPrefs(claim)
+}
+
+/** The steps the run reported for a load of the app outside a claim on
+ *  Nora's preferences, each once (unclaimedApp). */
+const unclaimed = new Set()
+
+function unclaimedApp(name) {
+  if (unclaimed.has(name)) return
+  unclaimed.add(name)
+  const label = `${name}/prefs-claim`
+  results.fail.push(label)
+  say(
+    'FAIL',
+    label,
+    "loaded the app on its part's page while it claimed no share of Nora's preferences (SHARED.prefs); share them in its plan entry or around its use of the app",
+  )
+}
+
+/** Readies part `p` for step `step` (runPlan's prepare): the part's page
+ *  knows the step and its claim (partPage), and a lost page is replaced
+ *  (mendPart). Answers nothing while the page lives, so the step starts at
+ *  once. */
+function startPart(p, step) {
+  p.running = { name: step.name, claim: stepStore.getStore().claim }
+  return mendPart(p, step)
+}
+
+/** Ends step `step` in part `p` (runPlan's release): its page goes blank
+ *  (leavePart), and then no step runs in the part. */
+async function endPart(p, step) {
+  try {
+    await leavePart(p, step)
+  } finally {
+    p.running = undefined
+  }
 }
 
 /** Gives part `p` a new blank page when its page is lost, crashed, closed or
@@ -1905,7 +1993,7 @@ async function partPage(p) {
  *  fails the step it hit and not every later step of the part. The step
  *  loads the app itself. A part whose new page could not open stays lost,
  *  with a FAIL, so its next step tries again. Answers nothing while the
- *  page lives, so the step starts at once (runPlan). */
+ *  page lives. */
 function mendPart(p, step) {
   if (!p.lost && !p.page.isClosed()) return undefined
   return newPartPage(p, step)
@@ -10020,7 +10108,7 @@ async function rosterPartsCheck() {
           },
           { afterSignal: true },
         )
-      releasePrefs()
+      await releasePrefs()
       if (scoped)
         await app
           .goto(`${cfg.appOrigin}/app/${ORG_SLUG}/sync/p/${M.num}`, {
@@ -14883,8 +14971,8 @@ async function main() {
   try {
     await runPlan(BODY_PLAN, parts, {
       stopped: () => interrupted,
-      prepare: mendPart,
-      release: leavePart,
+      prepare: startPart,
+      release: endPart,
     })
     // the archived project, then delete the projects in the app, which the
     // main part's page shows again, as the plan left it blank
@@ -14919,8 +15007,8 @@ async function main() {
     await purgeDeletedCheck()
     await runPlan(REVOKE_PLAN, parts, {
       stopped: () => interrupted,
-      prepare: mendPart,
-      release: leavePart,
+      prepare: startPart,
+      release: endPart,
     })
   } finally {
     await closeParts(parts)
