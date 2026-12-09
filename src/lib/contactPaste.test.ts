@@ -28,6 +28,7 @@ describe('parseContact', () => {
     ["'Mattias O'Connor' <mattias.linden.muller@example.com>", "Mattias O'Connor"],
     ['"Mattias "Matte" Müller" <mattias.linden.muller@example.com>', 'Mattias "Matte" Müller'],
     ['" Mattias Müller " <mattias.linden.muller@example.com>', 'Mattias Müller'],
+    ['"Mattias \\"Matte\\", Sales" <mattias.linden.muller@example.com>', 'Mattias "Matte", Sales'],
     ['- "Müller: Support" <mattias.linden.muller@example.com>', 'Müller: Support'],
     // a colon inside quotation marks belongs to the name
     ['"Müller: Support" <mattias.linden.muller@example.com>', 'Müller: Support'],
@@ -87,6 +88,10 @@ describe('parseContact', () => {
     'Anna (anna@example.com); Billing (anna@example.com)',
     'Smith, Bob; Anna Berg <anna@example.com>',
     '"Smith, Bob"; "Anna Berg" <anna@example.com>',
+    '"Smith, Bob", "Anna Berg" <anna@example.com>',
+    '“Smith”；“Anna Berg” <anna@example.com>',
+    '"Smith, Bob" (Sales); "Anna Berg" <anna@example.com>',
+    'anna@example.com\t\t(Billing)',
     // three cells, the middle one empty
     'Finance\t\tanna@example.com',
     // text where nothing marks the name

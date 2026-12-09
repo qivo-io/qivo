@@ -15,7 +15,7 @@ const FORMS = [
   // Anna Berg [mailto:anna@example.com], as Outlook writes a reply's header
   `(?<name>[^<>\\t]*)\\[(?:mailto:)?(?<email>${ADDRESS})\\]`,
   `(?<name>[^<>\\t]+)\\((?<email>${ADDRESS})\\)`,
-  `(?<email>${ADDRESS})\\s*\\((?<name>[^<>()\\t]+)\\)`,
+  `(?<email>${ADDRESS}) *\\((?<name>[^<>()\\t]+)\\)`,
   // two cells of a spreadsheet row
   `(?<name>[^\\t]+)\\t[^\\S\\t]*(?<email>${ADDRESS})`,
   `(?<email>${ADDRESS})[^\\S\\t]*\\t(?<name>[^\\t]+)`,
@@ -26,10 +26,10 @@ const LABEL = /^[\p{L}-]+ ?[:：]\s*/u
 /* A name in one pair of quotation marks of one kind. It may hold marks of
    that kind, as in 'Anne O'Connor', but not one that ends a recipient in
    a list, as in "Smith, Bob"; "Anna Berg". */
-const pair = (open: string, close = open) =>
-  `[${open}]((?:[^${open}${close}]|[${open}${close}](?!\\s*[;,]))*)[${close}]`
+const pair = (open: string, close = open, escaped = '') =>
+  `[${open}]((?:${escaped}[^${open}${close}]|[${open}${close}](?!\\s*[;,；]))*)[${close}]`
 const QUOTED = new RegExp(
-  `^(?:${[pair('"'), pair("'"), pair('“”„', '“”'), pair('‘’‚', '‘’'), pair('«»'), pair('‹›')].join('|')})$`,
+  `^(?:${[pair('"', '"', '\\\\.|""|'), pair("'"), pair('“”„', '“”'), pair('‘’‚', '‘’'), pair('«»'), pair('‹›')].join('|')})$`,
   'u',
 )
 /* What a line of a plain-text list leaves around a name. */
@@ -51,12 +51,13 @@ function nameBeside(email: string, text: string) {
   const copy = COPY.exec(name)
   if (same(name)) name = ''
   else if (copy && same(copy[2])) name = copy[1]
-  if (/\S@\S/.test(name)) return null
-  if (quoted === undefined) {
-    if (/[;；]/.test(name)) return null
-    // a colon is left by a label of several words or by a date, not by a name
-    if (/[:：]/.test(name)) return ''
-  }
+  // a semicolon between names, or a quotation mark that opens and does not
+  // close around the whole name
+  const list =
+    quoted === undefined ? /[;；]|^["“„«]/.test(name) : /[;；]/.test(name) && /["“”„«»]/.test(name)
+  if (list || /\S@\S/.test(name)) return null
+  // a colon is left by a label of several words or by a date, not by a name
+  if (quoted === undefined && /[:：]/.test(name)) return ''
   return /[\p{L}\p{N}]/u.test(name) ? name : ''
 }
 
