@@ -1389,7 +1389,14 @@ export function OrgUsersPage({
               {/* Person or agent is the FIRST choice, because it decides what the rest
             of the form even means: a person is an address to sign in with, an
             agent is a key to hand to a machine. */}
-              <div className="mb-2" onPointerDown={() => (kindPressed.current = true)}>
+              <div
+                className="mb-2"
+                onPointerDown={(e) => {
+                  // the row is wider than the switch, and a press beside it changes nothing
+                  if (e.target instanceof Element && e.target.closest('button'))
+                    kindPressed.current = true
+                }}
+              >
                 <Seg
                   value={addKind}
                   // Clear person-only state when switching to an agent: admin

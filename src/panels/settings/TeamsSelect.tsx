@@ -128,6 +128,8 @@ function TeamChoiceList({
   }
 
   const chosenIds = new Set(chosen.map((team) => team.id))
+  // a team renamed since it was checked reads the same in both groups
+  const loadedNames = new Map(list.rows.map((team) => [team.id, team.name]))
   const check = (team: ChosenTeam, on: boolean) =>
     setChosen((was) =>
       on
@@ -174,7 +176,11 @@ function TeamChoiceList({
           >
             {legend('Selected')}
             {members.map((team) =>
-              row(team, 'data-add-team-selected', `${boxId}-selected-${team.id}`),
+              row(
+                { id: team.id, name: loadedNames.get(team.id) ?? team.name },
+                'data-add-team-selected',
+                `${boxId}-selected-${team.id}`,
+              ),
             )}
           </fieldset>
         )}
