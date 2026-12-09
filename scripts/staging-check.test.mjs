@@ -4172,6 +4172,28 @@ describe('staging check parts', () => {
     expect(t.idle).toEqual({ 1: 10_000, 2: 0 })
   })
 
+  it('puts a wait down to a free part while the step ahead in line also waits only for a part', async () => {
+    const { make, end, settle } = steps()
+    let clock = 0
+    times.begin(() => clock)
+    const done = runPlan([make('r'), make('s', { shares: ['x'] }), make('h', { holds: ['x'] })], [{}])
+    await settle()
+    // r holds the one part; s and h wait for it, and no running step claims x
+    clock = 10_000
+    await end('r')
+    // s runs and shares x, so h now waits for its claim
+    clock = 25_000
+    await end('s')
+    clock = 30_000
+    await end('h')
+    await done
+    expect(times.snapshot().steps.find((step) => step.name === 'h').queued).toEqual({
+      needs: 0,
+      claim: 15_000,
+      part: 10_000,
+    })
+  })
+
   it('gives each step the part it runs in, also when steps run side by side', async () => {
     const seen = []
     const parts = [{ id: 1 }, { id: 2 }]

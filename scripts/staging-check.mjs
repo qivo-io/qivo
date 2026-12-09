@@ -1283,8 +1283,8 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare, rel
   }
   // why each step that has not started waits, by the rules of the loop
   // below, so the two change together: for steps it needs, else for a
-  // claim, as a running, asking or earlier waiting step clashes with it,
-  // else for a free part
+  // claim, as a running or asking step or an earlier step waiting for a
+  // claim clashes with it, else for a free part
   const noteWaits = () => {
     const open = failure === null && !stopped()
     const claims = [...[...running.values()].map((r) => r.claim), ...asked]
@@ -1297,7 +1297,7 @@ export async function runPlan(plan, parts, { stopped = () => false, prepare, rel
         if (!(step.after ?? []).every((name) => ended.has(name))) why = 'needs'
         else if (step.alone ? running.size > 0 : claims.some((c) => clash(step, c))) why = 'claim'
         else why = 'part'
-        if (why !== 'needs' && !step.alone) claims.push(step)
+        if (why === 'claim' && !step.alone) claims.push(step)
       }
       times.queued(step.name, why)
     }
