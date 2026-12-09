@@ -4176,7 +4176,10 @@ describe('staging check parts', () => {
     const { make, end, settle } = steps()
     let clock = 0
     times.begin(() => clock)
-    const done = runPlan([make('r'), make('s', { shares: ['x'] }), make('h', { holds: ['x'] })], [{}])
+    const done = runPlan(
+      [make('r'), make('s', { shares: ['x'] }), make('h', { holds: ['x'] })],
+      [{}],
+    )
     await settle()
     // r holds the one part; s and h wait for it, and no running step claims x
     clock = 10_000
