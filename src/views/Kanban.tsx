@@ -304,6 +304,9 @@ function useLaneWheelSnap(enabled: boolean) {
           if (!arrived) pane.scrollTo({ top: pane.scrollTop, behavior: 'instant' })
           pendingSnap = null
         }
+        // A Board that fits has no lane to enter, and cancelling the event
+        // would drop the sideways part of a diagonal gesture.
+        if (pane.scrollHeight <= pane.clientHeight) return
         const panels = Array.from(pane.querySelectorAll<HTMLElement>('[data-swimlane-panel]'))
         const current = panels.findIndex((panel) => {
           const rect = panel.getBoundingClientRect()
@@ -380,32 +383,37 @@ function useLaneWheelSnap(enabled: boolean) {
 
 const SNAP_ROOM = '--board-snap-room'
 
-/* Takes away the room below the last headed lane while the lanes, at their
-   natural height, fit in the pane, so that Board neither scrolls nor shows
-   a scrollbar. Lanes that overflow keep the room, which lets the last one
-   scroll up to the snap line like any earlier lane. The room moves no lane,
-   since each sits at the top of its grid row, and the pane's gutter is
-   always reserved, so taking it away never changes the measure that decides
-   it. The grid, which alone reads the property, carries it, and Board.css
-   registers it as not inherited, so a write restyles no card. Binds without
-   setting state and returns the unbinding. A pane without a lane grid, the
-   side-by-side boards, is left alone. */
+/* Takes away the room below the last headed lane, and the canvas's padding
+   below the lanes, while the lanes at their natural height fit in the pane,
+   so that Board neither scrolls nor shows a scrollbar. Lanes that overflow
+   keep both, and the room lets the last one scroll up to the snap line like
+   any earlier lane. Neither moves a lane, since each sits at the top of its
+   grid row, and the pane's gutter is always reserved, so taking them away
+   never changes the measure that decides it. The grid, which alone reads the
+   property, carries it, and Board.css registers it as not inherited, so a
+   write restyles no card. Binds without setting state and returns the
+   unbinding. A pane without a lane grid, the side-by-side boards, is left
+   alone. */
 function bindSnapRoom(pane: HTMLDivElement) {
   const grid = pane.querySelector<HTMLElement>('[data-lane-grid]')
   if (!grid) return () => {}
-  let fits = false
+  let taken = false
+  const take = (away: boolean) => {
+    if (away === taken) return
+    taken = away
+    if (taken) grid.style.setProperty(SNAP_ROOM, '0px')
+    else grid.style.removeProperty(SNAP_ROOM)
+  }
   const measure = () => {
     const last = grid.lastElementChild
     const natural = last
-      ? last.getBoundingClientRect().bottom - grid.getBoundingClientRect().top + CANVAS_PAD_B
+      ? last.getBoundingClientRect().bottom - grid.getBoundingClientRect().top
       : 0
-    // rounded as the browser rounds the content's height before it compares
-    // it with clientHeight and decides whether the pane scrolls
-    const fit = Math.round(natural) <= pane.clientHeight
-    if (fit === fits) return
-    fits = fit
-    if (fits) grid.style.setProperty(SNAP_ROOM, '0px')
-    else grid.style.removeProperty(SNAP_ROOM)
+    if (Math.floor(natural) > pane.clientHeight) return take(false)
+    take(true)
+    // The browser rounds the content's height its own way before it decides
+    // whether the pane scrolls, so it settles the last pixel.
+    if (pane.scrollHeight > pane.clientHeight) take(false)
   }
   // Every lane is watched, as an earlier lane that grows moves the last one
   // without resizing it. Observing an element reports its size once, so
@@ -1498,12 +1506,13 @@ function KanbanBoard({
           <div
             data-lane-grid
             style={{
-              padding: `0 ${CANVAS_PAD_X}px ${CANVAS_PAD_B}px`,
+              // Lanes that fit in the pane get neither this padding nor the
+              // room below (bindSnapRoom).
+              padding: `0 ${CANVAS_PAD_X}px var(${SNAP_ROOM}, ${CANVAS_PAD_B}px)`,
               // The last headed lane's row grows to the pane's height, the
               // room it needs to reach the snap line, leaving the panel at
               // its natural height with blank canvas below. cqh follows this
-              // scrollport, including resizes and toolbar changes. Lanes
-              // that fit in the pane get no room (bindSnapRoom).
+              // scrollport, including resizes and toolbar changes.
               gridTemplateRows: headed(lanes[lanes.length - 1])
                 ? `${lanes.length > 1 ? `repeat(${lanes.length - 1}, auto) ` : ''}minmax(var(${SNAP_ROOM}, max(0px, calc(100cqh - ${CANVAS_PAD_B}px))), auto)`
                 : undefined,

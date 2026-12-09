@@ -24,11 +24,11 @@
   content-visibility: auto;
 }
 
-/* The room below the last headed lane (bindSnapRoom in Kanban). Registered
-   so that it is not inherited: the lane grid alone reads it, and a change to
-   an inherited property restyles every card under the grid. It has no
-   initial value, so while it is unset the grid's own style falls back to
-   the full room. */
+/* The room below the last headed lane and the padding below the lanes
+   (bindSnapRoom in Kanban). Registered so that it is not inherited: the lane
+   grid alone reads it, and a change to an inherited property restyles every
+   card under the grid. It has no initial value, so while it is unset the
+   grid's own style falls back to the full room and padding. */
 @property --board-snap-room {
   syntax: "*";
   inherits: false;

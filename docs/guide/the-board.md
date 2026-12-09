@@ -24,7 +24,8 @@ invalid destinations and the task's current cell do neither. Dropping
 changes status, assignee or reviewer according to the layout. It does not
 create a parent/subtask relationship.
 
-Lane headings stay visible as you scroll. In Swimlanes, after reaching a
+Lane headings stay visible as you scroll. A Board whose lanes fit in the
+window does not scroll. In Swimlanes, after reaching a
 lane's final row, the next downward wheel or trackpad scroll advances to the
 next heading. Scrolling upward from a heading returns to the previous lane's
 last tasks, or its heading if it fits in the window. Tall lanes scroll

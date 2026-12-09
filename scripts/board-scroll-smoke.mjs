@@ -787,6 +787,15 @@ try {
   })
   await page.locator('[data-group-menu]', { hasText: 'Project' }).waitFor()
   await page.locator(`${SCROLL} [data-swimlane-panel]`).nth(1).waitFor()
+  // a lane is headed "Loading…", without its button, until its project arrives
+  await page.waitForFunction(
+    (scroll) =>
+      !document.querySelector('[data-workspace-view] [data-board-mount="pending"]') &&
+      [...document.querySelectorAll(`${scroll} [data-swimlane-panel]`)].every((lane) =>
+        lane.querySelector('[data-lane-open]'),
+      ),
+    SCROLL,
+  )
   await page.evaluate(() => document.fonts.ready)
   await settle()
   const lanesInPane = () =>
@@ -805,6 +814,18 @@ try {
     'My view must show two or more lanes that fit in the full-height pane',
   )
   assert.equal(mine.range, 0, 'Lanes that fit in the pane must not scroll')
+  // closer to the pane's foot than the canvas's padding below the lanes
+  await page.setViewportSize({
+    width: 1556,
+    height: Math.ceil(1286 - (mine.clientHeight - mine.bottom) + 8),
+  })
+  await settle()
+  const snug = await lanesInPane()
+  assert.ok(
+    snug.bottom <= snug.clientHeight && snug.clientHeight - snug.bottom < 24,
+    'The shortened pane must leave the lanes less room than the padding below them',
+  )
+  assert.equal(snug.range, 0, 'Lanes that fit without the padding below them must not scroll')
   await page.setViewportSize({
     width: 1556,
     height: Math.floor(1286 - (mine.clientHeight - mine.bottom) - 120),
