@@ -188,6 +188,7 @@ billing:accountList query public {"type":"object","value":{"kind":{"fieldType":{
 billing:adminContext query internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 billing:apiAccounts query public {"type":"object","value":{"period":{"fieldType":{"type":"string"},"optional":false},"search":{"fieldType":{"type":"string"},"optional":true},"cursor":{"fieldType":{"type":"string"},"optional":true},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 billing:details query public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
+billing:newOrganizationPrice query public {"type":"object","value":{}}
 billing:status query public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 billing:storageProjects query public {"type":"object","value":{"search":{"fieldType":{"type":"string"},"optional":true},"cursor":{"fieldType":{"type":"string"},"optional":true},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 billing:usageFigures query public {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false}}}
@@ -881,7 +882,9 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
   // accountList and storageProjects check the admin and refuse the demo in
   // their handlers, as apiAccess.people does. Checkout and portal re-check
   // admin identity in orgAction and remain available during billing
-  // recovery/read-only access.
+  // recovery/read-only access. newOrganizationPrice tells a signed-in login
+  // only the default plan's public price, for the organization form, and
+  // refuses the demo in its handler.
   billing: {
     details: 'orgQuery',
     usageFigures: 'orgQuery',
@@ -889,6 +892,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
     accountList: 'orgQuery',
     storageProjects: 'orgQuery',
     status: 'orgQuery',
+    newOrganizationPrice: 'authedQuery',
   },
   // API access pages every member's credentials, their period figures and
   // the person filter's people for an org admin (checked in the handlers)
@@ -1384,7 +1388,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
 }
 
 /* Public entries are counted from the pinned manifest below. */
-const PUBLIC_COUNT = 255
+const PUBLIC_COUNT = 256
 
 describe('the public surface', () => {
   const publicRows = rows.filter((r) => r.vis === 'public')

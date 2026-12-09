@@ -16,8 +16,9 @@ import type {
 } from './lib/billingTypes'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
-import { forbidden, orgQuery, require } from './lib/functions'
-import { billingDetailsOf, usageFiguresOf } from './model/billing'
+import { authedQuery, forbidden, orgQuery, require } from './lib/functions'
+import { polarConfigured } from './lib/polar'
+import { billingDetailsOf, defaultPlan, usageFiguresOf } from './model/billing'
 import { accountNamesBatch, apiAccountsBatch } from './model/billingLists'
 import { storageProjectsBatch } from './model/billingStorage'
 import { checkoutDeadline } from './model/orgRetention'
@@ -205,6 +206,28 @@ export const storageProjects = orgQuery({
     refuseDemoFeature()
     require(ctx.me.org_role === 'admin', forbidden('admin only'))
     return await storageProjectsBatch(ctx, ctx.me.org_id, a)
+  },
+})
+
+/** The price a new organization subscribes at, for the organization form
+ * of a signed-in login: the seat price, currency and minimum seats of the
+ * default plan, which createOrganization enrolls it on (model/billing.ts
+ * enrollOrganization), and nothing else of the plan. Null whenever creating
+ * an organization opens no checkout: billing is off, Polar is not
+ * configured, or the default plan is missing or not connected to checkout,
+ * as billingActions.ts reserveCheckout decides. Refused in the demo. */
+export const newOrganizationPrice = authedQuery({
+  args: {},
+  handler: async (ctx) => {
+    refuseDemoFeature()
+    if (!billingEnabled() || !polarConfigured()) return null
+    const plan = await defaultPlan(ctx)
+    if (!plan?.polar_product_id) return null
+    return {
+      seat_price_cents: plan.seat_price_cents,
+      currency: plan.currency,
+      minimum_seats: plan.minimum_seats,
+    }
   },
 })
 

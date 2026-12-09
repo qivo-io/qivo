@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { PageTitle, SettingsField, SettingsSection } from '@/components/settingsPage'
 import { Button } from '@/components/ui/button'
 import type { ApiAccessEntry } from '@/lib/apiAccess'
-import { billingDate, billingError } from '@/lib/billingDisplay'
+import { billingDate, billingError, PAYMENT_WAITING } from '@/lib/billingDisplay'
+import { checkoutFailure, clearCheckoutFailure, useWaitingForPayment } from '@/lib/checkoutLanding'
 import { convex } from '@/lib/convex'
 import { DEMO_MODE, WORKSPACE_SIGNUP_URL } from '@/lib/demoMode'
 import { holdUnsaved } from '@/lib/leaveGuard'
@@ -77,6 +78,9 @@ function LiveBillingSettings({
   const [busy, setBusy] = useState(false)
   const actionInFlight = useRef(false)
   useUpdateBlocker(busy)
+  // said on this visit only
+  const [openFailure, setOpenFailure] = useState(() => checkoutFailure(orgId))
+  useEffect(() => clearCheckoutFailure(), [])
 
   // The details stay live while the page shows, so a payment or a renewal
   // shows without a Refresh. They pause while the tab or window is hidden
@@ -92,6 +96,7 @@ function LiveBillingSettings({
   )
   const summary = details.value
   const summaryError = details.state === 'failed' ? billingError(details.error) : ''
+  const waiting = useWaitingForPayment(P.org.slug, summary?.status)
 
   // API usage changes with every machine call. Read the figures once on
   // opening and on each Refresh (billing.usageFigures), rather than keeping
@@ -133,6 +138,7 @@ function LiveBillingSettings({
     actionInFlight.current = true
     const release = beginUpdateBlock()
     setBusy(true)
+    setOpenFailure('')
     try {
       const result =
         kind === 'checkout'
@@ -201,12 +207,16 @@ function LiveBillingSettings({
           {summaryError}
         </p>
       )}
-      {new URLSearchParams(window.location.search).get('checkout') === 'complete' &&
-        summary?.status === 'pending' && (
-          <p role="status" className="mb-4 text-sm text-text-2">
-            Waiting for payment confirmation. Your subscription will activate automatically.
-          </p>
-        )}
+      {openFailure && (
+        <p role="alert" data-billing-open-failure className="mb-4 text-sm text-danger">
+          {`Payment could not be opened. ${openFailure}`}
+        </p>
+      )}
+      {waiting && (
+        <p role="status" className="mb-4 text-sm text-text-2">
+          {PAYMENT_WAITING}
+        </p>
+      )}
       {!summary && !summaryError && (
         <p role="status" className="text-sm text-text-2">
           Loading billing…

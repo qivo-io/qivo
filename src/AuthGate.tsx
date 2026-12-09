@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button'
    could only ever be filled in and refused. Entra is how people arrive here:
    Microsoft sends no verified-email claim, Google does. */
 
+import type { FunctionReturnType } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -43,6 +44,8 @@ import { OAuthConnect } from './components/OAuthConnect'
 import { Icon } from './components/qivo'
 import { authClient, signOut as authSignOut, handleOAuthReturn, signOutIfHeld } from './lib/auth'
 import { NO_QUERY, refusesSession, withinRequestBudget } from './lib/authSession'
+import { billingError, billingMoney } from './lib/billingDisplay'
+import { noteCheckoutFailure, noteCheckoutReturn } from './lib/checkoutLanding'
 import { convex } from './lib/convex'
 import { overLimit } from './lib/fieldLimits'
 import { lazyFromModule } from './lib/lazyModule'
@@ -101,6 +104,33 @@ const SEATS_DELETING_TEXT: Record<Seatless['create'], string> = {
 }
 
 type SessionResult = Awaited<ReturnType<typeof authClient.getSession>>
+
+/** The price a new organization subscribes at, or null when creating one
+    opens no checkout (convex/billing.ts newOrganizationPrice). */
+type NewOrgPrice = FunctionReturnType<typeof api.billing.newOrganizationPrice>
+
+/** How long a browser that started to leave for checkout waits before it
+    goes on to Billing, should it still be here. */
+const CHECKOUT_LEAVE_MS = 20_000
+
+/* Resolves when a page that started to leave for checkout is still here
+   after CHECKOUT_LEAVE_MS, as when the person stopped the load, or shows
+   again from the back-forward cache after Back. A page that left never
+   resolves it. */
+function stillHereAfterLeaving() {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      window.removeEventListener('pageshow', onShow)
+      resolve()
+    }
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) done()
+    }
+    const timer = setTimeout(done, CHECKOUT_LEAVE_MS)
+    window.addEventListener('pageshow', onShow)
+  })
+}
 
 function AuthShell({
   children,
@@ -234,6 +264,12 @@ export function AuthGate() {
   const [appearanceAccount, setAppearanceAccount] = useState<string | null>(null)
   const loadAttempt = useRef(0)
   const reloadAfterCodeFailure = useRef(false)
+  // the organization the form created and where it opens, until a load of
+  // the workspace succeeds
+  const opening = useRef<{
+    orgId: string
+    landing: 'status' | 'billing' | 'workspace'
+  } | null>(null)
   const mounted = useRef(true)
   const signingOut = useRef(false)
   // a sign-out under way, which disables the screen's other controls
@@ -293,6 +329,11 @@ export function AuthGate() {
   const [errorAt, setErrorAt] = useState<'form' | 'oauth'>('form')
   const [note, setNote] = useState('')
   const [orgName, setOrgName] = useState('')
+  // the organization form's price, read before the form shows
+  const [price, setPrice] = useState<NewOrgPrice>(null)
+  // whether the form has created the organization, whose name is then saved
+  const [created, setCreated] = useState(false)
+  const [openingPayment, setOpeningPayment] = useState(false)
   const [busy, setBusy] = useState(false)
   // which provider sign-in is starting, '' for none
   const [oauth, setOauth] = useState<'' | 'azure' | 'google'>('')
@@ -311,7 +352,7 @@ export function AuthGate() {
       (phase === 'noProfile' && !!orgName),
   )
   // the first organization's name, typed and not created yet
-  useUnsaved(phase === 'noProfile' && !!orgName.trim())
+  useUnsaved(phase === 'noProfile' && !!orgName.trim() && !created)
   /* The pressed button, so focus can be handed back to it when the call
      fails: disabling it drops focus to <body>, and the message then renders
      somewhere focus is not. */
@@ -407,13 +448,24 @@ export function AuthGate() {
   /* initStore returns null only when this login genuinely holds no seat, and
      THROWS when the load failed. Conflating the two would answer a network
      blip with "create your organization" — an invitation to a duplicate
-     tenant for someone who already has one. */
-  async function load(createdOrgId?: string, knownSession?: SessionResult) {
+     tenant for someone who already has one. `landing` says where the new
+     organization `createdOrgId` opens. `status` opens Billing when the
+     billing status says it needs a subscription, `billing` opens Billing,
+     and `workspace` the workspace. */
+  async function load(
+    createdOrgId?: string,
+    knownSession?: SessionResult,
+    landing: 'status' | 'billing' | 'workspace' = 'status',
+  ) {
     if (!mounted.current || signingOut.current) return
     const attempt = ++loadAttempt.current
     reloadAfterCodeFailure.current = false
     setAppearanceAccount(null)
     setPhase('loading')
+    // A load that fails keeps where the new organization opens, for the
+    // load that Try again starts.
+    if (createdOrgId) opening.current = { orgId: createdOrgId, landing }
+    const open = opening.current
     try {
       // Download the shell and addressed page while authentication and data
       // loading run. Consent-only visits do not need the planner UI.
@@ -440,12 +492,16 @@ export function AuthGate() {
       if (storeResult.status === 'rejected') throw storeResult.reason
       const ok = storeResult.value
       if (attempt !== loadAttempt.current) return
-      if (createdOrgId && P.org.id === createdOrgId && !connection) {
-        const billing = await convex
-          .query(api.billing.status, { org_id: createdOrgId })
-          .catch(() => null)
+      opening.current = null
+      if (open && open.landing !== 'workspace' && P.org.id === open.orgId && !connection) {
+        const billing =
+          open.landing === 'billing'
+            ? null
+            : await withinRequestBudget(() =>
+                convex.query(api.billing.status, { org_id: open.orgId }),
+              ).catch(() => null)
         if (attempt !== loadAttempt.current) return
-        if (billing?.enabled && !billing.writable) {
+        if (open.landing === 'billing' || (billing?.enabled && !billing.writable)) {
           history.replaceState(
             null,
             '',
@@ -461,7 +517,18 @@ export function AuthGate() {
          verification — the break-glass rescue (adminAuth) claims a seat
          without one. */
       const unverified = account.current !== null && !account.current.verified
-      setPhase(ok ? 'ready' : unverified ? 'unverified' : connection ? 'ready' : 'noProfile')
+      const next = ok ? 'ready' : unverified ? 'unverified' : connection ? 'ready' : 'noProfile'
+      // The form names the price before it shows, so its button does not
+      // change under the person. A failed read shows the form as without
+      // billing.
+      if (next === 'noProfile' && (P.seatless()?.create ?? 'now') === 'now') {
+        const answer = await withinRequestBudget(() =>
+          convex.query(api.billing.newOrganizationPrice, {}),
+        ).catch(() => null)
+        if (attempt !== loadAttempt.current) return
+        setPrice(answer)
+      }
+      setPhase(next)
     } catch (e) {
       if (attempt !== loadAttempt.current) return
       // The raw text, request id included, is for support, not for the card.
@@ -494,10 +561,24 @@ export function AuthGate() {
          marker the two stories are indistinguishable. */
       const resetLanding = url.searchParams.has('reset')
       const resetTok = url.searchParams.get('token') || ''
-      if (errorReturned || url.searchParams.has('reset') || url.searchParams.has('token')) {
+      /* Polar's return from a finished checkout, which the workspace's
+         banner and Billing read from here. The workspace rewrites the
+         address, and a reload must not confirm the payment again. */
+      const checkoutReturned = url.searchParams.has('checkout')
+      if (url.searchParams.get('checkout') === 'complete') {
+        const segment = /^\/app\/([^/]+)/.exec(url.pathname)?.[1]
+        if (segment) noteCheckoutReturn(segment)
+      }
+      if (
+        errorReturned ||
+        checkoutReturned ||
+        url.searchParams.has('reset') ||
+        url.searchParams.has('token')
+      ) {
         url.searchParams.delete('error')
         url.searchParams.delete('reset')
         url.searchParams.delete('token')
+        url.searchParams.delete('checkout')
         history.replaceState(null, '', url.pathname + (url.search || '') + url.hash)
       }
       if (resetLanding) {
@@ -900,7 +981,7 @@ export function AuthGate() {
       showError(authErrorText(error, "Couldn't send the confirmation email. Try again."), 'form')
       return
     }
-    setNote('Confirmation email sent. Check your inbox.')
+    setNote('Confirmation email sent. Check your inbox and spam folder.')
   }
 
   useEffect(() => {
@@ -929,8 +1010,61 @@ export function AuthGate() {
       setBusy(false)
       return
     }
-    await load(createdOrgId)
+    // the name is saved now, so leaving for checkout asks nothing
+    flushSync(() => setCreated(true))
+    // nothing goes on for a login that a sign-out under way leaves
+    if (signingOut.current) return
+    /* The price shows only where creating an organization goes on to
+       payment, and createOrganization enrolls it on that plan with no
+       subscription yet (model/billing.ts enrollOrganization), so it needs
+       one. The checkout action refuses whatever should not open. */
+    if (price) {
+      await openCheckout(createdOrgId)
+      setOpeningPayment(false)
+    } else await load(createdOrgId)
     setBusy(false)
+  }
+
+  /* Sends the browser to the checkout of the organization `orgId` the form
+     created, keeping the form busy until the page leaves. Whenever it does
+     not leave, the workspace opens on Billing, which says why when checkout
+     refused or did not answer. The desktop app opens checkout in the system
+     browser and stays, so it opens the workspace, whose banner says editing
+     waits for the subscription. */
+  async function openCheckout(orgId: string) {
+    setOpeningPayment(true)
+    let opened: FunctionReturnType<typeof api.billingActions.checkout>
+    try {
+      opened = await withinRequestBudget(() =>
+        convex.action(api.billingActions.checkout, { org_id: orgId }),
+      )
+    } catch (cause) {
+      if (signingOut.current) return
+      // A refusal of Qivo's own says why; anything else, such as Polar
+      // failing, reaches the app as a bare server error. A checkout that
+      // answers after the deadline saves its session, which Subscribe on
+      // Billing opens.
+      noteCheckoutFailure(
+        orgId,
+        cause instanceof DOMException && cause.name === 'TimeoutError'
+          ? UNANSWERED_TEXT
+          : cause instanceof ConvexError
+            ? billingError(cause)
+            : 'Try again in a moment.',
+      )
+      await load(orgId, undefined, 'billing')
+      return
+    }
+    // never the checkout of the login a sign-out under way leaves
+    if (signingOut.current) return
+    const desktop = !!window.qivoDesktop
+    // Back from checkout opens Billing, also where the browser loads this
+    // page anew instead of restoring it
+    if (!desktop)
+      history.replaceState(null, '', `/app/${encodeURIComponent(opened.slug)}/settings/org-billing`)
+    location.assign(opened.url)
+    if (!desktop) await stillHereAfterLeaving()
+    await load(orgId, undefined, desktop ? 'workspace' : 'billing')
   }
 
   /* Signs out and reloads. The sign-out holds in this browser whatever the
@@ -1137,7 +1271,7 @@ export function AuthGate() {
             ? SEATS_DELETING_TEXT[create]
             : deactivated
               ? `Your organization has deactivated your account. ${REACTIVATE_TEXT}`
-              : 'If you expected an invitation, check which email address it was sent to.'}
+              : "An organization holds your team's projects and tasks. You become its admin."}
         </div>
         {create === 'now' && (
           <div className="[margin-bottom:24px]">
@@ -1157,6 +1291,13 @@ export function AuthGate() {
             />
           </div>
         )}
+        {create === 'now' && price && (
+          <p data-org-price className="[margin-bottom:24px] text-sm leading-normal text-text-2">
+            {billingMoney(price.seat_price_cents, price.currency)} per active user per month, with a{' '}
+            {price.minimum_seats}-user minimum. Pay by card through Polar. Applicable taxes are
+            shown at checkout.
+          </p>
+        )}
         {error && (
           <div className="[color:var(--danger)] [font-size:var(--fs-sm)] [margin-bottom:24px]">
             {error}
@@ -1172,7 +1313,13 @@ export function AuthGate() {
               }
               type="submit"
             >
-              {busy ? 'Creating…' : 'Create organization'}
+              {busy
+                ? openingPayment
+                  ? 'Opening payment…'
+                  : 'Creating…'
+                : price
+                  ? 'Continue to payment'
+                  : 'Create organization'}
             </Button>
             <p
               data-org-terms
@@ -1207,6 +1354,15 @@ export function AuthGate() {
         >
           {signOutPending ? 'Signing out…' : 'Use another account'}
         </Button>
+        {!deleting && !deactivated && (
+          <p
+            data-org-invitation
+            className="mt-3 text-balance text-center text-xs leading-normal text-text-2"
+          >
+            Invited to an existing organization? Sign in with the address the invitation was sent
+            to.
+          </p>
+        )}
       </form>,
     )
   }

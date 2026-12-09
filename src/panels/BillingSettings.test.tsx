@@ -10,6 +10,12 @@ import type {
   BillingUsageFigures,
   StorageProjects,
 } from '../../convex/lib/billingTypes'
+import {
+  clearCheckoutFailure,
+  endCheckoutReturn,
+  noteCheckoutFailure,
+  noteCheckoutReturn,
+} from '../lib/checkoutLanding'
 import { BillingSettings } from './BillingSettings'
 
 /* The Billing page's reads. The details stay the one live subscription,
@@ -36,7 +42,7 @@ vi.mock('@/lib/demoMode', () => ({
 }))
 // the planner holds no roster here: the page must not need one
 vi.mock('../store/planner', () => ({
-  P: { org: { id: 'org-1' }, cannotSaveText: () => null },
+  P: { org: { id: 'org-1', slug: 'acme' }, cannotSaveText: () => null },
 }))
 
 const DETAILS: BillingDetails = {
@@ -116,6 +122,8 @@ type Read = { name: string; args: Record<string, unknown> }
 let reads: Read[]
 /* The details' open subscriptions, each with the way to answer it. */
 let details: Set<(value: BillingDetails) => void>
+/* What the details' subscriptions answer. */
+let shown: BillingDetails
 /* What the next usage read does: answer the figures, or fail. */
 let usageAnswer: () => Promise<BillingUsageFigures>
 let container: HTMLDivElement
@@ -126,13 +134,16 @@ beforeEach(() => {
   demo.on = false
   reads = []
   details = new Set()
+  shown = DETAILS
+  endCheckoutReturn()
+  clearCheckoutFailure()
   usageAnswer = async () => USAGE
   for (const fn of Object.values(network)) fn.mockReset()
   network.onUpdate.mockImplementation(
     (ref: unknown, _args: unknown, onResult: (value: BillingDetails) => void) => {
       expect(getFunctionName(ref as never)).toBe('billing:details')
       details.add(onResult)
-      queueMicrotask(() => onResult(DETAILS))
+      queueMicrotask(() => onResult(shown))
       return () => details.delete(onResult)
     },
   )
@@ -152,6 +163,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   Reflect.deleteProperty(document, 'visibilityState')
 })
@@ -357,5 +369,57 @@ describe("the demo's Billing page", () => {
     expect(container.textContent).not.toMatch(/\d+ active users?/)
     expect(network.query).not.toHaveBeenCalled()
     expect(network.onUpdate).not.toHaveBeenCalled()
+  })
+})
+
+/* Billing says why the checkout the organization form asked for did not
+   open, and waits for the payment's confirmation after a checkout whose
+   success address was Billing. */
+describe('Billing after a checkout', () => {
+  it('says once why the checkout of the new organization did not open', async () => {
+    noteCheckoutFailure('org-1', 'This plan is not connected to checkout yet.')
+    await open()
+    await settle()
+    const failure = () => container.querySelector('[data-billing-open-failure]')?.textContent
+    expect(failure()).toBe(
+      'Payment could not be opened. This plan is not connected to checkout yet.',
+    )
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await open()
+    await settle()
+    expect(failure()).toBeUndefined()
+  })
+
+  // a first subscription, and one after an earlier one ended, as the
+  // workspace's banner says
+  it.each(['pending', 'canceled'] as const)(
+    'waits for the payment confirmation after a finished checkout of this organization, while %s',
+    async (status) => {
+      shown = { ...DETAILS, status, writable: false }
+      noteCheckoutReturn('acme')
+      await open()
+      await settle()
+      expect(container.textContent).toContain(
+        'Waiting for payment confirmation. Your subscription will activate automatically.',
+      )
+    },
+  )
+
+  it('stops waiting for the payment confirmation 30 minutes after the tab came back, also left alone', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    shown = { ...DETAILS, status: 'pending', writable: false }
+    noteCheckoutReturn('acme')
+    await open()
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    const waiting = () => container.textContent?.includes('Waiting for payment confirmation.')
+    expect(waiting()).toBe(true)
+    await act(async () => vi.advanceTimersByTimeAsync(30 * 60_000 - 1_000))
+    expect(waiting()).toBe(true)
+    await act(async () => vi.advanceTimersByTimeAsync(2_000))
+    expect(waiting()).toBe(false)
+    expect(container.querySelector('[data-billing-status]')?.textContent).toBe(
+      'Subscription required',
+    )
   })
 })

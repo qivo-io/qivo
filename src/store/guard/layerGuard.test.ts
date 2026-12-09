@@ -181,8 +181,10 @@ describe('Convex writes outside the store', () => {
   /* Each one, with the reason it does not go through the store. The admin
      console (src/admin/) has its own client flows and no store at all. */
   const ALLOWED: Record<string, string[]> = {
-    // the no-seat screen creates the home organization before the store boots
-    'src/AuthGate.tsx': ['identity:createOrganization'],
+    // the no-seat screen creates the home organization before the store
+    // boots, and opens the checkout of an organization that needs a
+    // subscription before the workspace loads
+    'src/AuthGate.tsx': ['billingActions:checkout', 'identity:createOrganization'],
     // a demo is set up before its store boots
     'src/DemoGate.tsx': ['demo:ensureMine'],
     // these act on their own live queries, not on the snapshot (planner.ts

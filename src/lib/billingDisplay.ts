@@ -18,6 +18,11 @@ export const BILLING_STATUS_LABELS: Record<BillingDetails['status'], string> = {
   paused: 'Paused',
 }
 
+/** What Billing and the workspace's banner say after a finished checkout,
+    until the subscription is active. */
+export const PAYMENT_WAITING =
+  'Waiting for payment confirmation. Your subscription will activate automatically.'
+
 export function billingError(cause: unknown): string {
   if (cause instanceof ConvexError) {
     const data = cause.data

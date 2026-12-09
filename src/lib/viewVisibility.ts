@@ -46,7 +46,8 @@
      (store/planner.ts watchDeferred), which gate the restore's writes.
    - billing.status, the read-only banner over every main page
      (components/BillingNotice.tsx), a small app-wide value like the
-     theme, which must be right the moment a page shows.
+     theme, which must be right the moment a page shows. The banner keeps
+     it under Settings too, hidden, for the subscription's confirmation.
    - The provider's appearance.get and the week's image while shown
      (AppearanceProvider.tsx), the theme and background the app paints;
      the weekly image's read and the custom lease pause by their own watch.
