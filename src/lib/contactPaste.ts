@@ -4,46 +4,47 @@ import { cleanEmail } from '../../convex/lib/email'
 
 export type Contact = { name: string; email: string }
 
-const OPENING = '<＜\\p{Ps}\\p{Pi}'
-const CLOSING = '>＞\\p{Pe}\\p{Pf}'
-/* „ and ‚ open a quotation in German and count as brackets in Unicode. */
-const QUOTE = `"'\\p{Pi}\\p{Pf}„‚`
+const OPENING = '<＜\\p{Ps}\\p{Pi}\\p{Pf}'
+const CLOSING = '>＞\\p{Pe}\\p{Pi}\\p{Pf}'
 const OUTSIDE = `\\s"',;:|@，；：、${OPENING}${CLOSING}`
-
 /* Loose on purpose, so that an address the server refuses is still split
    out and the email field shows its usual refusal. An apostrophe may only
    sit inside the part before the @. */
-const ADDRESS = new RegExp(
-  `[^${OUTSIDE}]+(?:'[^${OUTSIDE}]+)*@[^${OUTSIDE}?]*[\\p{L}\\p{M}\\p{N}]`,
-  'gu',
-)
-const BEFORE_ADDRESS = new RegExp(`[${OPENING}]?(?:mailto:)?$`, 'iu')
-const AFTER_ADDRESS = new RegExp(`^[${CLOSING}]`, 'u')
-const LABEL = /^[\p{L}-]+(?: [\p{L}-]+)? ?:/u
-const EDGES = new RegExp(`^[\\s,;:|，；：、–—${QUOTE}-]+|[\\s,;:|，；：、–—${QUOTE}-]+$`, 'gu')
-const WRAPPED = /^\p{Ps}([^\p{Ps}\p{Pe}]*)\p{Pe}$/u
+const LOOSE = `[^${OUTSIDE}]+(?:'[^${OUTSIDE}]+)*@[^${OUTSIDE}?]*[\\p{L}\\p{M}\\p{N}]`
+/* An apostrophe right after an opening bracket starts the address, as in
+   <'t.hart@example.org>. Anywhere else a quote in front of an address is a
+   quotation mark, as in Outlook's 'anna@example.com' <anna@example.com>. */
+const ADDRESS = new RegExp(`(?:[${OPENING}]('))?(${LOOSE})`, 'gu')
+const COPY = new RegExp(`\\s*[${OPENING}]?${LOOSE}[${CLOSING}]?`, 'gu')
+const BEFORE_ADDRESS = new RegExp(`[${OPENING}]?["']?(?:mailto:)?$`, 'iu')
+const AFTER_ADDRESS = new RegExp(`^(?:\\?\\S*)?["']?[${CLOSING}]?`, 'u')
+const LABEL = /^[\p{L}-]+ ?[:：]/u
+const EDGES = /^[\s,;:|，；：、–—-]+|[\s,;:|，；：、–—-]+$/gu
+const WRAPPED = /^(?:"(.*)"|'(.*)'|[“„](.*)[”“]|‘(.*)’|«(.*)»|\p{Ps}([^\p{Ps}\p{Pe}]*)\p{Pe})$/u
 /* The marks Windows and Outlook copy around an address, which nobody sees. */
 const DIRECTION_MARKS = /[‎‏‪-‮⁦-⁩﻿]/g
 
-function nameIn(piece: string, afterAddress: boolean, beforeAddress: boolean) {
-  let name = piece.replace(/\s+/g, ' ').trim()
-  if (afterAddress) name = name.replace(AFTER_ADDRESS, '')
-  if (beforeAddress) name = name.replace(BEFORE_ADDRESS, '')
-  name = name
+function nameIn(piece: string) {
+  const name = piece
+    .replace(/\s+/g, ' ')
     .trim()
     .replace(LABEL, '')
     .replace(EDGES, '')
-    .replace(WRAPPED, '$1')
-    .replace(EDGES, '')
-    .replace(/\\"/g, '"')
+    .replace(WRAPPED, '$1$2$3$4$5$6')
+    .replace(/\\"|""/g, '"')
+    .trim()
   return /[\p{L}\p{N}]/u.test(name) ? name : ''
 }
 
-function decoded(link: string) {
+/* The address a mailto link writes to, when it names exactly one. */
+function recipient(link: string) {
   try {
-    return decodeURIComponent(link)
+    const url = new URL(link)
+    const to = url.pathname.split(',').map(decodeURIComponent).filter(Boolean)
+    const more = [...url.searchParams.keys()].some((key) => /^(?:to|cc|bcc)$/i.test(key))
+    return to.length === 1 && !more && /^[^\s@]+@[^\s@]+$/.test(to[0]) ? to[0] : null
   } catch {
-    return link
+    return null
   }
 }
 
@@ -54,19 +55,28 @@ function decoded(link: string) {
     `mailto:` link or a line that ends in a colon, as the line above a quoted
     reply does. A line that is one address Qivo takes comes back as it is. */
 export function parseContact(text: string): Contact | null {
-  const pasted = text.replace(DIRECTION_MARKS, '').trim()
-  if (cleanEmail(pasted) !== null) return { name: '', email: pasted }
-  const link = /^mailto:/i.test(pasted)
-  const line = link ? decoded(pasted) : pasted
-  const found = line.match(ADDRESS) ?? []
-  if (new Set(found.map((email) => email.toLowerCase())).size !== 1) return null
-  if (link) return { name: '', email: found[0] }
+  const line = text.replace(DIRECTION_MARKS, '').trim()
   if (/[\r\n]/.test(line)) return null
-  const pieces = line.split(ADDRESS)
-  const names = pieces
-    .map((piece, i) => nameIn(piece, i > 0, i < pieces.length - 1))
+  if (cleanEmail(line) !== null) return { name: '', email: line }
+  if (/^mailto:/i.test(line)) {
+    const email = recipient(line)
+    return email === null ? null : { name: '', email }
+  }
+  const found = [...line.matchAll(ADDRESS)]
+  const emails = found.map((match) => `${match[1] ?? ''}${match[2]}`)
+  if (new Set(emails.map((email) => email.toLowerCase())).size !== 1) return null
+  // a mail program writes the address last, and a copy before it is part of the name
+  const last = found[found.length - 1]
+  const names = [
+    line.slice(0, last.index).replace(COPY, '').replace(BEFORE_ADDRESS, ''),
+    line.slice(last.index + last[0].length).replace(AFTER_ADDRESS, ''),
+  ]
+    .map(nameIn)
     .filter(Boolean)
-  return { name: names.length === 1 && !line.endsWith(':') ? names[0] : '', email: found[0] }
+  return {
+    name: names.length === 1 && !line.endsWith(':') ? names[0] : '',
+    email: emails[emails.length - 1],
+  }
 }
 
 type Paste = ClipboardEvent<HTMLInputElement>

@@ -41,8 +41,15 @@ describe('parseContact', () => {
     ['"Mattias Lindén Müller","mattias.linden.muller@example.com"', 'Mattias Lindén Müller'],
     ['"mattias.linden.muller@example.com","Mattias Lindén Müller"', 'Mattias Lindén Müller'],
     ['De : Mattias Lindén Müller <mattias.linden.muller@example.com>', 'Mattias Lindén Müller'],
+    ['发件人：张伟 <mattias.linden.muller@example.com>', '张伟'],
+    // a colon after two words follows a name, not a label
+    ['Mattias Müller: mattias.linden.muller@example.com', 'Mattias Müller'],
+    // an apostrophe or a quotation mark that belongs to the name stays
+    ["'t Hooft, Mattias <mattias.linden.muller@example.com>", "'t Hooft, Mattias"],
+    ['Mattias "Matte" <mattias.linden.muller@example.com>', 'Mattias "Matte"'],
+    ['"Mattias ""Matte"" Müller","mattias.linden.muller@example.com"', 'Mattias "Matte" Müller'],
     [
-      'Svar till: Mattias Lindén Müller <mattias.linden.muller@example.com>',
+      'Mattias Lindén Müller [mailto:mattias.linden.muller@example.com?subject=Support]',
       'Mattias Lindén Müller',
     ],
     ['Mattias Lindén Müller，mattias.linden.muller@example.com', 'Mattias Lindén Müller'],
@@ -71,18 +78,19 @@ describe('parseContact', () => {
   it('reads an address Outlook repeats where it knows no name as one, whatever its case', () => {
     expect(parseContact('Anna.Berg@Example.com <anna.berg@example.com>')).toEqual({
       name: '',
-      email: 'Anna.Berg@Example.com',
+      email: 'anna.berg@example.com',
     })
   })
 
-  it('keeps a pasted address Qivo takes as it is, also one that starts with an apostrophe', () => {
-    expect(parseContact(" 't.hart@example.org ")).toEqual({
-      name: '',
-      email: "'t.hart@example.org",
-    })
+  it.each([
+    [" 't.hart@example.org ", ''],
+    ["Tom Hart <'t.hart@example.org>", 'Tom Hart'],
+    ['mailto:%27t.hart@example.org', ''],
+  ])('keeps the apostrophe an address starts with in %j', (text, name) => {
+    expect(parseContact(text)).toEqual({ name, email: "'t.hart@example.org" })
   })
 
-  it('decodes a mail link', () => {
+  it('takes the one recipient of a mail link, decoded', () => {
     expect(parseContact('mailto:anna%2Boffice@example.com?subject=Hi%0AAnna')).toEqual({
       name: '',
       email: 'anna+office@example.com',
@@ -92,6 +100,9 @@ describe('parseContact', () => {
   it.each([
     'Anna Berg <anna@example.com>, Bo Lind <bo@example.com>',
     'mailto:anna@example.com?cc=bo%40example.com',
+    'mailto:anna@example.com,bo@example.com',
+    'mailto:?subject=Support&body=Please%20contact%20anna%40example.com',
+    'mailto:anna@example.com\nCustomer support',
     'Anna Berg\nanna@example.com',
     'Anna Berg',
     '',
