@@ -2,6 +2,7 @@
  * cross the public Convex boundary. Sources: polar.sh/docs/api-reference/2026-04
  * and polar.sh/docs/integrate/webhooks/delivery (including the Sep 8 key change). */
 import { ConvexError } from 'convex/values'
+import { asciiEmail } from './email'
 import { LIMITS } from './limits'
 
 export const POLAR_API_VERSION = '2026-04'
@@ -366,12 +367,6 @@ function hostedUrl(value: unknown): string {
   return url
 }
 
-/** Whether `a` is the address `b`, ignoring case and surrounding blanks. No
- * address is never the same. */
-export function sameEmail(a: string | undefined, b: string): boolean {
-  return a !== undefined && a.trim().toLowerCase() === b.trim().toLowerCase()
-}
-
 async function polarOwner(externalCustomerId: string): Promise<Record<string, unknown>> {
   const members = object(
     await request(
@@ -386,44 +381,52 @@ async function polarOwner(externalCustomerId: string): Promise<Record<string, un
 
 /** Creates the organization's Polar customer unless it exists: a team named
  * `name`, with the organization's id as external ID and `ownerEmail` as its
- * owner member. While Polar lists no subscription for the organization
- * (`neverSubscribed`), an existing customer whose owner has another address
- * is deleted with Polar's anonymize option and created again, because Polar
- * sends a team's invoices and portal sign-in to its owner. */
+ * owner member. Answers whether it created it. */
 export async function ensurePolarCustomer(input: {
   externalCustomerId: string
   name: string
   ownerEmail: string
-  neverSubscribed: boolean
-}): Promise<void> {
+}): Promise<boolean> {
   const externalCustomerId = string(input.externalCustomerId)
-  const ownerEmail = string(input.ownerEmail)
   const team = {
     type: 'team',
     external_id: externalCustomerId,
     name: string(input.name),
-    owner: { email: ownerEmail },
+    owner: { email: string(input.ownerEmail) },
   }
-  const check = (customer: unknown) => {
-    const parsed = object(customer)
-    uuid(parsed.id)
-    if (parsed.external_id !== externalCustomerId) invalid()
-  }
-  let exists = true
+  let customer: unknown
+  let created = false
   try {
-    check(await request(`/customers/external/${encodeURIComponent(externalCustomerId)}`))
+    customer = await request(`/customers/external/${encodeURIComponent(externalCustomerId)}`)
   } catch (error) {
     if (!(error instanceof PolarError) || error.status !== 404) throw error
-    exists = false
+    customer = await request('/customers/', 'POST', team)
+    created = true
   }
-  if (exists && input.neverSubscribed) {
-    const owner = string((await polarOwner(externalCustomerId)).email)
-    if (!sameEmail(owner, ownerEmail)) {
-      await deletePolarCustomer(externalCustomerId)
-      exists = false
-    }
-  }
-  if (!exists) check(await request('/customers/', 'POST', team))
+  const parsed = object(customer)
+  uuid(parsed.id)
+  if (parsed.external_id !== externalCustomerId) invalid()
+  return created
+}
+
+/** Gives the owner member of the organization's Polar customer the address
+ * `email`, unless it has it already (asciiEmail, so the ASCII and Unicode
+ * forms of a domain are one address). Polar sends a team's invoices and
+ * portal sign-in to its owner. */
+export async function ensurePolarOwner(input: {
+  externalCustomerId: string
+  email: string
+}): Promise<void> {
+  const email = string(input.email)
+  const owner = await polarOwner(string(input.externalCustomerId))
+  if (asciiEmail(string(owner.email)) === asciiEmail(email)) return
+  const memberId = uuid(owner.id)
+  const updated = object(
+    await request(`/customers/${uuid(owner.customer_id)}/members/${memberId}`, 'PATCH', {
+      email,
+    }),
+  )
+  if (uuid(updated.id) !== memberId || updated.role !== 'owner') invalid()
 }
 
 /** Deletes the organization's Polar customer with Polar's anonymize option.
@@ -489,7 +492,6 @@ export type PolarCheckout = {
   productId: string
   externalCustomerId: string
   customerId?: string
-  customerEmail?: string
   seats: number
 }
 function parseCheckout(input: unknown): PolarCheckout {
@@ -506,7 +508,6 @@ function parseCheckout(input: unknown): PolarCheckout {
     productId: uuid(checkout.product_id),
     externalCustomerId: string(checkout.external_customer_id),
     customerId: optional(checkout.customer_id, uuid),
-    customerEmail: optional(checkout.customer_email, string),
     seats,
   })
 }

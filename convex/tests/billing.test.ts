@@ -184,6 +184,7 @@ const providerId = '11111111-1111-4111-8111-111111111111'
 const replacementId = '22222222-2222-4222-8222-222222222222'
 const customerId = '33333333-3333-4333-8333-333333333333'
 const productId = '44444444-4444-4444-8444-444444444444'
+const ownerMemberId = '55555555-5555-4555-8555-555555555555'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -509,8 +510,6 @@ describe('billing authority and plan versions', () => {
       status: 'open',
       product_id: productId,
       external_customer_id: f.org.id,
-      customer_id: customerId,
-      customer_email: 'admin@testbed.test',
       seats: 5,
       min_seats: 5,
       max_seats: 5,
@@ -658,12 +657,14 @@ describe('the price on the organization form', () => {
 /* Answers the Polar calls of a checkout of the fixture's organization as
  * Polar does: the product, its seller settings and its meters match the
  * plan, and Polar lists `subscriptions` (none by default). Polar holds the
- * organization's customer once Qivo creates it, or from the start when
- * `customer` is 'exists', with `owner` as its owner's address (the admin's
- * by default). It refuses a second customer, deletes the customer, and
- * links a new checkout to it. With 'fails once' its first creation fails.
- * It answers a saved checkout `saved` by its id. Answers each call Qivo
- * made, with the body it sent. */
+ * organization's customer (customerId) once Qivo creates it, or from the
+ * start when `customer` is 'exists', with `owner` as the address of its
+ * owner member (ownerMemberId), the admin's by default. It refuses a second
+ * customer, changes the owner's address, links a new checkout to the
+ * customer and answers it, and `saved`, by id. With 'fails once' its first
+ * creation of the customer fails; with `ownerChange` 'fails' every change of
+ * the owner's address fails. Answers each call Qivo made, with the body it
+ * sent. */
 async function polarForCheckout(
   t: T,
   f: Fixture['f'],
@@ -673,11 +674,13 @@ async function polarForCheckout(
     owner = 'admin@testbed.test',
     subscriptions = [],
     saved,
+    ownerChange,
   }: {
     customer?: 'exists' | 'fails once'
     owner?: string
     subscriptions?: unknown[]
     saved?: { id: string } & Record<string, unknown>
+    ownerChange?: 'fails'
   } = {},
 ) {
   const plan = await t.run(
@@ -688,10 +691,17 @@ async function polarForCheckout(
         .unique())!,
   )
   const polarOrg = uuid()
-  const polarCustomer = { id: uuid(), external_id: f.org.id, type: 'team' }
+  const polarCustomer = { id: customerId, external_id: f.org.id, type: 'team' }
+  const sessions = new Map<string, unknown>(saved ? [[saved.id, saved]] : [])
   let customerExists = customer === 'exists'
   let customerFailure = customer === 'fails once'
   let ownerEmail = owner
+  const ownerMember = () => ({
+    id: ownerMemberId,
+    customer_id: customerId,
+    role: 'owner',
+    email: ownerEmail,
+  })
   const metered = (meterId: string | undefined) => ({
     id: uuid(),
     product_id: productId,
@@ -715,37 +725,40 @@ async function polarForCheckout(
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: { method: string; body?: string }) => {
+      const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : undefined
       asked.push({
         method: init.method,
         path: url.replace('https://sandbox-api.polar.sh/v1', ''),
-        ...(init.body ? { body: JSON.parse(init.body) as Record<string, unknown> } : {}),
+        ...(body ? { body } : {}),
       })
-      const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+      const reply = (answer: unknown, status = 200) =>
+        new Response(JSON.stringify(answer), { status })
       const notFound = () => reply({ detail: 'Not found' }, 404)
-      if (url.endsWith(`/customers/external/${f.org.id}`))
+      if (init.method === 'GET' && url.endsWith(`/customers/external/${f.org.id}`))
         return customerExists ? reply(polarCustomer) : notFound()
       if (url.endsWith(`/customers/external/${f.org.id}/members?role=owner&limit=1`))
-        return customerExists
-          ? reply({ items: [{ id: uuid(), role: 'owner', email: ownerEmail }] })
-          : notFound()
-      if (url.endsWith(`/customers/external/${f.org.id}?anonymize=true`)) {
-        if (init.method !== 'DELETE' || !customerExists) return notFound()
-        customerExists = false
-        return new Response(null, { status: 204 })
+        return customerExists ? reply({ items: [ownerMember()] }) : notFound()
+      if (
+        init.method === 'PATCH' &&
+        url.endsWith(`/customers/${customerId}/members/${ownerMemberId}`)
+      ) {
+        if (ownerChange === 'fails') return reply({ detail: 'unavailable' }, 503)
+        ownerEmail = String(body?.email)
+        return reply(ownerMember())
       }
-      if (url.endsWith('/customers/')) {
+      if (init.method === 'POST' && url.endsWith('/customers/')) {
         if (customerFailure) {
           customerFailure = false
           return reply({ detail: 'unavailable' }, 503)
         }
         if (customerExists) return reply({ detail: 'external ID taken' }, 422)
         customerExists = true
-        ownerEmail = String(
-          (JSON.parse(init.body ?? '{}') as { owner?: { email?: string } }).owner?.email,
-        )
+        ownerEmail = String((body?.owner as { email?: string } | undefined)?.email)
         return reply(polarCustomer, 201)
       }
-      if (saved && url.endsWith(`/checkouts/${saved.id}`)) return reply(saved)
+      const session = /\/checkouts\/([0-9a-f-]+)$/.exec(url)
+      if (init.method === 'GET' && session && sessions.has(session[1]))
+        return reply(sessions.get(session[1]))
       if (url.includes('/subscriptions/'))
         return reply({ items: subscriptions, pagination: { max_page: 1 } })
       if (url.includes('/products/'))
@@ -791,22 +804,24 @@ async function polarForCheckout(
         return reply(meter(plan.api_meter_id, 'qivo_api_overage'))
       if (url.endsWith(`/meters/${plan.storage_meter_id}`))
         return reply(meter(plan.storage_meter_id, 'qivo_storage_overage'))
-      if (url.endsWith('/checkouts/')) {
-        const body = JSON.parse(init.body ?? '{}') as { seats: number }
-        return reply({
+      if (init.method === 'POST' && url.endsWith('/checkouts/')) {
+        const seats = Number(body?.seats)
+        const created = {
           id: uuid(),
           url: 'https://sandbox.polar.sh/checkout/session',
           expires_at: iso(60),
           status: 'open',
           product_id: productId,
           external_customer_id: f.org.id,
-          customer_id: customerExists ? polarCustomer.id : null,
-          seats: body.seats,
-          min_seats: body.seats,
-          max_seats: body.seats,
-        })
+          customer_id: customerExists ? customerId : null,
+          seats,
+          min_seats: seats,
+          max_seats: seats,
+        }
+        sessions.set(created.id, created)
+        return reply(created)
       }
-      throw new Error(`unexpected Polar call ${url}`)
+      throw new Error(`unexpected Polar call ${init.method} ${url}`)
     }),
   )
   return asked
@@ -834,12 +849,19 @@ describe('where checkout returns', () => {
 })
 
 /* Polar puts a paid checkout that has no customer on whichever customer
- * has the same email address, whatever its external ID. */
+ * has the same email address, whatever its external ID, and sends a team's
+ * invoices and portal sign-in to its owner. */
 describe('the Polar customer of a checkout', () => {
   const customerCalls = (asked: Awaited<ReturnType<typeof polarForCheckout>>) =>
     asked
       .filter((call) => call.path.startsWith('/customers') || call.path === '/checkouts/')
       .map((call) => [call.method, call.path, call.body])
+  const ownerCalls = (asked: Awaited<ReturnType<typeof polarForCheckout>>) =>
+    asked.filter((call) => call.path.includes('/members')).map((call) => [call.method, call.body])
+  const ownerRead = ['GET', undefined]
+  const ownerChange = (email: string) => ['PATCH', { email }]
+  const secondAdmin = (t: T, f: Fixture['f']) =>
+    t.run((ctx) => ctx.db.patch(f.user._id, { org_role: 'admin' }))
 
   it('creates the organization as a team that the admin owns before its first checkout', async () => {
     const { t, f, planId } = await fixture()
@@ -869,7 +891,7 @@ describe('the Polar customer of a checkout', () => {
     ])
   })
 
-  it('makes the admin who opens checkout the owner of the customer of an organization that never subscribed', async () => {
+  it('gives the owner of an existing customer the address of the admin who opens checkout, while the organization never subscribed', async () => {
     const { t, f, planId } = await fixture()
     vi.stubEnv('SITE_URL', 'https://qivo.test')
     // an admin who opened checkout earlier and left it
@@ -883,55 +905,67 @@ describe('the Polar customer of a checkout', () => {
     expect(customerCalls(asked)).toEqual([
       ['GET', `/customers/external/${f.org.id}`, undefined],
       ['GET', `/customers/external/${f.org.id}/members?role=owner&limit=1`, undefined],
-      ['DELETE', `/customers/external/${f.org.id}?anonymize=true`, undefined],
       [
-        'POST',
-        '/customers/',
-        {
-          type: 'team',
-          external_id: f.org.id,
-          name: 'Testbed Labs',
-          owner: { email: 'admin@testbed.test' },
-        },
+        'PATCH',
+        `/customers/${customerId}/members/${ownerMemberId}`,
+        { email: 'admin@testbed.test' },
       ],
       ['POST', '/checkouts/', expect.objectContaining({ external_customer_id: f.org.id })],
     ])
   })
 
-  it.each([
-    ['whose owner is the admin, in other letters', ' Admin@Testbed.TEST ', false],
-    ['that had a subscription, whoever owns it', 'former-admin@testbed.test', true],
-  ] as const)(
-    'keeps the Polar customer of an organization %s, and opens checkout on it',
-    async (_, owner, subscribed) => {
-      const { t, f, planId } = await fixture()
-      vi.stubEnv('SITE_URL', 'https://qivo.test')
-      const asked = await polarForCheckout(t, f, planId, {
-        customer: 'exists',
-        owner,
-        subscriptions: subscribed
-          ? [JSON.parse(remote(f.org.id, { status: 'canceled', ended_at: NOW }))]
-          : [],
-      })
-      expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toMatchObject({
-        url: 'https://sandbox.polar.sh/checkout/session',
-      })
-      expect(customerCalls(asked)).toEqual([
-        ['GET', `/customers/external/${f.org.id}`, undefined],
-        ...(subscribed
-          ? []
-          : [['GET', `/customers/external/${f.org.id}/members?role=owner&limit=1`, undefined]]),
-        ['POST', '/checkouts/', expect.objectContaining({ external_customer_id: f.org.id })],
-      ])
-    },
-  )
-
-  it('replaces a saved open checkout that Polar has not linked to a customer with a linked one', async () => {
+  it("leaves the owner whose address is the admin's in another form of its domain and letters", async () => {
     const { t, f, planId } = await fixture()
     vi.stubEnv('SITE_URL', 'https://qivo.test')
-    const oldId = '66666666-6666-4666-8666-666666666666'
+    // Qivo stores the ASCII form of a domain, and Polar may answer the Unicode one
+    await t.run((ctx) => ctx.db.patch(f.admin._id, { email: 'admin@xn--bcher-kva.de' }))
+    const asked = await polarForCheckout(t, f, planId, {
+      customer: 'exists',
+      owner: ' Admin@Bücher.de ',
+    })
+    expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toMatchObject({
+      url: 'https://sandbox.polar.sh/checkout/session',
+    })
+    expect(ownerCalls(asked)).toEqual([ownerRead])
+  })
+
+  it('gives a second admin the saved checkout and makes them its owner, and a second press changes nothing', async () => {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    await secondAdmin(t, f)
+    const asked = await polarForCheckout(t, f, planId)
+    const first = await as(t, f.admin).action(checkout, { org_id: f.org.id })
+    const saved = (await stored(t, f.org.id))?.checkout_id
+    expect(ownerCalls(asked)).toEqual([])
+    expect(await as(t, f.user).action(checkout, { org_id: f.org.id })).toEqual(first)
+    expect(await as(t, f.user).action(checkout, { org_id: f.org.id })).toEqual(first)
+    expect(ownerCalls(asked)).toEqual([ownerRead, ownerChange('user@testbed.test'), ownerRead])
+    expect((await stored(t, f.org.id))?.checkout_id).toBe(saved)
+    expect(asked.filter((call) => call.method === 'DELETE')).toEqual([])
+  })
+
+  it('leaves the owner of an organization that has had a subscription, in both paths', async () => {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    await secondAdmin(t, f)
+    const ended = remote(f.org.id, { status: 'canceled', ended_at: NOW })
+    await t.mutation(apply, { payload: ended })
+    const asked = await polarForCheckout(t, f, planId, {
+      customer: 'exists',
+      owner: 'former-admin@testbed.test',
+      subscriptions: [JSON.parse(ended)],
+    })
+    const first = await as(t, f.admin).action(checkout, { org_id: f.org.id })
+    expect(first).toMatchObject({ url: 'https://sandbox.polar.sh/checkout/session' })
+    expect(await as(t, f.user).action(checkout, { org_id: f.org.id })).toEqual(first)
+    expect(ownerCalls(asked)).toEqual([])
+  })
+
+  it('hands out a saved open checkout that Polar has not linked to a customer, as before', async () => {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
     const old = {
-      id: oldId,
+      id: '66666666-6666-4666-8666-666666666666',
       url: 'https://sandbox.polar.sh/checkout/old',
       expires_at: iso(60),
       status: 'open',
@@ -945,100 +979,30 @@ describe('the Polar customer of a checkout', () => {
     const sub = (await stored(t, f.org.id))!
     await t.run((ctx) =>
       ctx.db.patch(sub._id, {
-        checkout_id: oldId,
+        checkout_id: old.id,
         checkout_url: old.url,
         checkout_expires_at: old.expires_at,
       }),
     )
     const asked = await polarForCheckout(t, f, planId, { saved: old })
     expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toEqual({
-      url: 'https://sandbox.polar.sh/checkout/session',
-      slug: 'testbed',
-    })
-    expect(customerCalls(asked).map(([method, path]) => [method, path])).toEqual([
-      ['GET', `/customers/external/${f.org.id}`],
-      ['POST', '/customers/'],
-      ['POST', '/checkouts/'],
-    ])
-    const saved = await stored(t, f.org.id)
-    expect(saved?.checkout_url).toBe('https://sandbox.polar.sh/checkout/session')
-    expect(saved?.checkout_id).not.toBe(oldId)
-  })
-
-  /* A saved open checkout that the admin opened, linked to the
-   * organization's customer, which the admin owns, with the user made a
-   * second admin. */
-  async function savedByAdmin() {
-    const { t, f, planId } = await fixture()
-    vi.stubEnv('SITE_URL', 'https://qivo.test')
-    await t.run((ctx) => ctx.db.patch(f.user._id, { org_role: 'admin' }))
-    const old = {
-      id: '66666666-6666-4666-8666-666666666666',
-      url: 'https://sandbox.polar.sh/checkout/old',
-      expires_at: iso(60),
-      status: 'open',
-      product_id: productId,
-      external_customer_id: f.org.id,
-      customer_id: customerId,
-      customer_email: ' Admin@Testbed.test ',
-      seats: 5,
-      min_seats: 5,
-      max_seats: 5,
-    }
-    const sub = (await stored(t, f.org.id))!
-    await t.run((ctx) =>
-      ctx.db.patch(sub._id, {
-        checkout_id: old.id,
-        checkout_url: old.url,
-        checkout_expires_at: old.expires_at,
-      }),
-    )
-    const asked = await polarForCheckout(t, f, planId, { customer: 'exists', saved: old })
-    return { t, f, old, asked }
-  }
-
-  it('gives the admin who opened the saved checkout, in other letters, the same checkout again and creates nothing', async () => {
-    const { t, f, old, asked } = await savedByAdmin()
-    expect(await as(t, f.admin).action(checkout, { org_id: f.org.id })).toEqual({
       url: old.url,
       slug: 'testbed',
     })
     expect(asked.map((call) => [call.method, call.path])).toEqual([['GET', `/checkouts/${old.id}`]])
-    expect(await stored(t, f.org.id)).toMatchObject({ checkout_id: old.id })
+    expect((await stored(t, f.org.id))?.checkout_id).toBe(old.id)
   })
 
-  it("gives a second admin a new linked checkout in place of the first admin's, and makes them the owner", async () => {
-    const { t, f, old, asked } = await savedByAdmin()
-    expect(await as(t, f.user).action(checkout, { org_id: f.org.id })).toEqual({
-      url: 'https://sandbox.polar.sh/checkout/session',
-      slug: 'testbed',
-    })
-    expect(customerCalls(asked)).toEqual([
-      ['GET', `/customers/external/${f.org.id}`, undefined],
-      ['GET', `/customers/external/${f.org.id}/members?role=owner&limit=1`, undefined],
-      ['DELETE', `/customers/external/${f.org.id}?anonymize=true`, undefined],
-      [
-        'POST',
-        '/customers/',
-        {
-          type: 'team',
-          external_id: f.org.id,
-          name: 'Testbed Labs',
-          owner: { email: 'user@testbed.test' },
-        },
-      ],
-      [
-        'POST',
-        '/checkouts/',
-        expect.objectContaining({
-          external_customer_id: f.org.id,
-          customer_email: 'user@testbed.test',
-        }),
-      ],
-    ])
-    const saved = await stored(t, f.org.id)
-    expect(saved?.checkout_url).toBe('https://sandbox.polar.sh/checkout/session')
-    expect(saved?.checkout_id).not.toBe(old.id)
+  it('hands out no checkout when Polar fails to change the owner', async () => {
+    const { t, f, planId } = await fixture()
+    vi.stubEnv('SITE_URL', 'https://qivo.test')
+    await secondAdmin(t, f)
+    const asked = await polarForCheckout(t, f, planId, { ownerChange: 'fails' })
+    await as(t, f.admin).action(checkout, { org_id: f.org.id })
+    const saved = (await stored(t, f.org.id))?.checkout_id
+    await expect(as(t, f.user).action(checkout, { org_id: f.org.id })).rejects.toThrow()
+    expect(ownerCalls(asked)).toEqual([ownerRead, ownerChange('user@testbed.test')])
+    expect((await stored(t, f.org.id))?.checkout_id).toBe(saved)
   })
 
   it('opens no checkout when Polar fails to create the customer, and the next try opens one', async () => {
