@@ -7706,7 +7706,7 @@ const profileCache = createProfileCache({
    answer from it. */
 const projectCache = createProjectCache({
   live: {
-    watch: (ref, args) => live.watch(ref, args),
+    watch: (ref, args, sharing) => live.watch(ref, args, sharing),
     read: (token) => live.read(token),
     onTransition: (fn, options) => live.onTransition(fn, options),
   },
