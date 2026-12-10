@@ -5,8 +5,15 @@
  * access token runs is in oauthAccess.ts, neither of which loads Better
  * Auth. */
 
-import { v } from 'convex/values'
-import { internalMutation, internalQuery } from './_generated/server'
+import { type Infer, v } from 'convex/values'
+import { components } from './_generated/api'
+import type { Doc } from './_generated/dataModel'
+import {
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  type QueryCtx,
+} from './_generated/server'
 import { createAuth } from './auth'
 import { findAuthUser, loginBanned } from './lib/access'
 import { CONNECTION_REQUEST_INVALID, returnPlace } from './lib/connectionRequest'
@@ -20,6 +27,7 @@ import {
   findHomeProfile,
   homeProfile,
   mcpResource,
+  OAUTH_REFRESH_GRACE_MS,
   ORGANIZATION_GONE,
   validateOAuthQuery,
 } from './lib/oauth'
@@ -228,6 +236,119 @@ export const registerCode = internalMutation({
   },
 })
 
+/** Whether connection `row` may get new tokens now: approved and not
+ * revoked, its seat an active person seat of its login, and the login not
+ * banned. A ban stops issuance as well as use (oauthAccess.ts
+ * lookupAccess). */
+async function mayIssue(ctx: QueryCtx, row: Doc<'oauth_connections'>) {
+  if (!row.approved_at || row.revoked_at) return false
+  const profile = await byId(ctx, 'profiles', row.profile_id)
+  if (
+    !profile?.active ||
+    profile.kind !== 'person' ||
+    profile.auth_user_id !== row.auth_user_id ||
+    profile.org_id !== row.org_id
+  )
+    return false
+  const user = await findAuthUser(ctx, row.auth_user_id)
+  return user !== null && !loginBanned(user, Date.now())
+}
+
+const findUse = (
+  ctx: QueryCtx,
+  kind: Doc<'oauth_credential_uses'>['kind'],
+  credentialHash: string,
+) =>
+  ctx.db
+    .query('oauth_credential_uses')
+    .withIndex('by_hash', (q) => q.eq('kind', kind).eq('credential_hash', credentialHash))
+    .unique()
+
+/** Whether `used` is a refresh token whose grace period, which starts at its
+ * first use, had not ended at time `at` (ms). */
+const inGrace = (used: Doc<'oauth_credential_uses'>, at = Date.now()) =>
+  used.kind === 'refresh_token' &&
+  used.used_at !== undefined &&
+  Date.parse(used.used_at) + OAUTH_REFRESH_GRACE_MS > at
+
+/** The hashes of the refresh token and access token that a refresh with a
+ * refresh token issues, which lib/oauthProvider.ts derives from that token
+ * (successorOf). */
+const successor = v.object({ refresh: v.string(), access: v.string() })
+type Successor = Infer<typeof successor>
+
+/** What a refresh token presented again inside its grace period gets:
+ * `give`, the scopes and expiry of the tokens its rotation issued, which
+ * are stored and live; `wait` while they are not stored, which the request
+ * does for OAUTH_REFRESH_STORE_MS at most (lib/oauthProvider.ts oauthHooks);
+ * or null, a refusal that ends nothing. */
+export type RefreshAgain = { give: { scopes: string[]; expiresAt: number } } | { wait: true } | null
+
+/** What a refresh token of connection `row`, presented again inside its
+ * grace period, gets (RefreshAgain), given `issued`, what its rotation
+ * issued, or 'end' when the refresh token among those has been used: a
+ * client that holds the newer token does not send the older one, so its
+ * holder is another party, as with a reuse after the grace period. */
+async function refreshAgain(
+  ctx: QueryCtx,
+  row: Doc<'oauth_connections'>,
+  issued: Successor,
+): Promise<RefreshAgain | 'end'> {
+  if (await findUse(ctx, 'refresh_token', issued.refresh)) return 'end'
+  if (!(await mayIssue(ctx, row))) return null
+  const tokens = await ctx.runQuery(components.betterAuth.oauth.issuedTokens, issued)
+  const ours = (token: { clientId: string; referenceId: string | null } | null) =>
+    token === null || (token.clientId === row.client_id && token.referenceId === row.id)
+  if (
+    !ours(tokens.refresh) ||
+    !ours(tokens.access) ||
+    tokens.refresh?.revoked != null ||
+    tokens.access?.revoked != null ||
+    (tokens.access && tokens.access.expiresAt <= Date.now())
+  )
+    return null
+  if (tokens.refresh && tokens.access)
+    return { give: { scopes: tokens.access.scopes, expiresAt: tokens.access.expiresAt } }
+  return { wait: true }
+}
+
+/** Credential `credentialHash`, used before, presented again by `clientId`:
+ * `end` is the connection the reuse ends, or `again` what a refresh token
+ * inside its grace period gets instead, given `issued`, what its first use
+ * issued. Neither for an unknown credential, another client's connection or
+ * one already revoked. The grace period is judged at `judgedAt`, when Qivo
+ * first judged the request, so that a request that waits past its end is
+ * not taken for a later one; never later than now. */
+async function presentedAgain(
+  ctx: QueryCtx,
+  args: {
+    kind: Doc<'oauth_credential_uses'>['kind']
+    credentialHash: string
+    clientId: string
+    issued?: Successor
+    judgedAt?: number
+  },
+): Promise<{ end?: Doc<'oauth_connections'>; again: RefreshAgain }> {
+  const used = await findUse(ctx, args.kind, args.credentialHash)
+  if (!used) return { again: null }
+  const row = await byId(ctx, 'oauth_connections', used.connection_id)
+  if (!row || row.client_id !== args.clientId || row.revoked_at) return { again: null }
+  if (!inGrace(used, Math.min(args.judgedAt ?? Date.now(), Date.now())))
+    return { end: row, again: null }
+  if (!args.issued) return { again: null }
+  const again = await refreshAgain(ctx, row, args.issued)
+  return again === 'end' ? { end: row, again: null } : { again }
+}
+
+/** Ends connection `row` because one of its credentials was used again. */
+async function endReplayed(ctx: MutationCtx, row: Doc<'oauth_connections'>) {
+  await ctx.db.patch(row._id, {
+    revoked_at: new Date().toISOString(),
+    revocation_reason: 'credential_replay',
+  })
+  await revokeReplayedConnectionTokens(ctx, row)
+}
+
 export const claimIssuance = internalMutation({
   args: {
     id: v.string(),
@@ -253,42 +374,31 @@ export const claimIssuance = internalMutation({
       return false
     }
     if (
-      !row.approved_at ||
       row.auth_user_id !== args.authUserId ||
       row.client_id !== args.clientId ||
       row.resource !== args.resource ||
       !args.scopes.includes('qivo:read') ||
-      args.scopes.some((scope) => !row.scopes.includes(scope))
+      args.scopes.some((scope) => !row.scopes.includes(scope)) ||
+      !(await mayIssue(ctx, row))
     )
       return false
-    const profile = await byId(ctx, 'profiles', row.profile_id)
-    if (
-      !profile?.active ||
-      profile.kind !== 'person' ||
-      profile.auth_user_id !== row.auth_user_id ||
-      profile.org_id !== row.org_id
-    )
-      return false
-    // A banned login gets no new access or refresh tokens, so a ban stops
-    // issuance as well as use (oauthAccess.ts lookupAccess).
-    const user = await findAuthUser(ctx, row.auth_user_id)
-    if (!user || loginBanned(user, Date.now())) return false
-    const used = await ctx.db
-      .query('oauth_credential_uses')
-      .withIndex('by_hash', (q) =>
-        q.eq('kind', args.kind).eq('credential_hash', args.credentialHash),
-      )
-      .unique()
-    if (used?.used_at || (args.kind === 'authorization_code' && row.code_used_at)) {
+    const used = await findUse(ctx, args.kind, args.credentialHash)
+    if (args.kind === 'authorization_code' && (used?.used_at || row.code_used_at)) {
       // Return refusal, then throw outside this mutation: throwing here would
       // roll back the revocation and let a concurrent winner survive replay.
-      await ctx.db.patch(row._id, { revoked_at: now, revocation_reason: 'credential_replay' })
-      await revokeReplayedConnectionTokens(ctx, row)
+      await endReplayed(ctx, row)
       return false
     }
     if (args.kind === 'authorization_code' && (!used || used.connection_id !== row.id)) return false
-    if (used) await ctx.db.patch(used._id, { used_at: now })
-    else
+    // A refresh token reaches this only when the provider found it not yet
+    // rotated, so one marked used was admitted by a request that is in flight
+    // or failed before the rotation. The provider's rotation, which only one
+    // request wins, decides which of them issues. The grace period starts
+    // at the first use inside it, or at this use when an earlier request
+    // admitted the token longer ago and never rotated it.
+    if (used) {
+      if (!inGrace(used)) await ctx.db.patch(used._id, { used_at: now })
+    } else
       await ctx.db.insert('oauth_credential_uses', {
         connection_id: row.id,
         credential_hash: args.credentialHash,
@@ -300,24 +410,38 @@ export const claimIssuance = internalMutation({
   },
 })
 
+/** Runs after the provider refused a code or refresh token with
+ * invalid_grant. A credential used before ends its connection, except a
+ * refresh token inside its grace period, which gets what refreshAgain says
+ * about `issued` instead, and the connection stays. */
 export const revokeReplay = internalMutation({
-  args: { kind, credentialHash: v.string(), clientId: v.string() },
-  handler: async (ctx, args) => {
-    const used = await ctx.db
-      .query('oauth_credential_uses')
-      .withIndex('by_hash', (q) =>
-        q.eq('kind', args.kind).eq('credential_hash', args.credentialHash),
-      )
-      .unique()
-    if (!used) return
-    const row = await byId(ctx, 'oauth_connections', used.connection_id)
-    if (row && row.client_id === args.clientId && !row.revoked_at) {
-      await ctx.db.patch(row._id, {
-        revoked_at: new Date().toISOString(),
-        revocation_reason: 'credential_replay',
-      })
-      await revokeReplayedConnectionTokens(ctx, row)
-    }
+  args: {
+    kind,
+    credentialHash: v.string(),
+    clientId: v.string(),
+    issued: v.optional(successor),
+    judgedAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<RefreshAgain> => {
+    const { end, again } = await presentedAgain(ctx, args)
+    if (end) await endReplayed(ctx, end)
+    return again
+  },
+})
+
+/** What revokeReplay answers for a refresh token, read again while its
+ * first use may still be storing its tokens, with `end` true when
+ * revokeReplay would now end the connection, which this does not do. */
+export const refreshAgainState = internalQuery({
+  args: {
+    credentialHash: v.string(),
+    clientId: v.string(),
+    issued: successor,
+    judgedAt: v.number(),
+  },
+  handler: async (ctx, args): Promise<{ end: boolean; again: RefreshAgain }> => {
+    const { end, again } = await presentedAgain(ctx, { kind: 'refresh_token', ...args })
+    return { end: end !== undefined, again }
   },
 })
 

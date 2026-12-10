@@ -534,6 +534,24 @@ new instructions at its next `initialize`, or when it next reads
 `server/discover`, whose answer it may keep for an hour, and its model reads
 the old descriptions until the client refreshes its tool list.
 
+Later in December 2026 a refresh token became usable for 60 seconds after
+its first use (see [OAuth protocol and
+deployment](#oauth-protocol-and-deployment)). A refresh request that sends a
+used refresh token again in that time, such as a retry after a lost answer
+or a second refresh sent at the same moment, gets the tokens of the first
+refresh, where it revoked the connection before. It is refused with
+`invalid_grant`, without revoking the connection, when those tokens can no
+longer be used or the first refresh failed, and with `invalid_scope` when it
+names other scopes than they hold. It revokes the connection when the
+refresh token of the first refresh has been used already. Sending a used
+refresh token to the revocation endpoint changes nothing, as before. Reuse
+after the 60 seconds revokes the connection as before, and reuse of a
+consumed code still revokes it at once. Qivo still stores only hashes of
+tokens. A client needs no change. One with several workers uses the
+replacement refresh token only after every request it sent with the older
+one has been answered, and waits 30 seconds for a request whose answer
+never arrived.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -1210,9 +1228,56 @@ ends at its expiry. Qivo deletes expired sessions every night, and the
 access tokens issued in one before it expired stop working then or at their
 own expiry, at most one hour after they were issued, whichever comes first.
 A deleted connection's revoked grant is retained, with the hash of its code, so old signed
-consent and credentials cannot revive it. Reuse of a consumed code or refresh token revokes the
-connection, including credentials issued by a concurrent refresh; clients
-must serialize refresh requests. A code exchange that the client that
+consent and credentials cannot revive it. Reuse of a consumed code revokes
+the connection at once. A refresh token stays usable for 60 seconds after
+the first refresh request with it that Qivo admitted, also when a later
+request with it does the rotation. When that request failed before the
+rotation and its 60 seconds passed, the next refresh with the token that
+succeeds starts them again. A refresh request that sends it
+again in that time, such as a retry after the answer to a refresh was lost
+or a second refresh sent at the same moment, gets the access token and
+refresh token that refresh issued, with `expires_in` counted from the
+retry, and the connection stays. A request that names no `scope` gets them
+as they are, and so does one that names the scopes they hold, in any
+order, with or without `offline_access`. One that names other scopes, such
+as `qivo:read` alone after a first refresh with `qivo:write`, is refused
+with `invalid_scope` and may be sent again without a `scope`; a refresh
+that names less than the connection holds gets an access token with only
+that access only on its first use. When the request arrives before the
+refresh that rotated the token has stored its tokens, Qivo waits for them,
+gives them as soon as it finds them and stops after about 15 seconds. The
+request is refused
+with `invalid_grant`, and the connection stays, when those tokens can no
+longer be used: at once when the refresh token among them was revoked or
+the access token expired, and at the end of that wait when one of
+them is still missing, because the refresh failed before it stored it or
+the client revoked the access token. So when the refresh that rotated the
+token failed before it stored its tokens, every request that sends the
+token again inside the 60 seconds waits those 15 seconds before it is
+refused. A client that then holds no newer refresh token connects again. When the refresh token among those tokens has been used
+already, the request revokes the connection, as a reuse after the 60
+seconds does, since the client that holds the newer token does not send the
+older one. Sending a used refresh token to the revocation endpoint changes
+nothing: the token still gets its tokens again until its 60 seconds end,
+and the connection and its newer tokens keep working, so a client may
+revoke the refresh token it has just replaced. A client ends its renewal by
+revoking its newest refresh token, and the person ends the connection by
+deleting it. Qivo makes the
+tokens a refresh issues from the refresh token it rotates, with a key that
+only the server holds, so it can give them again while it stores nothing
+but their hashes, as for every token. Reuse of a consumed refresh token
+more than 60 seconds after its first use revokes the connection, including
+the tokens its refreshes issued, so always refresh with the newest refresh
+token. A client with several workers that share a connection may send
+the same refresh token from several of them at once, and they get the same
+tokens, but it uses the replacement refresh token only after every request
+it sent with the older one has been answered. For a request whose answer
+never arrived, it waits 30 seconds from when it sent the request, which is
+well beyond the time a token request normally takes, since Qivo waits about
+15 seconds for the tokens of a rotation. A request with the older token that is still waiting on the
+server when the replacement is used revokes the connection, and the order
+in which the client sends them does not prevent that.
+A code exchange that the client that
 received the code sends and that is refused with `invalid_grant`, such as
 one with the wrong PKCE verifier or redirect URI, revokes the connection
 too, so a corrected request needs a new approval. Qivo keeps a consumed refresh token's hash

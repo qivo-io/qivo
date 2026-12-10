@@ -289,3 +289,54 @@ export const revokeAccessTokens = mutation({
     return page.isDone ? null : page.continueCursor
   },
 })
+
+/** The refresh token and access token whose stored hashes are `refresh` and
+ * `access`, each null when no row holds it, with what the app checks before
+ * it gives them to a client again (app oauthConnections.ts refreshAgain). */
+export const issuedTokens = query({
+  args: { refresh: v.string(), access: v.string() },
+  returns: v.object({
+    refresh: v.union(
+      v.null(),
+      v.object({
+        clientId: v.string(),
+        referenceId: v.union(v.string(), v.null()),
+        revoked: v.union(v.number(), v.null()),
+      }),
+    ),
+    access: v.union(
+      v.null(),
+      v.object({
+        clientId: v.string(),
+        referenceId: v.union(v.string(), v.null()),
+        revoked: v.union(v.number(), v.null()),
+        expiresAt: v.number(),
+        scopes: v.array(v.string()),
+      }),
+    ),
+  }),
+  handler: async (ctx, args) => {
+    const refresh = await ctx.db
+      .query('oauthRefreshToken')
+      .withIndex('token', (q) => q.eq('token', args.refresh))
+      .first()
+    const access = await ctx.db
+      .query('oauthAccessToken')
+      .withIndex('token', (q) => q.eq('token', args.access))
+      .first()
+    return {
+      refresh: refresh && {
+        clientId: refresh.clientId,
+        referenceId: refresh.referenceId ?? null,
+        revoked: refresh.revoked ?? null,
+      },
+      access: access && {
+        clientId: access.clientId,
+        referenceId: access.referenceId ?? null,
+        revoked: access.revoked ?? null,
+        expiresAt: access.expiresAt ?? 0,
+        scopes: access.scopes,
+      },
+    }
+  },
+})

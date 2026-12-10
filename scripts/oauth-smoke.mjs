@@ -281,7 +281,7 @@ try {
   assert.equal(rest.status, 401, 'OAuth token cannot authenticate REST')
   log('Approval narrows to reading; MCP reads pass and both protocol legs refuse writes')
 
-  stage = 'refresh rotation and replay refusal'
+  stage = 'refresh rotation, retry and replay refusal'
   const renewed = await tokenRequest({
     grant_type: 'refresh_token',
     refresh_token: initial.refresh_token,
@@ -292,6 +292,17 @@ try {
     200,
     'Renewed token reads',
   )
+  const retried = await tokenRequest({
+    grant_type: 'refresh_token',
+    refresh_token: initial.refresh_token,
+  })
+  assert.deepEqual(
+    [retried.access_token, retried.refresh_token],
+    [renewed.access_token, renewed.refresh_token],
+    'A refresh sent again within 60 seconds gets the same tokens',
+  )
+  // A used refresh token stays usable for 60 seconds after its first use.
+  await new Promise((resolve) => setTimeout(resolve, 61_000))
   const replay = await tokenRequest(
     { grant_type: 'refresh_token', refresh_token: initial.refresh_token },
     400,
@@ -302,7 +313,9 @@ try {
     401,
     'Replay revokes the connection',
   )
-  log('Refresh rotation works; replay blocks the newly issued access token')
+  log(
+    'Refresh rotation works; a retry within 60 seconds gets the same tokens; a later replay blocks the newly issued access token',
+  )
 
   stage = 'reconnection and settings deletion'
   const reconnected = await authorize()

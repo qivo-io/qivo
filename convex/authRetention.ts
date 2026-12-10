@@ -67,8 +67,8 @@ export const AUTH_EXPIRY = {
  * kept after its use: 31 days, whatever a refresh token's lifetime
  * (lib/oauth.ts OAUTH_REFRESH_TOKEN_TTL_SECONDS), so that the hashes of a
  * connection that keeps refreshing do not pile up. While it is kept, a
- * replay of the token ends the whole grant (oauthConnections.ts
- * revokeReplay). Qivo's adapter hides a used refresh token from Better Auth
+ * replay of the token after its grace period ends the whole grant
+ * (oauthConnections.ts revokeReplay). Qivo's adapter hides a used refresh token from Better Auth
  * (lib/oauthAdapter.ts), and this job deletes its row on the first night
  * after its use, so a replay after the job deleted the hash is refused all
  * the same, but it no longer ends the grant. The job runs once a day, so a

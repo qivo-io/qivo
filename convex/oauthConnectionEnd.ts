@@ -8,9 +8,10 @@ type ConnectionKey = Pick<Doc<'oauth_connections'>, 'id' | 'client_id' | 'auth_u
 
 /** Refresh tokens one transaction revokes when a connection ends. Tests
  * lower it. A connection holds one refresh token without a revocation time,
- * and briefly none while a refresh rotates it: claimIssuance admits each
- * credential once, and the provider revokes the refresh token it rotates
- * before it stores the successor. A page is full only if that changes. */
+ * and briefly none while a refresh rotates it: the provider's rotation
+ * admits each refresh token once, also when claimIssuance lets several
+ * requests with it through, and revokes it before it stores the
+ * successor. A page is full only if that changes. */
 export const CONNECTION_END = { refreshTokens: 100 }
 
 /** How long after a replay ended a connection its refresh tokens are revoked

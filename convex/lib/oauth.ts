@@ -13,6 +13,20 @@ export const OAUTH_ACCESS_TOKEN_TTL_SECONDS = 3_600
  * The adapter (lib/oauthAdapter.ts) gives a refresh token stored with a
  * shorter expiry this lifetime too. */
 export const OAUTH_REFRESH_TOKEN_TTL_SECONDS = 100 * 365 * 86_400
+/** How long after a refresh token's first use a request that presents it
+ * again gets the tokens that use issued instead of ending the connection
+ * (oauthConnections.ts revokeReplay): long enough for a client to retry a
+ * refresh whose answer it lost, as Claude, which waits up to 30 seconds for
+ * one, and to send two refreshes at once. Within it, a stolen refresh token
+ * that its thief presents too does not end the connection. */
+export const OAUTH_REFRESH_GRACE_MS = 60_000
+/** How long a refresh token presented again inside its grace period waits
+ * for the tokens of its rotation, counted from when Qivo first judged that
+ * request (lib/oauthProvider.ts oauthHooks), before it is refused. The
+ * provider stores them in two writes right after the rotation; 15 seconds
+ * leaves room for those writes to queue under load and keeps a waiting
+ * request inside the 30 seconds Claude waits for an answer. */
+export const OAUTH_REFRESH_STORE_MS = 15_000
 
 /** `scopes` with offline_access added when it is missing. Every connection
  * renews, whatever its client requested: the authorize and token hooks
