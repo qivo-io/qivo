@@ -77,8 +77,11 @@ export function OAuthConnect({
       // a redirect_uri copied from the page query ourselves.
       const callback = new URL(result.data.url)
       if (callback.protocol === 'http:' || callback.protocol === 'https:') setReturning(true)
-      else if (callback.searchParams.has('code')) setFinished('approved')
-      else setFinished(accept ? 'failed' : 'declined')
+      else if (!accept) setFinished('declined')
+      else {
+        const result = callback.searchParams
+        setFinished(result.has('code') && !result.has('error') ? 'approved' : 'failed')
+      }
     } catch {
       setError('Check your connection, then try again.')
       setBusy(false)

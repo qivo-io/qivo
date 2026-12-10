@@ -131,6 +131,19 @@ describe('the connect page after a decision that opens an app on this device', (
       'You can close this tab. If Example App did not open, start the connection again from it.',
     ],
     ['Cancel', 'error=access_denied', 'Connection request declined.', 'You can close this tab.'],
+    // a callback whose own registered query already holds a code
+    [
+      'Cancel',
+      'code=own&error=access_denied',
+      'Connection request declined.',
+      'You can close this tab.',
+    ],
+    [
+      'Connect',
+      'code=own&error=invalid_target',
+      'Could not complete this connection. Return to your app and try again.',
+      'You can close this tab.',
+    ],
     // an approval the server turned into an error, which the app receives
     [
       'Connect',
