@@ -173,6 +173,17 @@ you leave it, such as a task's title or remaining hours, saves first, so Qivo
 asks about it only when that save could not happen, for example while editing
 pauses or when the remaining hours you typed are not a number.
 
+Leaving the Roadmap during a **Plan on roadmap** session asks too, when the
+session has changed the task's dates. That includes the starter bar of a
+task that had no dates and an end that auto-fit set, but not a change
+someone else made. **Keep planning** stays on the Roadmap, **Discard**
+restores the dates from before your changes and **Confirm** keeps the new ones, and both go
+where you were going. Otherwise the session ends without asking. When the
+question also asks about text, it asks about the text and says what happens
+to the dates. **Save** or **Send**, where offered, also confirms them, and
+**Discard** also restores the dates from before your changes
+([Plan on roadmap](./planning-against-real-capacity.md#plan-on-roadmap)).
+
 ## Desktop app
 
 Windows and Linux desktop apps are in development and not available to
@@ -261,7 +272,8 @@ and team utilization remain available.
 
 **Back to agenda** or browser Back returns to the same agenda section and
 planned/unplanned filter. Back cancels an active **Plan on roadmap** session
-and restores its original dates. Confirm the plan first to keep your changes.
+and restores the dates from before your changes. Confirm the plan first to
+keep your changes.
 
 Tap your portrait for **Settings**. Preferences, organization settings,
 project settings and user profiles open as pages with **Back** controls.

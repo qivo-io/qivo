@@ -16,6 +16,7 @@ import type React from 'react'
 import {
   memo,
   useCallback,
+  useContext as useContextR,
   useEffect as useEffectR,
   useLayoutEffect as useLayoutEffectR,
   useMemo as useMemoR,
@@ -25,7 +26,9 @@ import {
 import { Button } from '@/components/ui/button'
 import { Toggle } from '@/components/ui/toggle'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { closeQuestion, currentQuestion } from '@/lib/discardQuestion'
 import { focusAround } from '@/lib/focusWhenGone'
+import { UnsentScopeContext } from '@/lib/leaveGuard'
 import { REVEAL_MS } from '@/lib/reveal'
 import {
   DONE_WITHOUT_DATES,
@@ -100,6 +103,13 @@ import { type WinAnchor, WinMenu, WinMenuButton, WinRangePicker } from './roadma
 import { useScopeMilestones } from './useScopeMilestones'
 import '../styles/mobile-views.css'
 import './Roadmap.css'
+
+type DateSpan = ReturnType<typeof captureWeekDates>
+/** A pair of dates a planning session gave its task, as its datesKey. */
+type SentDates = { key: string }
+const NO_DATES: readonly SentDates[] = []
+const datesKey = (span: DateSpan) => `${span.start}|${span.end}`
+const sameDates = (a: DateSpan, b: DateSpan) => a.start === b.start && a.end === b.end
 
 /** The facts a track shows under a heading while the project cache has
     not answered for its project (store/scopeGroups.ts): it says it is
@@ -349,11 +359,54 @@ function Roadmap({
   /* The planning session's task and the answers to its date changes, so
      Confirm says it was planned only once every change saved. */
   const plannedWrites = useRefR<{ id: string; writes: Promise<boolean>[] } | null>(null)
-  /* Sends a task's new dates, and keeps the answer when it is the session's. */
-  const sendDates = (id, patch) => {
-    const saved = P.updateIssue(id, patch)
-    if (plannedWrites.current?.id === id) plannedWrites.current.writes.push(saved)
+  const unsentPage = useContextR(UnsentScopeContext)
+  /* An open question about the page names the planned dates it was asked
+     over, and its Discard and Save act on the lease the page holds when
+     they are pressed. When the two differ while a session is open, the
+     question closes and the person stays: after another session took this
+     one's place, after dates from outside the session ended the lease, or
+     after a session began under a question about other text. A session
+     the person ended is its own Confirm or Cancel, or the question's, and
+     one the app ends closes the question where it ends it. `held` names
+     the planned dates the page holds, or is empty. */
+  const closePlannedQuestion = (held: string) => {
+    const asked = currentQuestion()
+    if (!unsentPage || !asked?.scopes.includes(unsentPage)) return
+    if (asked.own.map((lease) => lease.what).join() !== held) closeQuestion()
   }
+  /* The pairs of dates the task can have from its session, oldest first,
+     so the Roadmap can tell them from dates the task got from outside the
+     session (the planning lease): the last one the server accepted and
+     those on their way after it. One the server accepts ends the ones
+     before it, and one it refuses goes, which leaves the task with the
+     pair before it or with the dates the session began from. As dates,
+     since a week's index changes when the current week does. */
+  const [sessionDates, setSessionDatesState] = useStateR(NO_DATES)
+  const sessionDatesRef = useRefR(sessionDates)
+  const setSessionDates = (dates: readonly SentDates[]) => {
+    sessionDatesRef.current = dates
+    setSessionDatesState(dates)
+  }
+  const sessionGave = (dates: readonly SentDates[], span: DateSpan) =>
+    dates.some((sent) => sent.key === datesKey(span))
+  /* Keeps the answer and the dates of a date write when it is of the
+     session's task. */
+  const noteSessionSend = (
+    id: string,
+    patch: { start: number; end: number },
+    saved: Promise<boolean>,
+  ) => {
+    if (plannedWrites.current?.id !== id) return
+    plannedWrites.current.writes.push(saved)
+    const sent: SentDates = { key: datesKey(captureWeekDates(patch)) }
+    setSessionDates([...sessionDatesRef.current, sent])
+    void saved.then((accepted) => {
+      const all = sessionDatesRef.current
+      const at = all.indexOf(sent)
+      if (at >= 0) setSessionDates(accepted ? all.slice(at) : all.filter((other) => other !== sent))
+    })
+  }
+  const sendDates = (id, patch) => noteSessionSend(id, patch, P.updateIssue(id, patch))
   const noteFit = (s: PlanSession, found: boolean) => {
     if (s.noFit === !found) return
     const next = { ...s, noFit: !found }
@@ -362,8 +415,9 @@ function Roadmap({
   }
   sessionRef.current = session
   // the session ends when the Roadmap goes, and when it hides (a kept page,
-  // components/KeptView): leaving the page leaves the planning, and the
-  // requests it had not resolved
+  // components/KeptView), its dates as they were saved: leaving the page
+  // leaves the planning, and the requests it had not resolved. The person's
+  // move away asks first while the dates differ (the planning lease below)
   useEffectR(
     () => () => {
       sessionRef.current = null
@@ -481,9 +535,11 @@ function Roadmap({
   // on, so there is nothing left to plan
   const planningGroup = !!sessionModel && isIssueGroup(sessionModel)
   useEffectR(() => {
+    if (!sessionRef.current) return
     if (P.roadmapUndo.disabled || planningBacklog || planningGroup) {
       sessionRef.current = null
       setSession(null)
+      closePlannedQuestion('')
     }
   }, [P.roadmapUndo.disabled, planningBacklog, planningGroup])
   /* Is a filter the Clear button can undo switched on? The same question the
@@ -1103,7 +1159,8 @@ function Roadmap({
   const autoFitEnd = (s: PlanSession, it: IssueVM, load: LoadItem[], capacity: number) => {
     const end = autoFitEndWeek(load, fitTask(it, it.start), capacity, P.TODAY_WEEK)
     noteFit(s, end !== null)
-    if (end !== null) sendDates(it.id, { start: it.start, end })
+    // an end the task already has is no change of the session's
+    if (end !== null && end !== it.end) sendDates(it.id, { start: it.start, end })
   }
   /** Session `s`'s task as the Roadmap's answer names it, while no note
       takes the Roadmap's place and Hide Done in Roadmap does not hide it,
@@ -1171,9 +1228,86 @@ function Roadmap({
     plannedWrites.current = null
     // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
-    if (s && it && !P.isGroup(it)) P.updateIssue(s.issueId, restoreWeekDates(s.orig))
+    const now = it && !P.isGroup(it) ? it.planDates : null
+    /* Only dates the session gave the task are its to undo (sessionDates).
+       The restore names them as the dates it replaces, also where the
+       task's window holds a copy of the task with other dates. */
+    if (s && it && now && sessionGave(sessionDatesRef.current, now) && !sameDates(now, s.orig))
+      void P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
+        seen: { start_week: now.start, end_week: now.end },
+      }).then((restored) => {
+        if (!restored)
+          window.showToast?.(
+            `Qivo could not restore the dates ${it.key} had before your changes, so its dates stay as they were saved.`,
+            'error',
+          )
+      })
     setSession(null)
   }
+  /* The planning lease: while the session's task has dates the session
+     gave it, other than the ones it began from, the person's move that
+     hides the Roadmap asks first. A group's Cancel restores nothing, so it
+     asks nothing. Every date is saved as it changes, so the lease is only
+     the page's (UnsentScope), with no browser warning as the tab closes or
+     reloads (lib/leaveGuard holdUnsaved). */
+  const sessionNow =
+    session && sessionModel && !P.isGroup(sessionModel) ? sessionModel.planDates : null
+  const sessionNowKey = sessionNow && datesKey(sessionNow)
+  /* Dates the session did not give its task came from outside it, as
+     from another person. They are not the session's to
+     confirm or undo, so the session goes on from them: they are what
+     Cancel restores from then on, and what the session gave the task
+     before them no longer counts. That holds too when they are the dates
+     the session began from, unless the session itself sent those, whose
+     answer then settles what stands. The task's stored dates are
+     compared, not their weeks, so another day of the same week counts as
+     other dates and a new week grid as none. */
+  useLayoutEffectR(() => {
+    const s = sessionRef.current
+    if (!s || !sessionNow) return
+    const gave = sessionGave(sessionDatesRef.current, sessionNow)
+    if (sameDates(sessionNow, s.orig)) {
+      if (!gave && sessionDatesRef.current.length) setSessionDates(NO_DATES)
+      return
+    }
+    if (gave) return
+    const next = { ...s, orig: sessionNow }
+    sessionRef.current = next
+    setSession(next)
+    setSessionDates(NO_DATES)
+  }, [sessionNowKey])
+  const changedKey =
+    session && sessionModel && sessionNow && sessionNowKey !== null
+      ? sessionGave(sessionDates, sessionNow) && !sameDates(sessionNow, session.orig)
+        ? sessionModel.key
+        : null
+      : null
+  const plannedName = (key: string) => `planned dates for ${key}`
+  const discardPlan = useLatest(cancelPlanning)
+  const confirmPlan = useLatest(() => {
+    confirmPlanning()
+    return true
+  })
+  useLayoutEffectR(() => {
+    if (!unsentPage || changedKey === null) return
+    return unsentPage.hold(plannedName(changedKey), discardPlan, {
+      run: confirmPlan,
+      verb: 'confirm',
+      question: {
+        title: `Confirm your planned dates for ${changedKey}?`,
+        body: 'Planning ends when you leave this Roadmap. Discard restores the dates from before your changes.',
+        keep: 'Keep planning',
+        among: (verb) =>
+          verb
+            ? `${verb} also confirms your planned dates for ${changedKey}. Discard restores the dates from before them.`
+            : `Discard also restores the dates ${changedKey} had before your planned dates.`,
+      },
+    })
+  }, [unsentPage, changedKey, discardPlan, confirmPlan])
+  const sessionTaskId = session?.issueId
+  useLayoutEffectR(() => {
+    if (sessionRef.current) closePlannedQuestion(changedKey === null ? '' : plannedName(changedKey))
+  }, [unsentPage, changedKey, sessionTaskId])
   /* The two ways here that must SHOW one task (planning and the read-only
      reveal) share these steps. `openTo` gives the timeline its pane back (a
      maxed strip hides it) and opens the task's track and, where they differ,
@@ -1445,8 +1579,9 @@ function Roadmap({
     // can't show is a bar the session can't plan
     openTo(it)
     const wasUnscheduled = it.start == null
-    const orig = captureWeekDates(it)
+    const orig = it.planDates
     plannedWrites.current = { id: it.id, writes: [] }
+    setSessionDates(NO_DATES)
     // give an unscheduled issue a provisional bar to plan (due-capped, like the
     // Plan pickers); auto-fit refines its end once the workload arrives
     if (wasUnscheduled) {
@@ -1494,6 +1629,7 @@ function Roadmap({
     sessionRef.current = null
     plannedWrites.current = null
     setSession(null)
+    closePlannedQuestion('')
     window.showToast?.(
       hidden
         ? `${s.key} is Done, and Done tasks are hidden on the Roadmap. Its dates stay as they were saved.`
@@ -1566,18 +1702,25 @@ function Roadmap({
     const count = moves.length
     // null only past the 24-hour expiry, which the store toasts, as the
     // button is off without a recording visit and behind a task window
+    let planned: (typeof moves)[number] | undefined
     const saved = P.batchRoadmapChanges(() => {
       for (const m of moves) {
         // a task the Roadmap shows moves as its bar does; one only the
         // dependency answer holds moves from its stored dates
         const handle = P.viewTask(ROADMAP_SLOT, m.id)?.id
-        if (handle) P.updateIssue(handle, { start: m.start, end: m.end })
-        else {
+        if (handle) {
+          P.updateIssue(handle, { start: m.start, end: m.end })
+          if (plannedWrites.current?.id === handle) planned = m
+        } else {
           const row = rowOf.get(m.id)
           if (row) void P.moveDependencyTask(row, m.start, m.end)
         }
       }
     })
+    // the planning session's task moved by the person's own press, so the
+    // dates are the session's to confirm or undo
+    const sessionId = plannedWrites.current?.id
+    if (planned && sessionId) noteSessionSend(sessionId, planned, saved ?? Promise.resolve(false))
     // once the server accepted the batch; a refusal is the store's toast,
     // and every task keeps its dates
     void saved?.then((ok) => {

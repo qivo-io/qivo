@@ -118,6 +118,57 @@ describe('closing a window with unsent text', () => {
     expect(buttons()).toEqual(['Keep editing', 'Discard', 'Save'])
   })
 
+  /** A Roadmap planning session's save, which brings words of its own. */
+  const confirmDates = {
+    run: () => new Promise<boolean>(() => {}),
+    verb: 'confirm' as const,
+    question: {
+      title: 'Confirm your planned dates for QV-12?',
+      body: 'Planning ends when you leave this Roadmap. Discard restores the original dates.',
+      keep: 'Keep planning',
+      among: (verb: string | null) =>
+        verb
+          ? `${verb} also confirms your planned dates for QV-12. Discard restores the original dates.`
+          : 'Discard also restores the original dates of QV-12.',
+    },
+  }
+
+  it("asks in a save's own words while its lease is all the question is about", async () => {
+    scope.hold('planned dates for QV-12', undefined, confirmDates)
+    await close(vi.fn())
+    expect(prompt()?.querySelector('h2')?.textContent).toBe('Confirm your planned dates for QV-12?')
+    expect(prompt()?.querySelector('p')?.textContent).toBe(
+      'Planning ends when you leave this Roadmap. Discard restores the original dates.',
+    )
+    expect(buttons()).toEqual(['Keep planning', 'Discard', 'Confirm'])
+    await press('[data-discard-save]')
+    expect(buttons()).toEqual(['Keep planning', 'Discard', 'Confirming…'])
+    // the question ends, and the confirm goes on without a close
+    await press('[data-discard-keep]')
+  })
+
+  it('names the other text, and says what its Save or Discard does to a lease with words of its own', async () => {
+    scope.hold('planned dates for QV-12', undefined, confirmDates)
+    const note = scope.hold('note', undefined, { run: () => true, verb: 'send' })
+    await close(vi.fn())
+    expect(prompt()?.querySelector('h2')?.textContent).toBe('Send your note?')
+    expect(prompt()?.querySelector('p')?.textContent).toBe(
+      'It is not sent yet. If you discard it, Qivo keeps no copy. Send also confirms your planned dates for QV-12. Discard restores the original dates.',
+    )
+    expect(buttons()).toEqual(['Keep editing', 'Discard', 'Send'])
+    await press('[data-discard-keep]')
+
+    // a text without a save of its own leaves the question no Save
+    note()
+    scope.hold('title')
+    await close(vi.fn())
+    expect(prompt()?.querySelector('h2')?.textContent).toBe('Discard your unsent title?')
+    expect(prompt()?.querySelector('p')?.textContent).toBe(
+      'It was not sent, and Qivo keeps no copy. Discard also restores the original dates of QV-12.',
+    )
+    expect(buttons()).toEqual(['Keep editing', 'Discard'])
+  })
+
   it('holds the window while a save from the question is awaited', async () => {
     let answer: (saved: boolean) => void = () => {}
     const save = {

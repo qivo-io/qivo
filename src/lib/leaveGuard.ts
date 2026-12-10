@@ -68,8 +68,25 @@ export const onlyExportUnsaved = () => leases.size > 0 && exportLeases.size === 
     offers. `run` starts it as the holder's own button does, with that
     button's refusals and messages, and answers whether the text is saved
     or on its way as that button leaves it. The question runs each `run`
-    once, however many leases carry it. `verb` is the button's word. */
-export type UnsentSave = { run: () => boolean | Promise<boolean>; verb: 'save' | 'send' }
+    once, however many leases carry it. `verb` is the button's word.
+    `question` gives the question words of its own for this lease. */
+export type UnsentSave = {
+  run: () => boolean | Promise<boolean>
+  verb: 'save' | 'send' | 'confirm'
+  question?: OwnQuestion
+}
+
+/** A lease's own words in the question: its title, description and word
+    for the Keep button while it is all the question asks about, and
+    `among`, the sentence the question adds for it when it asks about
+    other text too, given the word of the question's Save button, or null
+    when the question offers none. */
+export type OwnQuestion = {
+  title: string
+  body: string
+  keep: string
+  among: (verb: string | null) => string
+}
 
 /** The unsent text one window holds, so a close can ask first. A lease held
     in a window inside another one counts for both. */
@@ -78,6 +95,9 @@ export type UnsentScope = {
   held: () => string[]
   /** The saves of the leases behind held, or null when one of them has none. */
   saves: () => UnsentSave[] | null
+  /** The leases behind held whose save brings words of its own, each with
+      its name. */
+  questions: () => { what: string; question: OwnQuestion }[]
   /** Holds `what` until the answered function is called. `onDiscard` runs
       when a Discard on this window or one around it throws `what` away, for
       a holder that may outlive the close, so the text goes all the same. */
@@ -120,6 +140,12 @@ export function createUnsentScope(parent: UnsentScope | null = null): UnsentScop
       }
       return saves
     },
+    questions: () =>
+      discarded()
+        ? []
+        : [...own.values()].flatMap(({ what, save }) =>
+            save?.question ? [{ what, question: save.question }] : [],
+          ),
     discarded,
     chosen: () => lasts(chosenAt) || !!parent?.chosen(),
     hold: (what, onDiscard, save) => {

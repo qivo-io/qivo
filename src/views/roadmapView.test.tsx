@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DependencyAnswer, RoadmapAnswer } from '../../convex/lib/roadmap'
 import { TODAY_WEEK, weekToISO } from '../lib/dates'
+import type { UnsentScope } from '../lib/leaveGuard'
 import type { IssueFilters } from '../store/planner'
 import type { Snapshot } from '../store/plannerFixture.setup'
 import { answerRoadmap } from '../store/roadmapStandIn.setup'
@@ -143,16 +144,19 @@ async function renderRoadmap(
     revealTask = null,
     actions = {},
     hideDone,
+    unsent = null,
   }: {
     filters?: IssueFilters
     focusPlan?: RoadmapRequest | null
     revealTask?: RoadmapRequest | null
     actions?: Record<string, (...args: unknown[]) => void>
     hideDone?: boolean | null
+    unsent?: UnsentScope | null
   } = {},
 ) {
   const { Roadmap } = await import('./Roadmap')
   const { WorkspaceShell } = await import('../components/WorkspaceShell')
+  const { UnsentScopeContext } = await import('../lib/leaveGuard')
   const appearance = await import('../lib/appearanceContext')
   const all = new Proxy(actions, {
     get: (target, name: string) => target[name] ?? (() => {}),
@@ -161,15 +165,17 @@ async function renderRoadmap(
   await board.renderView(root, (info) => (
     <Appearance context={appearance} hide={hideDone}>
       <WorkspaceShell header={null}>
-        <Roadmap
-          info={info}
-          filters={filters}
-          actions={all}
-          filterControls={() => null}
-          focusPlan={focusPlan}
-          revealTask={revealTask}
-          onFocusConsumed={consumedPlans}
-        />
+        <UnsentScopeContext.Provider value={unsent}>
+          <Roadmap
+            info={info}
+            filters={filters}
+            actions={all}
+            filterControls={() => null}
+            focusPlan={focusPlan}
+            revealTask={revealTask}
+            onFocusConsumed={consumedPlans}
+          />
+        </UnsentScopeContext.Provider>
       </WorkspaceShell>
     </Appearance>
   ))
@@ -1836,6 +1842,424 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(datesSent('one-1')).toEqual(saved)
     expect(window.showToast).not.toHaveBeenCalled()
     expect(consumedPlans).toHaveBeenCalledWith(2)
+  })
+
+  it('asks about the planned dates only while the task has the weeks its session sent', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await board.answer()
+    await settle()
+    await flush()
+    // another person moves QN-1 two weeks later while the session sends nothing
+    Object.assign(board.snapshot.issues[0], { start_week: week(2), end_week: week(2) })
+    await board.deliver()
+    await settle()
+    expect(planCard()?.textContent).toContain(board.P.fmtDate(board.P.weekToDate(TODAY_WEEK + 2)))
+    expect(page.held()).toEqual([])
+    // auto-fit switched off and on finds the end the task has, which is no
+    // change of the session's
+    network.mutation.mockClear()
+    const autoFit = () => planCard()?.querySelector<HTMLElement>('[role="switch"]')
+    await act(async () => autoFit()?.click())
+    await act(async () => autoFit()?.click())
+    await settle()
+    expect(autoFit()?.getAttribute('aria-checked')).toBe('true')
+    expect(datesSent('one-1')).toEqual([])
+    expect(page.held()).toEqual([])
+    // the session's own move, whose end auto-fit sets in its first week,
+    // accepted by the server and delivered
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.resolve({ count: 1 })
+        : new Promise(() => {}),
+    )
+    await dragBar('QN-1', 2)
+    await settle()
+    expect(datesSent('one-1')).toEqual([{ start_week: week(4), end_week: week(4) }])
+    Object.assign(board.snapshot.issues[0], { start_week: week(4), end_week: week(4) })
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    // another day of that week, as a guest whose weeks start on another day
+    // stores, shows in the same week and is other dates all the same
+    const nextDay = new Date(Date.parse(`${week(4)}T00:00:00Z`) + 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    Object.assign(board.snapshot.issues[0], { start_week: nextDay, end_week: nextDay })
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual([])
+  })
+
+  it('still asks about the dates its session saved after a later move of the session is refused', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await flush()
+    // the server accepts the first move, and its answer brings the dates
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.resolve({ count: 1 })
+        : new Promise(() => {}),
+    )
+    await dragBar('QN-1', 1)
+    await settle()
+    const [saved] = datesSent('one-1')
+    Object.assign(board.snapshot.issues[0], saved)
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.reject(new ConvexError({ code: 'rule', message: 'Refused here' }))
+        : new Promise(() => {}),
+    )
+    await dragBar('QN-1', 2)
+    await settle()
+    expect(datesSent('one-1')).toHaveLength(1)
+    expect(board.snapshot.issues[0]).toMatchObject(saved)
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+  })
+
+  it('still asks about a saved move after its own move back to the first dates is refused', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await flush()
+    // auto-fit off, so a move keeps the task's length and a move back
+    // gives the first dates
+    await act(async () => planCard()?.querySelector<HTMLElement>('[role="switch"]')?.click())
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.resolve({ count: 1 })
+        : new Promise(() => {}),
+    )
+    await dragBar('QN-1', 1)
+    await settle()
+    expect(datesSent('one-1')).toEqual([{ start_week: week(1), end_week: week(2) }])
+    Object.assign(board.snapshot.issues[0], datesSent('one-1').at(-1))
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    // the move back shows the first dates while the server has not answered
+    let refuse: (fault: unknown) => void = () => {}
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? new Promise((_, reject) => {
+            refuse = reject
+          })
+        : new Promise(() => {}),
+    )
+    await dragBar('QN-1', -1)
+    await settle()
+    expect(page.held()).toEqual([])
+    await act(async () => refuse(new ConvexError({ code: 'rule', message: 'Refused here' })))
+    await settle()
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+  })
+
+  it('takes dates another person set for theirs, also when the session set the same ones earlier', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await flush()
+    network.mutation.mockClear()
+    // the server accepts each move, its answer counting the visit's changes
+    let changes = 0
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.resolve({ count: ++changes })
+        : new Promise(() => {}),
+    )
+    const one = board.snapshot.issues[0]
+    /** Moves QN-1 a week on and delivers the dates the server then holds. */
+    const move = async () => {
+      await dragBar('QN-1', 1)
+      await settle()
+      Object.assign(one, datesSent('one-1').at(-1))
+      await board.deliver()
+      await settle()
+    }
+    await move()
+    const first = { start_week: one.start_week, end_week: one.end_week }
+    expect(first).toEqual({ start_week: week(1), end_week: week(1) })
+    await move()
+    expect(one).toMatchObject({ start_week: week(2), end_week: week(2) })
+    expect(changes).toBe(2)
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    // another person moves it back to the week the session left
+    Object.assign(one, first)
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual([])
+    // the session goes on from there and moves it a week on again
+    await move()
+    const again = { start_week: one.start_week, end_week: one.end_week }
+    expect(again).toEqual({ start_week: week(2), end_week: week(2) })
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    // another person puts it back where the session went on from, and then
+    // where the session had moved it: theirs both times
+    Object.assign(one, first)
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual([])
+    Object.assign(one, again)
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual([])
+  })
+
+  it('leaves the dates another person set when Cancel ends a session that set none', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    await renderRoadmap(board, { focusPlan: planOne(board) })
+    await board.answer()
+    await settle()
+    await flush()
+    Object.assign(board.snapshot.issues[0], { start_week: week(2), end_week: week(2) })
+    await board.deliver()
+    await settle()
+    network.mutation.mockClear()
+    const cancel = [...(planCard()?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Cancel',
+    )
+    await act(async () => cancel?.click())
+    await settle()
+    expect(planCard()).toBeNull()
+    expect(datesSent('one-1')).toEqual([])
+    expect(window.showToast).not.toHaveBeenCalled()
+  })
+
+  it("goes back to the dates another person set, not to the session's first ones, after a move of its own", async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await board.answer()
+    await settle()
+    await flush()
+    const theirs = { start_week: week(2), end_week: week(2) }
+    Object.assign(board.snapshot.issues[0], theirs)
+    await board.deliver()
+    await settle()
+    network.mutation.mockClear()
+    await dragBar('QN-1', 2)
+    expect(datesSent('one-1')).toEqual([{ start_week: week(4), end_week: week(4) }])
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    network.mutation.mockClear()
+    const cancel = [...(planCard()?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Cancel',
+    )
+    await act(async () => cancel?.click())
+    await settle()
+    expect(datesSent('one-1')).toEqual([theirs])
+  })
+
+  it('restores nothing once another person changed one of the dates the session set', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    await renderRoadmap(board, { focusPlan: planOne(board) })
+    await flush()
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.resolve({ count: 1 })
+        : new Promise(() => {}),
+    )
+    await dragBar('QN-1', 1)
+    await settle()
+    const [saved] = datesSent('one-1')
+    // the session's end is the original one, and another person moves it
+    expect(saved).toEqual({ start_week: week(1) })
+    Object.assign(board.snapshot.issues[0], { start_week: week(1), end_week: week(3) })
+    await board.deliver()
+    await settle()
+    network.mutation.mockClear()
+    const cancel = [...(planCard()?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Cancel',
+    )
+    await act(async () => cancel?.click())
+    await settle()
+    expect(datesSent('one-1')).toEqual([])
+    expect(window.showToast).not.toHaveBeenCalled()
+  })
+
+  it("counts Auto-move's dates for the planned task as its session's", async () => {
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        plan(snap)
+        Object.assign(snap.issues[1], { start_week: week(0), end_week: week(0) })
+        snap.links.push({
+          id: 'link-1',
+          source_id: 'one-1',
+          target_id: 'two-1',
+          type: 'blocks',
+          pair_key: 'one-1:two-1',
+          created_at: '2026-09-01T08:00:00.000Z',
+        })
+      },
+      { scope: 'plan' },
+    )
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    const two = board.snapshot.issues[1]
+    await renderRoadmap(board, {
+      unsent: page,
+      focusPlan: {
+        ...planOne(board),
+        id: 'QN-2',
+        key: 'QN-2',
+        uuid: two.id,
+        project: two.project_id,
+        end: TODAY_WEEK,
+      },
+    })
+    await flush()
+    expect(planCard('QN-2')).not.toBeNull()
+    expect(page.held()).toEqual([])
+    network.mutation.mockClear()
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-auto-correct]')?.click())
+    await settle()
+    expect(datesSent(two.id)).toEqual([{ start_week: week(2), end_week: week(2) }])
+    expect(page.held()).toEqual(['planned dates for QN-2'])
+  })
+
+  it('closes the question about planned dates that another person then moves, keeping the session', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const { closeOrAsk, currentQuestion } = await import('../lib/discardQuestion')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await flush()
+    await dragBar('QN-1', 1)
+    const go = vi.fn()
+    await act(async () => void closeOrAsk([page], go))
+    await settle()
+    await settle()
+    expect(currentQuestion()?.what).toEqual(['planned dates for QN-1'])
+    Object.assign(board.snapshot.issues[0], { start_week: week(5), end_week: week(5) })
+    await board.deliver()
+    await settle()
+    expect(currentQuestion()).toBeNull()
+    expect(go).not.toHaveBeenCalled()
+    expect(planCard('QN-1')).not.toBeNull()
+    expect(page.held()).toEqual([])
+  })
+
+  it('closes a question about other text of the page once a session begins with a starter bar', async () => {
+    const board = await loadBoard(network, ownedByGina, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const { closeOrAsk, currentQuestion } = await import('../lib/discardQuestion')
+    const page = createUnsentScope()
+    const release = page.hold('note')
+    await renderRoadmap(board, { unsent: page })
+    await flush()
+    const go = vi.fn()
+    await act(async () => void closeOrAsk([page], go))
+    await settle()
+    await settle()
+    expect(currentQuestion()?.what).toEqual(['note'])
+    // the plan request starts its session, whose starter bar the question
+    // does not name
+    const { start: _start, end: _end, ...unscheduled } = planOne(board)
+    await renderRoadmap(board, { focusPlan: unscheduled, unsent: page })
+    await flush()
+    await settle()
+    expect(page.held()).toEqual(['note', 'planned dates for QN-1'])
+    expect(currentQuestion()).toBeNull()
+    expect(go).not.toHaveBeenCalled()
+    release()
+  })
+
+  it('closes the question about the page once a plan request it waited for starts its session', async () => {
+    // one-3 passes no filter, so only its plan request sends it with the read
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        plan(snap)
+        snap.issues.push({
+          ...taskRow(snap, 'one-3', 'todo', 3),
+          remaining_hours: 2,
+          start_week: week(0),
+          end_week: week(0),
+        })
+      },
+      { scope: 'plan' },
+    )
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const { closeOrAsk, currentQuestion } = await import('../lib/discardQuestion')
+    const page = createUnsentScope()
+    const filters = { ...ROW, priority: 'high' }
+    await renderRoadmap(board, { filters, focusPlan: planOne(board), unsent: page })
+    await flush()
+    network.mutation.mockClear()
+    await dragBar('QN-1', 1)
+    const saved = datesSent('one-1')
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    // Plan on roadmap for one-3, whose answer is on its way, and a move off
+    // the page, which asks about QN-1 meanwhile
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await renderRoadmap(board, {
+      filters,
+      unsent: page,
+      focusPlan: { ...planOne(board, 2), id: 'QN-3', key: 'QN-3', uuid: 'one-3', end: TODAY_WEEK },
+    })
+    const go = vi.fn()
+    await act(async () => void closeOrAsk([page], go))
+    await settle()
+    await settle()
+    expect(currentQuestion()?.what).toEqual(['planned dates for QN-1'])
+    board.server.roadmap.hold = false
+    await board.answer()
+    await settle()
+    await flush()
+    expect(planCard('QN-3')).not.toBeNull()
+    expect(currentQuestion()).toBeNull()
+    expect(go).not.toHaveBeenCalled()
+    expect(datesSent('one-1')).toEqual(saved)
+  })
+
+  it('says so when Cancel cannot restore the dates from before the changes', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    await renderRoadmap(board, { focusPlan: planOne(board) })
+    await flush()
+    await dragBar('QN-1', 1)
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.reject(new ConvexError({ code: 'rule', message: 'Refused here' }))
+        : new Promise(() => {}),
+    )
+    const cancel = [...(planCard()?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Cancel',
+    )
+    await act(async () => cancel?.click())
+    await settle()
+    expect(datesSent('one-1')).toEqual([{ start_week: week(0) }])
+    expect(window.showToast).toHaveBeenCalledWith(
+      'Qivo could not restore the dates QN-1 had before your changes, so its dates stay as they were saved.',
+      'error',
+    )
   })
 
   it('says a Done task without dates has nothing to plan, starting no session and keeping the open one', async () => {

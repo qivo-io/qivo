@@ -411,6 +411,10 @@ export const shapeIssue = (i: Row<'issues'>, ctx: IssueShapeCtx) => {
             isoToWeek(i.end_week),
           )
         : null,
+    // the stored plan's own dates, which `start` and `end` name by their
+    // week: a day of a week that is not its first, as a guest whose weeks
+    // start on another day stores, reads as the same week
+    planDates: { start: i.start_week ?? null, end: i.end_week ?? null },
     due: i.due_date,
     remaining: i.remaining_hours != null ? Number(i.remaining_hours) : undefined,
     // week the remaining hours were measured (server-stamped, 0072) — the

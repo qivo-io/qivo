@@ -949,20 +949,29 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
   /** Boots without the tasks, opens QN-5's window and presses Plan on
       roadmap, or Show on roadmap when `group` gives QN-5 a subtask, which
       opens the Roadmap of QN-5's top-level project at once with its
-      answer on its way. Answers the organization's slug. */
-  async function planWhileLoading(group = false) {
+      answer on its way. `planned` gives QN-5 this week and the next, and
+      `prepare` adds what a case needs. Answers the organization's slug. */
+  async function planWhileLoading({
+    group = false,
+    planned = false,
+    prepare = (_: Snapshot) => {},
+  } = {}) {
     const org = await boot((snap) => {
       underProgram(snap)
       snap.issues.push({
         ...taskRow(snap, LAUNCH, 'todo', 5),
         title: 'Plan the launch',
         assignee_id: undefined,
+        ...(planned
+          ? { start_week: weekToISO(TODAY_WEEK), end_week: weekToISO(TODAY_WEEK + 1) }
+          : {}),
       })
       if (group)
         snap.issues.push({
           ...taskRow(snap, '01000000-0000-4000-8000-000000000006', 'todo', 6),
           parent_id: LAUNCH,
         })
+      prepare(snap)
     })
     network.mutation.mockClear()
     // the journal answers how many operations the visit holds, as the
@@ -1011,6 +1020,134 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
     expect(asked.some((args) => args.planned_task?.id === LAUNCH)).toBe(true)
   })
 
+  /** The weeks each date write sets, in the order they went out. */
+  const datesSent = () =>
+    network.mutation.mock.calls.flatMap(([ref, args]) => {
+      const name = getFunctionName(ref)
+      if (name === 'roadmap:change')
+        return (args as { operations: { patch: object }[] }).operations.map((op) => op.patch)
+      return name === 'issues:update' ? [(args as { patch: object }).patch] : []
+    })
+  const pressBoard = () =>
+    act(async () =>
+      [...document.querySelectorAll<HTMLElement>('[data-view-switch] button')]
+        .find((button) => button.textContent?.trim() === 'Board')
+        ?.click(),
+    )
+  const question = (selector: string) =>
+    waitFor(
+      () => document.querySelector<HTMLElement>(`[data-discard-prompt] ${selector}`),
+      'the question',
+    )
+
+  /** Plans QN-5 as planWhileLoading does, and answers the Roadmap shown
+      once its planning card is open. */
+  async function planSession(planned = false) {
+    await planWhileLoading({ planned })
+    await loadTheAnswer()
+    await waitFor(() => document.querySelector('[data-plan-card]'), 'the planning card')
+    return shownPage('roadmap')
+  }
+
+  it('asks before another page hides a planning session whose dates changed, and Discard restores them', async () => {
+    // the starter bar gives QN-5 dates it did not have
+    const roadmap = await planSession()
+    const sent = datesSent().length
+    expect(sent).toBeGreaterThan(0)
+    await pressBoard()
+    const keep = await question('[data-discard-keep]')
+    expect(document.querySelector('[data-discard-prompt] h2')?.textContent).toBe(
+      'Confirm your planned dates for QN-5?',
+    )
+    expect(
+      [...document.querySelectorAll('[data-discard-prompt] button')].map((b) => b.textContent),
+    ).toEqual(['Keep planning', 'Discard', 'Confirm'])
+    await act(async () => keep.click())
+    await waitFor(() => !document.querySelector('[data-discard-prompt]'), 'the question closed')
+    expect(await shownPage('roadmap')).toBe(roadmap)
+    expect(document.querySelector('[data-plan-card]')).not.toBeNull()
+    expect(datesSent()).toHaveLength(sent)
+
+    await pressBoard()
+    const discard = await question('[data-discard-confirm]')
+    await act(async () => discard.click())
+    await shownPage('kanban')
+    await waitFor(() => datesSent().length > sent, 'the original dates sent')
+    expect(datesSent().slice(sent)).toEqual([{ start_week: null, end_week: null }])
+  })
+
+  it('keeps the changed dates of a planning session when the person confirms them on leaving', async () => {
+    await planSession()
+    const sent = datesSent().length
+    await pressBoard()
+    const confirm = await question('[data-discard-save]')
+    await act(async () => confirm.click())
+    await shownPage('kanban')
+    await waitFor(
+      () =>
+        [...document.querySelectorAll('[data-toast-tone]')].some((toast) =>
+          toast.textContent?.includes('Planned QN-5'),
+        ),
+      'the word that QN-5 is planned',
+    )
+    expect(datesSent()).toHaveLength(sent)
+  })
+
+  it('leaves a planning session at once while its dates are as they were', async () => {
+    await planSession(true)
+    await pressBoard()
+    await shownPage('kanban')
+    expect(document.querySelector('[data-discard-prompt]')).toBeNull()
+    expect(datesSent()).toEqual([])
+  })
+
+  it("keeps the scope and a planning session whose dates changed when Back reaches a task of another project's Roadmap", async () => {
+    // QN-7, in a sub-project of another top-level project, which the
+    // workspace does not hold, so its address waits for the task's answer
+    let elsewhere = ''
+    await planWhileLoading({
+      prepare: (snap) => {
+        const program = {
+          ...snap.projects[1],
+          id: crypto.randomUUID(),
+          key: 'ELSE',
+          num: 98,
+          name: 'Elsewhere',
+        }
+        const project = {
+          ...snap.projects[0],
+          id: crypto.randomUUID(),
+          key: 'DRIFT',
+          num: 97,
+          name: 'Drift',
+          parent_id: program.id,
+        }
+        elsewhere = project.id
+        snap.projects.push(program, project)
+        snap.issues.push({
+          ...taskRow(snap, '01000000-0000-4000-8000-000000000007', 'todo', 7),
+          project_id: project.id,
+          title: 'Measure the drift',
+        })
+      },
+    })
+    await loadTheAnswer()
+    await waitFor(() => datesSent().length > 0, "the planning session's starter bar")
+    const roadmap = await shownPage('roadmap')
+    const org = location.pathname.split('/')[2]
+    await go(`/app/${org}/roadmap/tasks/qn-7`)
+    await waitFor(
+      () => document.querySelector('[role="dialog"]')?.textContent?.includes('Measure the drift'),
+      "QN-7's window",
+    )
+    const { P } = await import('./store/planner')
+    await waitFor(() => P.project(elsewhere), "QN-7's sub-project named")
+    await act(async () => new Promise((resolve) => realTimeout(resolve, 50)))
+    expect(document.querySelector('[data-discard-prompt]')).toBeNull()
+    expect(await shownPage('roadmap')).toBe(roadmap)
+    expect(document.querySelector('[data-plan-card]')).not.toBeNull()
+  })
+
   it('starts no planning session at a later visit when the person left the Roadmap while it waited', async () => {
     const org = await planWhileLoading()
     await go(`/app/${org}/board/mine`)
@@ -1045,7 +1182,7 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
   })
 
   it('shows no task at a later visit when the person left the Roadmap while a Show on roadmap waited', async () => {
-    const org = await planWhileLoading(true)
+    const org = await planWhileLoading({ group: true })
     await go(`/app/${org}/overview/mine`)
     await shownPage('overview')
     await loadTheAnswer()

@@ -1,4 +1,4 @@
-import type { UnsentSave, UnsentScope } from '@/lib/leaveGuard'
+import type { OwnQuestion, UnsentSave, UnsentScope } from '@/lib/leaveGuard'
 import { OUT_OF_USE } from '@/lib/viewHidden'
 
 /* The question before a window closes with text it has not sent.
@@ -9,11 +9,14 @@ import { OUT_OF_USE } from '@/lib/viewHidden'
    task opened in it, a move elsewhere in the app) goes through closeOrAsk,
    which asks with Keep editing and Discard, and with Save when every text
    it names has a save of its own (UnsentSave). The editors' leases
-   (lib/leaveGuard) say what each window holds. One prompt, mounted once at
-   the root, serves every window. */
+   (lib/leaveGuard) say what each window holds. A lease can also stand for
+   saved dates the person has not confirmed, a Roadmap planning session's
+   (views/Roadmap.tsx), whose save brings the question's own words. One
+   prompt, mounted once at the root, serves every window. */
 
 // `field` is the field that held focus, which Keep editing returns to.
 // `saves` is null when a text it names has no save of its own (savesIn).
+// `own` holds the names in `what` whose lease brings words of its own.
 export type Ask = {
   what: string[]
   scopes: UnsentScope[]
@@ -21,6 +24,7 @@ export type Ask = {
   saves: UnsentSave[] | null
   saved: (() => void) | null
   field: HTMLElement | null
+  own: { what: string; question: OwnQuestion }[]
 }
 
 let asking: Ask | null = null
@@ -72,6 +76,14 @@ function savesIn(scopes: UnsentScope[]) {
     for (const save of saves) all.set(save.run, save)
   }
   return [...all.values()]
+}
+
+/** The leases of `scopes` that bring words of their own, each name once. */
+function questionsIn(scopes: UnsentScope[]) {
+  const all = new Map<string, OwnQuestion>()
+  for (const scope of scopes)
+    for (const { what, question } of scope.questions()) all.set(what, question)
+  return [...all].map(([what, question]) => ({ what, question }))
 }
 
 /** Whether the question is open, for a window's own Escape and outside
@@ -133,7 +145,8 @@ export function closeOrAsk(
   focused?.blur()
   afterRenders(() => {
     const what = heldIn(live)
-    if (what.length) show({ what, scopes: live, go, saves: savesIn(live), saved, field })
+    if (what.length)
+      show({ what, scopes: live, go, saves: savesIn(live), saved, field, own: questionsIn(live) })
     else go()
   })
   return false

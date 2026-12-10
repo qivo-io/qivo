@@ -19,7 +19,22 @@ session, for example because someone moved it to another sub-project that
 your filters hide, the session ends and its dates stay as they were saved.
 Planning another task while a session is open moves the session to that
 task once the Roadmap shows it; the first task's dates stay as they were
-saved.
+saved. A change saved in a task's window, or an owner changed through a
+Roadmap portrait, ends the Roadmap's undo history for that visit, and an
+open session ends with it, its dates as they were saved. That does not end
+a session started later in the same visit. Such a session still ends when
+its task can no longer be planned there, as after it gets its first
+subtask.
+
+Leaving the Roadmap ends the session, whether you open another view, project,
+page or Settings, or go back in your browser to another page. When the
+session has changed the task's dates, Qivo asks first. That includes the
+starter bar of a task that had no dates and an end that auto-fit set, but
+not a change someone else made. **Keep planning** stays on the Roadmap with
+the session open, **Discard** restores the dates as **Cancel** does and goes on, and
+**Confirm** keeps the new dates and goes on. Otherwise Qivo goes at once.
+Every date is saved as you change it, so closing or reloading Qivo does not
+ask about the session, and the dates stay as they were saved.
 
 A task with subtasks takes its dates from them, so its button reads
 **Show on roadmap**. It opens the timeline and finds the task's bar or
@@ -65,8 +80,12 @@ The planning panel offers:
   changes others make to the owner's work show as they save. As a guest or
   organization Viewer looking at someone else's work, the panel says
   **Counts only projects you can see**.
-- **Confirm** to keep the dates or **Cancel** to restore the original dates,
-  including an unscheduled state.
+- **Confirm** to keep the dates or **Cancel** to restore the dates from
+  before your changes, including an unscheduled state. Dates the task got
+  from outside the session meanwhile stay, and **Cancel** then goes back
+  to those: dates someone else gave it, or dates saved in its window
+  where that left the session open. Dates that **Auto-move** gave it
+  during the session count as the session's.
 
 Agents have no weekly capacity limit. Auto-fit ends in the start week, the
 measurement week or the current week, whichever is latest, and shows **No

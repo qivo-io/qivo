@@ -268,6 +268,11 @@ Some parts of a page close when you leave it:
   first step ([Team sync](./planning-against-real-capacity.md#team-sync)).
 - The phone's landscape Roadmap timeline closes, and the Roadmap comes back
   on its agenda.
+- A **Plan on roadmap** session ends. When the session has changed its
+  task's dates, Qivo asks first whether to keep them. That includes the
+  starter bar of a task that had no dates and an end that auto-fit set, but
+  not a change someone else made
+  ([Plan on roadmap](./planning-against-real-capacity.md#plan-on-roadmap)).
 
 After 30 minutes without using Qivo (no pointer, key, touch or scroll wheel
 input in it), only the page on screen stays loaded. The others load again
@@ -417,7 +422,11 @@ loaded, and the same goes for a bookmark, a reload and Back or Forward to a
 task. A link opens the task in the organization its address names, never
 another organization's task with the same number. Opening it keeps the
 project you opened last if that project holds the task; otherwise, once the
-task has loaded, it opens the task's project. Recipients still need access. A link to an
+task has loaded, it opens the task's project. Back or Forward to such an
+address, on the view you are on, keeps the project instead while its page
+holds something Qivo asks about before you leave it, such as a planning
+session's changed dates. The task's window then opens over that page.
+Recipients still need access. A link to an
 archived task opens it read-only, with **Restore** for someone who can edit
 its project ([Archiving](./the-task-window.md#archiving)). A link to a task
 you cannot open says that it can't be opened, the same whether it does not

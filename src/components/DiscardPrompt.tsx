@@ -31,6 +31,7 @@ import { OUT_OF_USE } from '@/lib/viewHidden'
 const SAVE_WORDS = {
   save: { verb: 'Save', done: 'saved', busy: 'Saving…' },
   send: { verb: 'Send', done: 'sent', busy: 'Sending…' },
+  confirm: { verb: 'Confirm', done: 'confirmed', busy: 'Confirming…' },
 }
 
 /** The one question about unsent text, mounted once at the root. */
@@ -44,10 +45,34 @@ export function DiscardPrompt() {
     document.addEventListener('focusin', record)
     return () => document.removeEventListener('focusin', record)
   }, [])
-  const list = unsentList(shown?.what ?? [])
-  const several = (shown?.what.length ?? 0) > 1
+  const what = shown?.what ?? []
+  const own = shown?.own ?? []
   const saves = shown?.saves
-  const words = saves && SAVE_WORDS[saves.every((save) => save.verb === 'send') ? 'send' : 'save']
+  const alone = what.length === 1 && own.length === 1 ? own[0].question : undefined
+  const ownNames = new Set(own.map((lease) => lease.what))
+  const others = what.filter((name) => !ownNames.has(name))
+  const named = others.length ? others : what
+  const list = unsentList(named)
+  const several = named.length > 1
+  const plain = saves?.filter((save) => !save.question) ?? []
+  const verb =
+    alone && saves?.length === 1
+      ? saves[0].verb
+      : plain.length && plain.every((save) => save.verb === 'send')
+        ? 'send'
+        : 'save'
+  const words = saves && SAVE_WORDS[verb]
+  const title = alone
+    ? alone.title
+    : words
+      ? `${words.verb} your ${list}?`
+      : `Discard your unsent ${list}?`
+  const plainBody = words
+    ? `${several ? 'They are' : 'It is'} not ${words.done} yet. If you discard ${several ? 'them' : 'it'}, Qivo keeps no copy.`
+    : 'It was not sent, and Qivo keeps no copy.'
+  const body = alone
+    ? alone.body
+    : [plainBody, ...own.map(({ question }) => question.among(words?.verb ?? null))].join(' ')
   return (
     <AlertDialog
       open={!!ask}
@@ -69,17 +94,11 @@ export function DiscardPrompt() {
         }}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {words ? `${words.verb} your ${list}?` : `Discard your unsent ${list}?`}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {words
-              ? `${several ? 'They are' : 'It is'} not ${words.done} yet. If you discard ${several ? 'them' : 'it'}, Qivo keeps no copy.`
-              : 'It was not sent, and Qivo keeps no copy.'}
-          </AlertDialogDescription>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{body}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel data-discard-keep>Keep editing</AlertDialogCancel>
+          <AlertDialogCancel data-discard-keep>{alone?.keep ?? 'Keep editing'}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             data-discard-confirm
