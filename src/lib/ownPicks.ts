@@ -9,7 +9,10 @@ type Pick = { on: boolean; shown: boolean }
     called as a pick or a create is sent and before React renders again,
     says that it puts `id` on the list or takes it off, and `landed` counts
     the renders in which the list changed by such picks alone, each pick
-    once, whenever its change shows. `refused(id, on)`, called as the store
+    once, whenever its change shows. It answers a call for a pick that
+    started no write, which puts back what was recorded of `id` before, as
+    an earlier pick of it whose write is still on its way. `refused(id, on)`,
+    called as the store
     refuses that pick and before it takes the pick's paint back, drops a
     pick that has not shown, and makes the list taking back one that showed
     the picker's own change in turn. Nothing else counts as taking a pick
@@ -43,7 +46,12 @@ export function useOwnPicks(listed: Iterable<string>) {
   return {
     landed: landed.current,
     expect: (id: string, on: boolean) => {
+      const before = picks.current.get(id)
       picks.current.set(id, { on, shown: false })
+      return () => {
+        if (before) picks.current.set(id, before)
+        else picks.current.delete(id)
+      }
     },
     refused: (id: string, on: boolean) => {
       const pick = picks.current.get(id)

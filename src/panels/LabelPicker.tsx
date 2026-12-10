@@ -174,8 +174,8 @@ export function LabelPickerPopup({
   const ended = end === 'end' || end === 'none'
 
   const toggleOwn = (id: string, on: boolean, created?: Promise<boolean>) => {
-    picks.expect(id, on)
-    if (!P.toggleIssueLabel(it.id, id, created, () => picks.refused(id, on))) picks.refused(id, on)
+    const unsent = picks.expect(id, on)
+    if (!P.toggleIssueLabel(it.id, id, created, () => picks.refused(id, on))) unsent()
   }
   const pick = (row: PickRow) => {
     if (!onTask.has(row.id) && full) return

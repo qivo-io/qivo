@@ -912,6 +912,29 @@ describe('the label picker over a heading that moves', () => {
     expect(top()).toBe('150px')
   })
 
+  it('still moves back when its refused pick was followed by a click that started no write', async () => {
+    const labels = many(2)
+    await load({ labels, on: [labels[0].id] })
+    const { pane, head } = heading()
+    const done = vi.fn()
+    let refuse: (error: Error) => void = () => {}
+    answers['labels:toggle'] = () => new Promise((_, reject) => (refuse = reject))
+    await open(task, { opener: head, onDone: done })
+    await click(rowOf(labels[0].id))
+    expect(top()).toBe('70px')
+    // a second click of the row while its write is on its way, which the
+    // store starts nothing for, as while edits pause
+    const started = vi.spyOn(P, 'toggleIssueLabel').mockReturnValueOnce(null)
+    await click(rowOf(labels[0].id))
+    expect(started).toHaveBeenCalledTimes(1)
+    started.mockRestore()
+    await act(async () => refuse(new ConvexError({ code: 'forbidden', message: 'No access.' })))
+    expect(task().labels).toEqual([labels[0].id])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(top()).toBe('110px')
+  })
+
   it('takes no later change for a click that put nothing on the task', async () => {
     const labels = many(2)
     await load({ labels, on: [labels[0].id] })
