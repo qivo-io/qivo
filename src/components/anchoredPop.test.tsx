@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createHiddenState, type HiddenState, HiddenViewContext } from '@/lib/viewHidden'
+import { KeptView } from './KeptView'
 import { AnchoredPop } from './qivo'
 
 // the pop comes with the store, which would connect
@@ -23,7 +23,8 @@ let otherOpener: HTMLButtonElement
 let paneTop = 0
 let openerTop = 100
 let otherOpenerTop = 300
-let hidden: HiddenState
+// whether the kept view the pop opened in shows
+let shown = true
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -50,7 +51,7 @@ beforeEach(() => {
   pane.getBoundingClientRect = () => new DOMRect(0, paneTop, 400, 600)
   opener.getBoundingClientRect = () => new DOMRect(40, paneTop + openerTop, 120, 28)
   otherOpener.getBoundingClientRect = () => new DOMRect(40, otherOpenerTop, 120, 28)
-  hidden = createHiddenState()
+  shown = true
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -64,15 +65,15 @@ afterEach(async () => {
 })
 
 /** Renders the pop anchored at `from` below the point `at`, in a kept view
-    whose hidden state is `hidden`. */
+    that shows while `shown`, as the app keeps its main pages. */
 const show = (from: Element | null, onClose: () => void, at = { x: 100, y: 124 }) =>
   act(async () =>
     root.render(
-      <HiddenViewContext.Provider value={hidden}>
+      <KeptView view="inbox" shown={shown} className="view">
         <AnchoredPop x={at.x} y={at.y} opener={from} onClose={onClose}>
           <span data-pop />
         </AnchoredPop>
-      </HiddenViewContext.Provider>,
+      </KeptView>,
     ),
   )
 
@@ -81,6 +82,12 @@ const open = async (from: Element | null) => {
   await show(from, onClose)
   return onClose
 }
+
+/** Lets the kept view's frames and the tasks after them run. */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
 
 const scroll = (target: Element) =>
   act(async () => {
@@ -130,10 +137,16 @@ it('watches the opener it was anchored at anew', async () => {
 })
 
 it('measures its opener from where it was anchored after its view hid and showed again', async () => {
-  const onClose = await open(opener)
-  await act(async () => hidden.set(true))
+  const onClose = vi.fn()
+  await show(opener, onClose)
+  shown = false
+  await show(opener, onClose)
+  await settle()
+  expect(document.querySelector('[data-pop]')).toBeNull()
   openerTop = 60
-  await act(async () => hidden.set(false))
+  shown = true
+  await show(opener, onClose)
+  await settle()
   expect(document.querySelector('[data-pop]')).not.toBeNull()
   await scroll(pane)
   expect(onClose).toHaveBeenCalledTimes(1)

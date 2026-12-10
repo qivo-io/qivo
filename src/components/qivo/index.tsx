@@ -721,11 +721,16 @@ type AnchoredPopProps = {
     opened in is hidden (lib/viewHidden.ts). */
 function AnchoredPop(props: AnchoredPopProps) {
   const { opener = null, x, y } = props
-  // Taken anew whenever the pop is anchored anew, at a new point or opener,
-  // and kept here while a hidden kept view unmounts the layer, so a pop
-  // shown again measures its opener's moves from where it was anchored.
+  // Taken when the pop is anchored and again only when it is anchored anew,
+  // at a new point or opener. A hidden kept view unmounts the layer and runs
+  // this effect again as it shows, so the check keeps the first record, and
+  // a pop shown again measures its opener's moves from where it was anchored.
+  const anchored = useRef<{ opener: Element | null; x: number; y: number } | null>(null)
   const opened = useRef<Opened | null>(null)
   useLayoutEffect(() => {
+    const was = anchored.current
+    if (was?.opener === opener && was.x === x && was.y === y) return
+    anchored.current = { opener, x, y }
     opened.current = opener ? openedFrom(opener) : null
   }, [opener, x, y])
   return useViewHidden() ? null : <AnchoredPopLayer {...props} opened={opened} />
