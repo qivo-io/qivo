@@ -128,6 +128,14 @@ function usePrivateImage(imageId: string | null, previewVersion: number | null, 
   }
 }
 
+function storedMode(): AppearancePreferences['mode'] {
+  try {
+    return localStorage.getItem('qivo-appearance-mode') === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
 function storedFlat() {
   try {
     return localStorage.getItem('qivo-appearance-layout') === 'flat'
@@ -248,9 +256,7 @@ export function AppearanceProvider({
       cache?.dispose()
     }
   }, [cache])
-  const [initialMode] = useState<AppearancePreferences['mode']>(() =>
-    document.documentElement.dataset.appearance === 'light' ? 'light' : 'dark',
-  )
+  const [initialMode] = useState(storedMode)
   const mode = preferences?.mode ?? initialMode
   // No image lays the planner out flat (styles/flat.css). Until the account's
   // appearance arrives, the stored layout stays, which app.html restored

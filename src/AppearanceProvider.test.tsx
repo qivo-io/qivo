@@ -759,6 +759,24 @@ describe("the account's appearance the provider reads", () => {
   })
 })
 
+describe('the stored theme', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('paints the stored theme until the account answers, on a second start too', async () => {
+    const theme = () => document.documentElement.dataset.appearance
+    localStorage.setItem('qivo-appearance-mode', 'light')
+    await render(false)
+    expect(theme()).toBe('light')
+    // a start that failed and is tried again in the same document
+    await act(async () => root.render(null))
+    expect(theme()).toBeUndefined()
+    await render(false)
+    expect(theme()).toBe('light')
+    await act(async () => store.deliver({ ...preferences('daily'), mode: 'dark' }))
+    expect(theme()).toBe('dark')
+  })
+})
+
 describe('the flat layout of No image', () => {
   // app.html's inline script, which runs before the first paint
   const firstPaint =
