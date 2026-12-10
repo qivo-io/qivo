@@ -39,6 +39,7 @@ import { questionOpen } from '@/lib/discardQuestion'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { LandscapeContext, type LandscapeViewport } from '@/lib/landscape'
 import { type StaticControls, useStaticControls } from '@/lib/liveControls'
+import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { hasTooltip } from '@/lib/passEscapeOn'
 import { useMenuBackLayer } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
@@ -719,7 +720,15 @@ type AnchoredPopProps = {
 /** A pop at a point. It goes, with its listeners, while the kept view it
     opened in is hidden (lib/viewHidden.ts). */
 function AnchoredPop(props: AnchoredPopProps) {
-  return useViewHidden() ? null : <AnchoredPopLayer {...props} />
+  const { opener = null, x, y } = props
+  // Taken anew whenever the pop is anchored anew, at a new point or opener,
+  // and kept here while a hidden kept view unmounts the layer, so a pop
+  // shown again measures its opener's moves from where it was anchored.
+  const opened = useRef<Opened | null>(null)
+  useLayoutEffect(() => {
+    opened.current = opener ? openedFrom(opener) : null
+  }, [opener, x, y])
+  return useViewHidden() ? null : <AnchoredPopLayer {...props} opened={opened} />
 }
 
 function AnchoredPopLayer({
@@ -730,12 +739,10 @@ function AnchoredPopLayer({
   gap = 10,
   onClose,
   stayOnScroll = false,
-  opener = null,
+  opened,
   children,
-}: AnchoredPopProps) {
+}: AnchoredPopProps & { opened: RefObject<Opened | null> }) {
   const ref = useRef<HTMLDivElement>(null)
-  // read once, as x and y are
-  const openedFrom = useRef(opener)
   const landscape = useContext(LandscapeContext)
   const viewportWidth = landscape?.width ?? window.innerWidth
   const viewportHeight = landscape?.height ?? window.innerHeight
@@ -805,24 +812,18 @@ function AnchoredPopLayer({
     // and scroll a pane underneath, so the listener stays as the safety net.
     // stayOnScroll opts out for pops whose anchor sits in non-scrolling chrome
     // — their own layout changes may clamp a pane's scrollLeft mid-use.
-    // A scroll that leaves the opener in place keeps the pop: the browser
-    // scrolls a pane by itself to keep what shows in place as rows change,
-    // in the pane or in a page behind, as when a task gains a file under an
-    // open picker or a project moves in the sidebar behind a task window.
-    const from = openedFrom.current
-    const at = from?.getBoundingClientRect()
-    const moved = () => {
-      if (!from?.isConnected || !at) return true
-      const now = from.getBoundingClientRect()
-      return Math.abs(now.left - at.left) > 1 || Math.abs(now.top - at.top) > 1
-    }
+    // A scroll that cannot have moved the opener keeps the pop
+    // (scrollStrands): the browser scrolls a pane by itself to keep what
+    // shows in place as rows change, in the pane or in a page behind, as when
+    // a task gains a file under an open picker or a project moves in the
+    // sidebar behind a task window.
     const s = (e) => {
       if (
         !stayOnScroll &&
         ref.current &&
         e.target instanceof Node &&
         !ref.current.contains(e.target) &&
-        moved()
+        scrollStrands(e.target, opened.current)
       )
         closeRef.current()
     }

@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createHiddenState, type HiddenState, HiddenViewContext } from '@/lib/viewHidden'
 import { AnchoredPop } from './qivo'
 
 // the pop comes with the store, which would connect
@@ -16,8 +17,11 @@ let page: HTMLDivElement
 let pane: HTMLDivElement
 let otherPane: HTMLDivElement
 let opener: HTMLButtonElement
-// where the opener stands; jsdom lays nothing out, so the test moves it
+let otherOpener: HTMLButtonElement
+// where each opener stands; jsdom lays nothing out, so the test moves them
 let openerTop = 100
+let otherOpenerTop = 300
+let hidden: HiddenState
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -33,11 +37,16 @@ beforeEach(() => {
   pane = document.createElement('div')
   otherPane = document.createElement('div')
   opener = document.createElement('button')
+  otherOpener = document.createElement('button')
   pane.append(opener)
+  otherPane.append(otherOpener)
   page.append(pane, otherPane)
   document.body.append(page)
   openerTop = 100
+  otherOpenerTop = 300
   opener.getBoundingClientRect = () => new DOMRect(40, openerTop, 120, 28)
+  otherOpener.getBoundingClientRect = () => new DOMRect(40, otherOpenerTop, 120, 28)
+  hidden = createHiddenState()
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -50,15 +59,22 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-const open = async (from: Element | null) => {
-  const onClose = vi.fn()
-  await act(async () =>
+/** Renders the pop anchored at `from` below the point `at`, in a kept view
+    whose hidden state is `hidden`. */
+const show = (from: Element | null, onClose: () => void, at = { x: 100, y: 124 }) =>
+  act(async () =>
     root.render(
-      <AnchoredPop x={100} y={124} opener={from} onClose={onClose}>
-        <span data-pop />
-      </AnchoredPop>,
+      <HiddenViewContext.Provider value={hidden}>
+        <AnchoredPop x={at.x} y={at.y} opener={from} onClose={onClose}>
+          <span data-pop />
+        </AnchoredPop>
+      </HiddenViewContext.Provider>,
     ),
   )
+
+const open = async (from: Element | null) => {
+  const onClose = vi.fn()
+  await show(from, onClose)
   return onClose
 }
 
@@ -74,6 +90,37 @@ it('stays open through a scroll that leaves its opener in place, and closes once
   await scroll(pane)
   expect(onClose).not.toHaveBeenCalled()
   openerTop = 60
+  await scroll(pane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('stays open through a scroll of another pane after its opener moved without a scroll', async () => {
+  const onClose = await open(opener)
+  openerTop = 160
+  await scroll(otherPane)
+  expect(onClose).not.toHaveBeenCalled()
+  await scroll(pane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('watches the opener it was anchored at anew', async () => {
+  const onClose = vi.fn()
+  await show(opener, onClose)
+  await show(otherOpener, onClose, { x: 100, y: 324 })
+  openerTop = 60
+  await scroll(pane)
+  expect(onClose).not.toHaveBeenCalled()
+  otherOpenerTop = 260
+  await scroll(otherPane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('measures its opener from where it was anchored after its view hid and showed again', async () => {
+  const onClose = await open(opener)
+  await act(async () => hidden.set(true))
+  openerTop = 60
+  await act(async () => hidden.set(false))
+  expect(document.querySelector('[data-pop]')).not.toBeNull()
   await scroll(pane)
   expect(onClose).toHaveBeenCalledTimes(1)
 })
