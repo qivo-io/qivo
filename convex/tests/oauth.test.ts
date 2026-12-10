@@ -1879,6 +1879,8 @@ describe('the refresh tokens of an ended connection', () => {
       const id = await connectionOf(f, ended.access_token)
       expect(await refreshTokensOf(f, id)).toHaveLength(1)
       await end(f, id, ended)
+      // before the client presents a token, which revokes what is left too
+      expect(await unrevokedOf(f, id)).toEqual([])
       await oauthRefusal(await refresh(f, ended.request.clientId, ended.refresh_token), [
         'invalid_grant',
       ])
