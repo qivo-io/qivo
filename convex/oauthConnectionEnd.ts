@@ -14,9 +14,10 @@ type ConnectionKey = Pick<Doc<'oauth_connections'>, 'id' | 'client_id' | 'auth_u
 export const CONNECTION_END = { refreshTokens: 100 }
 
 /** How long after a replay ended a connection its refresh tokens are revoked
- * once more (revokeReplayedConnectionTokens): past the 10 minutes a Convex
- * action may run, so past any token request that was in flight then. */
-export const REPLAY_SETTLE_MS = 15 * 60_000
+ * once more (revokeReplayedConnectionTokens): past the 30 minutes an action
+ * in the Convex runtime may run, which the token endpoint is, so past any
+ * token request that was in flight then. */
+const REPLAY_SETTLE_MS = 40 * 60_000
 
 const revokeLeftRef = makeFunctionReference<'mutation', ConnectionKey, null>(
   'oauthConnectionEnd:revokeTokensLeft',

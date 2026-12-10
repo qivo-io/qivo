@@ -21,7 +21,7 @@ import { REMOVAL_BUDGET } from '../model/cascade'
 import { notifyIssueUpdate } from '../model/messages'
 import { deleteOrgStep } from '../model/orgDeletion'
 import { touch as touchConnection } from '../oauthAccess'
-import { CONNECTION_END, REPLAY_SETTLE_MS } from '../oauthConnectionEnd'
+import { CONNECTION_END } from '../oauthConnectionEnd'
 import {
   expectRefusal,
   flushWebhookEvents,
@@ -1989,8 +1989,8 @@ describe('the refresh tokens of an ended connection', () => {
     const c = await connect(f)
     const id = await connectionOf(f, c.access_token)
     await tokens(await refresh(f, c.request.clientId, c.refresh_token))
-    const before = Date.now()
     await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+    const refused = Date.now()
     expect(await unrevokedOf(f, id)).toEqual([])
     // The first refresh stores its successor after the replay revoked the
     // connection's refresh tokens, and its client never presents it.
@@ -2005,8 +2005,10 @@ describe('the refresh tokens of an ended connection', () => {
       await f.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
     ).filter((job) => job.name === 'oauthConnectionEnd:revokeTokensLeft')
     expect(jobs).toHaveLength(1)
-    expect(jobs[0].scheduledTime).toBeGreaterThanOrEqual(before + REPLAY_SETTLE_MS)
-    expect(jobs[0].scheduledTime).toBeLessThanOrEqual(Date.now() + REPLAY_SETTLE_MS)
+    // more than the 30 minutes a token request can run, as a Convex action,
+    // counted from after the replay was refused
+    expect(jobs[0].scheduledTime).toBeGreaterThan(refused + 30 * 60_000)
+    expect(jobs[0].scheduledTime).toBeLessThanOrEqual(refused + 60 * 60_000)
     const [key] = jobs[0].args
     await f.t.mutation(internal.oauthConnectionEnd.revokeTokensLeft, key)
     expect(await unrevokedOf(f, id)).toEqual([])
