@@ -2592,10 +2592,10 @@ created at the same moment ordered by number, as on REST. Pass
 `next_cursor` is set, because each page reads a bounded amount however
 large the organization is. A short or empty page is never the end of the
 list. Only a `null` `next_cursor` is. `limit` is 25 by default and may
-change from one page to the next, while REST's `GET /v1/tasks` answers 50
-tasks without `limit`. A `limit` that is not a whole number from 1 to 200
-is refused with `limit must be a whole number of tasks from 1 to 200.`, as
-on REST. With `include_description: true` each row's
+change from one page to the next, while REST's `GET /v1/tasks` answers at
+most 50 tasks a page without `limit`. A `limit` that is not a whole number
+from 1 to 200 is refused with `limit must be a whole number of tasks from 1
+to 200.`, as on REST. With `include_description: true` each row's
 `description` reads the task's description. Each row's `last_comment_at`
 reads the task's newest comment, and a row whose parent is not on the page
 reads that parent. A row whose reads do not fit
