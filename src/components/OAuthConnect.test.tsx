@@ -11,19 +11,15 @@ import { OAuthConnect } from './OAuthConnect'
 // what the server answers Connect and Cancel
 const consent = vi.hoisted(() => vi.fn())
 vi.mock('../lib/auth', () => ({ authClient: { oauth2: { consent } } }))
-// where the request returns, a web address unless a test says otherwise
-const request = vi.hoisted(() => ({
-  returnsTo: { kind: 'web', origin: 'https://app.example.com' } as
-    | { kind: 'web'; origin: string }
-    | { kind: 'app'; linkType: string },
-}))
+// what the server names after "Returns to", a web address unless a test says otherwise
+const request = vi.hoisted(() => ({ redirectOrigin: 'https://app.example.com' }))
 // a request for both scopes, so the page shows the Allow changes checkbox
 vi.mock('../store/planner', () => ({
   P: {
     getOAuthConnectionContext: async () => ({
       oauthQuery: 'sig=s',
       clientName: 'Example App',
-      returnsTo: request.returnsTo,
+      redirectOrigin: request.redirectOrigin,
       profileName: 'Ada',
       orgName: 'Acme',
       scopes: ['qivo:read', 'qivo:write'],
@@ -49,7 +45,7 @@ afterEach(async () => {
   container.remove()
   vi.unstubAllGlobals()
   consent.mockReset()
-  request.returnsTo = { kind: 'web', origin: 'https://app.example.com' }
+  request.redirectOrigin = 'https://app.example.com'
 })
 
 /* The button that reads `label`. */
@@ -109,32 +105,20 @@ describe('the connect page when its request ran out while it was open', () => {
 })
 
 describe('the line that says where the connection returns', () => {
-  it.each([
-    [
-      'a web address by its origin',
-      { kind: 'web', origin: 'https://app.example.com' },
-      'Returns to https://app.example.com',
-    ],
-    [
-      'an app link by its link type',
-      { kind: 'app', linkType: 'claude://' },
-      'Returns to an app on this device (claude://)',
-    ],
-  ] as const)('names %s', async (_, returnsTo, line) => {
-    request.returnsTo = returnsTo
+  it('shows what the server names, an app link by its link type', async () => {
+    request.redirectOrigin = 'an app on this device (claude://)'
     await render(vi.fn())
     const shown = [...container.querySelectorAll('p')].map((p) => p.textContent)
-    expect(shown.filter((text) => text?.startsWith('Returns to'))).toEqual([line])
+    expect(shown.filter((text) => text?.startsWith('Returns to'))).toEqual([
+      'Returns to an app on this device (claude://)',
+    ])
   })
 })
 
-/* What the server answers a decision: Better Auth's callback, which its
-   client then opens. */
-const decided = (callback: string, accept: boolean) => ({
-  data: {
-    redirect: true,
-    url: `${callback}?${accept ? 'code=c' : 'error=access_denied'}&state=s`,
-  },
+/* What the server answers a decision: Better Auth's callback with `result`
+   in its query, which its client then opens. */
+const decided = (callback: string, result: string) => ({
+  data: { redirect: true, url: `${callback}?${result}&state=s` },
   error: null,
 })
 
@@ -142,19 +126,26 @@ describe('the connect page after a decision that opens an app on this device', (
   it.each([
     [
       'Connect',
-      true,
+      'code=c',
       'Approved. Go back to Example App to finish connecting.',
       'You can close this tab. If Example App did not open, start the connection again from it.',
     ],
-    ['Cancel', false, 'Not connected.', 'You can close this tab.'],
+    ['Cancel', 'error=access_denied', 'Connection request declined.', 'You can close this tab.'],
+    // an approval the server turned into an error, which the app receives
+    [
+      'Connect',
+      'error=invalid_target',
+      'Could not complete this connection. Return to your app and try again.',
+      'You can close this tab.',
+    ],
   ])(
-    'after %s says the connection is finished here and leaves no control',
-    async (label, accept, lead, rest) => {
-      request.returnsTo = { kind: 'app', linkType: 'claude://' }
-      consent.mockResolvedValueOnce(decided(APP_CALLBACK, accept))
+    'after %s answered %s says how the request ended and leaves no control',
+    async (label, result, lead, rest) => {
+      const approved = result === 'code=c'
+      consent.mockResolvedValueOnce(decided(APP_CALLBACK, result))
       await render(vi.fn())
       await act(async () => button(label).click())
-      expect(consent).toHaveBeenCalledWith(expect.objectContaining({ accept }))
+      expect(consent).toHaveBeenCalledWith(expect.objectContaining({ accept: label === 'Connect' }))
       const finished = await vi.waitFor(() => {
         const found = container.querySelector<HTMLElement>('[data-oauth-finished]')
         if (!found) throw new Error('no finished state')
@@ -164,11 +155,11 @@ describe('the connect page after a decision that opens an app on this device', (
       expect(document.activeElement).toBe(finished)
       expect(container.querySelectorAll('button, input')).toHaveLength(0)
       expect(container.textContent).not.toContain('Connecting…')
-      // an approval keeps what it approved, a refusal approved nothing
+      // an approval keeps what it approved, any other end approved nothing
       const organization = container.querySelector('[data-oauth-organization]')
-      expect(organization?.textContent ?? null).toBe(accept ? 'Acme' : null)
+      expect(organization?.textContent ?? null).toBe(approved ? 'Acme' : null)
       expect([...container.querySelectorAll('li')].map((li) => li.textContent)).toEqual(
-        accept
+        approved
           ? [
               'Read tasks, projects and planning you can access.',
               'Make changes allowed by your Qivo permissions.',
@@ -179,7 +170,7 @@ describe('the connect page after a decision that opens an app on this device', (
   )
 
   it('keeps a web address on its way back, held, until the browser leaves', async () => {
-    consent.mockResolvedValueOnce(decided(WEB_CALLBACK, true))
+    consent.mockResolvedValueOnce(decided(WEB_CALLBACK, 'code=c'))
     await render(vi.fn())
     await act(async () => button('Connect').click())
     await vi.waitFor(() =>

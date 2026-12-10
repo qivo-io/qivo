@@ -90,7 +90,7 @@ const planner = vi.hoisted(() => ({
   getOAuthConnectionContext: vi.fn(async () => ({
     oauthQuery: 'sig=s',
     clientName: 'Example App',
-    returnsTo: { kind: 'web', origin: 'https://app.example.com' },
+    redirectOrigin: 'https://app.example.com',
     profileName: 'Ada',
     orgName: 'Acme',
     scopes: ['qivo:read'],

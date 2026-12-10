@@ -1598,23 +1598,11 @@ describe('OAuth organization selection', () => {
 
   it('names a web address by its origin and an app link by its link type, never its host', async () => {
     const f = await fixture()
-    for (const [redirect, returnsTo, redirectOrigin] of [
-      [
-        'https://client.example.test/oauth/callback',
-        { kind: 'web', origin: 'https://client.example.test' },
-        'https://client.example.test',
-      ],
-      [
-        'claude://claude.ai/mcp-auth-callback/sdk',
-        { kind: 'app', linkType: 'claude://' },
-        'an app on this device (claude://)',
-      ],
-      [
-        'com.example.app:/callback',
-        { kind: 'app', linkType: 'com.example.app:' },
-        'an app on this device (com.example.app:)',
-      ],
-    ] as const) {
+    for (const [redirect, place] of [
+      ['https://client.example.test/oauth/callback', 'https://client.example.test'],
+      ['claude://claude.ai/mcp-auth-callback/sdk', 'an app on this device (claude://)'],
+      ['com.example.app:/callback', 'an app on this device (com.example.app:)'],
+    ]) {
       const request = await authorization(
         f,
         await register(f, WRITE, redirect, redirect),
@@ -1624,10 +1612,7 @@ describe('OAuth organization selection', () => {
       const context = await f.as.mutation(api.oauthConnections.getContext, {
         oauth_query: await consentPage(request),
       })
-      expect([context.returnsTo, context.redirectOrigin], redirect).toEqual([
-        returnsTo,
-        redirectOrigin,
-      ])
+      expect(context.redirectOrigin, redirect).toBe(place)
     }
   })
 

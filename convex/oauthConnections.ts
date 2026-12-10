@@ -9,8 +9,7 @@ import { v } from 'convex/values'
 import { internalMutation, internalQuery } from './_generated/server'
 import { createAuth } from './auth'
 import { findAuthUser, loginBanned } from './lib/access'
-import { CONNECTION_REQUEST_INVALID } from './lib/connectionRequest'
-import { connectionReturn, returnPlace } from './lib/connectionReturn'
+import { CONNECTION_REQUEST_INVALID, returnPlace } from './lib/connectionRequest'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
 import { authedMutation, badRequest, forbidden, notFound } from './lib/functions'
@@ -80,14 +79,11 @@ export const getContext = authedMutation({
         created_at: new Date().toISOString(),
         authorization_expires_at: new Date(Number(query.get('exp')) * 1000).toISOString(),
       })
-    const returnsTo = connectionReturn(query.get('redirect_uri') || '')
     return {
       oauthQuery,
       clientId: query.get('client_id') || '',
       clientName: clientDisplayName(client.client_name),
-      returnsTo,
-      // for a tab loaded before returnsTo, which shows "Returns to " and this
-      redirectOrigin: returnPlace(returnsTo),
+      redirectOrigin: returnPlace(query.get('redirect_uri') || ''),
       profileId: profile.id,
       profileName: profile.name,
       orgId: org.id,

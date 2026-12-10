@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import type { api } from '../../convex/_generated/api'
-import { connectionReturn, returnPlace } from '../../convex/lib/connectionReturn'
 import { authClient } from '../lib/auth'
 import { connectionScopeLabel, connectionScopes, consentFailure } from '../lib/oauthConnection'
 import { useUpdateBlocker } from '../lib/updateSafety'
@@ -29,7 +28,7 @@ export function OAuthConnect({
   // a decision or a sign-out under way holds every control
   const locked = busy || signingOut
   const [returning, setReturning] = useState(false)
-  const [finished, setFinished] = useState<'approved' | 'declined' | null>(null)
+  const [finished, setFinished] = useState<'approved' | 'declined' | 'failed' | null>(null)
   const finishedRef = useRef<HTMLDivElement>(null)
   useUpdateBlocker(true)
 
@@ -76,9 +75,10 @@ export function OAuthConnect({
       }
       // Better Auth follows the server-validated callback. Never navigate to
       // a redirect_uri copied from the page query ourselves.
-      if (connectionReturn(result.data.url).kind === 'app')
-        setFinished(accept ? 'approved' : 'declined')
-      else setReturning(true)
+      const callback = new URL(result.data.url)
+      if (callback.protocol === 'http:' || callback.protocol === 'https:') setReturning(true)
+      else if (callback.searchParams.has('code')) setFinished('approved')
+      else setFinished(accept ? 'failed' : 'declined')
     } catch {
       setError('Check your connection, then try again.')
       setBusy(false)
@@ -145,7 +145,9 @@ export function OAuthConnect({
           <p className="break-words text-base font-medium text-text-1">
             {finished === 'approved'
               ? `Approved. Go back to ${context.clientName} to finish connecting.`
-              : 'Not connected.'}
+              : finished === 'declined'
+                ? 'Connection request declined.'
+                : consentFailure(null)}
           </p>
           <p className="mt-1 break-words text-sm text-text-2">
             {finished === 'approved'
@@ -170,9 +172,7 @@ export function OAuthConnect({
   return (
     <div data-oauth-consent>
       {heading}
-      <p className="mb-3 break-all text-xs text-text-2">
-        Returns to {returnPlace(context.returnsTo)}
-      </p>
+      <p className="mb-3 break-all text-xs text-text-2">Returns to {context.redirectOrigin}</p>
       <p className="mb-4 text-sm text-text-2">
         Only connect an app you intended to use. App names are provided by their developers.
       </p>

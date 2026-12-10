@@ -862,9 +862,11 @@ client-supplied, so users should approve only a flow they initiated.
 The page names where the connection returns: a web redirect URI by its
 origin, and a private-use one as an app on this device with its scheme, such
 as `claude://`, without its host. With a private-use redirect URI the browser
-hands the redirect to the app and the page stays open. After **Connect** it
-tells the person to go back to the app to finish, and after either choice it
-says they can close the tab. It does not offer the redirect again, because a
+hands the redirect to the app and the page stays open. It then says how the
+request ended, from the redirect's own result: an approval tells the person
+to go back to the app to finish, a declined request says so, and a redirect
+that carries any other error says to try again from the app. Each says they
+can close the tab. The page does not offer the redirect again, because a
 second use of the authorization code revokes the connection.
 
 Clients with custom-header support can keep using the following manual setup.
