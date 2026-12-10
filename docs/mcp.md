@@ -448,12 +448,12 @@ that says so, as does the `list_tasks` description. A string in one of the
 task properties that is neither a uuid nor `me` is refused with `Invalid
 user id: expected a uuid, or "me" for yourself` instead of `Invalid UUID`,
 and `null` still clears an assignee or reviewer. On `get_workload` an empty
-`person` still lists everyone, and any other value that is neither `me` nor
-a user of the organization still answers `person "<id>" not found`. An
-active list filtered by `assignee_id` now looks only at that person's tasks
-as assignee, and one filtered by `owner_id` alone at their tasks as
-assignee and as reviewer, so it answers the same tasks in the same order
-but can break into pages at other places. A client holding the older
+`person` still answers as if it were left out, and any other string that is
+neither `me` nor a user of the organization still answers `person "<id>"
+not found`. An active list filtered by `assignee_id` now looks only at that
+person's tasks as assignee, and one filtered by `owner_id` alone at their
+tasks as assignee and as reviewer, so it answers the same tasks in the same
+order but can break into pages at other places. A client holding the older
 catalogue keeps working and needs no change, but its model learns about
 `me` only after the client refreshes its tool list.
 
