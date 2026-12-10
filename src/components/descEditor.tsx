@@ -248,8 +248,9 @@ function ImageView({ node, selected }: NodeViewProps) {
 
 /* ---- editor --------------------------------------------------------------- */
 
-// `opened` is the editor's text element where it stood as the pop opened;
-// create-mode `href` carries the existing URL when Edit re-opens a view pop
+// `opened` is the caret the pop points at and the editor's text element, as
+// the pop opened; create-mode `href` carries the existing URL when Edit
+// re-opens a view pop
 type LinkPop = {
   x: number
   y: number
@@ -392,7 +393,14 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     const h = !viewing && state.selection.empty ? 82 : 46
     const x = Math.max(8, Math.min(coords.left, window.innerWidth - 254))
     const y = Math.min(coords.bottom + 6, window.innerHeight - 8 - h)
-    const opened = openedFrom(view.dom)
+    const opened = openedFrom(view.dom, () => {
+      try {
+        const { left, top } = view.coordsAtPos(view.state.selection.head)
+        return { left, top }
+      } catch {
+        return null
+      }
+    })
     if (viewing) {
       setLinkPop({
         mode: 'view',
@@ -1070,8 +1078,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   // A fixed popover does not travel with its anchor, so close it rather than
   // leave it stranded pointing at nothing — the same answer AnchoredPop gives,
-  // once a scroll moved the text it points at (scrollStrands): the browser
-  // also scrolls panes by itself as rows change, in a page behind too.
+  // once a scroll moved the caret it points at (scrollStrands): the browser
+  // also scrolls panes by itself as rows change, in a page behind too, and
+  // lowers the text's own scroll when an image above it draws shorter.
   // Capture phase, or the inner scrollers (the field itself, the spine, a
   // modal body) never reach the listener: scroll does not bubble.
   useEffect(() => {

@@ -38,8 +38,10 @@ const { default: DescEditor } = await import('./descEditor')
 
 let container: HTMLDivElement
 let root: Root
-// where the editor's text stands; jsdom lays nothing out, so the test moves it
+// where the editor's text and its caret stand; jsdom lays nothing out, so the
+// test moves them
 let textTop = 200
+let caretTop = 260
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -51,6 +53,7 @@ beforeEach(() => {
     vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
   )
   textTop = 200
+  caretTop = 260
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -63,7 +66,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-it('keeps the link popover open through a scroll that leaves the text in place, and closes once a scroll moved the text', async () => {
+it('keeps the link popover open through scrolls that leave its caret in place, also as the text moves around it, and closes once a scroll moved the caret', async () => {
   await act(async () =>
     root.render(
       <TooltipProvider>
@@ -87,6 +90,12 @@ it('keeps the link popover open through a scroll that leaves the text in place, 
     return found
   })
   text.getBoundingClientRect = () => new DOMRect(20, textTop, 400, 80)
+  text.editor.view.coordsAtPos = () => ({
+    left: 30,
+    right: 31,
+    top: caretTop,
+    bottom: caretTop + 18,
+  })
   await act(async () => {
     text.editor.commands.focus('end')
   })
@@ -101,8 +110,11 @@ it('keeps the link popover open through a scroll that leaves the text in place, 
     })
   await scroll('[data-other-pane]')
   await scroll('[data-pane]')
-  expect(pop()).not.toBeNull()
+  // an image above drawn shorter: the text moves, the caret stays
   textTop = 140
+  await scroll('[data-pane]')
+  expect(pop()).not.toBeNull()
+  caretTop = 200
   await scroll('[data-pane]')
   expect(pop()).toBeNull()
 })
