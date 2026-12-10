@@ -388,14 +388,17 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // one an absolutely positioned pop inside a 72px-floor field could not fit.
     // The height branches on MODE, not on selection.empty: a caret inside an
     // existing link is 'view' WITH an empty selection.
-    const coords = view.coordsAtPos(state.selection.head)
+    const at = state.selection.head
+    const coords = view.coordsAtPos(at)
     const viewing = editor.isActive('link')
     const h = !viewing && state.selection.empty ? 82 : 46
     const x = Math.max(8, Math.min(coords.left, window.innerWidth - 254))
     const y = Math.min(coords.bottom + 6, window.innerHeight - 8 - h)
+    // the position the pop is placed from, not the caret of the moment: the
+    // caret may move within a link while its pop stays where it opened
     const opened = openedFrom(view.dom, () => {
       try {
-        const { left, top } = view.coordsAtPos(view.state.selection.head)
+        const { left, top } = view.coordsAtPos(at)
         return { left, top }
       } catch {
         return null

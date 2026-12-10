@@ -66,7 +66,9 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-it('keeps the link popover open through scrolls that leave its caret in place, also as the text moves around it, and closes once a scroll moved the caret', async () => {
+/** The editor in a pane beside another pane, holding `value`, with the
+    text's box and each position's place set by the test. */
+async function editorWith(value: string) {
   await act(async () =>
     root.render(
       <TooltipProvider>
@@ -74,7 +76,7 @@ it('keeps the link popover open through scrolls that leave its caret in place, a
           <DescEditor
             issueKey="task-1"
             task="task-uuid-1"
-            value="Some words"
+            value={value}
             ariaLabel="Task description"
           />
         </div>
@@ -90,28 +92,53 @@ it('keeps the link popover open through scrolls that leave its caret in place, a
     return found
   })
   text.getBoundingClientRect = () => new DOMRect(20, textTop, 400, 80)
-  text.editor.view.coordsAtPos = () => ({
-    left: 30,
-    right: 31,
+  text.editor.view.coordsAtPos = (pos: number) => ({
+    left: 30 + pos * 8,
+    right: 31 + pos * 8,
     top: caretTop,
     bottom: caretTop + 18,
   })
+  return text
+}
+const pop = () => document.querySelector('[data-mdpop]')
+const scroll = (selector: string) =>
+  act(async () => {
+    document.querySelector(selector)?.dispatchEvent(new Event('scroll'))
+  })
+
+it('keeps the link popover open through scrolls that leave its caret in place, also as the text moves around it, and closes once a scroll moved the caret', async () => {
+  const text = await editorWith('Some words')
   await act(async () => {
     text.editor.commands.focus('end')
   })
   const link = document.querySelector<HTMLButtonElement>('button[aria-label^="Link ("]')
   if (!link) throw new Error('no Link button')
   await act(async () => link.click())
-  const pop = () => document.querySelector('[data-mdpop]')
   expect(pop()).not.toBeNull()
-  const scroll = (selector: string) =>
-    act(async () => {
-      document.querySelector(selector)?.dispatchEvent(new Event('scroll'))
-    })
   await scroll('[data-other-pane]')
   await scroll('[data-pane]')
   // an image above drawn shorter: the text moves, the caret stays
   textTop = 140
+  await scroll('[data-pane]')
+  expect(pop()).not.toBeNull()
+  caretTop = 200
+  await scroll('[data-pane]')
+  expect(pop()).toBeNull()
+})
+
+it("judges a link's popover by the place it opened at, also after the caret moved on within the link", async () => {
+  const text = await editorWith('[Some words](https://example.com)')
+  await act(async () => {
+    text.editor.commands.focus()
+  })
+  await vi.waitFor(() => expect(document.activeElement).toBe(text))
+  await act(async () => {
+    text.editor.commands.setTextSelection(3)
+  })
+  expect(pop()).not.toBeNull()
+  await act(async () => {
+    text.editor.commands.setTextSelection(4)
+  })
   await scroll('[data-pane]')
   expect(pop()).not.toBeNull()
   caretTop = 200
