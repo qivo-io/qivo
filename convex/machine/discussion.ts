@@ -933,7 +933,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
     def: {
       name: 'set_following',
       title: 'Follow task',
-      description: `Follow a task (\`following: true\`) to receive its updates in your inbox, or stop following it. It changes only your own following; in the app's Followers list, the lead of the task's project, or an organization admin who can see the task, adds or removes other followers. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. A task has at most ${LIMITS.followers.max} followers, so following one that has ${LIMITS.followers.max} is refused. get_task shows \`following\` and the first followers, and list_task_related the rest.`,
+      description: `Follow a task (\`following: true\`) to receive its updates in your inbox, or stop following it. It changes only your own following; in the app's Followers list, the lead of the task's project, or an organization admin who can see the task, adds or removes other followers. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. Following a task that has ${LIMITS.followers.max} followers is refused unless you follow it already. Qivo still makes the people a task is assigned or handed to follow it, so a task can have more than ${LIMITS.followers.max}. get_task shows \`following\` and the first followers, and list_task_related the rest.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',

@@ -555,10 +555,14 @@ never arrived.
 Also in December 2026 the app renamed its list of the people who get a
 task's updates from **Subscribers** to **Followers**, the name the tools
 already used, and the `set_following` description now says "in the app's
-Followers list" where it said "in the app's Subscribers list". The tool
-takes the same arguments and answers the same way, so a client needs no
-change, but its model reads the old name until the client refreshes its
-tool list.
+Followers list" where it said "in the app's Subscribers list". Its
+sentence on the follower limit now reads "Following a task that has 100
+followers is refused unless you follow it already. Qivo still makes the
+people a task is assigned or handed to follow it, so a task can have more
+than 100." where it said "A task has at most 100 followers, so following
+one that has 100 is refused." The limit did not change. The tool takes the
+same arguments and answers the same way, so a client needs no change, but
+its model reads the old text until the client refreshes its tool list.
 
 In the same month the tool texts and refusals began to name project access
 by the app's levels, **Lead**, **User** and **Viewer**, where they said Edit
@@ -3310,10 +3314,12 @@ is `false` when nothing changed. Followers receive the task's updates in
 their inbox. Qivo also makes you follow a task when you are assigned or
 handed it, mentioned on it or comment on it. You can change only your own
 follow; in the app's Followers list, the lead of the task's project, or an
-organization admin who can see the task, adds or removes other followers. A task has at most 100 followers. Following one that has 100 is
+organization admin who can see the task, adds or removes other followers.
+Following a task that has 100 followers, when you do not follow it yet, is
 refused with `this task already has 100 followers, the most a task can
 have. Someone must unfollow it first.`, and a comment or a mention there adds no follower, though the
-mention still notifies. A new assignee or reviewer still becomes a follower.
+mention still notifies. Qivo still makes the people a task is assigned or
+handed to follow it, so a task can have more than 100.
 A comment or description can mention at most 100 distinct people. A tool
 call whose text mentions more is refused with `a text can mention at most
 100 people. Remove some mentions and save again.` and saves nothing.

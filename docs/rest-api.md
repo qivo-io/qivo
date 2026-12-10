@@ -2426,7 +2426,7 @@ everyone **following** that task. Since 0114 that is the whole rule:
 followers, not "the assignee", who simply follows by having been
 assigned. Being @mentioned or leaving a comment makes you follow too, so an
 agent that comments on a task starts receiving its news, unless the task
-already has 100 followers, the most a task can have. The comment and the
+already has 100 followers. The comment and the
 mention still go through, and the mention still notifies. A description or
 comment can mention at most 100 distinct people. A `POST` or `PATCH` whose
 text mentions more is a `400` (`a text can mention at most 100 people. Remove
@@ -2481,8 +2481,8 @@ Both answer `{ "id": "…uuid…", "key": "QN-3", "following": true | false,
 "changed": true | false }`; `changed` is `false` when the caller already
 was, or was not, following. Following needs only read access to the task,
 as the app's eye button does, and a task the caller cannot read answers
-`404` like an unknown one. A task has at most 100 followers, so `PUT` on a
-task with 100 that the caller does not follow yet is a `400` with `this task
+`404` like an unknown one. `PUT` on a task with 100 followers that the
+caller does not follow yet is a `400` with `this task
 already has 100 followers, the most a task can have. Someone must unfollow it
 first.` Tasks with more
 followers from before this limit keep them. The caller's own follow is the only one these
