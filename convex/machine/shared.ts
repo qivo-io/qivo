@@ -100,8 +100,9 @@ export const READS = {
 } as const
 
 /** The MCP annotations of a tool whose `access` is 'write'. `destructive`
- * is false only for a tool that adds records and never changes or removes
- * one that exists, the inbox notices that every change sends aside, and
+ * is false only for a tool that adds content and never changes or removes a
+ * task, project, comment, file or other content that exists, the inbox
+ * notices that every change sends aside, and
  * `idempotent` true only when a second identical call leaves the stored
  * data as the first left it. */
 export const writes = (a: { destructive: boolean; idempotent: boolean }) =>

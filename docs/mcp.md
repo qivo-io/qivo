@@ -958,9 +958,10 @@ expired or revoked credential, means Qivo ran no tool. A top-level `error`
 with status 200 means the same, for example for an unknown tool name.
 `result.isError: true` means the tool did not finish, and
 `result.content[0].text` is then a sentence that says why. Otherwise that
-text is the tool's answer as JSON. After `internal error`, or when no answer
-came, Qivo cannot say whether a change was saved, so read the task before
-you send a change again (see [Tools](#tools)). In the 2025-era style the body carries
+text is the tool's answer as JSON. After an `isError` result of
+`internal error`, or when no answer came, Qivo cannot say whether a change
+was saved, so read what the call would have changed, such as the task or
+its comments, before you send it again (see [Tools](#tools)). In the 2025-era style the body carries
 no envelope, no `Mcp-*` header is needed, and `Accept` must name both media
 types:
 
@@ -1642,9 +1643,10 @@ about what a credential may do.
   flag that decides whether an OAuth connection needs `qivo:write` for the
   tool.
 - `destructiveHint` is `false` for the read tools and for the tools marked as
-  additive, which add records and change or remove none that exist:
-  `add_comment`, `start_attachment_upload`, `confirm_attachment_upload`,
-  `attach_text_file` and `create_project`. A comment's notices can wake a
+  additive, which add a comment, a file or a project and change or remove no
+  task, project, comment or file that exists: `add_comment`,
+  `start_attachment_upload`, `confirm_attachment_upload`, `attach_text_file`
+  and `create_project`. A comment's notices can wake a
   snoozed inbox item, as the notices of every change can, and a confirm
   refused because the file is over the organization's limit erases the
   uploaded bytes, which no attachment holds yet. Every other tool is marked
