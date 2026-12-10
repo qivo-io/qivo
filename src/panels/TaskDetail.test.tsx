@@ -594,6 +594,11 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     // the description, through its editor's Save
     const description = await editorOf('Task description')
     await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
+    // Tiptap's focus command focuses the editor only in the next animation
+    // frame, which would otherwise take the focus from the Remaining field
+    // below before the field's own blur, so that the field saves nothing
+    await nextFrame()
+    expect(document.activeElement).toBe(description.view.dom)
     await click(buttonNamed('Save'))
     expect(update()).toMatchObject({
       patch: { description: 'Measure the gain at **three** heights. Twice.' },
@@ -606,16 +611,10 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     await act(async () => remaining.focus())
     await typeInto(remaining, '12')
     await act(async () => remaining.blur())
-    // the save goes out once the field's blur settles, which a busy runner
-    // can take a turn longer for
-    await act(async () =>
-      vi.waitFor(() =>
-        expect(update()).toMatchObject({
-          patch: { remaining_hours: 12 },
-          expected: { remaining_hours: 400 },
-        }),
-      ),
-    )
+    expect(update()).toMatchObject({
+      patch: { remaining_hours: 12 },
+      expected: { remaining_hours: 400 },
+    })
     // the due date, from its calendar
     const due = [...document.querySelectorAll('.task-field')]
       .find((f) => f.querySelector('.task-field-label')?.textContent === 'Due')
