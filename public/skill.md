@@ -36,7 +36,7 @@ credential acts as, which for an agent key is the agent itself.
 
 | Question | MCP call | REST request |
 | --- | --- | --- |
-| Which open tasks are assigned to me? | `list_tasks` with `assignee_id: "me"` and `status: ["todo", "progress", "review"]` | `GET /v1/tasks?assignee=me&status=todo,progress,review` |
+| What are my current tasks? | `list_tasks` with `assignee_id: "me"` and `status: ["todo", "progress", "review"]` | `GET /v1/tasks?assignee=me&status=todo,progress,review` |
 | What is mine to act on, reviews included? | `list_tasks` with `owner_id: "me"` and the same `status` | `GET /v1/tasks?owner=me&status=todo,progress,review` |
 | What is in a project? | `list_tasks` with `project` | `GET /v1/tasks?project=<ref>` |
 | Which task mentions these words? | `list_tasks` with `search` | `GET /v1/tasks?search=<words>` |

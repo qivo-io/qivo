@@ -953,12 +953,14 @@ curl -sS https://api.qivo.io/mcp \
 ```
 
 The answer is one JSON-RPC object. Check it in this order. An HTTP status
-other than 200 means Qivo ran no tool, and the body's `error` says why,
-such as `401` for an expired or revoked credential. A top-level `error`
+other than 200 with Qivo's `error` in the body, such as `401` for an
+expired or revoked credential, means Qivo ran no tool. A top-level `error`
 with status 200 means the same, for example for an unknown tool name.
-`result.isError: true` means the tool refused the call, and
+`result.isError: true` means the tool did not finish, and
 `result.content[0].text` is then a sentence that says why. Otherwise that
-text is the tool's answer as JSON. In the 2025-era style the body carries
+text is the tool's answer as JSON. After `internal error`, or when no answer
+came, Qivo cannot say whether a change was saved, so read the task before
+you send a change again (see [Tools](#tools)). In the 2025-era style the body carries
 no envelope, no `Mcp-*` header is needed, and `Accept` must name both media
 types:
 
@@ -1640,13 +1642,17 @@ about what a credential may do.
   flag that decides whether an OAuth connection needs `qivo:write` for the
   tool.
 - `destructiveHint` is `false` for the read tools and for the tools marked as
-  additive, which only add: `add_comment`, `start_attachment_upload`,
-  `confirm_attachment_upload`, `attach_text_file` and `create_project`.
-  Every other tool is marked `true`, because it can change or remove what is
-  stored, in at least one of its modes. `create_task` with `parent` clears
-  the parent's own remaining hours, because the parent becomes a group,
-  `set_following` with `following: false` removes your follow, and
-  `set_task_link` with `linked: false` removes a link.
+  additive, which add records and change or remove none that exist:
+  `add_comment`, `start_attachment_upload`, `confirm_attachment_upload`,
+  `attach_text_file` and `create_project`. A comment's notices can wake a
+  snoozed inbox item, as the notices of every change can, and a confirm
+  refused because the file is over the organization's limit erases the
+  uploaded bytes, which no attachment holds yet. Every other tool is marked
+  `true`, because it can change or remove what is stored, in at least one of
+  its modes. `create_task` with `parent` clears the parent's own remaining
+  hours, because the parent becomes a group, `set_following` with
+  `following: false` removes your follow, and `set_task_link` with
+  `linked: false` removes a link.
 - `idempotentHint` is `true` for the read tools and for every tool whose
   second identical call leaves the stored data as the first left it. It is
   `false` for `create_task`, `add_comment`, `start_attachment_upload`,

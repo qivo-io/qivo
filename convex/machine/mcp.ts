@@ -1208,7 +1208,7 @@ const INSTRUCTIONS = [
   '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
   "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
   '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying.',
-  '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means someone else saved first, so read the record again before you decide.',
+  '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
   '- The guide for agents is https://qivo.io/skill.md.',
 ].join('\n')
 
