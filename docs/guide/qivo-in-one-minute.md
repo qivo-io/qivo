@@ -272,7 +272,8 @@ and team utilization remain available.
 
 **Back to agenda** or browser Back returns to the same agenda section and
 planned/unplanned filter. Back cancels an active **Plan on roadmap** session
-and restores its original dates. Confirm the plan first to keep your changes.
+and restores the dates from before your changes. Confirm the plan first to
+keep your changes.
 
 Tap your portrait for **Settings**. Preferences, organization settings,
 project settings and user profiles open as pages with **Back** controls.

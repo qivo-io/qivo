@@ -1228,18 +1228,17 @@ function Roadmap({
     plannedWrites.current = null
     // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
-    const now = it && !P.isGroup(it) ? captureWeekDates(it) : null
+    const now = it && !P.isGroup(it) ? it.planDates : null
     /* Only dates the session gave the task are its to undo (sessionDates).
-       The restore names them as the dates it replaces, so the server
-       refuses it over other stored dates, such as a day of the same week
-       that a guest whose weeks start on another day set. */
+       The restore names them as the dates it replaces, also where the
+       task's window holds a copy of the task with other dates. */
     if (s && it && now && sessionGave(sessionDatesRef.current, now) && !sameDates(now, s.orig))
       void P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
         seen: { start_week: now.start, end_week: now.end },
       }).then((restored) => {
         if (!restored)
           window.showToast?.(
-            `Qivo could not restore ${it.key}'s original dates, so its dates stay as they were saved.`,
+            `Qivo could not restore the dates ${it.key} had before your changes, so its dates stay as they were saved.`,
             'error',
           )
       })
@@ -1252,16 +1251,24 @@ function Roadmap({
      the page's (UnsentScope), with no browser warning as the tab closes or
      reloads (lib/leaveGuard holdUnsaved). */
   const sessionNow =
-    session && sessionModel && !P.isGroup(sessionModel) ? captureWeekDates(sessionModel) : null
+    session && sessionModel && !P.isGroup(sessionModel) ? sessionModel.planDates : null
   const sessionNowKey = sessionNow && datesKey(sessionNow)
   /* Dates the session did not give its task came from outside it, from
      another person or the task's window. They are not the session's to
      confirm or undo, so the session goes on from them: they are what
      Cancel restores from then on, and what the session gave the task
-     before them no longer counts. */
+     before them no longer counts. That holds too when they are the dates
+     the session began from, which only a change from outside brings back
+     while a pair of the session's stands. The task's stored dates are
+     compared, not their weeks, so another day of the same week counts as
+     other dates and a new week grid as none. */
   useLayoutEffectR(() => {
     const s = sessionRef.current
-    if (!s || !sessionNow || sameDates(sessionNow, s.orig)) return
+    if (!s || !sessionNow) return
+    if (sameDates(sessionNow, s.orig)) {
+      if (sessionDatesRef.current.length) setSessionDates(NO_DATES)
+      return
+    }
     if (sessionGave(sessionDatesRef.current, sessionNow)) return
     const next = { ...s, orig: sessionNow }
     sessionRef.current = next
@@ -1571,7 +1578,7 @@ function Roadmap({
     // can't show is a bar the session can't plan
     openTo(it)
     const wasUnscheduled = it.start == null
-    const orig = captureWeekDates(it)
+    const orig = it.planDates
     plannedWrites.current = { id: it.id, writes: [] }
     setSessionDates(NO_DATES)
     // give an unscheduled issue a provisional bar to plan (due-capped, like the

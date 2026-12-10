@@ -75,11 +75,11 @@ The planning panel offers:
   changes others make to the owner's work show as they save. As a guest or
   organization Viewer looking at someone else's work, the panel says
   **Counts only projects you can see**.
-- **Confirm** to keep the dates or **Cancel** to restore the original dates,
-  including an unscheduled state. Dates the task got outside the session
-  meanwhile, from someone else or in the task's window, stay, and
-  **Cancel** then goes back to those. Dates that **Auto-move** gave it
-  during the session count as the session's.
+- **Confirm** to keep the dates or **Cancel** to restore the dates from
+  before your changes, including an unscheduled state. Dates the task got
+  outside the session meanwhile, from someone else or in the task's window,
+  stay, and **Cancel** then goes back to those. Dates that **Auto-move**
+  gave it during the session count as the session's.
 
 Agents have no weekly capacity limit. Auto-fit ends in the start week, the
 measurement week or the current week, whichever is latest, and shows **No

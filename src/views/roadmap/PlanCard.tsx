@@ -149,8 +149,8 @@ export function PlanCard({
           variant="ghost"
           size="icon"
           className="w-control-sm h-control-sm"
-          aria-label="Cancel and restore the original dates"
-          title="Cancel and restore the original dates"
+          aria-label="Cancel and restore the dates from before your changes"
+          title="Cancel and restore the dates from before your changes"
           onClick={onCancel}
         >
           <Icon name="close" size={16} />

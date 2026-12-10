@@ -1869,11 +1869,30 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(autoFit()?.getAttribute('aria-checked')).toBe('true')
     expect(datesSent('one-1')).toEqual([])
     expect(page.held()).toEqual([])
-    // the session's own move, whose end auto-fit sets in its first week
+    // the session's own move, whose end auto-fit sets in its first week,
+    // accepted by the server and delivered
     network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.resolve({ count: 1 })
+        : new Promise(() => {}),
+    )
     await dragBar('QN-1', 2)
+    await settle()
     expect(datesSent('one-1')).toEqual([{ start_week: week(4), end_week: week(4) }])
+    Object.assign(board.snapshot.issues[0], { start_week: week(4), end_week: week(4) })
+    await board.deliver()
+    await settle()
     expect(page.held()).toEqual(['planned dates for QN-1'])
+    // another day of that week, as a guest whose weeks start on another day
+    // stores, shows in the same week and is other dates all the same
+    const nextDay = new Date(Date.parse(`${week(4)}T00:00:00Z`) + 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    Object.assign(board.snapshot.issues[0], { start_week: nextDay, end_week: nextDay })
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual([])
   })
 
   it('still asks about the dates its session saved after a later move of the session is refused', async () => {
@@ -1918,27 +1937,46 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
     await flush()
     network.mutation.mockClear()
+    // the server accepts each move, its answer counting the visit's changes
+    let changes = 0
     network.mutation.mockImplementation((ref) =>
       getFunctionName(ref) === 'roadmap:change'
-        ? Promise.resolve({ count: 1 })
+        ? Promise.resolve({ count: ++changes })
         : new Promise(() => {}),
     )
-    // two moves of the session, each accepted and delivered
-    const first = { start_week: week(1), end_week: week(1) }
-    const second = { start_week: week(2), end_week: week(2) }
-    await dragBar('QN-1', 1)
-    await settle()
-    Object.assign(board.snapshot.issues[0], first)
-    await board.deliver()
-    await settle()
-    await dragBar('QN-1', 1)
-    await settle()
-    Object.assign(board.snapshot.issues[0], second)
-    await board.deliver()
-    await settle()
+    const one = board.snapshot.issues[0]
+    /** Moves QN-1 a week on and delivers the dates the server then holds. */
+    const move = async () => {
+      await dragBar('QN-1', 1)
+      await settle()
+      Object.assign(one, datesSent('one-1').at(-1))
+      await board.deliver()
+      await settle()
+    }
+    await move()
+    const first = { start_week: one.start_week, end_week: one.end_week }
+    expect(first).toEqual({ start_week: week(1), end_week: week(1) })
+    await move()
+    expect(one).toMatchObject({ start_week: week(2), end_week: week(2) })
+    expect(changes).toBe(2)
     expect(page.held()).toEqual(['planned dates for QN-1'])
     // another person moves it back to the week the session left
-    Object.assign(board.snapshot.issues[0], first)
+    Object.assign(one, first)
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual([])
+    // the session goes on from there and moves it a week on again
+    await move()
+    const again = { start_week: one.start_week, end_week: one.end_week }
+    expect(again).toEqual({ start_week: week(2), end_week: week(2) })
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    // another person puts it back where the session went on from, and then
+    // where the session had moved it: theirs both times
+    Object.assign(one, first)
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual([])
+    Object.assign(one, again)
     await board.deliver()
     await settle()
     expect(page.held()).toEqual([])
@@ -2160,7 +2198,7 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(datesSent('one-1')).toEqual(saved)
   })
 
-  it("says so when Cancel cannot restore the task's original dates", async () => {
+  it('says so when Cancel cannot restore the dates from before the changes', async () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     board.P.roadmapContext(true, false)
     await renderRoadmap(board, { focusPlan: planOne(board) })
@@ -2179,7 +2217,7 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     await settle()
     expect(datesSent('one-1')).toEqual([{ start_week: week(0) }])
     expect(window.showToast).toHaveBeenCalledWith(
-      "Qivo could not restore QN-1's original dates, so its dates stay as they were saved.",
+      'Qivo could not restore the dates QN-1 had before your changes, so its dates stay as they were saved.',
       'error',
     )
   })
