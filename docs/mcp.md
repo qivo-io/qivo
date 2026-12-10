@@ -469,6 +469,12 @@ reads the instructions when it next connects. One that cached the tool list
 gets the annotations once it refreshes the list, and until then treats every
 tool as one that may change data, as it did before.
 
+Later in December 2026 every tool's `annotations` gained `title`, the same
+text as the tool's top-level `title` (see [Tool
+annotations](#tool-annotations)). The tools take the same arguments and
+answer the same way, so a client needs no change. One that cached the tool
+list gets the title in the annotations once it refreshes the list.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -1631,10 +1637,17 @@ as `a task title must be at most 255 characters. Shorten it.`
 ### Tool annotations
 
 Every tool in `tools/list` carries `annotations`, after `inputSchema`, with
-all four hints of the MCP schema. A client reads them to decide, for
-example, which calls it runs without asking the person. They change nothing
-about what a credential may do.
+the tool's `title` and all four hints of the MCP schema. A client reads the
+hints to decide, for example, which calls it runs without asking the person.
+They change nothing about what a credential may do.
 
+- `title` is the same text as the tool's top-level `title`. The MCP schema
+  has a place for a tool's title in both. A client of revision 2025-03-26
+  finds it only in `annotations`, because that revision's tools have no
+  top-level `title`. Later revisions tell a client to show the top-level
+  `title` first and `annotations.title` when it is missing, and some clients
+  and directories of MCP servers read the annotations alone. Both hold the
+  same text, so a client may read either.
 - `readOnlyHint` is `true` for the 16 tools that only read: `get_me`,
   `list_teams`, `list_team_members`, `list_projects`, `get_project`,
   `list_project_related`, `list_users`, `list_project_users`, `list_tasks`,
