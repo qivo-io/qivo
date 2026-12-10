@@ -190,7 +190,9 @@ export function WinRangePicker({
     if (winWeeks(next) <= LIMITS.roadmapWeeks.max) onApply(next)
   }
   return (
-    <AnchoredPop x={x} y={y} width={344} opener={opener} onClose={onClose}>
+    // stayOnScroll: applying a shrink can clamp the pane's scrollLeft, and that
+    // scroll event must not dismiss the picker mid-use
+    <AnchoredPop x={x} y={y} width={344} opener={opener} onClose={onClose} stayOnScroll>
       <div
         data-win-picker
         className="[padding:20px] [display:flex] [flex-direction:column] [gap:24px]"
@@ -246,7 +248,7 @@ export function WinMenu({
   const canForget = isDefault && !defaultIsStock
   const canSave = !isDefault
   return (
-    <AnchoredPop x={x} y={y} width={244} opener={opener} onClose={onClose}>
+    <AnchoredPop x={x} y={y} width={244} opener={opener} onClose={onClose} stayOnScroll>
       <div data-win-menu className="[padding:5px]">
         <div className="[padding:6px_9px_4px] [font-size:var(--fs-xs)] [font-weight:600] [color:var(--text-3)]">
           Weeks in view
