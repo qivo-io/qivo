@@ -16,8 +16,8 @@
  * ACTIVE_PAGE.tasks, raising no figure.
  *
  * A page filtered by a person opens that person's range in each project,
- * and for an owner alone their reviewer range too, so its reads follow the
- * projects and that person's tasks: two cases page the 200 sub-projects
+ * and for an owner alone their In Review range as reviewer too, so its
+ * reads follow the projects and that person's tasks: two cases page the 200 sub-projects
  * one person reads by an owner's tasks, and read a person's page alike in
  * organizations of 1,000 and 10,000 tasks. */
 /// <reference types="vite/client" />

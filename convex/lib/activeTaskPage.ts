@@ -194,9 +194,9 @@ async function cursorPosition(
  * batch, so it refuses with TASK_LIST_UNREADABLE when they cannot all open
  * rather than place a task without every head. With an assignee filter a
  * project's range holds that person's tasks alone, and with an owner filter
- * alone a project opens two, the owner's tasks as assignee and as reviewer
- * (lib/review.ts taskOwnerId), merged in list order with a task both hold
- * taken once. Then it takes the tasks in order, and each one the filters
+ * alone a project opens two, the owner's tasks as assignee and those In
+ * Review as reviewer, the only ones a reviewer owns (lib/review.ts
+ * taskOwnerId), merged in list order with a task both hold taken once. Then it takes the tasks in order, and each one the filters
  * keep becomes a row, so the owner rule still leaves out a task of the
  * assignee range that its reviewer owns. A page stops at
  * `o.limit` rows, after looking at ACTIVE_PAGE.tasks tasks, or once its
@@ -466,8 +466,8 @@ export async function listActiveIssuesCore(
  * in two ranges instead (projectTasks). */
 const TIE_SKIPS = 64
 
-/* Whose active tasks a project's range reads: one person's as assignee or
- * as reviewer, or with null everyone's. */
+/* Whose active tasks a project's range reads: one person's as assignee, or
+ * those In Review as reviewer, or with null everyone's. */
 type Person = { role: 'assignee' | 'reviewer'; id: string } | null
 
 /* The people whose ranges each project of a list opens, one or two. */
@@ -500,8 +500,14 @@ function activeRange(
         q.eq('project_id', projectId).eq('archived_at', undefined).eq('assignee_id', person.id),
       ),
     )
-  return issues.withIndex('by_project_archived_reviewer_created', (q) =>
-    bound(q.eq('project_id', projectId).eq('archived_at', undefined).eq('reviewer_id', person.id)),
+  return issues.withIndex('by_project_archived_reviewer_status_created', (q) =>
+    bound(
+      q
+        .eq('project_id', projectId)
+        .eq('archived_at', undefined)
+        .eq('reviewer_id', person.id)
+        .eq('status', 'review'),
+    ),
   )
 }
 

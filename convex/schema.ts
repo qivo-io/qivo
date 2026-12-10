@@ -299,9 +299,9 @@ const issuesTable = defineTable({
   // (lib/activeTaskPage.ts). Convex builds it at deploy; it needs no backfill.
   .index('by_project_archived_created', ['project_id', 'archived_at', 'created_at', 'num'])
   // The same lists with an assignee or owner filter read each project's
-  // active tasks of that one person, as assignee and for the owner also as
-  // reviewer, in the same order (lib/activeTaskPage.ts projectTasks).
-  // Convex builds them at deploy; they need no backfill.
+  // active tasks of that one person, as assignee and for the owner also
+  // those In Review as reviewer, in the same order (lib/activeTaskPage.ts
+  // projectTasks). Convex builds them at deploy; they need no backfill.
   .index('by_project_archived_assignee_created', [
     'project_id',
     'archived_at',
@@ -309,10 +309,11 @@ const issuesTable = defineTable({
     'created_at',
     'num',
   ])
-  .index('by_project_archived_reviewer_created', [
+  .index('by_project_archived_reviewer_status_created', [
     'project_id',
     'archived_at',
     'reviewer_id',
+    'status',
     'created_at',
     'num',
   ])

@@ -452,10 +452,11 @@ and `null` still clears an assignee or reviewer. On `get_workload` an empty
 neither `me` nor a user of the organization still answers `person "<id>"
 not found`. An active list filtered by `assignee_id` now looks only at that
 person's tasks as assignee, and one filtered by `owner_id` alone at their
-tasks as assignee and as reviewer, so it answers the same tasks in the same
-order but can break into pages at other places. A client holding the older
-catalogue keeps working and needs no change, but its model learns about
-`me` only after the client refreshes its tool list.
+tasks as assignee and the tasks in review that name them as reviewer, so it
+answers the same tasks in the same order but can break into pages at other
+places. A client holding the older catalogue keeps working and needs no
+change, but its model learns about `me` only after the client refreshes its
+tool list.
 
 ## Access model: the credential is a user
 
@@ -2448,11 +2449,12 @@ access to while you page.
 A page reads only the projects the list covers, side by side, and never
 tasks of projects you cannot read. With `assignee_id` it looks only at that
 person's tasks as assignee in each of them, and with `owner_id` alone only
-at their tasks as assignee and as reviewer. In a very large organization a
-list can be refused when the call has no room for a page beside your projects and
-access, or when the list covers more projects than one page can open side
-by side. If the list covers too many projects, name a project to list one
-project's tasks instead.
+at their tasks as assignee and the tasks in review that name them as
+reviewer. In a very large organization a list can be refused when the call
+has no room for a page beside your projects and access, or when the list
+covers more projects than one page can open side by side. If the list
+covers too many projects, name a project to list one project's tasks
+instead.
 
 These active list calls are refused: an `offset` other than `0`, negative
 ones included (`offset does not apply to active tasks; pass next_cursor as

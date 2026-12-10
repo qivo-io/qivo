@@ -1567,11 +1567,11 @@ access to while you page.
 A page reads only the projects the list covers, side by side, and never
 tasks of projects you cannot read. With `assignee` it looks only at that
 person's tasks as assignee in each of them, and with `owner` alone only at
-their tasks as assignee and as reviewer. In a very large organization a list
-can be refused when the request has no room for a page beside your projects and
-access, or when the list covers more projects than one page can open side
-by side. If the list covers too many projects, name a project to list one
-project's tasks instead.
+their tasks as assignee and the tasks in review that name them as reviewer.
+In a very large organization a list can be refused when the request has no
+room for a page beside your projects and access, or when the list covers
+more projects than one page can open side by side. If the list covers too
+many projects, name a project to list one project's tasks instead.
 
 A `limit` that is not a whole number from 1 to 200 is a `400` with `limit
 must be a whole number of tasks from 1 to 200.` Until October 2026 a list
