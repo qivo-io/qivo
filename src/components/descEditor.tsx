@@ -62,6 +62,7 @@ import { Input } from '@/components/ui/input'
 import { DropdownChevron } from '@/components/ui/select'
 import { closeOrAsk } from '@/lib/discardQuestion'
 import { countText, limitSentence, nearLimit } from '@/lib/fieldLimits'
+import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { cn } from '@/lib/utils'
 import { grouped, LIMITS, TEXT_MAX, trimMarkdown } from '../../convex/lib/limits'
 import { compressImage } from '../lib/images'
@@ -247,10 +248,13 @@ function ImageView({ node, selected }: NodeViewProps) {
 
 /* ---- editor --------------------------------------------------------------- */
 
-type LinkPop =
-  // create-mode `href` carries the existing URL when Edit re-opens a view pop
-  | { mode: 'create'; x: number; y: number; withText: boolean; href?: string }
-  | { mode: 'view'; x: number; y: number; href: string }
+// `opened` is the editor's text element where it stood as the pop opened;
+// create-mode `href` carries the existing URL when Edit re-opens a view pop
+type LinkPop = {
+  x: number
+  y: number
+  opened: Opened
+} & ({ mode: 'create'; withText: boolean; href?: string } | { mode: 'view'; href: string })
 
 export type DescEditorHandle = {
   getText: () => string
@@ -388,10 +392,17 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     const h = !viewing && state.selection.empty ? 82 : 46
     const x = Math.max(8, Math.min(coords.left, window.innerWidth - 254))
     const y = Math.min(coords.bottom + 6, window.innerHeight - 8 - h)
+    const opened = openedFrom(view.dom)
     if (viewing) {
-      setLinkPop({ mode: 'view', x, y, href: String(editor.getAttributes('link').href || '') })
+      setLinkPop({
+        mode: 'view',
+        x,
+        y,
+        opened,
+        href: String(editor.getAttributes('link').href || ''),
+      })
     } else {
-      setLinkPop({ mode: 'create', x, y, withText: state.selection.empty })
+      setLinkPop({ mode: 'create', x, y, opened, withText: state.selection.empty })
     }
     return true // Mod-K's binding: a falsy return un-consumes the key
   }
@@ -1058,16 +1069,21 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   }, [editor])
 
   // A fixed popover does not travel with its anchor, so close it rather than
-  // leave it stranded pointing at nothing — the same answer AnchoredPop gives.
+  // leave it stranded pointing at nothing — the same answer AnchoredPop gives,
+  // once a scroll moved the text it points at (scrollStrands): the browser
+  // also scrolls panes by itself as rows change, in a page behind too.
   // Capture phase, or the inner scrollers (the field itself, the spine, a
   // modal body) never reach the listener: scroll does not bubble.
   useEffect(() => {
     if (!linkPop) return
     const close = () => setLinkPop(null)
-    window.addEventListener('scroll', close, true)
+    const scrolled = (e: Event) => {
+      if (scrollStrands(e.target, linkPop.opened)) close()
+    }
+    window.addEventListener('scroll', scrolled, true)
     window.addEventListener('resize', close)
     return () => {
-      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('scroll', scrolled, true)
       window.removeEventListener('resize', close)
     }
   }, [linkPop])
