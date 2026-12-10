@@ -517,16 +517,18 @@ and `update_comment` gained a description that gives the form of a mention,
 `@[Name](user:<user id>)`, and says that a plain @name, or a mention inside a
 code span or a fenced block, is only text. The `update_comment` description
 now says that a mention message goes only to people the edit newly mentions.
-The server now reads mentions from the same parse of the text that the app
-shows, so a mention notifies exactly where the app shows it as one: one
-inside a code span opened by two or more backticks, or inside a fence of
-four backticks that holds a line of three, no longer notifies. The `get_me` description now names
+The `get_me` description now names
 `organization.week_start` and how it counts the days, `create_task` says
 that a parent loses its own `remaining_hours`, `set_following` says that it
 changes only your own following, `get_task` gives the app's names for the
 delay statuses, and `set_project_access` says that an agent's credential
 is refused whatever its role or grants. The tools take the same arguments
-and answer the same way, so a client needs no change. A client reads the
+and their answers have the same shape, so a client needs no change. One
+rule behind them changed: the server now reads mentions from the same parse
+of the text that the app shows, so a mention notifies, and counts toward the
+limit of 100 mentions in a text, exactly where the app shows it as one. A
+mention near backticks or an escape can therefore notify where it did not
+before, or stop notifying where it did. A client reads the
 new instructions at its next `initialize`, or when it next reads
 `server/discover`, whose answer it may keep for an hour, and its model reads
 the old descriptions until the client refreshes its tool list.
