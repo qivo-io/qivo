@@ -63,9 +63,9 @@ The shell follows Electron's
   origin or from a frame is refused, and so is every HID, serial and USB
   device. Inbox alerts use the preload bridge, not the web Notification API.
 - The hosted app's `Content-Security-Policy` (`vercel.json`) lets the app
-  and Qivo Admin pages run scripts only from the deployment and the one inline
-  theme script by hash. It also blocks plugins, `<base>` changes to another
-  origin and framing.
+  and Qivo Admin pages run scripts only from the deployment and, by hash,
+  the one inline script that restores the theme and layout. It also blocks
+  plugins, `<base>` changes to another origin and framing.
 - A packaged build always loads `https://qivo.io/app`. It ignores
   `QIVO_DESKTOP_URL`, so no environment setting can make a local page the
   trusted app origin. Only a run from source reads it.

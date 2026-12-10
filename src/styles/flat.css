@@ -1,0 +1,129 @@
+/* The flat layout of an account whose Canvas is No image, like Qivo Admin's:
+   the shell fills the window, both rails run down its left edge, and the top
+   bar and panels are plain surfaces separated by hairlines.
+   AppearanceProvider and app.html's inline script set data-layout="flat".
+   Phones keep their own layout. */
+@media not all and (max-width: 760px) {
+  html[data-layout="flat"] {
+    --sidebar-w: 256px;
+    --workspace-panel-shadow: none;
+    /* The Board's reserved scrollbar gutter is its right-hand gutter. */
+    --board-pad-end: 0px;
+  }
+  html[data-layout="flat"] .workspace-shell {
+    max-width: none;
+    margin-inline: 0;
+  }
+
+  /* Specific enough to beat the sidebar's padding in workspace.css. */
+  html[data-layout="flat"] .workspace-shell > aside:is(.planner-sidebar, .settings-navigation) {
+    grid-row: 1 / -1;
+    width: var(--sidebar-w);
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    gap: 0;
+    border: 0;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--chrome);
+    box-shadow: none;
+  }
+  html[data-layout="flat"] .planner-navigation {
+    flex: 1 1 auto;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  html[data-layout="flat"] .planner-sidebar-footer,
+  html[data-layout="flat"] .settings-nav-footer {
+    margin: auto 0 0;
+    padding: 12px;
+    border-top: 1px solid var(--border);
+  }
+  /* In a short window the tree keeps the 272px the rail's fixed rows leave
+     it at 601px, so it does not jump at the switch (appearance.css). */
+  @media (max-height: 600px) {
+    html[data-layout="flat"] .planner-project-list {
+      max-height: 272px;
+    }
+  }
+  /* The wordmark and Settings' Back sit on the top bar's centre line. */
+  html[data-layout="flat"] .planner-brand > span {
+    min-height: 52px;
+  }
+  html[data-layout="flat"] .settings-navigation > :first-child {
+    padding-top: 10px;
+  }
+
+  html[data-layout="flat"] .planner-topbar {
+    border-bottom: 1px solid var(--border);
+    background: var(--chrome);
+  }
+  html[data-layout="flat"] .planner-view-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 0;
+    padding: 10px 20px;
+  }
+  html[data-layout="flat"] .workspace-header-center,
+  html[data-layout="flat"] [data-view-switch] {
+    justify-self: start;
+  }
+  html[data-layout="flat"] :is([data-view-switch] > *, [data-filter-well]) {
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  html[data-layout="flat"] .workspace-toolbar {
+    min-height: 12px;
+  }
+  html[data-layout="flat"]
+    :is(
+      [data-filter-row],
+      [data-roadmap-toolbar],
+      [data-directory-toolbar],
+      [data-filter-well],
+      [data-filter-group]
+    ) {
+    justify-content: flex-start;
+  }
+
+  /* Views that scroll as a page run to the window's bottom edge. */
+  html[data-layout="flat"]
+    .planner-shell
+    :is(
+      [data-workspace-view="kanban"],
+      [data-workspace-view="overview"],
+      [data-workspace-view="sync"]
+    ) {
+    margin-bottom: 0;
+  }
+
+  /* All projects' reserved scrollbar gutter is its right-hand gutter, as on
+     the Board. */
+  html[data-layout="flat"] .mobile-project-directory {
+    padding-right: 0;
+    scrollbar-gutter: stable;
+  }
+  html[data-layout="flat"] .directory-panel {
+    max-width: none;
+  }
+
+  /* Reading pages and the project chooser keep their width and start at the
+     content's left gutter. */
+  html[data-layout="flat"] :is(.pov-page, [data-sync-page] > div, [data-project-chooser] > div) {
+    margin-inline: 0;
+  }
+  /* An empty Overview's card sits like the other views' (workspace.css). */
+  html[data-layout="flat"] [data-overview-root] > .qivo-empty-state {
+    flex: 0 1 auto;
+    align-self: flex-start;
+    width: calc(100% - 40px);
+    max-width: 600px;
+    margin: 0 20px 24px;
+  }
+}

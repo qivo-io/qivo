@@ -193,8 +193,8 @@ function Sidebar({
   const allOn = !inboxOpen && !syncOpen && projectsOpen
   const mineOn = !inboxOpen && !syncOpen && !projectsOpen && P.isMineScope(scope)
   const scopeOn = (id: string) => !syncOpen && !projectsOpen && scope === id
-  /* No rule down the rail's right edge (deviation #63): --chrome is darker
-     than --bg, so the rail's own value separates it from the canvas. */
+  /* No rule down the rail's right edge (deviation #63), except in the flat
+     layout of No image (styles/flat.css). */
   return (
     <aside
       aria-label="Workspace navigation"
@@ -401,8 +401,8 @@ function TopBar({
   const badge = inboxBadge(P.inboxSummary)
 
   return (
-    /* no rule under it either (deviation #63) — the bar is --chrome and the
-       view below is --bg, and that value step is the boundary */
+    /* no rule under it either (deviation #63), except in the flat layout of
+       No image (styles/flat.css) */
     <>
       {/* nothing at the right: creating a task belongs to the board itself
           (a status column's +, a side-board's +, an empty board's action), so
@@ -414,7 +414,8 @@ function TopBar({
           </h1>
         }
       >
-        {/* view switcher — the centre of the bar, above everything it switches.
+        {/* view switcher — the centre of the bar (its left end in the flat
+            layout of No image), above everything it switches.
             It IS the shared <Seg>, not a copy of its drawing: the hand-rolled
             block that stood here had drifted to its own radius, height and
             font, and could drift again on the next edit to either one. */}
@@ -468,7 +469,8 @@ function TopBar({
           is why those two come last and the swimlane switcher ends the row.
           Centred as one cluster under the switcher rather than pushed to an
           edge: the row belongs to the board below it, not to the hidden title
-          on its left. `flexWrap` is the honest
+          on its left. The flat layout of No image starts both at the left
+          edge of the content (styles/flat.css). `flexWrap` is the honest
           cost of keeping every control visible at a narrow window — it wraps
           rather than clipping, the same bargain the roadmap's row makes.
           The shared alignment rhythm leaves 24px between this row and the

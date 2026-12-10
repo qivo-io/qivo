@@ -132,7 +132,8 @@ Choose **Dark** or **Light** under
 Your choice saves automatically and follows your account across organizations
 and devices. If you had chosen the former Blue theme, Qivo shows Dark.
 
-**Canvas** controls the workspace background independently of the theme:
+**Canvas** controls the workspace background, and with it the layout,
+independently of the theme:
 
 - **Image of the week** is the default. It changes each Monday at 00:00 UTC,
   or when you return to an inactive tab. If no weekly image is available,
@@ -140,13 +141,18 @@ and devices. If you had chosen the former Blue theme, Qivo shows Dark.
 - **Custom image** uses your uploaded image.
 - **No image** uses the theme's solid background without requesting an image.
 
-Over an image, panels, cards, windows and menus are tinted glass that lets
-the image show through. With **No image** they are solid.
+With an image, the workspace sits centered in the window, and its panels,
+cards, windows and menus are tinted glass that lets the image show through.
+With **No image** the workspace fills the window. The sidebar runs down the
+window's left edge, the view selector sits at the left of a plain top bar,
+and the panels are solid. The Board, the Roadmap, the Inbox and All projects
+use the full width, while the Overview, Team sync and Settings keep their
+reading width. On a phone the layout is the same for every Canvas choice.
 
 The settings page shows a preview of the chosen image, the small copy Qivo
 made of it. For a weekly image without one it shows the background itself.
 It also shows any available title, location and creator information for the
-weekly image.
+weekly image. For **No image** it shows a drawing of the layout.
 
 To upload a background, select **Custom image → Choose your image**, or
 drop one image file on the preview or the buttons under **Custom image**.
@@ -162,9 +168,10 @@ upload for later use. Personal backgrounds stay within your account and do
 not appear in Qivo Admin.
 
 Images fill the workspace with a centered crop. Crop controls are unavailable.
-The workspace opens while images load and uses a solid background if no image
-is available. Your browser may cache your chosen background and preview for
-your account. The public demo does not keep this persistent cache.
+The workspace opens while images load and uses a solid background, in the
+centered layout, if no image is available. Your browser may cache your
+chosen background and preview for your account. The public demo does not
+keep this persistent cache.
 
 **Roadmap → Hide Done in Roadmap** gives Done tasks no row on the Roadmap. It
 is on by default and, like the theme, follows your account across

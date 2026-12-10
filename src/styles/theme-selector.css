@@ -115,3 +115,10 @@
   fill: transparent;
   stroke: var(--preview-border);
 }
+.theme-preview-chrome {
+  fill: var(--preview-chrome);
+}
+.theme-preview-rule {
+  fill: none;
+  stroke: var(--preview-border);
+}
