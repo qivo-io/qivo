@@ -591,12 +591,12 @@ export const LIMITS = {
     on: ['app'],
   },
   followers: {
-    label: 'Followers per task',
+    label: 'Followers per task for following and adding followers',
     group: 'tasks',
     max: 100,
     unit: 'followers',
     refusal:
-      'this task already has 100 followers, the most a task can have. Someone must unfollow it first.',
+      'this task has 100 followers or more. Following it, and adding a follower, work only while it has fewer than 100.',
     on: ALL,
   },
   mentions: {

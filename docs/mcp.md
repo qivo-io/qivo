@@ -557,12 +557,17 @@ task's updates from **Subscribers** to **Followers**, the name the tools
 already used, and the `set_following` description now says "in the app's
 Followers list" where it said "in the app's Subscribers list". Its
 sentence on the follower limit now reads "Following a task that has 100
-followers is refused unless you follow it already. Qivo still makes the
-people a task is assigned or handed to follow it, so a task can have more
-than 100." where it said "A task has at most 100 followers, so following
-one that has 100 is refused." The limit did not change. The tool takes the
-same arguments and answers the same way, so a client needs no change, but
-its model reads the old text until the client refreshes its tool list.
+followers or more is refused unless you follow it already. Qivo still makes
+the people a task is assigned or handed to follow it, so a task can have
+more than 100." where it said "A task has at most 100 followers, so
+following one that has 100 is refused." The limit did not change, and
+neither did the calls it refuses, but its refusal now reads `this task has
+100 followers or more. Following it, and adding a follower, work only while
+it has fewer than 100.` where it read `this task already has 100 followers,
+the most a task can have. Someone must unfollow it first.` The tool takes
+the same arguments, so a client needs no change unless it matched on the
+old refusal, and its model reads the old text until the client refreshes
+its tool list.
 
 In the same month the tool texts and refusals began to name project access
 by the app's levels, **Lead**, **User** and **Viewer**, where they said Edit
@@ -929,7 +934,7 @@ the range.
 | Labels per task | 20 labels | this task already has 20 labels, the most a task can have. Remove one first. |
 | Comments per task | 1,000 comments | this task has reached 1,000 comments, the most a task can have. Ask a project lead to delete comments until it has fewer than 1,000, then post again. |
 | Comments one person or agent posts on one task | 60 comments in any 60 seconds | too many comments on this task, at most 60 in any 60 seconds from one person or agent. Try again in 60 seconds. |
-| Followers per task | 100 followers | this task already has 100 followers, the most a task can have. Someone must unfollow it first. |
+| Followers per task for following and adding followers | 100 followers | this task has 100 followers or more. Following it, and adding a follower, work only while it has fewer than 100. |
 | People mentioned in one text | 100 people | a text can mention at most 100 people. Remove some mentions and save again. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | this project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |
 | Tasks one access removal reassigns | 120 tasks | a removal can reassign at most 120 tasks at once, fewer when the change is too large for one request. Keep the people as Viewers or reassign some of the tasks first. |
@@ -3326,9 +3331,10 @@ their inbox. Qivo also makes you follow a task when you are assigned or
 handed it, mentioned on it or comment on it. You can change only your own
 follow; in the app's Followers list, the lead of the task's project, or an
 organization admin who can see the task, adds or removes other followers.
-Following a task that has 100 followers, when you do not follow it yet, is
-refused with `this task already has 100 followers, the most a task can
-have. Someone must unfollow it first.`, and a comment or a mention there adds no follower, though the
+Following a task that has 100 followers or more, when you do not follow it
+yet, is refused with `this task has 100 followers or more. Following it, and
+adding a follower, work only while it has fewer than 100.`, and a comment or
+a mention there adds no follower, though the
 mention still notifies. Qivo still makes the people a task is assigned or
 handed to follow it, so a task can have more than 100.
 A comment or description can mention at most 100 distinct people. A tool

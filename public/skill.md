@@ -461,9 +461,10 @@ Useful field rules:
   or comment. You change only your own follow; in the app's
   Followers list, the lead of the task's project, or an organization admin
   who can see the task, adds or removes other followers. Following a task
-  that has 100 followers, when you do not follow it yet, is a `400` with
-  `this task already has 100 followers, the most a task can have. Someone
-  must unfollow it first.`, and comments and mentions add no follower there,
+  that has 100 followers or more, when you do not follow it yet, is a `400`
+  with `this task has 100 followers or more. Following it, and adding a
+  follower, work only while it has fewer than 100.`, and comments and
+  mentions add no follower there,
   though a mention still notifies. Qivo still makes the people a task is
   assigned or handed to follow it, so a task can have more than 100.
 - **Read your inbox:** `list_inbox` or `GET /v1/inbox` answers one page,

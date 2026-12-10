@@ -7,6 +7,7 @@ import { Separator } from '@/components/ui/separator'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
+import { limitSentence } from '../lib/fieldLimits'
 import { useKeptLiveView } from '../lib/liveView'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { PICKER_CAPS } from '../lib/pickerCaps'
@@ -109,7 +110,7 @@ export function IssueSubscribers({
   // A task takes no new follower by hand past LIMITS.followers.max; leaving it and
   // removing others still work. A new assignee or reviewer still follows.
   const full = !!roster && (roster.more || roster.subscribers.length >= LIMITS.followers.max)
-  const fullTip = `This task has ${LIMITS.followers.max} followers, the most a task can have`
+  const fullTip = limitSentence(LIMITS.followers)
   // the followers as the answer names them, in its name order
   const others = (roster?.subscribers ?? []).filter((row) => row.id !== me)
   const following = new Set((roster?.subscribers ?? []).map((row) => row.id))
@@ -233,7 +234,7 @@ export function IssueSubscribers({
         </MenuItem>
         {full && (
           <p data-task-subscribers-full className="px-2 pb-1 text-sm text-text-2">
-            {fullTip}.
+            {fullTip}
           </p>
         )}
         <Separator className="my-1" />

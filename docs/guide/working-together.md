@@ -235,9 +235,10 @@ on it, or comment on it. Creating a task alone does not make you follow it.
 Removing you as assignee does not stop your following.
 
 Following a task, and adding a follower, work only while the task has fewer
-than 100 followers. Once it has 100, **+ Add**, and **Me** for someone not
-following yet, are disabled with **This task has 100
-followers, the most a task can have**. A follower can still stop following,
+than 100 followers. While it has 100 or more, **+ Add**, and **Me** for
+someone not following yet, are disabled with **This task has 100 followers or
+more. Following it, and adding a follower, work only while it has fewer than
+100.** A follower can still stop following,
 and a comment or a mention no longer makes anyone follow, though mentioned
 people still receive their message. A new assignee or reviewer still
 follows, so the people working on a task always hear about it. A comment

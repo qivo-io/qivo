@@ -383,7 +383,7 @@ into the range.
 | Labels per task | 20 labels | this task already has 20 labels, the most a task can have. Remove one first. |
 | Comments per task | 1,000 comments | this task has reached 1,000 comments, the most a task can have. Ask a project lead to delete comments until it has fewer than 1,000, then post again. |
 | Comments one person or agent posts on one task | 60 comments in any 60 seconds | too many comments on this task, at most 60 in any 60 seconds from one person or agent. Try again in 60 seconds. |
-| Followers per task | 100 followers | this task already has 100 followers, the most a task can have. Someone must unfollow it first. |
+| Followers per task for following and adding followers | 100 followers | this task has 100 followers or more. Following it, and adding a follower, work only while it has fewer than 100. |
 | People mentioned in one text | 100 people | a text can mention at most 100 people. Remove some mentions and save again. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | this project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |
 | Tasks one access removal reassigns | 120 tasks | a removal can reassign at most 120 tasks at once, fewer when the change is too large for one request. Keep the people as Viewers or reassign some of the tasks first. |
@@ -2432,7 +2432,7 @@ everyone **following** that task. Since 0114 that is the whole rule:
 followers, not "the assignee", who simply follows by having been
 assigned. Being @mentioned or leaving a comment makes you follow too, so an
 agent that comments on a task starts receiving its news, unless the task
-already has 100 followers. The comment and the
+has 100 followers or more. The comment and the
 mention still go through, and the mention still notifies. A description or
 comment can mention at most 100 distinct people. A `POST` or `PATCH` whose
 text mentions more is a `400` (`a text can mention at most 100 people. Remove
@@ -2443,7 +2443,7 @@ with a reviewer set (or a reviewer is set while it is there), who reads
 loses its reviewer there. A reviewer set in any other status does not
 follow yet, and a task with subtasks stays with its assignee, so clearing its
 reviewer makes nobody follow. A new assignee or reviewer follows even a task
-that already has 100 followers.
+that has 100 followers or more.
 
 Following a task yourself is [its own route](#following),
 and the caller reads and clears what arrives through [the inbox
@@ -2491,17 +2491,17 @@ Both answer `{ "id": "…uuid…", "key": "QN-3", "following": true | false,
 "changed": true | false }`; `changed` is `false` when the caller already
 was, or was not, following. Following needs only read access to the task,
 as the app's eye button does, and a task the caller cannot read answers
-`404` like an unknown one. `PUT` on a task with 100 followers that the
-caller does not follow yet is a `400` with `this task
-already has 100 followers, the most a task can have. Someone must unfollow it
-first.` Tasks with more
+`404` like an unknown one. `PUT` on a task with 100 followers or more that
+the caller does not follow yet is a `400` with `this task has 100 followers
+or more. Following it, and adding a follower, work only while it has fewer
+than 100.` Tasks with more
 followers from before this limit keep them. The caller's own follow is the only one these
 routes change; managing other people's follows stays in the app. The
 single-task read shows `following` and the first 50 `followers`, by name,
 and `GET /v1/tasks/{ref}/followers` answers `{ "next_cursor": …,
 "followers": [ … ] }`, a page at a time as the [single-task shape](#tasks)
 describes. A new assignee or reviewer follows the task even when it has
-100 followers, so a task's followers can pass the limit. Qivo also makes the
+100 followers or more, so a task's followers can pass the limit. Qivo also makes the
 caller follow a task when it is assigned or handed the task, mentioned on it
 or comments on it, as described under [Comments](#comments).
 
