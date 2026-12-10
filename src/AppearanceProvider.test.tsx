@@ -787,8 +787,12 @@ describe('the flat layout of No image', () => {
     }
   })
 
-  it('keeps the restored layout until the account answers, and the last known one through a failed read', async () => {
-    document.documentElement.dataset.layout = 'flat'
+  it('keeps the stored layout until the account answers, on a second start too, and the last known one through a failed read', async () => {
+    localStorage.setItem('qivo-appearance-layout', 'flat')
+    await render(false)
+    expect(layout()).toBe('flat')
+    // a start that failed and is tried again in the same document
+    await unmount()
     await render(false)
     expect(layout()).toBe('flat')
     await act(async () => store.fail(new Error('Appearance could not load.')))

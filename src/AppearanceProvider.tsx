@@ -128,6 +128,14 @@ function usePrivateImage(imageId: string | null, previewVersion: number | null, 
   }
 }
 
+function storedFlat() {
+  try {
+    return localStorage.getItem('qivo-appearance-layout') === 'flat'
+  } catch {
+    return false
+  }
+}
+
 /** Mounted after socket authentication, before workspace initialization, and
  * kept mounted through loading, view, scope and settings changes. The weekly
  * image follows UTC week boundaries without reloading the planner.
@@ -245,9 +253,9 @@ export function AppearanceProvider({
   )
   const mode = preferences?.mode ?? initialMode
   // No image lays the planner out flat (styles/flat.css). Until the account's
-  // appearance arrives, the layout app.html restored stays, and a failed read
-  // keeps the last one.
-  const [initialFlat] = useState(() => document.documentElement.dataset.layout === 'flat')
+  // appearance arrives, the stored layout stays, which app.html restored
+  // before the first paint, and a failed read keeps the last one.
+  const [initialFlat] = useState(storedFlat)
   const flat = preferences ? preferences.image_source === 'none' : initialFlat
   // The theme only chooses the palette; every theme paints the Canvas image.
   const usesDaily = !preferencesFailed && preferences?.image_source === 'daily'
