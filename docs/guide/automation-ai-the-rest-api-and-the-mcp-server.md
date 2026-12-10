@@ -79,7 +79,9 @@ Both APIs support `reviewer_id` with the same eligibility rules as
 `assignee_id`. Moving a task into `review` sets its remaining hours to the
 project's review time unless the request supplies hours, which count as a new
 measurement only if they change the value ([Review time](./will-it-be-ready-in-time-the-delay-status.md#review-time)). Assignee filters
-still match the assigned person while a reviewer owns the work.
+still match the assigned person while a reviewer owns the work. Where they
+take a person for a task's assignee, owner or reviewer, or for the
+workload, both APIs also take `me`, the user the credential acts as.
 
 ## Guides for agents
 

@@ -152,7 +152,8 @@ Before writing `assignee_id`, `reviewer_id` or `reporter_id`, call
 `GET /v1/projects/{ref}/users`, which answer `{next_cursor, users}` a page
 at a time; follow `next_cursor` until it is null, as a user missing from the
 pages read so far is not ineligible. Any returned profile may be the reporter; only
-`assignable: true` profiles may be assignees or reviewers.
+`assignable: true` profiles may be assignees or reviewers. `assignee_id` and
+`reviewer_id` also take `me`, the credential's own user, by the same rule.
 The general `list_users` roster does not prove project access. Names, emails,
 and external-system IDs are not valid substitutes for Qivo profile UUIDs.
 
@@ -263,7 +264,9 @@ Useful field rules:
 - An agent's `plannable_hours: null` means no weekly capacity limit in Qivo,
   not zero capacity. Human capacity is shared across projects.
 - `owner_id` names whose work a task is. Filter with `owner_id` (MCP) or
-  `owner` (REST) to find someone's work including their reviews. `status`
+  `owner` (REST) to find someone's work including their reviews. These
+  filters and `assignee_id` (MCP) or `assignee` (REST) take `me` for the
+  credential's own user, so one call lists your own work. `status`
   takes a list on MCP and comma-separated values on REST.
 - A group's `progress` is the app's Progress, the done and total tasks
   without subtasks under it; `partial: true` means the group holds too many
@@ -370,7 +373,8 @@ Useful field rules:
 - **Workload:** `get_workload` or `GET /v1/workload` answers each person's
   planned hours per week (`hours`, aligned with `week_starts`) beside their
   `plannable_hours`. Use it before assigning or scheduling work, and pass
-  `person` with a user id to read one person, which is one request. The
+  `person` with a user id, or `me` for yourself, to read one person, which
+  is one request. The
   answer is one page of people in name order. Pass `next_cursor` back as
   `cursor`, with the same `from_week`, until it is `null`, because a page
   can hold fewer than `limit` people, or none, while it is set. A person

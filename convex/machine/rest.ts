@@ -173,6 +173,7 @@ import { RECORD_ROUTES } from './records'
 import { conflictRetrying, type MachineEntry, type Principal, runEntry } from './registry'
 import {
   REST_CALLER as CALLER,
+  callerRef,
   cursorPaging,
   internalError,
   namedPaging,
@@ -351,6 +352,7 @@ function assertEffectiveWeekPair(f: Record<string, unknown>, current?: Doc<'issu
  * change and is not checked again, as in the app. */
 async function applyPerson(
   ctx: QueryCtx,
+  me: Caller,
   project: Doc<'projects'>,
   b: Record<string, unknown>,
   f: Record<string, unknown>,
@@ -358,13 +360,13 @@ async function applyPerson(
   current?: Doc<'issues'>,
 ): Promise<void> {
   if (!(field in b)) return
-  const value = b[field]
+  const value = callerRef(b[field], me.id)
   if (value === null) {
     f[field] = null
     return
   }
   if (typeof value !== 'string' || !UUID.test(value)) {
-    throw badRequest(`${field} must be a profile uuid or null`)
+    throw badRequest(`${field} must be a profile uuid, me for yourself, or null`)
   }
   const id = value.toLowerCase()
   const role = field === 'reviewer_id' ? 'reviewer' : 'assignee'
@@ -670,15 +672,19 @@ export const listIssues = internalQuery({
     if (a.priority && !(ISSUE_PRIORITIES as readonly string[]).includes(a.priority)) {
       throw badRequest(`priority must be one of ${ISSUE_PRIORITIES.join(', ')}`)
     }
-    if (a.assignee && !UUID.test(a.assignee)) throw badRequest('assignee must be a profile uuid')
-    if (a.owner && !UUID.test(a.owner)) throw badRequest('owner must be a profile uuid')
+    const assignee = callerRef(a.assignee, me.id)
+    const owner = callerRef(a.owner, me.id)
+    if (assignee && !UUID.test(assignee))
+      throw badRequest('assignee must be a profile uuid, or me for yourself')
+    if (owner && !UUID.test(owner))
+      throw badRequest('owner must be a profile uuid, or me for yourself')
     const limit = pageLimit(LIMITS.listTasks, a.limit)
     const archived = a.archived === 'true'
     const filters = {
       statuses: statuses as IssueStatus[],
       priority: a.priority ? (a.priority as IssuePriority) : undefined,
-      assignee: a.assignee ? a.assignee.toLowerCase() : undefined,
-      owner: a.owner ? a.owner.toLowerCase() : undefined,
+      assignee: assignee ? assignee.toLowerCase() : undefined,
+      owner: owner ? owner.toLowerCase() : undefined,
       search: a.search ? a.search : undefined,
       stars: true, // REST's `*` wildcard, REST only
       limit,
@@ -778,8 +784,8 @@ export const createIssue = internalMutation({
     if (!writable(target.id)) throw noWrite(me)
     const fields = issueFields(b, true)
     assertEffectiveWeekPair(fields)
-    await applyPerson(ctx, target, b, fields, 'assignee_id')
-    await applyPerson(ctx, target, b, fields, 'reviewer_id')
+    await applyPerson(ctx, me, target, b, fields, 'assignee_id')
+    await applyPerson(ctx, me, target, b, fields, 'reviewer_id')
     await applyReporter(ctx, target, b, fields)
     // a subtask: the model checks the parent chain, sight and Edit on it
     const parent = await parentFrom(ctx, me, b)
@@ -888,8 +894,8 @@ export const updateIssue = internalMutation({
       )
       if (!writable(destination.id)) throw noWrite(me)
     }
-    await applyPerson(ctx, destination ?? project, b, fields, 'assignee_id', issue)
-    await applyPerson(ctx, destination ?? project, b, fields, 'reviewer_id', issue)
+    await applyPerson(ctx, me, destination ?? project, b, fields, 'assignee_id', issue)
+    await applyPerson(ctx, me, destination ?? project, b, fields, 'reviewer_id', issue)
     const parent = await parentFrom(ctx, me, b)
     const labels = await labelChanges(ctx, me.org_id, {
       add: labelRefs(b, 'add_labels'),

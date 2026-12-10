@@ -105,6 +105,15 @@ export const restProvenance = (keyName: string | null): string =>
  * token. */
 export const vKeyName = v.union(v.string(), v.null())
 
+/** The word that stands for the caller, the person or agent its credential
+ * acts as, where REST and MCP take a user id for a task's assignee, owner or
+ * reviewer, or for the workload's person. No other argument takes it. */
+export const CALLER_ME = 'me'
+
+/** `ref` with CALLER_ME replaced by the caller's profile uuid `callerId`. */
+export const callerRef = <R>(ref: R, callerId: string): R | string =>
+  ref === CALLER_ME ? callerId : ref
+
 /** In a /u pattern a whole surrogate pair reads as one code point, so only
  * half a pair matches the Surrogate category. */
 export const LONE_SURROGATE = /\p{Surrogate}/u

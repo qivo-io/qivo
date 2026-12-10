@@ -513,7 +513,11 @@ describe('list filters', () => {
       group.id,
     ])
     expect(ids(await restList(fx, { owner: fx.user.id }))).toEqual([todo.id])
-    await refused(restList(fx, { owner: 'leo' }), 'bad_request', 'owner must be a profile uuid')
+    await refused(
+      restList(fx, { owner: 'leo' }),
+      'bad_request',
+      'owner must be a profile uuid, or me for yourself',
+    )
     const page = (args: Record<string, unknown>) =>
       mcp<{ next_cursor: string | null; tasks: { id: string }[] }>(
         fx,
