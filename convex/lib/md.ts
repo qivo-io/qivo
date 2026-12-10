@@ -9,9 +9,10 @@
              ``` fenced code ``` · blank-line paragraphs (single \n = <br>)
 
    It lives here, importing only lib/limits.ts, so the server reads a
-   description as the app shows it (lib/imageRefs.ts); the app imports it
-   through src/lib/md.ts. The renderer (src/components/markdown.tsx) walks
-   this AST and builds React elements — raw HTML in a description is never
+   description or comment as the app shows it (lib/imageRefs.ts,
+   lib/mentions.ts); the app imports it through src/lib/md.ts. The
+   renderer (src/components/markdown.tsx) walks this AST and builds React
+   elements — raw HTML in a description is never
    interpreted, so parsing
    here is purely structural. Underscores are NOT emphasis (snake_case is
    everywhere in issue text) and ++underline++ is a local extension:
@@ -33,12 +34,11 @@ export type MdInline =
   | { t: 'mention'; id: string; name: string }
 
 /* @[Name](user:<uuid>) — a member mention. The dest must be exactly a
-   user: uuid or the construct stays a literal "@" + link; the uuid is what
-   the server's notify triggers extract, the name is display-only (like an
-   image alt, the label is not unescaped). The label may not contain square
-   brackets (0075: the server regex can't cross them, the canonical
-   serializer never emits them — sanitizeAlt strips brackets — so accepting
-   them here would render mentions the server never notifies). */
+   user: uuid or the construct stays a literal "@" + link; the uuid is whom
+   it notifies (lib/mentions.ts reads the mention nodes), the name is
+   display-only (like an image alt, the label is not unescaped). The label
+   may not contain square brackets, which the canonical serializer never
+   emits (sanitizeAlt replaces them). */
 export const MENTION_DEST = /^user:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
 
 export type MdBlock =

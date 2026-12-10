@@ -3364,8 +3364,9 @@ function refuseOutside(limit: Limit, n: number): boolean {
     (lib/mentions.ts). Null when it may be sent. The editor and the store
     guards below share it, so a refused draft is kept. */
 export function textRefusal(limit: Limit, text: string): string | null {
-  if (overText(limit, trimMarkdown(text))) return limitSentence(limit)
-  if (tooManyMentions(text)) return limitSentence(LIMITS.mentions)
+  const stored = trimMarkdown(text)
+  if (overText(limit, stored)) return limitSentence(limit)
+  if (tooManyMentions(stored)) return limitSentence(LIMITS.mentions)
   return null
 }
 
