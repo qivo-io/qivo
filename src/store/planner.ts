@@ -5373,6 +5373,10 @@ type SendOptions<R> = {
   onError?: (error: unknown) => void
   /** Runs last, after either answer or a pause. */
   onSettled?: () => void
+  /** Runs once the write is refused, here, by a pause or by the server,
+      before its paint goes and before its answer resolves, also for a
+      refusal that says nothing. */
+  onRefused?: () => void
   /** A pause refuses the write without onError, for a write the person did
       not ask for. */
   quietPause?: boolean
@@ -5465,6 +5469,7 @@ function start<M extends FunctionReference<'mutation'>, T>(
         ? new ConvexError({ code: 'paused', message: pausedText(name) })
         : null
   if (paused) {
+    o.onRefused?.()
     // a paused write creates no layer; a batch that painted already goes
     if (batch) {
       const had = batch.view
@@ -5493,6 +5498,7 @@ function start<M extends FunctionReference<'mutation'>, T>(
     } catch (fault) {
       // a paint that throws is a defect: the write goes nowhere, and says so
       reportFault(fault)
+      o.onRefused?.()
       settleRefused(layer)
       ;(o.onError ?? (awaited ? undefined : (e) => toastWriteError(e, false)))?.(fault)
       o.onSettled?.()
@@ -5537,6 +5543,7 @@ function start<M extends FunctionReference<'mutation'>, T>(
       releaseUpdate()
       if (epoch === storeEpoch) {
         console.error('[qivo] write failed:', error)
+        guarded(() => o.onRefused?.())
         const painted = paints(layer.view)
         // a write sent behind a create the server refused says nothing
         // more than the create's own refusal (refusedBehind)
@@ -9672,13 +9679,15 @@ function labelToggleRefused(labelId: string, created?: Promise<boolean>) {
     text filter until the server accepts it (unsentText). With `created`,
     the write of a new label, a refusal says so only once that label saved.
     The store need not hold the label: the server checks that it is one of
-    the task's organization, and a refusal takes the paint back. Resolves
-    whether the server accepted it, or is null when it paints and sends
-    nothing, while edits pause or for a full task, which it toasts. */
+    the task's organization, and a refusal takes the paint back, after
+    `onRefused` ran. Resolves whether the server accepted it, or is null
+    when it paints and sends nothing, while edits pause or for a full task,
+    which it toasts. */
 function toggleAnswerLabel(
   a: AnswerTask,
   labelId: string,
   created?: Promise<boolean>,
+  onRefused?: () => void,
 ): Promise<boolean> | null {
   if (refusePausedEdit()) return null
   const uuid = a.uuid
@@ -9712,6 +9721,7 @@ function toggleAnswerLabel(
   return send(api.labels.toggle, { org_id: a.org, issue_id: uuid, label_id: labelId, on }, view, {
     about: { task: uuid },
     onError: labelToggleRefused(labelId, created),
+    onRefused,
   })
 }
 
@@ -13698,18 +13708,28 @@ export const PLANNER = {
       showed of the child, and paints the window's Subtasks list
       (subtaskListPaint) and the views' copies of the child. Resolves
       whether the server accepted it, false when refused here or there,
-      with a toast that says why. */
-  setSubtaskParent: (open: string, child: SubtaskEnd, on: boolean): Promise<boolean> => {
-    if (refusePausedEdit()) return Promise.resolve(false)
+      with a toast that says why. `onRefused` runs on such a refusal,
+      before the paint goes. */
+  setSubtaskParent: (
+    open: string,
+    child: SubtaskEnd,
+    on: boolean,
+    onRefused?: () => void,
+  ): Promise<boolean> => {
+    const refuse = () => {
+      onRefused?.()
+      return Promise.resolve(false)
+    }
+    if (refusePausedEdit()) return refuse()
     const shown = answerTaskOf(open)
     if (!shown) {
       PLANNER.refuseStaleEdit(open)
-      return Promise.resolve(false)
+      return refuse()
     }
     const { uuid: openUuid, org } = shown
     const parentId = on ? openUuid : null
     if (child.parent === parentId) return Promise.resolve(true)
-    if (on && !child.row) return Promise.resolve(false)
+    if (on && !child.row) return refuse()
     const at = new Date().toISOString()
     const patch: IssueWirePatch = { parent_id: parentId }
     const kid = on && child.row ? shortOfCandidate(child.row, false) : null
@@ -13723,6 +13743,7 @@ export const PLANNER = {
     return send(api.issues.update, { org_id: org, id: uuid, patch }, view, {
       over: { table: 'issues', id: uuid, fields: { parent_id: child.parent } },
       about: { task: uuid },
+      onRefused,
     })
   },
 
@@ -13732,26 +13753,35 @@ export const PLANNER = {
       its stored form after the link limit check of `open` (the other
       end's is the server's), and the window's Linked tasks show it with
       the links answer's next delivery. Resolves whether the server
-      accepted it. */
-  linkTasks: (open: string, kind: string, other: { uuid: string }): Promise<boolean> => {
-    if (refusePausedEdit()) return Promise.resolve(false)
+      accepted it; `onRefused` runs when it is refused, here or there. */
+  linkTasks: (
+    open: string,
+    kind: string,
+    other: { uuid: string },
+    onRefused?: () => void,
+  ): Promise<boolean> => {
+    const refuse = () => {
+      onRefused?.()
+      return Promise.resolve(false)
+    }
+    if (refusePausedEdit()) return refuse()
     const it = answerTaskOf(open)?.model
     if (!it) {
       PLANNER.refuseStaleEdit(open)
-      return Promise.resolve(false)
+      return refuse()
     }
-    if (other.uuid === it.uuid) return Promise.resolve(false)
+    if (other.uuid === it.uuid) return refuse()
     const full = linkBlock(capInputs(it).links)
     if (full) {
       toast(full)
-      return Promise.resolve(false)
+      return refuse()
     }
     const [source, target, type] = storedLinkOf(it.uuid, kind, other.uuid)
     return send(
       api.issues.addLink,
       { org_id: it.org, id: crypto.randomUUID(), source_id: source, target_id: target, type },
       'none',
-      { about: { task: it.uuid } },
+      { about: { task: it.uuid }, onRefused },
     )
   },
 
@@ -13761,13 +13791,22 @@ export const PLANNER = {
       `open`, as the one expected, so a link someone changed meanwhile is
       refused rather than removed unseen. The window's Linked tasks follow
       the links answer's next delivery. Resolves whether the server
-      accepted it. */
-  unlinkTasks: (open: string, other: { uuid: string }, shownKind: string): Promise<boolean> => {
-    if (refusePausedEdit()) return Promise.resolve(false)
+      accepted it; `onRefused` runs when it is refused, here or there. */
+  unlinkTasks: (
+    open: string,
+    other: { uuid: string },
+    shownKind: string,
+    onRefused?: () => void,
+  ): Promise<boolean> => {
+    const refuse = () => {
+      onRefused?.()
+      return Promise.resolve(false)
+    }
+    if (refusePausedEdit()) return refuse()
     const it = answerTaskOf(open)?.model
     if (!it) {
       PLANNER.refuseStaleEdit(open)
-      return Promise.resolve(false)
+      return refuse()
     }
     const a = it.uuid
     const b = other.uuid
@@ -13775,6 +13814,7 @@ export const PLANNER = {
     return send(api.issues.removeLink, { org_id: it.org, a, b, expected: { kind } }, 'none', {
       notice: { deletes: true },
       about: { task: a },
+      onRefused,
     })
   },
 
@@ -16649,14 +16689,16 @@ export const PLANNER = {
       the window shows from its own answer (toggleAnswerLabel). Resolves
       whether the server accepted it, or is null when nothing was painted
       or sent: no window shows the task from its answer, edits pause, or
-      the task is full. */
+      the task is full. `onRefused` runs when a toggle it started is
+      refused, before the paint goes. */
   toggleIssueLabel: (
     issueId: string,
     labelId: string,
     created?: Promise<boolean>,
+    onRefused?: () => void,
   ): Promise<boolean> | null => {
     const shown = answerTaskOf(issueId)
-    return shown ? toggleAnswerLabel(shown, labelId, created) : null
+    return shown ? toggleAnswerLabel(shown, labelId, created, onRefused) : null
   },
 
   /** Whether the server refused a toggle of label `id` because the label

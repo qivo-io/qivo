@@ -232,11 +232,15 @@ export function RelationPicker({
   placeholder: string
   current: CurrentRelations
   /** sends the pick of `choice`: `on` the relation the person chose, and
-      `seen` what the row showed before, as the expected values */
+      `seen` what the row showed before, as the expected values. It calls
+      `refused` as the pick is refused, here or by the server, before its
+      paint goes, and answers true or false at once only when it sent
+      nothing */
   toggle: (
     choice: { uuid: string; candidate?: RelationCandidate },
     on: boolean,
     seen: Seen,
+    refused: () => void,
   ) => Promise<boolean> | boolean
   /** what a row shows before any pick of it in this picker */
   seenOf: (choice: { current?: CurrentRelation; candidate?: RelationCandidate }) => Seen
@@ -444,8 +448,9 @@ export function RelationPicker({
         return kept
       })
     }
-    const sent = toggle(choice, on, before)
-    if (typeof sent !== 'boolean') own.expect(choice.uuid, on, sent)
+    own.expect(choice.uuid, on)
+    const sent = toggle(choice, on, before, () => own.refused(choice.uuid, on))
+    if (typeof sent === 'boolean') own.refused(choice.uuid, on)
     if (single) onDone()
     if (typeof sent === 'boolean') settle(sent)
     else void sent.then(settle)
@@ -453,7 +458,7 @@ export function RelationPicker({
   const create = () => {
     // a paused create keeps the typed title and the picker open
     if (titleTooLong || P.refusePausedEdit()) return
-    const made = onCreate?.(typed, (id) => own.expect(id, false))
+    const made = onCreate?.(typed, (id) => own.refused(id, true))
     if (made) own.expect(made, true)
     if (single) onDone()
     else setText('')

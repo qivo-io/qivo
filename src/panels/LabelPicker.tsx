@@ -173,12 +173,15 @@ export function LabelPickerPopup({
   const end: ListEnd = answered ? listEnd(list, query !== '') : 'loading'
   const ended = end === 'end' || end === 'none'
 
+  const toggleOwn = (id: string, on: boolean, created?: Promise<boolean>) => {
+    picks.expect(id, on)
+    if (!P.toggleIssueLabel(it.id, id, created, () => picks.refused(id, on))) picks.refused(id, on)
+  }
   const pick = (row: PickRow) => {
     if (!onTask.has(row.id) && full) return
     if (row.name !== null && row.color !== null)
       keepNamed(it.org, { id: row.id, name: row.name, color: row.color })
-    const sent = P.toggleIssueLabel(it.id, row.id)
-    if (sent) picks.expect(row.id, !onTask.has(row.id), sent)
+    toggleOwn(row.id, !onTask.has(row.id))
   }
   const create = () => {
     // A paused create keeps the typed name in the search field, and a
@@ -191,10 +194,7 @@ export function LabelPickerPopup({
     // its chip names it at once, as the store holds no label to name it,
     // also while the create is on its way
     keepNamed(it.org, { id: made.id, name: name.trim(), color: made.color }, made.saved)
-    if (!onTask.has(made.id)) {
-      const sent = P.toggleIssueLabel(it.id, made.id, made.saved)
-      if (sent) picks.expect(made.id, true, sent)
-    }
+    if (!onTask.has(made.id)) toggleOwn(made.id, true, made.saved)
     setText('')
     void made.saved.then((saved) => {
       if (!saved) setText((now) => now || name)

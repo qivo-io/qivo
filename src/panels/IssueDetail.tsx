@@ -4654,11 +4654,12 @@ function IssueDetail({
               ? { on: true, busy: false, parent: it.uuid }
               : { on: false, busy: false, parent: c.candidate?.parent_id ?? null }
           }
-          toggle={(choice, on, seen) =>
+          toggle={(choice, on, seen, refused) =>
             P.setSubtaskParent(
               it.id,
               { uuid: choice.uuid, row: choice.candidate, parent: seen.parent ?? null },
               on,
+              refused,
             )
           }
           createLabel="Create new subtask:"
@@ -4704,10 +4705,10 @@ function IssueDetail({
               ? { on: true, busy: false, link: c.current.type ?? null }
               : { on: false, busy: false, link: null }
           }
-          toggle={(choice, on, seen) =>
+          toggle={(choice, on, seen, refused) =>
             on
-              ? P.linkTasks(it.id, linkType, { uuid: choice.uuid })
-              : P.unlinkTasks(it.id, { uuid: choice.uuid }, seen.link ?? 'relates')
+              ? P.linkTasks(it.id, linkType, { uuid: choice.uuid }, refused)
+              : P.unlinkTasks(it.id, { uuid: choice.uuid }, seen.link ?? 'relates', refused)
           }
           createLabel="Create new linked task:"
           // the new task lands in this task's project, so only with edit access there
