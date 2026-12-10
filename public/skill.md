@@ -266,7 +266,8 @@ Useful field rules:
 - `owner_id` names whose work a task is. Filter with `owner_id` (MCP) or
   `owner` (REST) to find someone's work including their reviews. These
   filters and `assignee_id` (MCP) or `assignee` (REST) take `me` for the
-  credential's own user, so one call lists your own work. `status`
+  credential's own user, so listing your own work needs no `get_me` call
+  first; follow `next_cursor` as for any list. `status`
   takes a list on MCP and comma-separated values on REST.
 - A group's `progress` is the app's Progress, the done and total tasks
   without subtasks under it; `partial: true` means the group holds too many

@@ -1565,8 +1565,9 @@ start again from the first page. So does a task of a project you gain
 access to while you page.
 
 A page reads only the projects the list covers, side by side, and never
-tasks of projects you cannot read. With `assignee` or `owner` it reads only
-that person's tasks in each of them. In a very large organization a list
+tasks of projects you cannot read. With `assignee` it reads only that
+person's tasks as assignee in each of them, and with `owner` alone only
+their tasks as assignee and as reviewer. In a very large organization a list
 can be refused when the request has no room for a page beside your projects and
 access, or when the list covers more projects than one page can open side
 by side. If the list covers too many projects, name a project to list one
