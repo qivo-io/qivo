@@ -143,13 +143,18 @@ async function connectedApps(caller: Pick<Fx['as'], 'query'>) {
   return batch.rows
 }
 
-async function register(f: Fx, scope = WRITE, clientName = 'Hermetic MCP client') {
+async function register(
+  f: Fx,
+  scope = WRITE,
+  clientName = 'Hermetic MCP client',
+  redirect = REDIRECT,
+) {
   const response = await http(
     f.t,
     '/api/auth/oauth2/register',
     body({
       client_name: clientName,
-      redirect_uris: [REDIRECT],
+      redirect_uris: [redirect],
       token_endpoint_auth_method: 'none',
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
@@ -164,11 +169,11 @@ async function register(f: Fx, scope = WRITE, clientName = 'Hermetic MCP client'
   return client.client_id as string
 }
 
-async function authorization(f: Fx, clientId: string, scope = WRITE) {
+async function authorization(f: Fx, clientId: string, scope = WRITE, redirect = REDIRECT) {
   const verifier = `${uuid()}${uuid()}`
   const query = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: REDIRECT,
+    redirect_uri: redirect,
     response_type: 'code',
     scope,
     state: uuid(),
@@ -1589,6 +1594,41 @@ describe('OAuth organization selection', () => {
     const [row] = await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())
     expect(row.approved_at).toBeUndefined()
     expect(await f.t.run((ctx) => ctx.db.query('oauth_credential_uses').collect())).toEqual([])
+  })
+
+  it('names a web address by its origin and an app link by its link type, never its host', async () => {
+    const f = await fixture()
+    for (const [redirect, returnsTo, redirectOrigin] of [
+      [
+        'https://client.example.test/oauth/callback',
+        { kind: 'web', origin: 'https://client.example.test' },
+        'https://client.example.test',
+      ],
+      [
+        'claude://claude.ai/mcp-auth-callback/sdk',
+        { kind: 'app', linkType: 'claude://' },
+        'an app on this device (claude://)',
+      ],
+      [
+        'com.example.app:/callback',
+        { kind: 'app', linkType: 'com.example.app:' },
+        'an app on this device (com.example.app:)',
+      ],
+    ] as const) {
+      const request = await authorization(
+        f,
+        await register(f, WRITE, redirect, redirect),
+        WRITE,
+        redirect,
+      )
+      const context = await f.as.mutation(api.oauthConnections.getContext, {
+        oauth_query: await consentPage(request),
+      })
+      expect([context.returnsTo, context.redirectOrigin], redirect).toEqual([
+        returnsTo,
+        redirectOrigin,
+      ])
+    }
   })
 
   it('keeps the displayed organization fixed if the home profile changes before approval', async () => {
