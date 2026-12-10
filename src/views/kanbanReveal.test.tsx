@@ -254,7 +254,7 @@ describe('a jump to the Board', { timeout: BOARD_TEST_TIMEOUT * 2 }, () => {
     expect(scrolled).toHaveBeenCalledWith({ top: 5000 + 50 - 400, left: 0, behavior: 'instant' })
   })
 
-  it('scrolls a near card smoothly and rings only its row in a shared card', async () => {
+  it("scrolls a near card smoothly and rings only the subtask's card inside its parent's", async () => {
     const board = await loadBoard(network, (snap) => {
       snap.issues.push(
         taskRow(snap, 'parent', 'todo', 1),
@@ -266,8 +266,9 @@ describe('a jump to the Board', { timeout: BOARD_TEST_TIMEOUT * 2 }, () => {
     const id = handleOf(board, 'b')
     await board.reveal(id)
     await run(() => scrolled.mock.calls.length > 0)
-    expect(card(id)?.hasAttribute('data-board-revealed')).toBe(true)
-    expect(card(id)?.closest('.board-card')?.hasAttribute('data-board-revealed')).toBe(false)
+    const ringed = document.querySelectorAll('[data-board-revealed]')
+    expect(ringed).toHaveLength(1)
+    expect(ringed[0]).toBe(card(id)?.closest('[data-child-row]'))
     expect(scrolled).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'smooth' })
   })
 

@@ -74,7 +74,8 @@ Qivo puts it back and says why.
 ## Cards
 
 Siblings share a card within each status column and lane, under their
-parent's title. Siblings in different cells repeat the parent heading.
+parent's title, and each shows inside it as a card of its own. Siblings in
+different cells repeat the parent heading.
 Tasks without active subtasks outside these groups have individual cards.
 
 On very large boards, cards below the first screen appear in the first
@@ -165,7 +166,7 @@ Board
 scrolls the card to the middle of the screen once it has its tasks, and
 rings it until a moment after you close the window, following the task to
 its new card if a change in the window moved it. A subtask under a parent heading
-rings its own row, and a parent task rings the first card under its heading.
+rings its own card, and a parent task rings the first card under its heading.
 On phones the task list does the same with the task's row, and the
 breadcrumb closes the window first, as it fills the screen. Nothing is
 shown when a filter or the scope hides the task.
@@ -173,6 +174,6 @@ shown when a filter or the scope hides the task.
 ## Stale tasks fade
 
 Unfinished tasks untouched for more than 120 days fade until you hover over
-them. In grouped cards, only the stale task's row fades. Use **Stale** to
-find these tasks. Done tasks do not count as stale. Only Done tasks archive
-automatically ([Archiving](./the-task-window.md#archiving)).
+them. Under a parent heading, only the stale subtask's card fades. Use
+**Stale** to find these tasks. Done tasks do not count as stale. Only Done
+tasks archive automatically ([Archiving](./the-task-window.md#archiving)).

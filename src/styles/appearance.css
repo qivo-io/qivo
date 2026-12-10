@@ -329,15 +329,17 @@ html[data-appearance] .board-card {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-html[data-appearance] .board-card:hover {
+/* A subtask's card inside its parent's frame answers the pointer as a
+   loose card does, and the frame keeps its rim while the pointer is on a
+   subtask. */
+html[data-appearance] :is(.board-card, [data-child-row]):hover:not(:has([data-child-row]:hover)) {
   border-color: var(--border-strong);
 }
 /* Light cards are white objects on the lane, opaque with No image. A
    hovered card answers with a contact shadow and a slightly deeper rim, and
-   the rows inside it hover at a faint ink (a visible one on a parent card
-   with child rows), rather than the full row fill in a --border-strong
-   frame, which read as selected. The scoped --hover also reaches buttons
-   inside the card. */
+   the rows inside it hover at a faint ink, rather than the full row fill in
+   a --border-strong frame, which read as selected. The scoped --hover also
+   reaches buttons inside the card. */
 html[data-appearance="light"] .board-card {
   --hover: rgba(25, 39, 56, 0.04);
   background: var(--surface-1);
@@ -346,10 +348,11 @@ html[data-appearance="light"] .board-card {
 html[data-appearance][data-background-state="ready"] .board-card {
   background: var(--board-card-fill);
 }
-html[data-appearance="light"] .board-card:has(> :nth-child(2)) {
-  --hover: rgba(25, 39, 56, 0.07);
+html[data-appearance] .board-card[data-parent-card] {
+  background: var(--board-frame-fill);
 }
-html[data-appearance="light"] .board-card:hover {
+html[data-appearance="light"]
+  :is(.board-card, [data-child-row]):hover:not(:has([data-child-row]:hover)) {
   border-color: rgba(25, 39, 56, 0.32);
   box-shadow:
     0 1px 2px rgba(25, 39, 56, 0.1),
@@ -376,11 +379,11 @@ html[data-appearance] .overview-section {
   }
 }
 
-/* Match the Board's parent/child connectors beside the project names.
-   Branches meet the first text line even when a sub-project name wraps: the
-   name's line box is a fixed 20px under 6px of padding, so a one-line row is
-   exactly the 32px control height, a wrapped one grows by whole lines, and
-   the 16px tick stays on the first line's centre. */
+/* Parent/child connectors beside the project names. Branches meet the
+   first text line even when a sub-project name wraps: the name's line box
+   is a fixed 20px under 6px of padding, so a one-line row is exactly the
+   32px control height, a wrapped one grows by whole lines, and the 16px
+   tick stays on the first line's centre. */
 .planner-subproject::before,
 .planner-subproject::after {
   content: "";

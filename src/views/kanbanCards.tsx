@@ -207,16 +207,13 @@ function ParentHeading({
 }
 
 /** The title button opens the task; the portrait is a separate control.
- * Repeated parent context opens details without becoming a draggable copy.
- * A child row (`indented`) spans the whole card and keeps the rail's 12px
- * gutter as its own padding, so its hover fill reaches the card's left edge. */
+ * Repeated parent context opens details without becoming a draggable copy. */
 function TaskRow({
   it,
   place,
   statics,
   parentHeader = false,
   actualIssue = true,
-  indented = false,
   onOpen,
   onDragStart,
   onDragEnd,
@@ -228,7 +225,6 @@ function TaskRow({
   statics: StaticControls | null
   parentHeader?: boolean
   actualIssue?: boolean
-  indented?: boolean
 }) {
   const movable = actualIssue && !P.isGroup(it) && P.canWrite(it.project)
   const dragging = actualIssue && dragId === it.id
@@ -266,7 +262,7 @@ function TaskRow({
         onDragStart(it.id, e.currentTarget)
       }}
       onDragEnd={onDragEnd}
-      className={`relative flex w-full min-w-0 flex-col overflow-hidden border-0 bg-transparent text-left font-normal text-text-1 transition-[background-color,opacity] hover:bg-hover focus-within:opacity-100 ${indented ? 'pl-3' : ''} ${dragging ? 'opacity-40' : stale ? 'opacity-50 hover:opacity-100 has-[[aria-expanded=true]]:opacity-100' : 'opacity-100'}`}
+      className={`relative flex w-full min-w-0 flex-col overflow-hidden border-0 bg-transparent text-left font-normal text-text-1 transition-[background-color,opacity] hover:bg-hover focus-within:opacity-100 ${dragging ? 'opacity-40' : stale ? 'opacity-50 hover:opacity-100 has-[[aria-expanded=true]]:opacity-100' : 'opacity-100'}`}
     >
       <div
         className={`relative flex w-full min-w-0 flex-col ${movable ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'}`}
@@ -362,7 +358,7 @@ function BoardCardView({
       {...controls.rootProps}
       role="listitem"
       data-parent-card={group.parent?.id}
-      className="board-card overflow-hidden rounded-md border border-border bg-surface-1 shadow-card transition-opacity duration-150 motion-reduce:transition-none"
+      className={`board-card overflow-hidden rounded-md border border-border shadow-card transition-opacity duration-150 motion-reduce:transition-none ${group.parent ? 'bg-[var(--board-frame-fill)]' : 'bg-surface-1'}`}
     >
       <StaticControlsContext.Provider value={controls.value}>
         {group.parent ? (
@@ -375,27 +371,19 @@ function BoardCardView({
               statics={controls.value}
               {...actions}
             />
-            <div className={group.issues.length ? 'pb-2' : undefined}>
-              {group.issues.map((it, index) => (
-                // The rail and elbow sit in the row's 12px gutter and are lifted
-                // above the row (an isolated stacking context) so the hover fill
-                // spanning the card never covers them. The sibling separator stays
-                // on the indented content, starting at the rail.
-                <div
-                  key={it.uuid}
-                  data-child-row={it.id}
-                  className={`relative isolate before:pointer-events-none before:absolute before:top-0 before:left-3 before:z-[1] before:w-0.5 before:bg-[var(--board-hierarchy-line)] after:pointer-events-none after:absolute after:left-3 after:z-[1] after:h-px after:w-2 after:bg-[var(--board-hierarchy-line)] ${P.delayBanner(it) ? 'after:top-[42px]' : 'after:top-[18px]'} ${index === group.issues.length - 1 ? (P.delayBanner(it) ? 'before:h-[42px]' : 'before:h-[18px]') : 'before:bottom-0'} ${index > 0 ? '[&>div>div]:border-t [&>div>div]:border-border' : ''}`}
-                >
-                  <TaskRow
-                    it={it}
-                    place={place(it)}
-                    statics={controls.value}
-                    indented
-                    {...actions}
-                  />
-                </div>
-              ))}
-            </div>
+            {group.issues.length > 0 && (
+              <div className="flex flex-col gap-1.5 px-1.5 pb-1.5">
+                {group.issues.map((it) => (
+                  <div
+                    key={it.uuid}
+                    data-child-row={it.id}
+                    className="overflow-hidden rounded-sm border border-border bg-[var(--board-subtask-fill)] shadow-card"
+                  >
+                    <TaskRow it={it} place={place(it)} statics={controls.value} {...actions} />
+                  </div>
+                ))}
+              </div>
+            )}
           </>
         ) : (
           /* a card of its own is its task's row alone, without the wrappers

@@ -374,6 +374,41 @@ describe('estimateCardHeight', () => {
     )
   })
 
+  it("matches the measured parent's cards, each subtask a card inside it", () => {
+    // each subtask's meta line: the mark, its hours and a due date
+    const subtask = (id: string, title: string, hours: string, late = false) =>
+      task(id, title, { late, meta: [icon, text(7 * hours.length), text(85)] })
+    // measured in Chromium: 288.72px for a one-line heading over two subtasks
+    // with banners and two-line titles, at 210.59px
+    expect(
+      height(
+        card(
+          [
+            subtask('a', 'Review the revision C schematic and layout', '6h', true),
+            subtask('b', 'Bring up the first revision C board', '14h', true),
+          ],
+          task('p', 'Release PCB revision C'),
+        ),
+        210.59,
+      ),
+    ).toBe(289)
+    // and 388.98px for a two-line heading over three subtasks, one with a
+    // banner and a three-line title, at 210.61px
+    expect(
+      height(
+        card(
+          [
+            subtask('a', 'Measure the first sample parts against the drawing', '90h', true),
+            subtask('b', 'Request tooling quotes', '4h'),
+            subtask('c', 'Approve the surface finish', '2h'),
+          ],
+          task('p', 'Qualify the new enclosure supplier'),
+        ),
+        210.61,
+      ),
+    ).toBe(390)
+  })
+
   it('wraps the meta line as the card does', () => {
     // measured at 203px: the mark, then a 156px place on a line of its own
     // (32px), and the mark with 10h, then the place (39px)
