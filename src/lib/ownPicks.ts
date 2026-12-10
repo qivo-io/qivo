@@ -1,15 +1,20 @@
 import { useRef } from 'react'
 
+type Pick = { on: boolean; waits: boolean; shown: boolean }
+
 /** A picker's own picks of what the window lists, for AnchoredPop's
-    ownMoves. `listed` are the ids the window lists now. `expect(id, on)`,
-    called before a pick is sent, says that the pick puts `id` on the list
-    or takes it off, and `landed` counts the renders in which the list
-    changed by expected picks alone, each pick once. A render whose change
-    holds anything else, as another person's change that arrives with the
-    pick, counts nothing. `refused(id)` drops the pick of `id` the server
-    refused, so a change that someone else makes later is not taken for it. */
+    ownMoves. `listed` are the ids the window lists now. `expect(id, on,
+    answer)`, called as a pick is sent and before React renders again, says
+    that the pick puts `id` on the list or takes it off, with the write's
+    answer when one is coming. `landed` counts the renders in which the list
+    changed by such picks alone, each change once. A pick that showed while
+    its answer is on its way also counts when the list takes it back, as the
+    window takes back the paint of a write the server refuses before the
+    answer arrives. A pick goes once its answer arrived, or once it showed
+    when no answer is coming. A render whose change holds anything else, as
+    another person's change that arrives with the pick, counts nothing. */
 export function useOwnPicks(listed: Iterable<string>) {
-  const expected = useRef(new Map<string, boolean>())
+  const expected = useRef(new Map<string, Pick>())
   const shown = useRef<ReadonlySet<string> | null>(null)
   const landed = useRef(0)
   const now = new Set(listed)
@@ -20,19 +25,27 @@ export function useOwnPicks(listed: Iterable<string>) {
     for (const id of now) if (!was.has(id)) changes.push([id, true])
     for (const id of was) if (!now.has(id)) changes.push([id, false])
     if (changes.length > 0) {
-      const own = changes.every(([id, on]) => expected.current.get(id) === on)
-      for (const [id, on] of changes)
-        if (expected.current.get(id) === on) expected.current.delete(id)
+      const own = changes.every(([id, on]) => {
+        const pick = expected.current.get(id)
+        return !!pick && (pick.shown ? on !== pick.on : on === pick.on)
+      })
+      for (const [id, on] of changes) {
+        const pick = expected.current.get(id)
+        if (!pick || (pick.shown ? on === pick.on : on !== pick.on)) continue
+        if (!pick.shown && pick.waits) pick.shown = true
+        else expected.current.delete(id)
+      }
       if (own) landed.current += 1
     }
   }
   return {
     landed: landed.current,
-    expect: (id: string, on: boolean) => {
-      expected.current.set(id, on)
-    },
-    refused: (id: string) => {
-      expected.current.delete(id)
+    expect: (id: string, on: boolean, answer?: Promise<boolean>) => {
+      const pick: Pick = { on, waits: !!answer, shown: false }
+      expected.current.set(id, pick)
+      void answer?.then(() => {
+        if (expected.current.get(id) === pick) expected.current.delete(id)
+      })
     },
   }
 }

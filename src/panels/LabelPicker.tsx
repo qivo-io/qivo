@@ -177,7 +177,8 @@ export function LabelPickerPopup({
     if (!onTask.has(row.id) && full) return
     if (row.name !== null && row.color !== null)
       keepNamed(it.org, { id: row.id, name: row.name, color: row.color })
-    if (P.toggleIssueLabel(it.id, row.id)) picks.expect(row.id, !onTask.has(row.id))
+    const sent = P.toggleIssueLabel(it.id, row.id)
+    if (sent) picks.expect(row.id, !onTask.has(row.id), sent)
   }
   const create = () => {
     // A paused create keeps the typed name in the search field, and a

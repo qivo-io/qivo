@@ -825,22 +825,26 @@ describe('the relation picker', { timeout: 20_000 }, () => {
 
 describe('the relation picker over a heading that moves', () => {
   const linked = [1, 2, 3].map((n) => ({ ...relation(n), type: 'relates' }))
-  /** Opens Link task under its heading, with the window's Linked tasks
-      `current`, its batch answered and its picks answered by `toggle`,
-      and returns the heading's pane and how the window shows its next
-      Linked tasks. */
-  async function openLinks(current = linked, toggle = () => true) {
+  const far = { ...relation(4), type: 'relates' }
+  /** Opens the picker of `kind` under its heading, with the window's list
+      `current` and its batch answered, and returns the heading's pane, how
+      the window shows its next list, and how the server answers the
+      `n`th pick's write, which waits until then. */
+  async function openOver(current = linked, kind: RelationKind = 'link') {
     await load()
     const { pane, head } = heading()
+    const writes: ((ok: boolean) => void)[] = []
+    const toggle = () => new Promise<boolean>((resolve) => writes.push(resolve))
     const deliver = (rows: typeof linked) =>
-      show({ kind: 'link', links: true, current: rows, opener: head, toggle })
+      show({ kind, links: kind === 'link', current: rows, opener: head, toggle })
     await deliver(current)
     await reads[0].answer(batch([row(4)]))
-    return { pane, deliver }
+    const answer = (n: number, ok: boolean) => act(async () => writes[n]?.(ok))
+    return { pane, deliver, answer }
   }
 
   it('moves with its heading and stays open after its own pick moved the heading', async () => {
-    const { pane, deliver } = await openLinks()
+    const { pane, deliver } = await openOver()
     expect(popTop()).toBe('110px')
     await click(rowOf('task-2'))
     // the window's next delivery drops the link, a row above the heading
@@ -882,14 +886,14 @@ describe('the relation picker over a heading that moves', () => {
   })
 
   it('closes when someone else’s change moves its heading', async () => {
-    const { pane, deliver } = await openLinks()
+    const { pane, deliver } = await openOver()
     await deliver([linked[0], linked[2]])
     await scroll(pane)
     expect(done).toHaveBeenCalledTimes(1)
   })
 
   it('closes when its own pick arrives together with someone else’s change', async () => {
-    const { pane, deliver } = await openLinks()
+    const { pane, deliver } = await openOver()
     await click(rowOf('task-2'))
     await deliver([linked[2]])
     await scroll(pane)
@@ -897,7 +901,7 @@ describe('the relation picker over a heading that moves', () => {
   })
 
   it('still counts a move of its heading from before its own pick', async () => {
-    const { pane, deliver } = await openLinks()
+    const { pane, deliver } = await openOver()
     // someone else's change moved the heading, with no scroll yet
     moved = 30
     await click(rowOf('task-2'))
@@ -906,12 +910,38 @@ describe('the relation picker over a heading that moves', () => {
     expect(done).toHaveBeenCalledTimes(1)
   })
 
+  it('moves back with its heading when the server refuses its own pick that showed', async () => {
+    const { pane, deliver, answer } = await openOver([], 'subtask')
+    await click(rowOf('task-4'))
+    // the window paints the new subtask at once, a row above the heading
+    await deliver([far])
+    expect(popTop()).toBe('150px')
+    // the server refuses it: the window takes the paint back, then the
+    // answer arrives
+    await deliver([])
+    await answer(0, false)
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(popTop()).toBe('110px')
+  })
+
+  it('closes when someone else takes back its own pick the server accepted', async () => {
+    const { pane, deliver, answer } = await openOver([], 'subtask')
+    await click(rowOf('task-4'))
+    await deliver([far])
+    await answer(0, true)
+    await deliver([])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
   it('takes no later change for its own pick the server refused', async () => {
-    const { pane, deliver } = await openLinks([], () => false)
+    const { pane, deliver, answer } = await openOver([])
     await click(rowOf('task-4'))
     expect(picks).toHaveBeenCalledTimes(1)
+    await answer(0, false)
     // someone else links the same task
-    await deliver([{ ...relation(4), type: 'relates' }])
+    await deliver([far])
     await scroll(pane)
     expect(done).toHaveBeenCalledTimes(1)
   })

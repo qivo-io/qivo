@@ -879,6 +879,25 @@ describe('the label picker over a heading that moves', () => {
     expect(top()).toBe('70px')
   })
 
+  it('moves back with its heading when the server refuses its own pick that showed', async () => {
+    const labels = many(2)
+    await load({ labels, on: [labels[0].id] })
+    const { pane, head } = heading()
+    const done = vi.fn()
+    let refuse: (error: Error) => void = () => {}
+    answers['labels:toggle'] = () => new Promise((_, reject) => (refuse = reject))
+    await open(task, { opener: head, onDone: done })
+    await click(rowOf(labels[0].id))
+    // the window shows the label off at once, a row above the heading
+    expect(top()).toBe('70px')
+    // the server refuses it, and the window puts the label back
+    await act(async () => refuse(new ConvexError({ code: 'forbidden', message: 'No access.' })))
+    expect(task().labels).toEqual([labels[0].id])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(top()).toBe('110px')
+  })
+
   it('takes no later change for a click that put nothing on the task', async () => {
     const labels = many(2)
     await load({ labels, on: [labels[0].id] })

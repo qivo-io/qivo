@@ -424,7 +424,6 @@ export function RelationPicker({
     const basis = liveOf(choice.uuid) ?? seenOf(choice)
     setSeen((m) => new Map(m).set(choice.uuid, { now: { ...before, on, busy: true }, basis }))
     const settle = (ok: boolean) => {
-      if (!ok) own.refused(choice.uuid)
       setSeen((m) => {
         const kept = new Map(m)
         if (!ok) kept.set(choice.uuid, { now: { ...before, busy: false }, basis })
@@ -441,8 +440,8 @@ export function RelationPicker({
         return kept
       })
     }
-    own.expect(choice.uuid, on)
     const sent = toggle(choice, on, before)
+    if (typeof sent !== 'boolean') own.expect(choice.uuid, on, sent)
     if (single) onDone()
     if (typeof sent === 'boolean') settle(sent)
     else void sent.then(settle)
