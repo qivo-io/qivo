@@ -125,7 +125,7 @@ const E406 =
 
 /* The instructions of the initialize and server/discover answers. */
 const INSTRUCTIONS = [
-  'Qivo plans work as projects, sub-projects and tasks. For your current tasks, call list_tasks with assignee_id "me" and status ["todo","progress","review"]. owner_id "me" lists what is yours to act on now, reviews included.',
+  'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks. owner_id "me" lists what is yours to act on, reviews included.',
   '- You need no get_me call and no project for that, and "me" is the user this credential acts as. The statuses are backlog, todo, progress, review and done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
   '- To find a task by its words, call list_tasks with search. It searches every project you can read that is not archived, and project narrows it to one.',
   '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
@@ -151,8 +151,8 @@ const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', vers
 
 /* sha256 of the current tools/list bytes (legacy data line, id 2; modern
  * whole body, id 3). */
-const SHA_TOOLS_LEGACY = 'b07f354c1b243dd2ee310cbaedc1de1603e4439561de2bf504a79a3afad3206c'
-const SHA_TOOLS_MODERN = '62a6e329f9d7c8bce6474236a670324c67158c4aa429597f5ea36333b5fa30a2'
+const SHA_TOOLS_LEGACY = 'c3f9456cfc085ae4a7119dee398c86e6c6252e976449236bf4f3b0ef16896f3c'
+const SHA_TOOLS_MODERN = '2379bb3f53bec37252027c0f82c5a3ca3f40942b66c8899d5b6e0af0ecef031c'
 
 /* ----------------------------------------------------------------- fixture */
 

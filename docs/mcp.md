@@ -458,7 +458,7 @@ places. A client holding the older catalogue keeps working and needs no
 change, but its model learns about `me` only after the client refreshes its
 tool list.
 
-Later in December 2026 the `initialize` answer of every 2025-era revision and
+Also in December 2026 the `initialize` answer of every 2025-era revision and
 the `server/discover` answer gained `instructions`, text that a client hands
 to its model (see [Protocol revision](#protocol-revision)). Every tool gained
 `annotations`, which say whether it only reads, only adds or can change or
@@ -961,9 +961,9 @@ with status 200 means the same, for example for an unknown tool name.
 text is the tool's answer as JSON. After an `isError` result of
 `internal error`, or when no answer came, Qivo cannot say whether a change
 was saved, so read what the call would have changed, such as the task or
-its comments, before you send it again (see [Tools](#tools)). In the 2025-era style the body carries
-no envelope, no `Mcp-*` header is needed, and `Accept` must name both media
-types:
+its comments, before you send it again (see [Tools](#tools)). In the
+2025-era style the body carries no envelope, no `Mcp-*` header is needed,
+and `Accept` must name both media types:
 
 ```sh
 curl -sS https://api.qivo.io/mcp \
@@ -1175,9 +1175,10 @@ why. What changed, for anyone writing against the endpoint directly:
   `mcp-protocol-version` on the CORS allow-list is a courtesy to clients
   that send it, not a check).
 - **`server/discover`** answers what `initialize` used to: supported versions,
-  capabilities, identity and instructions. Identity also rides in *every* result's `_meta` as
-  `io.modelcontextprotocol/serverInfo`, since no client can be assumed to have
-  asked. Every result carries a `resultType`, `"complete"` for all of ours.
+  capabilities, identity and instructions. Identity also rides in *every*
+  result's `_meta` as `io.modelcontextprotocol/serverInfo`, since no client
+  can be assumed to have asked. Every result carries a `resultType`,
+  `"complete"` for all of ours.
 - **`tools/list` and `server/discover` are cacheable.** Both come back with
   `ttlMs` (an hour) and `cacheScope: "private"`. The tools are
   identical for every credential, but the response sits behind a bearer

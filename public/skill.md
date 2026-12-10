@@ -36,22 +36,23 @@ credential acts as, which for an agent key is the agent itself.
 
 | Question | MCP call | REST request |
 | --- | --- | --- |
-| What are my current tasks? | `list_tasks` with `assignee_id: "me"` and `status: ["todo", "progress", "review"]` | `GET /v1/tasks?assignee=me&status=todo,progress,review` |
+| Which tasks are assigned to me? | `list_tasks` with `assignee_id: "me"` | `GET /v1/tasks?assignee=me` |
+| What are my current tasks? | The same call with `status: ["todo", "progress", "review"]` | `GET /v1/tasks?assignee=me&status=todo,progress,review` |
 | What is mine to act on, reviews included? | `list_tasks` with `owner_id: "me"` and the same `status` | `GET /v1/tasks?owner=me&status=todo,progress,review` |
 | What is in a project? | `list_tasks` with `project` | `GET /v1/tasks?project=<ref>` |
 | Which task mentions these words? | `list_tasks` with `search` | `GET /v1/tasks?search=<words>` |
 | What does one task say? | `get_task` with `ref` | `GET /v1/tasks/{ref}` |
 | Who is in the organization? | `list_users` | `GET /v1/users` |
 | Who can work on a project? | `list_project_users` with `project` | `GET /v1/projects/{ref}/users` |
-| How much work does a person have planned? | `get_workload` with `person`, `"me"` for you | `GET /v1/workload?person=<user id>` |
+| How much work does a person have planned? | `get_workload` with `person`, `"me"` for you | `GET /v1/workload?person=me` |
 | What is new in my inbox? | `list_inbox` with `unread_only: true` | `GET /v1/inbox?unread_only=true` |
 
 `search` and the person filters cover the active tasks of every project you
 can read that is not archived, so name a `project` only to stay inside one.
 A `status` filter leaves out groups, the tasks that have subtasks. Without
-one, a task list also holds Backlog and Done tasks. Each list answers one page, so pass
-`next_cursor` back as `cursor` until it is `null`. Over MCP, `list_tasks`
-rows leave out the description unless the call sends
+one, a task list also holds Backlog and Done tasks. Each list answers one
+page, so pass `next_cursor` back as `cursor` until it is `null`. Over MCP,
+`list_tasks` rows leave out the description unless the call sends
 `include_description: true`, so read the task with `get_task` when its
 description matters.
 
