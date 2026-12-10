@@ -7,13 +7,14 @@ import { hashPassword } from 'better-auth/crypto'
 import { generateCodeChallenge } from 'better-auth/oauth2'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, components, internal } from '../_generated/api'
-import type { Doc } from '../_generated/dataModel'
+import type { Doc, TableNames } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
 import { createAuth } from '../auth'
 import * as adapter from '../betterAuth/adapter'
 import authSchema from '../betterAuth/schema'
 import { LIMITS, NAME_MAX } from '../lib/limits'
 import { NO_ORGANIZATION, ORGANIZATION_GONE } from '../lib/oauth'
+import { REFRESH_WAIT } from '../lib/oauthProvider'
 import { sha256hex } from '../machine/auth'
 import { TOOLS } from '../machine/mcp'
 import { BODY_MAX_BYTES } from '../machine/shared'
@@ -22,6 +23,8 @@ import { notifyIssueUpdate } from '../model/messages'
 import { deleteOrgStep } from '../model/orgDeletion'
 import { touch as touchConnection } from '../oauthAccess'
 import { CONNECTION_END } from '../oauthConnectionEnd'
+import * as oauthConnections from '../oauthConnections'
+import schema from '../schema'
 import {
   expectRefusal,
   flushWebhookEvents,
@@ -369,6 +372,28 @@ async function deniedAccess(f: Fx, accessToken: string) {
   expect(response.status, JSON.stringify(result)).toBe(401)
   expect(result.error).toBeTypeOf('string')
   expect(response.headers.get('www-authenticate')).toContain('resource_metadata=')
+}
+
+/** The connection that access token `accessToken` acts for. */
+async function connectionOf(f: Fx, accessToken: string) {
+  const grant = await f.t.query(internal.oauthAccess.lookupAccess, {
+    tokenHash: await sha256hex(accessToken.slice(4)),
+    resource: RESOURCE,
+  })
+  if (!grant) throw new Error('the access token acts for no connection')
+  return grant.connectionId
+}
+
+/** Runs `step` 61 seconds from now, past the grace period of every refresh
+ * token used so far, which ends 60 seconds after its first use. */
+async function pastGrace<R>(step: () => Promise<R>): Promise<R> {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.now() + 61_000)
+    return await step()
+  } finally {
+    vi.useRealTimers()
+  }
 }
 
 function signOut(f: Fx, body: Json = {}) {
@@ -1431,8 +1456,18 @@ describe('OAuth consent and resource binding', () => {
     }
     const request = await authorization(f, clientId)
     const code = await codeFor(request)
-    await tokens(await exchange(request, code))
+    const issued = await tokens(await exchange(request, code))
+    const id = await connectionOf(f, issued.access_token)
     await oauthRefusal(await exchange(request, code), ['invalid_grant'])
+    // A consumed code presented again ends its connection at once: the grace
+    // period is for refresh tokens only.
+    const ended = await f.t.run((ctx) =>
+      ctx.db
+        .query('oauth_connections')
+        .withIndex('by_uuid', (q) => q.eq('id', id))
+        .unique(),
+    )
+    expect(ended?.revocation_reason).toBe('credential_replay')
   })
 
   it('keeps same-client tabs and home-organization grants independent', async () => {
@@ -1825,15 +1860,6 @@ describe('OAuth renewal, which only ends with the connection', () => {
 })
 
 describe('the refresh tokens of an ended connection', () => {
-  /** The connection that access token `accessToken` acts for. */
-  const connectionOf = async (f: Fx, accessToken: string) => {
-    const grant = await f.t.query(internal.oauthAccess.lookupAccess, {
-      tokenHash: await sha256hex(accessToken.slice(4)),
-      resource: RESOURCE,
-    })
-    if (!grant) throw new Error('the access token acts for no connection')
-    return grant.connectionId
-  }
   /** The stored refresh tokens of connection `id`. */
   const refreshTokensOf = (f: Fx, id: string) =>
     runInAuth(f.t, async (ctx) =>
@@ -1867,7 +1893,9 @@ describe('the refresh tokens of an ended connection', () => {
       ending: 'ended by the reuse of a used refresh token',
       end: async (f: Fx, _: string, c: Awaited<ReturnType<typeof connect>>) => {
         await tokens(await refresh(f, c.request.clientId, c.refresh_token))
-        await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+        await pastGrace(async () =>
+          oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant']),
+        )
       },
     },
   ])(
@@ -1989,8 +2017,11 @@ describe('the refresh tokens of an ended connection', () => {
     const c = await connect(f)
     const id = await connectionOf(f, c.access_token)
     await tokens(await refresh(f, c.request.clientId, c.refresh_token))
-    await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
-    const refused = Date.now()
+    // on the clock the replay was refused on
+    const refused = await pastGrace(async () => {
+      await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+      return Date.now()
+    })
     expect(await unrevokedOf(f, id)).toEqual([])
     // The first refresh stores its successor after the replay revoked the
     // connection's refresh tokens, and its client never presents it.
@@ -2227,9 +2258,11 @@ describe('OAuth revocation, replay and live account checks', () => {
     expect(await projectRows(await mcp(f, rotated.access_token, 'list_projects'))).toBeInstanceOf(
       Array,
     )
-    // A replay of the deleted refresh token still ends the whole grant,
-    // through the hash Qivo keeps of every used one.
-    await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+    // A replay of the deleted refresh token after its grace period still
+    // ends the whole grant, through the hash Qivo keeps of every used one.
+    await pastGrace(async () =>
+      oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant']),
+    )
     await deniedAccess(f, rotated.access_token)
     await oauthRefusal(await refresh(f, c.request.clientId, rotated.refresh_token), [
       'invalid_grant',
@@ -2507,11 +2540,13 @@ describe('OAuth revocation, replay and live account checks', () => {
     expect(await connectedApps(f.as)).toEqual([])
   })
 
-  it('invalidates the complete grant after refresh-token replay, including rotated access tokens', async () => {
+  it('invalidates the complete grant after refresh-token replay past its grace period, including rotated access tokens', async () => {
     const f = await fixture()
     const c = await connect(f)
     const rotated = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
-    await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+    await pastGrace(async () =>
+      oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant']),
+    )
     await deniedAccess(f, c.access_token)
     await deniedAccess(f, rotated.access_token)
     await oauthRefusal(await refresh(f, c.request.clientId, rotated.refresh_token), [
@@ -2529,26 +2564,6 @@ describe('OAuth revocation, replay and live account checks', () => {
       if (response.status === 200) await tokens(response)
       else await oauthRefusal(response, ['invalid_grant'])
     }
-  })
-
-  it('does not leave a usable token after concurrent refresh replay', async () => {
-    const f = await fixture()
-    const c = await connect(f)
-    const responses = await Promise.all([
-      refresh(f, c.request.clientId, c.refresh_token),
-      refresh(f, c.request.clientId, c.refresh_token),
-    ])
-    expect(responses.filter((response) => response.status === 200).length).toBeLessThanOrEqual(1)
-    for (const response of responses) {
-      if (response.status === 200) {
-        const issued = await tokens(response)
-        await deniedAccess(f, issued.access_token)
-        await oauthRefusal(await refresh(f, c.request.clientId, issued.refresh_token), [
-          'invalid_grant',
-        ])
-      } else await oauthRefusal(response, ['invalid_grant'])
-    }
-    await deniedAccess(f, c.access_token)
   })
 
   it('checks current profile activation and login ownership on access and refresh', async () => {
@@ -2616,6 +2631,593 @@ describe('OAuth revocation, replay and live account checks', () => {
     })
     await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
     await deniedAccess(f, c.access_token)
+  })
+})
+
+describe('a refresh token presented again within a minute of its first use', () => {
+  /** Connection `id` as stored. */
+  const storedConnection = (f: Fx, id: string) =>
+    f.t.run((ctx) =>
+      ctx.db
+        .query('oauth_connections')
+        .withIndex('by_uuid', (q) => q.eq('id', id))
+        .unique(),
+    )
+  /** Sends `token` to the revocation endpoint as client `clientId`, and
+   * answers the response. */
+  const revokeRequest = (f: Fx, clientId: string, token: string) =>
+    http(f.t, '/api/auth/oauth2/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form({ client_id: clientId, token }),
+    })
+  /** Takes the stored rows of refresh token and access token `issued` out of
+   * the database, as before a refresh in flight stores them, and answers a
+   * function that puts them back. */
+  const unstore = async (f: Fx, issued: Tokens) => {
+    const hashes = [
+      await sha256hex(issued.refresh_token.slice(4)),
+      await sha256hex(issued.access_token.slice(4)),
+    ]
+    const rows = await runInAuth(f.t, async (ctx) => {
+      const refresh = (await ctx.db.query('oauthRefreshToken').collect()).filter(
+        (row) => row.token === hashes[0],
+      )
+      const access = (await ctx.db.query('oauthAccessToken').collect()).filter(
+        (row) => row.token === hashes[1],
+      )
+      for (const row of [...refresh, ...access]) await ctx.db.delete(row._id)
+      return { refresh, access }
+    })
+    expect([rows.refresh.length, rows.access.length]).toEqual([1, 1])
+    return () =>
+      runInAuth(f.t, async (ctx) => {
+        const { _id, _creationTime, ...refresh } = rows.refresh[0]
+        const refreshId = await ctx.db.insert('oauthRefreshToken', refresh)
+        for (const { _id, _creationTime, ...access } of rows.access)
+          await ctx.db.insert('oauthAccessToken', { ...access, refreshId })
+      })
+  }
+  /** Watches the reads of a refresh token presented again that waits for
+   * the tokens of its first use: `reads` counts them, `waiting` settles at
+   * the first, and `onRead` runs with each one's number before it reads. */
+  function watchWaits(onRead: (read: number) => void = () => {}) {
+    const query = oauthConnections.refreshAgainState as unknown as {
+      _handler: (...args: unknown[]) => unknown
+    }
+    const read = query._handler
+    let reading!: () => void
+    const waiting = new Promise<void>((resolve) => {
+      reading = resolve
+    })
+    const spy = vi.spyOn(query, '_handler').mockImplementation((...args) => {
+      onRead(spy.mock.calls.length)
+      reading()
+      return read(...args)
+    })
+    return { waiting, reads: () => spy.mock.calls.length, stop: () => spy.mockRestore() }
+  }
+  /** Runs `step` with REFRESH_WAIT at `tries` reads, 1 ms apart. */
+  async function waitingOnly<R>(tries: number, step: () => Promise<R>) {
+    const wait = { ...REFRESH_WAIT }
+    Object.assign(REFRESH_WAIT, { ms: 1, tries })
+    try {
+      return await step()
+    } finally {
+      Object.assign(REFRESH_WAIT, wait)
+    }
+  }
+  const OAUTH_TOKEN = /^[A-Za-z]{32}$/
+
+  it('gives a refresh sent again after its answer was lost the first answer field by field, with less time left, and keeps the connection', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const f = await fixture()
+      const c = await connect(f)
+      const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      vi.setSystemTime(Date.now() + 20_000)
+      const again = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      expect(again).toEqual({ ...first, expires_in: first.expires_in - 20 })
+      expect(await projectRows(await mcp(f, again.access_token, 'list_projects'))).toBeInstanceOf(
+        Array,
+      )
+      const next = await tokens(await refresh(f, c.request.clientId, again.refresh_token))
+      expect(await projectRows(await mcp(f, next.access_token, 'list_projects'))).toBeInstanceOf(
+        Array,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('issues on a refresh a refresh token and an access token of the usual shape that differ from each other, from the refresh token sent and from those of another refresh token', async () => {
+    const f = await fixture()
+    const clientId = await register(f)
+    const one = await connect(f, WRITE, clientId)
+    const other = await connect(f, WRITE, clientId)
+    const a = await tokens(await refresh(f, clientId, one.refresh_token))
+    const b = await tokens(await refresh(f, clientId, other.refresh_token))
+    for (const issued of [a, b]) {
+      expect(issued.refresh_token.slice(0, 4)).toBe('qvr_')
+      expect(issued.access_token.slice(0, 4)).toBe('qvo_')
+      expect(issued.refresh_token.slice(4)).toMatch(OAUTH_TOKEN)
+      expect(issued.access_token.slice(4)).toMatch(OAUTH_TOKEN)
+      expect(issued.access_token.slice(4)).not.toBe(issued.refresh_token.slice(4))
+    }
+    expect(a.refresh_token).not.toBe(one.refresh_token)
+    expect(new Set([a.refresh_token, a.access_token, b.refresh_token, b.access_token]).size).toBe(4)
+  })
+
+  it('issues unrelated tokens of the usual shape on two code exchanges', async () => {
+    const f = await fixture()
+    const clientId = await register(f)
+    const one = await connect(f, WRITE, clientId)
+    const other = await connect(f, WRITE, clientId)
+    for (const issued of [one, other]) {
+      expect(issued.refresh_token.slice(4)).toMatch(OAUTH_TOKEN)
+      expect(issued.access_token.slice(4)).toMatch(OAUTH_TOKEN)
+    }
+    expect(
+      new Set([one.refresh_token, one.access_token, other.refresh_token, other.access_token]).size,
+    ).toBe(4)
+  })
+
+  it('gives two refreshes sent at once with one refresh token the same tokens, and keeps the connection', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const [one, other] = await Promise.all([
+      refresh(f, c.request.clientId, c.refresh_token),
+      refresh(f, c.request.clientId, c.refresh_token),
+    ])
+    const issued = await tokens(one)
+    const twin = await tokens(other)
+    expect([twin.access_token, twin.refresh_token]).toEqual([
+      issued.access_token,
+      issued.refresh_token,
+    ])
+    expect(await projectRows(await mcp(f, issued.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
+    const next = await tokens(await refresh(f, c.request.clientId, issued.refresh_token))
+    expect(await projectRows(await mcp(f, next.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
+  })
+
+  it('makes a refresh token sent again wait while its first use stores its tokens, and gives them when they arrive', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    const store = await unstore(f, first)
+    const watch = watchWaits()
+    try {
+      const retried = refresh(f, c.request.clientId, c.refresh_token)
+      await watch.waiting
+      await store()
+      expect(await tokens(await retried)).toEqual({ ...first, expires_in: expect.any(Number) })
+    } finally {
+      watch.stop()
+    }
+  })
+
+  it('makes a request wait for the tokens of a rotation that came 30 seconds after an earlier request admitted the token and failed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const f = await fixture()
+      const c = await connect(f)
+      const id = await connectionOf(f, c.access_token)
+      const start = Date.now()
+      // A request admitted the token and failed before the provider rotated it.
+      const credential_hash = await sha256hex(c.refresh_token.slice(4))
+      await f.t.run((ctx) =>
+        ctx.db.insert('oauth_credential_uses', {
+          connection_id: id,
+          credential_hash,
+          kind: 'refresh_token',
+          used_at: new Date(start).toISOString(),
+        }),
+      )
+      // 30 seconds later two requests with it are sent at once. One rotates
+      // the token, and the other finds its tokens not stored yet.
+      vi.setSystemTime(start + 30_000)
+      const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      const store = await unstore(f, first)
+      const watch = watchWaits()
+      try {
+        const other = refresh(f, c.request.clientId, c.refresh_token)
+        await watch.waiting
+        await store()
+        expect(await tokens(await other)).toEqual(first)
+      } finally {
+        watch.stop()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    { stored: 'stored at second 61, which it gets', stores: true },
+    { stored: 'never stored, and it is refused at the end of its wait', stores: false },
+  ])(
+    'keeps the connection while a request waits past the end of the 60 seconds for tokens $stored',
+    async ({ stores }) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        const f = await fixture()
+        const c = await connect(f)
+        const id = await connectionOf(f, c.access_token)
+        const start = Date.now()
+        // A request admitted the token at second 0 and failed before the
+        // rotation.
+        const credential_hash = await sha256hex(c.refresh_token.slice(4))
+        await f.t.run((ctx) =>
+          ctx.db.insert('oauth_credential_uses', {
+            connection_id: id,
+            credential_hash,
+            kind: 'refresh_token',
+            used_at: new Date(start).toISOString(),
+          }),
+        )
+        // At second 55 another request rotates the token, and a duplicate
+        // starts waiting for its tokens.
+        vi.setSystemTime(start + 55_000)
+        const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+        const store = await unstore(f, first)
+        // its first read comes at second 61
+        const watch = watchWaits((read) => {
+          if (read === 1) vi.setSystemTime(start + 61_000)
+        })
+        try {
+          const duplicate = waitingOnly(stores ? 1_000 : 3, async () => {
+            const sent = refresh(f, c.request.clientId, c.refresh_token)
+            await watch.waiting
+            if (stores) await store()
+            return sent
+          })
+          if (stores)
+            expect(await tokens(await duplicate)).toEqual({
+              ...first,
+              expires_in: first.expires_in - 6,
+            })
+          else await oauthRefusal(await duplicate, ['invalid_grant'])
+        } finally {
+          watch.stop()
+        }
+        expect((await storedConnection(f, id))?.revoked_at).toBeUndefined()
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it('refuses a refresh token sent again whose rotation stored no tokens 15 seconds after that request arrived, with no advice to retry, and leaves the connection to the reuse rule', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const f = await fixture()
+      const c = await connect(f)
+      const id = await connectionOf(f, c.access_token)
+      const start = Date.now()
+      const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      // the first refresh rotated the token and failed before it stored its tokens
+      await unstore(f, first)
+      // The request arrives 20 seconds later; its first read comes 14.999
+      // seconds after that and its second 15 seconds after.
+      const arrived = start + 20_000
+      vi.setSystemTime(arrived)
+      const watch = watchWaits((read) => {
+        if (read === 1) vi.setSystemTime(arrived + 14_999)
+        if (read === 2) vi.setSystemTime(arrived + 15_000)
+      })
+      try {
+        const response = await waitingOnly(10, () =>
+          refresh(f, c.request.clientId, c.refresh_token),
+        )
+        expect(response.headers.get('retry-after')).toBeNull()
+        await oauthRefusal(response, ['invalid_grant'])
+        expect(watch.reads()).toBe(2)
+      } finally {
+        watch.stop()
+      }
+      expect((await storedConnection(f, id))?.revoked_at).toBeUndefined()
+      vi.setSystemTime(start + 60_000)
+      await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+      expect((await storedConnection(f, id))?.revocation_reason).toBe('credential_replay')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives a request the tokens of a rotation that stores them 14 seconds after the request arrived', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const f = await fixture()
+      const c = await connect(f)
+      const start = Date.now()
+      const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      const store = await unstore(f, first)
+      // The duplicate arrives 10 seconds after the rotation. Its second read,
+      // 14 seconds after it arrived, still finds no tokens, and they arrive
+      // after that read.
+      vi.setSystemTime(start + 10_000)
+      let secondRead!: () => void
+      const readTwice = new Promise<void>((resolve) => {
+        secondRead = resolve
+      })
+      const watch = watchWaits((read) => {
+        if (read === 1) vi.setSystemTime(start + 24_000)
+        if (read === 2) secondRead()
+      })
+      try {
+        const duplicate = waitingOnly(1_000, async () => {
+          const sent = refresh(f, c.request.clientId, c.refresh_token)
+          await readTwice
+          await store()
+          return sent
+        })
+        expect(await tokens(await duplicate)).toEqual({
+          ...first,
+          expires_in: first.expires_in - 24,
+        })
+      } finally {
+        watch.stop()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ends the connection when a refresh token comes back after the refresh token of its answer was used, also while that refresh is in flight', async () => {
+    const f = await fixture()
+    const clientId = await register(f)
+    // Someone holding a copy of the client's refresh token refreshes with
+    // it and then with its successor. The client's retry with its own token
+    // then ends the connection, and the other party's tokens stop.
+    const c = await connect(f, WRITE, clientId)
+    const id = await connectionOf(f, c.access_token)
+    const first = await tokens(await refresh(f, clientId, c.refresh_token))
+    const second = await tokens(await refresh(f, clientId, first.refresh_token))
+    await oauthRefusal(await refresh(f, clientId, c.refresh_token), ['invalid_grant'])
+    expect((await storedConnection(f, id))?.revocation_reason).toBe('credential_replay')
+    await deniedAccess(f, second.access_token)
+    await oauthRefusal(await refresh(f, clientId, second.refresh_token), ['invalid_grant'])
+    // A refresh with the answer's refresh token admitted it and has not
+    // rotated it yet.
+    const other = await connect(f, WRITE, clientId)
+    const answer = await tokens(await refresh(f, clientId, other.refresh_token))
+    const otherId = await connectionOf(f, answer.access_token)
+    const credential_hash = await sha256hex(answer.refresh_token.slice(4))
+    await f.t.run((ctx) =>
+      ctx.db.insert('oauth_credential_uses', {
+        connection_id: otherId,
+        credential_hash,
+        kind: 'refresh_token',
+        used_at: new Date().toISOString(),
+      }),
+    )
+    await oauthRefusal(await refresh(f, clientId, other.refresh_token), ['invalid_grant'])
+    expect((await storedConnection(f, otherId))?.revocation_reason).toBe('credential_replay')
+  })
+
+  it('answers a used refresh token for 60 seconds from its first use, and ends the connection when it comes back after that', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const f = await fixture()
+      const c = await connect(f)
+      const start = Date.now()
+      const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      vi.setSystemTime(start + 59_999)
+      const again = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      expect(again.refresh_token).toBe(first.refresh_token)
+      vi.setSystemTime(start + 60_000)
+      await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+      await deniedAccess(f, first.access_token)
+      await oauthRefusal(await refresh(f, c.request.clientId, first.refresh_token), [
+        'invalid_grant',
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives the tokens to no other client and to no connection that ended', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    await oauthRefusal(await refresh(f, await register(f), c.refresh_token), [
+      'invalid_grant',
+      'invalid_client',
+    ])
+    expect(await projectRows(await mcp(f, first.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
+    // The connection ends without its tokens being revoked, as when the end
+    // commits after a refresh claimed the token and before it stored them.
+    const id = await connectionOf(f, first.access_token)
+    await f.t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('oauth_connections')
+        .withIndex('by_uuid', (q) => q.eq('id', id))
+        .unique()
+      if (row) await ctx.db.patch(row._id, { revoked_at: new Date().toISOString() })
+    })
+    await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+  })
+
+  it('refuses a used refresh token sent again after the client revoked the refresh token of its answer, and keeps the connection', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const id = await connectionOf(f, c.access_token)
+    const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    expect((await revokeRequest(f, c.request.clientId, first.refresh_token)).status).toBe(200)
+    // refused at once, without waiting for tokens that are no longer stored
+    const watch = watchWaits()
+    try {
+      await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+      expect(watch.reads()).toBe(0)
+    } finally {
+      watch.stop()
+    }
+    expect((await storedConnection(f, id))?.revoked_at).toBeUndefined()
+  })
+
+  it('keeps a connection renewing while its client revokes each refresh token it just replaced, and gives a second worker that sends the old one the same tokens', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const id = await connectionOf(f, c.access_token)
+    let held = c.refresh_token
+    for (let round = 0; round < 3; round += 1) {
+      const next = await tokens(await refresh(f, c.request.clientId, held))
+      await revokeRequest(f, c.request.clientId, held)
+      // another worker of the client still sends the replaced token
+      const again = await tokens(await refresh(f, c.request.clientId, held))
+      expect([again.access_token, again.refresh_token]).toEqual([
+        next.access_token,
+        next.refresh_token,
+      ])
+      expect(await projectRows(await mcp(f, next.access_token, 'list_projects'))).toBeInstanceOf(
+        Array,
+      )
+      held = next.refresh_token
+    }
+    await tokens(await refresh(f, c.request.clientId, held))
+    expect((await storedConnection(f, id))?.revoked_at).toBeUndefined()
+  })
+
+  it('ends the connection when the refresh token of the first answer is used while a reuse waits for that answer', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const id = await connectionOf(f, c.access_token)
+    const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    await unstore(f, first)
+    const watch = watchWaits()
+    try {
+      const retried = refresh(f, c.request.clientId, c.refresh_token)
+      await watch.waiting
+      // a refresh with the answer's refresh token admits it meanwhile
+      const credential_hash = await sha256hex(first.refresh_token.slice(4))
+      await f.t.run((ctx) =>
+        ctx.db.insert('oauth_credential_uses', {
+          connection_id: id,
+          credential_hash,
+          kind: 'refresh_token',
+          used_at: new Date().toISOString(),
+        }),
+      )
+      await oauthRefusal(await retried, ['invalid_grant'])
+    } finally {
+      watch.stop()
+    }
+    expect((await storedConnection(f, id))?.revocation_reason).toBe('credential_replay')
+  })
+
+  it('keeps the first use of a refresh token that a second request claims inside its grace period', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const f = await fixture()
+      const c = await connect(f)
+      const id = await connectionOf(f, c.access_token)
+      const start = Date.now()
+      // A request admitted the token and is still in flight when a second
+      // request with it claims it ten seconds later and rotates it.
+      const credential_hash = await sha256hex(c.refresh_token.slice(4))
+      await f.t.run((ctx) =>
+        ctx.db.insert('oauth_credential_uses', {
+          connection_id: id,
+          credential_hash,
+          kind: 'refresh_token',
+          used_at: new Date(start).toISOString(),
+        }),
+      )
+      vi.setSystemTime(start + 10_000)
+      const issued = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      // the grace period ends 60 seconds after the first claim
+      vi.setSystemTime(start + 60_000)
+      await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+      await deniedAccess(f, issued.access_token)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('issues to a refresh whose token an earlier request admitted but never rotated, however long ago, and starts the grace period at that refresh', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const f = await fixture()
+      const c = await connect(f)
+      const id = await connectionOf(f, c.access_token)
+      // A request admitted the refresh token ten minutes ago and failed
+      // before the provider rotated it.
+      const credential_hash = await sha256hex(c.refresh_token.slice(4))
+      await f.t.run((ctx) =>
+        ctx.db.insert('oauth_credential_uses', {
+          connection_id: id,
+          credential_hash,
+          kind: 'refresh_token',
+          used_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+        }),
+      )
+      const issued = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      expect(await projectRows(await mcp(f, issued.access_token, 'list_projects'))).toBeInstanceOf(
+        Array,
+      )
+      vi.setSystemTime(Date.now() + 30_000)
+      const again = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      expect(again.refresh_token).toBe(issued.refresh_token)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives the tokens again only to a request that names their scope, in any order, or none, and refuses another scope without ending anything', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const first = await tokens(
+      await refresh(f, c.request.clientId, c.refresh_token, { scope: 'qivo:read qivo:write' }),
+    )
+    expect(first.scope).toBe('qivo:read qivo:write offline_access')
+    const narrower = await refresh(f, c.request.clientId, c.refresh_token, { scope: 'qivo:read' })
+    expect(narrower.status).toBe(400)
+    await oauthRefusal(narrower, ['invalid_scope'])
+    expect(await projectRows(await mcp(f, first.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
+    const reordered = await tokens(
+      await refresh(f, c.request.clientId, c.refresh_token, {
+        scope: 'offline_access qivo:write qivo:read',
+      }),
+    )
+    expect(reordered.refresh_token).toBe(first.refresh_token)
+    const unnamed = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    expect(unnamed.refresh_token).toBe(first.refresh_token)
+  })
+
+  it('stores none of the tokens of a refresh and its retry, nor the refresh token sent, in any table', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    /** Every stored document, of Qivo's tables and Better Auth's, as JSON. */
+    const stored = async () =>
+      JSON.stringify([
+        await f.t.run(async (ctx) => {
+          const rows: unknown[] = []
+          for (const table of Object.keys(schema.tables) as TableNames[])
+            rows.push(await ctx.db.query(table).collect())
+          return rows
+        }),
+        await runInAuth(f.t, async (ctx) => {
+          const rows: unknown[] = []
+          for (const table of Object.keys(authSchema.tables) as (keyof typeof authSchema.tables)[])
+            rows.push(await ctx.db.query(table).collect())
+          return rows
+        }),
+      ])
+    const first = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    const raw = [c.refresh_token, first.refresh_token, first.access_token].map((token) =>
+      token.slice(4),
+    )
+    for (const token of raw) expect(await stored()).not.toContain(token)
+    await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    for (const token of raw) expect(await stored()).not.toContain(token)
   })
 })
 

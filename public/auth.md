@@ -248,9 +248,39 @@ One that names less than the connection holds, such as `qivo:read` alone,
 gets an access token with only that access, and the connection keeps the
 smaller scope from then on; reconnect to get the rest back. One that names
 more is refused with `invalid_scope`, and the connection stays usable.
-Reusing a consumed authorization code, or a consumed refresh token for at
-least 31 days after its use, revokes that connection, so clients must
-serialize refreshes. A code exchange by the
+Reusing a consumed authorization code revokes that connection. A consumed
+refresh token sent again within 60 seconds of the first refresh request
+with it that Qivo admitted (or of the next refresh with it that succeeds,
+when that request failed before the rotation and its 60 seconds passed),
+such as in a
+retry after the answer to a refresh was lost or in a second refresh sent at
+the same moment, gets the same tokens as the first refresh, and the
+connection stays. Send it without a `scope` or with the scope of the first
+refresh; another scope is refused with `invalid_scope`. It is refused with
+`invalid_grant`, and the connection stays, at once when the refresh token
+of that answer was revoked or its access token expired, and when a token of
+that answer is still missing after Qivo waited about 15 seconds for it,
+because the refresh failed before it stored it or the
+client revoked the access token. So when the refresh that rotated the token
+failed before it stored its tokens, every request that sends the token
+again inside the 60 seconds waits those 15 seconds before it is refused.
+A client that then holds no newer refresh token connects again. Once the refresh token of that answer was
+used, sending the older one revokes the connection, also from a request
+still waiting on the server, so a client uses a replacement refresh token
+only after every request it sent with the older one has been answered. For
+a request whose answer never arrived, wait 30 seconds from when it was
+sent, which is well beyond the time a token request normally takes, since
+Qivo waits about 15 seconds for the tokens of a rotation.
+Several requests with the same refresh token at once get the same tokens.
+Reusing a consumed refresh token
+later, for at least 31 days after its use, revokes that connection, so
+always refresh with the newest refresh token. Sending a used refresh token
+to the revocation endpoint changes nothing: the token still gets its tokens
+again until its 60 seconds end, and the connection and its newer tokens
+keep working, so a client may revoke the token it has just replaced. A
+client ends its renewal by revoking its newest refresh token; deleting the
+connection here ends it.
+A code exchange by the
 client that received the code that is refused with `invalid_grant`, such as
 one with the wrong PKCE verifier or redirect URI, revokes the connection
 too, so a corrected request needs a new approval. Once the nightly cleanup

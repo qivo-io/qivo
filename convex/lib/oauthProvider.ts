@@ -6,16 +6,19 @@ import {
 } from '@better-auth/oauth-provider'
 import type { GenericCtx } from '@convex-dev/better-auth'
 import { requireRunMutationCtx } from '@convex-dev/better-auth/utils'
-import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api'
+import { generateRandomString } from 'better-auth/crypto'
 import { type FunctionArgs, makeFunctionReference } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import type { DataModel } from '../_generated/dataModel'
 import { sha256hex } from '../machine/auth'
+import type { RefreshAgain } from '../oauthConnections'
 import { CONNECTION_REQUEST_INVALID } from './connectionRequest'
 import {
   clientDisplayName,
   mcpResource,
   OAUTH_ACCESS_TOKEN_TTL_SECONDS,
+  OAUTH_REFRESH_STORE_MS,
   OAUTH_REFRESH_TOKEN_TTL_SECONDS,
   OAUTH_SCOPES,
   validateOAuthQuery,
@@ -33,6 +36,9 @@ export const authorizationHash = (authUserId: string, query: URLSearchParams) =>
       query.get('state') || '',
     ]),
   )
+
+/** The prefixes of the access and refresh tokens Qivo issues. */
+const PREFIX = { opaqueAccessToken: 'qvo_', refreshToken: 'qvr_' }
 
 const ensureRef = makeFunctionReference<
   'mutation',
@@ -65,15 +71,23 @@ const claimRef = makeFunctionReference<
   },
   boolean
 >('oauthConnections:claimIssuance')
+type Successor = { refresh: string; access: string }
 const replayRef = makeFunctionReference<
   'mutation',
   {
     kind: 'authorization_code' | 'refresh_token'
     credentialHash: string
     clientId: string
+    issued?: Successor
+    judgedAt?: number
   },
-  null
+  RefreshAgain
 >('oauthConnections:revokeReplay')
+const againRef = makeFunctionReference<
+  'query',
+  { credentialHash: string; clientId: string; issued: Successor; judgedAt: number },
+  { end: boolean; again: RefreshAgain }
+>('oauthConnections:refreshAgainState')
 const admitRegistrationRef = makeFunctionReference<
   'mutation',
   { address: string | null },
@@ -163,7 +177,9 @@ export function qivoOAuthProvider(ctx: GenericCtx<DataModel>, siteUrl: string, s
     allowPublicClientPrelogin: true,
     clientRegistrationDefaultScopes: OAUTH_SCOPES,
     storeTokens: { hash: sha256hex },
-    prefix: { opaqueAccessToken: 'qvo_', refreshToken: 'qvr_' },
+    prefix: PREFIX,
+    generateRefreshToken: () => issuedToken('refresh'),
+    generateOpaqueAccessToken: () => issuedToken('access'),
     postLogin: {
       page: `${siteUrl}/app/~/connect`,
       // A login in no organization goes to the connect page, which names the
@@ -223,7 +239,7 @@ export function qivoOAuthProvider(ctx: GenericCtx<DataModel>, siteUrl: string, s
       if (
         typeof raw !== 'string' ||
         !raw ||
-        (grantType === 'refresh_token' && !raw.startsWith('qvr_'))
+        (grantType === 'refresh_token' && !raw.startsWith(PREFIX.refreshToken))
       )
         throw invalid()
       const hash = await sha256hex(grantType === 'refresh_token' ? raw.slice(4) : raw)
@@ -430,17 +446,20 @@ const DROPS_REQUEST = new Set([
   '/send-verification-email',
 ])
 
+const requestBody = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+
 /** An HTTP authentication scheme (RFC 9110 section 11.1, a token). */
 const AUTH_SCHEME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
 /** Better Auth hooks for the OAuth provider. They limit client registration,
- * check authorize and token requests before the provider handles them, and
- * revoke a grant whose code or refresh token is replayed. */
+ * check authorize and token requests before the provider handles them,
+ * revoke a grant whose code or refresh token is replayed, and give a
+ * refresh token sent again inside its grace period the tokens its first use
+ * issued. */
 export function oauthHooks(ctx: GenericCtx<DataModel>) {
-  const requestBody = (value: unknown): Record<string, unknown> | undefined =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : undefined
   return {
     before: createAuthMiddleware(async (endpoint) => {
       // The only client creation endpoint Qivo serves (lib/authRoutes.ts).
@@ -567,32 +586,214 @@ export function oauthHooks(ctx: GenericCtx<DataModel>) {
           body.scope = withRenewal(scopes).join(' ')
       }
     }),
-    after: createAuthMiddleware(async (endpoint) => {
-      if (endpoint.path !== '/oauth2/token') return
+    after: createAuthMiddleware(async (endpoint): Promise<Response | undefined> => {
+      if (endpoint.path !== '/oauth2/token') return undefined
       endpoint.setHeader('Cache-Control', 'no-store')
       endpoint.setHeader('Pragma', 'no-cache')
       const returned = endpoint.context.returned
-      if (!(returned instanceof APIError) || returned.body?.error !== 'invalid_grant') return
+      if (!isAPIError(returned) || returned.body?.error !== 'invalid_grant') return undefined
       const body = requestBody(endpoint.body)
       const kind = body?.grant_type
       const raw = kind === 'authorization_code' ? body?.code : body?.refresh_token
+      // Every client is public, so the form's client_id names it.
+      const clientId = body?.client_id
       if (
         (kind !== 'authorization_code' && kind !== 'refresh_token') ||
         typeof raw !== 'string' ||
         !raw ||
-        (kind === 'refresh_token' && !raw.startsWith('qvr_'))
+        (kind === 'refresh_token' && !raw.startsWith(PREFIX.refreshToken)) ||
+        typeof clientId !== 'string'
       )
-        return
+        return undefined
       // Replays may be rejected by the provider before the issuance callback.
       // Hash tombstones survive its family cleanup and close its mint/delete race.
-      // Every client is public, so the form's client_id names it.
-      const clientId = body?.client_id
-      if (typeof clientId !== 'string') return
-      await requireRunMutationCtx(ctx).runMutation(replayRef, {
-        kind,
-        credentialHash: await sha256hex(kind === 'refresh_token' ? raw.slice(4) : raw),
+      const credentialHash = await sha256hex(kind === 'refresh_token' ? raw.slice(4) : raw)
+      if (kind === 'authorization_code') {
+        await requireRunMutationCtx(ctx).runMutation(replayRef, { kind, credentialHash, clientId })
+        return undefined
+      }
+      const successor = await successorOf(endpoint.context.secret, raw)
+      const issued = await hashesOf(successor)
+      // Every read of this request judges the grace period at this time.
+      const judged: FunctionArgs<typeof replayRef> & { judgedAt: number } = {
+        kind: 'refresh_token',
+        credentialHash,
         clientId,
-      })
+        issued,
+        judgedAt: Date.now(),
+      }
+      let again = await requireRunMutationCtx(ctx).runMutation(replayRef, judged)
+      for (
+        let tries = 0;
+        again &&
+        'wait' in again &&
+        tries < REFRESH_WAIT.tries &&
+        Date.now() - judged.judgedAt < OAUTH_REFRESH_STORE_MS;
+        tries += 1
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, REFRESH_WAIT.ms))
+        const state = await ctx.runQuery(againRef, {
+          credentialHash,
+          clientId,
+          issued,
+          judgedAt: judged.judgedAt,
+        })
+        // When the connection must end now, revokeReplay ends it.
+        again = state.end
+          ? await requireRunMutationCtx(ctx).runMutation(replayRef, judged)
+          : state.again
+      }
+      return again && 'give' in again ? givenAgain(again.give, successor, body?.scope) : undefined
     }),
   }
+}
+
+declare function setTimeout(callback: () => void, delay: number): unknown
+
+/** How a refresh token presented again waits for the tokens of its
+ * rotation: a read every `ms`, until OAUTH_REFRESH_STORE_MS after Qivo first
+ * judged the request, and at most `tries` reads, which end a wait on a clock
+ * that does not move. Tests lower them. */
+export const REFRESH_WAIT = { ms: 250, tries: Math.ceil(OAUTH_REFRESH_STORE_MS / 250) + 1 }
+
+const jsonHeaders = {
+  'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
+  Pragma: 'no-cache',
+}
+
+/** The answer to a refresh token presented again inside its grace period:
+ * the tokens its first use issued, `successor`, as the provider answered
+ * them, with `expires_in` counted from now. A request that names a scope
+ * other than the one they hold, with offline_access added as the token hook
+ * adds it, is refused with invalid_scope, which ends nothing, so that it can
+ * be sent again with that scope or with none. */
+function givenAgain(
+  give: { scopes: string[]; expiresAt: number },
+  successor: Successor,
+  scope: unknown,
+): Response {
+  const named = typeof scope === 'string' ? scope.split(' ').filter(Boolean) : []
+  const wanted = new Set(withRenewal(named))
+  if (
+    named.length > 0 &&
+    (wanted.size !== new Set(give.scopes).size || give.scopes.some((each) => !wanted.has(each)))
+  )
+    return new Response(
+      JSON.stringify({
+        error: 'invalid_scope',
+        error_description:
+          'This refresh token was used already. Send it with the scope of its first use, or without a scope.',
+      }),
+      { status: 400, headers: jsonHeaders },
+    )
+  const expiresAt = Math.floor(give.expiresAt / 1_000)
+  return new Response(
+    JSON.stringify({
+      access_token: `${PREFIX.opaqueAccessToken}${successor.access}`,
+      expires_in: Math.max(0, expiresAt - Math.floor(Date.now() / 1_000)),
+      expires_at: expiresAt,
+      token_type: 'Bearer',
+      refresh_token: `${PREFIX.refreshToken}${successor.refresh}`,
+      scope: give.scopes.join(' '),
+    }),
+    { status: 200, headers: jsonHeaders },
+  )
+}
+
+/* Web Crypto: present in the isolate and in edge-runtime, but
+ * convex/tsconfig's lib is ESNext only, which does not declare it (as in
+ * lib/fileTokens.ts). */
+declare class TextEncoder {
+  encode(input: string): Uint8Array
+}
+declare const crypto: {
+  subtle: {
+    importKey(
+      format: string,
+      keyData: Uint8Array | ArrayBuffer,
+      algorithm: { name: string; hash: string },
+      extractable: boolean,
+      keyUsages: string[],
+    ): Promise<unknown>
+    sign(algorithm: string, key: unknown, data: Uint8Array): Promise<ArrayBuffer>
+  }
+}
+
+/** The label of the key each kind of derived token is made with. */
+const SUCCESSOR_LABELS = {
+  refresh: 'qivo oauth: the refresh token a refresh issues',
+  access: 'qivo oauth: the access token a refresh issues',
+}
+type TokenKind = keyof typeof SUCCESSOR_LABELS
+const successorKeys = new Map<string, Promise<unknown>>()
+
+/** The HMAC-SHA256 key that tokens of `kind` are derived with: the
+ * HMAC-SHA256 of its label under the auth secret, one per isolate. */
+function successorKey(secret: string, kind: TokenKind): Promise<unknown> {
+  const id = `${kind}:${secret}`
+  let key = successorKeys.get(id)
+  if (key === undefined) {
+    const hmac = { name: 'HMAC', hash: 'SHA-256' }
+    key = crypto.subtle
+      .importKey('raw', new TextEncoder().encode(secret), hmac, false, ['sign'])
+      .then((base) =>
+        crypto.subtle.sign('HMAC', base, new TextEncoder().encode(SUCCESSOR_LABELS[kind])),
+      )
+      .then((derived) => crypto.subtle.importKey('raw', derived, hmac, false, ['sign']))
+    successorKeys.set(id, key)
+  }
+  return key
+}
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+
+/** The token of `kind`, without its prefix, that a refresh with raw refresh
+ * token `presented` issues: 32 letters, the shape of the provider's random
+ * tokens, taken from HMAC-SHA256 blocks of `presented` under successorKey.
+ * Bytes from 208 up are skipped, so that every letter is equally likely. */
+async function derivedToken(secret: string, kind: TokenKind, presented: string) {
+  const key = await successorKey(secret, kind)
+  let token = ''
+  for (let block = 0; token.length < 32; block += 1) {
+    const bytes = new Uint8Array(
+      await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${block}:${presented}`)),
+    )
+    for (const byte of bytes) if (byte < 208 && token.length < 32) token += LETTERS[byte % 52]
+  }
+  return token
+}
+
+/** The refresh token and access token, without their prefixes, that a
+ * refresh with raw refresh token `presented` issues (issuedToken). */
+async function successorOf(secret: string, presented: string): Promise<Successor> {
+  return {
+    refresh: await derivedToken(secret, 'refresh', presented),
+    access: await derivedToken(secret, 'access', presented),
+  }
+}
+
+/** The hashes the provider stores of `tokens` (storeTokens). */
+const hashesOf = async (tokens: Successor): Promise<Successor> => ({
+  refresh: await sha256hex(tokens.refresh),
+  access: await sha256hex(tokens.access),
+})
+
+/** A token of `kind` for the provider to issue: on a refresh, the one
+ * derived from the refresh token that refresh rotates, so that a retry of
+ * that refresh inside its grace period can be given the same tokens again
+ * with nothing stored but their hashes (oauthHooks); otherwise, as on a code
+ * exchange, a random one, as the provider makes by default. The provider
+ * hashes it and adds its prefix. */
+async function issuedToken(kind: TokenKind): Promise<string> {
+  const endpoint = await getCurrentAuthContext()
+  const presented = endpoint.body?.refresh_token
+  if (
+    endpoint.path === '/oauth2/token' &&
+    endpoint.body?.grant_type === 'refresh_token' &&
+    typeof presented === 'string' &&
+    presented.startsWith(PREFIX.refreshToken)
+  )
+    return derivedToken(endpoint.context.secret, kind, presented)
+  return generateRandomString(32, 'A-Z', 'a-z')
 }

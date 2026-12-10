@@ -3814,6 +3814,26 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         Array<{ connectionId: string | null; id: string }>,
         Name
       >;
+      issuedTokens: FunctionReference<
+        "query",
+        "internal",
+        { access: string; refresh: string },
+        {
+          access: null | {
+            clientId: string;
+            expiresAt: number;
+            referenceId: string | null;
+            revoked: number | null;
+            scopes: Array<string>;
+          };
+          refresh: null | {
+            clientId: string;
+            referenceId: string | null;
+            revoked: number | null;
+          };
+        },
+        Name
+      >;
       revokeAccessTokens: FunctionReference<
         "mutation",
         "internal",
