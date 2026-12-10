@@ -1138,6 +1138,41 @@ describe('notifyCommentInsert (model — composed by phase 5 comments.create)', 
     )
   })
 
+  it('a mention the app shows as code tells nobody and adds no follower, and the same mention as text does both', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+    const post = (body: string) =>
+      as(t, f.user).mutation(api.comments.create, {
+        org_id: f.org.id,
+        id: uuid(),
+        issue_id: issue.id,
+        body,
+      })
+    const followers = async () =>
+      (
+        await t.run((ctx) =>
+          ctx.db
+            .query('issue_subscriptions')
+            .withIndex('by_issue_task_archived', (q) => q.eq('issue_id', issue.id))
+            .collect(),
+        )
+      )
+        .map((s) => s.profile_id)
+        .sort()
+    const mention = `@[viewer](user:${f.viewer.id})`
+
+    // as the editor writes code that holds a backtick
+    await post(`\`\` ${mention} said \`ok\` \`\``)
+    expect(await messagesFor(t, f.viewer.id, issue.id)).toEqual([])
+    expect(await followers()).toEqual([f.user.id])
+
+    await post(`${mention} said \`ok\``)
+    const msgs = await messagesFor(t, f.viewer.id, issue.id)
+    expect(msgs.map((m) => [m.kind, m.detail])).toEqual([['mention', 'Mentioned you in a comment']])
+    expect(await followers()).toEqual([f.user.id, f.viewer.id].sort())
+  })
+
   it("a fan-out works out its followers' sight once per project, however many follow", async () => {
     // every follower in this transaction, as a background step tells them
     // with the same code (FOLLOWER_FANOUT), with room for all of them
@@ -1395,7 +1430,7 @@ describe('extractMentions (0075, not 0074)', () => {
     expect(extractMentions(`@[An[n](user:${u1})`, profiles)).toEqual([])
   })
 
-  it('code contexts are stripped first: fences (closed or to EOF) and backtick spans', () => {
+  it('a mention in a fence, closed or open to the end, or in a backtick span is no mention', () => {
     expect(
       extractMentions(`\`\`\`\n@[A](user:${u1})\n\`\`\`\n@[B](user:${u2})`, profiles).map(
         (p) => p.id,

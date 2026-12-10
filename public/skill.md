@@ -271,9 +271,11 @@ Useful field rules:
   the trimmed text. A value past a limit is refused with a sentence
   that names the limit, and nothing changes.
   [Limits](https://qivo.io/docs/limits/) lists every limit.
-- Status: `backlog`, `todo`, `progress`, `review`, `done`. Priority: `urgent`,
-  `high`, `medium`, `low`. Titles must be nonblank and at most 255
-  characters, and project, milestone and team names nonblank and at most 80.
+- Status: `backlog`, `todo`, `progress`, `review`, `done`, which the app
+  names **Backlog**, **To Do**, **In Progress**, **In Review** and
+  **Done**. Priority: `urgent`, `high`, `medium`, `low`. Titles must be
+  nonblank and at most 255 characters, and project, milestone and team
+  names nonblank and at most 80.
 - Descriptions and comments use Markdown, up to 20,000 characters each,
   formatting included. A task holds at most 1,000 comments, and you can post
   at most 60 on one task in any 60 seconds. Past the rate, wait the seconds
@@ -321,7 +323,8 @@ Useful field rules:
 - A group's `progress` is the app's Progress, the done and total tasks
   without subtasks under it; `partial: true` means the group holds too many
   to read, so its completion is unknown. `delay` is the app's
-  projected delay (`status` `ok`, `behind` or `late`, with
+  projected delay (`status` `ok`, `behind` or `late`, which the app names
+  **On track**, **Behind plan** and **Late**, with
   `projected_end_week`), or `null` when the project does not track delay or
   the app shows no verdict; it is judged on today's date in UTC. Its
   `status` can be `unavailable`, with no week, when the owner's other open
@@ -437,10 +440,17 @@ Useful field rules:
 
 ## Comments, inbox and following
 
+- **Mention someone:** write `@[Name](user:<user id>)` in a comment or a
+  task description, with the `id` from `list_users` or `GET /v1/users`. A
+  plain @name is only text, and so is a mention inside a code span or a
+  fenced block. A mention sends that user an inbox message, unless it is
+  you, they cannot see the task, or they are a Viewer or Inactive agent. On
+  an archived task, or in an archived project, the message is stored as
+  read. An edit sends a mention message only to a user it newly mentions.
 - **Edit or delete a comment:** `update_comment` or `delete_comment` with the
   comment's `id` from `list_comments`, or REST `PATCH` and `DELETE
   /v1/comments/{id}`. Only the comment's author or a lead of the task's
-  project may. An edit that adds a mention notifies that person. A
+  project may. A
   description or comment can mention at most 100 people. More is refused
   with `a text can mention at most 100 people. Remove some mentions and save
   again.`
@@ -448,7 +458,10 @@ Useful field rules:
   (follow) and `DELETE` (stop) on `/v1/tasks/{ref}/following`. Followers get
   the task's updates in their inbox. `get_task` shows `following` and the
   first 50 `followers`, and `list_task_related` the rest. You are also made a follower when you are assigned, mentioned
-  or comment. A task has at most 100 followers: following one that has 100 is
+  or comment. You change only your own follow; in the app's
+  Subscribers list, the lead of the task's project, or an organization admin
+  who can see the task, adds or removes other followers. A task has
+  at most 100 followers: following one that has 100 is
   a `400` with `this task already has 100 followers, the most a task can
   have. Someone must unfollow it first.`, and comments and mentions add no follower there, though a mention
   still notifies. A new assignee or reviewer still becomes a follower.

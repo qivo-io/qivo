@@ -465,7 +465,8 @@ to its model (see [Protocol revision](#protocol-revision)). Every tool gained
 remove what is stored (see [Tool annotations](#tool-annotations)), and the
 `get_me` description no longer says to call it first. The tools take the same
 arguments and answer the same way, so a client needs no change. A client
-reads the instructions when it next connects. One that cached the tool list
+reads the instructions at its next `initialize`, or when it next reads
+`server/discover`, whose answer it may keep for an hour. One that cached the tool list
 gets the annotations once it refreshes the list, and until then treats every
 tool as one that may change data, as it did before.
 
@@ -503,6 +504,35 @@ years from its issue. A client needs no change. A connection approved before
 then without `offline_access` holds no refresh token, so its access still
 ends with its access token, and one whose refresh token ran out and was
 deleted before then has none left. Connecting either again gives it renewal.
+
+Also in December 2026 the `instructions` lost their last line, which named
+the guide for agents at `https://qivo.io/skill.md`. Their line on statuses
+gained the names the app shows for them, and their line on read-only
+credentials gained that a personal token or an OAuth connection cannot gain
+access later, so making changes takes a new token created with **Allow
+changes**, or a new connection approved with it, and that an agent key can
+make changes once an organization admin makes its agent an active Standard
+user (see [Protocol revision](#protocol-revision)). The `body` of `add_comment`
+and `update_comment` gained a description that gives the form of a mention,
+`@[Name](user:<user id>)`, and says that a plain @name, or a mention inside a
+code span or a fenced block, is only text. The `update_comment` description
+now says that a mention message goes only to people the edit newly mentions.
+The `get_me` description now names
+`organization.week_start` and how it counts the days, `create_task` says
+that a parent loses its own `remaining_hours`, `set_following` says that it
+changes only your own following, `get_task` gives the app's names for the
+delay statuses, and `set_project_access` says that an agent's credential
+is refused whatever its role or grants. The tools take the same arguments
+and their answers have the same shape, so a client needs no change. One
+rule behind them changed: the server now reads mentions from the same parse
+of the text that the app shows, so a mention notifies, and counts toward the
+limit of 100 distinct people mentioned in a text, exactly where the app shows
+it as one. A
+mention near backticks or an escape can therefore notify where it did not
+before, or stop notifying where it did. A client reads the
+new instructions at its next `initialize`, or when it next reads
+`server/discover`, whose answer it may keep for an hour, and its model reads
+the old descriptions until the client refreshes its tool list.
 
 ## Access model: the credential is a user
 
@@ -1270,8 +1300,9 @@ the same text after `capabilities`, where each revision's schema puts the
 field. Clients such as Codex, Claude Code and VS Code hand it to their
 model. It is plain text in short lines. The first line says what Qivo
 is and how to list your own tasks in one call, and the lines after it give
-the rules that span tools, such as when `get_me` is needed, how lists page
-and which refusals are safe to send again. The first line holds at most 250
+the rules that span tools, such as the statuses and the names the app shows
+for them, when `get_me` is needed, how lists page, which refusals are safe
+to send again and how each kind of read-only credential gets to make changes. The first line holds at most 250
 characters, because Codex shows only that much of it until the tools load,
 and the whole text stays well under the 4,096 characters Claude Code keeps.
 
@@ -1653,7 +1684,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `list_project_related` | One page of one of a `project`'s lists, which `list` names: `milestones`, `user_grants` or `team_grants`, as `{next_cursor, <list>}`, with `limit` (50 by default, at most 200) and `cursor`, such as `get_project`'s `user_grants_next_cursor`. Milestones are the top-level project's by date; grants are the project's own by name, each with its `level`. See [Projects, access and milestones](#projects-access-and-milestones) |
 | `create_project` | Create a top-level project from `name` (at most 80 characters), or with `parent` (number/key/uuid) a sub-project; optional `lead_id` (you by default) and `description`. Answers like `get_project` |
 | `update_project` | Change a project you manage, as its lead or an organization admin: `name` (at most 80 characters), `description`, `review_hours`, `track_delay`, `archived: true/false` to archive or restore it, and `lead_id` to hand over the lead (people only). An archive or restore and a rename in one call share one budget of 2,000 sub-projects and access entries (see [Limits](#limits)) and of the data one change can read; a project tree past that data is refused with `this project, or the top-level project above it, has sub-projects that hold more data than one change can read, so it cannot be archived or restored at once. Shorten the longest project names or descriptions there, or delete some of those sub-projects first.` and nothing changes. When a call that archives or restores and renames is refused on that budget, make the archive or restore and the rename two calls, which each get the whole budget. A top-level project that more people have among their favorites than one change can update is refused with `more people have this project among their favorites than one change can update, so it cannot be archived, restored or renamed at once. Contact support@qivo.io so we can help.` and nothing changes; one call that archives or restores and renames it updates each favorite once, so two calls would meet the same refusal. Answers like `get_project`. It takes no `archive_reason`, which only tasks take. `expected` holds what you last read of the fields it changes, `lead_id` as `get_project` shows it. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
-| `set_project_access` | Give one `user_id` or `team_id` `level` `user` or `viewer` on a `project`, or with `level: null` remove it, settling the open tasks it hides by `on_held_tasks`. People only, as the project's lead or an organization admin. With a level, `expected` holds the `level` you last read in `get_project`'s `grants` or `list_project_related`, `null` only when neither lists one with `list_project_related` followed until `next_cursor` is `null`; with `level: null` it is refused. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
+| `set_project_access` | Give one `user_id` or `team_id` `level` `user` or `viewer` on a `project`, or with `level: null` remove it, settling the open tasks it hides by `on_held_tasks`. People only, as the project's lead or an organization admin; an agent's credential is refused whatever its role or grants. With a level, `expected` holds the `level` you last read in `get_project`'s `grants` or `list_project_related`, `null` only when neither lists one with `list_project_related` followed until `next_cursor` is `null`; with `level: null` it is refused. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_milestone` | Add a milestone (`name` of at most 80 characters, `date`) to a `project`'s top-level project, or with `milestone` rename or move one; then `expected` holds the `name` and `date` you last read of the fields it changes. A top-level project holds at most one milestone a week. See [Projects, access and milestones](#projects-access-and-milestones) and [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_milestone` | Delete a `milestone` of a `project`. `expected` holds the `name` and `date` you last read, either or both. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_team` | Without `team_id`, create a team called `name` (at most 80 characters, organization admins only); with `team_id`, rename it (an organization admin or a leader of the team), and then `expected` holds the `name` you last read. Answers the team as `list_teams` lists it, `{id, name, member_count}`, with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
@@ -1663,8 +1694,8 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `get_task` | One task with full description and reporter, assignee and reviewer, `progress` for a group, `delay` and `last_comment_at`, plus its `labels`, whether you follow it (`following`), the first 50 of each of its `subtasks`, `links`, `followers` and `attachments` (with download links), each with its cursor before it (`subtasks_next_cursor` and so on, `null` when the list ends there, and `has_more_subtasks` when the subtasks go on), and, for a group, `group_remaining_hours` (see [Task results](#task-results)); `ref` is `QN-482`, `482`, or a uuid. It resolves archived tasks too (`archived_at` is non-null on them) |
 | `list_task_related` | One page of one of a task's lists, `list` being `subtasks`, `links`, `followers` or `attachments`, as `{next_cursor, <list>}` with the rows of `get_task`'s same list, in its order, `limit` of them (50 by default, at most 200). Pass `get_task`'s `<list>_next_cursor`, or the page's `next_cursor`, as `cursor` with the same `ref` and `list` until it is `null`. An archived group's subtask page can hold fewer rows than `limit`, or none, while `next_cursor` is set. `offset` is refused unless `0`. Download links are minted for the page's files alone. See [Task results](#task-results) |
 | `list_comments` | The task's newest comments, oldest first, with author and edit attribution. `limit` (50 by default, at most 50) caps how many, and `before`, a comment's `id`, reads the comments posted before it. See [Comments, inbox and following](#comments-inbox-and-following) |
-| `add_comment` | Comment on a task **as yourself** (the credential's user is the pinned author); markdown body of at most 20,000 characters; returns the comment `id`, task reference as `task`, and `created_at`; leaves no activity row, because the comment is its own feed entry. A task holds at most 1,000 comments, and you post at most 60 on one task in any 60 seconds (see [Comments, inbox and following](#comments-inbox-and-following)) |
-| `create_task` | New task in a sub-project you can write to; `project` names it directly, or names a meta with `sub_project` naming one of ITS subs. Another project's sub-project is a hard error; move a task later with `update_task`. `parent` (a task ref) makes it a subtask; you need Edit access on the parent's project, because the parent becomes a group, and the parent must be in the same sub-project. `start_week` and `end_week` plan it (week starts, both or neither), and `paused` holds it. Optional `reporter_id` is a user returned by `list_project_users`; omission defaults it to the credential's user. `null` is refused, and the reporter cannot be changed after creation. Optional `reviewer_id` follows the `assignee_id` rule. Created straight into `review`, the task gets its project's review time as `remaining_hours` unless the call sends hours. `title` holds at most 255 characters and `description` 20,000 (see [Limits](#limits)). Returns `id` and `key` |
+| `add_comment` | Comment on a task **as yourself** (the credential's user is the pinned author); markdown body of at most 20,000 characters, in which a mention is written as `@[Name](user:<user id>)`, while a plain @name, or a mention inside a code span or a fenced block, is only text; returns the comment `id`, task reference as `task`, and `created_at`; leaves no activity row, because the comment is its own feed entry. A task holds at most 1,000 comments, and you post at most 60 on one task in any 60 seconds (see [Comments, inbox and following](#comments-inbox-and-following)) |
+| `create_task` | New task in a sub-project you can write to; `project` names it directly, or names a meta with `sub_project` naming one of ITS subs. Another project's sub-project is a hard error; move a task later with `update_task`. `parent` (a task ref) makes it a subtask; you need Edit access on the parent's project, because the parent becomes a group and loses its own `remaining_hours`, and the parent must be in the same sub-project. `start_week` and `end_week` plan it (week starts, both or neither), and `paused` holds it. Optional `reporter_id` is a user returned by `list_project_users`; omission defaults it to the credential's user. `null` is refused, and the reporter cannot be changed after creation. Optional `reviewer_id` follows the `assignee_id` rule. Created straight into `review`, the task gets its project's review time as `remaining_hours` unless the call sends hours. `title` holds at most 255 characters and `description` 20,000 (see [Limits](#limits)). Returns `id` and `key` |
 | `update_task` | Patch title/description/status/priority/assignee/reviewer/due date/plan weeks/remaining hours/paused (`paused: true` holds work; only a To Do, In Progress or In Review task without subtasks can be paused, and a move to Done or Backlog resumes it), plus `archived: true/false` to archive/restore (archiving carries the subtasks along; restoring surfaces the parent chain, and a subtask whose parent already has 100 active subtasks comes back without it) and `archive_reason`, posted as your comment when the call archives the task, which the comment limits can refuse, archiving nothing. It also moves the task (`project`, `sub_project`; its subtasks move along, and a subtask must leave its parent in the same call or get one in the destination), sets or clears its parent (`parent`, `null` detaches) and adds or removes labels (`add_labels`, `remove_labels`, label ids or names). See [Moving, parents and labels](#moving-parents-and-labels). The reporter is immutable: any `reporter_id` argument, including `null` or the current reporter, is refused before any other field is changed. `title` holds at most 255 characters, `description` 20,000 and `archive_reason` 500 (see [Limits](#limits)). The result's `updated` lists the fields you sent (`parent_id` for `parent`, `project_id` for a move, `labels` for label changes, and `archived_at` for a toggle), never a value the server set on its own, such as the review time. `expected` holds what you last read of the fields the call changes, keyed as `get_task` reads them, with `parent_id` for `parent` and `project_id` for a move. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_task` | Move a task to Deleted items with its comments, attachments, links, labels and follows; its subtasks become top-level tasks, the active ones at once and the archived ones a moment later, and their followers hear of it moments later; its inbox messages are deleted. A person can restore it in the app for 30 days, and no tool restores. A restore does not bring the subtasks back under it. Answers `{deleted: true, key}` |
 | `set_task_link` | Add (`linked: true`) or remove (`linked: false`) the link between `ref` and `other`, with `kind` `blocks`, `blocked_by` or `relates` as seen from `ref`. Two tasks share at most one link. It needs read access to both tasks and Edit access on either, the app's rule. Adding the link that exists, or removing one that does not, changes nothing; `changed` in the result says whether the call did. A different link between the same tasks is refused with `these tasks are already linked`. A task is an end of at most 100 links, and a new link to a full task is refused naming it, such as `QN-9 already has 100 links, the most a task can have. Remove one of its links first.`. `get_task` lists the first links, and `list_task_related` the rest |
@@ -1676,11 +1707,11 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `attach_text_file` | Attach text you write yourself, such as notes, a CSV table or a log, to the task `ref` as a file called `name`, with an optional `content_type` (`text/plain; charset=utf-8` by default). Qivo stores `text` as UTF-8, at most 256 KiB and within the organization's per-file limit. It needs Edit access to the task's project and answers the attachment as `get_task` lists it |
 | `list_task_activity` | The task's newest history, at most 500 rows, oldest first, as the task window's Activity shows it: `id`, `created_at`, `actor_id`, `actor_name`, `verb` and `detail`. `before` (a row's `id`) reads the rows before it. See [Task activity](#task-activity) |
 | `get_workload` | Each person's planned hours per week from the week holding `from_week` (default this week) for `weeks` weeks (1 to 52, default 8), optionally limited to one `project`, one page of people in name order (`limit` 1 to 200, 50 by default), paged with `cursor` until `next_cursor` is `null`, or one `person` alone, a user id or `me` for yourself. See [Workload](#workload) |
-| `update_comment` | Replace a comment's `body` (at most 20,000 characters); `comment` is its `id` from `list_comments`. The comment's author may, and so may a lead of the task's project. `expected` holds the `body` you last read. See [Comments, inbox and following](#comments-inbox-and-following) and [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
+| `update_comment` | Replace a comment's `body` (at most 20,000 characters); `comment` is its `id` from `list_comments`. A mention is written as in `add_comment`. The comment's author may, and so may a lead of the task's project. `expected` holds the `body` you last read. See [Comments, inbox and following](#comments-inbox-and-following) and [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_comment` | Delete a comment, by the same rule as `update_comment`. `expected` holds the `body` you last read, because a deleted comment cannot be restored |
 | `list_inbox` | One page of your inbox as `{next_cursor, items}`, one item per active task you can read, latest activity first, with `unread_only`, `include_snoozed`, `limit` (50 by default, at most 200), `cursor` and `offset` (refused unless 0) |
 | `update_inbox` | `read`, `unread`, `remove` or `snooze` your items about `tasks`, or with `all: true` mark every item read or remove every read item. `snooze` takes `until` |
-| `set_following` | Follow a task (`following: true`) or stop following it |
+| `set_following` | Follow a task (`following: true`) or stop following it. It changes only your own following; in the app's Subscribers list, the lead of the task's project, or an organization admin who can see the task, adds or removes other followers |
 | `update_user` | Set a user's `plannable_hours`. Allowed for an **organization admin**, or a **leader of a team that person belongs to**. Nobody else may, your own account included. An agent is never an organization admin (0100/0102) and never leads a team (only people do), so a leaked agent key cannot rewrite the organization's capacity plan. The database decides (0094), so a refusal here is the same refusal the app gives; the value is a **whole number of hours**, 1 to 168, and the schema turns a fraction away (0095). It applies to **people only**. An agent has no plannable week and cannot be given one (0103, "an agent has no plannable week, because its capacity is unbounded"), refused by the tool and by the RPC underneath. Qivo checks a team leader against at most 256 of the person's teams in one request, so a leader setting the hours of a person in more teams is refused with "Qivo could not finish checking this person's teams in one request. Ask an organization admin to change these hours." `expected` holds the `plannable_hours` you last read. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 
 ### Tool annotations
@@ -3165,7 +3196,8 @@ Following needs only read access to the task, and the result's `changed`
 is `false` when nothing changed. Followers receive the task's updates in
 their inbox. Qivo also makes you follow a task when you are assigned or
 handed it, mentioned on it or comment on it. You can change only your own
-follow. A task has at most 100 followers. Following one that has 100 is
+follow; in the app's Subscribers list, the lead of the task's project, or an
+organization admin who can see the task, adds or removes other followers. A task has at most 100 followers. Following one that has 100 is
 refused with `this task already has 100 followers, the most a task can
 have. Someone must unfollow it first.`, and a comment or a mention there adds no follower, though the
 mention still notifies. A new assignee or reviewer still becomes a follower.
@@ -3478,8 +3510,9 @@ Mentions (0074/0075/0114): description and comment markdown may carry the
 app's mention form — `@[Display Name](user:<profile uuid>)` (uuids from
 `list_users`; the label may not contain square brackets, and mention
 syntax inside code spans or fenced blocks renders literally and does not
-notify). A mention delivers an inbox message to that user, and any task
-change or comment messages everyone **subscribed** to that task —
+notify). A mention delivers an inbox message to that user when they can
+see the task, and any task change or comment messages everyone
+**subscribed** to that task —
 attributed to **you**, the credential's user, exactly like the same edit in
 the app (never to yourself). Since 0114 that is the whole rule: subscribers,
 not "the assignee", who is simply subscribed by having been assigned. Being

@@ -770,7 +770,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
       name: 'update_comment',
       title: 'Edit comment',
       description:
-        "Replace a comment's markdown `body`. `comment` is the comment's id from list_comments. You may edit your own comments, and a project lead any comment in the project. People the edit newly mentions are notified. " +
+        "Replace a comment's markdown `body`. `comment` is the comment's id from list_comments. You may edit your own comments, and a project lead any comment in the project. A mention message goes only to people the edit newly mentions. " +
         EXPECTED_SENTENCE,
       inputSchema: {
         type: 'object',
@@ -780,6 +780,8 @@ export const DISCUSSION_TOOLS: McpTool[] = [
             type: 'string',
           },
           body: {
+            description:
+              'Markdown. A mention is written as `@[Name](user:<user id>)`; a plain @name, or a mention inside a code span or a fenced block, is only text.',
             type: 'string',
             minLength: 1,
             maxLength: LIMITS.comment.max,
@@ -931,7 +933,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
     def: {
       name: 'set_following',
       title: 'Follow task',
-      description: `Follow a task (\`following: true\`) to receive its updates in your inbox, or stop following it. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. A task has at most ${LIMITS.followers.max} followers, so following one that has ${LIMITS.followers.max} is refused. get_task shows \`following\` and the first followers, and list_task_related the rest.`,
+      description: `Follow a task (\`following: true\`) to receive its updates in your inbox, or stop following it. It changes only your own following; in the app's Subscribers list, the lead of the task's project, or an organization admin who can see the task, adds or removes other followers. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. A task has at most ${LIMITS.followers.max} followers, so following one that has ${LIMITS.followers.max} is refused. get_task shows \`following\` and the first followers, and list_task_related the rest.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',

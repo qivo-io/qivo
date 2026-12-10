@@ -284,7 +284,7 @@ export const TOOLS: McpTool[] = [
       name: 'get_me',
       title: 'Who am I',
       description:
-        'Your own user, your organization\'s settings (calendar, upload limit, who may create projects), whether billing has paused changes, and this credential\'s kind and access (`read` or `write`). Call it when you need one of these, such as your user id, the first day of the week or whether you can make changes. Your own tasks need no call first, because list_tasks takes "me".',
+        'Your own user, your organization\'s settings (calendar, upload limit, who may create projects), whether billing has paused changes, and this credential\'s kind and access (`read` or `write`). Call it when you need one of these, such as your user id, the first day of the week (`organization.week_start`, 0 Sunday to 6 Saturday) or whether you can make changes. Your own tasks need no call first, because list_tasks takes "me".',
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -658,7 +658,7 @@ export const TOOLS: McpTool[] = [
       name: 'get_task',
       title: 'Get task',
       description:
-        "One task with its full description, its labels, whether you follow it (`following`), and the first 50 of each of its subtasks, links, followers and attachments (with 10-minute download links), each list with its cursor before it (`subtasks_next_cursor`, `links_next_cursor`, `followers_next_cursor`, `attachments_next_cursor`), null when the list ends there; pass a cursor to list_task_related for the rest. For a group (`is_group: true`, whose stored status is dormant) it has `group_remaining_hours`, which, like `progress`, covers the whole subtree, not the first page. Includes reporter (`reporter_id`, `reporter_name`), assignee (`assignee_id`, `assignee_name`) and reviewer (`reviewer_id`, `reviewer_name`); while a task is in `review` with a reviewer set, it is the reviewer's to act on, and `owner_id` names whose work it is. `parent_id` names the task's parent, which is in the task's own sub-project, or is null for a task without one. `ref` is a task ID like QN-482 (bare 482 works too) or a uuid. Task IDs are org-wide, permanent, and survive moves. Resolves archived tasks too (archived_at is non-null on them). It also has `progress` for a group, `delay` (the projected delay when its project tracks it; its `status` is `unavailable` when the owner's other open work is too large to read in one request) and `last_comment_at`.",
+        "One task with its full description, its labels, whether you follow it (`following`), and the first 50 of each of its subtasks, links, followers and attachments (with 10-minute download links), each list with its cursor before it (`subtasks_next_cursor`, `links_next_cursor`, `followers_next_cursor`, `attachments_next_cursor`), null when the list ends there; pass a cursor to list_task_related for the rest. For a group (`is_group: true`, whose stored status is dormant) it has `group_remaining_hours`, which, like `progress`, covers the whole subtree, not the first page. Includes reporter (`reporter_id`, `reporter_name`), assignee (`assignee_id`, `assignee_name`) and reviewer (`reviewer_id`, `reviewer_name`); while a task is in `review` with a reviewer set, it is the reviewer's to act on, and `owner_id` names whose work it is. `parent_id` names the task's parent, which is in the task's own sub-project, or is null for a task without one. `ref` is a task ID like QN-482 (bare 482 works too) or a uuid. Task IDs are org-wide, permanent, and survive moves. Resolves archived tasks too (archived_at is non-null on them). It also has `progress` for a group, `delay` (the projected delay when its project tracks it; its `status` `ok`, `behind` or `late` is what the app names On track, Behind plan and Late, and it is `unavailable` when the owner's other open work is too large to read in one request) and `last_comment_at`.",
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -727,6 +727,8 @@ export const TOOLS: McpTool[] = [
             type: 'string',
           },
           body: {
+            description:
+              'Markdown. A mention is written as `@[Name](user:<user id>)`; a plain @name, or a mention inside a code span or a fenced block, is only text.',
             type: 'string',
             minLength: 1,
             maxLength: LIMITS.comment.max,
@@ -748,7 +750,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'create_task',
       title: 'Create task',
-      description: `Create a task in a sub-project you can write to. \`project\` is a project number, a key like ENC, or a uuid; when it names a type "meta" project, \`sub_project\` must name one of ITS sub-projects. A task is never created under another project's sub-project (create it in the right project, or move it later with update_task). \`parent\` (a task ref) makes it a subtask of that task; the parent must be in the same sub-project. A task has one level of subtasks, at most ${LIMITS.subtasks.max} active ones (archived subtasks do not count): the parent cannot be a subtask itself, nor have ${LIMITS.subtasks.max} active subtasks already. \`start_week\` and \`end_week\` plan it as week starts in YYYY-MM-DD, both or neither. Description is markdown. \`reporter_id\` attributes the task to a real Qivo user who can see the destination project; omit it to use your authenticated user. Null is not accepted, and the reporter cannot be changed after creation. A non-null \`assignee_id\` must name an active Qivo user with effective Edit or Lead permission on the destination project; use \`list_project_users\` and select a row with \`assignable: true\`. \`reviewer_id\` follows the same rule as \`assignee_id\` (a row with \`assignable: true\`); null clears it; a task with subtasks takes no reviewer. A task that enters \`review\`, created there or moved there, gets its project's review time as \`remaining_hours\` (${DEFAULT_REVIEW_HOURS} hours unless the project sets another) unless the same call sends a non-null \`remaining_hours\`; leaving \`review\` keeps whatever is left.`,
+      description: `Create a task in a sub-project you can write to. \`project\` is a project number, a key like ENC, or a uuid; when it names a type "meta" project, \`sub_project\` must name one of ITS sub-projects. A task is never created under another project's sub-project (create it in the right project, or move it later with update_task). \`parent\` (a task ref) makes it a subtask of that task; the parent must be in the same sub-project, becomes a group and loses its own \`remaining_hours\`. A task has one level of subtasks, at most ${LIMITS.subtasks.max} active ones (archived subtasks do not count): the parent cannot be a subtask itself, nor have ${LIMITS.subtasks.max} active subtasks already. \`start_week\` and \`end_week\` plan it as week starts in YYYY-MM-DD, both or neither. Description is markdown. \`reporter_id\` attributes the task to a real Qivo user who can see the destination project; omit it to use your authenticated user. Null is not accepted, and the reporter cannot be changed after creation. A non-null \`assignee_id\` must name an active Qivo user with effective Edit or Lead permission on the destination project; use \`list_project_users\` and select a row with \`assignable: true\`. \`reviewer_id\` follows the same rule as \`assignee_id\` (a row with \`assignable: true\`); null clears it; a task with subtasks takes no reviewer. A task that enters \`review\`, created there or moved there, gets its project's review time as \`remaining_hours\` (${DEFAULT_REVIEW_HOURS} hours unless the project sets another) unless the same call sends a non-null \`remaining_hours\`; leaving \`review\` keeps whatever is left.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -1213,15 +1215,14 @@ const CACHE_HINTS = { ttlMs: 3600000, cacheScope: 'private' }
 const INSTRUCTIONS = [
   'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',
   '- owner_id "me" with that status lists what is yours to act on now, reviews included. You need no get_me call and no project for either, and "me" is the user this credential acts as.',
-  '- The statuses are backlog, todo, progress, review and done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
+  '- The statuses are backlog, todo, progress, review and done, which the app names Backlog, To Do, In Progress, In Review and Done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
   '- To find a task by its words, call list_tasks with search. It searches every project you can read that is not archived, and project narrows it to one.',
   '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
   '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
   '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
   "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
-  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying.',
+  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An agent key can make changes once an organization admin makes its agent an active Standard user.',
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
-  '- The guide for agents is https://qivo.io/skill.md.',
 ].join('\n')
 
 const withCors = (extra: Record<string, string>): Headers => new Headers({ ...CORS, ...extra })

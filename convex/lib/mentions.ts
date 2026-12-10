@@ -1,28 +1,28 @@
-/* The mentions in a task description or comment, read the same way by the
- * server's notify fan-out (model/messages.ts) and the app's save-time check.
- * It imports only the import-free registry, so the app can import it too. */
+/* The mentions in a task description or comment, for the server's
+ * notifications (model/messages.ts), its mention limit and the app's
+ * save-time check. They are the mention nodes of the app's own parse
+ * (lib/md.ts), so a text notifies exactly the people the app shows as
+ * mentioned. A separate reading, such as a regular expression, disagrees
+ * with the parser on code spans, fences and escapes. lib/md.ts imports
+ * only lib/limits.ts, so the app can import this module too. */
 
 import { LIMITS } from './limits'
-
-/* extract_mentions (0075:34-49 — the survey quotes 0074's obsolete regex).
- * Code contexts are stripped first (the dialect renders them literally):
- * ``` fences to the closer or EOF, then single-line backtick spans. Then
- * `@[label](user:uuid)` — case-INSENSITIVE (USER: matches, uppercase hex
- * folds), label charset [^][]* (no brackets), dest padding by spaces/tabs.
- * A plain [x](user:...) link is NOT a mention. */
-const FENCE_RE = /```[\s\S]*?(```|$)/g
-const SPAN_RE = /`[^`\n]*`/g
-const MENTION_RE =
-  /@\[[^\][]*\]\([ \t]*user:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]*\)/gi
+import { type MdInline, parseMd } from './md'
 
 /** The distinct uuids `text` mentions, lowercase, in order, at most `max`
  * of them. */
 export function mentionIds(text: string, max = Infinity): string[] {
-  const stripped = (text ?? '').replace(FENCE_RE, ' ').replace(SPAN_RE, ' ')
   const seen = new Set<string>()
-  for (const match of stripped.matchAll(MENTION_RE)) {
-    if (seen.size >= max) break
-    seen.add(match[1].toLowerCase())
+  const walk = (nodes: readonly MdInline[]) => {
+    for (const node of nodes) {
+      if (seen.size >= max) return
+      if (node.t === 'mention') seen.add(node.id)
+      else if ('children' in node) walk(node.children)
+    }
+  }
+  for (const block of parseMd(text)) {
+    if ('children' in block) walk(block.children)
+    else if ('items' in block) for (const item of block.items) walk(item)
   }
   return [...seen]
 }
