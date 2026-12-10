@@ -79,14 +79,16 @@ export function OAuthConnect({
       if (callback.protocol === 'http:' || callback.protocol === 'https:') setReturning(true)
       else if (!accept) setFinished('declined')
       else {
-        // An app can register a callback with a query of its own, which the
-        // provider keeps, so only what the provider added says how this ended.
+        // An app can register a callback with a query of its own. The provider
+        // sets the code in it and appends an error to it, so the callback holds
+        // a code after an approval, and one more error than the app registered
+        // after a failure.
         const registered = new URL(
           new URLSearchParams(context.oauthQuery).get('redirect_uri') ?? callback,
         ).searchParams
-        const added = (name: string) =>
-          callback.searchParams.getAll(name).length - registered.getAll(name).length
-        setFinished(added('code') > 0 && added('error') === 0 ? 'approved' : 'failed')
+        const errorAdded =
+          callback.searchParams.getAll('error').length > registered.getAll('error').length
+        setFinished(callback.searchParams.has('code') && !errorAdded ? 'approved' : 'failed')
       }
     } catch {
       setError('Check your connection, then try again.')

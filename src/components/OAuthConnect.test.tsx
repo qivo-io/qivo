@@ -120,16 +120,21 @@ describe('the line that says where the connection returns', () => {
   })
 })
 
-/* What the server answers a decision: Better Auth's callback, the registered
-   redirect URI with `result` added to its query, which its client then
-   opens. */
-const decided = (registered: string, result: string) => ({
-  data: {
-    redirect: true,
-    url: `${registered}${registered.includes('?') ? '&' : '?'}${result}&state=s`,
-  },
-  error: null,
-})
+/* What the server answers a decision, built as Better Auth's provider builds
+   the callback from the registered redirect URI, which its client then
+   opens: an approval sets `code`, replacing one the app registered, and a
+   refusal or failure appends `error` after the app's own query. */
+function decided(registered: string, result: string) {
+  const callback = new URL(registered)
+  if (result === 'code') {
+    callback.searchParams.set('code', 'c')
+    callback.searchParams.set('state', 's')
+  } else {
+    const added = `${result}&error_description=d&state=s`
+    callback.search = callback.search ? `${callback.search}&${added}` : added
+  }
+  return { data: { redirect: true, url: callback.href }, error: null }
+}
 
 const APPROVED = [
   'Approved. Go back to Example App to finish connecting.',
@@ -143,15 +148,15 @@ const FAILED = [
 
 describe('the connect page after a decision that opens an app on this device', () => {
   it.each([
-    ['Connect', APP_CALLBACK, 'code=c', APPROVED],
+    ['Connect', APP_CALLBACK, 'code', APPROVED],
     ['Cancel', APP_CALLBACK, 'error=access_denied', DECLINED],
     // an approval the server turned into an error, which the app receives
     ['Connect', APP_CALLBACK, 'error=invalid_target', FAILED],
     // an app whose registered callback holds a code or an error of its own
     ['Cancel', `${APP_CALLBACK}?code=own`, 'error=access_denied', DECLINED],
     ['Connect', `${APP_CALLBACK}?code=own`, 'error=invalid_target', FAILED],
-    ['Connect', `${APP_CALLBACK}?code=own`, 'code=c', APPROVED],
-    ['Connect', `${APP_CALLBACK}?error=`, 'code=c', APPROVED],
+    ['Connect', `${APP_CALLBACK}?code=own`, 'code', APPROVED],
+    ['Connect', `${APP_CALLBACK}?error=`, 'code', APPROVED],
     ['Connect', `${APP_CALLBACK}?error=`, 'error=invalid_target', FAILED],
   ])(
     'after %s for %s answered %s says how the request ended and leaves no control',
@@ -186,7 +191,7 @@ describe('the connect page after a decision that opens an app on this device', (
   )
 
   it('keeps a web address on its way back, held, until the browser leaves', async () => {
-    consent.mockResolvedValueOnce(decided(WEB_CALLBACK, 'code=c'))
+    consent.mockResolvedValueOnce(decided(WEB_CALLBACK, 'code'))
     await render(vi.fn())
     await act(async () => button('Connect').click())
     await vi.waitFor(() =>
