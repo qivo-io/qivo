@@ -6,8 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type RevealRequest, useReveal } from '@/lib/reveal'
 import { OUT_OF_USE } from '@/lib/viewHidden'
 import { KeptView, ViewKeeper } from './KeptView'
-import { AnchoredPop } from './qivo'
+import { AnchoredPop, Popover as QivoPopover } from './qivo'
+import { Button } from './ui/button'
+import { Input } from './ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
+import { TooltipProvider } from './ui/tooltip'
 
 // the pop comes with the store, which would connect
 vi.mock('@/lib/convex', () => ({
@@ -286,6 +289,58 @@ describe('KeptView', () => {
     await act(async () => {})
     await show(true, 'board', true)
     expect(document.querySelector('[data-menu]')).not.toBeNull()
+  })
+
+  it("marks an open popover's trigger while its content is on the page, also once it shows again, until the closed popover gives focus back", async () => {
+    const menu = (shown: boolean) =>
+      act(async () =>
+        root.render(
+          <TooltipProvider>
+            <KeptView view="kanban" shown={shown} className="view">
+              <QivoPopover
+                button={(_toggle, open) => (
+                  <Button type="button" aria-expanded={open}>
+                    Owner
+                  </Button>
+                )}
+              >
+                {() => <Input aria-label="Find" />}
+              </QivoPopover>
+            </KeptView>
+          </TooltipProvider>,
+        ),
+      )
+    const marked = () =>
+      container.querySelector('[data-popover-wrap]')?.hasAttribute('data-popover-shown')
+    const content = () => document.querySelector('[data-slot="popover-content"]')
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    )
+    await menu(true)
+    const trigger = container.querySelector('button')
+    await act(async () => trigger?.click())
+    expect(content()).not.toBeNull()
+    expect(marked()).toBe(true)
+    await menu(false)
+    // Radix gives focus back for the content the hidden view took away
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(content()).toBeNull()
+    expect(marked()).toBe(false)
+    await menu(true)
+    expect(content()).not.toBeNull()
+    expect(marked()).toBe(true)
+    // the step before Radix gives focus back, from a timer that cannot run
+    // inside a synchronous act
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+    })
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false')
+    expect(marked()).toBe(true)
+    await act(() => vi.waitFor(() => expect(document.activeElement).toBe(trigger)))
+    expect(marked()).toBe(false)
   })
 
   it('does not take a reveal request again that it took before it hid', async () => {

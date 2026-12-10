@@ -355,7 +355,11 @@
    that takes focus from them keeps their room until the press is over
    (data-keep-actions, lib/afterPress): where they share a column with the
    title, the title would take the room back and the rows below would move
-   under the pointer. */
+   under the pointer. An action whose menu or calendar is open keeps their
+   room too (aria-expanded), and so does Reassign until its closed menu has
+   faded out (data-popover-shown), as the panel takes the pointer and focus
+   from the row. Without it the action would leave the place its panel
+   opened at, and Reassign's menu, which follows its button, would jump. */
 .pov-need-actions {
   grid-area: actions;
   position: relative;
@@ -365,7 +369,13 @@
   width: 0;
   overflow: hidden;
 }
-.pov-need:is(:hover, :focus-within, [data-keep-actions]) .pov-need-actions {
+.pov-need:is(
+    :hover,
+    :focus-within,
+    [data-keep-actions],
+    :has([aria-expanded="true"], [data-popover-shown])
+  )
+  .pov-need-actions {
   width: auto;
   overflow: visible;
 }

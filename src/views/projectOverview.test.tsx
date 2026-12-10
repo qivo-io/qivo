@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ForcedOverview } from '../store/overviewStandIn.setup'
 import type { ScopeInfo } from '../store/planner'
 import type { Snapshot } from '../store/plannerFixture.setup'
@@ -133,6 +135,35 @@ const tab = (kind: string) => q(`[data-ov-tab="${kind}"]`)
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-need]')]
 const needsAsked = (board: Awaited<ReturnType<typeof overview>>['board']) =>
   board.server.overview.asked.filter((a) => a.query === 'needs').map((a) => a.args)
+
+/** Puts ProjectOverview.css in the document for the rest of the case, and
+    gives the width it lays out a row's actions at: auto where they keep
+    their room, 0px where they take none. */
+function actionsWidth() {
+  const style = document.createElement('style')
+  style.textContent = readFileSync(join(__dirname, 'overview/ProjectOverview.css'), 'utf8')
+  document.head.append(style)
+  onTestFinished(() => style.remove())
+  return (row: HTMLElement | undefined) => {
+    const actions = row?.querySelector('.pov-need-actions')
+    return actions ? getComputedStyle(actions).width : null
+  }
+}
+
+/** Opens `action`'s panel and moves the pointer onto it, off the row, as
+    the open panel takes focus and the pointer from the row. jsdom matches
+    :hover from the last mouse event, which is the click until then. */
+async function openPanel(action: HTMLElement | null | undefined, panel: string) {
+  await act(async () => {
+    action?.focus()
+    action?.click()
+  })
+  const opened = document.activeElement?.closest(panel)
+  expect(opened, panel).not.toBeNull()
+  await act(async () => {
+    opened?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+  })
+}
 
 describe("a project's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
   it('states the overdue tasks, then says nothing needs attention and what is left once none does', async () => {
@@ -383,6 +414,45 @@ describe("a project's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(rows()).toHaveLength(3)
     expect(document.querySelector('[data-need] [aria-label^="Reassign"]')).toBeNull()
     expect(document.querySelector('[data-need] [aria-label^="Move due date"]')).toBeNull()
+  })
+
+  it("keeps a row's Reassign in place while its menu is open and until the closed menu gives focus back", async () => {
+    await overview(plan)
+    const width = actionsWidth()
+    const [first, second] = rows()
+    await openPanel(
+      second?.querySelector<HTMLElement>('[aria-label^="Reassign"]'),
+      '[data-radix-popper-content-wrapper]',
+    )
+    expect(width(second)).toBe('auto')
+    expect(width(first)).toBe('0px')
+    const reassign = second?.querySelector<HTMLElement>('[aria-label^="Reassign"]')
+    // Radix gives focus back from a timer, which cannot run inside a
+    // synchronous act, so the step before it holds here.
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+    })
+    expect(reassign?.getAttribute('aria-expanded')).toBe('false')
+    expect(second?.contains(document.activeElement)).toBe(false)
+    expect(width(second)).toBe('auto')
+    await act(() => vi.waitFor(() => expect(document.activeElement).toBe(reassign)))
+    expect(width(second)).toBe('auto')
+    act(() => reassign?.blur())
+    expect(width(second)).toBe('0px')
+  })
+
+  it("keeps a row's Move due date in place while its calendar is open", async () => {
+    await overview(plan)
+    const width = actionsWidth()
+    const [first, second] = rows()
+    await openPanel(
+      first?.querySelector<HTMLElement>('[aria-label^="Move due date"]'),
+      '[data-calendar]',
+    )
+    expect(width(first)).toBe('auto')
+    expect(width(second)).toBe('0px')
   })
 })
 
