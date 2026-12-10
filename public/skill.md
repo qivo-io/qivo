@@ -242,7 +242,8 @@ long and changed nothing; send it again, or change less at once if it keeps
 happening` the same way. Nothing was saved, so wait a second and send the
 same request again, and split a change whose time out repeats.
 `internal error` (REST `500`) does not say whether the change was saved, so
-read the task first, as after a lost response.
+first read what the call would have changed, as after a lost response: the
+task, or its comments with `list_comments` after a comment.
 
 When you change something you read earlier, send `expected` with the values
 you read of the fields you change, such as

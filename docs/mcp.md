@@ -1643,10 +1643,10 @@ about what a credential may do.
   flag that decides whether an OAuth connection needs `qivo:write` for the
   tool.
 - `destructiveHint` is `false` for the read tools and for the tools marked as
-  additive, which add a comment, a file or a project and change or remove no
-  task, project, comment or file that exists: `add_comment`,
-  `start_attachment_upload`, `confirm_attachment_upload`, `attach_text_file`
-  and `create_project`. A comment's notices can wake a
+  additive, which add a comment, an upload ticket, a file or a project and
+  change or remove no task, project, comment or file that exists:
+  `add_comment`, `start_attachment_upload`, `confirm_attachment_upload`,
+  `attach_text_file` and `create_project`. A comment's notices can wake a
   snoozed inbox item, as the notices of every change can, and a confirm
   refused because the file is over the organization's limit erases the
   uploaded bytes, which no attachment holds yet. Every other tool is marked
