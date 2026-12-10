@@ -26,14 +26,15 @@ export const tables = {
   /* When a revocation loses its refresh token to a rotation, the provider
    * deletes the access tokens of the client and login, and the refresh tokens
    * of the client and login that Qivo narrows to the connection
-   * (lib/oauthAdapter.ts). The nightly token cleanup finds the rows that
-   * protect nothing any more by the last indexes (oauth.ts deleteSpentTokens). */
+   * (lib/oauthAdapter.ts). Qivo revokes an ended connection's refresh tokens
+   * through the same index (oauth.ts revokeConnectionRefreshTokens). The
+   * nightly token cleanup finds the rows that protect nothing any more by
+   * the last indexes (oauth.ts deleteSpentTokens). */
   oauthAccessToken: generatedTables.oauthAccessToken
     .index('clientId_userId', ['clientId', 'userId'])
     .index('expiresAt', ['expiresAt']),
   oauthRefreshToken: generatedTables.oauthRefreshToken
     .index('clientId_referenceId_userId', ['clientId', 'referenceId', 'userId'])
-    .index('expiresAt', ['expiresAt'])
     .index('revoked', ['revoked']),
 }
 

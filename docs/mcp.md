@@ -497,10 +497,12 @@ Also in December 2026 every OAuth connection began to renew until it is
 deleted or revoked (see [OAuth protocol and
 deployment](#oauth-protocol-and-deployment)). Qivo adds `offline_access` to
 an authorization request that leaves it out, a refresh request that names a
-`scope` keeps renewing, and a refresh token lasts 100 years. A client needs
-no change. A connection approved before then without `offline_access` holds
-no refresh token, so its access still ends with its access token; connecting
-it again gives it renewal.
+`scope` keeps renewing, and a refresh token lasts 100 years from its issue.
+A refresh token issued before then, with its 30-day lifetime, also lasts 100
+years from its issue. A client needs no change. A connection approved before
+then without `offline_access` holds no refresh token, so its access still
+ends with its access token, and one whose refresh token ran out and was
+deleted before then has none left. Connecting either again gives it renewal.
 
 ## Access model: the credential is a user
 

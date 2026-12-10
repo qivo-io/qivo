@@ -66,6 +66,7 @@ import {
   STOPPED,
 } from './lib/namedPages'
 import { nameKey } from './lib/nameKey'
+import { revokeConnectionTokens } from './lib/oauthConnectionEnd'
 import { allWordsMatcher } from './lib/search'
 import { logActivity } from './model/activity'
 import { usageAllowance } from './model/billing'
@@ -1341,6 +1342,7 @@ export const revoke = accessRemovalMutation({
       detail = `a personal token “${row.name}”`
     } else {
       await ctx.db.patch(row._id, { revoked_at: now, revocation_reason: 'admin' })
+      await revokeConnectionTokens(ctx, row)
       detail = `the connection to “${row.client_name}”`
     }
     // Narrated against the owner; only admins read it, in the export

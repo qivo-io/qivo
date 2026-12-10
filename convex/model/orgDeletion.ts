@@ -53,6 +53,7 @@ import { orgRemovalFor } from '../lib/billingAccess'
 import { byId } from '../lib/db'
 import { ORG_REMOVAL_PHASES, type OrgRemovalPhase, type RemovedAccessKind } from '../lib/enums'
 import { require, rule } from '../lib/functions'
+import { revokeConnectionTokens } from '../lib/oauthConnectionEnd'
 import { rechecksOfOrg } from './archiveRechecks'
 import { budgetSpent, REMOVAL_BUDGET, type RemovalBudget, sweep } from './cascade'
 import { clearOrgTrash } from './deletedItems'
@@ -344,6 +345,7 @@ const profilesWithRows = async (ctx: MutationCtx, orgId: string, budget: Removal
               before: async (connection) => {
                 if (connection.approved_at && !connection.revoked_at)
                   await removed('oauth_connections', connection.id)
+                await revokeConnectionTokens(ctx, connection)
               },
             },
           ),

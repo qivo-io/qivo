@@ -135,6 +135,7 @@ import type * as lib_namedPages from "../lib/namedPages.js";
 import type * as lib_numbers from "../lib/numbers.js";
 import type * as lib_oauth from "../lib/oauth.js";
 import type * as lib_oauthAdapter from "../lib/oauthAdapter.js";
+import type * as lib_oauthConnectionEnd from "../lib/oauthConnectionEnd.js";
 import type * as lib_oauthProvider from "../lib/oauthProvider.js";
 import type * as lib_oauthRegistration from "../lib/oauthRegistration.js";
 import type * as lib_orgExport from "../lib/orgExport.js";
@@ -429,6 +430,7 @@ declare const fullApi: ApiFromModules<{
   "lib/numbers": typeof lib_numbers;
   "lib/oauth": typeof lib_oauth;
   "lib/oauthAdapter": typeof lib_oauthAdapter;
+  "lib/oauthConnectionEnd": typeof lib_oauthConnectionEnd;
   "lib/oauthProvider": typeof lib_oauthProvider;
   "lib/oauthRegistration": typeof lib_oauthRegistration;
   "lib/orgExport": typeof lib_orgExport;

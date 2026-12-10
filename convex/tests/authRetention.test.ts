@@ -168,7 +168,7 @@ describe('the spent OAuth token cleanup', () => {
       refresh: (await ctx.db.query('oauthRefreshToken').collect()).map((row) => row._id).sort(),
     }))
 
-  it('deletes expired tokens and refresh tokens revoked over an hour ago, and keeps the rest', async () => {
+  it('deletes expired access tokens and refresh tokens revoked over an hour ago, and keeps the rest', async () => {
     const t = newT()
     const f = await withOrg(t)
     await token(t, 'oauthAccessToken', f.user, { expiresAt: RUN - 1 })
@@ -178,7 +178,6 @@ describe('the spent OAuth token cleanup', () => {
       expiresAt: RUN + HOUR,
       revoked: RUN - 2 * HOUR,
     })
-    await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN - 1 })
     // rotated by a refresh two hours ago, so a revoked refresh token
     await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN + DAY, revoked: RUN - 2 * HOUR })
     const justRotated = await token(t, 'oauthRefreshToken', f.user, {
@@ -186,6 +185,8 @@ describe('the spent OAuth token cleanup', () => {
       revoked: RUN - HOUR + 60_000,
     })
     const liveRefresh = await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN + DAY })
+    // past its stored expiry, which no longer ends a refresh token
+    const pastExpiry = await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN - 1 })
     // rows without an expiry or a revocation time are never taken as spent
     const noExpiry = await token(t, 'oauthRefreshToken', f.user, {})
 
@@ -193,10 +194,10 @@ describe('the spent OAuth token cleanup', () => {
 
     expect(await left(t)).toEqual({
       access: [liveAccess, revokedAccess].sort(),
-      refresh: [justRotated, liveRefresh, noExpiry].sort(),
+      refresh: [justRotated, liveRefresh, pastExpiry, noExpiry].sort(),
     })
     expect(await runRows(t, 'expire_oauth_tokens')).toEqual([
-      { deleted: 3, before: new Date(RUN).toISOString() },
+      { deleted: 2, before: new Date(RUN).toISOString() },
     ])
   })
 
@@ -206,7 +207,7 @@ describe('the spent OAuth token cleanup', () => {
     const f = await withOrg(t)
     for (let i = 0; i < 3; i++) {
       await token(t, 'oauthAccessToken', f.user, { expiresAt: RUN - DAY + i })
-      await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN - DAY + i })
+      await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN + DAY, revoked: RUN - DAY + i })
     }
     const live = await token(t, 'oauthAccessToken', f.user, { expiresAt: RUN + HOUR })
 

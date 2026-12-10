@@ -119,15 +119,14 @@ export const deleteClients = mutation({
  * - An access token that expired before `expiredBefore`. /mcp refuses it
  *   anyway (oauthAccess.ts lookupAccess), and revoking it changes
  *   nothing.
- * - A refresh token that expired before `expiredBefore`. Better Auth refuses
- *   an expired one before it looks at its revocation, so even its replay
- *   detection never reads one.
  * - A refresh token revoked before `revokedBefore`, such as one a refresh
- *   rotated. Qivo's adapter hides a revoked one from Better Auth
- *   (lib/oauthAdapter.ts), and Qivo detects its replay by the hash it keeps
- *   of a used one for 31 days after its use (oauth_credential_uses), so the
- *   row protects nothing.
- * A row without an expiry or a revocation time is kept. */
+ *   rotated or one of a connection that ended (revokeConnectionRefreshTokens).
+ *   Qivo's adapter hides a revoked one from Better Auth (lib/oauthAdapter.ts),
+ *   and Qivo detects its replay by the hash it keeps of a used one for 31
+ *   days after its use (oauth_credential_uses), so the row protects nothing.
+ * A refresh token is never deleted for its stored expiry: Qivo's adapter
+ * renews one until its connection ends, also one stored with an earlier
+ * release's 30-day expiry. */
 export const deleteSpentTokens = mutation({
   args: { expiredBefore: v.number(), revokedBefore: v.number(), numItems: v.number() },
   handler: async (ctx, args) => {
@@ -146,17 +145,38 @@ export const deleteSpentTokens = mutation({
       await remove(
         await ctx.db
           .query('oauthRefreshToken')
-          .withIndex('expiresAt', (q) => q.gt('expiresAt', 0).lt('expiresAt', args.expiredBefore))
-          .take(left),
-      )
-    if (left > 0)
-      await remove(
-        await ctx.db
-          .query('oauthRefreshToken')
           .withIndex('revoked', (q) => q.gt('revoked', 0).lt('revoked', args.revokedBefore))
           .take(left),
       )
     return args.numItems - left
+  },
+})
+
+/** Revokes, as of `now`, the refresh tokens of one OAuth connection that are
+ * not revoked yet, so that deleteSpentTokens deletes them, and answers how
+ * many it revoked. The app runs it whenever a connection ends
+ * (lib/oauthConnectionEnd.ts). A token names its connection as
+ * `referenceId`, and the lookup keeps to that one connection: the same login
+ * and client may hold others that must keep renewing. */
+export const revokeConnectionRefreshTokens = mutation({
+  args: { clientId: v.string(), referenceId: v.string(), userId: v.string(), now: v.number() },
+  handler: async (ctx, args) => {
+    const tokens = await ctx.db
+      .query('oauthRefreshToken')
+      .withIndex('clientId_referenceId_userId', (q) =>
+        q
+          .eq('clientId', args.clientId)
+          .eq('referenceId', args.referenceId)
+          .eq('userId', args.userId),
+      )
+      .collect()
+    let revoked = 0
+    for (const token of tokens)
+      if (token.revoked == null) {
+        await ctx.db.patch(token._id, { revoked: args.now })
+        revoked += 1
+      }
+    return revoked
   },
 })
 

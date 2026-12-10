@@ -9,7 +9,9 @@ export const OAUTH_SCOPES = ['qivo:read', 'qivo:write', 'offline_access']
 export const OAUTH_ACCESS_TOKEN_TTL_SECONDS = 3_600
 /** How long an OAuth refresh token lasts from its issue: 100 years, because
  * Better Auth 1.7 has no setting for one that never expires, and a
- * connection that nobody uses must keep renewing until someone deletes it. */
+ * connection that nobody uses must keep renewing until someone deletes it.
+ * The adapter (lib/oauthAdapter.ts) gives a refresh token stored with a
+ * shorter expiry this lifetime too. */
 export const OAUTH_REFRESH_TOKEN_TTL_SECONDS = 100 * 365 * 86_400
 
 /** `scopes` with offline_access added when it is missing. Every connection

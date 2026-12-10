@@ -120,11 +120,12 @@ export const expireSessions = internalMutation({
 
 /** One step of the nightly OAuth token cleanup. Empty arguments start a run.
  * Each step deletes up to AUTH_EXPIRY.tokens rows that protect nothing any
- * more: first access tokens and refresh tokens that expired before the
- * cutoff, and refresh tokens revoked an access token's lifetime before it
- * (betterAuth/oauth.ts deleteSpentTokens), then the hashes of refresh tokens
- * used REPLAY_HASH_KEEP_MS before it. The audit row counts both. Safe to run
- * twice or beside another run. */
+ * more: first access tokens that expired before the cutoff and refresh
+ * tokens revoked an access token's lifetime before it (betterAuth/oauth.ts
+ * deleteSpentTokens), then the hashes of refresh tokens used
+ * REPLAY_HASH_KEEP_MS before it. A refresh token goes only once a rotation or
+ * the end of its connection revoked it. The audit row counts both. Safe to
+ * run twice or beside another run. */
 export const expireTokens = internalMutation({
   args: runArgs,
   handler: async (ctx, a): Promise<null> => {

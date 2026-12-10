@@ -35,6 +35,7 @@ import type { Doc } from './_generated/dataModel'
 import { internalMutation, type MutationCtx } from './_generated/server'
 import { byId } from './lib/db'
 import { REMOVAL_PHASES, type RemovalPhase } from './lib/enums'
+import { revokeConnectionTokens } from './lib/oauthConnectionEnd'
 import {
   accessRowsRemain,
   budgetSpent,
@@ -116,6 +117,7 @@ const oauthEdge: Edge = {
         .query('oauth_credential_uses')
         .withIndex('by_connection', (q) => q.eq('connection_id', connection.id))
       if (!(await sweep(budget, uses, (use) => ctx.db.delete(use._id)))) return false
+      await revokeConnectionTokens(ctx, connection)
       await ctx.db.delete(connection._id)
       budget.rows -= 1
       budget.bytes -= estimateDocumentBytes(connection)
