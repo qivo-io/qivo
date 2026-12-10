@@ -7,6 +7,7 @@ import { hashPassword } from 'better-auth/crypto'
 import { generateCodeChallenge } from 'better-auth/oauth2'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, components, internal } from '../_generated/api'
+import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
 import { createAuth } from '../auth'
 import * as adapter from '../betterAuth/adapter'
@@ -20,6 +21,7 @@ import { REMOVAL_BUDGET } from '../model/cascade'
 import { notifyIssueUpdate } from '../model/messages'
 import { deleteOrgStep } from '../model/orgDeletion'
 import { touch as touchConnection } from '../oauthAccess'
+import { CONNECTION_END } from '../oauthConnectionEnd'
 import {
   expectRefusal,
   flushWebhookEvents,
@@ -1914,6 +1916,109 @@ describe('the refresh tokens of an ended connection', () => {
       const id = await connectionOf(f, c.access_token)
       expect(await refreshTokensOf(f, id)).toHaveLength(1)
       await end(f)
+      await nightlyCleanup(f)
+      expect(await refreshTokensOf(f, id)).toEqual([])
+    },
+  )
+
+  /** The stored refresh tokens of connection `id` without a revocation time. */
+  const unrevokedOf = async (f: Fx, id: string) =>
+    (await refreshTokensOf(f, id)).filter((row) => row.revoked == null)
+  /** Refreshes `rounds` times from the refresh token of `c`, and answers the
+   * last refresh token. */
+  async function rotate(f: Fx, c: Awaited<ReturnType<typeof connect>>, rounds: number) {
+    let token = c.refresh_token
+    for (let round = 0; round < rounds; round += 1)
+      token = (await tokens(await refresh(f, c.request.clientId, token))).refresh_token
+    return token
+  }
+
+  it('deletes a connection in Settings with the same reads however many refresh tokens its rotations revoked', async () => {
+    const f = await fixture()
+    const fresh = await connect(f)
+    const rotated = await connect(f, WRITE, fresh.request.clientId)
+    const freshId = await connectionOf(f, fresh.access_token)
+    const rotatedId = await connectionOf(f, rotated.access_token)
+    await rotate(f, rotated, 12)
+    expect(await refreshTokensOf(f, rotatedId)).toHaveLength(13)
+    /** The documents the deletion of connection `id` in Settings reads. */
+    const reads = (id: string) =>
+      f.as.run(async (ctx) => {
+        await ctx.runMutation(api.oauthConnections.revoke, { id })
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used
+      })
+    expect(await reads(rotatedId)).toBe(await reads(freshId))
+    expect(await unrevokedOf(f, rotatedId)).toEqual([])
+  })
+
+  it('revokes every refresh token without a revocation time of a connection deleted in Settings, older ones too, a page per transaction', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const id = await connectionOf(f, c.access_token)
+    await rotate(f, c, 3)
+    // A rotation whose answer never reached the client leaves its successor
+    // without a revocation time, older than the tokens of later rotations.
+    // Convex may also hold null for no revocation time.
+    await runInAuth(f.t, async (ctx) => {
+      const rows = (await ctx.db.query('oauthRefreshToken').collect()).filter(
+        (row) => row.referenceId === id && row.revoked != null,
+      )
+      expect(rows).toHaveLength(3)
+      await ctx.db.patch(rows[0]._id, { revoked: undefined })
+      await ctx.db.patch(rows[1]._id, { revoked: null })
+    })
+    expect(await unrevokedOf(f, id)).toHaveLength(3)
+    const page = CONNECTION_END.refreshTokens
+    CONNECTION_END.refreshTokens = 1
+    try {
+      await f.as.mutation(api.oauthConnections.revoke, { id })
+      expect(await unrevokedOf(f, id)).toHaveLength(2)
+      await f.t.finishAllScheduledFunctions(() => {})
+    } finally {
+      CONNECTION_END.refreshTokens = page
+    }
+    expect(await unrevokedOf(f, id)).toEqual([])
+    await nightlyCleanup(f)
+    expect(await refreshTokensOf(f, id)).toEqual([])
+  })
+
+  it.each([
+    {
+      ending: 'revoked',
+      end: (ctx: MutationCtx, row: Doc<'oauth_connections'>) =>
+        ctx.db.patch(row._id, {
+          revoked_at: new Date().toISOString(),
+          revocation_reason: 'deleted',
+        }),
+    },
+    {
+      // as a profile removal does
+      ending: 'deleted',
+      end: (ctx: MutationCtx, row: Doc<'oauth_connections'>) => ctx.db.delete(row._id),
+    },
+  ])(
+    'revokes a refresh token stored after its connection was $ending once the client presents it, so that the nightly cleanup deletes it',
+    async ({ end }) => {
+      const f = await fixture()
+      const c = await connect(f)
+      const id = await connectionOf(f, c.access_token)
+      const successor = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      // The end of the connection commits after the refresh claimed issuance
+      // and before it stored the successor, so it revokes no successor.
+      await f.t.run(async (ctx) => {
+        const row = await ctx.db
+          .query('oauth_connections')
+          .withIndex('by_uuid', (q) => q.eq('id', id))
+          .unique()
+        if (!row) throw new Error('the connection is not stored')
+        await end(ctx, row)
+      })
+      expect(await unrevokedOf(f, id)).toHaveLength(1)
+      for (let attempt = 0; attempt < 2; attempt += 1)
+        await oauthRefusal(await refresh(f, c.request.clientId, successor.refresh_token), [
+          'invalid_grant',
+        ])
+      expect(await unrevokedOf(f, id)).toEqual([])
       await nightlyCleanup(f)
       expect(await refreshTokensOf(f, id)).toEqual([])
     },

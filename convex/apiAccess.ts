@@ -66,7 +66,6 @@ import {
   STOPPED,
 } from './lib/namedPages'
 import { nameKey } from './lib/nameKey'
-import { revokeConnectionTokens } from './lib/oauthConnectionEnd'
 import { allWordsMatcher } from './lib/search'
 import { logActivity } from './model/activity'
 import { usageAllowance } from './model/billing'
@@ -83,6 +82,7 @@ import {
   usageRanked,
 } from './model/billingUsage'
 import { nameKeysReady, profileIndex } from './model/nameKeys'
+import { revokeConnectionTokens } from './oauthConnectionEnd'
 
 const CREDENTIAL_TABLES = ['agent_keys', 'mcp_tokens', 'oauth_connections'] as const
 export type CredentialTable = (typeof CREDENTIAL_TABLES)[number]

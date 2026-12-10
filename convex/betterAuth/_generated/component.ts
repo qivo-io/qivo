@@ -3807,6 +3807,13 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         any,
         Name
       >;
+      expiredRefreshTokens: FunctionReference<
+        "query",
+        "internal",
+        { expiredBefore: number; numItems: number },
+        Array<{ connectionId: string | null; id: string }>,
+        Name
+      >;
       revokeAccessTokens: FunctionReference<
         "mutation",
         "internal",
@@ -3822,8 +3829,26 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       revokeConnectionRefreshTokens: FunctionReference<
         "mutation",
         "internal",
-        { clientId: string; now: number; referenceId: string; userId: string },
-        any,
+        {
+          clientId: string;
+          now: number;
+          numItems: number;
+          referenceId: string;
+          userId: string;
+        },
+        number,
+        Name
+      >;
+      settleExpiredRefreshTokens: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          ended: Array<string>;
+          expiredBefore: number;
+          lifetime: number;
+          live: Array<string>;
+        },
+        number,
         Name
       >;
       unusedClients: FunctionReference<

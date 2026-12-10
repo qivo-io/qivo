@@ -35,7 +35,6 @@ import type { Doc } from './_generated/dataModel'
 import { internalMutation, type MutationCtx } from './_generated/server'
 import { byId } from './lib/db'
 import { REMOVAL_PHASES, type RemovalPhase } from './lib/enums'
-import { revokeConnectionTokens } from './lib/oauthConnectionEnd'
 import {
   accessRowsRemain,
   budgetSpent,
@@ -52,6 +51,7 @@ import { estimateDocumentBytes } from './model/demoMetrics'
 import { recipientItems, stateRows } from './model/inboxItems'
 import { ownerRows } from './model/overviewCounts'
 import { countingOrgOf } from './model/teamCounts'
+import { revokeConnectionTokens } from './oauthConnectionEnd'
 
 /** A row whose last step committed longer ago than this is restarted. */
 export const STALLED_MS = 60_000
@@ -117,7 +117,7 @@ const oauthEdge: Edge = {
         .query('oauth_credential_uses')
         .withIndex('by_connection', (q) => q.eq('connection_id', connection.id))
       if (!(await sweep(budget, uses, (use) => ctx.db.delete(use._id)))) return false
-      await revokeConnectionTokens(ctx, connection)
+      budget.rows -= await revokeConnectionTokens(ctx, connection)
       await ctx.db.delete(connection._id)
       budget.rows -= 1
       budget.bytes -= estimateDocumentBytes(connection)

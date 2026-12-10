@@ -23,9 +23,9 @@ import {
   ORGANIZATION_GONE,
   validateOAuthQuery,
 } from './lib/oauth'
-import { revokeConnectionTokens } from './lib/oauthConnectionEnd'
 import { authorizationHash } from './lib/oauthProvider'
 import { newUuid } from './model/orgs'
+import { revokeConnectionTokens } from './oauthConnectionEnd'
 
 /** A new connection's client name as stored, with its key (schema.ts
  * oauth_connections name_key). */
@@ -241,9 +241,18 @@ export const claimIssuance = internalMutation({
   handler: async (ctx, args) => {
     const row = await byId(ctx, 'oauth_connections', args.id)
     const now = new Date().toISOString()
+    if (!row || row.revoked_at) {
+      // A refresh stores the successor of the token it rotates in a later
+      // mutation than this one, so a revocation or deletion of the
+      // connection between the two finds no successor to revoke. The client
+      // presents that successor next, and this revokes it.
+      await revokeConnectionTokens(
+        ctx,
+        row ?? { id: args.id, client_id: args.clientId, auth_user_id: args.authUserId },
+      )
+      return false
+    }
     if (
-      !row ||
-      row.revoked_at ||
       !row.approved_at ||
       row.auth_user_id !== args.authUserId ||
       row.client_id !== args.clientId ||

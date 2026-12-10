@@ -124,9 +124,10 @@ export const deleteClients = mutation({
  *   Qivo's adapter hides a revoked one from Better Auth (lib/oauthAdapter.ts),
  *   and Qivo detects its replay by the hash it keeps of a used one for 31
  *   days after its use (oauth_credential_uses), so the row protects nothing.
- * A refresh token is never deleted for its stored expiry: Qivo's adapter
- * renews one until its connection ends, also one stored with an earlier
- * release's 30-day expiry. */
+ * A refresh token without a revocation time is not deleted here for its
+ * stored expiry: Qivo's adapter renews one until its connection ends, also
+ * one stored with an earlier release's 30-day expiry. The app looks at the
+ * connection of one past that expiry first (expiredRefreshTokens). */
 export const deleteSpentTokens = mutation({
   args: { expiredBefore: v.number(), revokedBefore: v.number(), numItems: v.number() },
   handler: async (ctx, args) => {
@@ -145,38 +146,123 @@ export const deleteSpentTokens = mutation({
       await remove(
         await ctx.db
           .query('oauthRefreshToken')
-          .withIndex('revoked', (q) => q.gt('revoked', 0).lt('revoked', args.revokedBefore))
+          .withIndex('revoked_expiresAt', (q) =>
+            q.gt('revoked', 0).lt('revoked', args.revokedBefore),
+          )
           .take(left),
       )
     return args.numItems - left
   },
 })
 
-/** Revokes, as of `now`, the refresh tokens of one OAuth connection that are
- * not revoked yet, so that deleteSpentTokens deletes them, and answers how
- * many it revoked. The app runs it whenever a connection ends
- * (lib/oauthConnectionEnd.ts). A token names its connection as
- * `referenceId`, and the lookup keeps to that one connection: the same login
- * and client may hold others that must keep renewing. */
+/** Up to `numItems` refresh tokens without a revocation time, which `read`
+ * takes from an index range that ends in `revoked`. Convex stores a token
+ * without one with no `revoked` field, as the provider writes a new one, or
+ * with null, which the provider's `revoked eq null` matches as well
+ * (@convex-dev/better-auth). */
+async function takeUnrevoked(
+  numItems: number,
+  read: (revoked: undefined | null, numItems: number) => Promise<Doc<'oauthRefreshToken'>[]>,
+) {
+  const tokens: Doc<'oauthRefreshToken'>[] = []
+  for (const revoked of [undefined, null])
+    if (tokens.length < numItems) tokens.push(...(await read(revoked, numItems - tokens.length)))
+  return tokens
+}
+
+/** Revokes, as of `now`, up to `numItems` refresh tokens of one OAuth
+ * connection that have no revocation time, so that deleteSpentTokens deletes
+ * them, and answers how many it revoked. Fewer than `numItems` means none is
+ * left. The app runs it whenever a connection ends
+ * (oauthConnectionEnd.ts). It reads only the tokens it revokes, however
+ * many the connection's rotations revoked before. A token names its
+ * connection as `referenceId`, and the lookup keeps to that one connection:
+ * the same login and client may hold others that must keep renewing. */
 export const revokeConnectionRefreshTokens = mutation({
-  args: { clientId: v.string(), referenceId: v.string(), userId: v.string(), now: v.number() },
+  args: {
+    clientId: v.string(),
+    referenceId: v.string(),
+    userId: v.string(),
+    now: v.number(),
+    numItems: v.number(),
+  },
+  returns: v.number(),
   handler: async (ctx, args) => {
-    const tokens = await ctx.db
-      .query('oauthRefreshToken')
-      .withIndex('clientId_referenceId_userId', (q) =>
-        q
-          .eq('clientId', args.clientId)
-          .eq('referenceId', args.referenceId)
-          .eq('userId', args.userId),
-      )
-      .collect()
-    let revoked = 0
-    for (const token of tokens)
-      if (token.revoked == null) {
-        await ctx.db.patch(token._id, { revoked: args.now })
-        revoked += 1
+    const tokens = await takeUnrevoked(args.numItems, (revoked, numItems) =>
+      ctx.db
+        .query('oauthRefreshToken')
+        .withIndex('clientId_referenceId_userId_revoked', (q) =>
+          q
+            .eq('clientId', args.clientId)
+            .eq('referenceId', args.referenceId)
+            .eq('userId', args.userId)
+            .eq('revoked', revoked),
+        )
+        .take(numItems),
+    )
+    for (const token of tokens) await ctx.db.patch(token._id, { revoked: args.now })
+    return tokens.length
+  },
+})
+
+/** Up to `numItems` refresh tokens without a revocation time whose stored
+ * expiry is before `expiredBefore`, each with the connection it names
+ * (`referenceId`, an app oauth_connections id), or null when it names none.
+ * The app decides by the connection whether to keep one
+ * (settleExpiredRefreshTokens). */
+export const expiredRefreshTokens = query({
+  args: { expiredBefore: v.number(), numItems: v.number() },
+  returns: v.array(
+    v.object({ id: v.id('oauthRefreshToken'), connectionId: v.union(v.string(), v.null()) }),
+  ),
+  handler: async (ctx, args) => {
+    const tokens = await takeUnrevoked(args.numItems, (revoked, numItems) =>
+      ctx.db
+        .query('oauthRefreshToken')
+        .withIndex('revoked_expiresAt', (q) =>
+          q.eq('revoked', revoked).gt('expiresAt', 0).lt('expiresAt', args.expiredBefore),
+        )
+        .take(numItems),
+    )
+    return tokens.map((token) => ({ id: token._id, connectionId: token.referenceId ?? null }))
+  },
+})
+
+/** Deletes each refresh token of `ended`, and gives each of `live` the
+ * expiry Qivo's adapter already hands the provider (lib/oauthAdapter.ts), its
+ * issue plus `lifetime` ms, so that expiredRefreshTokens does not find it
+ * again. Either applies only to a token that still has no revocation time
+ * and an expiry before `expiredBefore`. Answers how many it deleted. */
+export const settleExpiredRefreshTokens = mutation({
+  args: {
+    ended: v.array(v.id('oauthRefreshToken')),
+    live: v.array(v.id('oauthRefreshToken')),
+    expiredBefore: v.number(),
+    lifetime: v.number(),
+  },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    const expired = async (id: Id<'oauthRefreshToken'>) => {
+      const token = await ctx.db.get(id)
+      const expiresAt = token?.expiresAt ?? 0
+      return token && token.revoked == null && expiresAt > 0 && expiresAt < args.expiredBefore
+        ? token
+        : null
+    }
+    let deleted = 0
+    for (const id of args.ended)
+      if (await expired(id)) {
+        await ctx.db.delete(id)
+        deleted += 1
       }
-    return revoked
+    for (const id of args.live) {
+      const token = await expired(id)
+      if (token)
+        await ctx.db.patch(id, {
+          expiresAt: (token.createdAt ?? token._creationTime) + args.lifetime,
+        })
+    }
+    return deleted
   },
 })
 
