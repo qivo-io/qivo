@@ -7,8 +7,8 @@
  * If a tool's wire bytes ever change deliberately, regenerate BOTH pins there
  * first — this file only mirrors them. */
 
-export const SHA_TOOLS_LEGACY = 'c3f9456cfc085ae4a7119dee398c86e6c6252e976449236bf4f3b0ef16896f3c'
-export const SHA_TOOLS_MODERN = '2379bb3f53bec37252027c0f82c5a3ca3f40942b66c8899d5b6e0af0ecef031c'
+export const SHA_TOOLS_LEGACY = '388aa0e13a7fdbc72554e2302e7b1ab02335d237ae8aefd02e966187f63a1e66'
+export const SHA_TOOLS_MODERN = '796258218b912675217d70b1496d1d4b421dda451980b69889c014eb3af06d55'
 
 export const INSTRUCTIONS = [
   'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',

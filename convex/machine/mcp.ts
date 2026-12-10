@@ -193,7 +193,8 @@ import { mcpTeamMissing, TEAM_TOOLS } from './teams'
 /* --------------------------------------------------------------- the tools
  * Each tool is ONE registry entry (machine/registry.ts): its required
  * read/write `access` flag, its `def` and the `run` that calls its internal
- * fn. tools/list answers the defs in this order. Titles, descriptions and
+ * fn. tools/list answers the defs in this order, each with its title repeated
+ * in its annotations. Titles, descriptions and
  * JSON-Schema literals are wire bytes (LLM-facing prose is
  * behavior-load-bearing), with key order preserved and hashes pinned by the
  * transport tests. `run` receives validated wire arguments, so its casts are
@@ -1172,7 +1173,10 @@ export const TOOLS: McpTool[] = [
   ...TEAM_TOOLS,
 ]
 
-const TOOL_DEFS = TOOLS.map((t) => t.def)
+const TOOL_DEFS = TOOLS.map(({ def }) => ({
+  ...def,
+  annotations: { title: def.title, ...def.annotations },
+}))
 const TOOL_INDEX = new Map(TOOLS.map((t) => [t.def.name, t]))
 
 /* ------------------------------------------------------------ wire shells */

@@ -152,8 +152,8 @@ const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', vers
 
 /* sha256 of the current tools/list bytes (legacy data line, id 2; modern
  * whole body, id 3). */
-const SHA_TOOLS_LEGACY = 'c3f9456cfc085ae4a7119dee398c86e6c6252e976449236bf4f3b0ef16896f3c'
-const SHA_TOOLS_MODERN = '2379bb3f53bec37252027c0f82c5a3ca3f40942b66c8899d5b6e0af0ecef031c'
+const SHA_TOOLS_LEGACY = '388aa0e13a7fdbc72554e2302e7b1ab02335d237ae8aefd02e966187f63a1e66'
+const SHA_TOOLS_MODERN = '796258218b912675217d70b1496d1d4b421dda451980b69889c014eb3af06d55'
 
 /* ----------------------------------------------------------------- fixture */
 
@@ -536,6 +536,30 @@ describe('body shape and leg selection', () => {
     expect(modern.status).toBe(200)
     expect(modern.headers.get('Content-Type')).toBe('application/json')
     expect(await sha256hex(await bodyOf(modern))).toBe(SHA_TOOLS_MODERN)
+  })
+
+  test('every tool repeats its title in its annotations on both legs', async () => {
+    const fx = await machineOrg()
+    await mintToken(fx.t, fx.admin, QVT)
+    const legacy = await bodyOf(await post(fx.t, QVT, legacyBody('tools/list', {}, 2)))
+    const modern = await bodyOf(
+      await post(
+        fx.t,
+        QVT,
+        JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', params: { _meta: env() }, id: 3 }),
+        { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/list' },
+      ),
+    )
+    for (const json of [legacy.slice('event: message\ndata: '.length, -2), modern]) {
+      const { tools } = (
+        JSON.parse(json) as {
+          result: { tools: { title: string; annotations: { title?: string } }[] }
+        }
+      ).result
+      const titles = tools.map((tool) => tool.title)
+      expect(titles).toContain('Who am I')
+      expect(tools.map((tool) => tool.annotations.title)).toEqual(titles)
+    }
   })
 
   test('old task tool names are refused on both protocol legs', async () => {

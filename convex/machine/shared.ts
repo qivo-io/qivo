@@ -88,7 +88,7 @@ export const WRITE_CONFLICT_RETRY_AFTER = 1
 /** The provenance an MCP write's activity row carries. */
 export const MCP_PROVENANCE = 'via MCP'
 
-/** The MCP annotations of a tool whose `access` is 'read'. Every tool acts
+/** The MCP annotation hints of a tool whose `access` is 'read'. Every tool acts
  * on Qivo's own data alone, so none is open-world. A webhook delivery that
  * follows a write goes to a receiver the organization subscribed, as for a
  * write in the app, and is not part of the tool's call. */
@@ -99,7 +99,7 @@ export const READS = {
   openWorldHint: false,
 } as const
 
-/** The MCP annotations of a tool whose `access` is 'write'. `destructive`
+/** The MCP annotation hints of a tool whose `access` is 'write'. `destructive`
  * is false only for a tool that adds content and never changes or removes a
  * task, project, comment, file or other content that exists, the inbox
  * notices that every change sends aside, and
