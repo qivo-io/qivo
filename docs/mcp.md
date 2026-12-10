@@ -561,21 +561,35 @@ change, but its model reads the old name until the client refreshes its
 tool list.
 
 In the same month the tool texts and refusals began to name project access
-by the app's levels, **Lead**, **User** and **Viewer**, where they said Edit.
-The descriptions of `list_users`, `list_project_users`, `create_task`,
-`update_task`, `set_task_link`, `set_label`, `set_milestone`,
-`delete_milestone`, `delete_attachment`, `start_attachment_upload` and
-`attach_text_file` now say "User or Lead access" for "Edit access", "Edit
-permission" and "Edit or Lead permission", and `list_users` says "users with
-Viewer access" for "View-only users". The rules are the same. Three refusal
-sentences changed their wording: `user "<id>" needs Edit permission or
-higher on this project to be assigned work` (or `to review work`) now reads
-`user "<id>" needs User or Lead access to this project to be assigned work`,
-`a task can only be assigned to an active user with Edit permission or higher
-on its project` now reads `a task can only be assigned to an active user with
-User or Lead access to its project`, and the refusal of a move that names the
-people on the subtasks now ends `give them User access there, or change who
-works on those subtasks first` where it said `give them Edit access there`.
+by the app's levels, **Lead**, **User** and **Viewer**, where they said Edit
+or View-only. The rules are the same. In the descriptions:
+
+- `list_users`, `list_project_users`, `create_task` and `update_task` say
+  "effective User or Lead access to" where they said "effective Edit or Lead
+  permission on".
+- `set_label`, `delete_attachment`, `start_attachment_upload` and
+  `attach_text_file` say "User or Lead access to" where they said "Edit
+  access to", and `set_milestone` and `delete_milestone` say it where they
+  said "Edit access on".
+- `set_task_link` says "User or Lead access to the project of either" where
+  it said "Edit on either".
+- `list_users` says "users with Viewer access" where it said "View-only
+  users".
+
+Four refusal sentences changed their wording:
+
+- `user "<id>" needs Edit permission or higher on this project to be
+  assigned work`, or `to review work`, now reads `user "<id>" needs User or
+  Lead access to this project to be assigned work`, or `to review work`.
+- `a task can only be assigned to an active user with Edit permission or
+  higher on its project` now reads `a task can only be assigned to an active
+  user with User or Lead access to its project`.
+- `a task can only be reviewed by an active user with Edit permission or
+  higher on its project` now reads `a task can only be reviewed by an active
+  user with User or Lead access to its project`.
+- The refusal of a move that names the people on the subtasks says `give
+  them User access there` where it said `give them Edit access there`.
+
 The tools take the same arguments and refuse the same calls, so a client
 needs no change unless it matched on the old text, and its model reads the
 old descriptions until the client refreshes its tool list.
@@ -1793,7 +1807,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `delete_task` | Move a task to Deleted items with its comments, attachments, links, labels and follows; its subtasks become top-level tasks, the active ones at once and the archived ones a moment later, and their followers hear of it moments later; its inbox messages are deleted. A person can restore it in the app for 30 days, and no tool restores. A restore does not bring the subtasks back under it. Answers `{deleted: true, key}` |
 | `set_task_link` | Add (`linked: true`) or remove (`linked: false`) the link between `ref` and `other`, with `kind` `blocks`, `blocked_by` or `relates` as seen from `ref`. Two tasks share at most one link. It needs read access to both tasks and User or Lead access to the project of either, the app's rule. Adding the link that exists, or removing one that does not, changes nothing; `changed` in the result says whether the call did. A different link between the same tasks is refused with `these tasks are already linked`. A task is an end of at most 100 links, and a new link to a full task is refused naming it, such as `QN-9 already has 100 links, the most a task can have. Remove one of its links first.`. `get_task` lists the first links, and `list_task_related` the rest |
 | `list_labels` | One page of the organization's labels as `{next_cursor, labels}`, each `id`, `name` and `color`, by name in any case, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)) |
-| `set_label` | Without `label`, create a label from `name` (at most 40 characters) and `color` (`#` and six hex digits); this needs an organization admin, or a user (person or agent) with the User organization role and User or Lead access to a top-level project. When the caller's own project access, teams and led projects are too many to read in one request, the create is refused with `you belong to too many projects and teams for Qivo to check in one request whether you may create labels; an organization admin can create this label` and creates nothing. With `label` (an id or name), rename or recolor that label; only organization admins may, as on the app's Labels settings page, and `expected` holds the `name` and `color` you last read of the fields it changes. Returns the label with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
+| `set_label` | Without `label`, create a label from `name` (at most 40 characters) and `color` (`#` and six hex digits); this needs an organization admin, or a user (person or agent) with the Standard user role and User or Lead access to a top-level project. When the caller's own project access, teams and led projects are too many to read in one request, the create is refused with `you belong to too many projects and teams for Qivo to check in one request whether you may create labels; an organization admin can create this label` and creates nothing. With `label` (an id or name), rename or recolor that label; only organization admins may, as on the app's Labels settings page, and `expected` holds the `name` and `color` you last read of the fields it changes. Returns the label with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_attachment` | Delete a file attached to the task `ref`; `attachment` is an id from the `attachments` of `get_task` or `list_task_related`. It needs User or Lead access to the task's project, as in the app, and leaves description images (`inline: true`) to the app. See [Attachments](#attachments) |
 | `start_attachment_upload` | Start attaching a file to the task `ref`, given its `name` (1 to 255 characters), its exact `size` in bytes and an optional `content_type`. Answers `ticket`, an `upload_url` that stores one file and `expires_at`, an hour on. Send exactly `size` bytes to `upload_url`, then call `confirm_attachment_upload`. It needs User or Lead access to the task's project. See [Attachments](#attachments) |
 | `confirm_attachment_upload` | Attach the file sent to `upload_url`, given the task `ref`, the `ticket` and the `storageId` the upload answered as `storage_id`. Only the user that started the upload can confirm it, for the same task, and the file attaches once. A confirm sent again with the same `ticket` and `storage_id` answers the same attachment, and any other ticket is refused. Answers the attachment as `get_task` lists it |

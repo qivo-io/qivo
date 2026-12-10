@@ -24,7 +24,7 @@ Use the operating guide to choose between MCP, REST and the browser. Authenticat
 
 - [Finding your way around](https://qivo.io/docs/finding-your-way-around/): Navigate the planner, search and open shared task links.
 - [The task window](https://qivo.io/docs/the-task-window/): Descriptions, status, assignees, remaining hours, planning, subtasks and relationships.
-- [Working together](https://qivo.io/docs/working-together/): Comments, mentions, subscriptions and the inbox.
+- [Working together](https://qivo.io/docs/working-together/): Comments, mentions, following tasks and the inbox.
 - [Access model](https://qivo.io/docs/who-sees-what-the-access-model/): Organization roles, project access, viewers and guests.
 
 ## Plan and track work

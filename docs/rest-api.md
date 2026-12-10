@@ -1371,8 +1371,9 @@ never learns anything about the person it names. An otherwise eligible user
 who cannot see the task's project answers
 `user "<uuid>" has no access to this project`.
 
-Existing assignments survive a downgrade to View, an organization Viewer
-role or a switched-off account; updates that omit `assignee_id` preserve them.
+Existing assignments survive a downgrade to Viewer access, an organization
+Viewer role or a switched-off account; updates that omit `assignee_id`
+preserve them.
 Sending the task's current `assignee_id` again is not a change and passes
 even when that person is no longer eligible, as in the app. Any other non-null
 `assignee_id` requires current eligibility. Reviewers follow the same rules.
@@ -2291,9 +2292,9 @@ array must now read `labels` and follow `next_cursor` until it is `null`.
 Names are trimmed, at most 40 characters (`a label name must be at most 40
 characters. Shorten it.`) and unique in the organization in any case. A
 color is `#` followed by six hex digits; a label stored before that rule
-reads as `#8A8F98`. Creating a label needs an organization admin,
-or a person or agent with the User organization role and User or Lead access to a top-level
-project (a sub-project alone is not enough), and answers `201`; it
+reads as `#8A8F98`. Creating a label needs an organization admin, or a
+person or agent with the Standard user role and User or Lead access to a
+top-level project (a sub-project alone is not enough), and answers `201`; it
 writes a `created label` activity row with the provenance. Qivo checks
 that rule by reading the caller's own project access, teams and the
 projects they lead. When those are too many to read in one request, the
