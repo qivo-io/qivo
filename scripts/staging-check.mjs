@@ -3712,7 +3712,8 @@ async function deletedLeft(tag) {
  *  Given `purged`, which a completed run passes once its own check deleted
  *  its Deleted items for good and found none left (purgeDeletedCheck), it
  *  reads Deleted items neither to delete nor to look, unless it removed
- *  something before them, which can have gone there. A deployment whose
+ *  something before them, which can have gone there, or a step before them
+ *  failed, whose delete can have reached the server. A deployment whose
  *  app has no Deleted items to read (openDeletedItems) gets a NOTE instead,
  *  and its deleted projects and tasks stay there until the deployment's own
  *  expiry.
@@ -3971,7 +3972,7 @@ async function sweep(tag, label, { purged = false } = {}) {
     // the projects and tasks deleted above, and those the run deleted
     // itself, which wait in Deleted items until an admin deletes them for
     // good, through the app alone, so they go without the token too
-    readDeleted = !purged || removed > 0
+    readDeleted = !purged || removed > 0 || problems.length > 0
     if (readDeleted)
       await step('Deleted items', async () => {
         const done = await purgeDeleted(tag, note)
