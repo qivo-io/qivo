@@ -196,7 +196,7 @@ describe('public demo', () => {
 /** The policy every app and operator page gets. Scripts load only from the
  * deployment, plus the inline scripts in app.html and admin.html by hash. */
 const PAGE_POLICY =
-  "script-src 'self' 'sha256-xc/jZrGrOaYb4EJVsGOCgj4b8Gd243bPM2/zmHo0VWQ='; " +
+  "script-src 'self' 'sha256-XeiYcwbGeIFN0fSJ9S2CXzycyDyR8dtZCMXzygvvCLk='; " +
   "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 
 /** The hash source of each inline script in `html`, as the policy names it.
