@@ -210,6 +210,9 @@ artifacts.
 
 ## Contributing
 
+- Report a suspected security vulnerability by email, as
+  [SECURITY.md](SECURITY.md) describes, never in a public issue or pull
+  request.
 - Changes to access control must fail closed.
 - A change to the REST API, MCP or the guide updates `docs/rest-api.md`,
   `docs/mcp.md` or `docs/guide/` in the same change. Guide slugs, headings and

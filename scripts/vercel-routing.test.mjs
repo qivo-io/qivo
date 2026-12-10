@@ -41,6 +41,7 @@ const WEBSITE_FILES = [
   '/marketing/nav.js',
   FONT,
   '/.well-known/microsoft-identity-association.json',
+  '/.well-known/security.txt',
 ]
 const DEPLOYMENT = new Set([...APP_FILES, ...WEBSITE_FILES])
 /** The demo build adds only a root page that sends visitors to /app. */
@@ -151,6 +152,13 @@ describe('one deployment serves the website and the application', () => {
       )
     for (const host of ['evilpreview.qivo.io', 'preview.qivo.io.evil.test'])
       expect(route(config, host, '/').headers['x-robots-tag']).toBeUndefined()
+  })
+
+  // RFC 9116 requires text/plain with charset utf-8.
+  it.each(HOSTS)('serves security.txt as UTF-8 plain text on %s', (host) => {
+    expect(route(config, host, '/.well-known/security.txt').headers['content-type']).toBe(
+      'text/plain; charset=utf-8',
+    )
   })
 
   it('lets browsers keep hashed website fonts and revalidate everything else', () => {

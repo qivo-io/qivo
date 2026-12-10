@@ -5,7 +5,8 @@
  * 1. renders /docs/, /pricing/, /terms/, /privacy/ and /sitemap.xml from
  *    docs/guide and website/legal;
  * 2. injects the shared stylesheet and font preloads into the homepage;
- * 3. copies only the named website assets below;
+ * 3. copies only the named website assets below and writes
+ *    /.well-known/security.txt;
  * 4. asks search engines to skip everything outside production;
  * 5. refuses to replace an application file, to write under /assets/, to
  *    publish a page that loads anything from another origin, or to publish
@@ -107,6 +108,26 @@ export function homepage(html) {
     )
 }
 
+/* RFC 9116 treats a file past its Expires as invalid and recommends a date
+   less than a year ahead. Every release rebuilds the file, so half a year
+   keeps it valid through a long pause between releases. */
+const SECURITY_TXT_DAYS = 180
+
+/* Every environment names qivo.io as the canonical address, unlike the
+   pages' canonical links, because only the copy there is the one to trust. */
+function securityTxt(now) {
+  const expires = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + SECURITY_TXT_DAYS),
+  )
+  return [
+    'Contact: mailto:support@qivo.io',
+    `Expires: ${expires.toISOString()}`,
+    'Preferred-Languages: en',
+    'Canonical: https://qivo.io/.well-known/security.txt',
+    '',
+  ].join('\n')
+}
+
 /** Throw unless every file is safe to publish on the application's origin. */
 export function verifyOutput(files) {
   const errors = []
@@ -134,13 +155,15 @@ export function verifyOutput(files) {
 /**
  * Render the website and write it into `outDir`. `env.QIVO_ENVIRONMENT` decides
  * indexing: only production may be indexed. Stable environments must also be
- * built for their own origin (SITE_ORIGIN). Returns the published files.
+ * built for their own origin (SITE_ORIGIN). `now` sets the expiry of
+ * security.txt. Returns the published files.
  */
 export function buildSite({
   contentDir = join(REPOSITORY, 'docs/guide'),
   publicDir = join(REPOSITORY, 'public'),
   outDir = join(REPOSITORY, 'dist'),
   env = process.env,
+  now = new Date(),
 } = {}) {
   const environment = env.QIVO_ENVIRONMENT || 'local'
   if (ORIGINS[environment] && ORIGIN !== ORIGINS[environment])
@@ -151,6 +174,7 @@ export function buildSite({
   files.set('index.html', homepage(readFileSync(join(ROOT, 'index.html'), 'utf8')))
   for (const [published, from] of Object.entries(ASSETS))
     files.set(published, readFileSync(join(ROOT, from)))
+  files.set('.well-known/security.txt', securityTxt(now))
   if (environment !== 'production') {
     files.set('robots.txt', 'User-agent: *\nDisallow: /\n')
     for (const [name, body] of files)

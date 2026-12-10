@@ -70,6 +70,7 @@ describe('website build', () => {
         'privacy/index.html',
         ...pages.map((page) => `docs/${page.slug}/index.html`),
         ...Object.keys(ASSETS),
+        '.well-known/security.txt',
       ].sort(),
     )
     for (const file of files.keys()) expect(existsSync(join(outDir, file)), file).toBe(true)
@@ -188,6 +189,18 @@ describe('website build', () => {
     ).toEqual({
       associatedApplications: [{ applicationId: '65decab1-4111-4a47-b321-2368c4e8262b' }],
     })
+  })
+
+  // RFC 9116: a reader ignores a file without Contact or past its Expires.
+  it('publishes a security.txt with the support contact that expires 180 days after the build', () => {
+    const outDir = appOutput()
+    buildSite({ outDir, env: {}, now: new Date('2030-03-01T23:59:59Z') })
+    expect(readFileSync(join(outDir, '.well-known/security.txt'), 'utf8')).toBe(
+      'Contact: mailto:support@qivo.io\n' +
+        'Expires: 2030-08-28T00:00:00.000Z\n' +
+        'Preferred-Languages: en\n' +
+        'Canonical: https://qivo.io/.well-known/security.txt\n',
+    )
   })
 
   it('emits referenced guide images and fails when one is missing', () => {
