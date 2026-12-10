@@ -28,7 +28,7 @@ import { hasTooltip } from '@/lib/passEscapeOn'
    refusal. comment.reset clears a saved composer; edits retain the committed
    baseline. */
 
-import type { Editor, NodeViewProps } from '@tiptap/core'
+import type { Editor, EditorEvents, NodeViewProps } from '@tiptap/core'
 import { Extension, markInputRule } from '@tiptap/core'
 import Blockquote from '@tiptap/extension-blockquote'
 import Bold, { starInputRegex as boldStar } from '@tiptap/extension-bold'
@@ -358,6 +358,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const editorRef = useRef<Editor | null>(null)
   const linkPopRef = useRef<LinkPop | null>(null)
   linkPopRef.current = linkPop
+  // the document position the link pop was placed from, carried through
+  // edits of the document while the pop is open
+  const linkAt = useRef(0)
 
   // dirty ⇢ the Save/Discard bar; recomputed on every doc change and after
   // every committed-refs move (commit, revert, echo reconciliation). The
@@ -388,8 +391,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // one an absolutely positioned pop inside a 72px-floor field could not fit.
     // The height branches on MODE, not on selection.empty: a caret inside an
     // existing link is 'view' WITH an empty selection.
-    const at = state.selection.head
-    const coords = view.coordsAtPos(at)
+    linkAt.current = state.selection.head
+    const coords = view.coordsAtPos(linkAt.current)
     const viewing = editor.isActive('link')
     const h = !viewing && state.selection.empty ? 82 : 46
     const x = Math.max(8, Math.min(coords.left, window.innerWidth - 254))
@@ -398,7 +401,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // caret may move within a link while its pop stays where it opened
     const opened = openedFrom(view.dom, () => {
       try {
-        const { left, top } = view.coordsAtPos(at)
+        const { left, top } = view.coordsAtPos(linkAt.current)
         return { left, top }
       } catch {
         return null
@@ -1086,19 +1089,26 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // lowers the text's own scroll when an image above it draws shorter.
   // Capture phase, or the inner scrollers (the field itself, the spine, a
   // modal body) never reach the listener: scroll does not bubble.
+  // An edit of the document while the pop is open, such as a finished
+  // upload replacing its placeholder above, moves the position with it.
   useEffect(() => {
     if (!linkPop) return
     const close = () => setLinkPop(null)
     const scrolled = (e: Event) => {
       if (scrollStrands(e.target, linkPop.opened)) close()
     }
+    const edited = ({ transaction }: EditorEvents['transaction']) => {
+      linkAt.current = transaction.mapping.map(linkAt.current)
+    }
     window.addEventListener('scroll', scrolled, true)
     window.addEventListener('resize', close)
+    editor?.on('transaction', edited)
     return () => {
       window.removeEventListener('scroll', scrolled, true)
       window.removeEventListener('resize', close)
+      editor?.off('transaction', edited)
     }
-  }, [linkPop])
+  }, [linkPop, editor])
 
   // upload completion routing + discard-reap on unmount / issue switch
   useEffect(() => {

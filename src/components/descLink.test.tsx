@@ -38,10 +38,11 @@ const { default: DescEditor } = await import('./descEditor')
 
 let container: HTMLDivElement
 let root: Root
-// where the editor's text and its caret stand; jsdom lays nothing out, so the
-// test moves them
+// where the editor's text and its caret stand, and how many characters went
+// in ahead of the text; jsdom lays nothing out, so the test moves them
 let textTop = 200
 let caretTop = 260
+let insertedAhead = 0
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -54,6 +55,7 @@ beforeEach(() => {
   )
   textTop = 200
   caretTop = 260
+  insertedAhead = 0
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -93,8 +95,8 @@ async function editorWith(value: string) {
   })
   text.getBoundingClientRect = () => new DOMRect(20, textTop, 400, 80)
   text.editor.view.coordsAtPos = (pos: number) => ({
-    left: 30 + pos * 8,
-    right: 31 + pos * 8,
+    left: 30 + (pos - insertedAhead) * 8,
+    right: 31 + (pos - insertedAhead) * 8,
     top: caretTop,
     bottom: caretTop + 18,
   })
@@ -126,7 +128,7 @@ it('keeps the link popover open through scrolls that leave its caret in place, a
   expect(pop()).toBeNull()
 })
 
-it("judges a link's popover by the place it opened at, also after the caret moved on within the link", async () => {
+it("judges a link's popover by the place it opened at, also after the caret moved on within the link and after an edit ahead of it", async () => {
   const text = await editorWith('[Some words](https://example.com)')
   await act(async () => {
     text.editor.commands.focus()
@@ -138,6 +140,15 @@ it("judges a link's popover by the place it opened at, also after the caret move
   expect(pop()).not.toBeNull()
   await act(async () => {
     text.editor.commands.setTextSelection(4)
+  })
+  await scroll('[data-pane]')
+  expect(pop()).not.toBeNull()
+  // a character goes in ahead of the link, as an upload's placeholder
+  // comes and goes: every later position grows by one and stays in place
+  await act(async () => {
+    const { view } = text.editor
+    view.dispatch(view.state.tr.insertText('x', 1))
+    insertedAhead = 1
   })
   await scroll('[data-pane]')
   expect(pop()).not.toBeNull()
