@@ -538,6 +538,30 @@ describe('body shape and leg selection', () => {
     expect(await sha256hex(await bodyOf(modern))).toBe(SHA_TOOLS_MODERN)
   })
 
+  test('every tool repeats its title in its annotations on both legs', async () => {
+    const fx = await machineOrg()
+    await mintToken(fx.t, fx.admin, QVT)
+    const legacy = await bodyOf(await post(fx.t, QVT, legacyBody('tools/list', {}, 2)))
+    const modern = await bodyOf(
+      await post(
+        fx.t,
+        QVT,
+        JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', params: { _meta: env() }, id: 3 }),
+        { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/list' },
+      ),
+    )
+    for (const json of [legacy.slice('event: message\ndata: '.length, -2), modern]) {
+      const { tools } = (
+        JSON.parse(json) as {
+          result: { tools: { title: string; annotations: { title?: string } }[] }
+        }
+      ).result
+      const titles = tools.map((tool) => tool.title)
+      expect(titles).toContain('Who am I')
+      expect(tools.map((tool) => tool.annotations.title)).toEqual(titles)
+    }
+  })
+
   test('old task tool names are refused on both protocol legs', async () => {
     const fx = await machineOrg()
     await mintToken(fx.t, fx.admin, QVT)
