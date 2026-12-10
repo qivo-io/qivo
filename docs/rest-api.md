@@ -498,8 +498,13 @@ refused. Your own tasks and workload need no call first, because
   with a key or token the deletion has already removed.
 - `credential.access` is `write` when this credential may make changes and
   `read` when it can only read, such as a Viewer agent's key. It is the same
-  rule that refuses writes (see Authentication). A write still needs User
-  or Lead access to the project and an organization that billing does not pause.
+  rule that refuses writes (see Authentication). A write also needs the
+  access its change asks for, such as User or Lead access to the project
+  to create, edit or delete its tasks and post comments on them, and only
+  read access to the task to follow it, change your own inbox or edit or
+  delete your own comments (see [Authentication](#authentication)). It
+  needs an organization that billing does not pause, except an
+  organization admin's removal of access.
 - `credential.kind` is `agent_key` or `personal_token`, and `name` is the
   key's or token's name. `expires_at` is the instant a personal token stops
   working, or `null`. It is `null` for an agent key, which never expires, and
