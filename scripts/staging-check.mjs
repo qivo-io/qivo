@@ -315,7 +315,8 @@
  * (try/finally, and --cleanup for a later sweep). The projects and tasks it
  * deletes go to Deleted items, where it deletes them for good as Nora, an
  * organization admin, and checks that Deleted items lists nothing with its
- * tag (cleanup/app/purge-deleted); the sweep does the same.
+ * tag (cleanup/app/purge-deleted). The sweep does the same, except after a
+ * run that completed with that check passed.
  *
  * The steps between the setup and the archive of the run's project run in
  * parts side by side, PARTS of them unless --parts names another count from
@@ -331,8 +332,9 @@
  * steps it needs first and what it holds or shares on the deployment, such
  * as a list it checks whole, and runs beside no step it clashes with
  * (BODY_PLAN, runPlan). The billing pause runs alone. The cleanup's
- * revocations run side by side too, one kind of credential each
- * (REVOKE_PLAN). The parts share the run's tag, its fixture, its tally and
+ * revocations run side by side too, one kind of credential each, beside its
+ * deletes of Deleted items (CLEANUP_PLAN). The parts share the run's tag,
+ * its fixture, its tally and
  * its log, so one DONE line counts the whole run, and their requests share
  * each profile's budget. --parts 1 takes the steps one at a time in the
  * plan's order.
@@ -410,8 +412,14 @@ export const TAG_ANY = /^stgchk-[0-9a-f]{6} /
  *  touches a record that only contains a tag or carries a longer one. */
 export const hasTag = (tag, name) =>
   typeof name === 'string' && (tag instanceof RegExp ? tag.test(name) : name.startsWith(`${tag} `))
-/** Requests per profile and minute. The deployment allows 300. */
-export const RATE_BUDGET = 200
+/** Requests per profile in any 60 seconds (pace). The deployment allows
+ *  300 in each minute of its clock and counts a request as it arrives,
+ *  while pace counts it as it leaves. The 30 left over keep its minute
+ *  under 300 unless 31 requests in a row reach it later than those that
+ *  leave 60 seconds after them, by more than the time they took to leave,
+ *  which each part's one request at a time makes several round trips. A
+ *  budget nearer 300 loses that cover. */
+export const RATE_BUDGET = 270
 /** The second click of an in-place confirm must come 0.5 to 3.5 s after the first. */
 const CONFIRM_PAUSE_MS = 800
 const MCP_VERSION = '2026-07-28'
@@ -1383,7 +1391,8 @@ let cfg
 const windows = new Map()
 
 /** Keeps each profile under RATE_BUDGET requests in any 60 seconds, which
- *  also keeps it under the deployment's fixed minute window. */
+ *  with RATE_BUDGET's margin also keeps it under the deployment's fixed
+ *  minute window. */
 export async function pace(profile) {
   let waited
   for (;;) {
@@ -3700,19 +3709,25 @@ async function deletedLeft(tag) {
  *     project lists and Deleted items included (deletedLeft), to prove
  *     that nothing with the tag is left.
  *
- *  A deployment whose app has no Deleted items to read (openDeletedItems)
- *  gets a NOTE instead, and its deleted projects and tasks stay there
- *  until the deployment's own expiry.
+ *  Given `purged`, which a completed run passes once its own check deleted
+ *  its Deleted items for good and found none left (purgeDeletedCheck), it
+ *  reads Deleted items neither to delete nor to look, unless it removed
+ *  something before them, which can have gone there, or a step before them
+ *  failed, whose delete can have reached the server. A deployment whose
+ *  app has no Deleted items to read (openDeletedItems) gets a NOTE instead,
+ *  and its deleted projects and tasks stay there until the deployment's own
+ *  expiry.
  *
  *  OAuth client registrations cannot be deleted and stay. Answers how many
  *  records it removed and the problems it met, each one line that is safe
  *  to print. No phase stops another. */
-async function sweep(tag, label) {
+async function sweep(tag, label, { purged = false } = {}) {
   const matches = (name) => hasTag(tag, name)
   let removed = 0
   const problems = []
   // why the deployment has no Deleted items to read, once purgeDeleted said
   let deletedAbsent = null
+  let readDeleted = true
   const note = (what) => {
     removed++
     say('NOTE', `${label}/removed`, what)
@@ -3957,13 +3972,19 @@ async function sweep(tag, label) {
     // the projects and tasks deleted above, and those the run deleted
     // itself, which wait in Deleted items until an admin deletes them for
     // good, through the app alone, so they go without the token too
-    await step('Deleted items', async () => {
-      const done = await purgeDeleted(tag, note)
-      if (done.absent) {
-        deletedAbsent = done.absent
-        say('NOTE', `${label}/deleted-items`, `${done.absent}, so nothing went from Deleted items`)
-      } else for (const problem of done.problems) problems.push(`Deleted items: ${problem}`)
-    })
+    readDeleted = !purged || removed > 0 || problems.length > 0
+    if (readDeleted)
+      await step('Deleted items', async () => {
+        const done = await purgeDeleted(tag, note)
+        if (done.absent) {
+          deletedAbsent = done.absent
+          say(
+            'NOTE',
+            `${label}/deleted-items`,
+            `${done.absent}, so nothing went from Deleted items`,
+          )
+        } else for (const problem of done.problems) problems.push(`Deleted items: ${problem}`)
+      })
 
     // 3. the agents, whose keys went in phase 1. The app removes an agent
     // in the background, so each removal is confirmed on the server.
@@ -4044,7 +4065,7 @@ async function sweep(tag, label) {
     // the projects Nora only manages, which no REST list holds
     const managed = [...(await managedLive()), ...(await managedArchived())]
     // Deleted items, read afresh, unless the deployment has none to read
-    const deleted = deletedAbsent === null ? await deletedLeft(tag) : { left: [] }
+    const deleted = readDeleted && deletedAbsent === null ? await deletedLeft(tag) : { left: [] }
     const left = [
       [tokens.length, 'personal token'],
       [connections.length, 'OAuth connection'],
@@ -14793,9 +14814,10 @@ export const PURGE_DELETED_STEP = 'cleanup/app/purge-deleted'
 
 /** Deletes the run's own Deleted items for good once its projects and
  *  tasks went (purgeDeleted), then checks with a fresh look that Deleted
- *  items lists nothing with the run's tag (deletedLeft), so the sweep after
- *  a completed run finds nothing there. A deployment whose app has no
- *  Deleted items to read reports SKIP. */
+ *  items lists nothing with the run's tag (deletedLeft). When it passes,
+ *  run.purged is set, and the sweep after a completed run reads Deleted
+ *  items no more. A deployment whose app has no Deleted items to read
+ *  reports SKIP. */
 async function purgeDeletedCheck() {
   const removed = []
   let done
@@ -14807,7 +14829,7 @@ async function purgeDeletedCheck() {
   }
   if (done?.absent)
     return skip(PURGE_DELETED_STEP, `${done.absent}, so nothing went from Deleted items`)
-  await check(PURGE_DELETED_STEP, async () => {
+  run.purged = await check(PURGE_DELETED_STEP, async () => {
     if (failure) throw failure
     expect(!done.problems.length, done.problems.join('; '))
     const seen = await deletedLeft(run.tag)
@@ -14862,6 +14884,37 @@ const S = SHARED
  *  holds and shares (SHARED). One part takes them in this order. The billing
  *  pause runs alone, as it makes the whole organization read-only. */
 export const BODY_PLAN = [
+  // first, where few steps share Nora's preferences, since a step waiting
+  // to hold them keeps every later step that shares them from starting:
+  // ui/startup-selection and the milestone steps, among them
+  // ui/roadmap-milestones, which also shares Deleted items, so that
+  // ui/deleted-items need not wait for it and runs beside the Inbox steps
+  {
+    name: STARTUP_SELECTION_STEP,
+    fn: () => startupSelectionCheck(),
+    holds: [S.prefs],
+    shares: [S.counts],
+  },
+  {
+    name: MILESTONE_STEP,
+    fn: () => milestoneWindowCheck(),
+    holds: [S.mMilestones],
+    shares: [S.prefs],
+  },
+  {
+    name: ROADMAP_MILESTONES_STEP,
+    fn: () => roadmapMilestonesCheck(),
+    after: [MILESTONE_STEP],
+    holds: [S.mMilestones, S.prefs],
+    shares: [S.mTasks, S.deleted, S.counts],
+  },
+  {
+    name: OVERVIEW_MILESTONES_STEP,
+    fn: () => overviewMilestonesCheck(),
+    after: [ROADMAP_MILESTONES_STEP],
+    holds: [S.mMilestones],
+    shares: [S.mTasks, S.deleted, S.counts, S.prefs],
+  },
   { name: 'thread-pages', fn: () => threadPageChecks() },
   { name: 'identity', fn: () => identityChecks() },
   {
@@ -15076,12 +15129,6 @@ export const BODY_PLAN = [
     shares: [S.prefs],
   },
   {
-    name: STARTUP_SELECTION_STEP,
-    fn: () => startupSelectionCheck(),
-    holds: [S.prefs],
-    shares: [S.counts],
-  },
-  {
     name: OLD_PATHS_STEP,
     fn: () => oldPathsCheck(),
     after: ['machine/project-lists'],
@@ -15098,26 +15145,6 @@ export const BODY_PLAN = [
     name: ORG_EXPORT_STEP,
     fn: () => orgExportCheck(),
     after: [DELETED_ITEMS_STEP],
-    shares: [S.mTasks, S.deleted, S.counts, S.prefs],
-  },
-  {
-    name: MILESTONE_STEP,
-    fn: () => milestoneWindowCheck(),
-    holds: [S.mMilestones],
-    shares: [S.prefs],
-  },
-  {
-    name: ROADMAP_MILESTONES_STEP,
-    fn: () => roadmapMilestonesCheck(),
-    after: [MILESTONE_STEP],
-    holds: [S.mMilestones, S.prefs],
-    shares: [S.mTasks, S.deleted, S.counts],
-  },
-  {
-    name: OVERVIEW_MILESTONES_STEP,
-    fn: () => overviewMilestonesCheck(),
-    after: [ROADMAP_MILESTONES_STEP],
-    holds: [S.mMilestones],
     shares: [S.mTasks, S.deleted, S.counts, S.prefs],
   },
   { name: TEAM_SYNC_STEP, fn: () => teamSyncCheck(), shares: [S.mTasks, S.stdInbox, S.prefs] },
@@ -15260,9 +15287,11 @@ async function oauthRevokeChecks() {
     })
 }
 
-/** The cleanup's revocations, each kind of credential on its own list in
- *  the app, which runPlan takes side by side once the run's projects went. */
-export const REVOKE_PLAN = [
+/** The cleanup's deletes of the run's Deleted items for good and its
+ *  revocations, each kind of credential on its own list in the app, which
+ *  runPlan takes side by side once the run's projects went. */
+export const CLEANUP_PLAN = [
+  { name: 'Deleted items', fn: () => purgeDeletedCheck(), holds: [S.deleted], shares: [S.prefs] },
   { name: 'personal tokens', fn: () => tokenRevokeChecks(), shares: [S.prefs] },
   { name: 'agent keys', fn: () => agentRevokeChecks(), shares: [S.prefs] },
   { name: 'OAuth connections', fn: () => oauthRevokeChecks(), shares: [S.prefs] },
@@ -15310,11 +15339,10 @@ async function main() {
     await check('cleanup/rest/no-tagged-tasks', async () => {
       eq((await findTasks(c.writeToken, run.tag)).length, 0, 'tasks with this run tag')
     })
-    // the projects and tasks it deleted, which wait in Deleted items
-    times.stretch('purge')
-    await purgeDeletedCheck()
-    times.stretch('revoke')
-    await runPlan(REVOKE_PLAN, parts, {
+    // the projects and tasks it deleted, which wait in Deleted items, go
+    // for good beside the revocations
+    times.stretch('purge-revoke')
+    await runPlan(CLEANUP_PLAN, parts, {
       stopped: () => interrupted,
       prepare: startPart,
       release: endPart,
@@ -15504,7 +15532,7 @@ async function start() {
     if (sweeps) {
       let swept = { removed: 0, problems: [] }
       try {
-        swept = await sweep(run.tag, 'cleanup')
+        swept = await sweep(run.tag, 'cleanup', { purged: run.completed && run.purged })
       } catch (error) {
         swept.problems.push(describe(error))
       }
