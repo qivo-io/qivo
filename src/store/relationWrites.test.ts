@@ -226,14 +226,18 @@ describe('the Subtasks writes', { timeout: 30_000 }, () => {
     await expect(saved).resolves.toBe(true)
   })
 
-  it('sends a top-level task’s parent as null, and takes the row back off when refused', async () => {
+  it('sends a top-level task’s parent as null, and says it was refused before it takes the row back off', async () => {
     await load()
     await openFar()
     const end = { uuid: PICK, row: pickerRow(task(PICK, 45)), parent: null }
-    const saved = P.setSubtaskParent(H, end, true)
+    const shownAtRefusal: string[][] = []
+    const saved = P.setSubtaskParent(H, end, true, () =>
+      shownAtRefusal.push(P.sections?.subtasks.rows.map((r) => r.uuid) ?? []),
+    )
     expect(last('issues:update').args.expected).toEqual({ parent_id: null })
     last('issues:update').reject(new ConvexError({ code: 'rule', message: 'Not allowed' }))
     await expect(saved).resolves.toBe(false)
+    expect(shownAtRefusal).toEqual([[PICK]])
     expect(P.sections?.subtasks.rows).toEqual([])
   })
 
@@ -265,19 +269,23 @@ describe('the Subtasks writes', { timeout: 30_000 }, () => {
     expect(toasts()).toContain(UNKNOWN)
   })
 
-  it('sends nothing while writes pause, nor for a task the window does not show', async () => {
+  it('sends nothing while writes pause, nor for a task the window does not show, and says so', async () => {
     await load()
-    await expect(P.setSubtaskParent(H, { uuid: PICK, parent: null }, true)).resolves.toBe(false)
+    const refused = vi.fn()
+    await expect(P.setSubtaskParent(H, { uuid: PICK, parent: null }, true, refused)).resolves.toBe(
+      false,
+    )
     const sync = await import('../lib/syncStatus')
     await openFar()
     sync.syncStatus.setSocket({ connected: false, everConnected: true })
     await new Promise((resolve) => setTimeout(resolve, sync.OFFLINE_DELAY_MS + 50))
     const row = pickerRow(task(PICK, 45))
-    await expect(P.setSubtaskParent(H, { uuid: PICK, row, parent: null }, true)).resolves.toBe(
-      false,
-    )
-    await expect(P.linkTasks(H, 'blocks', { uuid: PICK })).resolves.toBe(false)
+    await expect(
+      P.setSubtaskParent(H, { uuid: PICK, row, parent: null }, true, refused),
+    ).resolves.toBe(false)
+    await expect(P.linkTasks(H, 'blocks', { uuid: PICK }, refused)).resolves.toBe(false)
     expect(writes.filter((w) => w.name.startsWith('issues:'))).toEqual([])
+    expect(refused).toHaveBeenCalledTimes(3)
   })
 })
 

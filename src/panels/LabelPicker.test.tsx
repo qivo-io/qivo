@@ -253,14 +253,31 @@ const task = () => P.taskDetail(taskUuid, org)?.view as IssueVM
    as the window renders it again with the task's model after each change
    of the store and of the window's own answer, which the store tells on
    the comments channel as IssueDetail hears it, and returns its search
-   field. */
-async function open(of: () => IssueVM | undefined = task): Promise<HTMLInputElement> {
+   field. The window lists the task's labels, and `at` gives the picker
+   the heading it opens from and its onDone. */
+async function open(
+  of: () => IssueVM | undefined = task,
+  at: { opener?: Element; onDone?: () => void } = {},
+): Promise<HTMLInputElement> {
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
   function Window() {
     usePlannerVersion()
     usePlannerVersion('comments')
     const it = of()
-    return it ? <picker.LabelPickerPopup it={it} anchor={{ x: 0, y: 0 }} onDone={vi.fn()} /> : null
+    return it ? (
+      <>
+        <picker.LabelPickerPopup
+          it={it}
+          anchor={{ x: 0, y: 100, opener: at.opener }}
+          onDone={at.onDone ?? vi.fn()}
+        />
+        <ol data-window-list>
+          {(it.labels ?? []).map((id) => (
+            <li key={id} />
+          ))}
+        </ol>
+      </>
+    ) : null
   }
   await act(async () =>
     root.render(
@@ -824,5 +841,122 @@ describe("the store's label toggles", () => {
     ])
     expect(rows().map((r) => r.name)).toEqual(['Label 00', 'Label 01'])
     expect(P.labelGone(kept.id)).toBe(false)
+  })
+})
+
+describe('the label picker over a heading that moves', () => {
+  /* The heading the picker opens from, in a pane of the window. jsdom lays
+     nothing out, so the heading stands lower by a row for each label the
+     window lists, as the page lays it out once React wrote them. */
+  function heading() {
+    const pane = document.createElement('div')
+    const head = document.createElement('div')
+    pane.append(head)
+    document.body.append(pane)
+    pane.getBoundingClientRect = () => new DOMRect(0, 0, 400, 600)
+    head.getBoundingClientRect = () =>
+      new DOMRect(40, 100 + 40 * document.querySelectorAll('[data-window-list] li').length, 300, 28)
+    return { pane, head }
+  }
+  /* The scroll the browser fires once it laid out a change. */
+  const scroll = (pane: Element) =>
+    act(async () => {
+      pane.dispatchEvent(new Event('scroll'))
+    })
+  const top = () => pop()?.closest<HTMLElement>('[data-floating-surface]')?.style.top
+
+  it('moves with its heading and stays open after its own pick moved the heading', async () => {
+    const labels = many(2)
+    await load({ labels, on: [labels[0].id] })
+    const { pane, head } = heading()
+    const done = vi.fn()
+    await open(task, { opener: head, onDone: done })
+    expect(top()).toBe('110px')
+    await click(rowOf(labels[0].id))
+    expect(task().labels).toEqual([])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(top()).toBe('70px')
+  })
+
+  it('moves back with its heading when the server refuses its own pick that showed', async () => {
+    const labels = many(2)
+    await load({ labels, on: [labels[0].id] })
+    const { pane, head } = heading()
+    const done = vi.fn()
+    let refuse: (error: Error) => void = () => {}
+    answers['labels:toggle'] = () => new Promise((_, reject) => (refuse = reject))
+    await open(task, { opener: head, onDone: done })
+    await click(rowOf(labels[0].id))
+    // the window shows the label off at once, a row above the heading
+    expect(top()).toBe('70px')
+    // the server refuses it, and the window puts the label back
+    await act(async () => refuse(new ConvexError({ code: 'forbidden', message: 'No access.' })))
+    expect(task().labels).toEqual([labels[0].id])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(top()).toBe('110px')
+  })
+
+  it('moves with its heading and stays open after its own new label moved the heading', async () => {
+    await load()
+    const { pane, head } = heading()
+    const done = vi.fn()
+    const input = await open(task, { opener: head, onDone: done })
+    await search(input, 'Bench')
+    await enter(input)
+    // the new label is on the task at once, a row above the heading
+    expect(task().labels).toHaveLength(1)
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(top()).toBe('150px')
+  })
+
+  it('still moves back when its refused pick was followed by a click that started no write', async () => {
+    const labels = many(2)
+    await load({ labels, on: [labels[0].id] })
+    const { pane, head } = heading()
+    const done = vi.fn()
+    let refuse: (error: Error) => void = () => {}
+    answers['labels:toggle'] = () => new Promise((_, reject) => (refuse = reject))
+    await open(task, { opener: head, onDone: done })
+    await click(rowOf(labels[0].id))
+    expect(top()).toBe('70px')
+    // a second click of the row while its write is on its way, which the
+    // store starts nothing for, as while edits pause
+    const started = vi.spyOn(P, 'toggleIssueLabel').mockReturnValueOnce(null)
+    await click(rowOf(labels[0].id))
+    expect(started).toHaveBeenCalledTimes(1)
+    started.mockRestore()
+    await act(async () => refuse(new ConvexError({ code: 'forbidden', message: 'No access.' })))
+    expect(task().labels).toEqual([labels[0].id])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(top()).toBe('110px')
+  })
+
+  it('takes no later change for a click that put nothing on the task', async () => {
+    const labels = many(2)
+    await load({ labels, on: [labels[0].id] })
+    const { pane, head } = heading()
+    const done = vi.fn()
+    // the window shows the task under a handle the store no longer opens it
+    // by, so the store starts no toggle
+    const stale = () => {
+      const it = task()
+      return it && { ...it, id: 'QN-404' }
+    }
+    await open(stale, { opener: head, onDone: done })
+    await click(rowOf(labels[0].id))
+    expect(toggles()).toEqual([])
+    expect(task().labels).toEqual([labels[0].id])
+    // someone else takes the label off
+    await act(async () => {
+      for (const held of [server, snap]) held.issueLabels = []
+      publish()
+    })
+    expect(task().labels).toEqual([])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
   })
 })

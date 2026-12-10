@@ -124,13 +124,18 @@ type Options = {
   note?: string | null
   locked?: boolean
   toggle?: (...args: unknown[]) => Promise<boolean> | boolean
-  onCreate?: (title: string) => void
+  onCreate?: (title: string, refused: (id: string) => void) => string | undefined
   /** what a row shows before a pick, as IssueDetail's Linked tasks
       picker reads it, in place of the Subtasks rule */
   links?: boolean
+  /** the section heading the picker opens from (heading) */
+  opener?: Element
+  /** the point the picker opens below, 100 unless given */
+  anchorY?: number
 }
 const picks = vi.fn<(...args: unknown[]) => Promise<boolean> | boolean>()
-const created = vi.fn<(title: string) => void>()
+const created = vi.fn<(title: string) => string | undefined>()
+const done = vi.fn()
 
 async function show(o: Options = {}) {
   picks.mockImplementation(o.toggle ?? (() => true))
@@ -140,8 +145,8 @@ async function show(o: Options = {}) {
         <RelationPicker
           kind={o.kind ?? 'subtask'}
           task={o.task ?? TASK}
-          anchor={{ x: 100, y: 100 }}
-          onDone={vi.fn()}
+          anchor={{ x: 100, y: o.anchorY ?? 100, opener: o.opener }}
+          onDone={done}
           placeholder="Add subtasks: ID or title…"
           current={{ rows: o.current ?? [], note: o.note ?? null, locked: o.locked }}
           linkKind={o.links ? 'blocks' : undefined}
@@ -158,6 +163,11 @@ async function show(o: Options = {}) {
           createLabel="Create new subtask:"
           onCreate={'onCreate' in o ? o.onCreate : created}
         />
+        <ol data-window-list>
+          {(o.current ?? []).map((row) => (
+            <li key={row.uuid} />
+          ))}
+        </ol>
       </TooltipProvider>,
     ),
   )
@@ -196,6 +206,34 @@ const click = (element: Element | null | undefined) =>
 const button = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)
 
+/* How far something other than the window's list moved the heading. */
+let moved = 0
+/* The section heading the picker opens from, in a pane of the window. jsdom
+   lays nothing out, so the heading stands lower by a row for each row of
+   the window's list (show), as the page lays it out once React wrote the
+   list, and by `moved`, from `base`. */
+function heading(base = 100) {
+  const pane = document.createElement('div')
+  const head = document.createElement('div')
+  pane.append(head)
+  document.body.append(pane)
+  pane.getBoundingClientRect = () => new DOMRect(0, 0, 400, 600)
+  head.getBoundingClientRect = () =>
+    new DOMRect(
+      40,
+      base + 40 * document.querySelectorAll('[data-window-list] li').length + moved,
+      300,
+      28,
+    )
+  return { pane, head }
+}
+/* The scroll the browser fires once it laid out a change. */
+const scroll = (target: Element) =>
+  act(async () => {
+    target.dispatchEvent(new Event('scroll'))
+  })
+const popTop = () => picker()?.closest<HTMLElement>('[data-floating-surface]')?.style.top
+
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -214,6 +252,8 @@ beforeEach(() => {
   window.showToast = vi.fn()
   picks.mockReset()
   created.mockReset()
+  done.mockReset()
+  moved = 0
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -275,7 +315,7 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     await rest()
     await reads[3].answer(batch([]))
     await enter()
-    expect(created).toHaveBeenCalledWith('fresh step')
+    expect(created).toHaveBeenCalledWith('fresh step', expect.any(Function))
   })
 
   it('picks the task a typed task ID names whatever the list’s end', async () => {
@@ -402,7 +442,7 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     expect(text()).toContain('No matching tasks in this project.')
     expect(document.querySelector('[data-picker-create]')).not.toBeNull()
     await enter()
-    expect(created).toHaveBeenCalledWith('fresh wire')
+    expect(created).toHaveBeenCalledWith('fresh wire', expect.any(Function))
   })
 
   it('claims no end and creates nothing on Enter while the current relations are not whole', async () => {
@@ -475,7 +515,7 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     await reads[1].answer(batch([]))
     expect(rowIds()).toEqual(['task-45'])
     await click(rowOf('task-45'))
-    expect(picks.mock.calls[0]?.slice(1)).toEqual([
+    expect(picks.mock.calls[0]?.slice(1, 3)).toEqual([
       false,
       { on: true, busy: false, parent: TASK.uuid },
     ])
@@ -489,7 +529,10 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     // pressed again, it goes back with the row it showed and no parent
     await click(rowOf('task-45'))
     expect(picks.mock.calls[1]?.[0]).toMatchObject({ uuid: 'task-45', candidate: kid.row })
-    expect(picks.mock.calls[1]?.slice(1)).toEqual([true, { on: false, busy: false, parent: null }])
+    expect(picks.mock.calls[1]?.slice(1, 3)).toEqual([
+      true,
+      { on: false, busy: false, parent: null },
+    ])
     expect(rowOf('task-45')?.getAttribute('aria-pressed')).toBe('true')
   })
 
@@ -499,14 +542,14 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     await show()
     await reads[0].answer(batch([row(45, { parent_id: 'task-9' })]))
     await click(rowOf('task-45'))
-    expect(picks.mock.calls[0]?.slice(1)).toEqual([
+    expect(picks.mock.calls[0]?.slice(1, 3)).toEqual([
       true,
       { on: false, busy: false, parent: 'task-9' },
     ])
     // the window lists it, and the person takes it off again
     await show({ current: [relation(45)] })
     await click(rowOf('task-45'))
-    expect(picks.mock.calls[1]?.slice(1)).toEqual([
+    expect(picks.mock.calls[1]?.slice(1, 3)).toEqual([
       false,
       { on: true, busy: false, parent: TASK.uuid },
     ])
@@ -515,7 +558,10 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     // the batch's row predates the first pick, so the next press sends the
     // parent the person's removal left, none, rather than QN-9
     await click(rowOf('task-45'))
-    expect(picks.mock.calls[2]?.slice(1)).toEqual([true, { on: false, busy: false, parent: null }])
+    expect(picks.mock.calls[2]?.slice(1, 3)).toEqual([
+      true,
+      { on: false, busy: false, parent: null },
+    ])
     // someone else moves it under QN-7, and the window's list drops it
     await show({ current: [relation(45)] })
     await show({ current: [] })
@@ -525,7 +571,7 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     await reads[1].answer(batch([row(45, { parent_id: 'task-7' })]))
     expect(rowOf('task-45')?.getAttribute('aria-pressed')).toBe('false')
     await click(rowOf('task-45'))
-    expect(picks.mock.calls[3]?.slice(1)).toEqual([
+    expect(picks.mock.calls[3]?.slice(1, 3)).toEqual([
       true,
       { on: false, busy: false, parent: 'task-7' },
     ])
@@ -652,7 +698,7 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     expect(rowOf('task-46')?.getAttribute('aria-pressed')).toBe('true')
     // the next press takes it off with the open task as the parent it shows
     await click(rowOf('task-46'))
-    expect(picks.mock.calls.at(-1)?.slice(1)).toEqual([
+    expect(picks.mock.calls.at(-1)?.slice(1, 3)).toEqual([
       false,
       { on: true, busy: false, parent: TASK.uuid, link: null },
     ])
@@ -664,7 +710,7 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     await show({ kind: 'link', links: true })
     await reads[0].answer(batch([row(46, { title: 'Wire it' })]))
     await click(rowOf('task-46'))
-    expect(picks.mock.calls[0]?.slice(1)).toEqual([true, { on: false, busy: false, link: null }])
+    expect(picks.mock.calls[0]?.slice(1, 3)).toEqual([true, { on: false, busy: false, link: null }])
     expect(rowOf('task-46')?.getAttribute('aria-pressed')).toBe('true')
     // the window's list shows the new link, and then someone else makes it
     // relate, so a removal names that kind
@@ -676,13 +722,13 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     await show({ kind: 'link', links: true, current: [] })
     expect(rowOf('task-46')?.getAttribute('aria-pressed')).toBe('false')
     await click(rowOf('task-46'))
-    expect(picks.mock.calls[1]?.slice(1)).toEqual([true, { on: false, busy: false, link: null }])
+    expect(picks.mock.calls[1]?.slice(1, 3)).toEqual([true, { on: false, busy: false, link: null }])
     // a pick whose write is on its way keeps showing, whatever the list says
     let settle: (ok: boolean) => void = () => {}
     const toggle = () => new Promise<boolean>((resolve) => (settle = resolve))
     await show({ kind: 'link', links: true, current: [relationOf('blocks')], toggle })
     await click(rowOf('task-46'))
-    expect(picks.mock.calls[2]?.slice(1)).toEqual([
+    expect(picks.mock.calls[2]?.slice(1, 3)).toEqual([
       false,
       { on: true, busy: false, link: 'blocks' },
     ])
@@ -695,7 +741,7 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     expect(rowOf('task-46')?.getAttribute('aria-pressed')).toBe('true')
     expect(rowOf('task-46')?.dataset.pickerBusy).toBeUndefined()
     await click(rowOf('task-46'))
-    expect(picks.mock.calls[3]?.slice(1)).toEqual([
+    expect(picks.mock.calls[3]?.slice(1, 3)).toEqual([
       false,
       { on: true, busy: false, link: 'relates' },
     ])
@@ -780,5 +826,185 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     await show()
     const surface = picker()?.closest<HTMLElement>('[data-floating-surface]')
     expect(surface?.style.width).toBe('296px')
+  })
+})
+
+describe('the relation picker over a heading that moves', () => {
+  const linked = [1, 2, 3].map((n) => ({ ...relation(n), type: 'relates' }))
+  const far = { ...relation(4), type: 'relates' }
+  /** Opens the picker of `kind` under its heading, with the window's list
+      `current` and its batch answered, and returns the heading's pane, how
+      the window shows its next list, how the server answers the `n`th
+      pick's write, which waits until then, and how the store says that it
+      refused that write, which it does before it takes the paint back. */
+  async function openOver(
+    current = linked,
+    kind: RelationKind = 'link',
+    onCreate?: Options['onCreate'],
+  ) {
+    await load()
+    const { pane, head } = heading()
+    const writes: ((ok: boolean) => void)[] = []
+    const toggle = () => new Promise<boolean>((resolve) => writes.push(resolve))
+    const deliver = (rows: typeof linked) =>
+      show({ kind, links: kind === 'link', current: rows, opener: head, toggle, onCreate })
+    await deliver(current)
+    await reads[0].answer(batch([row(4)]))
+    const answer = (n: number, ok: boolean) => act(async () => writes[n]?.(ok))
+    const refuse = (n: number) =>
+      act(async () => {
+        const refused = picks.mock.calls[n]?.[3]
+        if (typeof refused === 'function') refused()
+      })
+    return { pane, deliver, answer, refuse }
+  }
+
+  it('moves with its heading and stays open after its own pick moved the heading', async () => {
+    const { pane, deliver } = await openOver()
+    expect(popTop()).toBe('110px')
+    await click(rowOf('task-2'))
+    // the window's next delivery drops the link, a row above the heading
+    await deliver([linked[0], linked[2]])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(popTop()).toBe('70px')
+    // a scroll that moves the heading from there still closes it
+    moved = 30
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays above its heading, where it opens from there, after its own pick moved the heading', async () => {
+    // the picker lays out 300 high, more than the room below the heading
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300)
+    await load()
+    const { pane, head } = heading(600)
+    const deliver = (rows: typeof linked) =>
+      show({
+        kind: 'link',
+        links: true,
+        current: rows,
+        opener: head,
+        anchorY: 744,
+        toggle: () => new Promise<boolean>(() => {}),
+      })
+    await deliver(linked)
+    await reads[0].answer(batch([row(4)]))
+    // 6 px above the heading's top edge at 720, as far as it would stand
+    // below the bottom edge
+    expect(popTop()).toBe('414px')
+    await click(rowOf('task-2'))
+    await deliver([linked[0], linked[2]])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    // 6 px above the heading's top edge, now at 680
+    expect(popTop()).toBe('374px')
+  })
+
+  it('closes when someone else’s change moves its heading', async () => {
+    const { pane, deliver } = await openOver()
+    await deliver([linked[0], linked[2]])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes when its own pick arrives together with someone else’s change', async () => {
+    const { pane, deliver } = await openOver()
+    await click(rowOf('task-2'))
+    await deliver([linked[2]])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('still counts a move of its heading from before its own pick', async () => {
+    const { pane, deliver } = await openOver()
+    // someone else's change moved the heading, with no scroll yet
+    moved = 30
+    await click(rowOf('task-2'))
+    await deliver([linked[0], linked[2]])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('moves with its heading after its own pick that the server accepted before the window showed it', async () => {
+    const { pane, deliver, answer } = await openOver()
+    await click(rowOf('task-2'))
+    // the answer comes first, and the links answer that drops the link later
+    await answer(0, true)
+    await deliver([linked[0], linked[2]])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(popTop()).toBe('70px')
+  })
+
+  it('moves back with its heading when the server refuses its own pick that showed', async () => {
+    const { pane, deliver, refuse } = await openOver([], 'subtask')
+    await click(rowOf('task-4'))
+    // the window paints the new subtask at once, a row above the heading
+    await deliver([far])
+    expect(popTop()).toBe('150px')
+    // the store says the server refused it, then takes the paint back
+    await refuse(0)
+    await deliver([])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(popTop()).toBe('110px')
+  })
+
+  it('closes when someone else takes back its own pick while its write is on its way', async () => {
+    const { pane, deliver } = await openOver([], 'subtask')
+    await click(rowOf('task-4'))
+    await deliver([far])
+    // the store says nothing was refused, so this is someone else's change
+    await deliver([])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  /** Creates a task titled `title` in the open picker with Enter. */
+  async function createWithEnter(title: string) {
+    await typeInto(title)
+    await rest()
+    await reads[1].answer(batch([]))
+    await enter()
+    expect(input().value).toBe('')
+  }
+
+  it('moves with its heading and stays open after its own create moved the heading', async () => {
+    const { pane, deliver } = await openOver([], 'subtask', () => 'task-9')
+    await createWithEnter('Mount the probe')
+    // the window shows the new subtask at once, a row above the heading
+    await deliver([{ ...relation(9), type: 'relates' }])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(popTop()).toBe('150px')
+  })
+
+  it('moves back with its heading when the server refuses its own create that showed', async () => {
+    let refuse: (id: string) => void = () => {}
+    const { pane, deliver } = await openOver([], 'subtask', (_title, refused) => {
+      refuse = refused
+      return 'task-9'
+    })
+    await createWithEnter('Mount the probe')
+    await deliver([{ ...relation(9), type: 'relates' }])
+    expect(popTop()).toBe('150px')
+    // the store hears the refusal, then the window takes the new subtask back
+    await act(async () => refuse('task-9'))
+    await deliver([])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(popTop()).toBe('110px')
+  })
+
+  it('takes no later change for its own pick the server refused', async () => {
+    const { pane, deliver, refuse } = await openOver([])
+    await click(rowOf('task-4'))
+    expect(picks).toHaveBeenCalledTimes(1)
+    await refuse(0)
+    // someone else links the same task
+    await deliver([far])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
   })
 })

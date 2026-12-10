@@ -69,6 +69,7 @@ import { issueKey } from '../../convex/lib/taskRefs'
 import { AnchoredPop, Icon, IssueKey } from '../components/qivo'
 import { sentence as asSentence, limitSentence, overLimit } from '../lib/fieldLimits'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
+import { useOwnPicks } from '../lib/ownPicks'
 import { type ListBatch, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { parentBlock, subtaskBlock } from '../lib/relationCandidates'
 import { matchesAllWords } from '../lib/search'
@@ -231,17 +232,25 @@ export function RelationPicker({
   placeholder: string
   current: CurrentRelations
   /** sends the pick of `choice`: `on` the relation the person chose, and
-      `seen` what the row showed before, as the expected values */
+      `seen` what the row showed before, as the expected values. It calls
+      `refused` as the pick is refused, here or by the server, before its
+      paint goes, and answers true or false at once only when it sent
+      nothing */
   toggle: (
     choice: { uuid: string; candidate?: RelationCandidate },
     on: boolean,
     seen: Seen,
+    refused: () => void,
   ) => Promise<boolean> | boolean
   /** what a row shows before any pick of it in this picker */
   seenOf: (choice: { current?: CurrentRelation; candidate?: RelationCandidate }) => Seen
   single?: boolean
   createLabel: string
-  onCreate?: (title: string) => void
+  /** creates a task titled `title` and answers the id of the task the
+      create puts on the window's list, when it sent one. `refused`, called
+      with that id as the server refuses a create the window showed, says
+      that the window takes it back */
+  onCreate?: (title: string, refused: (id: string) => void) => string | undefined
   header?: React.ReactNode
   /** the relation a link pick makes, as seen from the window's task */
   linkKind?: string
@@ -265,6 +274,7 @@ export function RelationPicker({
   // answer for a later text never undoes a row whose write is on its way
   const [seen, setSeen] = useState<ReadonlyMap<string, Kept>>(new Map())
   const searchBox = useRef<HTMLInputElement>(null)
+  const own = useOwnPicks(current.rows.map((row) => row.uuid))
   const ql = typed.toLowerCase()
   const matches = (key: string, title: string) => !ql || matchesAllWords(`${key}\n${title}`, ql)
 
@@ -438,7 +448,9 @@ export function RelationPicker({
         return kept
       })
     }
-    const sent = toggle(choice, on, before)
+    own.expect(choice.uuid, on)
+    const sent = toggle(choice, on, before, () => own.refused(choice.uuid, on))
+    if (typeof sent === 'boolean') own.refused(choice.uuid, on)
     if (single) onDone()
     if (typeof sent === 'boolean') settle(sent)
     else void sent.then(settle)
@@ -446,7 +458,8 @@ export function RelationPicker({
   const create = () => {
     // a paused create keeps the typed title and the picker open
     if (titleTooLong || P.refusePausedEdit()) return
-    onCreate?.(typed)
+    const made = onCreate?.(typed, (id) => own.refused(id, true))
+    if (made) own.expect(made, true)
     if (single) onDone()
     else setText('')
   }
@@ -488,6 +501,7 @@ export function RelationPicker({
       y={anchor.y}
       width={Math.min(340, window.innerWidth - 24)}
       opener={anchor.opener}
+      ownMoves={own.landed}
       onClose={onDone}
     >
       <div

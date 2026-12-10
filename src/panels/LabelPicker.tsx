@@ -56,6 +56,7 @@ import { LABEL_WORDS } from '../components/pickerWords'
 import { AnchoredPop, Icon } from '../components/qivo'
 import { overLimit, sentence } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
+import { useOwnPicks } from '../lib/ownPicks'
 import { type ListEnd, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { PICKER_CAPS } from '../lib/pickerCaps'
 import { labelBlock } from '../lib/taskCaps'
@@ -105,6 +106,7 @@ export function LabelPickerPopup({
     most: PICKER_CAPS.labels,
   })
   const own = useTaskLabels(it)
+  const picks = useOwnPicks(it.labels ?? [])
   const box = useRef<HTMLDivElement>(null)
   const searchBox = useRef<HTMLInputElement>(null)
 
@@ -171,11 +173,15 @@ export function LabelPickerPopup({
   const end: ListEnd = answered ? listEnd(list, query !== '') : 'loading'
   const ended = end === 'end' || end === 'none'
 
+  const toggleOwn = (id: string, on: boolean, created?: Promise<boolean>) => {
+    const unsent = picks.expect(id, on)
+    if (!P.toggleIssueLabel(it.id, id, created, () => picks.refused(id, on))) unsent()
+  }
   const pick = (row: PickRow) => {
     if (!onTask.has(row.id) && full) return
     if (row.name !== null && row.color !== null)
       keepNamed(it.org, { id: row.id, name: row.name, color: row.color })
-    P.toggleIssueLabel(it.id, row.id)
+    toggleOwn(row.id, !onTask.has(row.id))
   }
   const create = () => {
     // A paused create keeps the typed name in the search field, and a
@@ -188,7 +194,7 @@ export function LabelPickerPopup({
     // its chip names it at once, as the store holds no label to name it,
     // also while the create is on its way
     keepNamed(it.org, { id: made.id, name: name.trim(), color: made.color }, made.saved)
-    if (!onTask.has(made.id)) P.toggleIssueLabel(it.id, made.id, made.saved)
+    if (!onTask.has(made.id)) toggleOwn(made.id, true, made.saved)
     setText('')
     void made.saved.then((saved) => {
       if (!saved) setText((now) => now || name)
@@ -263,6 +269,7 @@ export function LabelPickerPopup({
       y={anchor.y}
       width={Math.min(300, window.innerWidth - 24)}
       opener={anchor.opener}
+      ownMoves={picks.landed}
       onClose={onDone}
     >
       <div

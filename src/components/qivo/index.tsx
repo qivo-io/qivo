@@ -38,7 +38,7 @@ import { questionOpen } from '@/lib/discardQuestion'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { LandscapeContext, landscapeBottomAnchor } from '@/lib/landscape'
 import { type StaticControls, useStaticControls } from '@/lib/liveControls'
-import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
+import { followed, type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { hasTooltip } from '@/lib/passEscapeOn'
 import { useMenuBackLayer } from '@/lib/useMobile'
 import { usePopoverShown } from '@/lib/usePopoverShown'
@@ -694,13 +694,20 @@ type AnchoredPopProps = {
   /** the pop opens at a point inside its opener, as a menu at the pointer
       does, so with no room below it opens above that point */
   atPointer?: boolean
+  /** how many changes made in the pop, such as picks in a picker, have
+      reached the page so far. The render in which it grows moves the pop
+      with its opener by what that render moved the opener, and a later
+      scroll closes the pop only when it moves the opener from there */
+  ownMoves?: number
   children?: ReactNode
 }
+
+const NOT_MOVED = { left: 0, top: 0 }
 
 /** A pop at a point. It goes, with its listeners, while the kept view it
     opened in is hidden (lib/viewHidden.ts). */
 function AnchoredPop(props: AnchoredPopProps) {
-  const { opener = null, x, y } = props
+  const { opener = null, x, y, ownMoves = 0 } = props
   // Taken when the pop is anchored and again only when it is anchored anew,
   // at a new point or opener, by the first layout effect that asks: the
   // layer's runs before this one. A hidden kept view unmounts the layer and
@@ -710,6 +717,7 @@ function AnchoredPop(props: AnchoredPopProps) {
   const anchored = useRef<{ opener: Element | null; x: number; y: number } | null>(null)
   const opened = useRef<Opened | null>(null)
   const openerBox = useRef<DOMRect | null>(null)
+  const [moved, setMoved] = useState(NOT_MOVED)
   const recordAnchor = useRef(() => {})
   recordAnchor.current = () => {
     const was = anchored.current
@@ -717,11 +725,38 @@ function AnchoredPop(props: AnchoredPopProps) {
     anchored.current = { opener, x, y }
     opened.current = opener ? openedFrom(opener) : null
     openerBox.current = opener?.isConnected ? opener.getBoundingClientRect() : null
+    if (was) setMoved(NOT_MOVED)
   }
+  const followedMoves = useRef(ownMoves)
+  // Read while rendering: React writes this render's change to the page only
+  // after every component rendered, so this is the opener before the change.
+  const followFrom = ownMoves !== followedMoves.current ? opened.current : null
+  const before = followFrom ? openedFrom(followFrom.opener, followFrom.point) : null
+  useLayoutEffect(() => {
+    if (ownMoves === followedMoves.current) return
+    followedMoves.current = ownMoves
+    const record = opened.current
+    // a pop anchored anew in this render took its record where it stands now
+    if (!before || record !== followFrom || !record.opener.isConnected) return
+    const after = openedFrom(record.opener, record.point)
+    opened.current = followed(record, before, after)
+    const from = before.was
+    const to = after.was
+    if (!from || !to) return
+    const left = to.left - from.left
+    const top = to.top - from.top
+    // the opener's edges, which place a pop that opens above it, move with
+    // the point by this change alone, as the record does
+    const box = openerBox.current
+    if (box) openerBox.current = new DOMRect(box.x + left, box.y + top, box.width, box.height)
+    setMoved((m) => ({ left: m.left + left, top: m.top + top }))
+  }, [ownMoves, before, followFrom])
   useLayoutEffect(() => recordAnchor.current(), [opener, x, y])
   return useViewHidden() ? null : (
     <AnchoredPopLayer
       {...props}
+      x={x + moved.left}
+      y={y + moved.top}
       recordAnchor={recordAnchor}
       opened={opened}
       openerBox={openerBox}
@@ -773,7 +808,8 @@ function AnchoredPopLayer({
     let top = anchor.y + gap
     if (top + height > viewportHeight - 10) {
       // the opener's top and bottom edges in the pop's frame, where they
-      // stood as the pop was anchored: the pop does not follow its opener
+      // stood as the pop was anchored: the pop follows its opener only
+      // through its own changes (ownMoves)
       const box = atPointer ? null : openerBox.current
       const ys = box
         ? [box.left, box.right].flatMap((px) =>
@@ -824,7 +860,8 @@ function AnchoredPopLayer({
       e.stopImmediatePropagation()
       closeRef.current()
     }
-    // The anchor is a one-shot snapshot: close rather than drift when the page
+    // The anchor is a snapshot that moves only with the pop's own changes
+    // (ownMoves): close rather than drift when the page
     // scrolls or resizes under the pop (scrolls inside the pop don't count).
     // The backdrop parks wheel scrolling, but keyboard focus can Tab past it
     // and scroll a pane underneath, so the listener stays as the safety net.

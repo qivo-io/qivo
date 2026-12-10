@@ -4654,11 +4654,12 @@ function IssueDetail({
               ? { on: true, busy: false, parent: it.uuid }
               : { on: false, busy: false, parent: c.candidate?.parent_id ?? null }
           }
-          toggle={(choice, on, seen) =>
+          toggle={(choice, on, seen, refused) =>
             P.setSubtaskParent(
               it.id,
               { uuid: choice.uuid, row: choice.candidate, parent: seen.parent ?? null },
               on,
+              refused,
             )
           }
           createLabel="Create new subtask:"
@@ -4668,8 +4669,12 @@ function IssueDetail({
           onCreate={
             noSubtask || !canRelate || P.projectState(it.project) !== 'ok'
               ? undefined
-              : (title) => {
-                  P.addIssue({ project: it.project, title, parent: it.id })
+              : (title, refused) => {
+                  const open = P.addIssue({ project: it.project, title, parent: it.id }, (last) => {
+                    const id = refParts(last)?.uuid
+                    if (id) refused(id)
+                  })
+                  return refParts(open)?.uuid
                 }
           }
         />
@@ -4700,17 +4705,19 @@ function IssueDetail({
               ? { on: true, busy: false, link: c.current.type ?? null }
               : { on: false, busy: false, link: null }
           }
-          toggle={(choice, on, seen) =>
+          toggle={(choice, on, seen, refused) =>
             on
-              ? P.linkTasks(it.id, linkType, { uuid: choice.uuid })
-              : P.unlinkTasks(it.id, { uuid: choice.uuid }, seen.link ?? 'relates')
+              ? P.linkTasks(it.id, linkType, { uuid: choice.uuid }, refused)
+              : P.unlinkTasks(it.id, { uuid: choice.uuid }, seen.link ?? 'relates', refused)
           }
           createLabel="Create new linked task:"
           // the new task lands in this task's project, so only with edit access there
           onCreate={
             canRelate && !noLink
               ? (title) => {
-                  void P.createLinked(it.id, linkType, title)
+                  const id = crypto.randomUUID()
+                  void P.createLinked(it.id, linkType, title, id)
+                  return id
                 }
               : undefined
           }
@@ -4737,11 +4744,7 @@ function IssueDetail({
           }
           createLabel="Create new parent task:"
           onCreate={
-            noParent || !canRelate
-              ? undefined
-              : (title) => {
-                  void P.createParent(it.id, title)
-                }
+            noParent || !canRelate ? undefined : (title) => void P.createParent(it.id, title)
           }
         />
       )}
