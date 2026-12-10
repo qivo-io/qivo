@@ -2539,11 +2539,13 @@ function App() {
     // The window is compared by its task (sameTask), since a refusal can
     // name a reference that moved before App took the move.
     let refused = false
+    // the move to the new task, once it may be asked about
+    let asked: (() => void) | null = null
     const open = P.addIssue(issue, (last) => {
       refused = true
       // the question still open for the move to this task asks about a
       // move that will not happen, so it goes, with the text kept
-      if (currentQuestion()?.go === toTask) closeQuestion()
+      if (asked && currentQuestion()?.go === asked) closeQuestion()
       if (!sameTask(hereRef.current.openIssue, last)) return
       const lost = dropRefusedTask(unsent.task, P.keyOfOpen(last))
       setOpenIssue((cur) => (sameTask(cur, last) ? null : cur))
@@ -2582,6 +2584,7 @@ function App() {
       inboxOpen: false,
       projectsOpen: false,
     }
+    asked = toTask
     closeOrAsk(closedBy(from, to, unsent), toTask)
     return true
   }
