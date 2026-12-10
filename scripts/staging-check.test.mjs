@@ -43,6 +43,7 @@ import {
   BODY_PLAN,
   BROWSERS,
   byIdsProblems,
+  CLEANUP_PLAN,
   CREATE_ANSWER_STEP,
   CREATE_MUTATION,
   createOrder,
@@ -179,7 +180,6 @@ import {
   REMOVAL_STEP,
   REMOVED_PARTS,
   REST_BODY_FIELDS,
-  REVOKE_PLAN,
   ROADMAP_MILESTONES_STEP,
   ROADMAP_QUERY,
   ROSTER_PARTS_STEP,
@@ -3238,6 +3238,9 @@ describe('request pacing', () => {
   afterEach(() => {
     vi.useRealTimers()
   })
+  it("keeps a profile's budget 30 requests under the server's limit per person and minute", () => {
+    expect(RATE_BUDGET).toBeLessThanOrEqual(LIMITS.requestRate.max - 30)
+  })
   it('lets RATE_BUDGET calls of a profile through at once, then waits for the oldest to age', async () => {
     vi.useFakeTimers()
     const profile = `pace-${randomUUID()}`
@@ -3537,12 +3540,10 @@ describe("the cleanup's Deleted items", () => {
     const script = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     expect(PURGE_DELETED_STEP).toBe('cleanup/app/purge-deleted')
     const main = script.slice(script.indexOf('async function main() {'))
-    expect(main.indexOf('await purgeDeletedCheck()')).toBeGreaterThan(
+    // beside the revocations, as it needs only the signed-in app
+    expect(CLEANUP_PLAN.map((step) => step.name)).toContain('Deleted items')
+    expect(main.indexOf('await runPlan(CLEANUP_PLAN')).toBeGreaterThan(
       main.indexOf("check('cleanup/app/delete-project'"),
-    )
-    // before the credentials go, as it needs only the signed-in app
-    expect(main.indexOf('await purgeDeletedCheck()')).toBeLessThan(
-      main.indexOf('await runPlan(REVOKE_PLAN'),
     )
     const sweep = script.slice(
       script.indexOf('async function sweep('),
@@ -3958,7 +3959,7 @@ describe('task list pages', () => {
   it("finds each tagged agent and label of a sweep through the app's own pickers, and removes it in the home organization", () => {
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     const sweep = check.slice(
-      check.indexOf('async function sweep(tag, label)'),
+      check.indexOf('async function sweep('),
       check.indexOf('async function removeTokenInApp('),
     )
     // the store holds nobody but Nora and no label, so the agents come from
@@ -4362,6 +4363,6 @@ describe('staging check parts', () => {
       "the run's plan is wrong: a runs after z, which does not come before it",
     )
     expect(planProblems(BODY_PLAN)).toEqual([])
-    expect(planProblems(REVOKE_PLAN)).toEqual([])
+    expect(planProblems(CLEANUP_PLAN)).toEqual([])
   })
 })
