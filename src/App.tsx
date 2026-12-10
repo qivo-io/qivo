@@ -42,7 +42,7 @@ import {
 } from './components/WorkspaceShell'
 import { flushWalkInput } from './components/walkRows'
 import { addressMoved, rememberAddress } from './lib/addressBook'
-import { closeOrAsk, questionOpen } from './lib/discardQuestion'
+import { closeOrAsk, closeQuestion, currentQuestion, questionOpen } from './lib/discardQuestion'
 import { lazyFromModule, preloadInBackground } from './lib/lazyModule'
 import { parseSyncScope, SYNC_MILESTONE_SLOTS } from './lib/teamSync'
 import { useMobile, useMobileBackLayer } from './lib/useMobile'
@@ -2541,6 +2541,9 @@ function App() {
     let refused = false
     const open = P.addIssue(issue, (last) => {
       refused = true
+      // the question still open for the move to this task asks about a
+      // move that will not happen, so it goes, with the text kept
+      if (currentQuestion()?.go === toTask) closeQuestion()
       if (!sameTask(hereRef.current.openIssue, last)) return
       const lost = dropRefusedTask(unsent.task, P.keyOfOpen(last))
       setOpenIssue((cur) => (sameTask(cur, last) ? null : cur))
@@ -2549,6 +2552,17 @@ function App() {
     // a create the store refused says why itself (P.addIssue's toast, the
     // project cache's sentence for a project it has not answered)
     if (!open) return false
+    const inScope =
+      !!scope && (scope === issue.project || P.project(issue.project)?.parent === scope)
+    const toTask = () => {
+      // refused before the question could open: there is no task to move to
+      if (refused) return
+      if (!inScope) setScope(issue.project)
+      navMoved()
+      setInboxOpen(false)
+      setProjectsOpen(false)
+      setOpenIssue(open)
+    }
     // The create dialog's phone marker, a spare once it closes in this
     // commit, takes the task's address (lib/pageHistory pushPage).
     setModal(null)
@@ -2560,8 +2574,6 @@ function App() {
        closes, the page of the old scope among them. It does not go
        through move, which would also make the new scope the person's pick
        (taskScope, setPicks). */
-    const inScope =
-      !!scope && (scope === issue.project || P.project(issue.project)?.parent === scope)
     const from = hereRef.current
     const to: UiState = {
       ...from,
@@ -2570,15 +2582,7 @@ function App() {
       inboxOpen: false,
       projectsOpen: false,
     }
-    closeOrAsk(closedBy(from, to, unsent), () => {
-      // refused while the question was open: there is no task to move to
-      if (refused) return
-      if (!inScope) setScope(issue.project)
-      navMoved()
-      setInboxOpen(false)
-      setProjectsOpen(false)
-      setOpenIssue(open)
-    })
+    closeOrAsk(closedBy(from, to, unsent), toTask)
     return true
   }
   // The sidebar's tree shows the new project once the server's list holds

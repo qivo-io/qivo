@@ -282,9 +282,7 @@ function HoursField({
   const submitted = draft === undefined ? null : (draft.queued ?? draft.saving)
   useUnsaved(
     draft !== undefined &&
-      (submitted === null
-        ? remainingNumber(draft.text) !== draft.seen
-        : draft.text !== submitted),
+      (submitted === null ? remainingNumber(draft.text) !== draft.seen : draft.text !== submitted),
     'remaining hours',
     undefined,
     () => edits.discard(it),
