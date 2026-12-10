@@ -9,7 +9,7 @@ type Options = {
   buildId: string
   fetchVersion: () => Promise<unknown>
   isBlocked: () => boolean
-  isVisible: () => boolean
+  isOnline: () => boolean
   reload: () => void
   onChange: (state: AppUpdateState) => void
   now?: () => number
@@ -70,7 +70,7 @@ export function createAppUpdateMonitor(options: Options) {
   }
   const reload = (manual: boolean) => {
     if (disposed || !target || reloading) return
-    if (options.isBlocked() || !options.isVisible()) {
+    if (options.isBlocked() || !options.isOnline()) {
       publish()
       return
     }
@@ -95,7 +95,7 @@ export function createAppUpdateMonitor(options: Options) {
     if (disposed || reloading) return
     cancelTimer()
     publish()
-    if (!target || automaticPaused || options.isBlocked() || !options.isVisible()) return
+    if (!target || automaticPaused || options.isBlocked() || !options.isOnline()) return
     timer = setTimeout(
       () => {
         timer = undefined

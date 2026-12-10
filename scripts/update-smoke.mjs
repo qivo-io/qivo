@@ -98,8 +98,8 @@ await page.clock.install()
 page.setDefaultTimeout(15_000)
 page.on('pageerror', () => pageErrors++)
 const notice = page.locator('[data-app-update]')
-const reloadButton = notice.getByRole('button', {
-  name: 'Reload now',
+const updateButton = notice.getByRole('button', {
+  name: 'Update now',
   exact: true,
 })
 
@@ -167,11 +167,11 @@ async function blurEditor() {
 
 async function assertHeld(loads, message, noticeVisible = true) {
   if (noticeVisible)
-    assert.equal(await reloadButton.isDisabled(), true, `${message}: Reload now must be disabled`)
+    assert.equal(await updateButton.isDisabled(), true, `${message}: Update now must be disabled`)
   await page.waitForTimeout(QUIET_PROOF_MS)
   assert.equal(documentLoads, loads, `${message}: the draft was interrupted by a reload`)
   if (noticeVisible)
-    assert.equal(await reloadButton.isDisabled(), true, `${message}: Reload now became enabled`)
+    assert.equal(await updateButton.isDisabled(), true, `${message}: Update now became enabled`)
   else assert.equal(await notice.count(), 0, `${message}: the hidden notice reappeared`)
 }
 
@@ -181,7 +181,9 @@ async function expectOneReload(previousLoads) {
   assert.equal(documentLoads, previousLoads + 1, 'Expected exactly one document reload')
   await notice.waitFor({ state: 'visible' })
   await page.waitForFunction(() =>
-    document.querySelector('[data-app-update]')?.textContent.includes('Reload to update Qivo.'),
+    document
+      .querySelector('[data-app-update]')
+      ?.textContent.includes('Select Update now to update Qivo.'),
   )
 }
 
@@ -402,7 +404,7 @@ try {
   await page.waitForFunction(
     () => document.querySelector('[data-modal-shell]')?.style.width !== '100%',
   )
-  log('Blurred new-task draft survives a release and disables Reload now')
+  log('Blurred new-task draft survives a release and disables Update now')
 
   await notice.getByRole('button', { name: 'Hide notice', exact: true }).click()
   await notice.waitFor({ state: 'detached' })
@@ -415,13 +417,13 @@ try {
   const afterAutomatic = documentLoads
   await page.waitForTimeout(QUIET_PROOF_MS)
   assert.equal(documentLoads, afterAutomatic, 'The stale artifact caused a reload loop')
-  assert.equal(await reloadButton.isEnabled(), true, 'A clean page should allow manual reload')
+  assert.equal(await updateButton.isEnabled(), true, 'A clean page should allow manual reload')
   log('Discarding the draft reloads once; a stale artifact pauses further automatic reloads')
 
   const manualReload = expectOneReload(afterAutomatic)
-  await reloadButton.click()
+  await updateButton.click()
   await manualReload
-  log('Reload now explicitly retries a paused update')
+  log('Update now explicitly retries a paused update')
 
   await page.locator('[data-card]').first().click()
   await page.locator('[data-task-scrim]').waitFor()
@@ -464,6 +466,29 @@ try {
   assert.equal((await reply.innerText()).trim(), '', 'Discarded reply reappeared after reload')
   assert.equal(await description.innerText(), originalDescription, 'Draft description was saved')
   log('Discarding the last draft permits the update; saved task content stays unchanged')
+
+  await page.locator('[data-task-close]').click()
+  await page.locator('[data-task-scrim]').waitFor({ state: 'detached' })
+  await page.getByPlaceholder('Filter tasks…', { exact: true }).click()
+  const beforeAway = documentLoads
+  await publishVersion('away')
+  await assertHeld(beforeAway, 'Focused filter field')
+  // Playwright's Chromium always reports a focused, visible page, so the page
+  // reports what a browser does once the person switches to another window or
+  // tab. The field stays the active element, as in a browser.
+  const awayReload = expectOneReload(beforeAway)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false })
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    window.dispatchEvent(new Event('blur'))
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await awayReload
+  await page.screenshot({
+    path: resolve(SHOTS, 'update-paused-desktop.png'),
+    animations: 'disabled',
+  })
+  log('A hidden tab without focus updates, also with a filter field left focused')
 
   assert.equal(pageErrors, 0, 'The production bundle raised an uncaught browser error')
   const after = await inspectBrowserDemo(demo)

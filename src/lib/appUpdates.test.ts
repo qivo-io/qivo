@@ -28,7 +28,7 @@ describe('safe application updates', () => {
   })
 
   function setup(options: Partial<UpdateOptions> = {}) {
-    const safety = { blocked: false, visible: true }
+    const safety = { blocked: false, online: true }
     const fetchVersion = vi.fn<UpdateOptions['fetchVersion']>().mockResolvedValue({
       buildId: 'build-2',
     })
@@ -38,7 +38,7 @@ describe('safe application updates', () => {
       buildId: 'build-1',
       fetchVersion,
       isBlocked: () => safety.blocked,
-      isVisible: () => safety.visible,
+      isOnline: () => safety.online,
       reload,
       onChange,
       ...options,
@@ -112,36 +112,43 @@ describe('safe application updates', () => {
     expect(app.state()).toMatchObject({ available: true, blocked: true })
   })
 
-  it('leaves background tabs alone, then updates after returning and becoming quiet', async () => {
+  it('waits while offline, then updates after coming back online and becoming quiet', async () => {
     const app = setup()
     await app.monitor.check()
-    app.safety.visible = false
+    app.safety.online = false
     await vi.advanceTimersByTimeAsync(30_000)
     expect(app.reload).not.toHaveBeenCalled()
+    expect(app.state()).toMatchObject({ available: true, reloading: false })
 
-    app.safety.visible = true
+    app.safety.online = true
     app.monitor.activity()
-    app.monitor.reconsider()
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(app.reload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
     expect(app.reload).toHaveBeenCalledOnce()
   })
 
-  it('allows an explicit reload immediately when no draft or hidden tab blocks it', async () => {
+  it('allows an explicit reload immediately when online and nothing blocks it', async () => {
     const app = setup()
     await app.monitor.check()
     app.monitor.reloadNow()
     expect(app.reload).toHaveBeenCalledOnce()
   })
 
-  it.each(['blocked', 'hidden'] as const)(
-    'does not let an explicit reload discard work in a %s page',
+  it.each(['blocked', 'offline'] as const)(
+    'does not let an explicit reload leave a page that is %s',
     async (reason) => {
       const app = setup()
       await app.monitor.check()
       if (reason === 'blocked') app.safety.blocked = true
-      else app.safety.visible = false
+      else app.safety.online = false
       app.monitor.reloadNow()
       expect(app.reload).not.toHaveBeenCalled()
+      expect(app.state()).toMatchObject({
+        available: true,
+        blocked: reason === 'blocked',
+        reloading: false,
+      })
       await vi.advanceTimersByTimeAsync(10_000)
       expect(app.reload).not.toHaveBeenCalled()
     },
