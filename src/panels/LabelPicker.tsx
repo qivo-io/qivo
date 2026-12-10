@@ -191,7 +191,10 @@ export function LabelPickerPopup({
     // its chip names it at once, as the store holds no label to name it,
     // also while the create is on its way
     keepNamed(it.org, { id: made.id, name: name.trim(), color: made.color }, made.saved)
-    if (!onTask.has(made.id)) P.toggleIssueLabel(it.id, made.id, made.saved)
+    if (!onTask.has(made.id)) {
+      const sent = P.toggleIssueLabel(it.id, made.id, made.saved)
+      if (sent) picks.expect(made.id, true, sent)
+    }
     setText('')
     void made.saved.then((saved) => {
       if (!saved) setText((now) => now || name)

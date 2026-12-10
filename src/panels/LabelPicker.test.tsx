@@ -898,6 +898,20 @@ describe('the label picker over a heading that moves', () => {
     expect(top()).toBe('110px')
   })
 
+  it('moves with its heading and stays open after its own new label moved the heading', async () => {
+    await load()
+    const { pane, head } = heading()
+    const done = vi.fn()
+    const input = await open(task, { opener: head, onDone: done })
+    await search(input, 'Bench')
+    await enter(input)
+    // the new label is on the task at once, a row above the heading
+    expect(task().labels).toHaveLength(1)
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(top()).toBe('150px')
+  })
+
   it('takes no later change for a click that put nothing on the task', async () => {
     const labels = many(2)
     await load({ labels, on: [labels[0].id] })

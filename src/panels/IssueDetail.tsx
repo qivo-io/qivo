@@ -4668,8 +4668,12 @@ function IssueDetail({
           onCreate={
             noSubtask || !canRelate || P.projectState(it.project) !== 'ok'
               ? undefined
-              : (title) => {
-                  P.addIssue({ project: it.project, title, parent: it.id })
+              : (title, refused) => {
+                  const open = P.addIssue({ project: it.project, title, parent: it.id }, (last) => {
+                    const id = refParts(last)?.uuid
+                    if (id) refused(id)
+                  })
+                  return refParts(open)?.uuid
                 }
           }
         />
@@ -4710,7 +4714,9 @@ function IssueDetail({
           onCreate={
             canRelate && !noLink
               ? (title) => {
-                  void P.createLinked(it.id, linkType, title)
+                  const id = crypto.randomUUID()
+                  void P.createLinked(it.id, linkType, title, id)
+                  return id
                 }
               : undefined
           }
@@ -4737,11 +4743,7 @@ function IssueDetail({
           }
           createLabel="Create new parent task:"
           onCreate={
-            noParent || !canRelate
-              ? undefined
-              : (title) => {
-                  void P.createParent(it.id, title)
-                }
+            noParent || !canRelate ? undefined : (title) => void P.createParent(it.id, title)
           }
         />
       )}

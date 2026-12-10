@@ -124,7 +124,7 @@ type Options = {
   note?: string | null
   locked?: boolean
   toggle?: (...args: unknown[]) => Promise<boolean> | boolean
-  onCreate?: (title: string) => void
+  onCreate?: (title: string, refused: (id: string) => void) => string | undefined
   /** what a row shows before a pick, as IssueDetail's Linked tasks
       picker reads it, in place of the Subtasks rule */
   links?: boolean
@@ -134,7 +134,7 @@ type Options = {
   anchorY?: number
 }
 const picks = vi.fn<(...args: unknown[]) => Promise<boolean> | boolean>()
-const created = vi.fn<(title: string) => void>()
+const created = vi.fn<(title: string) => string | undefined>()
 const done = vi.fn()
 
 async function show(o: Options = {}) {
@@ -315,7 +315,7 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     await rest()
     await reads[3].answer(batch([]))
     await enter()
-    expect(created).toHaveBeenCalledWith('fresh step')
+    expect(created).toHaveBeenCalledWith('fresh step', expect.any(Function))
   })
 
   it('picks the task a typed task ID names whatever the list’s end', async () => {
@@ -442,7 +442,7 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     expect(text()).toContain('No matching tasks in this project.')
     expect(document.querySelector('[data-picker-create]')).not.toBeNull()
     await enter()
-    expect(created).toHaveBeenCalledWith('fresh wire')
+    expect(created).toHaveBeenCalledWith('fresh wire', expect.any(Function))
   })
 
   it('claims no end and creates nothing on Enter while the current relations are not whole', async () => {
@@ -830,13 +830,17 @@ describe('the relation picker over a heading that moves', () => {
       `current` and its batch answered, and returns the heading's pane, how
       the window shows its next list, and how the server answers the
       `n`th pick's write, which waits until then. */
-  async function openOver(current = linked, kind: RelationKind = 'link') {
+  async function openOver(
+    current = linked,
+    kind: RelationKind = 'link',
+    onCreate?: Options['onCreate'],
+  ) {
     await load()
     const { pane, head } = heading()
     const writes: ((ok: boolean) => void)[] = []
     const toggle = () => new Promise<boolean>((resolve) => writes.push(resolve))
     const deliver = (rows: typeof linked) =>
-      show({ kind, links: kind === 'link', current: rows, opener: head, toggle })
+      show({ kind, links: kind === 'link', current: rows, opener: head, toggle, onCreate })
     await deliver(current)
     await reads[0].answer(batch([row(4)]))
     const answer = (n: number, ok: boolean) => act(async () => writes[n]?.(ok))
@@ -933,6 +937,42 @@ describe('the relation picker over a heading that moves', () => {
     await deliver([])
     await scroll(pane)
     expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  /** Creates a task titled `title` in the open picker with Enter. */
+  async function createWithEnter(title: string) {
+    await typeInto(title)
+    await rest()
+    await reads[1].answer(batch([]))
+    await enter()
+    expect(input().value).toBe('')
+  }
+
+  it('moves with its heading and stays open after its own create moved the heading', async () => {
+    const { pane, deliver } = await openOver([], 'subtask', () => 'task-9')
+    await createWithEnter('Mount the probe')
+    // the window shows the new subtask at once, a row above the heading
+    await deliver([{ ...relation(9), type: 'relates' }])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(popTop()).toBe('150px')
+  })
+
+  it('moves back with its heading when the server refuses its own create that showed', async () => {
+    let refuse: (id: string) => void = () => {}
+    const { pane, deliver } = await openOver([], 'subtask', (_title, refused) => {
+      refuse = refused
+      return 'task-9'
+    })
+    await createWithEnter('Mount the probe')
+    await deliver([{ ...relation(9), type: 'relates' }])
+    expect(popTop()).toBe('150px')
+    // the store hears the refusal, then the window takes the new subtask back
+    await act(async () => refuse('task-9'))
+    await deliver([])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(popTop()).toBe('110px')
   })
 
   it('takes no later change for its own pick the server refused', async () => {

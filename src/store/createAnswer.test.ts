@@ -890,10 +890,12 @@ describe("a create of the person's own", () => {
     await settle()
     const shown = P().taskDetail('task-w')?.view?.id ?? ''
     void P().createParent(shown, 'Build the rig')
-    void P().createLinked(shown, 'blocks', 'Wire the rig')
+    // the Link picker names the new task, so it knows the row the create adds
+    void P().createLinked(shown, 'blocks', 'Wire the rig', 'task-wired')
     await settle()
     const parentId = String(waiting('issues:createParent')[0].args.parent_id)
     const linkedId = String(waiting('issues:createLinked')[0].args.new_id)
+    expect(linkedId).toBe('task-wired')
     expect(P().viewTask(BOARD, 'task-w')?.parent).toBe(P().viewTask(BOARD, parentId)?.id)
     expect(P().viewTask(BOARD, parentId)?.isGroup).toBe(true)
     expect(P().viewTask(BOARD, linkedId)?.title).toBe('Wire the rig')

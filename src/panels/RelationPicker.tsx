@@ -242,7 +242,11 @@ export function RelationPicker({
   seenOf: (choice: { current?: CurrentRelation; candidate?: RelationCandidate }) => Seen
   single?: boolean
   createLabel: string
-  onCreate?: (title: string) => void
+  /** creates a task titled `title` and answers the id of the task the
+      create puts on the window's list, when it sent one. `refused`, called
+      with that id as the server refuses a create the window showed, says
+      that the window takes it back */
+  onCreate?: (title: string, refused: (id: string) => void) => string | undefined
   header?: React.ReactNode
   /** the relation a link pick makes, as seen from the window's task */
   linkKind?: string
@@ -449,7 +453,8 @@ export function RelationPicker({
   const create = () => {
     // a paused create keeps the typed title and the picker open
     if (titleTooLong || P.refusePausedEdit()) return
-    onCreate?.(typed)
+    const made = onCreate?.(typed, (id) => own.expect(id, false))
+    if (made) own.expect(made, true)
     if (single) onDone()
     else setText('')
   }

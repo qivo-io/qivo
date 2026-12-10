@@ -13065,8 +13065,14 @@ export const PLANNER = {
       on it, from its creating answer, until the server took it. The task
       creates from the window's current answer of it (answerTaskOf), and
       the window's Linked tasks show the new task with the links answer's
-      next delivery. Resolves whether the server accepted it. */
-  createLinked: (id: string, type: string, title: string): Promise<boolean> => {
+      next delivery. `taskId` is the new task's uuid. Resolves whether the
+      server accepted it. */
+  createLinked: (
+    id: string,
+    type: string,
+    title: string,
+    taskId: string = crypto.randomUUID(),
+  ): Promise<boolean> => {
     if (refuseOver(LIMITS.title, title) || refusePausedEdit()) return Promise.resolve(false)
     const shown = answerTaskOf(id)
     const it = shown?.model
@@ -13082,7 +13088,6 @@ export const PLANNER = {
     }
     const kind = type === 'blocks' || type === 'blocked_by' ? type : 'relates'
     const level = shown.answer.level ?? levelOf(PLANNER.levelOn(it.project)) ?? 'viewer'
-    const taskId = crypto.randomUUID()
     const at = new Date().toISOString()
     const me = profileIn(it.org) || undefined
     const task: Row<'issues'> = {
