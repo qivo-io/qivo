@@ -202,7 +202,7 @@ export function AppUpdates() {
                 : state.blocked
                   ? 'Finish or discard your edits. Qivo will update when you’re ready.'
                   : state.offline
-                    ? 'Qivo will update when you’re back online.'
+                    ? 'The update waits until the connection is back.'
                     : state.automaticPaused
                       ? 'Select Update now to update Qivo.'
                       : 'Qivo will update automatically in a moment.'}
