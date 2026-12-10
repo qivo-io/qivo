@@ -442,15 +442,15 @@ Useful field rules:
 
 - **Mention someone:** write `@[Name](user:<user id>)` in a comment or a
   task description, with the `id` from `list_users` or `GET /v1/users`. A
-  plain @name is only text. A mention sends that user an inbox message,
-  unless it is you, they cannot see the task, or they are a Viewer or
-  Inactive agent. On an archived task, or in an archived project, the
-  message is stored as read. An edit notifies only a user it newly
-  mentions.
+  plain @name is only text, and so is a mention inside a code span or a
+  fenced block. A mention sends that user an inbox message, unless it is
+  you, they cannot see the task, or they are a Viewer or Inactive agent. On
+  an archived task, or in an archived project, the message is stored as
+  read. An edit sends a mention message only to a user it newly mentions.
 - **Edit or delete a comment:** `update_comment` or `delete_comment` with the
   comment's `id` from `list_comments`, or REST `PATCH` and `DELETE
   /v1/comments/{id}`. Only the comment's author or a lead of the task's
-  project may. An edit that adds a mention notifies that person. A
+  project may. A
   description or comment can mention at most 100 people. More is refused
   with `a text can mention at most 100 people. Remove some mentions and save
   again.`

@@ -728,7 +728,7 @@ export const TOOLS: McpTool[] = [
           },
           body: {
             description:
-              'Markdown. A mention is written as `@[Name](user:<user id>)`; a plain @name is only text.',
+              'Markdown. A mention is written as `@[Name](user:<user id>)`; a plain @name, or a mention inside a code span or a fenced block, is only text.',
             type: 'string',
             minLength: 1,
             maxLength: LIMITS.comment.max,

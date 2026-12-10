@@ -770,7 +770,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
       name: 'update_comment',
       title: 'Edit comment',
       description:
-        "Replace a comment's markdown `body`. `comment` is the comment's id from list_comments. You may edit your own comments, and a project lead any comment in the project. People the edit newly mentions are notified. " +
+        "Replace a comment's markdown `body`. `comment` is the comment's id from list_comments. You may edit your own comments, and a project lead any comment in the project. A mention message goes only to people the edit newly mentions. " +
         EXPECTED_SENTENCE,
       inputSchema: {
         type: 'object',
@@ -781,7 +781,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
           },
           body: {
             description:
-              'Markdown. A mention is written as `@[Name](user:<user id>)`; a plain @name is only text.',
+              'Markdown. A mention is written as `@[Name](user:<user id>)`; a plain @name, or a mention inside a code span or a fenced block, is only text.',
             type: 'string',
             minLength: 1,
             maxLength: LIMITS.comment.max,
