@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, test } from 'vitest'
-import { SHA_TOOLS_LEGACY, SHA_TOOLS_MODERN } from './pins.mts'
+import { INSTRUCTIONS, SHA_TOOLS_LEGACY, SHA_TOOLS_MODERN } from './pins.mts'
 import { readStash } from './stash.mts'
 
 const stash = readStash()
@@ -96,7 +96,7 @@ const E406 =
 const frame = (dataJson: string): string => `${SSE_PREFIX}${dataJson}\n\n`
 const initFrame = (pv: string, id: number): string =>
   frame(
-    `{"result":{"protocolVersion":"${pv}","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"qivo","version":"1.0.0"}},"jsonrpc":"2.0","id":${id}}`,
+    `{"result":{"protocolVersion":"${pv}","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"qivo","version":"1.0.0"},"instructions":${JSON.stringify(INSTRUCTIONS)}},"jsonrpc":"2.0","id":${id}}`,
   )
 
 /* Capture 40: the -32603 message is a pretty-printed zod issue array. */
@@ -359,6 +359,7 @@ describe('modern leg', () => {
         result: {
           supportedVersions: ['2026-07-28'],
           capabilities: { tools: { listChanged: true }, events: {} },
+          instructions: INSTRUCTIONS,
           resultType: 'complete',
           ttlMs: 3600000,
           cacheScope: 'private',

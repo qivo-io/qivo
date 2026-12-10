@@ -123,10 +123,24 @@ const E32600_INVALID =
 const E406 =
   '{"jsonrpc":"2.0","error":{"code":-32000,"message":"Not Acceptable: Client must accept both application/json and text/event-stream"},"id":null}'
 
+/* The instructions of the initialize and server/discover answers. */
+const INSTRUCTIONS = [
+  'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me" and status ["todo","progress","review"]. owner_id "me" lists what is yours to act on now, reviews included.',
+  '- You need no get_me call and no project for that. The statuses are backlog, todo, progress, review and done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
+  '- To find a task by its words, call list_tasks with search. It searches the active tasks of every project you can read, and project is only one more filter.',
+  '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
+  '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
+  '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
+  "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
+  '- A read-only credential has every change refused. Tell the person instead of retrying.',
+  '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal about expected values means someone changed the record since you read it, so read it again before you decide.',
+  '- The guide for agents is https://qivo.io/skill.md.',
+].join('\n')
+
 const frame = (dataJson: string): string => `event: message\ndata: ${dataJson}\n\n`
 const initFrame = (pv: string, id: number): string =>
   frame(
-    `{"result":{"protocolVersion":"${pv}","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"qivo","version":"1.0.0"}},"jsonrpc":"2.0","id":${id}}`,
+    `{"result":{"protocolVersion":"${pv}","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"qivo","version":"1.0.0"},"instructions":${JSON.stringify(INSTRUCTIONS)}},"jsonrpc":"2.0","id":${id}}`,
   )
 
 /* Capture 40: the -32603 message is a pretty-printed zod issue array. */
@@ -137,8 +151,8 @@ const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', vers
 
 /* sha256 of the current tools/list bytes (legacy data line, id 2; modern
  * whole body, id 3). */
-const SHA_TOOLS_LEGACY = '098a0260ab3aa2fd03beea4a292e06c69e08db14abf082b98a78093ebe11aa07'
-const SHA_TOOLS_MODERN = '5588a84356ec5af8a2d029d2df588ac9ecacc8017ebe5ee1e9070a75f6a07db8'
+const SHA_TOOLS_LEGACY = '3ea5768a13d50ae07160afa036905b76f140daf6fc076a610b44b6ad9df47541'
+const SHA_TOOLS_MODERN = '4e44614c87042d99a6c45e46c4aeaecded6ffb712757ee105b96587989c1336a'
 
 /* ----------------------------------------------------------------- fixture */
 
@@ -569,6 +583,7 @@ describe('body shape and leg selection', () => {
         result: {
           supportedVersions: ['2026-07-28'],
           capabilities: { tools: { listChanged: true }, events: {} },
+          instructions: INSTRUCTIONS,
           resultType: 'complete',
           ttlMs: 3600000,
           cacheScope: 'private',
@@ -578,6 +593,25 @@ describe('body shape and leg selection', () => {
         id: 1,
       }),
     )
+  })
+
+  test("instructions keep their first line within Codex's 250 characters and all within Claude Code's 4,096", async () => {
+    const fx = await machineOrg()
+    await mintToken(fx.t, fx.admin, QVT)
+    const res = await post(
+      fx.t,
+      QVT,
+      JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'server/discover',
+        params: { _meta: env() },
+        id: 1,
+      }),
+      { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'server/discover' },
+    )
+    const { instructions } = parse(await bodyOf(res)).result as { instructions: string }
+    expect(instructions.split('\n')[0].length).toBeLessThanOrEqual(250)
+    expect(instructions.length).toBeLessThanOrEqual(4096)
   })
 
   test('modern header/envelope violations — the captured -32020/-32602/-32022 bodies', async () => {

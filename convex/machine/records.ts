@@ -114,11 +114,13 @@ import {
   offsetSent,
   optionalJson,
   pageLimit,
+  READS,
   REST_CALLER,
   refuseUnknownFields,
   restProvenance,
   toolText,
   vKeyName,
+  writes,
 } from './shared'
 
 type McpTool = (typeof TOOLS)[number]
@@ -859,6 +861,7 @@ export const TASK_RELATED_TOOL: McpTool = {
       },
       required: ['ref', 'list'],
     },
+    annotations: READS,
   },
   run: (r, { callerId, access, args }) =>
     r.runQuery(internal.machine.records.mcpTaskRelated, {
@@ -895,6 +898,7 @@ export const RECORD_TOOLS: McpTool[] = [
         },
         required: ['ref', 'attachment'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) =>
       r.runMutation(internal.machine.records.mcpDeleteAttachment, {
@@ -933,6 +937,7 @@ export const RECORD_TOOLS: McpTool[] = [
         },
         required: ['ref', 'name', 'size'],
       },
+      annotations: writes({ destructive: false, idempotent: false }),
     },
     run: (r, { callerId, access, args }) =>
       r.runMutation(internal.machine.records.mcpStartUpload, {
@@ -964,6 +969,7 @@ export const RECORD_TOOLS: McpTool[] = [
         },
         required: ['ref', 'ticket', 'storage_id'],
       },
+      annotations: writes({ destructive: false, idempotent: true }),
     },
     run: async (r, { callerId, access, args }) => {
       const out = await r.runMutation(internal.machine.records.mcpConfirmUpload, {
@@ -1004,6 +1010,7 @@ export const RECORD_TOOLS: McpTool[] = [
         },
         required: ['ref', 'name', 'text'],
       },
+      annotations: writes({ destructive: false, idempotent: false }),
     },
     run: (r, { callerId, access, args }) =>
       r.runAction(internal.machine.records.mcpAttachTextFile, {
@@ -1031,6 +1038,7 @@ export const RECORD_TOOLS: McpTool[] = [
         },
         required: ['ref'],
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.records.mcpTaskActivity, {
@@ -1081,6 +1089,7 @@ export const RECORD_TOOLS: McpTool[] = [
           },
         },
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.records.mcpWorkload, {

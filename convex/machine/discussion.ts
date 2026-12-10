@@ -82,7 +82,15 @@ import {
 } from '../model/messages'
 import type { TOOLS } from './mcp'
 import type { ROUTES, route as restRoute } from './rest'
-import { cursorPaging, needJson, optionalJson, refuseUnknownFields, toolText } from './shared'
+import {
+  cursorPaging,
+  needJson,
+  optionalJson,
+  READS,
+  refuseUnknownFields,
+  toolText,
+  writes,
+} from './shared'
 
 type McpTool = (typeof TOOLS)[number]
 type RestRoute = (typeof ROUTES)[number]
@@ -780,6 +788,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
         },
         required: ['comment', 'body'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
       const { expected, ...rest } = args as { comment: string; body: string; expected?: unknown }
@@ -810,6 +819,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
         },
         required: ['comment'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
       const { expected, ...rest } = args as { comment: string; expected?: unknown }
@@ -853,6 +863,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
           },
         },
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.discussion.mcpListInbox, {
@@ -900,6 +911,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
         },
         required: ['action'],
       },
+      annotations: writes({ destructive: true, idempotent: false }),
     },
     run: (r, { callerId, access, args }) =>
       r.runMutation(internal.machine.discussion.mcpUpdateInbox, {
@@ -933,6 +945,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
         },
         required: ['ref', 'following'],
       },
+      annotations: writes({ destructive: false, idempotent: true }),
     },
     run: (r, { callerId, access, args }) =>
       r.runMutation(internal.machine.discussion.mcpSetFollowing, {
