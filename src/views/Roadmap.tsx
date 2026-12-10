@@ -1205,14 +1205,21 @@ function Roadmap({
     plannedWrites.current = null
     // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
-    if (s && it && !P.isGroup(it))
-      void P.updateIssue(s.issueId, restoreWeekDates(s.orig)).then((restored) => {
+    if (s && it && !P.isGroup(it)) {
+      // the restore goes over the dates the session knows, its last send or
+      // else the original ones, so the server refuses it over dates another
+      // person set meanwhile, and with none sent it changes nothing
+      const over = sessionSentRef.current ?? s.orig
+      void P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
+        seen: { start_week: over.start, end_week: over.end },
+      }).then((restored) => {
         if (!restored)
           window.showToast?.(
             `Qivo could not restore ${it.key}'s original dates, so its dates stay as they were saved.`,
             'error',
           )
       })
+    }
     setSession(null)
   }
   /* The planning lease: while the session's task has other dates than at
@@ -1231,6 +1238,7 @@ function Roadmap({
     const same = now.start === session.orig.start && now.end === session.orig.end
     return same ? null : sessionModel.key
   })()
+  const plannedName = (key: string) => `planned dates for ${key}`
   const discardPlan = useLatest(cancelPlanning)
   const confirmPlan = useLatest(() => {
     confirmPlanning()
@@ -1238,7 +1246,7 @@ function Roadmap({
   })
   useLayoutEffectR(() => {
     if (!unsentPage || changedKey === null) return
-    return unsentPage.hold(`planned dates for ${changedKey}`, discardPlan, {
+    return unsentPage.hold(plannedName(changedKey), discardPlan, {
       run: confirmPlan,
       verb: 'confirm',
       question: {
@@ -1252,6 +1260,20 @@ function Roadmap({
       },
     })
   }, [unsentPage, changedKey, discardPlan, confirmPlan])
+  /* An open question about the page names the planned dates it was asked
+     over, and its Discard and Save act on the lease the page holds when
+     they are pressed. When the two differ while a session is open, the
+     question closes and the person stays: after another session took this
+     one's place, after another person's move ended the lease, or after a
+     session began under a question about other text. A session that ended
+     is its own Confirm or Cancel, or the question's. */
+  const sessionTaskId = session?.issueId
+  useLayoutEffectR(() => {
+    const asked = currentQuestion()
+    if (!unsentPage || !asked?.scopes.includes(unsentPage) || !sessionRef.current) return
+    const named = asked.own.map((lease) => lease.what).join()
+    if (named !== (changedKey === null ? '' : plannedName(changedKey))) closeQuestion()
+  }, [unsentPage, changedKey, sessionTaskId])
   /* The two ways here that must SHOW one task (planning and the read-only
      reveal) share these steps. `openTo` gives the timeline its pane back (a
      maxed strip hides it) and opens the task's track and, where they differ,
@@ -1548,10 +1570,6 @@ function Roadmap({
     }
     sessionRef.current = started
     setSession(started)
-    // an open question that names planned dates asks about the session
-    // this one replaced, which ends as above
-    const asked = currentQuestion()
-    if (unsentPage && asked?.scopes.includes(unsentPage) && asked.own.length) closeQuestion()
     // Pan to the (possibly just placed) bar and center it. Consuming earlier
     // changes focusPlan and cancels these frames in the effect cleanup
     // before the task can be scrolled into view.
