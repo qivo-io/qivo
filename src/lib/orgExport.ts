@@ -178,13 +178,15 @@ export const deliveryRunning = (): boolean => running !== null
  * Asks where to save export archives of organization `slug`. Call it in a
  * click handler before any await, so the click's activation reaches the
  * picker. Answers the chosen file, or null for a cancelled picker, and with
- * another failure also its reason.
+ * another failure also its reason. Holds back an app update while the picker
+ * is open.
  */
 export async function chooseExportFile(
   slug: string,
 ): Promise<{ file: ExportFile | null; reason: string | null }> {
   const picker = pickerOf()
   if (picker === null) return { file: null, reason: 'This browser cannot choose a file.' }
+  const unblock = beginUpdateBlock()
   try {
     const file = await picker({
       suggestedName: archiveFileName(slug, new Date().toISOString()),
@@ -196,6 +198,8 @@ export async function chooseExportFile(
     if (error instanceof DOMException && error.name === 'AbortError')
       return { file: null, reason: null }
     return { file: null, reason: error instanceof Error ? error.message : String(error) }
+  } finally {
+    unblock()
   }
 }
 

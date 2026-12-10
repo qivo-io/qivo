@@ -467,6 +467,23 @@ try {
   assert.equal(await description.innerText(), originalDescription, 'Draft description was saved')
   log('Discarding the last draft permits the update; saved task content stays unchanged')
 
+  // Playwright takes the file chooser over, so no window loses focus and the
+  // input's cancel stands in for a person closing the chooser
+  await blurEditor()
+  const beforeChooser = documentLoads
+  await publishVersion('chooser')
+  const chooser = page.waitForEvent('filechooser')
+  await page
+    .locator('[data-section="attachments"]')
+    .getByRole('button', { name: 'browse', exact: true })
+    .click()
+  await chooser
+  await assertHeld(beforeChooser, 'Open file chooser')
+  const chooserReload = expectOneReload(beforeChooser)
+  await page.locator('[data-section="attachments"] input[type="file"]').dispatchEvent('cancel')
+  await chooserReload
+  log('An open file chooser holds the update, and closing it without a file lets it through')
+
   await page.locator('[data-task-close]').click()
   await page.locator('[data-task-scrim]').waitFor({ state: 'detached' })
   await page.getByPlaceholder('Filter tasks…', { exact: true }).click()

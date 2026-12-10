@@ -40,6 +40,7 @@ export function AppUpdates() {
     if (!import.meta.env.PROD) return
     let pointerDown = false
     let composing = false
+    let choosingFile = false
     // An open customizable select (tokens.css) holds focus on an option.
     const editable =
       'input:not([type="button"]):not([type="submit"]), textarea, select, select *, [contenteditable="true"], [contenteditable=""]'
@@ -58,7 +59,8 @@ export function AppUpdates() {
           throw new Error('Version unavailable')
         return response.json()
       },
-      isBlocked: () => isUpdateBlocked() || pointerDown || composing || editableFocused(),
+      isBlocked: () =>
+        isUpdateBlocked() || pointerDown || composing || choosingFile || editableFocused(),
       isOnline: () => navigator.onLine,
       reload: () => reloadPage(),
       onChange: setState,
@@ -69,7 +71,26 @@ export function AppUpdates() {
     })
     monitorRef.current = monitor
     const activity = () => monitor.activity()
+    const isFileInput = (target: EventTarget | null) =>
+      target instanceof HTMLInputElement && target.type === 'file'
+    // A file chooser takes the window's focus and holds no lease. Some
+    // browsers send no cancel and give the window no focus when it closes, so
+    // the next press or key in the page also ends it.
+    const onFileClick = (event: MouseEvent) => {
+      if (!isFileInput(event.target)) return
+      choosingFile = true
+      activity()
+    }
+    const onChange = (event: Event) => {
+      if (isFileInput(event.target)) choosingFile = false
+      activity()
+    }
+    const onKeyDown = () => {
+      choosingFile = false
+      activity()
+    }
     const onPointerDown = (event: PointerEvent) => {
+      choosingFile = false
       if (event.target instanceof Element && event.target.closest('[data-app-update]')) return
       pointerDown = true
       activity()
@@ -92,14 +113,26 @@ export function AppUpdates() {
       if (document.visibilityState === 'visible' && navigator.onLine)
         void monitor.checkIfOlder(UPDATE_WAKE_MS)
     }
+    // Only the window's focus ends a file chooser here, as a phone hides the
+    // page while its chooser shows.
+    const onFocus = () => {
+      choosingFile = false
+      wake()
+    }
     // A chunk that no longer exists is evidence of a new build, so it always checks.
     const onPreloadError = () => {
       pointerDown = false
       activity()
       if (navigator.onLine) void monitor.check()
     }
-    const events = ['keydown', 'input', 'change', 'focusin', 'focusout'] as const
+    // dragover repeats while a dragged file hangs over the page, so the quiet
+    // time starts again until the drop
+    const events = ['input', 'focusin', 'focusout', 'dragover', 'drop'] as const
     for (const event of events) document.addEventListener(event, activity, true)
+    document.addEventListener('click', onFileClick, true)
+    document.addEventListener('change', onChange, true)
+    document.addEventListener('cancel', onChange, true)
+    document.addEventListener('keydown', onKeyDown, true)
     document.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('pointerup', onPointerUp, true)
     window.addEventListener('pointercancel', onPointerUp, true)
@@ -107,7 +140,7 @@ export function AppUpdates() {
     document.addEventListener('compositionstart', onCompositionStart, true)
     document.addEventListener('compositionend', onCompositionEnd, true)
     document.addEventListener('visibilitychange', wake)
-    window.addEventListener('focus', wake)
+    window.addEventListener('focus', onFocus)
     window.addEventListener('online', wake)
     window.addEventListener('vite:preloadError', onPreloadError)
     const unsubscribe = subscribeUpdateSafety(activity)
@@ -126,6 +159,10 @@ export function AppUpdates() {
       unsubscribe()
       clearInterval(interval)
       for (const event of events) document.removeEventListener(event, activity, true)
+      document.removeEventListener('click', onFileClick, true)
+      document.removeEventListener('change', onChange, true)
+      document.removeEventListener('cancel', onChange, true)
+      document.removeEventListener('keydown', onKeyDown, true)
       document.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('pointerup', onPointerUp, true)
       window.removeEventListener('pointercancel', onPointerUp, true)
@@ -133,7 +170,7 @@ export function AppUpdates() {
       document.removeEventListener('compositionstart', onCompositionStart, true)
       document.removeEventListener('compositionend', onCompositionEnd, true)
       document.removeEventListener('visibilitychange', wake)
-      window.removeEventListener('focus', wake)
+      window.removeEventListener('focus', onFocus)
       window.removeEventListener('online', wake)
       window.removeEventListener('vite:preloadError', onPreloadError)
     }

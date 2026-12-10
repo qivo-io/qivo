@@ -91,9 +91,9 @@ signup without transferring the demo's contents.
 Qivo announces new versions and reloads after a short pause. It waits while
 you have an open draft, pending save or upload, active planning session, or
 one-time key or recovery link to copy. It also waits while you use an input
-field or are offline. It does not wait for you to come back to Qivo, so a
-window or tab in the background updates too once it has found the new
-version. A tab looks for new versions only while it is visible.
+field, choose a file or are offline. A window or tab in the background
+updates too. A tab you cannot see looks for new versions less often, so it
+may update only when you return to it.
 
 **Update now** becomes available when it is safe to update and keeps the
 current address. **Hide notice** dismisses the notice while you edit; it
