@@ -18,7 +18,9 @@ let pane: HTMLDivElement
 let otherPane: HTMLDivElement
 let opener: HTMLButtonElement
 let otherOpener: HTMLButtonElement
-// where each opener stands; jsdom lays nothing out, so the test moves them
+// where the pane and each opener stand; jsdom lays nothing out, so the test
+// moves them
+let paneTop = 0
 let openerTop = 100
 let otherOpenerTop = 300
 let hidden: HiddenState
@@ -42,9 +44,11 @@ beforeEach(() => {
   otherPane.append(otherOpener)
   page.append(pane, otherPane)
   document.body.append(page)
+  paneTop = 0
   openerTop = 100
   otherOpenerTop = 300
-  opener.getBoundingClientRect = () => new DOMRect(40, openerTop, 120, 28)
+  pane.getBoundingClientRect = () => new DOMRect(0, paneTop, 400, 600)
+  opener.getBoundingClientRect = () => new DOMRect(40, paneTop + openerTop, 120, 28)
   otherOpener.getBoundingClientRect = () => new DOMRect(40, otherOpenerTop, 120, 28)
   hidden = createHiddenState()
   container = document.createElement('div')
@@ -99,6 +103,16 @@ it('stays open through a scroll of another pane after its opener moved without a
   openerTop = 160
   await scroll(otherPane)
   expect(onClose).not.toHaveBeenCalled()
+  await scroll(pane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('stays open when the pane holding its opener slides and then scrolls with the opener in place within it', async () => {
+  const onClose = await open(opener)
+  paneTop = -4
+  await scroll(pane)
+  expect(onClose).not.toHaveBeenCalled()
+  openerTop = 40
   await scroll(pane)
   expect(onClose).toHaveBeenCalledTimes(1)
 })
