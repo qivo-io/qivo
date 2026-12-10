@@ -28,9 +28,40 @@ for Qivo's organization approval link. Resume connection setup after the
 administrator grants consent. Microsoft approval does not grant Qivo project
 access or replace the person's approval of the assistant's connection.
 
-## Learn who you are first
+## Common questions
 
-Call `get_me` over MCP, or `GET /v1/me` over REST, before other work. It
+Start with the call that answers the question. None of these needs a
+`get_me` call first, because the person filters take `"me"`, the user this
+credential acts as, which for an agent key is the agent itself.
+
+| Question | MCP call | REST request |
+| --- | --- | --- |
+| Which tasks are assigned to me? | `list_tasks` with `assignee_id: "me"` | `GET /v1/tasks?assignee=me` |
+| What are my current tasks? | The same call with `status: ["todo", "progress", "review"]` | `GET /v1/tasks?assignee=me&status=todo,progress,review` |
+| What is mine to act on, reviews included? | `list_tasks` with `owner_id: "me"` and the same `status` | `GET /v1/tasks?owner=me&status=todo,progress,review` |
+| What is in a project? | `list_tasks` with `project` | `GET /v1/tasks?project=<ref>` |
+| Which task mentions these words? | `list_tasks` with `search` | `GET /v1/tasks?search=<words>` |
+| What does one task say? | `get_task` with `ref` | `GET /v1/tasks/{ref}` |
+| Who is in the organization? | `list_users` | `GET /v1/users` |
+| Who can work on a project? | `list_project_users` with `project` | `GET /v1/projects/{ref}/users` |
+| How much work does a person have planned? | `get_workload` with `person`, `"me"` for you | `GET /v1/workload?person=<user id>`, `me` for you |
+| What is new in my inbox? | `list_inbox` with `unread_only: true` | `GET /v1/inbox?unread_only=true` |
+
+`search` and the person filters cover the active tasks of every project you
+can read that is not archived, so name a `project` only to stay inside one.
+A `status` filter leaves out groups, the tasks that have subtasks. Without
+one, a task list also holds Backlog and Done tasks. Each list answers one
+page, so pass `next_cursor` back as `cursor` until it is `null`. Over MCP,
+`list_tasks` rows leave out the description unless the call sends
+`include_description: true`, so read the task with `get_task` when its
+description matters.
+
+## Learn who you are
+
+Call `get_me` over MCP, or `GET /v1/me` over REST, when you need one of its
+answers: your user id for a filter or field that does not take `"me"`, the
+organization's settings, such as the first day of its week before you plan
+dates, or whether this credential can make changes before you plan any. It
 returns your user and organization role, the organization's calendar
 settings, its upload limit per file, whether you may create projects,
 whether billing has paused changes, and what this credential may do:
@@ -132,6 +163,20 @@ app within 30 days, after which it is deleted for good with its history.
 Deleted items names
 the credential that deleted the task.
 
+## When Qivo's tools are missing
+
+Some assistants list Qivo among tools to search for or load before its
+tools appear. Load them that way first. If Qivo is connected but its tools
+still do not appear, tell the person that Qivo's tools did not load in this
+chat. Ask them to check the Qivo connection in their assistant's MCP
+settings, sign in again if it asks them to, and start a new chat. Do not
+stand in for the missing tools with an MCP client of your own, with
+credentials taken from the assistant's settings or by any other route that
+skips the assistant's approval of tool calls. An assistant that the person
+gave a personal token or an agent key can use the REST API with it instead.
+An OAuth connection reaches MCP and the REST webhook routes only, so it has
+no such fallback for tasks.
+
 ## Resolve the work and people
 
 Call `list_projects` to identify the intended project and its sub-projects,
@@ -166,9 +211,12 @@ the credential's user as the actor. Comments are authored by that user too.
 
 ## Find, read, change, verify
 
-For an existing task, use `list_tasks` with the resolved `project` and useful
-filters, then `get_task` with the returned task reference. Read
-`list_comments` with the same `ref` when the discussion matters. It answers
+To find an existing task, call `list_tasks` with the filters that fit:
+`assignee_id` or `owner_id` for a person's tasks (`"me"` for yours),
+`search` for words in it, across every project you can read that is not
+archived, and `project` to stay inside one project. Then call `get_task`
+with the returned task reference. Read `list_comments` with the same `ref`
+when the discussion matters. It answers
 up to 50 of the newest comments (`limit` asks for fewer), oldest first, and
 fewer when they are long. To read further back, pass the first comment's
 `id` as `before`; an empty list means there are no earlier comments. REST
@@ -195,7 +243,8 @@ long and changed nothing; send it again, or change less at once if it keeps
 happening` the same way. Nothing was saved, so wait a second and send the
 same request again, and split a change whose time out repeats.
 `internal error` (REST `500`) does not say whether the change was saved, so
-read the task first, as after a lost response.
+first read what the call would have changed, as after a lost response: the
+task, or its comments with `list_comments` after a comment.
 
 When you change something you read earlier, send `expected` with the values
 you read of the fields you change, such as

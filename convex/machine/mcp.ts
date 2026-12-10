@@ -180,11 +180,13 @@ import {
   MCP_PROVENANCE as PROVENANCE,
   pageLimit,
   quotedNames,
+  READS,
   readBody,
   shownName,
   toolText,
   WRITE_CONFLICT,
   WRITE_CONFLICT_RETRY_AFTER,
+  writes,
 } from './shared'
 import { mcpTeamMissing, TEAM_TOOLS } from './teams'
 
@@ -238,7 +240,7 @@ const NULLABLE_DATE: SchemaProp = {
   anyOf: [{ type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, { type: 'null' }],
 }
 
-type ToolDef = {
+type ToolDef<Marks = typeof READS | ReturnType<typeof writes>> = {
   name: string
   title: string
   description: string
@@ -248,6 +250,7 @@ type ToolDef = {
     properties: Record<string, SchemaProp>
     required?: string[]
   }
+  annotations: Marks
 }
 
 /** The principal, the credential row that authenticated the request (for
@@ -257,8 +260,14 @@ type ToolInput = Principal & {
   args: Record<string, unknown>
 }
 
-/** One MCP tool. `run` answers the result text, already stringified. */
-type McpTool = MachineEntry<ToolInput, string> & { def: ToolDef }
+type McpEntry = MachineEntry<ToolInput, string>
+
+/** One MCP tool. `run` answers the result text, already stringified. A read
+ * tool's def carries READS and a write tool's `writes(…)`, so its
+ * readOnlyHint follows the `access` flag the scope check uses. */
+type McpTool =
+  | (Extract<McpEntry, { access: 'read' }> & { def: ToolDef<typeof READS> })
+  | (Extract<McpEntry, { access: 'write' }> & { def: ToolDef<ReturnType<typeof writes>> })
 
 export const TOOLS: McpTool[] = [
   {
@@ -267,12 +276,13 @@ export const TOOLS: McpTool[] = [
       name: 'get_me',
       title: 'Who am I',
       description:
-        "Your own user, your organization's settings (calendar, upload limit, who may create projects), whether billing has paused changes, and this credential's kind and access (`read` or `write`). Call it first to learn who you act as and whether you can make changes.",
+        'Your own user, your organization\'s settings (calendar, upload limit, who may create projects), whether billing has paused changes, and this credential\'s kind and access (`read` or `write`). Call it when you need one of these, such as your user id, the first day of the week or whether you can make changes. Your own tasks need no call first, because list_tasks takes "me".',
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
         properties: {},
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, credential }) =>
       r.runQuery(internal.machine.mcp.getMe, { callerId, access, credential }),
@@ -307,6 +317,7 @@ export const TOOLS: McpTool[] = [
           },
         },
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.mcp.listTeams, {
@@ -354,6 +365,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['team_id'],
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.mcp.listTeamMembers, {
@@ -401,6 +413,7 @@ export const TOOLS: McpTool[] = [
           },
         },
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.mcp.listProjects, {
@@ -445,6 +458,7 @@ export const TOOLS: McpTool[] = [
           },
         },
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.mcp.listUsers, {
@@ -488,6 +502,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['project'],
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.mcp.listProjectUsers, {
@@ -522,6 +537,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['user_id', 'plannable_hours'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
       const { expected, ...rest } = args as {
@@ -606,6 +622,7 @@ export const TOOLS: McpTool[] = [
           },
         },
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.mcp.listIssues, {
@@ -644,6 +661,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['ref'],
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.mcp.getIssue, {
@@ -678,6 +696,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['ref'],
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.mcp.listComments, {
@@ -707,6 +726,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['ref', 'body'],
       },
+      annotations: writes({ destructive: false, idempotent: false }),
     },
     run: (r, { callerId, access, args }) =>
       r.runMutation(internal.machine.mcp.addComment, {
@@ -816,6 +836,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['project', 'title'],
       },
+      annotations: writes({ destructive: true, idempotent: false }),
     },
     run: (r, { callerId, access, args }) =>
       r.runMutation(internal.machine.mcp.createIssue, {
@@ -956,6 +977,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['ref'],
       },
+      annotations: writes({ destructive: true, idempotent: false }),
     },
     run: (r, { callerId, access, args }) => {
       const { expected, ...rest } = args as {
@@ -1009,6 +1031,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['ref'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, credential, args }) =>
       r.runMutation(internal.machine.mcp.deleteIssue, {
@@ -1045,6 +1068,7 @@ export const TOOLS: McpTool[] = [
         },
         required: ['ref', 'other', 'kind', 'linked'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) =>
       r.runMutation(internal.machine.mcp.setTaskLink, {
@@ -1083,6 +1107,7 @@ export const TOOLS: McpTool[] = [
           },
         },
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.mcp.listLabels, {
@@ -1121,6 +1146,7 @@ export const TOOLS: McpTool[] = [
           expected: expectedSchema(LABEL_FIELDS),
         },
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
       const { expected, ...rest } = args as {
@@ -1146,7 +1172,7 @@ export const TOOLS: McpTool[] = [
   ...TEAM_TOOLS,
 ]
 
-const TOOL_DEFS: ToolDef[] = TOOLS.map((t) => t.def)
+const TOOL_DEFS = TOOLS.map((t) => t.def)
 const TOOL_INDEX = new Map(TOOLS.map((t) => [t.def.name, t]))
 
 /* ------------------------------------------------------------ wire shells */
@@ -1170,6 +1196,22 @@ const MODERN_VERSION = '2026-07-28'
 const LEGACY_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']
 const LEGACY_FALLBACK = '2025-11-25'
 const CACHE_HINTS = { ttlMs: 3600000, cacheScope: 'private' }
+/* The `instructions` of the initialize and server/discover answers, which
+ * clients hand to the model. Codex shows only the first line, cut at 250
+ * characters, until the tools load, and Claude Code cuts the text at 4,096. */
+const INSTRUCTIONS = [
+  'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',
+  '- owner_id "me" with that status lists what is yours to act on now, reviews included. You need no get_me call and no project for either, and "me" is the user this credential acts as.',
+  '- The statuses are backlog, todo, progress, review and done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
+  '- To find a task by its words, call list_tasks with search. It searches every project you can read that is not archived, and project narrows it to one.',
+  '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
+  '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
+  '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
+  "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
+  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying.',
+  '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
+  '- The guide for agents is https://qivo.io/skill.md.',
+].join('\n')
 
 const withCors = (extra: Record<string, string>): Headers => new Headers({ ...CORS, ...extra })
 
@@ -1643,6 +1685,7 @@ async function legacyLeg(a: {
         protocolVersion: negotiated,
         capabilities: { tools: { listChanged: true } },
         serverInfo: SERVER_INFO,
+        instructions: INSTRUCTIONS,
       },
       jsonrpc: '2.0',
       id,
@@ -1744,6 +1787,7 @@ async function modernLeg(a: {
       result: {
         supportedVersions: [MODERN_VERSION],
         capabilities: { tools: { listChanged: true }, events: {} },
+        instructions: INSTRUCTIONS,
         resultType: 'complete',
         ...CACHE_HINTS,
         _meta: SERVER_META,

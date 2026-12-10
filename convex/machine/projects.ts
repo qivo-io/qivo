@@ -172,10 +172,12 @@ import {
   MCP_PROVENANCE,
   needJson,
   optionalJson,
+  READS,
   refuseUnknownFields,
   restProvenance,
   toolText,
   vKeyName,
+  writes,
 } from './shared'
 
 type McpTool = (typeof TOOLS)[number]
@@ -1872,6 +1874,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         },
         required: ['project'],
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.projects.mcpGetProject, {
@@ -1914,6 +1917,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         },
         required: ['project', 'list'],
       },
+      annotations: READS,
     },
     run: (r, { callerId, access, args }) =>
       r.runQuery(internal.machine.projects.mcpProjectRelated, {
@@ -1956,6 +1960,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         },
         required: ['name'],
       },
+      annotations: writes({ destructive: false, idempotent: false }),
     },
     run: (r, { callerId, access, args }) =>
       r.runMutation(internal.machine.projects.mcpCreateProject, {
@@ -2011,6 +2016,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         },
         required: ['project'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
       const { expected, ...rest } = args as {
@@ -2065,6 +2071,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         },
         required: ['project', 'level'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
       const { on_held_tasks, expected, ...rest } = args as {
@@ -2117,6 +2124,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         },
         required: ['project'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
       const { expected, ...rest } = args as {
@@ -2163,6 +2171,7 @@ export const PROJECT_TOOLS: McpTool[] = [
         },
         required: ['project', 'milestone'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
       const { expected, ...rest } = args as {

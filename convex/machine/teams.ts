@@ -84,6 +84,7 @@ import {
   restProvenance,
   toolText,
   vKeyName,
+  writes,
 } from './shared'
 
 type McpTool = (typeof TOOLS)[number]
@@ -456,6 +457,7 @@ export const TEAM_TOOLS: McpTool[] = [
         },
         required: ['name'],
       },
+      annotations: writes({ destructive: true, idempotent: false }),
     },
     run: (r, { callerId, access, args }) => {
       const { expected, ...rest } = args as { team_id?: string; name: string; expected?: unknown }
@@ -497,6 +499,7 @@ export const TEAM_TOOLS: McpTool[] = [
         },
         required: ['team_id', 'user_id', 'member'],
       },
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) => {
       const { on_held_tasks, ...rest } = args as {

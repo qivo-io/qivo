@@ -44,7 +44,10 @@ app, organization and requested access, and choose **Connect**. The
 default request includes reading, changes and automatic renewal. **Allow
 changes** starts on for a write request; turn it off for reading only. The
 client receives its credentials directly; the person does not copy a token.
-Only approve a connection you started in the intended assistant.
+Only approve a connection you started in the intended assistant. For Codex,
+[Connecting Codex](https://github.com/qivo-io/qivo/blob/main/docs/mcp.md#connecting-codex)
+gives the commands and the setting that makes it wait for Qivo when a thread
+starts.
 
 OAuth clients use authorization code with S256 PKCE, authorization-server
 discovery and dynamic client registration. Qivo does not implement Client ID

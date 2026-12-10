@@ -465,9 +465,11 @@ A personal token answers its person, with `email` set, and for example
 `"credential": { "kind": "personal_token", "access": "write",
 "expires_at": null, "name": "Reporting script" }`.
 
-Call it first. It tells a client who it is, how the organization's calendar
-works and whether it can make changes, before it plans a request that would
-be refused.
+Call it when you need one of its answers: the client's own user id, the
+organization's calendar before you compute plan weeks, or whether the
+credential can make changes before you plan a request that would be
+refused. Your own tasks and workload need no call first, because
+`assignee`, `owner` and `person` take `me`.
 
 - `user` is the caller's own `GET /v1/users` row plus `email`, which is
   `null` for an agent.
