@@ -465,7 +465,8 @@ to its model (see [Protocol revision](#protocol-revision)). Every tool gained
 remove what is stored (see [Tool annotations](#tool-annotations)), and the
 `get_me` description no longer says to call it first. The tools take the same
 arguments and answer the same way, so a client needs no change. A client
-reads the instructions when it next connects. One that cached the tool list
+reads the instructions at its next `initialize`, or when it next reads
+`server/discover`, whose answer it may keep for an hour. One that cached the tool list
 gets the annotations once it refreshes the list, and until then treats every
 tool as one that may change data, as it did before.
 
