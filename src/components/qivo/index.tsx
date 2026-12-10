@@ -11,6 +11,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -436,24 +437,24 @@ function LivePopover({
   // Radix keeps closed content on screen for its closing animation and
   // gives focus back only once it is gone, so the wrap's data-popover-shown
   // lasts until then, for a row that keeps its trigger in place meanwhile.
+  // It comes on as the content mounts, also when a hidden kept view shows
+  // the open popover again, which runs no open handler.
   const [shown, setShown] = useState(false)
+  const contentMounted = useCallback((node: HTMLDivElement | null) => {
+    if (node) setShown(true)
+  }, [])
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
   return (
     <ShadcnPopover
       open={open}
       modal={modal}
-      onOpenChange={(next) => {
-        if (!next) close()
-        else {
-          setOpen(true)
-          setShown(true)
-        }
-      }}
+      onOpenChange={(next) => (next ? setOpen(true) : close())}
     >
       <div style={wrapStyle} data-popover-wrap data-popover-shown={shown || undefined}>
         <PopoverTrigger asChild>{button(() => undefined, open)}</PopoverTrigger>
       </div>
       <PopoverContent
+        ref={contentMounted}
         align={align === 'right' ? 'end' : 'start'}
         sideOffset={6}
         collisionPadding={collisionPadding}
