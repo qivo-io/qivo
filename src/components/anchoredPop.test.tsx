@@ -198,3 +198,19 @@ it('opens a menu at the pointer above the pointer when there is no room below', 
   await show(pane, vi.fn(), { x: 100, y: 590 }, true)
   expect(popBottom()).toBe(580)
 })
+
+it('stands where it was placed when its view shows again after its opener moved', async () => {
+  layOutPops()
+  openerTop = 600
+  const onClose = vi.fn()
+  await show(opener, onClose, { x: 100, y: 624 })
+  expect(popBottom()).toBe(594)
+  shown = false
+  await show(opener, onClose, { x: 100, y: 624 })
+  await settle()
+  openerTop = 700
+  shown = true
+  await show(opener, onClose, { x: 100, y: 624 })
+  await settle()
+  expect(popBottom()).toBe(594)
+})

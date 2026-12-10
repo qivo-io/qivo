@@ -722,18 +722,31 @@ type AnchoredPopProps = {
 function AnchoredPop(props: AnchoredPopProps) {
   const { opener = null, x, y } = props
   // Taken when the pop is anchored and again only when it is anchored anew,
-  // at a new point or opener. A hidden kept view unmounts the layer and runs
-  // this effect again as it shows, so the check keeps the first record, and
-  // a pop shown again measures its opener's moves from where it was anchored.
+  // at a new point or opener, by the first layout effect that asks: the
+  // layer's runs before this one. A hidden kept view unmounts the layer and
+  // runs both again as it shows, so the check keeps the first record: a pop
+  // shown again stands where it was placed and measures its opener's moves
+  // from where it was anchored.
   const anchored = useRef<{ opener: Element | null; x: number; y: number } | null>(null)
   const opened = useRef<Opened | null>(null)
-  useLayoutEffect(() => {
+  const openerBox = useRef<DOMRect | null>(null)
+  const recordAnchor = useRef(() => {})
+  recordAnchor.current = () => {
     const was = anchored.current
     if (was?.opener === opener && was.x === x && was.y === y) return
     anchored.current = { opener, x, y }
     opened.current = opener ? openedFrom(opener) : null
-  }, [opener, x, y])
-  return useViewHidden() ? null : <AnchoredPopLayer {...props} opened={opened} />
+    openerBox.current = opener?.isConnected ? opener.getBoundingClientRect() : null
+  }
+  useLayoutEffect(() => recordAnchor.current(), [opener, x, y])
+  return useViewHidden() ? null : (
+    <AnchoredPopLayer
+      {...props}
+      recordAnchor={recordAnchor}
+      opened={opened}
+      openerBox={openerBox}
+    />
+  )
 }
 
 function AnchoredPopLayer({
@@ -744,11 +757,16 @@ function AnchoredPopLayer({
   gap = 10,
   onClose,
   stayOnScroll = false,
-  opener = null,
   atPointer = false,
+  recordAnchor,
   opened,
+  openerBox,
   children,
-}: AnchoredPopProps & { opened: RefObject<Opened | null> }) {
+}: AnchoredPopProps & {
+  recordAnchor: RefObject<() => void>
+  opened: RefObject<Opened | null>
+  openerBox: RefObject<DOMRect | null>
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const landscape = useContext(LandscapeContext)
   const viewportWidth = landscape?.width ?? window.innerWidth
@@ -767,9 +785,6 @@ function AnchoredPopLayer({
   // reposition reads x/y from the latest render; the ResizeObserver below
   // outlives any single render, so it calls through a ref
   const repositionRef = useRef<(() => void) | null>(null)
-  // the opener's top and bottom edges in the pop's frame where they stood as
-  // the pop was placed: a pop that grows later does not follow its opener
-  const openerEdges = useRef<{ top: number; bottom: number } | null>(null)
   repositionRef.current = () => {
     const el = ref.current
     if (!el) return
@@ -777,20 +792,21 @@ function AnchoredPopLayer({
     const height = el.offsetHeight
     let top = anchor.y + gap
     if (top + height > viewportHeight - 10) {
-      const edges = openerEdges.current
+      // the opener's top and bottom edges in the pop's frame, where they
+      // stood as the pop was anchored: the pop does not follow its opener
+      const box = atPointer ? null : openerBox.current
+      const ys = box
+        ? [box.left, box.right].flatMap((px) =>
+            [box.top, box.bottom].map((py) => (landscape ? landscape.toLocal(px, py).y : py)),
+          )
+        : []
       // as far above the opener as it would have stood below it
-      top = edges ? edges.top - (top - edges.bottom) - height : anchor.y - height - gap
+      top = box ? Math.min(...ys) - (top - Math.max(...ys)) - height : anchor.y - height - gap
     }
     setPos({ left: clampLeft(anchor.x), top: Math.max(10, top) })
   }
   useLayoutEffect(() => {
-    const box = opener?.isConnected && !atPointer ? opener.getBoundingClientRect() : null
-    const ys = box
-      ? [box.left, box.right].flatMap((px) =>
-          [box.top, box.bottom].map((py) => (landscape ? landscape.toLocal(px, py).y : py)),
-        )
-      : []
-    openerEdges.current = box ? { top: Math.min(...ys), bottom: Math.max(...ys) } : null
+    recordAnchor.current()
     repositionRef.current()
   }, [anchor.x, anchor.y, popupWidth, viewportWidth, viewportHeight, align, gap, landscape?.host])
   useEffect(() => {
