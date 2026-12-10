@@ -33,6 +33,12 @@ if (problem) {
   process.exit(1)
 }
 
-export const { cutText, DEFAULT_PAGE_SIZE, grouped, LIMIT_GROUPS, LIMITS, MIB } = await import(
-  '../convex/lib/limits.ts'
-)
+export const {
+  cutText,
+  DEFAULT_PAGE_SIZE,
+  grouped,
+  LIMIT_GROUPS,
+  LIMITS,
+  MCP_TASK_PAGE_SIZE,
+  MIB,
+} = await import('../convex/lib/limits.ts')

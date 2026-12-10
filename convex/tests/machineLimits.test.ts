@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { internal } from '../_generated/api'
 import type { Id } from '../_generated/dataModel'
 import { byId } from '../lib/db'
-import { DEFAULT_PAGE_SIZE, LIMITS } from '../lib/limits'
+import { DEFAULT_PAGE_SIZE, LIMITS, MCP_TASK_PAGE_SIZE } from '../lib/limits'
 import type { EventOwner } from '../lib/taskEvents'
 import { sha256hex } from '../machine/auth'
 import { NOW, newT, type OrgFixture, plantIssue, type T, uuid, withOrg } from './helpers.setup'
@@ -184,19 +184,28 @@ describe('task titles', () => {
 })
 
 describe('task lists', () => {
-  it('answers DEFAULT_PAGE_SIZE tasks without a limit and refuses one out of range', async () => {
+  it('answers DEFAULT_PAGE_SIZE tasks on REST and MCP_TASK_PAGE_SIZE on MCP without a limit, active and archived alike, and refuses one out of range', async () => {
     const fx = await setup()
     for (let n = 0; n <= DEFAULT_PAGE_SIZE; n++) {
       await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
+      await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id, archived_at: NOW })
     }
-    const page = await rest(fx, 'GET', '/v1/tasks?project=FW')
-    expect(page.status).toBe(200)
-    const first = page.json as Page
-    expect(first.tasks).toHaveLength(DEFAULT_PAGE_SIZE)
-    expect(first.next_cursor).toEqual(expect.any(String))
-    const listed = JSON.parse((await tool(fx, 'list_tasks', { project: 'FW' })).text) as Page
-    expect(listed.tasks).toHaveLength(DEFAULT_PAGE_SIZE)
-    expect(listed.next_cursor).toEqual(expect.any(String))
+    for (const archived of [false, true]) {
+      const page = await rest(fx, 'GET', `/v1/tasks?project=FW${archived ? '&archived=true' : ''}`)
+      expect(page.status).toBe(200)
+      const first = page.json as Page
+      expect(first.tasks, `REST, archived ${archived}`).toHaveLength(DEFAULT_PAGE_SIZE)
+      expect(first.next_cursor).toEqual(expect.any(String))
+      const listed = JSON.parse(
+        (await tool(fx, 'list_tasks', { project: 'FW', archived })).text,
+      ) as Page
+      expect(listed.tasks, `MCP, archived ${archived}`).toHaveLength(MCP_TASK_PAGE_SIZE)
+      expect(listed.next_cursor).toEqual(expect.any(String))
+      const asked = JSON.parse(
+        (await tool(fx, 'list_tasks', { project: 'FW', archived, limit: DEFAULT_PAGE_SIZE })).text,
+      ) as Page
+      expect(asked.tasks, `MCP limit, archived ${archived}`).toHaveLength(DEFAULT_PAGE_SIZE)
+    }
     // the most a page holds
     const most = await rest(fx, 'GET', `/v1/tasks?project=FW&limit=${LIMITS.listTasks.max}`)
     expect((most.json as Page).tasks).toHaveLength(DEFAULT_PAGE_SIZE + 1)

@@ -125,8 +125,15 @@ export const PROJECT_ROW_MAX_BYTES = 6 * 1024
  * membership, a reach row and a favorite. */
 export const TEAM_ROW_MAX_BYTES = 4 * 1024
 
-/** The rows of a list page REST and MCP answer when the call names no limit. */
+/** The rows of a list page REST and MCP answer when the call names no limit,
+ * except MCP list_tasks (MCP_TASK_PAGE_SIZE). */
 export const DEFAULT_PAGE_SIZE = 50
+
+/** The tasks of an MCP list_tasks page when the call names no limit. A page
+ * of DEFAULT_PAGE_SIZE tasks can pass the 10,000 tokens of tool output that
+ * an assistant client keeps, which cuts the page's last rows. REST GET
+ * /v1/tasks keeps DEFAULT_PAGE_SIZE. */
+export const MCP_TASK_PAGE_SIZE = 25
 
 /** The most projects one of the app's milestone reads names (milestones.ts
  * section and between). The app asks nothing for a view of more top-level

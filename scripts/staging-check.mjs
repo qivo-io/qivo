@@ -386,7 +386,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { probeAuthRoutes } from './auth-probe.mjs'
 import { signInBrowser } from './browser-demo.mjs'
 import { inboxBadge } from './inboxBadge.mjs'
-import { DEFAULT_PAGE_SIZE, LIMITS, MIB } from './limits.mjs'
+import { DEFAULT_PAGE_SIZE, LIMITS, MCP_TASK_PAGE_SIZE, MIB } from './limits.mjs'
 import { fixtureDirectory, loadCredentials, resolveTarget } from './marketing-demo.mjs'
 import { pngOf } from './perf/files.mjs'
 
@@ -5949,7 +5949,7 @@ async function textCapChecks() {
 
 /** Page sizes and searches past their limits are refused on REST and MCP
  *  alike, never moved into range, and a list without a limit holds
- *  DEFAULT_PAGE_SIZE tasks at most. */
+ *  DEFAULT_PAGE_SIZE tasks at most on REST and MCP_TASK_PAGE_SIZE on MCP. */
 async function listLimitChecks() {
   const w = run.creds.writeToken
   const { M } = run.projects
@@ -5993,7 +5993,10 @@ async function listLimitChecks() {
       )
     const page = await toolOk(w, 'list_tasks', { project: M.id })
     expect(Array.isArray(page?.tasks), 'list_tasks answered no {next_cursor, tasks} page')
-    expect(page.tasks.length <= DEFAULT_PAGE_SIZE, `a default page held ${page.tasks.length} tasks`)
+    expect(
+      page.tasks.length <= MCP_TASK_PAGE_SIZE,
+      `a default page held ${page.tasks.length} tasks`,
+    )
   })
 }
 
