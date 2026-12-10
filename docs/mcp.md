@@ -526,7 +526,8 @@ is refused whatever its role or grants. The tools take the same arguments
 and their answers have the same shape, so a client needs no change. One
 rule behind them changed: the server now reads mentions from the same parse
 of the text that the app shows, so a mention notifies, and counts toward the
-limit of 100 mentions in a text, exactly where the app shows it as one. A
+limit of 100 distinct people mentioned in a text, exactly where the app shows
+it as one. A
 mention near backticks or an escape can therefore notify where it did not
 before, or stop notifying where it did. A client reads the
 new instructions at its next `initialize`, or when it next reads
