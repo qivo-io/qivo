@@ -62,15 +62,21 @@ afterEach(async () => {
   container.remove()
   page.remove()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 /** Renders the pop anchored at `from` below the point `at`, in a kept view
     that shows while `shown`, as the app keeps its main pages. */
-const show = (from: Element | null, onClose: () => void, at = { x: 100, y: 124 }) =>
+const show = (
+  from: Element | null,
+  onClose: () => void,
+  at = { x: 100, y: 124 },
+  atPointer = false,
+) =>
   act(async () =>
     root.render(
       <KeptView view="inbox" shown={shown} className="view">
-        <AnchoredPop x={at.x} y={at.y} opener={from} onClose={onClose}>
+        <AnchoredPop x={at.x} y={at.y} opener={from} atPointer={atPointer} onClose={onClose}>
           <span data-pop />
         </AnchoredPop>
       </KeptView>,
@@ -163,4 +169,48 @@ it('closes on any scroll outside it without an opener', async () => {
   const onClose = await open(null)
   await scroll(otherPane)
   expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+/** Lays every pop out 300 high and gives its box 95 percent of that, as a
+    browser does while the pop's opening animation scales it. */
+const layOutPops = () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 300, 285),
+  )
+}
+
+const popBottom = () => {
+  const pop = document.querySelector<HTMLElement>('[data-floating-surface]')
+  return Number.parseFloat(pop?.style.top ?? '') + 300
+}
+
+it('opens above its opener, as far from it as below, when there is no room below', async () => {
+  layOutPops()
+  openerTop = 700
+  await show(opener, vi.fn(), { x: 100, y: 724 })
+  // below, it would stand 6 px under the opener's bottom edge at 728
+  expect(popBottom()).toBe(694)
+})
+
+it('opens a menu at the pointer above the pointer when there is no room below', async () => {
+  layOutPops()
+  await show(pane, vi.fn(), { x: 100, y: 590 }, true)
+  expect(popBottom()).toBe(580)
+})
+
+it('stands where it was placed when its view shows again after its opener moved', async () => {
+  layOutPops()
+  openerTop = 600
+  const onClose = vi.fn()
+  await show(opener, onClose, { x: 100, y: 624 })
+  expect(popBottom()).toBe(594)
+  shown = false
+  await show(opener, onClose, { x: 100, y: 624 })
+  await settle()
+  openerTop = 700
+  shown = true
+  await show(opener, onClose, { x: 100, y: 624 })
+  await settle()
+  expect(popBottom()).toBe(594)
 })

@@ -885,6 +885,21 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     expect(menu()).toBeNull()
   })
 
+  it('opens the row menu under its Message actions button, also from a click with no pointer place', async () => {
+    await openInbox(five)
+    await until(() => expect(rows()).toHaveLength(5))
+    const actions = rows()[1].querySelector<HTMLElement>('.inbox-message-actions')
+    if (!actions) throw new Error('no Message actions button')
+    actions.getBoundingClientRect = () => new DOMRect(300, 400, 44, 44)
+    // a click from the keyboard, as this one, carries no pointer place
+    await press(actions)
+    const menu = document
+      .querySelector('[data-msg-menu]')
+      ?.closest<HTMLElement>('[data-floating-surface]')
+    // its right edge on the button's at 344, 6 px under the button's bottom at 444
+    expect({ left: menu?.style.left, top: menu?.style.top }).toEqual({ left: '64px', top: '450px' })
+  })
+
   it('offers Open task in board for a task the workspace does not hold, by its reference, on every row with a project', async () => {
     await openInbox(() => {
       project('firmware', 'Firmware', { parent_id: 'atlas' })
