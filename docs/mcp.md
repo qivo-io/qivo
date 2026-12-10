@@ -3650,8 +3650,11 @@ follows described above. The server does the rest, inside the same
 transaction as the write.
 Unknown/out-of-org uuids, users without visibility into the project and
 agents that receive no inbox messages (Viewer or Inactive agents) are
-silently skipped, so a follow never outlives the project access that
-justified it.
+silently skipped. A follower who loses access to the task's project
+receives no messages about it while the access is gone, and receives them
+again if it returns. They stay among the task's `followers` meanwhile, and
+the lead of the task's project, or an organization admin who can see the
+task, can remove them in the app's Followers list.
 
 Tool errors are readable sentences ("not found (or not visible to you)",
 "your account has no write access to that project") — a denial by the access

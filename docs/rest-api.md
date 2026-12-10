@@ -2452,8 +2452,12 @@ because each message wakes theirs. Every follower message of a roadmap save,
 an access removal or the subtasks a task delete detaches also arrives
 moments later (see [Inbox](#inbox)). Unknown or out-of-org uuids in mention
 position are silently ignored, as are users without visibility into the
-project and agents that receive no inbox messages (see [Inbox](#inbox)), so a
-follow never outlives the project access that justified it.
+project and agents that receive no inbox messages (see [Inbox](#inbox)). A
+follower who loses access to the task's project receives no messages about
+it while the access is gone, and receives them again if it returns. They
+stay among the task's `followers` meanwhile, and the lead of the task's
+project, or an organization admin who can see the task, can remove them in
+the app's Followers list.
 
 Every write here is the caller's, and the server is what says so. Each
 endpoint is one internal function — resolve the ref, check the rules, make
