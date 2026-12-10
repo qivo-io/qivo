@@ -9672,15 +9672,21 @@ function labelToggleRefused(labelId: string, created?: Promise<boolean>) {
     text filter until the server accepts it (unsentText). With `created`,
     the write of a new label, a refusal says so only once that label saved.
     The store need not hold the label: the server checks that it is one of
-    the task's organization, and a refusal takes the paint back. */
-function toggleAnswerLabel(a: AnswerTask, labelId: string, created?: Promise<boolean>) {
-  if (refusePausedEdit()) return
+    the task's organization, and a refusal takes the paint back. Resolves
+    whether the server accepted it, or is null when it paints and sends
+    nothing, while edits pause or for a full task, which it toasts. */
+function toggleAnswerLabel(
+  a: AnswerTask,
+  labelId: string,
+  created?: Promise<boolean>,
+): Promise<boolean> | null {
+  if (refusePausedEdit()) return null
   const uuid = a.uuid
   const on = !a.answer.labels.some((row) => row.label_id === labelId)
   const full = on && labelBlock(a.answer.labels)
   if (full) {
     toast(full)
-    return
+    return null
   }
   // A view's row sends no labels, so the marker changes no view's row and
   // no view's delivery holds it. It goes once the server accepts the
@@ -9703,7 +9709,7 @@ function toggleAnswerLabel(a: AnswerTask, labelId: string, created?: Promise<boo
     },
     view: marker,
   }
-  void send(api.labels.toggle, { org_id: a.org, issue_id: uuid, label_id: labelId, on }, view, {
+  return send(api.labels.toggle, { org_id: a.org, issue_id: uuid, label_id: labelId, on }, view, {
     about: { task: uuid },
     onError: labelToggleRefused(labelId, created),
   })
@@ -16635,10 +16641,17 @@ export const PLANNER = {
       the paint back with its toast. A label deleted meanwhile is refused
       as another organization's is, which the toast says as "This label no
       longer exists.", after which labelGone says so. The task is the one
-      the window shows from its own answer (toggleAnswerLabel). */
-  toggleIssueLabel: (issueId: string, labelId: string, created?: Promise<boolean>) => {
+      the window shows from its own answer (toggleAnswerLabel). Resolves
+      whether the server accepted it, or is null when nothing was painted
+      or sent: no window shows the task from its answer, edits pause, or
+      the task is full. */
+  toggleIssueLabel: (
+    issueId: string,
+    labelId: string,
+    created?: Promise<boolean>,
+  ): Promise<boolean> | null => {
     const shown = answerTaskOf(issueId)
-    if (shown) toggleAnswerLabel(shown, labelId, created)
+    return shown ? toggleAnswerLabel(shown, labelId, created) : null
   },
 
   /** Whether the server refused a toggle of label `id` because the label

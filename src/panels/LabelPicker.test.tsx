@@ -845,11 +845,10 @@ describe("the store's label toggles", () => {
 })
 
 describe('the label picker over a heading that moves', () => {
-  it('moves with its heading and stays open after its own pick moved the heading', async () => {
-    const labels = many(2)
-    await load({ labels, on: [labels[0].id] })
-    // jsdom lays nothing out, so the heading stands lower by a row for each
-    // label the window lists, as the page lays it out once React wrote them
+  /* The heading the picker opens from, in a pane of the window. jsdom lays
+     nothing out, so the heading stands lower by a row for each label the
+     window lists, as the page lays it out once React wrote them. */
+  function heading() {
     const pane = document.createElement('div')
     const head = document.createElement('div')
     pane.append(head)
@@ -857,17 +856,51 @@ describe('the label picker over a heading that moves', () => {
     pane.getBoundingClientRect = () => new DOMRect(0, 0, 400, 600)
     head.getBoundingClientRect = () =>
       new DOMRect(40, 100 + 40 * document.querySelectorAll('[data-window-list] li').length, 300, 28)
+    return { pane, head }
+  }
+  /* The scroll the browser fires once it laid out a change. */
+  const scroll = (pane: Element) =>
+    act(async () => {
+      pane.dispatchEvent(new Event('scroll'))
+    })
+  const top = () => pop()?.closest<HTMLElement>('[data-floating-surface]')?.style.top
+
+  it('moves with its heading and stays open after its own pick moved the heading', async () => {
+    const labels = many(2)
+    await load({ labels, on: [labels[0].id] })
+    const { pane, head } = heading()
     const done = vi.fn()
     await open(task, { opener: head, onDone: done })
-    const top = () => pop()?.closest<HTMLElement>('[data-floating-surface]')?.style.top
     expect(top()).toBe('110px')
     await click(rowOf(labels[0].id))
     expect(task().labels).toEqual([])
-    // the scroll the browser fires once it laid out the shorter list
-    await act(async () => {
-      pane.dispatchEvent(new Event('scroll'))
-    })
+    await scroll(pane)
     expect(done).not.toHaveBeenCalled()
     expect(top()).toBe('70px')
+  })
+
+  it('takes no later change for a click that put nothing on the task', async () => {
+    const labels = many(2)
+    await load({ labels, on: [labels[0].id] })
+    const { pane, head } = heading()
+    const done = vi.fn()
+    // the window shows the task under a handle the store no longer opens it
+    // by, so the store starts no toggle
+    const stale = () => {
+      const it = task()
+      return it && { ...it, id: 'QN-404' }
+    }
+    await open(stale, { opener: head, onDone: done })
+    await click(rowOf(labels[0].id))
+    expect(toggles()).toEqual([])
+    expect(task().labels).toEqual([labels[0].id])
+    // someone else takes the label off
+    await act(async () => {
+      for (const held of [server, snap]) held.issueLabels = []
+      publish()
+    })
+    expect(task().labels).toEqual([])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
   })
 })
