@@ -1258,18 +1258,19 @@ function Roadmap({
      confirm or undo, so the session goes on from them: they are what
      Cancel restores from then on, and what the session gave the task
      before them no longer counts. That holds too when they are the dates
-     the session began from, which only a change from outside brings back
-     while a pair of the session's stands. The task's stored dates are
+     the session began from, unless the session itself sent those, whose
+     answer then settles what stands. The task's stored dates are
      compared, not their weeks, so another day of the same week counts as
      other dates and a new week grid as none. */
   useLayoutEffectR(() => {
     const s = sessionRef.current
     if (!s || !sessionNow) return
+    const gave = sessionGave(sessionDatesRef.current, sessionNow)
     if (sameDates(sessionNow, s.orig)) {
-      if (sessionDatesRef.current.length) setSessionDates(NO_DATES)
+      if (!gave && sessionDatesRef.current.length) setSessionDates(NO_DATES)
       return
     }
-    if (sessionGave(sessionDatesRef.current, sessionNow)) return
+    if (gave) return
     const next = { ...s, orig: sessionNow }
     sessionRef.current = next
     setSession(next)

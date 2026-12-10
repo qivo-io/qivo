@@ -1929,6 +1929,46 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(page.held()).toEqual(['planned dates for QN-1'])
   })
 
+  it('still asks about a saved move after its own move back to the first dates is refused', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await flush()
+    // auto-fit off, so a move keeps the task's length and a move back
+    // gives the first dates
+    await act(async () => planCard()?.querySelector<HTMLElement>('[role="switch"]')?.click())
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.resolve({ count: 1 })
+        : new Promise(() => {}),
+    )
+    await dragBar('QN-1', 1)
+    await settle()
+    expect(datesSent('one-1')).toEqual([{ start_week: week(1), end_week: week(2) }])
+    Object.assign(board.snapshot.issues[0], datesSent('one-1').at(-1))
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    // the move back shows the first dates while the server has not answered
+    let refuse: (fault: unknown) => void = () => {}
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? new Promise((_, reject) => {
+            refuse = reject
+          })
+        : new Promise(() => {}),
+    )
+    await dragBar('QN-1', -1)
+    await settle()
+    expect(page.held()).toEqual([])
+    await act(async () => refuse(new ConvexError({ code: 'rule', message: 'Refused here' })))
+    await settle()
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+  })
+
   it('takes dates another person set for theirs, also when the session set the same ones earlier', async () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     board.P.roadmapContext(true, false)
