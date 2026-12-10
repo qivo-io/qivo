@@ -458,6 +458,17 @@ places. A client holding the older catalogue keeps working and needs no
 change, but its model learns about `me` only after the client refreshes its
 tool list.
 
+Later in December 2026 the `initialize` answer of every 2025-era revision and
+the `server/discover` answer gained `instructions`, text that a client hands
+to its model (see [Protocol revision](#protocol-revision)). Every tool gained
+`annotations`, which say whether it only reads, only adds or can change or
+remove what is stored (see [Tool annotations](#tool-annotations)), and the
+`get_me` description no longer says to call it first. The tools take the same
+arguments and answer the same way, so a client needs no change. A client
+reads the instructions when it next connects. One that cached the tool list
+gets the annotations once it refreshes the list, and until then treats every
+tool as one that may change data, as it did before.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -864,6 +875,97 @@ registration. Client ID Metadata Documents and device-code authorization are
 not implemented. Client-specific compatibility should be checked against
 these mechanisms; support is not a claim that every assistant has been tested.
 
+## Connecting Codex
+
+This section was checked against Codex 0.175.0. Add Qivo and sign in with
+OAuth:
+
+```sh
+codex mcp add qivo --url https://api.qivo.io/mcp
+```
+
+Codex writes the server to `~/.codex/config.toml`, finds Qivo's OAuth
+support and opens the browser for Qivo's sign-in and approval. To sign in
+again later, run `codex mcp login qivo`, or type `/mcp login qivo` in a
+thread. In a terminal without a browser, `codex mcp login qivo --no-browser`
+prints the address to open and asks for the address the browser lands on.
+
+With a personal token or an agent key instead, keep the secret in an
+environment variable and give Codex its name. Codex then sends it as
+`Authorization: Bearer` from the environment it starts in, and starts no
+OAuth sign-in:
+
+```sh
+codex mcp add qivo --url https://api.qivo.io/mcp --bearer-token-env-var QIVO_TOKEN
+```
+
+When a thread starts, Codex gives each MCP server 1 second by default to
+connect and list its tools, and leaves a server that takes longer out of the
+thread's first turn. It keeps no copy of the tool list of a server it signed
+in to with OAuth, so it has to reach Qivo again on every new thread. To have
+Codex wait for Qivo, set `mcp_optional_startup_grace_ms` in
+`~/.codex/config.toml`. It is a top-level setting, so it goes above the
+first table, such as the `[mcp_servers.qivo]` that `codex mcp add` wrote:
+
+```toml
+mcp_optional_startup_grace_ms = 10000
+
+[mcp_servers.qivo]
+url = "https://api.qivo.io/mcp"
+```
+
+The value is how long, in milliseconds, Codex waits for every server not
+marked as required when a thread starts. A server that does not connect in
+that time is left out, and the thread starts without it. `required = true`
+under `[mcp_servers.qivo]` makes Codex wait for Qivo instead, up to the
+server's `startup_timeout_sec`, 30 seconds unless set. Codex then does not
+start a thread, and `codex exec` ends with an error, while Qivo cannot
+connect, for example while its sign-in has run out.
+
+Type `/mcp` in a thread to see each server, its tools and whether it is
+signed in. If Qivo or its tools are missing there, sign in again and start a
+new thread.
+
+In its default approval mode, Codex asks before a tool call unless the tool
+is marked read-only, or is marked neither destructive nor open-world (see
+[Tool annotations](#tool-annotations)). It therefore runs Qivo's read tools
+and the tools marked as additive without asking, and asks before every other
+change.
+
+## Calling a tool directly
+
+A script or an agent that holds a personal token or an agent key can call a
+tool with one HTTP request, without `initialize` or any other call first.
+Keep the secret in an environment variable, here `QIVO_TOKEN`, rather than
+typing it into the command. In this revision's style the body carries the protocol
+envelope in `params._meta`, and the `Mcp-Method` and `Mcp-Name` headers
+repeat the method and the tool's name:
+
+```sh
+curl -sS https://api.qivo.io/mcp \
+  -H "Authorization: Bearer $QIVO_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Mcp-Method: tools/call" \
+  -H "Mcp-Name: list_tasks" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tasks","arguments":{"assignee_id":"me","status":["todo","progress","review"]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+```
+
+The answer is one JSON-RPC object. `result.content[0].text` holds the tool's
+answer as JSON text, and `result.isError` is `true` when Qivo refused the
+call. In the 2025-era style the body carries no envelope, no `Mcp-*` header
+is needed, and `Accept` must name both media types:
+
+```sh
+curl -sS https://api.qivo.io/mcp \
+  -H "Authorization: Bearer $QIVO_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tasks","arguments":{"assignee_id":"me","status":["todo","progress","review"]}}}'
+```
+
+That answer is one SSE frame, an `event: message` line and a `data:` line
+that holds the same JSON-RPC object.
+
 ## OAuth protocol and deployment
 
 Browser clients can register and exchange or revoke tokens across origins.
@@ -1063,7 +1165,7 @@ why. What changed, for anyone writing against the endpoint directly:
   `mcp-protocol-version` on the CORS allow-list is a courtesy to clients
   that send it, not a check).
 - **`server/discover`** answers what `initialize` used to: supported versions,
-  capabilities, identity. Identity also rides in *every* result's `_meta` as
+  capabilities, identity and instructions. Identity also rides in *every* result's `_meta` as
   `io.modelcontextprotocol/serverInfo`, since no client can be assumed to have
   asked. Every result carries a `resultType`, `"complete"` for all of ours.
 - **`tools/list` and `server/discover` are cacheable.** Both come back with
@@ -1095,6 +1197,17 @@ setting, not a leftover: refusing old clients would be the stricter reading
 of the revision and would disconnect every current user. It is also why
 `mcp-session-id` is still on the CORS allow-list — a 2025-era browser client
 mints one, and this server ignores it.
+
+**Instructions.** The `initialize` answer of every 2025-era revision carries
+`instructions` after `serverInfo`, and the `server/discover` answer carries
+the same text after `capabilities`, where each revision's schema puts the
+field. Clients such as Codex, Claude Code and VS Code hand it to their
+model. It is plain text in short lines. The first line says what Qivo
+is and how to list your own tasks in one call, and the lines after it give
+the rules that span tools, such as when `get_me` is needed, how lists page
+and which refusals are safe to send again. The first line holds at most 250
+characters, because Codex shows only that much of it until the tools load,
+and the whole text stays well under the 4,096 characters Claude Code keeps.
 
 ## Task events and webhook delivery
 
@@ -1465,7 +1578,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 
 | Tool | What it does |
 |---|---|
-| `get_me` | Who the credential acts as, as `user` (the `list_users` row plus `email`, `null` for an agent), `organization`, `billing` and `credential`. See [Who am I](#who-am-i). Call it first |
+| `get_me` | Who the credential acts as, as `user` (the `list_users` row plus `email`, `null` for an agent), `organization`, `billing` and `credential`. See [Who am I](#who-am-i). Call it when you need your user id, one of these settings or whether the credential can make changes. Your own tasks need no call first |
 | `list_teams` | One page of the teams in your organization, as `{next_cursor, teams}`, each `{id, name, member_count}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). `member_count` is `null` for a moment while Qivo counts the team, never `0` for a count it does not have. Teams group users for project sharing and administration. A team's project grants are in `get_project`, and `list_project_users` shows who has access through them. Neither project type has an owning team (renamed from `list_workspaces` by migration 0078). See [Teams](#teams) |
 | `list_team_members` | One page of the members of `team_id`, as `{next_cursor, team, members}`, each member `{id, name, leader}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor`. `team` is the team as `list_teams` lists it, its `member_count` the whole team's whatever the search. See [Teams](#teams) |
 | `list_projects` | One page of the projects (meta + sub) you can see, `{next_cursor, projects}`, in tree order, each with its durable `num`; both types have a lead and a nullable legacy `team_id` that is `null` for new rows, while team sharing remains explicit access; ACTIVE ones by default; `archived: true` lists the ones that have been put away instead (0106). `search` finds projects by their own name or key; follow `next_cursor` until it is `null`. Each row has `archived` and your `access` (`read`, `write`) on that project, as REST's rows do. See [Projects, access and milestones](#projects-access-and-milestones) |
@@ -1503,6 +1616,41 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `update_inbox` | `read`, `unread`, `remove` or `snooze` your items about `tasks`, or with `all: true` mark every item read or remove every read item. `snooze` takes `until` |
 | `set_following` | Follow a task (`following: true`) or stop following it |
 | `update_user` | Set a user's `plannable_hours`. Allowed for an **organization admin**, or a **leader of a team that person belongs to**. Nobody else may, your own account included. An agent is never an organization admin (0100/0102) and never leads a team (only people do), so a leaked agent key cannot rewrite the organization's capacity plan. The database decides (0094), so a refusal here is the same refusal the app gives; the value is a **whole number of hours**, 1 to 168, and the schema turns a fraction away (0095). It applies to **people only**. An agent has no plannable week and cannot be given one (0103, "an agent has no plannable week, because its capacity is unbounded"), refused by the tool and by the RPC underneath. Qivo checks a team leader against at most 256 of the person's teams in one request, so a leader setting the hours of a person in more teams is refused with "Qivo could not finish checking this person's teams in one request. Ask an organization admin to change these hours." `expected` holds the `plannable_hours` you last read. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
+
+### Tool annotations
+
+Every tool in `tools/list` carries `annotations`, after `inputSchema`, with
+all four hints of the MCP schema. A client reads them to decide, for
+example, which calls it runs without asking the person. They change nothing
+about what a credential may do.
+
+- `readOnlyHint` is `true` for the 16 tools that only read: `get_me`,
+  `list_teams`, `list_team_members`, `list_projects`, `get_project`,
+  `list_project_related`, `list_users`, `list_project_users`, `list_tasks`,
+  `get_task`, `list_task_related`, `list_comments`, `list_labels`,
+  `list_task_activity`, `get_workload` and `list_inbox`. It is `false` for
+  every other tool. It follows the tool's read or write access, the same
+  flag that decides whether an OAuth connection needs `qivo:write` for the
+  tool.
+- `destructiveHint` is `false` for the read tools and for the tools marked as
+  additive, `create_task`, `add_comment`, `start_attachment_upload`,
+  `confirm_attachment_upload`, `attach_text_file`, `set_following` and
+  `create_project`. Two of them can still take something away. `create_task`
+  with `parent` clears the parent's own remaining hours, because the parent
+  becomes a group, and `set_following` with `following: false` removes your
+  own follow, which following again restores. Every other tool is marked
+  `true`, because it can change or remove what is stored, in at least one of
+  its modes, such as `set_task_link` with `linked: false` or `update_inbox`
+  with `remove`.
+- `idempotentHint` is `true` for the read tools and for every tool whose
+  second identical call leaves the stored data as the first left it. It is
+  `false` for `create_task`, `add_comment`, `start_attachment_upload`,
+  `attach_text_file`, `create_project` and `set_team`, which can add a new
+  record on each call, for `update_task`, which stamps the task's change time
+  on every call, also on one that changes no field, and for `update_inbox`,
+  whose `all: true` changes one more batch on each call.
+- `openWorldHint` is `false` on every tool, because each acts on Qivo's own
+  data alone.
 
 ### Refusing a change when a field changed since you read it
 

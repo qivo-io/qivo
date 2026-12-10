@@ -1202,7 +1202,7 @@ const CACHE_HINTS = { ttlMs: 3600000, cacheScope: 'private' }
 const INSTRUCTIONS = [
   'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me" and status ["todo","progress","review"]. owner_id "me" lists what is yours to act on now, reviews included.',
   '- You need no get_me call and no project for that. The statuses are backlog, todo, progress, review and done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
-  '- To find a task by its words, call list_tasks with search. It searches the active tasks of every project you can read, and project is only one more filter.',
+  '- To find a task by its words, call list_tasks with search. It searches every project you can read that is not archived, and project narrows it to one.',
   '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
   '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
   '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
