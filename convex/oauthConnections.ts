@@ -25,7 +25,7 @@ import {
 } from './lib/oauth'
 import { authorizationHash } from './lib/oauthProvider'
 import { newUuid } from './model/orgs'
-import { revokeConnectionTokens } from './oauthConnectionEnd'
+import { revokeConnectionTokens, revokeReplayedConnectionTokens } from './oauthConnectionEnd'
 
 /** A new connection's client name as stored, with its key (schema.ts
  * oauth_connections name_key). */
@@ -283,7 +283,7 @@ export const claimIssuance = internalMutation({
       // Return refusal, then throw outside this mutation: throwing here would
       // roll back the revocation and let a concurrent winner survive replay.
       await ctx.db.patch(row._id, { revoked_at: now, revocation_reason: 'credential_replay' })
-      await revokeConnectionTokens(ctx, row)
+      await revokeReplayedConnectionTokens(ctx, row)
       return false
     }
     if (args.kind === 'authorization_code' && (!used || used.connection_id !== row.id)) return false
@@ -316,7 +316,7 @@ export const revokeReplay = internalMutation({
         revoked_at: new Date().toISOString(),
         revocation_reason: 'credential_replay',
       })
-      await revokeConnectionTokens(ctx, row)
+      await revokeReplayedConnectionTokens(ctx, row)
     }
   },
 })

@@ -13,6 +13,11 @@ type ConnectionKey = Pick<Doc<'oauth_connections'>, 'id' | 'client_id' | 'auth_u
  * before it stores the successor. A page is full only if that changes. */
 export const CONNECTION_END = { refreshTokens: 100 }
 
+/** How long after a replay ended a connection its refresh tokens are revoked
+ * once more (revokeReplayedConnectionTokens): past the 10 minutes a Convex
+ * action may run, so past any token request that was in flight then. */
+export const REPLAY_SETTLE_MS = 15 * 60_000
+
 const revokeLeftRef = makeFunctionReference<'mutation', ConnectionKey, null>(
   'oauthConnectionEnd:revokeTokensLeft',
 )
@@ -48,8 +53,30 @@ export async function revokeConnectionTokens(
   return revoked
 }
 
+/** Revokes the provider refresh tokens of `connection`, which a replay has
+ * just ended, as revokeConnectionTokens does, and once more REPLAY_SETTLE_MS
+ * later. A replay is a second token request with one credential, and the
+ * first may still be in flight: the provider stores the successor of the
+ * refresh token it rotates in a later mutation than the one that admitted it
+ * (oauthConnections.ts claimIssuance), so the successor can arrive after
+ * this revocation. A client that is refused here may drop what it holds and
+ * never present that successor, which would then stay for good. */
+export async function revokeReplayedConnectionTokens(
+  ctx: MutationCtx,
+  connection: ConnectionKey,
+): Promise<number> {
+  const revoked = await revokeConnectionTokens(ctx, connection)
+  await ctx.scheduler.runAfter(REPLAY_SETTLE_MS, revokeLeftRef, {
+    id: connection.id,
+    client_id: connection.client_id,
+    auth_user_id: connection.auth_user_id,
+  })
+  return revoked
+}
+
 /** Revokes the refresh tokens an ended connection's earlier transaction
- * left (revokeConnectionTokens), scheduling itself again while a page is
+ * left (revokeConnectionTokens) or that arrived after a replay ended it
+ * (revokeReplayedConnectionTokens), scheduling itself again while a page is
  * full. */
 export const revokeTokensLeft = internalMutation({
   args: { id: v.string(), client_id: v.string(), auth_user_id: v.string() },

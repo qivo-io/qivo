@@ -21,7 +21,7 @@ import { REMOVAL_BUDGET } from '../model/cascade'
 import { notifyIssueUpdate } from '../model/messages'
 import { deleteOrgStep } from '../model/orgDeletion'
 import { touch as touchConnection } from '../oauthAccess'
-import { CONNECTION_END } from '../oauthConnectionEnd'
+import { CONNECTION_END, REPLAY_SETTLE_MS } from '../oauthConnectionEnd'
 import {
   expectRefusal,
   flushWebhookEvents,
@@ -1979,6 +1979,36 @@ describe('the refresh tokens of an ended connection', () => {
     } finally {
       CONNECTION_END.refreshTokens = page
     }
+    expect(await unrevokedOf(f, id)).toEqual([])
+    await nightlyCleanup(f)
+    expect(await refreshTokensOf(f, id)).toEqual([])
+  })
+
+  it('revokes the refresh tokens of a connection that a replay ended once more later, which reaches a successor that a refresh in flight stored afterwards', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const id = await connectionOf(f, c.access_token)
+    await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    const before = Date.now()
+    await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+    expect(await unrevokedOf(f, id)).toEqual([])
+    // The first refresh stores its successor after the replay revoked the
+    // connection's refresh tokens, and its client never presents it.
+    await runInAuth(f.t, async (ctx) => {
+      const rows = (await ctx.db.query('oauthRefreshToken').collect()).filter(
+        (row) => row.referenceId === id,
+      )
+      await ctx.db.patch(rows[rows.length - 1]._id, { revoked: undefined })
+    })
+    expect(await unrevokedOf(f, id)).toHaveLength(1)
+    const jobs = (
+      await f.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+    ).filter((job) => job.name === 'oauthConnectionEnd:revokeTokensLeft')
+    expect(jobs).toHaveLength(1)
+    expect(jobs[0].scheduledTime).toBeGreaterThanOrEqual(before + REPLAY_SETTLE_MS)
+    expect(jobs[0].scheduledTime).toBeLessThanOrEqual(Date.now() + REPLAY_SETTLE_MS)
+    const [key] = jobs[0].args
+    await f.t.mutation(internal.oauthConnectionEnd.revokeTokensLeft, key)
     expect(await unrevokedOf(f, id)).toEqual([])
     await nightlyCleanup(f)
     expect(await refreshTokensOf(f, id)).toEqual([])
