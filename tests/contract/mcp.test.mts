@@ -620,8 +620,8 @@ describe('write trip (modern leg, qva key — creates only what it deletes)', ()
     const created = JSON.parse(createdText) as { id: string; key: string }
     leftovers.add(created.id)
     expect(created.key).toMatch(/^QN-\d+$/)
-    // the 2-space pretty body and its key order are the wire
-    expect(createdText).toBe(`{\n  "id": "${created.id}",\n  "key": "${created.key}"\n}`)
+    // the compact body and its key order are the wire
+    expect(createdText).toBe(`{"id":"${created.id}","key":"${created.key}"}`)
 
     const refusedCreate = await callToolRaw(
       'create_task',

@@ -42,7 +42,8 @@ import {
   type Caller,
   issueOut,
   type ListView,
-  type McpIssueOut,
+  type McpListRow,
+  type McpListView,
   type RestIssueJson,
 } from './core'
 import { byId } from './db'
@@ -88,9 +89,10 @@ export const ACTIVE_PAGE = {
 /** What a page keeps back from the request's limits, for the reads one task
  * makes past the page's last check: its row read again where a page goes
  * on, its subtasks, at most LIMITS.subtasks.max, each counted as read, its
- * parent, its text (two description rows at most) and its newest comment,
- * each up to lib/viewReads.ts ROW_BYTES, and the reads issueOut makes for
- * a parent that is gone. Tests lower these. */
+ * parent, its text (two description rows at most) when its row carries it
+ * or a search reads it, and its newest comment, each up to
+ * lib/viewReads.ts ROW_BYTES, and the reads issueOut makes for a parent
+ * that is gone. Tests lower these. */
 export const ACTIVE_RESERVE: ReadCeiling = { ranges: 64, documents: 128, bytes: MIB }
 
 /** The refusal of a list whose request cannot hold a page's whole budget
@@ -198,10 +200,13 @@ async function cursorPosition(
  * is read to its end. A cursor is sealed with the list's surface, the
  * organization, the caller, the project the call names and a digest of the
  * filters and search (lib/listCursor.ts), so a cursor of another list,
- * caller or filter is refused. Pages are not a snapshot: a task created
- * while a caller pages lands at the end, and one that keeps an older
- * created_at, restored from Deleted items or the archive, or in a project
- * the caller can read from now on, appears only to a list started again.
+ * caller or filter is refused. Whether the rows carry their text takes no
+ * part, as `limit` takes none: it moves where a page's budget ends it,
+ * never which tasks the list holds or their order. Pages are not a
+ * snapshot: a task created while a caller pages lands at the end, and one
+ * that keeps an older created_at, restored from Deleted items or the
+ * archive, or in a project the caller can read from now on, appears only
+ * to a list started again.
  *
  * A status filter leaves groups out, so it reads whether each task whose
  * status matches is a group; the owner filter reads it only for a task In
@@ -215,12 +220,13 @@ async function cursorPosition(
  *
  * A row reads whether it is a group, a check that reads its active
  * subtasks whole, which are all its facts count, then its parent outside
- * the page, its text unless the search read it and its newest comment, all
- * counted by the page (lib/machineSubtree.ts). A row whose reads do not fit
- * the rows' budget ends the page before its task, so the next page starts
- * with it. The first task a page looks at is not held to that budget: its
- * group check may read up to the request's room, which LIMITS.subtasks.max
- * subtasks fit, so it answers and paging moves on, and a check that passes
+ * the page, its text when the row carries it (lib/core.ts ListView) and the
+ * search did not read it, and its newest comment, all counted by the page
+ * (lib/machineSubtree.ts). A row whose reads do not fit the rows' budget
+ * ends the page before its task, so the next page starts with it. The
+ * first task a page looks at is not held to that budget: its group check
+ * may read up to the request's room, which LIMITS.subtasks.max subtasks
+ * fit, so it answers and paging moves on, and a check that passes
  * even that refuses the page with TASK_LIST_UNREADABLE. So a group's row
  * always has the facts of all its active subtasks. The delays of the rows
  * are read last, within ACTIVE_PAGE.delays.
@@ -235,16 +241,17 @@ export async function listActiveIssuesCore(
   ctx: QueryCtx,
   me: Caller,
   o: ActiveListOpts,
-  view: ListView & { surface: 'mcp' },
-): Promise<ActivePage<McpIssueOut>>
+  view: McpListView,
+): Promise<ActivePage<McpListRow>>
 export async function listActiveIssuesCore(
   ctx: QueryCtx,
   me: Caller,
   o: ActiveListOpts,
   view: ListView,
-): Promise<ActivePage<RestIssueJson | McpIssueOut>> {
+): Promise<ActivePage<RestIssueJson | McpListRow>> {
   if (o.search !== undefined) limitedText(LIMITS.search, o.search)
   const { cat, readable } = view
+  const description = view.surface === 'rest' || view.description === true
   const statuses = o.statuses !== undefined && o.statuses.length > 0 ? o.statuses : null
   const search = o.search ? o.search : null
   const scope = [
@@ -343,10 +350,10 @@ export async function listActiveIssuesCore(
     const lastComments = new Map<string, string | null>()
     /* Reads what the row of `task` needs besides what its filters read:
      * whether it is a group, with its active subtasks, its parent, its text
-     * and its newest comment. False when they do not fit the rows' budget,
-     * which the first task a page looks at never answers: its group check
-     * reads up to the request's room, and one that does not fit even that
-     * refuses the page. */
+     * when the row carries it and its newest comment. False when they do
+     * not fit the rows' budget, which the first task a page looks at never
+     * answers: its group check reads up to the request's room, and one that
+     * does not fit even that refuses the page. */
     const rowReads = async (task: Doc<'issues'>, first: boolean): Promise<boolean> => {
       if (!first && !(await tally.under(rowsCeiling))) return false
       if (!reads.known(task) && (await reads.group(task, first ? hard : rowsCeiling)) === null) {
@@ -354,7 +361,7 @@ export async function listActiveIssuesCore(
         throw badRequest(TASK_LIST_UNREADABLE)
       }
       await reads.parent(task)
-      await textOf(task)
+      if (description) await textOf(task)
       tally.range()
       const comment = await latestComment(ctx, task.id)
       if (comment !== null) tally.doc(comment)
@@ -424,6 +431,7 @@ export async function listActiveIssuesCore(
           tasks: reads.tasks,
           lastComments,
           texts,
+          description,
           children: reads.kids,
           forecast,
         }

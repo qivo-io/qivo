@@ -474,12 +474,17 @@ export type ArchivedListOpts = ListFilters & {
 }
 
 /** What a list knows about the caller's projects, and the shape it answers
- * in. `readable` is the caller's project flags (accessFlags). */
+ * in. `readable` is the caller's project flags (accessFlags). An MCP list's
+ * rows carry the task's text only with `description` true, and read it only
+ * then; a REST row always carries it. */
 export type ListView = {
   surface: 'rest' | 'mcp'
   cat: Catalogue
   readable: (projectId: string) => boolean
+  description?: boolean
 }
+
+export type McpListView = ListView & { surface: 'mcp'; description: boolean }
 
 /** The names of `labels` that the task carries, in their order, read through
  * the task's own assignment of each (by_issue_label), archive marks
@@ -527,8 +532,8 @@ export const TEXT_TASK_READS = { reads: 1000 }
 async function listRow(
   ctx: QueryCtx,
   task: Doc<'issues'>,
-  o: IssueOutPre & Reader & Subtree & Forecast,
-): Promise<RestIssueJson | McpIssueOut> {
+  o: IssueOutPre & Reader & Subtree & Forecast & { description: boolean },
+): Promise<RestIssueJson | McpListRow> {
   return o.surface === 'rest'
     ? await issueOut(ctx, task, { ...o, surface: 'rest' })
     : await issueOut(ctx, task, { ...o, surface: 'mcp' })
@@ -567,8 +572,9 @@ export type ArchivedPage<Row> = { rows: Row[]; next: ArchiveCursor | null }
  * looks at may walk everything the request has left. A group whose subtree
  * does not fit even that is listed with null plan weeks and a partial
  * progress that counts nothing, so every page moves on. Each row's newest
- * comment and its text, from its description row unless a search read it
- * already, are one more read each, which ARCHIVE_RESERVE leaves room for.
+ * comment and, when the row carries it (ListView), its text, from its
+ * description row unless a search read it already, are one more read each,
+ * which ARCHIVE_RESERVE leaves room for.
  *
  * Every caller, an organization admin included, reads only the scope's
  * projects, merged side by side, never the organization's archive, whose
@@ -587,17 +593,18 @@ export async function listArchivedIssuesCore(
   ctx: QueryCtx,
   me: Caller,
   o: ArchivedListOpts,
-  view: ListView & { surface: 'mcp' },
-): Promise<ArchivedPage<McpIssueOut>>
+  view: McpListView,
+): Promise<ArchivedPage<McpListRow>>
 export async function listArchivedIssuesCore(
   ctx: QueryCtx,
   me: Caller,
   o: ArchivedListOpts,
   view: ListView,
-): Promise<ArchivedPage<RestIssueJson | McpIssueOut>> {
+): Promise<ArchivedPage<RestIssueJson | McpListRow>> {
   if (o.search !== undefined) limitedText(LIMITS.search, o.search)
   if (o.scope.length > ARCHIVED_SCOPE.subProjects) throw badRequest(ARCHIVED_TOO_WIDE)
   const { cat, readable } = view
+  const description = view.surface === 'rest' || view.description === true
   const names = await rosterNames(ctx, me.org_id)
   const orgSlug = (await byId(ctx, 'organizations', me.org_id))?.slug
   const projectOf = (id: string) => cat.byUuid.get(id)
@@ -649,7 +656,8 @@ export async function listArchivedIssuesCore(
         names,
         orgSlug,
         // the text a search read already, or one more read
-        texts: new Map([[task.id, await facts.description()]]),
+        texts: description ? new Map([[task.id, await facts.description()]]) : undefined,
+        description,
         children,
         counts,
         partial,
@@ -972,7 +980,7 @@ export async function commentNames(
 
 /* ------------------------------------------------------------- projections
  * One superset feeds both surfaces; each publishes its subset in ITS deployed
- * key order (the MCP body is 2-space pretty-printed — key order is the wire).
+ * key order (the MCP body is JSON text, whose key order is the wire).
  * Every optional column is emitted as explicit `null`, never omitted: Convex
  * stores ABSENT, JSON.stringify drops undefined keys, and the published
  * shapes always carry the keys. A projection missing one `?? null` ships a
@@ -1044,6 +1052,10 @@ export type RestIssueJson = IssueOutCommon & { archived: boolean }
 /* MCP issueOut (mcp:93-102): superset minus the boolean (archived_at only);
  * names the project. */
 export type McpIssueOut = IssueOutCommon & { project_name: string }
+
+/** An MCP list_tasks row, which carries `description` only when the call
+ * asks for it (ListView). */
+export type McpListRow = Omit<McpIssueOut, 'description'> & { description?: string }
 
 /* A people field's display name: from the caller's roster map on list calls,
  * else one point read. null when the field is unset or the profile is gone. */
@@ -1367,13 +1379,18 @@ export async function issueOut(
 export async function issueOut(
   ctx: QueryCtx,
   issue: Doc<'issues'>,
+  opts: IssueOutPre & Reader & Subtree & Forecast & { surface: 'mcp'; description: boolean },
+): Promise<McpListRow>
+export async function issueOut(
+  ctx: QueryCtx,
+  issue: Doc<'issues'>,
   opts: IssueOutPre & Reader & Subtree & Forecast & { surface: 'mcp' },
 ): Promise<McpIssueOut>
 export async function issueOut(
   ctx: QueryCtx,
   issue: Doc<'issues'>,
-  opts: IssueOutPre & Reader & Subtree & Forecast,
-): Promise<RestIssueJson | McpIssueOut> {
+  opts: IssueOutPre & Reader & Subtree & Forecast & { description?: boolean },
+): Promise<RestIssueJson | McpListRow> {
   const project = opts.project ?? (await byId(ctx, 'projects', issue.project_id))
   if (project === null) throw notFound('task not found') // unreachable: every issue joins a project
   const is_group = isGroupIn(opts.children, issue)
@@ -1410,8 +1427,9 @@ export async function issueOut(
   const last_comment_at = opts.lastComments?.has(issue.id)
     ? (opts.lastComments.get(issue.id) ?? null)
     : ((await latestComment(ctx, issue.id))?.created_at ?? null)
-  const description = opts.texts?.get(issue.id) ?? (await descriptionOf(ctx.db, issue))
+  const textOf = async () => opts.texts?.get(issue.id) ?? (await descriptionOf(ctx.db, issue))
   if (opts.surface === 'rest') {
+    const description = await textOf()
     return {
       id: issue.id,
       key: issueKey(issue.num),
@@ -1453,7 +1471,7 @@ export async function issueOut(
     key: issueKey(issue.num),
     num: issue.num,
     title: issue.title,
-    description,
+    ...(opts.description === false ? {} : { description: await textOf() }),
     status: issue.status,
     is_group,
     priority: issue.priority,

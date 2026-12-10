@@ -23,7 +23,7 @@
  * wrappers named `mcp*` and `rest*`. Each starts from asMachineCaller, which
  * refuses a read-only credential before anything resolves, then parses its
  * surface's input, calls the shared function and encodes the result. MCP
- * answers pretty-printed text, stringified here so the key order survives
+ * answers JSON text, stringified here so the key order survives
  * the function boundary, and REST answers objects.
  *
  * A task the caller cannot read answers like an unknown one, before any
@@ -113,10 +113,10 @@ import {
   offsetSent,
   optionalJson,
   pageLimit,
-  pretty,
   REST_CALLER,
   refuseUnknownFields,
   restProvenance,
+  toolText,
   vKeyName,
 } from './shared'
 
@@ -283,7 +283,7 @@ export const mcpTaskRelated = internalQuery({
     const issue = await findIssue(ctx, me, a.ref)
     if (issue === null) throw notFound(`task "${a.ref}" not found (or not visible to you)`)
     const page = await relatedPage(ctx, me, issue, a.list, paging)
-    return pretty({ next_cursor: page.next_cursor, [a.list]: page.rows })
+    return toolText({ next_cursor: page.next_cursor, [a.list]: page.rows })
   },
 })
 
@@ -371,7 +371,7 @@ export const mcpStartUpload = internalMutation({
       ...fields,
       nowMs: Date.now(),
     })
-    return pretty({
+    return toolText({
       ticket: ticket.id,
       upload_url: uploadUrl,
       expires_at: new Date(ticket.expires_at).toISOString(),
@@ -404,7 +404,7 @@ export const mcpConfirmUpload = internalMutation({
       provenance: MCP_PROVENANCE,
     })
     if ('refused' in result) return { refused: result.refused.message }
-    return { text: pretty(await attachmentJson(ctx, me, result.attachment)) }
+    return { text: toolText(await attachmentJson(ctx, me, result.attachment)) }
   },
 })
 
@@ -477,7 +477,7 @@ export const mcpAttachStoredText = internalMutation({
       provenance: MCP_PROVENANCE,
     })
     if ('refused' in result) return { refused: result.refused.message }
-    return { text: pretty(await attachmentJson(ctx, me, result.attachment)) }
+    return { text: toolText(await attachmentJson(ctx, me, result.attachment)) }
   },
 })
 
@@ -590,7 +590,7 @@ export const mcpDeleteAttachment = internalMutation({
       now: new Date().toISOString(),
       provenance: MCP_PROVENANCE,
     })
-    return pretty({
+    return toolText({
       deleted: true,
       key: issueKey(issue.num),
       attachment: attachment.id,
@@ -677,7 +677,7 @@ export const mcpTaskActivity = internalQuery({
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const issue = await findIssue(ctx, me, a.ref)
     if (issue === null) throw notFound(`task "${a.ref}" not found (or not visible to you)`)
-    return pretty(await activityOut(ctx, me, issue, a.before))
+    return toolText(await activityOut(ctx, me, issue, a.before))
   },
 })
 
@@ -815,7 +815,7 @@ export const mcpWorkload = internalQuery({
     const person = await workloadPerson(ctx, me, a.person, (ref) =>
       notFound(`person "${ref}" not found`),
     )
-    return pretty(await workloadPage(ctx, me, { ...window, ...paging, project, person }))
+    return toolText(await workloadPage(ctx, me, { ...window, ...paging, project, person }))
   },
 })
 

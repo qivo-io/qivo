@@ -231,9 +231,9 @@ describe('get_me and GET /v1/me', () => {
       billing: NOT_PAUSED,
       credential: { kind: 'personal_token', access: 'write', expires_at: null, name: 'Laptop' },
     })
-    // MCP keeps the projection's key order, pretty-printed like every tool
+    // MCP keeps the projection's key order, as compact JSON like every tool
     expect(Object.keys(me)).toEqual(['user', 'organization', 'billing', 'credential'])
-    expect(res.text).toBe(JSON.stringify(me, null, 2))
+    expect(res.text).toBe(JSON.stringify(me))
     // nothing about the secret leaves: no hash, no display prefix
     const row = await t.run((ctx) => ctx.db.query('mcp_tokens').first())
     expect(res.text).not.toContain(row!.token_hash)

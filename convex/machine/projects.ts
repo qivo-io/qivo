@@ -24,7 +24,7 @@
  * are thin per-surface wrappers, `mcp*` and `rest*`: each starts from
  * asMachineCaller, which refuses a read-only credential before anything
  * resolves, parses its surface's input, calls the model and encodes the
- * result. MCP answers pretty-printed text, stringified here so the key order
+ * result. MCP answers JSON text, stringified here so the key order
  * survives the function boundary; REST answers objects.
  *
  * Visibility: the management actions (get_project and its REST read,
@@ -172,9 +172,9 @@ import {
   MCP_PROVENANCE,
   needJson,
   optionalJson,
-  pretty,
   refuseUnknownFields,
   restProvenance,
+  toolText,
   vKeyName,
 } from './shared'
 
@@ -740,8 +740,7 @@ async function* placed<Row>(
  * - an everyday person reads the same in an organization at the
  *   catalogue's sum (2,000 projects) as in an everyday one, 33 ranges and
  *   19 documents active and 16 and 10 archived.
- * The largest answer, 200 rows, is about 57 KB on REST and 82 KB as MCP's
- * pretty text.
+ * The largest answer, 200 rows, is about 57 KB on REST and MCP alike.
  */
 export async function projectPage(
   ctx: QueryCtx,
@@ -1190,7 +1189,7 @@ export const mcpGetProject = internalQuery({
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const project = await mcpManaged(ctx, me, a.project)
-    return pretty(await projectRead(ctx, me, project, a.access))
+    return toolText(await projectRead(ctx, me, project, a.access))
   },
 })
 
@@ -1220,7 +1219,7 @@ export const mcpProjectRelated = internalQuery({
       a.list === 'milestones'
         ? await milestoneRows(ctx, me, project, paging)
         : await grantRows(ctx, me, project, a.list, paging)
-    return pretty({ next_cursor: page.next, [a.list]: page.rows })
+    return toolText({ next_cursor: page.next, [a.list]: page.rows })
   },
 })
 
@@ -1247,7 +1246,7 @@ export const mcpCreateProject = internalMutation({
     const lead_id = await mcpLead(ctx, me, a.lead_id)
     const input = { name: a.name, parent, lead_id, description: a.description }
     const project = await createFrom(ctx, me, input, MCP_PROVENANCE)
-    return pretty(await projectRead(ctx, me, project, a.access, { created: true }))
+    return toolText(await projectRead(ctx, me, project, a.access, { created: true }))
   },
 })
 
@@ -1276,7 +1275,7 @@ export const mcpUpdateProject = internalMutation({
     if (Object.keys(input).length === 0) throw badRequest('no fields to update')
     if (expected !== undefined) input.expected = expected
     const after = await applyUpdate(ctx, me, project, input, MCP_PROVENANCE)
-    return pretty(await projectRead(ctx, me, after, a.access))
+    return toolText(await projectRead(ctx, me, after, a.access))
   },
 })
 
@@ -1317,7 +1316,7 @@ export const mcpSetProjectAccess = internalMutation({
         provenance: MCP_PROVENANCE,
         expected: a.expected,
       })
-      return pretty({ ...base, level: a.level, changed })
+      return toolText({ ...base, level: a.level, changed })
     }
     const removal = await removeProjectGrantCore(ctx, {
       me,
@@ -1327,7 +1326,7 @@ export const mcpSetProjectAccess = internalMutation({
       now,
       provenance: MCP_PROVENANCE,
     })
-    return pretty({
+    return toolText({
       ...base,
       level: null,
       changed: removal.removed,
@@ -1368,7 +1367,7 @@ export const mcpSetMilestone = internalMutation({
         now,
         provenance: MCP_PROVENANCE,
       })
-      return pretty({ ...milestoneJson(m), project_id: m.project_id, created: true })
+      return toolText({ ...milestoneJson(m), project_id: m.project_id, created: true })
     }
     const milestone = await milestoneOn(ctx, me, project, a.milestone)
     if (milestone === null) throw mcpMilestoneMissing(a.milestone)
@@ -1382,7 +1381,7 @@ export const mcpSetMilestone = internalMutation({
       expected: a.expected,
       view: 'machine',
     })
-    return pretty({ ...milestoneJson(m), project_id: m.project_id, created: false })
+    return toolText({ ...milestoneJson(m), project_id: m.project_id, created: false })
   },
 })
 
@@ -1408,7 +1407,7 @@ export const mcpDeleteMilestone = internalMutation({
       expected: a.expected,
       view: 'machine',
     })
-    return pretty({ deleted: true, id: milestone.id })
+    return toolText({ deleted: true, id: milestone.id })
   },
 })
 

@@ -80,9 +80,9 @@ import {
   namedPaging,
   needJson,
   optionalJson,
-  pretty,
   refuseUnknownFields,
   restProvenance,
+  toolText,
   vKeyName,
 } from './shared'
 
@@ -173,7 +173,7 @@ export const mcpSetTeam = internalMutation({
     if (a.team_id === undefined) {
       const now = new Date().toISOString()
       const team = await createTeamCore(ctx, { me, id: newUuid(), name: a.name, now })
-      return pretty({ ...(await teamSummary(ctx, team)), created: true })
+      return toolText({ ...(await teamSummary(ctx, team)), created: true })
     }
     const found = await orgTeam(ctx, me, a.team_id)
     if (found === null) throw mcpTeamMissing(a.team_id)
@@ -183,7 +183,7 @@ export const mcpSetTeam = internalMutation({
       patch: { name: a.name },
       expected: a.expected,
     })
-    return pretty({ ...(await teamSummary(ctx, team)), created: false })
+    return toolText({ ...(await teamSummary(ctx, team)), created: false })
   },
 })
 
@@ -222,7 +222,7 @@ export const mcpSetTeamMember = internalMutation({
         leader: a.leader,
         provenance: MCP_PROVENANCE,
       })
-      return pretty({ ...base, member: true, leader: put.leader, changed: put.changed })
+      return toolText({ ...base, member: true, leader: put.leader, changed: put.changed })
     }
     const removal = await removeMember(ctx, {
       me,
@@ -231,7 +231,7 @@ export const mcpSetTeamMember = internalMutation({
       held: a.on_held_tasks ?? 'leave',
       provenance: MCP_PROVENANCE,
     })
-    return pretty({
+    return toolText({
       ...base,
       member: false,
       leader: false,

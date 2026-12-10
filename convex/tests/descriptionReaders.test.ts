@@ -30,7 +30,7 @@ import {
 } from './helpers.setup'
 import { northstarId, plantNorthstar } from './northstar.setup'
 import { sectionBatches, sectionRows } from './orgExport.setup'
-import { lowered, restPage, restPages } from './taskPages.setup'
+import { lowered, mcpPage, restPage, restPages } from './taskPages.setup'
 
 const DEFAULT_TEXT_READS = TEXT_TASK_READS.reads
 
@@ -87,7 +87,12 @@ async function readers(t: T, f: OrgFixture, pair: Pair, words: [string, string])
   const agent = { callerId: f.agent.id, access: 'read' as const }
   const mcpList = async <R>(args: { search?: string; archived?: boolean; project?: string }) =>
     JSON.parse(
-      await t.query(internal.machine.mcp.listIssues, { ...agent, today: TODAY, ...args }),
+      await t.query(internal.machine.mcp.listIssues, {
+        ...agent,
+        today: TODAY,
+        include_description: true,
+        ...args,
+      }),
     ) as R
   type Row = { id: string; description: string }
   const pick = (rows: Row[], task: Doc<'issues'>) =>
@@ -326,7 +331,9 @@ describe('a search reads descriptions only up to its page', () => {
 })
 
 describe('an active page whose own reads fill its budget', () => {
-  it('always answers its first row, and ends after it with a cursor once the texts pass the budget', async () => {
+  /* Two tasks of 400 KiB of text each, and a page budget whose rows may
+   * read 300 KiB, less than one row's text. */
+  async function bigTexts() {
     const t = newT()
     const f = await machineOrg(t)
     const ids: string[] = []
@@ -341,10 +348,14 @@ describe('an active page whose own reads fill its budget', () => {
         ).id,
       )
     const agent = { callerId: f.agent.id, access: 'read' as const }
-    // the rows may read 300 KiB, less than one row's text
     const budget = {
       page: { bytes: 364 << 10, delays: { ...ACTIVE_PAGE.delays, bytes: 64 << 10 } },
     }
+    return { t, ids, agent, budget }
+  }
+
+  it('always answers its first row, and ends after it with a cursor once the texts pass the budget', async () => {
+    const { t, ids, agent, budget } = await bigTexts()
     await lowered(budget, async () => {
       for (const limit of ['1', '2']) {
         const first = await restPage(t, { ...agent, limit })
@@ -360,6 +371,37 @@ describe('an active page whose own reads fill its budget', () => {
         ).toEqual([ids[1]])
         expect(next.next_cursor, limit).toBeNull()
       }
+    })
+  })
+
+  it('reads no text over MCP unless the call asks for it, and a cursor serves calls with and without it', async () => {
+    const { t, ids, agent, budget } = await bigTexts()
+    await lowered(budget, async () => {
+      const bare = await mcpPage(t, { ...agent, limit: 2 })
+      expect(bare.tasks.map((row) => row.id)).toEqual(ids)
+      expect(bare.next_cursor).toBeNull()
+      const described = await mcpPage(t, { ...agent, limit: 2, include_description: true })
+      expect(described.tasks.map((row) => row.id)).toEqual([ids[0]])
+      expect(described.next_cursor).toEqual(expect.any(String))
+      const first = await mcpPage(t, { ...agent, limit: 1 })
+      expect(first.tasks.map((row) => row.id)).toEqual([ids[0]])
+      const resumed = await mcpPage(t, {
+        ...agent,
+        limit: 2,
+        include_description: true,
+        cursor: first.next_cursor ?? undefined,
+      })
+      expect(resumed.tasks.map((row) => [row.id, row.description?.slice(0, 6)])).toEqual([
+        [ids[1], 'Text 1'],
+      ])
+      expect(resumed.next_cursor).toBeNull()
+      const back = await mcpPage(t, {
+        ...agent,
+        limit: 2,
+        cursor: described.next_cursor ?? undefined,
+      })
+      expect(back.tasks.map((row) => row.id)).toEqual([ids[1]])
+      expect(back.next_cursor).toBeNull()
     })
   })
 })

@@ -137,8 +137,8 @@ const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', vers
 
 /* sha256 of the current tools/list bytes (legacy data line, id 2; modern
  * whole body, id 3). */
-const SHA_TOOLS_LEGACY = '27e5b735f79c050b2c9d27624240667805d8bc9eb19fcb602d5878b18537d04b'
-const SHA_TOOLS_MODERN = '50d2bbf910bb204e28d91dc72f0b23d1b8ebb7e5da88a79d69ede8519606356c'
+const SHA_TOOLS_LEGACY = '84ae0c8ddcffddd8304a39c69b292aa45a28ebe688c4cf5664f8c0885cf6ae11'
+const SHA_TOOLS_MODERN = 'c7fb001be10dde357532234db15612276a9a573d1095d0339fc7372a0f742166'
 
 /* ----------------------------------------------------------------- fixture */
 
@@ -903,8 +903,8 @@ describe('body shape and leg selection', () => {
     expect(rpc.result.isError).toBeUndefined()
     const out = parse(rpc.result.content[0].text) as { id: string; key: string }
     expect(out.key).toMatch(/^QN-\d+$/)
-    // the 2-space pretty body and its key order are the wire
-    expect(rpc.result.content[0].text).toBe(`{\n  "id": "${out.id}",\n  "key": "${out.key}"\n}`)
+    // the compact body and its key order are the wire
+    expect(rpc.result.content[0].text).toBe(`{"id":"${out.id}","key":"${out.key}"}`)
     const commentRes = await post(
       fx.t,
       QVA,
@@ -1227,6 +1227,26 @@ describe('read tools', () => {
         search,
       ).toEqual(search === 'signed mobile' || search === 'roll*back' ? [] : [task.id])
     }
+    // a match in the text alone answers the row, which leaves the text out
+    // unless the call asks for it
+    const byText = async (args: Record<string, unknown>) =>
+      (
+        JSON.parse(
+          await fx.t.query(internal.machine.mcp.listIssues, {
+            today: TODAY,
+            callerId: fx.guest.id,
+            access: 'read',
+            search: 'recovery checklist',
+            ...args,
+          }),
+        ) as { tasks: Record<string, unknown>[] }
+      ).tasks
+    const [bare] = await byText({})
+    expect(bare.id).toBe(task.id)
+    expect(bare).not.toHaveProperty('description')
+    expect(await byText({ include_description: true })).toMatchObject([
+      { id: task.id, description: 'Release recovery checklist' },
+    ])
   })
 
   test('list_tasks search also reads status, priority, assignee and label names', async () => {
@@ -1278,6 +1298,7 @@ describe('read tools', () => {
       org_id: fx.org.id,
       project_id: fx.sub.id,
       title: 'Alpha widget',
+      description: 'Mount it on the rail',
       assignee_id: fx.user.id,
       reporter_id: fx.viewer.id,
       created_by: fx.agent.id,
@@ -1299,6 +1320,7 @@ describe('read tools', () => {
       org_id: fx.org.id,
       project_id: fx.sub.id,
       title: 'Old thing',
+      description: 'Replaced by the rail',
       archived_at: NOW,
     })
     /* One page of active tasks, as MCP answers it, next_cursor first. */
@@ -1328,18 +1350,26 @@ describe('read tools', () => {
     }
     // sub scope stays put
     expect((await list(fx.guest.id, { project: 'FW' })).map((i) => i.id)).toEqual([i1.id])
-    // the archived axis answers one project's archived tasks as a page
-    const archived = JSON.parse(
-      await fx.t.query(internal.machine.mcp.listIssues, {
-        today: TODAY,
-        callerId: fx.guest.id,
-        access: 'read',
-        project: 'FW',
-        archived: true,
-      }),
-    ) as { next_cursor: string | null; tasks: { id: string }[] }
+    // the archived axis answers one project's archived tasks as a page,
+    // whose rows carry their text only on request too
+    const archivedPage = async (args: Record<string, unknown> = {}) =>
+      JSON.parse(
+        await fx.t.query(internal.machine.mcp.listIssues, {
+          today: TODAY,
+          callerId: fx.guest.id,
+          access: 'read',
+          project: 'FW',
+          archived: true,
+          ...args,
+        }),
+      ) as { next_cursor: string | null; tasks: Record<string, unknown>[] }
+    const archived = await archivedPage()
     expect(Object.keys(archived)).toEqual(['next_cursor', 'tasks'])
     expect(archived).toMatchObject({ next_cursor: null, tasks: [{ id: i4.id }] })
+    expect(archived.tasks[0]).not.toHaveProperty('description')
+    expect((await archivedPage({ include_description: true })).tasks).toMatchObject([
+      { id: i4.id, description: 'Replaced by the rail' },
+    ])
     // filters
     expect((await list(fx.guest.id, { status: 'done' })).map((i) => i.id)).toEqual([i2.id])
     expect((await list(fx.guest.id, { assignee_id: fx.user.id })).map((i) => i.id)).toEqual([i1.id])
@@ -1370,9 +1400,13 @@ describe('read tools', () => {
         new RegExp(`^project "${ref}" not found \\(or not visible to you\\)$`),
       )
     }
-    // projection: MCP subset with explicit nulls, project named
+    // projection: MCP subset with explicit nulls, project named, and the
+    // task's text only on request
     const row = (await list(fx.guest.id, { project: 'FW' }))[0]
-    expect(Object.keys(row)).toEqual([
+    const described = (await list(fx.guest.id, { project: 'FW', include_description: true }))[0]
+    expect(described.description).toBe('Mount it on the rail')
+    expect(Object.keys(row)).toEqual(Object.keys(described).filter((key) => key !== 'description'))
+    expect(Object.keys(described)).toEqual([
       'id',
       'key',
       'num',

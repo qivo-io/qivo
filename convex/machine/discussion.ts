@@ -14,7 +14,7 @@
  * below are thin per-surface wrappers, `mcp*` and `rest*`: each starts from
  * asMachineCaller, which refuses a read-only credential before anything
  * resolves, parses its surface's input, calls the model and encodes the
- * result. MCP answers pretty-printed text, stringified here so the key order
+ * result. MCP answers JSON text, stringified here so the key order
  * survives the function boundary; REST answers objects.
  *
  * Visibility: a comment, a follow or an inbox item about a task the caller
@@ -82,7 +82,7 @@ import {
 } from '../model/messages'
 import type { TOOLS } from './mcp'
 import type { ROUTES, route as restRoute } from './rest'
-import { cursorPaging, needJson, optionalJson, pretty, refuseUnknownFields } from './shared'
+import { cursorPaging, needJson, optionalJson, refuseUnknownFields, toolText } from './shared'
 
 type McpTool = (typeof TOOLS)[number]
 type RestRoute = (typeof ROUTES)[number]
@@ -518,7 +518,7 @@ export const mcpUpdateComment = internalMutation({
       view: 'machine',
     })
     const { id, ...out } = await commentOut(ctx, comment, { surface: 'mcp' })
-    return pretty({ id, task: issueKey(found.issue.num), changed, ...out })
+    return toolText({ id, task: issueKey(found.issue.num), changed, ...out })
   },
 })
 
@@ -535,7 +535,7 @@ export const mcpDeleteComment = internalMutation({
     const found = await findComment(ctx, me, a.comment)
     if (found === null) throw mcpCommentMissing(a.comment)
     await deleteComment(ctx, { me, ...found, expected: a.expected, view: 'machine' })
-    return pretty({ deleted: true, id: found.comment.id, task: issueKey(found.issue.num) })
+    return toolText({ deleted: true, id: found.comment.id, task: issueKey(found.issue.num) })
   },
 })
 
@@ -560,7 +560,7 @@ export const mcpListInbox = internalQuery({
       unread_only: a.unread_only === true,
       include_snoozed: a.include_snoozed === true,
     })
-    return pretty(page)
+    return toolText(page)
   },
 })
 
@@ -578,7 +578,7 @@ export const mcpUpdateInbox = internalMutation({
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const req = inboxRequest(a.action, a)
-    return pretty(await changeInbox(ctx, me, a.action, req, mcpTaskMissing))
+    return toolText(await changeInbox(ctx, me, a.action, req, mcpTaskMissing))
   },
 })
 
@@ -595,7 +595,7 @@ export const mcpSetFollowing = internalMutation({
     const issue = await findIssue(ctx, me, a.ref)
     if (issue === null) throw mcpTaskMissing(a.ref)
     const changed = await setFollowing(ctx, me, issue, a.following)
-    return pretty({ key: issueKey(issue.num), following: a.following, changed })
+    return toolText({ key: issueKey(issue.num), following: a.following, changed })
   },
 })
 

@@ -320,8 +320,8 @@ export async function readBody(request: Request): Promise<RequestBody | null> {
   }
 }
 
-/** An MCP tool's result text, the deployed `text()` body. It is 2-space
- * pretty JSON, stringified inside the internal function so the projection's
+/** An MCP tool's result text, the deployed `text()` body. It is compact
+ * JSON, stringified inside the internal function so the projection's
  * insertion key order survives the Convex value boundary, which sorts
  * object keys. */
-export const pretty = (value: unknown): string => JSON.stringify(value, null, 2)
+export const toolText = (value: unknown): string => JSON.stringify(value)
