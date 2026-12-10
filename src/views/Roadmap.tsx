@@ -105,7 +105,9 @@ import '../styles/mobile-views.css'
 import './Roadmap.css'
 
 type DateSpan = ReturnType<typeof captureWeekDates>
-const NO_DATES: ReadonlySet<string> = new Set()
+/** A pair of dates a planning session gave its task, as its datesKey. */
+type SentDates = { key: string }
+const NO_DATES: readonly SentDates[] = []
 const datesKey = (span: DateSpan) => `${span.start}|${span.end}`
 const sameDates = (a: DateSpan, b: DateSpan) => a.start === b.start && a.end === b.end
 
@@ -372,17 +374,21 @@ function Roadmap({
     if (!unsentPage || !asked?.scopes.includes(unsentPage)) return
     if (asked.own.map((lease) => lease.what).join() !== held) closeQuestion()
   }
-  /* Every pair of dates the session gave its task (datesKey), so the
-     Roadmap can tell them from dates the task got from outside the
-     session (the planning lease). As dates, since a week's index changes
-     when the current week does. A refused write leaves the task with an
-     earlier pair of these, or with the dates the session began from. */
-  const [sessionDates, setSessionDatesState] = useStateR<ReadonlySet<string>>(NO_DATES)
+  /* The pairs of dates the task can have from its session, oldest first,
+     so the Roadmap can tell them from dates the task got from outside the
+     session (the planning lease): the last one the server accepted and
+     those on their way after it. One the server accepts ends the ones
+     before it, and one it refuses goes, which leaves the task with the
+     pair before it or with the dates the session began from. As dates,
+     since a week's index changes when the current week does. */
+  const [sessionDates, setSessionDatesState] = useStateR(NO_DATES)
   const sessionDatesRef = useRefR(sessionDates)
-  const setSessionDates = (dates: ReadonlySet<string>) => {
+  const setSessionDates = (dates: readonly SentDates[]) => {
     sessionDatesRef.current = dates
     setSessionDatesState(dates)
   }
+  const sessionGave = (dates: readonly SentDates[], span: DateSpan) =>
+    dates.some((sent) => sent.key === datesKey(span))
   /* Keeps the answer and the dates of a date write when it is of the
      session's task. */
   const noteSessionSend = (
@@ -392,7 +398,13 @@ function Roadmap({
   ) => {
     if (plannedWrites.current?.id !== id) return
     plannedWrites.current.writes.push(saved)
-    setSessionDates(new Set([...sessionDatesRef.current, datesKey(captureWeekDates(patch))]))
+    const sent: SentDates = { key: datesKey(captureWeekDates(patch)) }
+    setSessionDates([...sessionDatesRef.current, sent])
+    void saved.then((accepted) => {
+      const all = sessionDatesRef.current
+      const at = all.indexOf(sent)
+      if (at >= 0) setSessionDates(accepted ? all.slice(at) : all.filter((other) => other !== sent))
+    })
   }
   const sendDates = (id, patch) => noteSessionSend(id, patch, P.updateIssue(id, patch))
   const noteFit = (s: PlanSession, found: boolean) => {
@@ -523,6 +535,7 @@ function Roadmap({
   // on, so there is nothing left to plan
   const planningGroup = !!sessionModel && isIssueGroup(sessionModel)
   useEffectR(() => {
+    if (!sessionRef.current) return
     if (P.roadmapUndo.disabled || planningBacklog || planningGroup) {
       sessionRef.current = null
       setSession(null)
@@ -1216,9 +1229,14 @@ function Roadmap({
     // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
     const now = it && !P.isGroup(it) ? captureWeekDates(it) : null
-    // only dates the session gave the task are its to undo (sessionDates)
-    if (s && it && now && sessionDatesRef.current.has(datesKey(now)) && !sameDates(now, s.orig))
-      void P.updateIssue(s.issueId, restoreWeekDates(s.orig)).then((restored) => {
+    /* Only dates the session gave the task are its to undo (sessionDates).
+       The restore names them as the dates it replaces, so the server
+       refuses it over other stored dates, such as a day of the same week
+       that a guest whose weeks start on another day set. */
+    if (s && it && now && sessionGave(sessionDatesRef.current, now) && !sameDates(now, s.orig))
+      void P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
+        seen: { start_week: now.start, end_week: now.end },
+      }).then((restored) => {
         if (!restored)
           window.showToast?.(
             `Qivo could not restore ${it.key}'s original dates, so its dates stay as they were saved.`,
@@ -1244,7 +1262,7 @@ function Roadmap({
   useLayoutEffectR(() => {
     const s = sessionRef.current
     if (!s || !sessionNow || sameDates(sessionNow, s.orig)) return
-    if (sessionDatesRef.current.has(datesKey(sessionNow))) return
+    if (sessionGave(sessionDatesRef.current, sessionNow)) return
     const next = { ...s, orig: sessionNow }
     sessionRef.current = next
     setSession(next)
@@ -1252,7 +1270,7 @@ function Roadmap({
   }, [sessionNowKey])
   const changedKey =
     session && sessionModel && sessionNow && sessionNowKey !== null
-      ? sessionDates.has(sessionNowKey) && !sameDates(sessionNow, session.orig)
+      ? sessionGave(sessionDates, sessionNow) && !sameDates(sessionNow, session.orig)
         ? sessionModel.key
         : null
       : null
@@ -1269,12 +1287,12 @@ function Roadmap({
       verb: 'confirm',
       question: {
         title: `Confirm your planned dates for ${changedKey}?`,
-        body: 'Planning ends when you leave this Roadmap. Discard restores the original dates.',
+        body: 'Planning ends when you leave this Roadmap. Discard restores the dates from before your changes.',
         keep: 'Keep planning',
         among: (verb) =>
           verb
-            ? `${verb} also confirms your planned dates for ${changedKey}. Discard restores the original dates.`
-            : `Discard also restores the original dates of ${changedKey}.`,
+            ? `${verb} also confirms your planned dates for ${changedKey}. Discard restores the dates from before them.`
+            : `Discard also restores the dates ${changedKey} had before your planned dates.`,
       },
     })
   }, [unsentPage, changedKey, discardPlan, confirmPlan])

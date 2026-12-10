@@ -1910,6 +1910,40 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(page.held()).toEqual(['planned dates for QN-1'])
   })
 
+  it('takes dates another person set for theirs, also when the session set the same ones earlier', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await flush()
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.resolve({ count: 1 })
+        : new Promise(() => {}),
+    )
+    // two moves of the session, each accepted and delivered
+    const first = { start_week: week(1), end_week: week(1) }
+    const second = { start_week: week(2), end_week: week(2) }
+    await dragBar('QN-1', 1)
+    await settle()
+    Object.assign(board.snapshot.issues[0], first)
+    await board.deliver()
+    await settle()
+    await dragBar('QN-1', 1)
+    await settle()
+    Object.assign(board.snapshot.issues[0], second)
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    // another person moves it back to the week the session left
+    Object.assign(board.snapshot.issues[0], first)
+    await board.deliver()
+    await settle()
+    expect(page.held()).toEqual([])
+  })
+
   it('leaves the dates another person set when Cancel ends a session that set none', async () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     board.P.roadmapContext(true, false)

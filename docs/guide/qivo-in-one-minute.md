@@ -177,11 +177,11 @@ Leaving the Roadmap during a **Plan on roadmap** session asks too, when the
 session has changed the task's dates. That includes the starter bar of a
 task that had no dates and an end that auto-fit set, but not a change
 someone else made. **Keep planning** stays on the Roadmap, **Discard**
-restores the original dates and **Confirm** keeps the new ones, and both go
+restores the dates from before your changes and **Confirm** keeps the new ones, and both go
 where you were going. Otherwise the session ends without asking. When the
 question also asks about text, it asks about the text and says what happens
 to the dates. **Save** or **Send**, where offered, also confirms them, and
-**Discard** also restores the original dates
+**Discard** also restores the dates from before your changes
 ([Plan on roadmap](./planning-against-real-capacity.md#plan-on-roadmap)).
 
 ## Desktop app

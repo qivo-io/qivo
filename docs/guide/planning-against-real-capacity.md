@@ -26,7 +26,7 @@ page or Settings, or go back in your browser to another page. When the
 session has changed the task's dates, Qivo asks first. That includes the
 starter bar of a task that had no dates and an end that auto-fit set, but
 not a change someone else made. **Keep planning** stays on the Roadmap with
-the session open, **Discard** restores the original dates and goes on, and
+the session open, **Discard** restores the dates as **Cancel** does and goes on, and
 **Confirm** keeps the new dates and goes on. Otherwise Qivo goes at once.
 Every date is saved as you change it, so closing or reloading Qivo does not
 ask about the session, and the dates stay as they were saved.
