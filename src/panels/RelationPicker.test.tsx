@@ -128,9 +128,14 @@ type Options = {
   /** what a row shows before a pick, as IssueDetail's Linked tasks
       picker reads it, in place of the Subtasks rule */
   links?: boolean
+  /** the section heading the picker opens from (heading) */
+  opener?: Element
+  /** the point the picker opens below, 100 unless given */
+  anchorY?: number
 }
 const picks = vi.fn<(...args: unknown[]) => Promise<boolean> | boolean>()
 const created = vi.fn<(title: string) => void>()
+const done = vi.fn()
 
 async function show(o: Options = {}) {
   picks.mockImplementation(o.toggle ?? (() => true))
@@ -140,8 +145,8 @@ async function show(o: Options = {}) {
         <RelationPicker
           kind={o.kind ?? 'subtask'}
           task={o.task ?? TASK}
-          anchor={{ x: 100, y: 100 }}
-          onDone={vi.fn()}
+          anchor={{ x: 100, y: o.anchorY ?? 100, opener: o.opener }}
+          onDone={done}
           placeholder="Add subtasks: ID or title…"
           current={{ rows: o.current ?? [], note: o.note ?? null, locked: o.locked }}
           linkKind={o.links ? 'blocks' : undefined}
@@ -158,6 +163,11 @@ async function show(o: Options = {}) {
           createLabel="Create new subtask:"
           onCreate={'onCreate' in o ? o.onCreate : created}
         />
+        <ol data-window-list>
+          {(o.current ?? []).map((row) => (
+            <li key={row.uuid} />
+          ))}
+        </ol>
       </TooltipProvider>,
     ),
   )
@@ -196,6 +206,34 @@ const click = (element: Element | null | undefined) =>
 const button = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)
 
+/* How far something other than the window's list moved the heading. */
+let moved = 0
+/* The section heading the picker opens from, in a pane of the window. jsdom
+   lays nothing out, so the heading stands lower by a row for each row of
+   the window's list (show), as the page lays it out once React wrote the
+   list, and by `moved`, from `base`. */
+function heading(base = 100) {
+  const pane = document.createElement('div')
+  const head = document.createElement('div')
+  pane.append(head)
+  document.body.append(pane)
+  pane.getBoundingClientRect = () => new DOMRect(0, 0, 400, 600)
+  head.getBoundingClientRect = () =>
+    new DOMRect(
+      40,
+      base + 40 * document.querySelectorAll('[data-window-list] li').length + moved,
+      300,
+      28,
+    )
+  return { pane, head }
+}
+/* The scroll the browser fires once it laid out a change. */
+const scroll = (target: Element) =>
+  act(async () => {
+    target.dispatchEvent(new Event('scroll'))
+  })
+const popTop = () => picker()?.closest<HTMLElement>('[data-floating-surface]')?.style.top
+
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -214,6 +252,8 @@ beforeEach(() => {
   window.showToast = vi.fn()
   picks.mockReset()
   created.mockReset()
+  done.mockReset()
+  moved = 0
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -780,5 +820,99 @@ describe('the relation picker', { timeout: 20_000 }, () => {
     await show()
     const surface = picker()?.closest<HTMLElement>('[data-floating-surface]')
     expect(surface?.style.width).toBe('296px')
+  })
+})
+
+describe('the relation picker over a heading that moves', () => {
+  const linked = [1, 2, 3].map((n) => ({ ...relation(n), type: 'relates' }))
+  /** Opens Link task under its heading, with the window's Linked tasks
+      `current`, its batch answered and its picks answered by `toggle`,
+      and returns the heading's pane and how the window shows its next
+      Linked tasks. */
+  async function openLinks(current = linked, toggle = () => true) {
+    await load()
+    const { pane, head } = heading()
+    const deliver = (rows: typeof linked) =>
+      show({ kind: 'link', links: true, current: rows, opener: head, toggle })
+    await deliver(current)
+    await reads[0].answer(batch([row(4)]))
+    return { pane, deliver }
+  }
+
+  it('moves with its heading and stays open after its own pick moved the heading', async () => {
+    const { pane, deliver } = await openLinks()
+    expect(popTop()).toBe('110px')
+    await click(rowOf('task-2'))
+    // the window's next delivery drops the link, a row above the heading
+    await deliver([linked[0], linked[2]])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    expect(popTop()).toBe('70px')
+    // a scroll that moves the heading from there still closes it
+    moved = 30
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays above its heading, where it opens from there, after its own pick moved the heading', async () => {
+    // the picker lays out 300 high, more than the room below the heading
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300)
+    await load()
+    const { pane, head } = heading(600)
+    const deliver = (rows: typeof linked) =>
+      show({
+        kind: 'link',
+        links: true,
+        current: rows,
+        opener: head,
+        anchorY: 744,
+        toggle: () => new Promise<boolean>(() => {}),
+      })
+    await deliver(linked)
+    await reads[0].answer(batch([row(4)]))
+    // 6 px above the heading's top edge at 720, as far as it would stand
+    // below the bottom edge
+    expect(popTop()).toBe('414px')
+    await click(rowOf('task-2'))
+    await deliver([linked[0], linked[2]])
+    await scroll(pane)
+    expect(done).not.toHaveBeenCalled()
+    // 6 px above the heading's top edge, now at 680
+    expect(popTop()).toBe('374px')
+  })
+
+  it('closes when someone else’s change moves its heading', async () => {
+    const { pane, deliver } = await openLinks()
+    await deliver([linked[0], linked[2]])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes when its own pick arrives together with someone else’s change', async () => {
+    const { pane, deliver } = await openLinks()
+    await click(rowOf('task-2'))
+    await deliver([linked[2]])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('still counts a move of its heading from before its own pick', async () => {
+    const { pane, deliver } = await openLinks()
+    // someone else's change moved the heading, with no scroll yet
+    moved = 30
+    await click(rowOf('task-2'))
+    await deliver([linked[0], linked[2]])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes no later change for its own pick the server refused', async () => {
+    const { pane, deliver } = await openLinks([], () => false)
+    await click(rowOf('task-4'))
+    expect(picks).toHaveBeenCalledTimes(1)
+    // someone else links the same task
+    await deliver([{ ...relation(4), type: 'relates' }])
+    await scroll(pane)
+    expect(done).toHaveBeenCalledTimes(1)
   })
 })

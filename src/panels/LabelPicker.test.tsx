@@ -253,14 +253,31 @@ const task = () => P.taskDetail(taskUuid, org)?.view as IssueVM
    as the window renders it again with the task's model after each change
    of the store and of the window's own answer, which the store tells on
    the comments channel as IssueDetail hears it, and returns its search
-   field. */
-async function open(of: () => IssueVM | undefined = task): Promise<HTMLInputElement> {
+   field. The window lists the task's labels, and `at` gives the picker
+   the heading it opens from and its onDone. */
+async function open(
+  of: () => IssueVM | undefined = task,
+  at: { opener?: Element; onDone?: () => void } = {},
+): Promise<HTMLInputElement> {
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
   function Window() {
     usePlannerVersion()
     usePlannerVersion('comments')
     const it = of()
-    return it ? <picker.LabelPickerPopup it={it} anchor={{ x: 0, y: 0 }} onDone={vi.fn()} /> : null
+    return it ? (
+      <>
+        <picker.LabelPickerPopup
+          it={it}
+          anchor={{ x: 0, y: 100, opener: at.opener }}
+          onDone={at.onDone ?? vi.fn()}
+        />
+        <ol data-window-list>
+          {(it.labels ?? []).map((id) => (
+            <li key={id} />
+          ))}
+        </ol>
+      </>
+    ) : null
   }
   await act(async () =>
     root.render(
@@ -824,5 +841,33 @@ describe("the store's label toggles", () => {
     ])
     expect(rows().map((r) => r.name)).toEqual(['Label 00', 'Label 01'])
     expect(P.labelGone(kept.id)).toBe(false)
+  })
+})
+
+describe('the label picker over a heading that moves', () => {
+  it('moves with its heading and stays open after its own pick moved the heading', async () => {
+    const labels = many(2)
+    await load({ labels, on: [labels[0].id] })
+    // jsdom lays nothing out, so the heading stands lower by a row for each
+    // label the window lists, as the page lays it out once React wrote them
+    const pane = document.createElement('div')
+    const head = document.createElement('div')
+    pane.append(head)
+    document.body.append(pane)
+    pane.getBoundingClientRect = () => new DOMRect(0, 0, 400, 600)
+    head.getBoundingClientRect = () =>
+      new DOMRect(40, 100 + 40 * document.querySelectorAll('[data-window-list] li').length, 300, 28)
+    const done = vi.fn()
+    await open(task, { opener: head, onDone: done })
+    const top = () => pop()?.closest<HTMLElement>('[data-floating-surface]')?.style.top
+    expect(top()).toBe('110px')
+    await click(rowOf(labels[0].id))
+    expect(task().labels).toEqual([])
+    // the scroll the browser fires once it laid out the shorter list
+    await act(async () => {
+      pane.dispatchEvent(new Event('scroll'))
+    })
+    expect(done).not.toHaveBeenCalled()
+    expect(top()).toBe('70px')
   })
 })

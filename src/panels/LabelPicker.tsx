@@ -56,6 +56,7 @@ import { LABEL_WORDS } from '../components/pickerWords'
 import { AnchoredPop, Icon } from '../components/qivo'
 import { overLimit, sentence } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
+import { useOwnPicks } from '../lib/ownPicks'
 import { type ListEnd, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { PICKER_CAPS } from '../lib/pickerCaps'
 import { labelBlock } from '../lib/taskCaps'
@@ -105,6 +106,7 @@ export function LabelPickerPopup({
     most: PICKER_CAPS.labels,
   })
   const own = useTaskLabels(it)
+  const picks = useOwnPicks(it.labels ?? [])
   const box = useRef<HTMLDivElement>(null)
   const searchBox = useRef<HTMLInputElement>(null)
 
@@ -175,6 +177,7 @@ export function LabelPickerPopup({
     if (!onTask.has(row.id) && full) return
     if (row.name !== null && row.color !== null)
       keepNamed(it.org, { id: row.id, name: row.name, color: row.color })
+    picks.expect(row.id, !onTask.has(row.id))
     P.toggleIssueLabel(it.id, row.id)
   }
   const create = () => {
@@ -263,6 +266,7 @@ export function LabelPickerPopup({
       y={anchor.y}
       width={Math.min(300, window.innerWidth - 24)}
       opener={anchor.opener}
+      ownMoves={picks.landed}
       onClose={onDone}
     >
       <div

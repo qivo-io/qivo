@@ -69,6 +69,7 @@ import { issueKey } from '../../convex/lib/taskRefs'
 import { AnchoredPop, Icon, IssueKey } from '../components/qivo'
 import { sentence as asSentence, limitSentence, overLimit } from '../lib/fieldLimits'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
+import { useOwnPicks } from '../lib/ownPicks'
 import { type ListBatch, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { parentBlock, subtaskBlock } from '../lib/relationCandidates'
 import { matchesAllWords } from '../lib/search'
@@ -265,6 +266,7 @@ export function RelationPicker({
   // answer for a later text never undoes a row whose write is on its way
   const [seen, setSeen] = useState<ReadonlyMap<string, Kept>>(new Map())
   const searchBox = useRef<HTMLInputElement>(null)
+  const own = useOwnPicks(current.rows.map((row) => row.uuid))
   const ql = typed.toLowerCase()
   const matches = (key: string, title: string) => !ql || matchesAllWords(`${key}\n${title}`, ql)
 
@@ -422,6 +424,7 @@ export function RelationPicker({
     const basis = liveOf(choice.uuid) ?? seenOf(choice)
     setSeen((m) => new Map(m).set(choice.uuid, { now: { ...before, on, busy: true }, basis }))
     const settle = (ok: boolean) => {
+      if (!ok) own.refused(choice.uuid)
       setSeen((m) => {
         const kept = new Map(m)
         if (!ok) kept.set(choice.uuid, { now: { ...before, busy: false }, basis })
@@ -438,6 +441,7 @@ export function RelationPicker({
         return kept
       })
     }
+    own.expect(choice.uuid, on)
     const sent = toggle(choice, on, before)
     if (single) onDone()
     if (typeof sent === 'boolean') settle(sent)
@@ -488,6 +492,7 @@ export function RelationPicker({
       y={anchor.y}
       width={Math.min(340, window.innerWidth - 24)}
       opener={anchor.opener}
+      ownMoves={own.landed}
       onClose={onDone}
     >
       <div

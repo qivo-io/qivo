@@ -30,6 +30,26 @@ export function openedFrom(
   return { opener, point, was: point(), at }
 }
 
+const movedBy = (place: Place | null, from: Place | null, to: Place | null): Place | null =>
+  place && from && to
+    ? { left: place.left + to.left - from.left, top: place.top + to.top - from.top }
+    : to
+
+/** `opened` carried along by one change to the page that a panel follows,
+    with `before` and `after` taken from the same opener as the change came
+    in and once it was laid out: every place moves by what that change moved
+    it, so a later scroll is judged from where the change left the opener,
+    and a move from before the change still counts. */
+export function followed(opened: Opened, before: Opened, after: Opened): Opened {
+  const at = new Map<Element, Place>()
+  for (const [element, place] of after.at)
+    at.set(
+      element,
+      movedBy(opened.at.get(element) ?? null, before.at.get(element) ?? null, place) ?? place,
+    )
+  return { ...opened, was: movedBy(opened.was, before.was, after.was), at }
+}
+
 /** Whether a scroll of `target` leaves a panel opened from `opened`
     stranded, so that it closes: its opener left the page, or the scroll
     moved the place the panel points at within the element that scrolled,
