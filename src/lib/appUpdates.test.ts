@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAppUpdateMonitor, UPDATE_CHECK_MS, UPDATE_WAKE_MS } from './appUpdates'
+import {
+  createAppUpdateMonitor,
+  UPDATE_CHECK_MS,
+  UPDATE_FRESH_MS,
+  UPDATE_RELOAD_KEY,
+  UPDATE_RETRY_MS,
+  UPDATE_WAKE_MS,
+} from './appUpdates'
 
 type UpdateOptions = Parameters<typeof createAppUpdateMonitor>[0]
 
@@ -97,6 +104,10 @@ describe('safe application updates', () => {
     app.monitor.reconsider()
     await vi.advanceTimersByTimeAsync(4_999)
     expect(app.reload).not.toHaveBeenCalled()
+    // the last answer is a minute old, so the site is asked first, and the
+    // reload follows its answer, as the quiet time has passed
+    await vi.advanceTimersByTimeAsync(1)
+    expect(app.fetchVersion).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(app.reload).toHaveBeenCalledOnce()
   })
@@ -112,21 +123,112 @@ describe('safe application updates', () => {
     expect(app.state()).toMatchObject({ available: true, blocked: true })
   })
 
-  it('waits while offline, then updates after coming back online and becoming quiet', async () => {
+  it('waits while offline and says so, then updates after coming back online and becoming quiet', async () => {
     const app = setup()
     await app.monitor.check()
     app.safety.online = false
     await vi.advanceTimersByTimeAsync(30_000)
     expect(app.reload).not.toHaveBeenCalled()
-    expect(app.state()).toMatchObject({ available: true, reloading: false })
+    expect(app.state()).toMatchObject({ available: true, reloading: false, offline: true })
 
     app.safety.online = true
     app.monitor.activity()
+    expect(app.state()).toMatchObject({ available: true, offline: false })
     await vi.advanceTimersByTimeAsync(4_999)
     expect(app.reload).not.toHaveBeenCalled()
+    // the site is asked first, as its last answer is over 30 seconds old
+    await vi.advanceTimersByTimeAsync(2)
+    expect(app.reload).toHaveBeenCalledOnce()
+  })
+
+  /** Makes the next version answer wait until the answered function is called. */
+  function heldAnswer(app: ReturnType<typeof setup>, answer: () => Promise<unknown>) {
+    let release = () => {}
+    app.fetchVersion.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          release = () => {
+            answer().then(resolve, reject)
+          }
+        }),
+    )
+    return async () => {
+      release()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+  }
+
+  it('asks the site again before an update it lets through long after the last answer, and reloads on the answer', async () => {
+    const app = setup()
+    app.safety.blocked = true
+    await app.monitor.check()
+    await vi.advanceTimersByTimeAsync(UPDATE_FRESH_MS + 1_000)
+    app.safety.blocked = false
+    let answer: (value: unknown) => void = () => {}
+    app.fetchVersion.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+    )
+    app.monitor.activity()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(app.fetchVersion).toHaveBeenCalledTimes(2)
+    expect(app.reload).not.toHaveBeenCalled()
+    answer({ buildId: 'build-2' })
+    // Only microtasks run here. A hidden tab runs its timers late, so the
+    // reload must not wait for one.
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve()
+    expect(app.reload).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the notice and waits for the connection while the site does not answer, asking again each minute', async () => {
+    const app = setup()
+    app.safety.blocked = true
+    await app.monitor.check()
+    await vi.advanceTimersByTimeAsync(UPDATE_FRESH_MS + 1_000)
+    app.safety.blocked = false
+    app.fetchVersion.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    app.monitor.activity()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(app.fetchVersion).toHaveBeenCalledTimes(2)
+    expect(app.reload).not.toHaveBeenCalled()
+    expect(app.state()).toMatchObject({ available: true, offline: true, reloading: false })
+    // a press waits for the connection too
+    app.monitor.reloadNow()
+    await vi.advanceTimersByTimeAsync(UPDATE_RETRY_MS - 1)
+    expect(app.fetchVersion).toHaveBeenCalledTimes(2)
+    expect(app.reload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(app.fetchVersion).toHaveBeenCalledTimes(3)
+    // the reload follows the answer, as the quiet time has passed
     await vi.advanceTimersByTimeAsync(1)
     expect(app.reload).toHaveBeenCalledOnce()
   })
+
+  it.each([
+    ['', false],
+    [' while the automatic update is paused', true],
+  ])(
+    'reloads on a fresh answer when Update now is pressed with an old one%s',
+    async (_, paused) => {
+      const storage = sessionStorage()
+      if (paused) storage.setItem(UPDATE_RELOAD_KEY, 'build-1:build-2')
+      const app = setup({ storage })
+      app.safety.blocked = true
+      await app.monitor.check()
+      expect(app.state()).toMatchObject({ available: true, automaticPaused: paused })
+      await vi.advanceTimersByTimeAsync(60_000)
+      app.safety.blocked = false
+      const answer = heldAnswer(app, async () => ({ buildId: 'build-2' }))
+      app.monitor.reloadNow()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(app.fetchVersion).toHaveBeenCalledTimes(2)
+      expect(app.reload).not.toHaveBeenCalled()
+      await answer()
+      expect(app.reload).toHaveBeenCalledOnce()
+    },
+  )
 
   it('allows an explicit reload immediately when online and nothing blocks it', async () => {
     const app = setup()
@@ -230,7 +332,9 @@ describe('safe application updates', () => {
     await vi.advanceTimersByTimeAsync(5_000)
     expect(stale.reload).not.toHaveBeenCalled()
 
+    // the last answer is old by now, so the press asks the site first
     stale.monitor.reloadNow()
+    await vi.advanceTimersByTimeAsync(0)
     expect(stale.reload).toHaveBeenCalledOnce()
   })
 
@@ -302,6 +406,7 @@ describe('safe application updates', () => {
       blocked: true,
       reloading: false,
       automaticPaused: false,
+      offline: false,
     })
 
     for (let key = 0; key < 5; key++) app.monitor.activity()

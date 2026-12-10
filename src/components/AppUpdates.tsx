@@ -142,6 +142,7 @@ export function AppUpdates() {
     document.addEventListener('visibilitychange', wake)
     window.addEventListener('focus', onFocus)
     window.addEventListener('online', wake)
+    window.addEventListener('offline', activity)
     window.addEventListener('vite:preloadError', onPreloadError)
     const unsubscribe = subscribeUpdateSafety(activity)
     // The minute tick only reads the clock; a request goes out once the
@@ -172,6 +173,7 @@ export function AppUpdates() {
       document.removeEventListener('visibilitychange', wake)
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('online', wake)
+      window.removeEventListener('offline', activity)
       window.removeEventListener('vite:preloadError', onPreloadError)
     }
   }, [])
@@ -199,14 +201,16 @@ export function AppUpdates() {
                 ? 'Updating Qivo…'
                 : state.blocked
                   ? 'Finish or discard your edits. Qivo will update when you’re ready.'
-                  : state.automaticPaused
-                    ? 'Select Update now to update Qivo.'
-                    : 'Qivo will update automatically in a moment.'}
+                  : state.offline
+                    ? 'Qivo will update when you’re back online.'
+                    : state.automaticPaused
+                      ? 'Select Update now to update Qivo.'
+                      : 'Qivo will update automatically in a moment.'}
             </div>
           </div>
           <Button
             variant="outline"
-            disabled={state.blocked || state.reloading}
+            disabled={state.blocked || state.reloading || state.offline}
             onClick={() => monitorRef.current?.reloadNow()}
           >
             Update now
