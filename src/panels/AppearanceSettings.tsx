@@ -85,6 +85,37 @@ function WeeklyPreview({ preferences }: { preferences: AppearancePreferences }) 
   )
 }
 
+function NoImagePreview({ mode }: { mode: AppearancePreferences['mode'] }) {
+  return (
+    <div className="max-w-72 overflow-hidden rounded-md border border-border">
+      <svg
+        data-appearance-layout-preview
+        data-theme-preview={mode}
+        viewBox="0 0 192 108"
+        aria-hidden="true"
+        focusable="false"
+        className="block h-auto w-full bg-[var(--preview-background)]"
+      >
+        <rect className="theme-preview-chrome" x="0" y="0" width="40" height="108" />
+        <rect className="theme-preview-chrome" x="40" y="0" width="152" height="14" />
+        <path className="theme-preview-rule" d="M40.5 0v108M40 14.5h152M0 95.5h40" />
+        <rect className="theme-preview-heading" x="6" y="6" width="16" height="3" rx="1" />
+        <path className="theme-preview-navigation" d="M6 22h28m-28 7h28m-28 7h28" />
+        <circle className="theme-preview-avatar" cx="9" cy="102" r="2.5" />
+        <rect className="theme-preview-title" x="46" y="6" width="44" height="3" />
+        {[46, 94.5, 143].map((x) => (
+          <g key={x}>
+            <rect className="theme-preview-panel" x={x} y="20" width="43" height="82" rx="2" />
+            <rect className="theme-preview-title" x={x + 3} y="25" width="23" height="2" />
+            <rect className="theme-preview-task" x={x + 3} y="32" width="37" height="17" rx="1" />
+            <rect className="theme-preview-task" x={x + 3} y="53" width="37" height="17" rx="1" />
+          </g>
+        ))}
+      </svg>
+    </div>
+  )
+}
+
 /* The sentence of a failed appearance change, with its first letter
    capitalized, since server refusals start lowercase. */
 function errorText(error: unknown): string {
@@ -468,6 +499,7 @@ export function AppearanceSettings() {
                 </div>
               )}
               <WeeklyPreview preferences={preferences} />
+              {preferences.image_source === 'none' && <NoImagePreview mode={preferences.mode} />}
             </div>
           </SettingsGroup>
           <SettingsGroup legend="Roadmap">

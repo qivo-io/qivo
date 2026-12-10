@@ -128,6 +128,22 @@ function usePrivateImage(imageId: string | null, previewVersion: number | null, 
   }
 }
 
+function storedMode(): AppearancePreferences['mode'] {
+  try {
+    return localStorage.getItem('qivo-appearance-mode') === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
+function storedFlat() {
+  try {
+    return localStorage.getItem('qivo-appearance-layout') === 'flat'
+  } catch {
+    return false
+  }
+}
+
 /** Mounted after socket authentication, before workspace initialization, and
  * kept mounted through loading, view, scope and settings changes. The weekly
  * image follows UTC week boundaries without reloading the planner.
@@ -240,10 +256,13 @@ export function AppearanceProvider({
       cache?.dispose()
     }
   }, [cache])
-  const [initialMode] = useState<AppearancePreferences['mode']>(() =>
-    document.documentElement.dataset.appearance === 'light' ? 'light' : 'dark',
-  )
+  const [initialMode] = useState(storedMode)
   const mode = preferences?.mode ?? initialMode
+  // No image lays the planner out flat (styles/flat.css). Until the account's
+  // appearance arrives, the stored layout stays, which app.html restored
+  // before the first paint, and a failed read keeps the last one.
+  const [initialFlat] = useState(storedFlat)
+  const flat = preferences ? preferences.image_source === 'none' : initialFlat
   // The theme only chooses the palette; every theme paints the Canvas image.
   const usesDaily = !preferencesFailed && preferences?.image_source === 'daily'
 
@@ -559,11 +578,16 @@ export function AppearanceProvider({
     root.dataset.backgroundQuality = backgroundQuality || 'none'
     root.classList.toggle('dark', mode !== 'light')
     root.style.colorScheme = mode === 'light' ? 'light' : 'dark'
-  }, [mode, backgroundStatus, backgroundQuality])
+    if (flat) root.dataset.layout = 'flat'
+    else delete root.dataset.layout
+  }, [mode, backgroundStatus, backgroundQuality, flat])
   useEffect(() => {
     if (!preferences || preferencesFailed) return
     try {
       localStorage.setItem('qivo-appearance-mode', preferences.mode)
+      if (preferences.image_source === 'none')
+        localStorage.setItem('qivo-appearance-layout', 'flat')
+      else localStorage.removeItem('qivo-appearance-layout')
     } catch {
       // Storage can be disabled; account preferences still work normally.
     }
@@ -574,6 +598,7 @@ export function AppearanceProvider({
       delete root.dataset.appearance
       delete root.dataset.backgroundState
       delete root.dataset.backgroundQuality
+      delete root.dataset.layout
       root.classList.remove('dark')
       root.style.removeProperty('color-scheme')
     },

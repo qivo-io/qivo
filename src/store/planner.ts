@@ -17232,9 +17232,10 @@ export function disposeDemoStore() {
   familyShaped = null
   preferences.dispose(myProfileSet)
   clearAvatarSources()
-  // Settings hold only appearance mode here, never image bytes or credentials.
+  // Settings hold only appearance mode and layout here, never image bytes or credentials.
   try {
     localStorage.removeItem('qivo-appearance-mode')
+    localStorage.removeItem('qivo-appearance-layout')
   } catch {
     /* storage unavailable */
   }

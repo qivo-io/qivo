@@ -11,9 +11,10 @@
 <title>Qivo</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 <script>
-// Restore only the theme before the first paint. Images still require the
-// authenticated, current selection; no photo URL or private lease is cached.
-// A cached choice of the retired Blue theme paints Dark, as the server reads it.
+// Restore only the theme and the layout before the first paint. Images still
+// require the authenticated, current selection; no photo URL or private lease
+// is cached. A cached choice of the retired Blue theme paints Dark, as the
+// server reads it.
 try {
   const stored = localStorage.getItem('qivo-appearance-mode');
   if (stored === 'dark' || stored === 'light' || stored === 'blue') {
@@ -22,6 +23,8 @@ try {
     document.documentElement.classList.toggle('dark', mode !== 'light');
     document.documentElement.style.colorScheme = mode;
   }
+  if (localStorage.getItem('qivo-appearance-layout') === 'flat')
+    document.documentElement.dataset.layout = 'flat';
 } catch {}
 </script>
 </head>

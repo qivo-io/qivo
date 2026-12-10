@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -754,5 +756,68 @@ describe("the account's appearance the provider reads", () => {
     await act(async () => store.deliver(preferences('none')))
     expect(page()?.getAttribute('data-appearance-state')).toBe('current')
     expect(theme()?.disabled).toBe(false)
+  })
+})
+
+describe('the stored theme', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('paints the stored theme until the account answers, on a second start too', async () => {
+    const theme = () => document.documentElement.dataset.appearance
+    localStorage.setItem('qivo-appearance-mode', 'light')
+    await render(false)
+    expect(theme()).toBe('light')
+    // a start that failed and is tried again in the same document
+    await act(async () => root.render(null))
+    expect(theme()).toBeUndefined()
+    await render(false)
+    expect(theme()).toBe('light')
+    await act(async () => store.deliver({ ...preferences('daily'), mode: 'dark' }))
+    expect(theme()).toBe('dark')
+  })
+})
+
+describe('the flat layout of No image', () => {
+  // app.html's inline script, which runs before the first paint
+  const firstPaint =
+    /<script>([\s\S]*?)<\/script>/.exec(
+      readFileSync(join(__dirname, '..', 'app.html'), 'utf8'),
+    )?.[1] ?? ''
+  const layout = () => document.documentElement.dataset.layout
+  const unmount = () => act(async () => root.render(null))
+
+  beforeEach(() => localStorage.clear())
+
+  it('lays the planner out flat for No image alone, and app.html restores it on the next load', async () => {
+    for (const [source, flat] of [
+      ['none', 'flat'],
+      ['daily', undefined],
+      ['custom', undefined],
+    ] as const) {
+      await render(false)
+      await act(async () => store.deliver(preferences(source)))
+      expect(layout(), source).toBe(flat)
+      await unmount()
+      expect(layout(), source).toBeUndefined()
+      new Function(firstPaint)()
+      expect(layout(), source).toBe(flat)
+      delete document.documentElement.dataset.layout
+    }
+  })
+
+  it('keeps the stored layout until the account answers, on a second start too, and the last known one through a failed read', async () => {
+    localStorage.setItem('qivo-appearance-layout', 'flat')
+    await render(false)
+    expect(layout()).toBe('flat')
+    // a start that failed and is tried again in the same document
+    await unmount()
+    await render(false)
+    expect(layout()).toBe('flat')
+    await act(async () => store.fail(new Error('Appearance could not load.')))
+    expect(layout()).toBe('flat')
+    await act(async () => store.deliver(preferences('daily')))
+    expect(layout()).toBeUndefined()
+    await act(async () => store.fail(new Error('Appearance could not load.')))
+    expect(layout()).toBeUndefined()
   })
 })
