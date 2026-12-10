@@ -152,8 +152,8 @@ const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', vers
 
 /* sha256 of the current tools/list bytes (legacy data line, id 2; modern
  * whole body, id 3). */
-const SHA_TOOLS_LEGACY = '3bdb82e2ee829dafa6dd8f45ceed05155e2fb03dcbcbeb2b57beb0cc9baa41d5'
-const SHA_TOOLS_MODERN = '88c8c88928477910b26f0c0002e7a8212c5b512d53fb422cea359df82d85ac27'
+const SHA_TOOLS_LEGACY = '651005b66d3e9e2c8e1dda746cddc6dd8dc9d379ddefc75a78be842e8dbf54c7'
+const SHA_TOOLS_MODERN = '251968818b8d12353b8653e5dfb086b19a680fac6e709602fb61273e6abe9168'
 
 /* ----------------------------------------------------------------- fixture */
 

@@ -475,7 +475,7 @@ annotations](#tool-annotations)). The tools take the same arguments and
 answer the same way, so a client needs no change. One that cached the tool
 list gets the title in the annotations once it refreshes the list.
 
-Later in December 2026 a `list_tasks` call without `limit` began to answer
+In the same month a `list_tasks` call without `limit` began to answer
 at most 25 tasks a page instead of 50, on active and archived lists alike,
 and the `list_tasks` description says so. A call may still ask for up to
 200, and REST's `GET /v1/tasks` still answers at most 50 without `limit`. A
