@@ -60,8 +60,6 @@ const COL_HEAD_H = 48
 const CANVAS_PAD_X = 20
 const CANVAS_PAD_T = 0
 const CANVAS_PAD_B = 24
-/* The inset after the last column, which the flat layout drops (flat.css). */
-const CANVAS_PAD_END = `var(--board-pad-end, ${CANVAS_PAD_X}px)`
 
 const PANEL_R = 12
 const FRAME = '1px solid var(--border)'
@@ -1279,11 +1277,7 @@ function KanbanBoard({
         className="[flex:1] [overflow:auto] [scrollbar-gutter:stable]"
       >
         <BoardPanelMaterial materialRef={materialRef} />
-        <div
-          style={{
-            padding: `${CANVAS_PAD_T}px ${CANVAS_PAD_END} ${CANVAS_PAD_B}px ${CANVAS_PAD_X}px`,
-          }}
-        >
+        <div style={{ padding: `${CANVAS_PAD_T}px ${CANVAS_PAD_X}px ${CANVAS_PAD_B}px` }}>
           {/* every sub-board hides itself when filtered empty, so a zero-match
             filter leaves nothing — say so instead of a blank pane */}
           {view.state === 'incomplete' && <IncompleteNote onRetry={view.retry} />}
@@ -1459,14 +1453,14 @@ function KanbanBoard({
         <div
           style={{
             minWidth: statuses.length * minColumnWidth + CANVAS_PAD_X * 2,
-            padding: `${CANVAS_PAD_T}px ${CANVAS_PAD_END} ${fused ? '0px' : 'var(--panel-gap)'} ${CANVAS_PAD_X}px`,
+            padding: `${CANVAS_PAD_T}px ${CANVAS_PAD_X}px ${fused ? '0px' : 'var(--panel-gap)'}`,
           }}
           className="board-status-band [background:var(--bg)]"
         >
           {/* `hidden` is allowed HERE, unlike on a lane (see below): nothing
               inside this card is sticky, so there is no pinning for it to
               break. It aligns with the lanes below only because both are a
-              1px-bordered box inside the same padding — the header
+              1px-bordered box inside the same 20px of padding — the header
               draws its sides on the same element as its grid, a lane draws
               them on the grid inside a border-less wrapper, and the two arrive
               at the same content width by different routes. Padding added to
@@ -1521,7 +1515,7 @@ function KanbanBoard({
             style={{
               // Lanes that fit in the pane get neither this padding nor the
               // room below (bindSnapRoom).
-              padding: `0 ${CANVAS_PAD_END} var(${SNAP_ROOM}, ${CANVAS_PAD_B}px) ${CANVAS_PAD_X}px`,
+              padding: `0 ${CANVAS_PAD_X}px var(${SNAP_ROOM}, ${CANVAS_PAD_B}px)`,
               // The last headed lane's row grows to the pane's height, the
               // room it needs to reach the snap line, leaving the panel at
               // its natural height with blank canvas below. cqh follows this

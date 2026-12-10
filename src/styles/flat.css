@@ -4,11 +4,10 @@
    AppearanceProvider and app.html's inline script set data-layout="flat".
    Phones keep their own layout. */
 @media not all and (max-width: 760px) {
-  html[data-layout="flat"] {
+  /* :root, to beat Light's own panel shadow (tokens.css). */
+  :root[data-layout="flat"] {
     --sidebar-w: 256px;
     --workspace-panel-shadow: none;
-    /* The Board's reserved scrollbar gutter is its right-hand gutter. */
-    --board-pad-end: 0px;
   }
   html[data-layout="flat"] .workspace-shell {
     max-width: none;
@@ -72,7 +71,9 @@
   html[data-layout="flat"] [data-view-switch] {
     justify-self: start;
   }
-  html[data-layout="flat"] :is([data-view-switch] > *, [data-filter-well]) {
+  /* Only the toolbars of the shell's toolbar row: a phone's landscape
+     Roadmap keeps its own filter panel at any width. */
+  html[data-layout="flat"] :is([data-view-switch] > *, .workspace-toolbar [data-filter-well]) {
     padding: 0;
     border: 0;
     background: none;
@@ -82,6 +83,7 @@
     min-height: 12px;
   }
   html[data-layout="flat"]
+    .workspace-toolbar
     :is(
       [data-filter-row],
       [data-roadmap-toolbar],
@@ -103,12 +105,6 @@
     margin-bottom: 0;
   }
 
-  /* All projects' reserved scrollbar gutter is its right-hand gutter, as on
-     the Board. */
-  html[data-layout="flat"] .mobile-project-directory {
-    padding-right: 0;
-    scrollbar-gutter: stable;
-  }
   html[data-layout="flat"] .directory-panel {
     max-width: none;
   }
@@ -118,8 +114,9 @@
   html[data-layout="flat"] :is(.pov-page, [data-sync-page] > div, [data-project-chooser] > div) {
     margin-inline: 0;
   }
-  /* An empty Overview's card sits like the other views' (workspace.css). */
-  html[data-layout="flat"] [data-overview-root] > .qivo-empty-state {
+  /* An empty Overview's card, and My view's empty Roadmap card, sit like
+     the other views' (workspace.css). */
+  html[data-layout="flat"] :is([data-overview-root], .roadmap-view) > .qivo-empty-state {
     flex: 0 1 auto;
     align-self: flex-start;
     width: calc(100% - 40px);
