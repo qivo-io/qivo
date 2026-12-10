@@ -68,15 +68,13 @@ async function openRoster(page) {
   const before = await persistedRoster(page)
   await eye(page).click()
   await popup(page).waitFor()
-  await popup(page)
-    .getByText('Loading subscribers…', { exact: true })
-    .waitFor({ state: 'detached' })
-  assert.equal(await popup(page).getByRole('alert').count(), 0, 'Subscriber query failed')
+  await popup(page).getByText('Loading followers…', { exact: true }).waitFor({ state: 'detached' })
+  assert.equal(await popup(page).getByRole('alert').count(), 0, 'Follower query failed')
   assert.equal(await eye(page).getAttribute('data-task-subscribe'), subscribed)
   assert.deepEqual(
     followerIds(await persistedRoster(page)),
     followerIds(before),
-    'Opening the eye changed a subscription',
+    'Opening the eye changed a follow',
   )
   await me(page).getByText('Me', { exact: true }).waitFor()
   assert.equal(await me(page).getAttribute('data-task-subscribe-me'), subscribed)
@@ -92,9 +90,9 @@ async function setMe(page, subscribed) {
   await page.locator(`[data-task-subscribe="${state}"]`).waitFor({ state: 'attached' })
   assert.equal(
     await eye(page).getAttribute('aria-label'),
-    `Task subscribers: ${subscribed ? 'subscribed' : 'not subscribed'}`,
+    `Followers: ${subscribed ? 'following' : 'not following'}`,
   )
-  assert.equal(await popup(page).isVisible(), true, 'Me toggle closed the subscriber list')
+  assert.equal(await popup(page).isVisible(), true, 'Me toggle closed the follower list')
   const current = await page.evaluate(() => window.PLANNER.CURRENT_USER)
   assert.equal(followerIds(await persistedRoster(page)).includes(current), subscribed)
 }
@@ -116,7 +114,7 @@ async function assertWithinViewport(page) {
       bounds.y >= 0 &&
       bounds.x + bounds.width <= viewport.width + 1 &&
       bounds.y + bounds.height <= viewport.height + 1,
-    'Subscriber popup extends outside the viewport',
+    'Follower popup extends outside the viewport',
   )
 }
 
@@ -205,8 +203,8 @@ try {
   taskURL = manager.url()
   const initial = await openRoster(manager)
   assert.equal(initial.canManage, true)
-  assert.deepEqual(followerIds(initial), [], 'Unassigned temporary task has unexpected subscribers')
-  await popup(manager).getByText('No other subscribers.', { exact: true }).waitFor()
+  assert.deepEqual(followerIds(initial), [], 'Unassigned temporary task has unexpected followers')
+  await popup(manager).getByText('No other followers.', { exact: true }).waitFor()
   await setMe(manager, true)
   await setMe(manager, false)
   assert.deepEqual(followerIds(await persistedRoster(manager)), [])
@@ -225,7 +223,7 @@ try {
     const ordinaryRoster = await openRoster(page)
     assert.equal(ordinaryRoster.canManage, false)
     await row(page, setup.managerId).waitFor()
-    assert.equal(await add(page).count(), 0, 'Ordinary user can add other subscribers')
+    assert.equal(await add(page).count(), 0, 'Ordinary user can add other followers')
     assert.equal(await page.locator('[data-task-subscriber-remove]').count(), 0)
     await setMe(page, true)
     await row(manager, account.id).waitFor()
@@ -254,7 +252,7 @@ try {
     )
     assert.equal(
       await remove(manager, account.id).getAttribute('aria-label'),
-      `Remove ${account.name} from subscribers`,
+      `Remove ${account.name} from followers`,
     )
     await manager.waitForFunction(
       (id) => !document.querySelector(`[data-task-subscriber-remove="${id}"]`)?.disabled,
@@ -310,7 +308,7 @@ try {
   await manager.reload({ waitUntil: 'domcontentloaded' })
   await eye(manager).waitFor({ timeout: 30000 })
   await openRoster(manager)
-  await popup(manager).getByText('No other subscribers.', { exact: true }).waitFor()
+  await popup(manager).getByText('No other followers.', { exact: true }).waitFor()
   assert.deepEqual(followerIds(await persistedRoster(manager)), [setup.managerId])
   await manager.screenshot({ path: 'scripts/shots/subscribers-desktop.png' })
   await escapeRoster(manager)

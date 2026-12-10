@@ -41,7 +41,7 @@ export type FollowerOptions = {
 /* The sentence the follow write refuses another person's follow with
    (convex/model/pickers.ts MANAGE_FOLLOWERS_RULE). */
 const MANAGE_FOLLOWERS_RULE =
-  'only project leads and organization admins can manage other subscribers'
+  'only project leads and organization admins can manage other followers'
 
 type Profile = Whole['profiles'][number]
 

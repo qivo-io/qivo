@@ -37,7 +37,7 @@ Enter you press then picks the first person it finds. In a large
 organization the list can say **Showing the people found so far.**, and
 **Load more** goes on from there. After 64 people it asks you to keep
 typing. Mentions in descriptions and comments notify other people in Inbox
-and subscribe them to the task.
+and make them follow the task.
 
 Paste or drag images into descriptions. Hover for Copy or Download, or
 double-click for full size. Inline images cannot be pasted across tasks.
@@ -299,7 +299,7 @@ at once, once the window has read every subtask of it; while it cannot,
 while Qivo cannot read every subtask of this task**. With **Read-only
 project access** you cannot change it or comment on it, but you can link it
 to a task you can edit, and you can still edit or delete your own comments. Anyone who can see the task can
-follow it and open **Subscribers**, and plan it on the roadmap, which opens
+follow it and open **Followers**, and plan it on the roadmap, which opens
 at once and highlights the task once its timeline holds it, unless you have
 left the roadmap meanwhile. If Qivo cannot check such a task for changes, the window keeps showing
 it as it last loaded and says so, with **Retry**. Its changes then wait with
@@ -315,7 +315,7 @@ has saved it. Each opens the same way from there. A new task's title,
 description, status, priority, dates, hours, due date, pause, labels,
 files, comments and the eye take changes at once, and Qivo saves each of
 them after the task. Its assignee and reviewer, **Parent**, **Subtasks**
-and **Linked tasks**, **Subscribers**, **Plan on roadmap** (**Show on
+and **Linked tasks**, **Followers**, **Plan on roadmap** (**Show on
 roadmap** on a new parent), **Move to sub-project…** and **Archive or
 delete…** read the task on the server, so
 they wait with **Available once this task is saved** until Qivo has saved

@@ -552,6 +552,14 @@ replacement refresh token only after every request it sent with the older
 one has been answered, and waits 30 seconds for a request whose answer
 never arrived.
 
+Also in December 2026 the app renamed its list of the people who get a
+task's updates from **Subscribers** to **Followers**, the name the tools
+already used, and the `set_following` description now says "in the app's
+Followers list" where it said "in the app's Subscribers list". The tool
+takes the same arguments and answers the same way, so a client needs no
+change, but its model reads the old name until the client refreshes its
+tool list.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -1776,7 +1784,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `delete_comment` | Delete a comment, by the same rule as `update_comment`. `expected` holds the `body` you last read, because a deleted comment cannot be restored |
 | `list_inbox` | One page of your inbox as `{next_cursor, items}`, one item per active task you can read, latest activity first, with `unread_only`, `include_snoozed`, `limit` (50 by default, at most 200), `cursor` and `offset` (refused unless 0) |
 | `update_inbox` | `read`, `unread`, `remove` or `snooze` your items about `tasks`, or with `all: true` mark every item read or remove every read item. `snooze` takes `until` |
-| `set_following` | Follow a task (`following: true`) or stop following it. It changes only your own following; in the app's Subscribers list, the lead of the task's project, or an organization admin who can see the task, adds or removes other followers |
+| `set_following` | Follow a task (`following: true`) or stop following it. It changes only your own following; in the app's Followers list, the lead of the task's project, or an organization admin who can see the task, adds or removes other followers |
 | `update_user` | Set a user's `plannable_hours`. Allowed for an **organization admin**, or a **leader of a team that person belongs to**. Nobody else may, your own account included. An agent is never an organization admin (0100/0102) and never leads a team (only people do), so a leaked agent key cannot rewrite the organization's capacity plan. The database decides (0094), so a refusal here is the same refusal the app gives; the value is a **whole number of hours**, 1 to 168, and the schema turns a fraction away (0095). It applies to **people only**. An agent has no plannable week and cannot be given one (0103, "an agent has no plannable week, because its capacity is unbounded"), refused by the tool and by the RPC underneath. Qivo checks a team leader against at most 256 of the person's teams in one request, so a leader setting the hours of a person in more teams is refused with "Qivo could not finish checking this person's teams in one request. Ask an organization admin to change these hours." `expected` holds the `plannable_hours` you last read. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 
 ### Tool annotations
@@ -3261,7 +3269,7 @@ Following needs only read access to the task, and the result's `changed`
 is `false` when nothing changed. Followers receive the task's updates in
 their inbox. Qivo also makes you follow a task when you are assigned or
 handed it, mentioned on it or comment on it. You can change only your own
-follow; in the app's Subscribers list, the lead of the task's project, or an
+follow; in the app's Followers list, the lead of the task's project, or an
 organization admin who can see the task, adds or removes other followers. A task has at most 100 followers. Following one that has 100 is
 refused with `this task already has 100 followers, the most a task can
 have. Someone must unfollow it first.`, and a comment or a mention there adds no follower, though the
@@ -3577,26 +3585,26 @@ app's mention form — `@[Display Name](user:<profile uuid>)` (uuids from
 syntax inside code spans or fenced blocks renders literally and does not
 notify). A mention delivers an inbox message to that user when they can
 see the task, and any task change or comment messages everyone
-**subscribed** to that task —
+**following** that task —
 attributed to **you**, the credential's user, exactly like the same edit in
-the app (never to yourself). Since 0114 that is the whole rule: subscribers,
-not "the assignee", who is simply subscribed by having been assigned. Being
-@mentioned or leaving a comment subscribes you as well, so commenting through
+the app (never to yourself). Since 0114 that is the whole rule: followers,
+not "the assignee", who simply follows by having been assigned. Being
+@mentioned or leaving a comment makes you follow as well, so commenting through
 `add_comment` starts sending you that task's news. Whoever a task passes to
 starts following it too: the reviewer when the task enters `review` with a
 reviewer set (or a reviewer is set while it is there), who reads `Ready for
 your review`, and the assignee when it leaves `review` again. A reviewer set
-in any other status is not subscribed.
+in any other status does not follow yet.
 
 Following a task yourself is `set_following`, and you read and clear what
 arrives with `list_inbox` and `update_inbox` (see [Comments, inbox and
 following](#comments-inbox-and-following)). No tool reads or changes anybody
 else's inbox or follows; theirs change only through the messages and
-subscriptions described above. The server does the rest, inside the same
+follows described above. The server does the rest, inside the same
 transaction as the write.
 Unknown/out-of-org uuids, users without visibility into the project and
 agents that receive no inbox messages (Viewer or Inactive agents) are
-silently skipped, so a subscription never outlives the project access that
+silently skipped, so a follow never outlives the project access that
 justified it.
 
 Tool errors are readable sentences ("not found (or not visible to you)",

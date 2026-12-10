@@ -311,7 +311,7 @@ export function projectName({
 /** Why a control of the person's own new task that reads the server about
     the task waits until the server stored it and the window's own read
     answered (store/taskDetail.ts TaskDetailVM saving): the owner, Parent,
-    Subtasks, Linked tasks and Subscribers pickers, a new parent's Remove
+    Subtasks, Linked tasks and Followers pickers, a new parent's Remove
     subtask, Plan on roadmap (Show on roadmap for a new parent), Move to
     sub-project… and Archive or delete… of its window, and the owner list
     of its card until the server took the create (P.createOnItsWay). */

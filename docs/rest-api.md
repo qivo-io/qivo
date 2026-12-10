@@ -2421,9 +2421,9 @@ uuid>)` (the label may not contain square brackets; mention syntax inside code
 spans or fenced blocks renders literally and does not notify). A mention (in a
 comment, or newly added to a description) delivers an inbox message to that
 user, and any API write that changes a task — or comments on it — messages
-everyone **subscribed** to that task. Since 0114 that is the whole rule:
-subscribers, not "the assignee", who is simply subscribed by having been
-assigned. Being @mentioned or leaving a comment subscribes you too, so an
+everyone **following** that task. Since 0114 that is the whole rule:
+followers, not "the assignee", who simply follows by having been
+assigned. Being @mentioned or leaving a comment makes you follow too, so an
 agent that comments on a task starts receiving its news, unless the task
 already has 100 followers, the most a task can have. The comment and the
 mention still go through, and the mention still notifies. A description or
@@ -2433,12 +2433,12 @@ some mentions and save again.`) and saves nothing. Whoever a task passes
 to starts following it as well: the reviewer when the task enters `review`
 with a reviewer set (or a reviewer is set while it is there), who reads
 `Ready for your review`, and the assignee when it leaves `review` again or
-loses its reviewer there. A reviewer set in any other status is not
-subscribed, and a task with subtasks stays with its assignee, so clearing its
-reviewer subscribes nobody. A new assignee or reviewer follows even a task
+loses its reviewer there. A reviewer set in any other status does not
+follow yet, and a task with subtasks stays with its assignee, so clearing its
+reviewer makes nobody follow. A new assignee or reviewer follows even a task
 that already has 100 followers.
 
-Following (subscribing to) a task yourself is [its own route](#following),
+Following a task yourself is [its own route](#following),
 and the caller reads and clears what arrives through [the inbox
 routes](#inbox).
 
@@ -2452,7 +2452,7 @@ an access removal or the subtasks a task delete detaches also arrives
 moments later (see [Inbox](#inbox)). Unknown or out-of-org uuids in mention
 position are silently ignored, as are users without visibility into the
 project and agents that receive no inbox messages (see [Inbox](#inbox)), so a
-subscription never outlives the project access that justified it.
+follow never outlives the project access that justified it.
 
 Every write here is the caller's, and the server is what says so. Each
 endpoint is one internal function — resolve the ref, check the rules, make
@@ -2460,8 +2460,8 @@ the write and record the trail, in one transaction — and that function takes
 the authenticated caller explicitly, so there is no anonymous path for a
 write to arrive on. (Before 0115 this surface wrote with elevated
 credentials and no session identity, so a task INSERT or PATCH was
-**actor-less** and everyone subscribed to the task was told "Someone" had
-changed it.) The subscriber sees the caller's name, and the activity trail
+**actor-less** and everyone following the task was told "Someone" had
+changed it.) The follower sees the caller's name, and the activity trail
 records that agent or person as the actor even when task creation selects a
 different `reporter_id`. Selecting a reporter never rewrites who performed
 the operation. Task responses expose reporter, assignee and reviewer, with no

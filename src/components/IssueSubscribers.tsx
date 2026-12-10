@@ -143,12 +143,10 @@ export function IssueSubscribers({
         variant="ghost"
         size="icon"
         data-task-subscribe={issue.subscribed ? 'on' : 'off'}
-        aria-label={
-          issue.subscribed ? 'Unsubscribe from task updates' : 'Subscribe to task updates'
-        }
+        aria-label={issue.subscribed ? 'Stop following this task' : 'Follow this task'}
         aria-pressed={!!issue.subscribed}
         className="w-control-sm h-control-sm"
-        title={`${issue.subscribed ? 'Subscribed' : 'Not subscribed'} · Task subscribers: ${rosterWaits}`}
+        title={`${issue.subscribed ? 'Following' : 'Not following'} · Followers: ${rosterWaits}`}
         onClick={() => P.setIssueSubscribed(issue.id, !issue.subscribed)}
       >
         <Icon name={issue.subscribed ? 'eye' : 'eyeOff'} size={16} />
@@ -162,7 +160,7 @@ export function IssueSubscribers({
         variant="ghost"
         size="icon"
         data-task-subscribe={issue.subscribed ? 'on' : 'off'}
-        aria-label={`Task subscribers: ${issue.subscribed ? 'subscribed' : 'not subscribed'}`}
+        aria-label={`Followers: ${issue.subscribed ? 'following' : 'not following'}`}
         className="w-control-sm h-control-sm"
         title={disabled}
         disabled
@@ -179,9 +177,9 @@ export function IssueSubscribers({
           variant="ghost"
           size="icon"
           data-task-subscribe={issue.subscribed ? 'on' : 'off'}
-          aria-label={`Task subscribers: ${issue.subscribed ? 'subscribed' : 'not subscribed'}`}
+          aria-label={`Followers: ${issue.subscribed ? 'following' : 'not following'}`}
           className="w-control-sm h-control-sm"
-          title={`Task subscribers · ${issue.subscribed ? 'Subscribed' : 'Not subscribed'}`}
+          title={`Followers · ${issue.subscribed ? 'Following' : 'Not following'}`}
         >
           <Icon name={issue.subscribed ? 'eye' : 'eyeOff'} size={16} />
         </Button>
@@ -205,7 +203,7 @@ export function IssueSubscribers({
       <PopoverContent
         ref={contentRef}
         data-task-subscribers
-        aria-label="Task subscribers"
+        aria-label="Followers"
         align="end"
         sideOffset={6}
         collisionPadding={12}
@@ -223,9 +221,7 @@ export function IssueSubscribers({
       >
         <MenuItem
           data-task-subscribe-me={issue.subscribed ? 'on' : 'off'}
-          aria-label={
-            issue.subscribed ? 'Unsubscribe from task updates' : 'Subscribe to task updates'
-          }
+          aria-label={issue.subscribed ? 'Stop following this task' : 'Follow this task'}
           aria-pressed={!!issue.subscribed}
           disabled={!issue.subscribed && full}
           title={!issue.subscribed && full ? fullTip : undefined}
@@ -248,11 +244,11 @@ export function IssueSubscribers({
         >
           {failed ? (
             <p role="alert" className="px-2 py-2 text-sm text-text-2">
-              Couldn’t load subscribers. Close and reopen to try again.
+              Couldn’t load followers. Close and reopen to try again.
             </p>
           ) : !roster ? (
             <p role="status" className="px-2 py-2 text-sm text-text-2">
-              Loading subscribers…
+              Loading followers…
             </p>
           ) : others.length ? (
             <>
@@ -277,8 +273,8 @@ export function IssueSubscribers({
                       size="icon"
                       className="h-control-sm w-control-sm shrink-0"
                       data-task-subscriber-remove={row.id}
-                      aria-label={`Remove ${row.name} from subscribers`}
-                      title={`Remove ${row.name} from subscribers`}
+                      aria-label={`Remove ${row.name} from followers`}
+                      title={`Remove ${row.name} from followers`}
                       disabled={pending.includes(row.id)}
                       onClick={() => changeSubscriber(row.id, false)}
                     >
@@ -295,7 +291,7 @@ export function IssueSubscribers({
               )}
             </>
           ) : (
-            <p className="px-2 py-2 text-sm text-text-2">No other subscribers.</p>
+            <p className="px-2 py-2 text-sm text-text-2">No other followers.</p>
           )}
         </div>
         {roster?.canManage && (
@@ -307,7 +303,7 @@ export function IssueSubscribers({
                   <Input
                     ref={searchRef}
                     data-task-subscriber-search
-                    aria-label="Search users to subscribe"
+                    aria-label="Search users to add"
                     placeholder="Search users…"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
@@ -317,7 +313,7 @@ export function IssueSubscribers({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label="Cancel adding subscriber"
+                    aria-label="Cancel adding follower"
                     onClick={() => setAdding(false)}
                   >
                     <Icon name="close" size={16} />
@@ -403,7 +399,7 @@ function FollowerAddList({
         <MenuItem
           key={row.id}
           data-task-subscriber-add={row.id}
-          aria-label={`Subscribe ${row.name}`}
+          aria-label={`Add ${row.name}`}
           disabled={pending.includes(row.id) || !answered}
           onClick={() => onAdd(row.id)}
         >

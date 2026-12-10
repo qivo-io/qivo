@@ -64,7 +64,7 @@ export function archiveRow(row: OrgExportRow): OrgExportRow {
  * format 4 adds (JOB_EXCLUSIONS). */
 export const COMMON_EXCLUSIONS = [
   'Private inbox messages (messages)',
-  'Personal task subscriptions (task_subscriptions)',
+  'Which tasks each person follows (task_subscriptions)',
   'Personal preferences, project favorites and notification delivery (user_prefs, project_favorites, account_notifications, notification_sessions, notification_deliveries)',
   'Personal appearance and backgrounds (account_appearance, custom_backgrounds, background_uploads)',
   'Personal MCP tokens (mcp_tokens)',
@@ -150,7 +150,7 @@ export const JOB_EXCLUSIONS = [
   'Images uploaded into descriptions and comments (their att: references are included)',
   'Profile picture images (each profile keeps its picture id, avatar_storage_id)',
   'External images linked in descriptions',
-  "Deleted items' bookkeeping and search copies (deleted_item_jobs, deleted_item_parents, deleted_tasks) and their personal task subscriptions",
+  "Deleted items' bookkeeping and search copies (deleted_item_jobs, deleted_item_parents, deleted_tasks) and who follows their tasks",
 ]
 
 /** The sentence the specification asks every archive and its README to say
@@ -186,7 +186,7 @@ with the fields of the tables of the same names in data/ and
 deleted_item_id, the item that held the record when the export read it.
 Being in this archive restores nothing and does not change when Qivo deletes
 a record for good. Records Qivo already deleted for good are not here.
-Personal task subscriptions and Deleted items' own bookkeeping and search
+Who follows which task and Deleted items' own bookkeeping and search
 copies stay out. Activity of deleted tasks is in activity_events.
 
 Each item says how much of it the archive holds. export_rows is complete when

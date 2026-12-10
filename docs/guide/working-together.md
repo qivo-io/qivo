@@ -47,7 +47,7 @@ organization. Qivo uses temporary download links, which you should treat as
 private. Qivo loads your own picture and the pictures of the people the
 page, list or picker you have open shows, and shows their initials until a
 picture is ready. The **Assignee** filter and the **+ Add** list under
-**Subscribers** load no pictures themselves. They show a picture another
+**Followers** load no pictures themselves. They show a picture another
 open view has loaded, and initials otherwise. Someone whose details are
 still loading shows as a plain square, with **Loading…** in place of their
 name, for a moment. Your browser keeps recently shown pictures for your
@@ -183,14 +183,14 @@ organizations and devices. Turn it off to show Done tasks as dim gray bars
 ## Your inbox
 
 Your **Inbox** collects mentions in task descriptions and comments, plus
-updates to tasks you subscribe to. Updates include assignments, reviewer
+updates to tasks you follow. Updates include assignments, reviewer
 changes, status, priority, title, dates, remaining hours, pauses, moves,
 parent changes, archiving by a person or an agent (which arrives already
 read), restoring and comments. The nightly automatic archive sends no
 update, but it marks the task's messages read like any archive. A task with
 subtasks takes its dates, status and remaining hours from them, so a
 subtask change that only shifts those values sends no message to the
-parent's subscribers.
+parent's followers.
 Your own actions do not notify you. Updates made through the REST API and MCP
 also generate messages. Agents, and assistants acting for you, read the inbox
 through the REST API and MCP
@@ -198,7 +198,7 @@ through the REST API and MCP
 Clearing it and following tasks need a credential that can make changes, so a
 Viewer agent can only read the messages it already holds.
 Only you can see your inbox. If you lose access to a task, its updates leave
-your inbox and you stop receiving new ones. They and your subscription return
+your inbox and you stop receiving new ones. They and your following return
 if you regain access.
 
 Archiving a task removes its row from everyone's inbox and, moments later,
@@ -209,54 +209,54 @@ messages, retention removes them after your chosen period, and **Remove all
 read notifications** removes them at once. Restoring brings back the rows
 that remain, with their messages read. A task restored right after its
 archive keeps its messages as they were. Restoring a task also sends its
-other subscribers a **Restored** update. Parents restored with it send no
+other followers a **Restored** update. Parents restored with it send no
 **Restored** update. Deleting a task or a project removes its messages, and
 restoring it from [Deleted items](./how-work-is-organized.md#deleted-items)
 does not bring them back. A task restored from there on its own sends its
-other subscribers a **Restored** update; restoring several at once, or a
+other followers a **Restored** update; restoring several at once, or a
 project, sends none.
 
-**Subscriptions.** Click the eye button in a task window to open
-**Subscribers**, then use the eye beside **Me** to subscribe or unsubscribe.
-Anyone with access to the task can see its subscriber list, including viewers.
-The eye and **Subscribers** work in every task window, except while Qivo
+**Following tasks.** Click the eye button in a task window to open
+**Followers**, then use the eye beside **Me** to follow the task or stop
+following it. Anyone with access to the task can see its followers, including
+viewers. The eye and **Followers** work in every task window, except while Qivo
 cannot check that task for changes. An archived task's window has no eye button.
 
-Organization admins and the named project lead can remove other subscribers
-with **×** or use **+ Add** to subscribe an active person or Standard user
-agent who can access the task. **+ Add** lists them 25 at a time, with a
+Organization admins and the named project lead can remove other followers
+with **×** or use **+ Add** to add an active person or Standard user agent
+who can access the task. **+ Add** lists them 25 at a time, with a
 search over names and **Load more**. It shows and searches no email
 address. Viewer agents receive no new messages and
 cannot be added. People who later lose access remain listed and can be
-removed. Managing subscribers does not give access to anyone's inbox.
+removed. Managing followers does not give access to anyone's inbox.
 
-Qivo subscribes you when you are assigned or handed a task, mentioned on it,
-or comment on it. Creating a task alone does not subscribe you. Removing you
-as assignee does not unsubscribe you.
+Qivo makes you follow a task when you are assigned or handed it, mentioned
+on it, or comment on it. Creating a task alone does not make you follow it.
+Removing you as assignee does not stop your following.
 
-A task has at most 100 subscribers. Once it has 100, **+ Add**, and **Me**
-for someone not subscribed yet, are disabled with **This task has 100
-followers, the most a task can have**. A subscriber can still unsubscribe,
-and a comment or a mention no longer subscribes anyone, though mentioned
-people still receive their message. A new assignee or reviewer is still
-subscribed, so the people working on a task always hear about it. A comment
+A task has at most 100 followers. Once it has 100, **+ Add**, and **Me**
+for someone not following yet, are disabled with **This task has 100
+followers, the most a task can have**. A follower can still stop following,
+and a comment or a mention no longer makes anyone follow, though mentioned
+people still receive their message. A new assignee or reviewer still
+follows, so the people working on a task always hear about it. A comment
 or description can mention at most 100 people. Qivo refuses to save one that
 mentions more, keeps your draft and says **A text can mention at most 100
 people. Remove some mentions and save again.** A task can pass 100
-subscribers through its assignee and reviewer. **Subscribers** then lists
-the 100 who subscribed first and says **Showing the 100 earliest
+followers through its assignee and reviewer. **Followers** then lists
+the 100 who followed first and says **Showing the 100 earliest
 followers. Later ones show here as earlier ones unfollow.** On such a task, a comment or a
-change reaches the first subscribers at once and the rest a few seconds
+change reaches the first followers at once and the rest a few seconds
 later. The same holds when many of the people it mentions or notifies have
 snoozed a long thread about the task, because each message wakes theirs. Changes saved for many tasks at once, from the Roadmap, by
 reassigning tasks when someone loses access or by detaching the subtasks of
-a deleted task, reach every subscriber a few seconds after the save.
+a deleted task, reach every follower a few seconds after the save.
 
 A hand-off happens when a task enters **In Review** with you as reviewer, you
 become the reviewer during review, or work returns to you as assignee when it
-leaves review or loses its reviewer. Hand-offs subscribe you again even after
-you unsubscribe. Reviewers receive **Ready for your review**. Setting a
-reviewer before review does not subscribe them yet. Tasks with subtasks stay
+leaves review or loses its reviewer. Hand-offs make you follow again even after
+you stop following. Reviewers receive **Ready for your review**. Setting a
+reviewer before review does not make them follow yet. Tasks with subtasks stay
 with their assignee and do not hand over ([Task ownership](./how-work-is-organized.md#the-task)).
 
 **Reading messages.** The Inbox shows 50 tasks a page, newest first unless
@@ -273,7 +273,7 @@ the row or the task marks its messages read and leaves only the latest
 message in the inbox. Further updates start the unread counter again on
 the same row. A row keeps at most 50 unread updates. Beyond that, Qivo
 drops the oldest ones but keeps the first unread update and the newest
-mention, comment and change. On a task with many subscribers it does so
+mention, comment and change. On a task with many followers it does so
 moments after the update arrives. The row says how many it dropped, such as
 **12 earlier updates on this task are not listed**, and the task's comments
 and history still show what those updates were about.

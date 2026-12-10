@@ -459,7 +459,7 @@ Useful field rules:
   the task's updates in their inbox. `get_task` shows `following` and the
   first 50 `followers`, and `list_task_related` the rest. You are also made a follower when you are assigned, mentioned
   or comment. You change only your own follow; in the app's
-  Subscribers list, the lead of the task's project, or an organization admin
+  Followers list, the lead of the task's project, or an organization admin
   who can see the task, adds or removes other followers. A task has
   at most 100 followers: following one that has 100 is
   a `400` with `this task already has 100 followers, the most a task can
