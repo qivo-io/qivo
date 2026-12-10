@@ -708,8 +708,12 @@ type AnchoredPopProps = {
   stayOnScroll?: boolean
   /** the element the pop opens from: a scroll closes the pop only once it
       moved this element or took it off the page; without one, every scroll
-      outside the pop closes it */
+      outside the pop closes it. With no room below, the pop opens above
+      this element rather than over it */
   opener?: Element | null
+  /** the pop opens at a point inside its opener, as a menu at the pointer
+      does, so with no room below it opens above that point */
+  atPointer?: boolean
   children?: ReactNode
 }
 
@@ -740,6 +744,8 @@ function AnchoredPopLayer({
   gap = 10,
   onClose,
   stayOnScroll = false,
+  opener = null,
+  atPointer = false,
   opened,
   children,
 }: AnchoredPopProps & { opened: RefObject<Opened | null> }) {
@@ -761,15 +767,30 @@ function AnchoredPopLayer({
   // reposition reads x/y from the latest render; the ResizeObserver below
   // outlives any single render, so it calls through a ref
   const repositionRef = useRef<(() => void) | null>(null)
+  // the opener's top and bottom edges in the pop's frame where they stood as
+  // the pop was placed: a pop that grows later does not follow its opener
+  const openerEdges = useRef<{ top: number; bottom: number } | null>(null)
   repositionRef.current = () => {
     const el = ref.current
     if (!el) return
-    const height = landscape ? el.offsetHeight : el.getBoundingClientRect().height
+    // not getBoundingClientRect: the opening animation scales that box
+    const height = el.offsetHeight
     let top = anchor.y + gap
-    if (top + height > viewportHeight - 10) top = anchor.y - height - gap
+    if (top + height > viewportHeight - 10) {
+      const edges = openerEdges.current
+      // as far above the opener as it would have stood below it
+      top = edges ? edges.top - (top - edges.bottom) - height : anchor.y - height - gap
+    }
     setPos({ left: clampLeft(anchor.x), top: Math.max(10, top) })
   }
   useLayoutEffect(() => {
+    const box = opener?.isConnected && !atPointer ? opener.getBoundingClientRect() : null
+    const ys = box
+      ? [box.left, box.right].flatMap((px) =>
+          [box.top, box.bottom].map((py) => (landscape ? landscape.toLocal(px, py).y : py)),
+        )
+      : []
+    openerEdges.current = box ? { top: Math.min(...ys), bottom: Math.max(...ys) } : null
     repositionRef.current()
   }, [anchor.x, anchor.y, popupWidth, viewportWidth, viewportHeight, align, gap, landscape?.host])
   useEffect(() => {

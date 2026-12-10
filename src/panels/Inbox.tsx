@@ -1163,6 +1163,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           y={menu.y}
           width={MENU_W}
           opener={menu.opener}
+          atPointer
           onClose={() => setMenu(null)}
         >
           <div data-msg-menu className="[padding:5px]">
