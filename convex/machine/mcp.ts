@@ -1137,7 +1137,7 @@ export const TOOLS: McpTool[] = [
       name: 'set_label',
       title: 'Set label',
       description:
-        'Without `label`, create a label from `name` and `color` (#rrggbb); that needs User or Lead access to a top-level project. With `label` (an id or name), rename or recolor it; only organization admins may. ' +
+        'Without `label`, create a label from `name` and `color` (#rrggbb); an organization admin may, and so may a Standard user (organization role "user") with User or Lead access to a top-level project. With `label` (an id or name), rename or recolor it; only organization admins may. ' +
         EXPECTED_SENTENCE,
       inputSchema: {
         type: 'object',

@@ -567,10 +567,16 @@ or View-only. The rules are the same. In the descriptions:
 - `list_users`, `list_project_users`, `create_task` and `update_task` say
   "effective User or Lead access to" where they said "effective Edit or Lead
   permission on".
-- `set_label`, `delete_attachment`, `start_attachment_upload` and
-  `attach_text_file` say "User or Lead access to" where they said "Edit
-  access to", and `set_milestone` and `delete_milestone` say it where they
-  said "Edit access on".
+- `delete_attachment`, `start_attachment_upload` and `attach_text_file`
+  say "User or Lead access to" where they said "Edit access to", and
+  `set_milestone` and `delete_milestone` say it where they said "Edit
+  access on".
+- `set_label` says of creating a label that "an organization admin may,
+  and so may a Standard user (organization role "user") with User or Lead
+  access to a top-level project", where it said that creating one "needs
+  Edit access to a top-level project". The rule is the same: an
+  organization admin always could, and a guest or an organization Viewer
+  never could.
 - `set_task_link` says "User or Lead access to the project of either" where
   it said "Edit on either".
 - `list_users` says "users with Viewer access" where it said "View-only
