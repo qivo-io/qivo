@@ -127,7 +127,7 @@ const E406 =
 const INSTRUCTIONS = [
   'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',
   '- owner_id "me" with that status lists what is yours to act on now, reviews included. You need no get_me call and no project for either, and "me" is the user this credential acts as.',
-  '- The statuses are backlog, todo, progress, review and done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
+  '- The statuses are backlog, todo, progress, review and done, which the app names Backlog, To Do, In Progress, In Review and Done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
   '- To find a task by its words, call list_tasks with search. It searches every project you can read that is not archived, and project narrows it to one.',
   '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
   '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
@@ -135,7 +135,6 @@ const INSTRUCTIONS = [
   "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
   '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying.',
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
-  '- The guide for agents is https://qivo.io/skill.md.',
 ].join('\n')
 
 const frame = (dataJson: string): string => `event: message\ndata: ${dataJson}\n\n`
@@ -152,8 +151,8 @@ const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', vers
 
 /* sha256 of the current tools/list bytes (legacy data line, id 2; modern
  * whole body, id 3). */
-const SHA_TOOLS_LEGACY = '83792d5c4b27607edc7c3c143239de1a2d50aca2ea7f77a5d84b7a6d4911cd31'
-const SHA_TOOLS_MODERN = '51e43c4f3088620c04ad97776b35d2fab5c16686122935197039f8ccd2c0b039'
+const SHA_TOOLS_LEGACY = '974a63ac79019d3f7867f33f9f58f0bf5570fa30303c4a2fddebf83c553f62ff'
+const SHA_TOOLS_MODERN = 'ab08187e8dd7c3ced9270fba0f3303de3513029173fe1d31840a8328387132f0'
 
 /* ----------------------------------------------------------------- fixture */
 
