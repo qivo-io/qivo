@@ -781,7 +781,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
           },
           body: {
             description:
-              'Markdown. A mention written as `@[Name](user:<user id>)` that the comment did not hold before notifies that person if they can see the task; a plain @name is only text.',
+              'Markdown. A mention written as `@[Name](user:<user id>)`, outside code, that the comment did not hold before notifies that user, unless it is you, they cannot see the task, or they are a Viewer or Inactive agent. A plain @name is only text.',
             type: 'string',
             minLength: 1,
             maxLength: LIMITS.comment.max,
@@ -933,7 +933,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
     def: {
       name: 'set_following',
       title: 'Follow task',
-      description: `Follow a task (\`following: true\`) to receive its updates in your inbox, or stop following it. It changes only your own following; in the app, a project lead or an organization admin can add or remove other followers. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. A task has at most ${LIMITS.followers.max} followers, so following one that has ${LIMITS.followers.max} is refused. get_task shows \`following\` and the first followers, and list_task_related the rest.`,
+      description: `Follow a task (\`following: true\`) to receive its updates in your inbox, or stop following it. It changes only your own following; in the app's Subscribers list, the lead of the task's project, or an organization admin who can see the task, adds or removes other followers. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. A task has at most ${LIMITS.followers.max} followers, so following one that has ${LIMITS.followers.max} is refused. get_task shows \`following\` and the first followers, and list_task_related the rest.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',

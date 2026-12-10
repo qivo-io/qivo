@@ -728,7 +728,7 @@ export const TOOLS: McpTool[] = [
           },
           body: {
             description:
-              'Markdown. A mention written as `@[Name](user:<user id>)` notifies that person if they can see the task; a plain @name is only text.',
+              'Markdown. A mention written as `@[Name](user:<user id>)`, outside code, notifies that user, unless it is you, they cannot see the task, or they are a Viewer or Inactive agent. A plain @name is only text.',
             type: 'string',
             minLength: 1,
             maxLength: LIMITS.comment.max,
@@ -1221,7 +1221,7 @@ const INSTRUCTIONS = [
   '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
   '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
   "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
-  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token and an OAuth connection keep the access they were given, so making changes takes a new token created with Allow changes, or a new connection approved with it.',
+  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An agent key can make changes once an organization admin makes its agent an active Standard user.',
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
 ].join('\n')
 

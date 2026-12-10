@@ -7,8 +7,8 @@
  * If a tool's wire bytes ever change deliberately, regenerate BOTH pins there
  * first — this file only mirrors them. */
 
-export const SHA_TOOLS_LEGACY = '28ced6ac74be2e150f15cb7778d2702f8a4343c0dddffb376f81cee79538d2bb'
-export const SHA_TOOLS_MODERN = '7650c0e302e99e1a2e8ea7909a9bf5b5a3bcb4efe2804c9a8b57dda24ebdb244'
+export const SHA_TOOLS_LEGACY = '1e9e02c285fbb2c9eb951cb3f8804b8cae4fcd3b1ec38a1f3a7f9ec7c0e35a66'
+export const SHA_TOOLS_MODERN = '2eab9a0cdeb723f9505e22cf56ffcc4d44648d5acf72bd105b09502ee7c70d0a'
 
 export const INSTRUCTIONS = [
   'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',
@@ -19,6 +19,6 @@ export const INSTRUCTIONS = [
   '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
   '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
   "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
-  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token and an OAuth connection keep the access they were given, so making changes takes a new token created with Allow changes, or a new connection approved with it.',
+  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An agent key can make changes once an organization admin makes its agent an active Standard user.',
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
 ].join('\n')
