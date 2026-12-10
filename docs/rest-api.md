@@ -503,8 +503,8 @@ refused. Your own tasks and workload need no call first, because
   to create, edit or delete its tasks and post comments on them, and only
   read access to the task to follow it, change your own inbox or edit or
   delete your own comments (see [Authentication](#authentication)). It
-  needs an organization that billing does not pause, except an
-  organization admin's removal of access.
+  needs an organization that billing does not pause, except as [Request
+  limits and billing](#request-limits-and-billing) describes.
 - `credential.kind` is `agent_key` or `personal_token`, and `name` is the
   key's or token's name. `expires_at` is the instant a personal token stops
   working, or `null`. It is `null` for an agent key, which never expires, and
