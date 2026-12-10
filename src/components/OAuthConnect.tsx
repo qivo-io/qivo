@@ -1,6 +1,6 @@
 import type { FunctionReturnType } from 'convex/server'
 import { ConvexError } from 'convex/values'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
@@ -28,7 +28,14 @@ export function OAuthConnect({
   // a decision or a sign-out under way holds every control
   const locked = busy || signingOut
   const [returning, setReturning] = useState(false)
+  const [finished, setFinished] = useState<'approved' | 'declined' | 'failed' | null>(null)
+  const finishedRef = useRef<HTMLDivElement>(null)
   useUpdateBlocker(true)
+
+  // the decision controls leave with the finished state, so focus moves to it
+  useEffect(() => {
+    if (finished) finishedRef.current?.focus()
+  }, [finished])
 
   useEffect(() => {
     let active = true
@@ -68,7 +75,21 @@ export function OAuthConnect({
       }
       // Better Auth follows the server-validated callback. Never navigate to
       // a redirect_uri copied from the page query ourselves.
-      setReturning(true)
+      const callback = new URL(result.data.url)
+      if (callback.protocol === 'http:' || callback.protocol === 'https:') setReturning(true)
+      else if (!accept) setFinished('declined')
+      else {
+        // An app can register a callback with a query of its own. The provider
+        // sets the code in it and appends an error to it, so the callback holds
+        // a code after an approval, and one more error than the app registered
+        // after a failure.
+        const registered = new URL(
+          new URLSearchParams(context.oauthQuery).get('redirect_uri') ?? callback,
+        ).searchParams
+        const errorAdded =
+          callback.searchParams.getAll('error').length > registered.getAll('error').length
+        setFinished(callback.searchParams.has('code') && !errorAdded ? 'approved' : 'failed')
+      }
     } catch {
       setError('Check your connection, then try again.')
       setBusy(false)
@@ -107,11 +128,61 @@ export function OAuthConnect({
   const wantsChanges = context.scopes.includes('qivo:write')
   const scopes = connectionScopes(context.scopes, allowChanges)
   const hasAccess = scopes.includes('qivo:read') || scopes.includes('qivo:write')
+  const heading = (
+    <h1 className="mb-3 break-words text-lg font-semibold">Connect {context.clientName} to Qivo</h1>
+  )
+  const organization = (
+    <div className="my-5 rounded-md border border-border bg-surface-2 p-3">
+      <div className="text-xs text-text-2">Organization</div>
+      <div data-oauth-organization className="mt-1 break-words text-base font-semibold">
+        {context.orgName}
+      </div>
+      <p className="mt-2 text-sm text-text-2">
+        This connection uses your access in this organization.
+      </p>
+    </div>
+  )
+  const deleteHint = (
+    <p className="mb-5 text-sm text-text-2">
+      You can delete this connection in Settings → Your preferences → MCP access → Connected apps.
+    </p>
+  )
+
+  if (finished)
+    return (
+      <div data-oauth-consent>
+        {heading}
+        <div ref={finishedRef} tabIndex={-1} data-oauth-finished className="outline-none">
+          <p className="break-words text-base font-medium text-text-1">
+            {finished === 'approved'
+              ? `Approved. Go back to ${context.clientName} to finish connecting.`
+              : finished === 'declined'
+                ? 'Connection request declined.'
+                : consentFailure(null)}
+          </p>
+          <p className="mt-1 break-words text-sm text-text-2">
+            {finished === 'approved'
+              ? `You can close this tab. If ${context.clientName} did not open, start the connection again from it.`
+              : 'You can close this tab.'}
+          </p>
+        </div>
+        {finished === 'approved' && (
+          <>
+            {organization}
+            <ul className="mb-5 list-disc space-y-2 pl-5 text-sm text-text-2">
+              {scopes.map((scope) => (
+                <li key={scope}>{connectionScopeLabel(scope)}</li>
+              ))}
+            </ul>
+            {deleteHint}
+          </>
+        )}
+      </div>
+    )
+
   return (
     <div data-oauth-consent>
-      <h1 className="mb-3 break-words text-lg font-semibold">
-        Connect {context.clientName} to Qivo
-      </h1>
+      {heading}
       <p className="mb-3 break-all text-xs text-text-2">Returns to {context.redirectOrigin}</p>
       <p className="mb-4 text-sm text-text-2">
         Only connect an app you intended to use. App names are provided by their developers.
@@ -129,15 +200,7 @@ export function OAuthConnect({
       >
         {signingOut ? 'Signing out…' : 'Use another account'}
       </Button>
-      <div className="my-5 rounded-md border border-border bg-surface-2 p-3">
-        <div className="text-xs text-text-2">Organization</div>
-        <div data-oauth-organization className="mt-1 break-words text-base font-semibold">
-          {context.orgName}
-        </div>
-        <p className="mt-2 text-sm text-text-2">
-          This connection uses your access in this organization.
-        </p>
-      </div>
+      {organization}
       <ul className="mb-5 list-disc space-y-2 pl-5 text-sm text-text-2">
         {context.scopes
           .filter((scope) => scope !== 'qivo:write')
@@ -159,9 +222,7 @@ export function OAuthConnect({
           </div>
         </div>
       )}
-      <p className="mb-5 text-sm text-text-2">
-        You can delete this connection in Settings → User account → MCP access.
-      </p>
+      {deleteHint}
       {error && (
         <p role="alert" className="mb-4 text-sm text-danger">
           {error}

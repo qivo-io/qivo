@@ -182,6 +182,11 @@ Use **OAuth** when your assistant supports it:
    for read-only access.
 4. Choose **Connect** to approve or **Cancel** to refuse.
 
+Qivo then returns you to the assistant. When the page says **Returns to an
+app on this device**, as it does for Claude's desktop app and Cursor, the
+browser opens that app and the page says you can close the tab. If the app
+did not open, start the connection again from the app.
+
 The connection request lasts 10 minutes from when the assistant opens it, and
 another 10 minutes once you have signed in. When it has run out, Qivo says
 **This connection request is invalid or expired. Reconnect from your app.**
