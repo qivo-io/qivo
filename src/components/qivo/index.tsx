@@ -36,7 +36,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { questionOpen } from '@/lib/discardQuestion'
 import { restoreFocus } from '@/lib/focusVisibility'
-import { LandscapeContext, type LandscapeViewport } from '@/lib/landscape'
+import { LandscapeContext, landscapeBottomAnchor } from '@/lib/landscape'
 import { type StaticControls, useStaticControls } from '@/lib/liveControls'
 import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { hasTooltip } from '@/lib/passEscapeOn'
@@ -299,26 +299,6 @@ type PopoverProps = {
   modal?: boolean
   collisionPadding?: number
   label?: string
-}
-
-function landscapeBottomAnchor(
-  rect: DOMRect,
-  landscape: LandscapeViewport,
-  align: 'left' | 'center' | 'right' = 'center',
-) {
-  const bottom = [
-    { x: rect.left, y: rect.top },
-    { x: rect.right, y: rect.top },
-    { x: rect.left, y: rect.bottom },
-    { x: rect.right, y: rect.bottom },
-  ]
-    .map((point) => ({ ...point, local: landscape.toLocal(point.x, point.y) }))
-    .sort((a, b) => b.local.y - a.local.y)
-    .slice(0, 2)
-    .sort((a, b) => a.local.x - b.local.x)
-  if (align === 'center')
-    return { x: (bottom[0].x + bottom[1].x) / 2, y: (bottom[0].y + bottom[1].y) / 2 }
-  return { x: bottom[align === 'left' ? 0 : 1].x, y: bottom[align === 'left' ? 0 : 1].y }
 }
 
 function LandscapePopover({

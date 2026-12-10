@@ -96,7 +96,7 @@ import {
   useRoadmapView,
 } from './roadmap/useRoadmapView'
 import { WeekLines } from './roadmap/WeekLines'
-import { WinMenu, WinRangePicker } from './roadmap/WindowControls'
+import { type WinAnchor, WinMenu, WinMenuButton, WinRangePicker } from './roadmap/WindowControls'
 import { useScopeMilestones } from './useScopeMilestones'
 import '../styles/mobile-views.css'
 import './Roadmap.css'
@@ -591,12 +591,8 @@ function Roadmap({
      menu's last row swaps it for the range picker at the same coordinates —
      so "Custom range…" reads as going one level deeper rather than as a
      second thing appearing somewhere else. */
-  const [winMenu, setWinMenu] = useStateR(null) // { x, y }
-  const [picker, setPicker] = useStateR(null) // { x, y }
-  const openWinMenu = (e) => {
-    const r = e.currentTarget.getBoundingClientRect()
-    setWinMenu({ x: r.left + r.width / 2, y: r.bottom + 2 })
-  }
+  const [winMenu, setWinMenu] = useStateR<WinAnchor | null>(null)
+  const [picker, setPicker] = useStateR<WinAnchor | null>(null)
   /* A span preset writes BOTH endpoints, off the RESOLVED start — so a pair
      left backwards by an earlier edit comes back forwards, and the endpoint
      KIND is preserved: a relative window stays relative (and goes on following
@@ -1726,6 +1722,7 @@ function Roadmap({
         <WinMenu
           x={winMenu.x}
           y={winMenu.y}
+          opener={winMenu.opener}
           span={NW}
           isDefault={isDefaultWin}
           defaultWin={winDefault}
@@ -1740,7 +1737,7 @@ function Roadmap({
             setWin(P.DEFAULT_WIN)
           }}
           onCustom={() => {
-            setPicker({ x: winMenu.x, y: winMenu.y })
+            setPicker(winMenu)
             setWinMenu(null)
           }}
           onClose={() => setWinMenu(null)}
@@ -1750,6 +1747,7 @@ function Roadmap({
         <WinRangePicker
           x={picker.x}
           y={picker.y}
+          opener={picker.opener}
           win={win}
           onApply={(w) => setWin(w)}
           onClose={() => setPicker(null)}
@@ -2464,19 +2462,7 @@ function Roadmap({
                         </span>
                       </HoverTooltip>
                     )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      data-win="menu"
-                      className="size-8"
-                      onClick={openWinMenu}
-                      aria-expanded={!!winMenu}
-                      aria-label={winSays}
-                      title={winSays}
-                    >
-                      <Icon name="calendar" size={16} />
-                    </Button>
+                    <WinMenuButton open={!!winMenu} label={winSays} onOpen={setWinMenu} />
                   </span>
                 </div>
                 {/* ═══ THE PAN ARROWS, one at each end of the ruler ═══════════════

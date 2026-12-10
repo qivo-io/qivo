@@ -1,10 +1,11 @@
-import { useState as useStateR } from 'react'
+import { useContext, useState as useStateR } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { LIMITS } from '../../../convex/lib/limits'
 import { AnchoredPop, DateInput, Icon, MenuItem, Seg } from '../../components/qivo'
 import { type RoadmapWin, type WinEndpoint, winWeeks } from '../../lib/dates'
 import { limitSentence } from '../../lib/fieldLimits'
+import { LandscapeContext, landscapeBottomAnchor } from '../../lib/landscape'
 import { P } from '../../store/planner'
 
 // Preset widths; Custom range supports any valid pair of endpoints.
@@ -122,18 +123,61 @@ function EndpointFields({
   )
 }
 
+/** Where the window menu opens from its button, which is its opener. */
+export type WinAnchor = { x: number; y: number; opener: Element }
+
+/** The Weeks in view button, which opens the window menu below itself:
+    in the landscape Roadmap below the edge its turned frame calls the
+    bottom, which on the screen is a side. */
+export function WinMenuButton({
+  open,
+  label,
+  onOpen,
+}: {
+  open: boolean
+  label: string
+  onOpen: (at: WinAnchor) => void
+}) {
+  const landscape = useContext(LandscapeContext)
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      data-win="menu"
+      className="size-8"
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        onOpen({
+          ...(landscape
+            ? landscapeBottomAnchor(r, landscape)
+            : { x: r.left + r.width / 2, y: r.bottom + 2 }),
+          opener: e.currentTarget,
+        })
+      }}
+      aria-expanded={open}
+      aria-label={label}
+      title={label}
+    >
+      <Icon name="calendar" size={16} />
+    </Button>
+  )
+}
+
 // Edit both relative-or-pinned endpoints together. The picker keeps the pair
 // the fields show, and applies it whole; a pair wider than LIMITS.roadmapWeeks is
 // not applied, and the picker says why until the fields show one that fits.
 export function WinRangePicker({
   x,
   y,
+  opener,
   win,
   onApply,
   onClose,
 }: {
   x: number
   y: number
+  opener?: Element
   win: RoadmapWin
   onApply: (win: RoadmapWin) => void
   onClose: () => void
@@ -146,9 +190,7 @@ export function WinRangePicker({
     if (winWeeks(next) <= LIMITS.roadmapWeeks.max) onApply(next)
   }
   return (
-    // stayOnScroll: applying a shrink can clamp the pane's scrollLeft, and that
-    // scroll event must not dismiss the picker mid-use
-    <AnchoredPop x={x} y={y} width={344} onClose={onClose} stayOnScroll>
+    <AnchoredPop x={x} y={y} width={344} opener={opener} onClose={onClose}>
       <div
         data-win-picker
         className="[padding:20px] [display:flex] [flex-direction:column] [gap:24px]"
@@ -175,6 +217,7 @@ export function WinRangePicker({
 export function WinMenu({
   x,
   y,
+  opener,
   span,
   isDefault,
   defaultWin,
@@ -188,6 +231,7 @@ export function WinMenu({
 }: {
   x: number
   y: number
+  opener?: Element
   span: number
   isDefault: boolean
   defaultWin: RoadmapWin
@@ -202,7 +246,7 @@ export function WinMenu({
   const canForget = isDefault && !defaultIsStock
   const canSave = !isDefault
   return (
-    <AnchoredPop x={x} y={y} width={244} onClose={onClose} stayOnScroll>
+    <AnchoredPop x={x} y={y} width={244} opener={opener} onClose={onClose}>
       <div data-win-menu className="[padding:5px]">
         <div className="[padding:6px_9px_4px] [font-size:var(--fs-xs)] [font-weight:600] [color:var(--text-3)]">
           Weeks in view

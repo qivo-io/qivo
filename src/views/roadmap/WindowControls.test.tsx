@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIMITS } from '../../../convex/lib/limits'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { DEFAULT_WIN, type RoadmapWin } from '../../lib/dates'
-import { WinRangePicker } from './WindowControls'
+import { LandscapeContext } from '../../lib/landscape'
+import { type WinAnchor, WinMenuButton, WinRangePicker } from './WindowControls'
 
 vi.mock('../../lib/convex', () => ({
   convex: { mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() },
@@ -108,5 +109,35 @@ describe('the Roadmap range picker', () => {
       { start: { mode: 'weeks', value: 50 }, end: { mode: 'weeks', value: 300 } },
     ])
     expect(document.querySelector('[data-win-too-wide]')).toBeNull()
+  })
+})
+
+describe('the Weeks in view button', () => {
+  it("opens the window menu below its bottom edge in the landscape Roadmap's turned frame", async () => {
+    const opened: WinAnchor[] = []
+    // turned a quarter on a 390 px wide screen: the frame's y runs from the
+    // screen's right edge to its left
+    const landscape = {
+      host: null,
+      rotated: true,
+      width: 800,
+      height: 390,
+      toLocal: (x: number, y: number) => ({ x: y, y: 390 - x }),
+    }
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <LandscapeContext.Provider value={landscape}>
+            <WinMenuButton open={false} label="Weeks in view" onOpen={(at) => opened.push(at)} />
+          </LandscapeContext.Provider>
+        </TooltipProvider>,
+      ),
+    )
+    const button = document.querySelector<HTMLButtonElement>('[data-win="menu"]')
+    if (!button) throw new Error('no Weeks in view button')
+    button.getBoundingClientRect = () => new DOMRect(282, 300, 44, 32)
+    await act(async () => button.click())
+    // the frame's bottom edge is the button's left side on the screen
+    expect(opened).toEqual([{ x: 282, y: 316, opener: button }])
   })
 })
