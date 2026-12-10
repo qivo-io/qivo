@@ -142,6 +142,8 @@ const files = new Map<string, ExportFile>()
 const attempted = new Set<string>()
 // the exports this page claimed a link for, by hand or automatically
 const delivered = new Set<string>()
+// the exports whose save this page tried, whatever came of it
+const tried = new Set<string>()
 // what a saved, unrecorded delivery needs to record again
 let unrecorded: { orgId: string; exportId: string } | null = null
 
@@ -206,6 +208,7 @@ export async function chooseExportFile(
 /** Keeps `file` as where export `exportId` saves, for the page's life. */
 export const holdExportFile = (exportId: string, file: ExportFile) => {
   files.set(exportId, file)
+  publish()
 }
 
 /** The file this page chose for export `exportId`, or null. */
@@ -236,6 +239,7 @@ export async function discardExportFile(exportId: string): Promise<boolean> {
   const file = files.get(exportId)
   if (!file) return false
   files.delete(exportId)
+  publish()
   return await removeIfEmpty(file)
 }
 
@@ -258,6 +262,11 @@ async function removeIfEmpty(file: ExportFile): Promise<boolean> {
 
 /** Whether this page made the automatic attempt of export `exportId`. */
 export const autoAttempted = (exportId: string): boolean => attempted.has(exportId)
+
+/** Whether a save of export `exportId` that this page started has ended,
+ * saved or not. One the page refused before claiming, as while it cannot
+ * save, does not count. */
+export const saveTried = (exportId: string): boolean => tried.has(exportId)
 
 /** Stops a running file save (Stop). The desktop app's download cannot be
  * stopped from the page. */
@@ -386,6 +395,7 @@ async function deliverOnce(args: DeliverArgs): Promise<boolean> {
     if (how === 'desktop') return await viaDesktop(orgId, exportId, archiveBytes, url)
     return await intoFile(orgId, exportId, archiveBytes, url, args.file as ExportFile, controller)
   } finally {
+    tried.add(exportId)
     if (running === controller) {
       running = null
       publish()
@@ -606,5 +616,6 @@ export function resetExportDelivery(): void {
   files.clear()
   attempted.clear()
   delivered.clear()
+  tried.clear()
   publish()
 }
