@@ -119,6 +119,8 @@ export function createAppUpdateMonitor(options: Options) {
   const reconsider = () => {
     if (disposed || reloading) return
     cancelTimer()
+    // the network the browser comes back on may not reach the site
+    if (!options.isOnline()) answeredAt = undefined
     publish()
     if (!target || automaticPaused || options.isBlocked() || offline()) return
     const wait = UPDATE_QUIET_MS - (now() - quietSince)

@@ -182,6 +182,22 @@ describe('safe application updates', () => {
     expect(app.reload).toHaveBeenCalledOnce()
   })
 
+  it('asks the site again before an update after the browser was offline, also within the fresh time', async () => {
+    const app = setup()
+    await app.monitor.check()
+    // offline for a moment, then back on a network that may not reach the site
+    app.safety.online = false
+    app.monitor.activity()
+    app.safety.online = true
+    const answer = heldAnswer(app, async () => ({ buildId: 'build-2' }))
+    app.monitor.activity()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(app.fetchVersion).toHaveBeenCalledTimes(2)
+    expect(app.reload).not.toHaveBeenCalled()
+    await answer()
+    expect(app.reload).toHaveBeenCalledOnce()
+  })
+
   it('keeps the notice and waits for the connection while the site does not answer, asking again each minute', async () => {
     const app = setup()
     app.safety.blocked = true
