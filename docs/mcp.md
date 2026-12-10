@@ -428,11 +428,12 @@ the client refreshes its tool list.
 Later in December 2026 `list_tasks` rows stopped holding `description`, and
 the tool gained `include_description`. With `include_description: true` the
 rows hold it as before, and `get_task` still answers one task's full text.
-A `search` still matches the text. At the same time every tool's result
-became compact JSON, without the line breaks and indentation it had. It
-holds the same values with the same keys in the same order, so a client
-that parses the JSON needs no change, but code that compared or cut the
-text as printed must. A client holding the older catalogue gets rows
+A `search` still matches the text. At the same time the result of every
+tool call that succeeds became compact JSON, without the line breaks and
+indentation it had, while a refused call still answers a sentence with
+`isError: true`. The JSON holds the same values with the same keys in the
+same order, so a client that parses it needs no change, but code that
+compared or cut the text as printed must. A client holding the older catalogue gets rows
 without `description`. Code that read `description` from `list_tasks` rows
 must pass `include_description: true` or call `get_task` for the task, and
 its model learns about the argument only after the client refreshes its
