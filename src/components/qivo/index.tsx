@@ -42,7 +42,7 @@ import { type StaticControls, useStaticControls } from '@/lib/liveControls'
 import { hasTooltip } from '@/lib/passEscapeOn'
 import { useMenuBackLayer } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
-import { useViewHidden } from '@/lib/viewHidden'
+import { OUT_OF_USE, useViewHidden } from '@/lib/viewHidden'
 import { P } from '../../store/planner'
 import { ESCAPE_CLEARS, escapeClearsFirst } from '../pickerWords'
 import {
@@ -797,12 +797,17 @@ function AnchoredPopLayer({
     // and scroll a pane underneath, so the listener stays as the safety net.
     // stayOnScroll opts out for pops whose anchor sits in non-scrolling chrome
     // — their own layout changes may clamp a pane's scrollLeft mid-use.
+    // A scroll in a page out of use, such as the app behind a task window,
+    // moves no anchor of a pop opened above it, and the browser scrolls such
+    // a page by itself as its rows change, as the sidebar's project tree
+    // does when a project moves in it.
     const s = (e) => {
       if (
         !stayOnScroll &&
         ref.current &&
         e.target instanceof Node &&
-        !ref.current.contains(e.target)
+        !ref.current.contains(e.target) &&
+        !(e.target instanceof Element && e.target.closest(OUT_OF_USE))
       )
         closeRef.current()
     }
