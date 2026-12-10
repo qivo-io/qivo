@@ -2,10 +2,13 @@
 
 `website/` builds the qivo.io homepage, pricing page, the rendered user guide
 at `/docs/`, the terms of service at `/terms/`, the privacy notice at
-`/privacy/`, the sitemap and `robots.txt`. It has no bundler.
+`/privacy/`, the sitemap, `robots.txt` and `/.well-known/security.txt`. It
+has no bundler.
 `scripts/build.mjs` renders `docs/guide/` and `legal/` with the code in `site/`
 and writes the pages into `dist/` after `vite build`. One deployment then
-serves the website, `/app` and `/admin`.
+serves the website, `/app` and `/admin`. `security.txt` gives
+`support@qivo.io` as the contact for security reports, as RFC 9116
+describes, and expires 180 days after the build, so each release renews it.
 
 | Path | Contents |
 | --- | --- |
@@ -46,7 +49,9 @@ sends `/` to the app. The tests run with the rest of the suite:
   indexed. Every other build marks pages `noindex` and disallows crawling.
 - **Origin.** Canonical links and the sitemap use `SITE_ORIGIN`. Production
   must be built for `https://qivo.io` and staging for
-  `https://preview.qivo.io`.
+  `https://preview.qivo.io`. `security.txt` names
+  `https://qivo.io/.well-known/security.txt` as its canonical address in
+  every build.
 - **The demo leaves it out.** demo.qivo.io serves only the application, so
   the build skips itself when `VITE_APP_MODE=demo`, and the demo build fails
   if it finds website files.
