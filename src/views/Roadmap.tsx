@@ -368,10 +368,13 @@ function Roadmap({
     sessionSentRef.current = standing
     setSessionSentState(standing)
   }
-  /* Sends a task's new dates, and keeps the answer and the dates when it
-     is the session's. */
-  const sendDates = (id, patch) => {
-    const saved = P.updateIssue(id, patch)
+  /* Keeps the answer and the dates of a date write when it is of the
+     session's task. */
+  const noteSessionSend = (
+    id: string,
+    patch: { start: number; end: number },
+    saved: Promise<boolean>,
+  ) => {
     if (plannedWrites.current?.id !== id) return
     plannedWrites.current.writes.push(saved)
     const sent: SentDates = {
@@ -386,6 +389,7 @@ function Roadmap({
       setSessionSent(sessionSentRef.current)
     })
   }
+  const sendDates = (id, patch) => noteSessionSend(id, patch, P.updateIssue(id, patch))
   const noteFit = (s: PlanSession, found: boolean) => {
     if (s.noFit === !found) return
     const next = { ...s, noFit: !found }
@@ -1205,20 +1209,29 @@ function Roadmap({
     plannedWrites.current = null
     // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
-    if (s && it && !P.isGroup(it)) {
-      // the restore goes over the dates the session knows, its last send or
-      // else the original ones, so the server refuses it over dates another
-      // person set meanwhile, and with none sent it changes nothing
-      const over = sessionSentRef.current ?? s.orig
-      void P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
-        seen: { start_week: over.start, end_week: over.end },
-      }).then((restored) => {
-        if (!restored)
-          window.showToast?.(
-            `Qivo could not restore ${it.key}'s original dates, so its dates stay as they were saved.`,
-            'error',
-          )
-      })
+    const now = it && !P.isGroup(it) ? captureWeekDates(it) : null
+    const sent = sessionSentRef.current
+    const dated = (span: typeof now) => now?.start === span?.start && now?.end === span?.end
+    if (s && it && now && !dated(s.orig)) {
+      /* Only the dates the session last sent are its to undo. Other dates
+         came from outside it, from another person or the task's window,
+         and stay. The restore names the dates it replaces, so the server
+         refuses it over a change that has not arrived here yet. */
+      if (!sent || !dated(sent))
+        window.showToast?.(
+          `${it.key}'s dates changed outside this planning session, so Qivo left them as they are.`,
+          'info',
+        )
+      else
+        void P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
+          seen: { start_week: sent.start, end_week: sent.end },
+        }).then((restored) => {
+          if (!restored)
+            window.showToast?.(
+              `Qivo could not restore ${it.key}'s original dates, so its dates stay as they were saved.`,
+              'error',
+            )
+        })
     }
     setSession(null)
   }
@@ -1265,14 +1278,17 @@ function Roadmap({
      they are pressed. When the two differ while a session is open, the
      question closes and the person stays: after another session took this
      one's place, after another person's move ended the lease, or after a
-     session began under a question about other text. A session that ended
-     is its own Confirm or Cancel, or the question's. */
+     session began under a question about other text. A session the person
+     ended is its own Confirm or Cancel, or the question's, and one the app
+     ends closes the question there (closePlannedQuestion). */
+  const closePlannedQuestion = (held: string) => {
+    const asked = currentQuestion()
+    if (!unsentPage || !asked?.scopes.includes(unsentPage)) return
+    if (asked.own.map((lease) => lease.what).join() !== held) closeQuestion()
+  }
   const sessionTaskId = session?.issueId
   useLayoutEffectR(() => {
-    const asked = currentQuestion()
-    if (!unsentPage || !asked?.scopes.includes(unsentPage) || !sessionRef.current) return
-    const named = asked.own.map((lease) => lease.what).join()
-    if (named !== (changedKey === null ? '' : plannedName(changedKey))) closeQuestion()
+    if (sessionRef.current) closePlannedQuestion(changedKey === null ? '' : plannedName(changedKey))
   }, [unsentPage, changedKey, sessionTaskId])
   /* The two ways here that must SHOW one task (planning and the read-only
      reveal) share these steps. `openTo` gives the timeline its pane back (a
@@ -1595,6 +1611,7 @@ function Roadmap({
     sessionRef.current = null
     plannedWrites.current = null
     setSession(null)
+    closePlannedQuestion('')
     window.showToast?.(
       hidden
         ? `${s.key} is Done, and Done tasks are hidden on the Roadmap. Its dates stay as they were saved.`
@@ -1667,18 +1684,25 @@ function Roadmap({
     const count = moves.length
     // null only past the 24-hour expiry, which the store toasts, as the
     // button is off without a recording visit and behind a task window
+    let planned: (typeof moves)[number] | undefined
     const saved = P.batchRoadmapChanges(() => {
       for (const m of moves) {
         // a task the Roadmap shows moves as its bar does; one only the
         // dependency answer holds moves from its stored dates
         const handle = P.viewTask(ROADMAP_SLOT, m.id)?.id
-        if (handle) P.updateIssue(handle, { start: m.start, end: m.end })
-        else {
+        if (handle) {
+          P.updateIssue(handle, { start: m.start, end: m.end })
+          if (plannedWrites.current?.id === handle) planned = m
+        } else {
           const row = rowOf.get(m.id)
           if (row) void P.moveDependencyTask(row, m.start, m.end)
         }
       }
     })
+    // the planning session's task moved by the person's own press, so the
+    // dates are the session's to confirm or undo
+    const sessionId = plannedWrites.current?.id
+    if (planned && sessionId) noteSessionSend(sessionId, planned, saved ?? Promise.resolve(false))
     // once the server accepted the batch; a refusal is the store's toast,
     // and every task keeps its dates
     void saved?.then((ok) => {

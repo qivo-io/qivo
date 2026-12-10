@@ -76,9 +76,10 @@ The planning panel offers:
   organization Viewer looking at someone else's work, the panel says
   **Counts only projects you can see**.
 - **Confirm** to keep the dates or **Cancel** to restore the original dates,
-  including an unscheduled state. If someone else changed the task's dates
-  meanwhile, their dates stay, and Qivo says when it could not restore
-  yours.
+  including an unscheduled state. Dates the task got outside the session
+  meanwhile, from someone else or in the task's window, stay, and Qivo says
+  so. Dates that **Auto-move** gave it during the session count as the
+  session's.
 
 Agents have no weekly capacity limit. Auto-fit ends in the start week, the
 measurement week or the current week, whichever is latest, and shows **No
