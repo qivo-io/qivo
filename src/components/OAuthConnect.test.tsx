@@ -12,12 +12,16 @@ import { OAuthConnect } from './OAuthConnect'
 const consent = vi.hoisted(() => vi.fn())
 vi.mock('../lib/auth', () => ({ authClient: { oauth2: { consent } } }))
 // what the server names after "Returns to", a web address unless a test says otherwise
-const request = vi.hoisted(() => ({ redirectOrigin: 'https://app.example.com' }))
+const request = vi.hoisted(() => ({
+  redirectOrigin: 'https://app.example.com',
+  // the redirect URI the app registered, as the signed request holds it
+  redirectUri: 'https://app.example.com/callback',
+}))
 // a request for both scopes, so the page shows the Allow changes checkbox
 vi.mock('../store/planner', () => ({
   P: {
     getOAuthConnectionContext: async () => ({
-      oauthQuery: 'sig=s',
+      oauthQuery: `redirect_uri=${encodeURIComponent(request.redirectUri)}&sig=s`,
       clientName: 'Example App',
       redirectOrigin: request.redirectOrigin,
       profileName: 'Ada',
@@ -46,6 +50,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   consent.mockReset()
   request.redirectOrigin = 'https://app.example.com'
+  request.redirectUri = WEB_CALLBACK
 })
 
 /* The button that reads `label`. */
@@ -115,47 +120,45 @@ describe('the line that says where the connection returns', () => {
   })
 })
 
-/* What the server answers a decision: Better Auth's callback with `result`
-   in its query, which its client then opens. */
-const decided = (callback: string, result: string) => ({
-  data: { redirect: true, url: `${callback}?${result}&state=s` },
+/* What the server answers a decision: Better Auth's callback, the registered
+   redirect URI with `result` added to its query, which its client then
+   opens. */
+const decided = (registered: string, result: string) => ({
+  data: {
+    redirect: true,
+    url: `${registered}${registered.includes('?') ? '&' : '?'}${result}&state=s`,
+  },
   error: null,
 })
 
+const APPROVED = [
+  'Approved. Go back to Example App to finish connecting.',
+  'You can close this tab. If Example App did not open, start the connection again from it.',
+]
+const DECLINED = ['Connection request declined.', 'You can close this tab.']
+const FAILED = [
+  'Could not complete this connection. Return to your app and try again.',
+  'You can close this tab.',
+]
+
 describe('the connect page after a decision that opens an app on this device', () => {
   it.each([
-    [
-      'Connect',
-      'code=c',
-      'Approved. Go back to Example App to finish connecting.',
-      'You can close this tab. If Example App did not open, start the connection again from it.',
-    ],
-    ['Cancel', 'error=access_denied', 'Connection request declined.', 'You can close this tab.'],
-    // a callback whose own registered query already holds a code
-    [
-      'Cancel',
-      'code=own&error=access_denied',
-      'Connection request declined.',
-      'You can close this tab.',
-    ],
-    [
-      'Connect',
-      'code=own&error=invalid_target',
-      'Could not complete this connection. Return to your app and try again.',
-      'You can close this tab.',
-    ],
+    ['Connect', APP_CALLBACK, 'code=c', APPROVED],
+    ['Cancel', APP_CALLBACK, 'error=access_denied', DECLINED],
     // an approval the server turned into an error, which the app receives
-    [
-      'Connect',
-      'error=invalid_target',
-      'Could not complete this connection. Return to your app and try again.',
-      'You can close this tab.',
-    ],
+    ['Connect', APP_CALLBACK, 'error=invalid_target', FAILED],
+    // an app whose registered callback holds a code or an error of its own
+    ['Cancel', `${APP_CALLBACK}?code=own`, 'error=access_denied', DECLINED],
+    ['Connect', `${APP_CALLBACK}?code=own`, 'error=invalid_target', FAILED],
+    ['Connect', `${APP_CALLBACK}?code=own`, 'code=c', APPROVED],
+    ['Connect', `${APP_CALLBACK}?error=`, 'code=c', APPROVED],
+    ['Connect', `${APP_CALLBACK}?error=`, 'error=invalid_target', FAILED],
   ])(
-    'after %s answered %s says how the request ended and leaves no control',
-    async (label, result, lead, rest) => {
-      const approved = result === 'code=c'
-      consent.mockResolvedValueOnce(decided(APP_CALLBACK, result))
+    'after %s for %s answered %s says how the request ended and leaves no control',
+    async (label, registered, result, texts) => {
+      const approved = texts === APPROVED
+      request.redirectUri = registered
+      consent.mockResolvedValueOnce(decided(registered, result))
       await render(vi.fn())
       await act(async () => button(label).click())
       expect(consent).toHaveBeenCalledWith(expect.objectContaining({ accept: label === 'Connect' }))
@@ -164,7 +167,7 @@ describe('the connect page after a decision that opens an app on this device', (
         if (!found) throw new Error('no finished state')
         return found
       })
-      expect([...finished.querySelectorAll('p')].map((p) => p.textContent)).toEqual([lead, rest])
+      expect([...finished.querySelectorAll('p')].map((p) => p.textContent)).toEqual(texts)
       expect(document.activeElement).toBe(finished)
       expect(container.querySelectorAll('button, input')).toHaveLength(0)
       expect(container.textContent).not.toContain('Connecting…')
