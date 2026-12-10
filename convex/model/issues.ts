@@ -190,7 +190,7 @@ function blockersSentence(blockers: readonly MoveBlocker[], unchecked: boolean):
   // one subtask is "that subtask", also where two people hold it
   const tasks = new Set(blockers.flatMap((b) => b.tasks))
   const one = rest === 0 && !unchecked && tasks.size === 1
-  return `${who} cannot edit that sub-project; give them User access there, or change who works on ${one ? 'that subtask' : 'those subtasks'} first`
+  return `${who} cannot edit that sub-project; change who works on ${one ? 'that subtask' : 'those subtasks'} first, or give them User access there if they are active and not an organization viewer`
 }
 
 export const REVIEWER_ON_GROUP =

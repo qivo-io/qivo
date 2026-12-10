@@ -1787,8 +1787,9 @@ project. The assignee and the reviewer of
 each active subtask the move carries must be able to work in the
 destination. Otherwise the PATCH is a `400` that names them with their
 subtasks, such as `Aisha Rahman (on QN-14, QN-15) and Leo Martins (on QN-16)
-cannot edit that sub-project; give them User access there, or change who
-works on those subtasks first`, up to five people with up to three subtasks
+cannot edit that sub-project; change who works on those subtasks first, or
+give them User access there if they are active and not an organization
+viewer`, up to five people with up to three subtasks
 each, the rest counted. A task with more than 200 subtasks, archived ones
 included, cannot move (otherwise `400`, `this task has
 more than 200 subtasks, archived ones included, and a move to another
