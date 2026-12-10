@@ -184,8 +184,8 @@ actions in the same place, whatever its title, its group or its actions.
   saved and is not saving, such as text that is not a number or hours whose
   save failed, asks first with **Keep editing** and **Discard**
   ([App updates](./qivo-in-one-minute.md#app-updates)). **Discard** puts the
-  saved hours back, or the hours Qivo is saving at that moment, which still
-  save. If a save fails after you left the Overview for another
+  saved hours back, or, while a save is on its way, the hours you saved
+  last, which still save. If a save fails after you left the Overview for another
   page, such as the Board, or for a project in the sidebar
   ([Pages stay as you left them](./finding-your-way-around.md#pages-stay-as-you-left-them)),
   your hours are discarded, and the notice says so.

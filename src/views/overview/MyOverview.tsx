@@ -276,13 +276,14 @@ function HoursField({
   useUpdateBlocker(draft !== undefined)
   // the text last submitted, on its way or queued behind a save, asks
   // nothing, so a press on another page, which leaves the field and so
-  // submits its text, moves at once. Nor does text that reads as the saved
-  // hours, which leaving the field writes nowhere (lib/remaining)
+  // submits its text, moves at once. Nor does text that reads as the hours
+  // the person began with, for which leaving the field sends nothing
+  // (lib/remaining)
   const submitted = draft === undefined ? null : (draft.queued ?? draft.saving)
   useUnsaved(
     draft !== undefined &&
       (submitted === null
-        ? remainingNumber(draft.text) !== (it.remaining ?? null)
+        ? remainingNumber(draft.text) !== draft.seen
         : draft.text !== submitted),
     'remaining hours',
     undefined,
