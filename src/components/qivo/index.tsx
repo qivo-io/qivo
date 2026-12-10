@@ -11,7 +11,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
-  useCallback,
   useContext,
   useEffect,
   useId,
@@ -42,6 +41,7 @@ import { type StaticControls, useStaticControls } from '@/lib/liveControls'
 import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { hasTooltip } from '@/lib/passEscapeOn'
 import { useMenuBackLayer } from '@/lib/useMobile'
+import { usePopoverShown } from '@/lib/usePopoverShown'
 import { cn } from '@/lib/utils'
 import { useViewHidden } from '@/lib/viewHidden'
 import { P } from '../../store/planner'
@@ -436,15 +436,7 @@ function LivePopover({
   label,
 }: PopoverProps) {
   const [open, setOpen] = useState(false)
-  // Radix keeps closed content on screen for its closing animation and
-  // gives focus back only once it is gone, so the wrap's data-popover-shown
-  // lasts until then, for a row that keeps its trigger in place meanwhile.
-  // It comes on as the content mounts, also when a hidden kept view shows
-  // the open popover again, which runs no open handler.
-  const [shown, setShown] = useState(false)
-  const contentMounted = useCallback((node: HTMLDivElement | null) => {
-    if (node) setShown(true)
-  }, [])
+  const shown = usePopoverShown()
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
   return (
     <ShadcnPopover
@@ -452,11 +444,11 @@ function LivePopover({
       modal={modal}
       onOpenChange={(next) => (next ? setOpen(true) : close())}
     >
-      <div style={wrapStyle} data-popover-wrap data-popover-shown={shown || undefined}>
+      <div style={wrapStyle} data-popover-wrap data-popover-shown={shown.shown || undefined}>
         <PopoverTrigger asChild>{button(() => undefined, open)}</PopoverTrigger>
       </div>
       <PopoverContent
-        ref={contentMounted}
+        ref={shown.content}
         align={align === 'right' ? 'end' : 'start'}
         sideOffset={6}
         collisionPadding={collisionPadding}
@@ -464,7 +456,7 @@ function LivePopover({
         className="z-[120] rounded-lg p-1 shadow-pop"
         style={{ width }}
         onEscapeKeyDown={onEscapeKeyDown}
-        onCloseAutoFocus={() => setShown(false)}
+        onCloseAutoFocus={shown.closed}
       >
         {children(close)}
       </PopoverContent>
@@ -608,6 +600,7 @@ function FieldSelect<T extends string>({
   backLayer?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const shown = usePopoverShown()
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
   // a menu open as its select turns off closes, and a pick then applies nothing
   useEffect(() => {
@@ -641,6 +634,7 @@ function FieldSelect<T extends string>({
     >
       <SelectTrigger
         data-fieldselect
+        data-popover-shown={shown.shown || undefined}
         title={title}
         aria-label={ariaLabel}
         className={cn(
@@ -662,6 +656,8 @@ function FieldSelect<T extends string>({
         {trailing && <span className="mr-auto flex items-center">{trailing}</span>}
       </SelectTrigger>
       <SelectContent
+        ref={shown.content}
+        onCloseAutoFocus={shown.closed}
         data-fieldselect-menu
         position="popper"
         align="start"
