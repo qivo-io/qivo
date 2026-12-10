@@ -538,11 +538,13 @@ export function NewOrganizationDialog({
   const address = useAddress(name)
   const [plans, setPlans] = useState<Plan[]>([])
   const [planId, setPlanId] = useState('')
+  const [defaultPlanId, setDefaultPlanId] = useState('')
   const [free, setFree] = useState(false)
   const people = usePeopleRows({ adminFirst: true })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const dirty = name.trim() !== '' || address.edited || free || people.dirty
+  const dirty =
+    name.trim() !== '' || address.edited || planId !== defaultPlanId || free || people.dirty
   useUpdateBlocker(dirty || busy)
 
   useEffect(() => {
@@ -551,8 +553,11 @@ export function NewOrganizationDialog({
       .then((result) => {
         if (!active) return
         const open = result.plans.filter((plan) => !plan.archived)
+        const first =
+          open.find((plan) => plan.id === result.default_plan_id)?.id ?? open[0]?.id ?? ''
         setPlans(open)
-        setPlanId(open.find((plan) => plan.id === result.default_plan_id)?.id ?? open[0]?.id ?? '')
+        setPlanId(first)
+        setDefaultPlanId(first)
       })
       .catch((cause: unknown) => {
         if (active) setError(errorText(cause))

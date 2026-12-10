@@ -3,13 +3,14 @@ export type AppUpdateState = {
   blocked: boolean
   reloading: boolean
   automaticPaused: boolean
+  offline: boolean
 }
 
 type Options = {
   buildId: string
   fetchVersion: () => Promise<unknown>
   isBlocked: () => boolean
-  isVisible: () => boolean
+  isOnline: () => boolean
   reload: () => void
   onChange: (state: AppUpdateState) => void
   now?: () => number
@@ -27,6 +28,12 @@ export const UPDATE_CHECK_MS = 10 * 60_000
  * window or coming back online checks again, so switching windows often
  * cannot add a request each time. */
 export const UPDATE_WAKE_MS = 2 * 60_000
+
+/** How young the last answer of the site must be for a reload, else the
+ * monitor asks again first. The browser reports online while a router has
+ * lost its connection, and a reload then shows the browser's error page. */
+export const UPDATE_FRESH_MS = 30_000
+export const UPDATE_RETRY_MS = 60_000
 export const UPDATE_RELOAD_KEY = 'qivo:update-reload'
 
 export function createAppUpdateMonitor(options: Options) {
@@ -39,8 +46,17 @@ export function createAppUpdateMonitor(options: Options) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let checking: Promise<void> | undefined
   let checkedAt: number | undefined
+  let answeredAt: number | undefined
+  // the last check while an update waited got no valid answer
+  let unanswered = false
+  let retry: ReturnType<typeof setTimeout> | undefined
 
   let published: AppUpdateState | undefined
+  const offline = () => unanswered || !options.isOnline()
+  const fresh = () => {
+    const age = answeredAt === undefined ? Number.POSITIVE_INFINITY : now() - answeredAt
+    return age >= 0 && age < UPDATE_FRESH_MS
+  }
 
   // Every key press and input event ends here. A caller that renders on each
   // call renders before React handles that event, and React can then put a
@@ -52,13 +68,15 @@ export function createAppUpdateMonitor(options: Options) {
       blocked: options.isBlocked(),
       reloading,
       automaticPaused,
+      offline: offline(),
     }
     if (
       published &&
       published.available === state.available &&
       published.blocked === state.blocked &&
       published.reloading === state.reloading &&
-      published.automaticPaused === state.automaticPaused
+      published.automaticPaused === state.automaticPaused &&
+      published.offline === state.offline
     )
       return
     published = state
@@ -70,11 +88,18 @@ export function createAppUpdateMonitor(options: Options) {
   }
   const reload = (manual: boolean) => {
     if (disposed || !target || reloading) return
-    if (options.isBlocked() || !options.isVisible()) {
+    if (options.isBlocked() || offline()) {
       publish()
       return
     }
     if (!manual && automaticPaused) return
+    if (!fresh()) {
+      // an automatic update reloads through the answer's reconsider
+      void check().then(() => {
+        if (manual && fresh()) reload(true)
+      })
+      return
+    }
     try {
       options.storage?.setItem(UPDATE_RELOAD_KEY, `${options.buildId}:${target}`)
     } catch {
@@ -94,18 +119,23 @@ export function createAppUpdateMonitor(options: Options) {
   const reconsider = () => {
     if (disposed || reloading) return
     cancelTimer()
+    // the network the browser comes back on may not reach the site
+    if (!options.isOnline()) answeredAt = undefined
     publish()
-    if (!target || automaticPaused || options.isBlocked() || !options.isVisible()) return
-    timer = setTimeout(
-      () => {
-        timer = undefined
-        // The decision is made against live state, never the state captured by
-        // the earlier version response or React render.
-        if (now() - quietSince < UPDATE_QUIET_MS) reconsider()
-        else reload(false)
-      },
-      Math.max(0, UPDATE_QUIET_MS - (now() - quietSince)),
-    )
+    if (!target || automaticPaused || options.isBlocked() || offline()) return
+    const wait = UPDATE_QUIET_MS - (now() - quietSince)
+    // No timer once the quiet time has passed: a hidden tab's timers run late,
+    // and the answer that let the update through would be old again by then.
+    if (wait <= 0) {
+      reload(false)
+      return
+    }
+    // The timer decides against live state, never the state captured by the
+    // earlier version response or React render.
+    timer = setTimeout(() => {
+      timer = undefined
+      reconsider()
+    }, wait)
   }
   const activity = () => {
     quietSince = now()
@@ -127,6 +157,9 @@ export function createAppUpdateMonitor(options: Options) {
         const id = value.buildId
         if (typeof id !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(id)) return
         answered = true
+        answeredAt = now()
+        unanswered = false
+        clearTimeout(retry)
         const next = id === options.buildId ? null : id
         if (target !== next) {
           target = next
@@ -144,10 +177,18 @@ export function createAppUpdateMonitor(options: Options) {
         reconsider()
       } catch {
         // Offline, a failed deploy, HTML fallbacks and proxy errors are not
-        // evidence of a new version. A later poll/focus retries normally.
+        // evidence of a new version.
       } finally {
-        // a check without a valid answer does not count as one (checkIfOlder)
-        if (!answered) checkedAt = previous
+        if (!answered) {
+          // a check without a valid answer does not count as one (checkIfOlder)
+          checkedAt = previous
+          if (target !== null && !disposed) {
+            unanswered = true
+            clearTimeout(retry)
+            retry = setTimeout(() => void check(), UPDATE_RETRY_MS)
+            publish()
+          }
+        }
         checking = undefined
       }
     })()
@@ -167,6 +208,7 @@ export function createAppUpdateMonitor(options: Options) {
     dispose: () => {
       disposed = true
       cancelTimer()
+      clearTimeout(retry)
     },
   }
 }

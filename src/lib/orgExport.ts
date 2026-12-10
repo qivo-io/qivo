@@ -142,6 +142,8 @@ const files = new Map<string, ExportFile>()
 const attempted = new Set<string>()
 // the exports this page claimed a link for, by hand or automatically
 const delivered = new Set<string>()
+// the exports whose save this page tried, whatever came of it
+const tried = new Set<string>()
 // what a saved, unrecorded delivery needs to record again
 let unrecorded: { orgId: string; exportId: string } | null = null
 
@@ -178,13 +180,15 @@ export const deliveryRunning = (): boolean => running !== null
  * Asks where to save export archives of organization `slug`. Call it in a
  * click handler before any await, so the click's activation reaches the
  * picker. Answers the chosen file, or null for a cancelled picker, and with
- * another failure also its reason.
+ * another failure also its reason. Holds back an app update while the picker
+ * is open.
  */
 export async function chooseExportFile(
   slug: string,
 ): Promise<{ file: ExportFile | null; reason: string | null }> {
   const picker = pickerOf()
   if (picker === null) return { file: null, reason: 'This browser cannot choose a file.' }
+  const unblock = beginUpdateBlock()
   try {
     const file = await picker({
       suggestedName: archiveFileName(slug, new Date().toISOString()),
@@ -196,12 +200,15 @@ export async function chooseExportFile(
     if (error instanceof DOMException && error.name === 'AbortError')
       return { file: null, reason: null }
     return { file: null, reason: error instanceof Error ? error.message : String(error) }
+  } finally {
+    unblock()
   }
 }
 
 /** Keeps `file` as where export `exportId` saves, for the page's life. */
 export const holdExportFile = (exportId: string, file: ExportFile) => {
   files.set(exportId, file)
+  publish()
 }
 
 /** The file this page chose for export `exportId`, or null. */
@@ -232,6 +239,7 @@ export async function discardExportFile(exportId: string): Promise<boolean> {
   const file = files.get(exportId)
   if (!file) return false
   files.delete(exportId)
+  publish()
   return await removeIfEmpty(file)
 }
 
@@ -254,6 +262,11 @@ async function removeIfEmpty(file: ExportFile): Promise<boolean> {
 
 /** Whether this page made the automatic attempt of export `exportId`. */
 export const autoAttempted = (exportId: string): boolean => attempted.has(exportId)
+
+/** Whether a save of export `exportId` that this page started has ended,
+ * saved or not. One the page refused before claiming, as while it cannot
+ * save, does not count. */
+export const saveTried = (exportId: string): boolean => tried.has(exportId)
 
 /** Stops a running file save (Stop). The desktop app's download cannot be
  * stopped from the page. */
@@ -382,6 +395,7 @@ async function deliverOnce(args: DeliverArgs): Promise<boolean> {
     if (how === 'desktop') return await viaDesktop(orgId, exportId, archiveBytes, url)
     return await intoFile(orgId, exportId, archiveBytes, url, args.file as ExportFile, controller)
   } finally {
+    tried.add(exportId)
     if (running === controller) {
       running = null
       publish()
@@ -602,5 +616,6 @@ export function resetExportDelivery(): void {
   files.clear()
   attempted.clear()
   delivered.clear()
+  tried.clear()
   publish()
 }

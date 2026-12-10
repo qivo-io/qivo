@@ -450,6 +450,21 @@ describe('the file way', () => {
     expect(sent()).toEqual([])
   })
 
+  it('holds back an app update while the picker is open, until it answers', async () => {
+    let cancel = () => {}
+    picker(
+      () =>
+        new Promise((_, reject) => {
+          cancel = () => reject(new DOMException('cancelled', 'AbortError'))
+        }),
+    )
+    const chosen = m.chooseExportFile('acme')
+    expect(updates.isUpdateBlocked()).toBe(true)
+    cancel()
+    expect(await chosen).toEqual({ file: null, reason: null })
+    expect(updates.isUpdateBlocked()).toBe(false)
+  })
+
   it('suggests the name the route gives the archive', async () => {
     const show = vi.fn(async () => fakeFile().file)
     ;(window as { showSaveFilePicker?: unknown }).showSaveFilePicker = show

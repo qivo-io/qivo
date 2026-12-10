@@ -255,15 +255,19 @@ describe("My view's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
 
   it('writes nothing for hours that are not a number, says so, and puts the saved hours back on Escape', async () => {
     await overview(work)
+    const { isUpdateBlocked } = await import('../lib/updateSafety')
     await type(hours('wire'), 'four')
     await blur(hours('wire'))
     expect(patches()).toEqual([])
     expect(row('wire')?.textContent).toContain('Enter the remaining hours as a number.')
     expect(hours('wire')?.value).toBe('four')
+    // an app update would lose the text
+    expect(isUpdateBlocked()).toBe(true)
     await act(async () => hours('wire')?.focus())
     await press('Escape')
     expect(hours('wire')?.value).toBe('4')
     expect(row('wire')?.textContent).not.toContain('Enter the remaining hours')
+    expect(isUpdateBlocked()).toBe(false)
   })
 
   it('sends the hours shown when typing began as the ones seen, and keeps the text where someone saved others first', async () => {

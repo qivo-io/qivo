@@ -527,6 +527,43 @@ describe('starting, joining, downloading and cancelling', () => {
     expect(heldExportFile('export-1')).toBeNull()
   })
 
+  it.each([
+    [
+      'its automatic save was refused',
+      () =>
+        network.mutation.mockImplementationOnce(async () => {
+          throw new ConvexError({ code: 'rule', message: 'This export is no longer available.' })
+        }),
+      1,
+    ],
+    [
+      'another device took the automatic save',
+      () => server.update({ auto_download_at: new Date(NOW).toISOString() }),
+      0,
+    ],
+  ])('holds back an app update from the chosen file until %s', async (_, end, claimCount) => {
+    const file = { name: 'x.zip', createWritable: vi.fn(), getFile: vi.fn() }
+    ;(window as { showSaveFilePicker?: unknown }).showSaveFilePicker = vi.fn(async () => file)
+    vi.stubGlobal('isSecureContext', true)
+    serve()
+    const { isUpdateBlocked } = await import('../lib/updateSafety')
+    const { heldExportFile } = await import('../lib/orgExport')
+    await mount()
+    await press('[data-export-start]')
+    expect(stateShown()).toBe('collecting')
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => {
+      end()
+    })
+    await act(async () => server.finish())
+    await settle()
+    expect(stateShown()).toBe('ready')
+    expect(claims()).toHaveLength(claimCount)
+    // the file stays for Save export…, and the wait ends
+    expect(heldExportFile('export-1')).toBe(file)
+    expect(isUpdateBlocked()).toBe(false)
+  })
+
   it('joins an export another admin started, which gives this admin an attempt of their own', async () => {
     desktop()
     serve(['others'])

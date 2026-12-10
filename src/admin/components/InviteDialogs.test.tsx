@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { isUpdateBlocked } from '@/lib/updateSafety'
 import type { OrgMember } from '../api'
 
 /* Edit invite checks only an address that changed, so an invitation stored
@@ -11,6 +12,17 @@ import type { OrgMember } from '../api'
 const api = vi.hoisted(() => ({
   editInvite: vi.fn(async () => ({ sent: null })),
   checkPeople: vi.fn(async () => []),
+  listPlans: vi.fn(async () => ({
+    plans: ['plan-a', 'plan-b'].map((id) => ({
+      id,
+      name: id,
+      seat_price_cents: 1200,
+      currency: 'USD',
+      minimum_seats: 1,
+      archived: false,
+    })),
+    default_plan_id: 'plan-a',
+  })),
 }))
 vi.mock('../api', () => api)
 vi.mock('../convex', () => ({ beginChange: () => () => {} }))
@@ -89,6 +101,36 @@ describe('Edit invite', () => {
     await open('jorn@example.no')
     await act(async () => type(field('Email address'), 'jørn@example.no'))
     expect(save()?.disabled).toBe(true)
+  })
+})
+
+describe('New organization', () => {
+  it('holds back an app update once a plan other than the default one is chosen', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    const { NewOrganizationDialog } = await import('./InviteDialogs')
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <NewOrganizationDialog onClose={() => {}} onCreated={async () => {}} />
+        </TooltipProvider>,
+      ),
+    )
+    await act(async () => {})
+    const plan = field('Billing plan')
+    expect(plan.value).toBe('plan-a')
+    expect(isUpdateBlocked()).toBe(false)
+    await act(async () => {
+      plan.value = 'plan-b'
+      plan.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(isUpdateBlocked()).toBe(true)
   })
 })
 

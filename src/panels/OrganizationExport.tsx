@@ -23,9 +23,11 @@ import {
   holdExportFile,
   retryExportRecord,
   SECTION_LABELS,
+  saveTried,
   stopExportSave,
   useExportDelivery,
 } from '@/lib/orgExport'
+import { useUpdateBlocker } from '@/lib/updateSafety'
 import { api } from '../../convex/_generated/api'
 import { LIVE_READ_WARNING } from '../../convex/lib/orgExport'
 import type { ExportSummary } from '../../convex/orgExport'
@@ -96,6 +98,17 @@ export function OrganizationExport({ orgId }: { orgId: string }) {
   const latestId = latest?.id ?? null
   const latestState = stateOf(latest, now)
   const slug = P.org?.slug || removal?.slug || orgId
+  // A reload loses the chosen file, and the export's save then falls back to
+  // a download nothing confirms, leaving the chosen file empty. The wait ends
+  // once a save was tried, also when another device's attempt means none
+  // comes here.
+  const fileWaits =
+    latest !== null &&
+    heldExportFile(latest.id) !== null &&
+    !saveTried(latest.id) &&
+    (latestState === 'collecting' ||
+      (latestState === 'ready' && (latest.auto_download_at === null || running)))
+  useUpdateBlocker(busy || fileWaits)
 
   // the automatic attempt, once a current answer shows the job this admin
   // asked for ready: by the page's way, or in a browser that chooses files

@@ -47,7 +47,7 @@ export function OrganizationDeletion({ orgId, orgName }: { orgId: string; orgNam
   const opener = useRef<HTMLButtonElement>(null)
   const scheduled = useRef<HTMLParagraphElement>(null)
   const question = useRef<HTMLDivElement>(null)
-  useUpdateBlocker(busy)
+  useUpdateBlocker(busy || open)
   // another admin's deletion, or this one's after a lost answer, while the
   // question waits for nothing: what it typed and its refusal go with it
   if (state?.deletion && open && !busy) {

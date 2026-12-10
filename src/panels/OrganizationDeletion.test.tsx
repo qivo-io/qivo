@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { endClosing, playClosingAnimations } from '../lib/closingAnimation.setup'
+import { isUpdateBlocked } from '../lib/updateSafety'
 import { OrganizationDeletion } from './OrganizationDeletion'
 
 /* Settings › General's Delete organization question as it closes. Cancel
@@ -149,6 +150,14 @@ describe('the Delete organization question', () => {
     // the next question starts empty
     await act(async () => document.querySelector<HTMLElement>('[data-org-delete]')?.click())
     expect(field()?.value).toBe('')
+  })
+
+  it('holds back an app update while it is open, which would lose the typed address', async () => {
+    expect(isUpdateBlocked()).toBe(false)
+    await askAndConfirm()
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => button('Cancel').click())
+    expect(isUpdateBlocked()).toBe(false)
   })
 
   it('starts empty after a close even when the fading field took input', async () => {
