@@ -444,14 +444,15 @@ In the same month `assignee_id` and `owner_id` on `list_tasks`,
 `person` on `get_workload` began to take `me`, the user the credential acts
 as, beside a user id. The task properties lost `format: "uuid"` and their
 pattern accepts `me`, and each of these properties gained a description
-that says so, as does the `list_tasks` description. A value of one of the
+that says so, as does the `list_tasks` description. A string in one of the
 task properties that is neither a uuid nor `me` is refused with `Invalid
-user id: expected a uuid, or "me" for yourself` instead of `Invalid UUID`;
-`get_workload` still answers `person "<id>" not found`. An active list
-filtered by `assignee_id` now reads only that person's tasks as assignee,
-and one filtered by `owner_id` alone their tasks as assignee and as
-reviewer, so it answers the same tasks in the same order but can break into
-pages at other places. A client
+user id: expected a uuid, or "me" for yourself` instead of `Invalid UUID`,
+and `null` still clears an assignee or reviewer. A `person` that names no
+user still answers `person "<id>" not found`. An active list filtered by
+`assignee_id` now looks only at that person's tasks as assignee, and one
+filtered by `owner_id` alone at their tasks as assignee and as reviewer, so
+it answers the same tasks in the same order but can break into pages at
+other places. A client
 holding the older catalogue keeps working and needs no change, but its
 model learns about `me` only after the client refreshes its tool list.
 
@@ -2444,9 +2445,9 @@ start again from the first page. So does a task of a project you gain
 access to while you page.
 
 A page reads only the projects the list covers, side by side, and never
-tasks of projects you cannot read. With `assignee_id` it reads only that
+tasks of projects you cannot read. With `assignee_id` it looks only at that
 person's tasks as assignee in each of them, and with `owner_id` alone only
-their tasks as assignee and as reviewer. In a very large organization a
+at their tasks as assignee and as reviewer. In a very large organization a
 list can be refused when the call has no room for a page beside your projects and
 access, or when the list covers more projects than one page can open side
 by side. If the list covers too many projects, name a project to list one
