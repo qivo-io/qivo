@@ -514,8 +514,13 @@ changes**, or a new connection approved with it, and that an agent key can
 make changes once an organization admin makes its agent an active Standard
 user (see [Protocol revision](#protocol-revision)). The `body` of `add_comment`
 and `update_comment` gained a description that gives the form of a mention,
-`@[Name](user:<user id>)`, and the `update_comment` description now says
-that a mention message goes only to people the edit newly mentions. The `get_me` description now names
+`@[Name](user:<user id>)`, and says that a plain @name, or a mention inside a
+code span or a fenced block, is only text. The `update_comment` description
+now says that a mention message goes only to people the edit newly mentions.
+The server now reads mentions from the same parse of the text that the app
+shows, so a mention notifies exactly where the app shows it as one: one
+inside a code span opened by two or more backticks, or inside a fence of
+four backticks that holds a line of three, no longer notifies. The `get_me` description now names
 `organization.week_start` and how it counts the days, `create_task` says
 that a parent loses its own `remaining_hours`, `set_following` says that it
 changes only your own following, `get_task` gives the app's names for the
