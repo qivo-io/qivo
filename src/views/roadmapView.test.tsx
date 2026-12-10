@@ -1854,15 +1854,46 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     await settle()
     await flush()
     // another person moves QN-1 two weeks later while the session sends nothing
-    Object.assign(board.snapshot.issues[0], { start_week: week(2), end_week: week(3) })
+    Object.assign(board.snapshot.issues[0], { start_week: week(2), end_week: week(2) })
     await board.deliver()
     await settle()
     expect(planCard()?.textContent).toContain(board.P.fmtDate(board.P.weekToDate(TODAY_WEEK + 2)))
+    expect(page.held()).toEqual([])
+    // auto-fit switched off and on finds the end the task has, which is no
+    // change of the session's
+    network.mutation.mockClear()
+    const autoFit = () => planCard()?.querySelector<HTMLElement>('[role="switch"]')
+    await act(async () => autoFit()?.click())
+    await act(async () => autoFit()?.click())
+    await settle()
+    expect(autoFit()?.getAttribute('aria-checked')).toBe('true')
+    expect(datesSent('one-1')).toEqual([])
     expect(page.held()).toEqual([])
     // the session's own move, whose end auto-fit sets in its first week
     network.mutation.mockClear()
     await dragBar('QN-1', 2)
     expect(datesSent('one-1')).toEqual([{ start_week: week(4), end_week: week(4) }])
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+  })
+
+  it('still asks about the dates its session saved after a later move of the session is refused', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await flush()
+    await dragBar('QN-1', 1)
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.reject(new ConvexError({ code: 'rule', message: 'Refused here' }))
+        : new Promise(() => {}),
+    )
+    await dragBar('QN-1', 2)
+    await settle()
+    expect(datesSent('one-1')).toHaveLength(1)
     expect(page.held()).toEqual(['planned dates for QN-1'])
   })
 

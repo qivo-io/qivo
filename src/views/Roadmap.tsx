@@ -352,15 +352,39 @@ function Roadmap({
   /* The planning session's task and the answers to its date changes, so
      Confirm says it was planned only once every change saved. */
   const plannedWrites = useRefR<{ id: string; writes: Promise<boolean>[] } | null>(null)
-  // the weeks the session last sent for its task (the planning lease)
-  const [sessionSent, setSessionSent] = useStateR<{ start: number; end: number } | null>(null)
-  /* Sends a task's new dates, and keeps the answer and the weeks when it
+  /* The dates the session last sent for its task and that no refusal took
+     back (the planning lease), as dates, since a week's index changes when
+     the current week does. A refused write leaves the task with the dates
+     of the write before it (`prev`), so those stand again. */
+  type SentDates = ReturnType<typeof captureWeekDates> & {
+    prev: SentDates | null
+    refused: boolean
+  }
+  const [sessionSent, setSessionSentState] = useStateR<SentDates | null>(null)
+  const sessionSentRef = useRefR<SentDates | null>(null)
+  const setSessionSent = (sent: SentDates | null) => {
+    let standing = sent
+    while (standing?.refused) standing = standing.prev
+    sessionSentRef.current = standing
+    setSessionSentState(standing)
+  }
+  /* Sends a task's new dates, and keeps the answer and the dates when it
      is the session's. */
   const sendDates = (id, patch) => {
     const saved = P.updateIssue(id, patch)
     if (plannedWrites.current?.id !== id) return
     plannedWrites.current.writes.push(saved)
-    setSessionSent({ start: patch.start, end: patch.end })
+    const sent: SentDates = {
+      ...captureWeekDates({ start: patch.start, end: patch.end }),
+      prev: sessionSentRef.current,
+      refused: false,
+    }
+    setSessionSent(sent)
+    void saved.then((accepted) => {
+      if (accepted) return
+      sent.refused = true
+      setSessionSent(sessionSentRef.current)
+    })
   }
   const noteFit = (s: PlanSession, found: boolean) => {
     if (s.noFit === !found) return
@@ -1112,7 +1136,8 @@ function Roadmap({
   const autoFitEnd = (s: PlanSession, it: IssueVM, load: LoadItem[], capacity: number) => {
     const end = autoFitEndWeek(load, fitTask(it, it.start), capacity, P.TODAY_WEEK)
     noteFit(s, end !== null)
-    if (end !== null) sendDates(it.id, { start: it.start, end })
+    // an end the task already has is no change of the session's
+    if (end !== null && end !== it.end) sendDates(it.id, { start: it.start, end })
   }
   /** Session `s`'s task as the Roadmap's answer names it, while no note
       takes the Roadmap's place and Hide Done in Roadmap does not hide it,
@@ -1192,19 +1217,17 @@ function Roadmap({
   }
   /* The planning lease: while the session's task has other dates than at
      its start, the person's move that hides the Roadmap asks first. It
-     holds only while the task has the weeks the session last sent, as
+     holds only while the task has the dates the session last sent, as
      another person's move or a new week grid is not the session's to
-     confirm or undo; a refused write takes its weeks back, and the lease
-     with them. A group's Cancel restores nothing, so it asks nothing. Every
+     confirm or undo. A group's Cancel restores nothing, so it asks nothing. Every
      date is saved as it changes, so the lease is only the page's
      (UnsentScope), with no browser warning as the tab closes or reloads
      (lib/leaveGuard holdUnsaved). */
   const unsentPage = useContextR(UnsentScopeContext)
   const changedKey = (() => {
     if (!session || !sessionModel || !sessionSent || P.isGroup(sessionModel)) return null
-    if (sessionModel.start !== sessionSent.start || sessionModel.end !== sessionSent.end)
-      return null
     const now = captureWeekDates(sessionModel)
+    if (now.start !== sessionSent.start || now.end !== sessionSent.end) return null
     const same = now.start === session.orig.start && now.end === session.orig.end
     return same ? null : sessionModel.key
   })()
@@ -1525,9 +1548,10 @@ function Roadmap({
     }
     sessionRef.current = started
     setSession(started)
-    // a question open about the page asks about the session this one
-    // replaced, which ends as above
-    if (unsentPage && currentQuestion()?.scopes.includes(unsentPage)) closeQuestion()
+    // an open question that names planned dates asks about the session
+    // this one replaced, which ends as above
+    const asked = currentQuestion()
+    if (unsentPage && asked?.scopes.includes(unsentPage) && asked.own.length) closeQuestion()
     // Pan to the (possibly just placed) bar and center it. Consuming earlier
     // changes focusPlan and cancels these frames in the effect cleanup
     // before the task can be scrolled into view.
