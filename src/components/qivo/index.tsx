@@ -433,14 +433,24 @@ function LivePopover({
   label,
 }: PopoverProps) {
   const [open, setOpen] = useState(false)
+  // Radix keeps closed content on screen for its closing animation and
+  // gives focus back only once it is gone, so the wrap's data-popover-shown
+  // lasts until then, for a row that keeps its trigger in place meanwhile.
+  const [shown, setShown] = useState(false)
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
   return (
     <ShadcnPopover
       open={open}
       modal={modal}
-      onOpenChange={(next) => (next ? setOpen(true) : close())}
+      onOpenChange={(next) => {
+        if (!next) close()
+        else {
+          setOpen(true)
+          setShown(true)
+        }
+      }}
     >
-      <div style={wrapStyle} data-popover-wrap>
+      <div style={wrapStyle} data-popover-wrap data-popover-shown={shown || undefined}>
         <PopoverTrigger asChild>{button(() => undefined, open)}</PopoverTrigger>
       </div>
       <PopoverContent
@@ -451,6 +461,7 @@ function LivePopover({
         className="z-[120] rounded-lg p-1 shadow-pop"
         style={{ width }}
         onEscapeKeyDown={onEscapeKeyDown}
+        onCloseAutoFocus={() => setShown(false)}
       >
         {children(close)}
       </PopoverContent>

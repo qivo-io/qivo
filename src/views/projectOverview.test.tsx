@@ -416,7 +416,7 @@ describe("a project's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.querySelector('[data-need] [aria-label^="Move due date"]')).toBeNull()
   })
 
-  it("keeps a row's Reassign in place while its menu is open", async () => {
+  it("keeps a row's Reassign in place while its menu is open and until the closed menu gives focus back", async () => {
     await overview(plan)
     const width = actionsWidth()
     const [first, second] = rows()
@@ -426,6 +426,21 @@ describe("a project's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
     )
     expect(width(second)).toBe('auto')
     expect(width(first)).toBe('0px')
+    const reassign = second?.querySelector<HTMLElement>('[aria-label^="Reassign"]')
+    // Radix gives focus back from a timer, which cannot run inside a
+    // synchronous act, so the step before it holds here.
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+    })
+    expect(reassign?.getAttribute('aria-expanded')).toBe('false')
+    expect(second?.contains(document.activeElement)).toBe(false)
+    expect(width(second)).toBe('auto')
+    await act(() => vi.waitFor(() => expect(document.activeElement).toBe(reassign)))
+    expect(width(second)).toBe('auto')
+    act(() => reassign?.blur())
+    expect(width(second)).toBe('0px')
   })
 
   it("keeps a row's Move due date in place while its calendar is open", async () => {
