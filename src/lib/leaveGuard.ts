@@ -221,13 +221,15 @@ export function useTypedUnsaved(what: string | null = 'text', onDiscard?: () => 
 /** Props for an uncontrolled field that saves on blur and is keyed by its
     `saved` value. They hold a lease from the first keystroke until a blur
     leaves nothing unsent, which they check once the field's own blur
-    handler has run. A blur keeps the lease when the field still shows
-    another value than the saved one and the save did not go out, either
-    because `paused()` holds or because the field's handler refused the
-    value and marked the field `aria-invalid`, such as a number out of
-    range. A new saved value remounts the field and ends the draft, and the
-    lease with it. A Discard puts the saved value back in the field, which
-    can stay in the page, hidden, after the close (components/KeptView).
+    handler has run. A blur keeps the lease while the field holds text the
+    browser cannot read as a number (`validity.badInput`), which it reports
+    as an empty value, and when the field still shows another value than
+    the saved one and the save did not go out, either because `paused()`
+    holds or because the field's handler refused the value and marked the
+    field `aria-invalid`, such as a number out of range. A new saved value
+    remounts the field and ends the draft, and the lease with it. A
+    Discard puts the saved value back in the field, which can stay in the
+    page, hidden, after the close (components/KeptView).
     `what` names the field in a window's question. The lease ends in the
     same task as the blur's check, so a close that left the field
     (DiscardPrompt) already finds it gone. `onReplaced` runs as a new saved
@@ -263,6 +265,7 @@ export function useFieldUnsaved(
     onBlurCapture: (event: FocusEvent<HTMLInputElement>) => {
       const field = event.currentTarget
       setTimeout(() => {
+        if (field.validity.badInput) return
         const same =
           field.value === field.defaultValue ||
           (field.type === 'number' &&

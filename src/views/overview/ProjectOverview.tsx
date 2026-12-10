@@ -842,10 +842,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
           hint={hint || undefined}
           action={unread ? { label: 'Try again', onClick: retryListed } : undefined}
           projects={named}
-          onProject={(id) => {
-            actions.setScope(id)
-            actions.setView('kanban')
-          }}
+          onProject={actions.showBoardOf}
         />
       )
     }
@@ -941,10 +938,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
                   noun="sub-projects"
                   health={subProjectsOf(read.needs, subsShown)}
                   orgOf={() => info.proj?.org ?? ''}
-                  onOpen={(id) => {
-                    actions.setScope(id)
-                    actions.setView('kanban')
-                  }}
+                  onOpen={actions.showBoardOf}
                   onMore={() => setSubsShown((n) => n + OVERVIEW_BATCH)}
                   onRetry={() => P.overviewRetry('needs')}
                 />

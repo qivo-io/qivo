@@ -81,6 +81,9 @@ export function onePersonAtATime(info: ScopeInfo): boolean {
 export type OverviewActions = {
   setScope: (id: string) => void
   setView: (view: string) => void
+  /** opens the Board of project `id` in one move, which asks once about
+      unsent text where setScope and setView would ask twice */
+  showBoardOf: (id: string) => void
   openIssue: (id: string) => void
   newIssue: (init: NewTaskInit) => void
   newProject: (init: { parent?: string; kind?: 'program' }) => void

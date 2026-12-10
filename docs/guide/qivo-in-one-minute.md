@@ -151,8 +151,11 @@ after 30 days, because Qivo can no longer show you those tasks.
 Closing a window or dialog that holds text you haven't sent, such as a comment,
 a description edit or a new task's title, asks first. So does opening another
 task in the task window, moving elsewhere in Qivo or going back in your browser.
-**Keep editing** returns to the text, and **Discard** closes the window and the
-text is gone. When every text it asks about has a **Save** of its own, such as a
+Leaving a page that holds such text, such as a Team sync note or remaining
+hours in My view's Overview, asks the same, also when Qivo moves you to a task
+or project you just created. **Keep editing** returns to the text, and
+**Discard** closes the window or leaves the page, and the text is gone. When
+every text it asks about has a **Save** of its own, such as a
 description, a comment, a milestone name, **Your name** or the organization's
 **Address**, it also offers **Save**. **Save** saves the text as that button
 does, then closes the window or goes where you were going, such as the other
@@ -168,7 +171,7 @@ the next **Esc** closes the window. A dialog's **Cancel** and an editor's
 **Discard changes** throw the text away without asking. A field that saves when
 you leave it, such as a task's title or remaining hours, saves first, so Qivo
 asks about it only when that save could not happen, for example while editing
-pauses.
+pauses or when the remaining hours you typed are not a number.
 
 ## Desktop app
 

@@ -152,6 +152,7 @@ async function overview(prepare: (snap: Snapshot) => void, { scope = 'plan' } = 
   const actions = {
     setScope: vi.fn(),
     setView: vi.fn(),
+    showBoardOf: vi.fn(),
     openIssue: vi.fn(),
     newIssue: vi.fn(),
     newProject: vi.fn(),

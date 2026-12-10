@@ -101,6 +101,30 @@ async function overview(prepare: (snap: Snapshot) => void, { force = {} as Force
   return { board }
 }
 
+/** Renders the Overview as App shows it: in its kept view, which `show`
+    shows or hides behind another page, with the question about unsent
+    text asked in `page`, the main pages' scope. */
+async function keptOverview() {
+  const board = await loadBoard(network, work, { scope: 'mine' })
+  board.server.overview.force = {}
+  const { Overview } = await import('./Overview')
+  const { KeptView } = await import('../components/KeptView')
+  const guard = await import('../lib/leaveGuard')
+  const { isUpdateBlocked } = await import('../lib/updateSafety')
+  const page = guard.createUnsentScope()
+  const actions = new Proxy({}, { get: () => () => {} }) as never
+  const show = (shown: boolean) =>
+    board.renderView(root, (info: ScopeInfo) => (
+      <guard.UnsentScopeContext.Provider value={page}>
+        <KeptView view="overview" shown={shown} className="view">
+          <Overview info={info} actions={actions} />
+        </KeptView>
+      </guard.UnsentScopeContext.Provider>
+    ))
+  await show(true)
+  return { board, page, show, hasUnsaved: guard.hasUnsaved, isUpdateBlocked }
+}
+
 const q = (selector: string) => document.querySelector<HTMLElement>(selector)
 const text = (selector: string) => q(selector)?.textContent ?? ''
 /** The titles group `group` shows, in order. */
@@ -141,6 +165,12 @@ function heldUpdates() {
 /** The server's refusal of a value someone else changed first. */
 const changedFirst = () =>
   new ConvexError({ code: 'conflict', reason: 'field_changed', message: 'changed' })
+/** The toasts shown, as one text. */
+const toasts = () =>
+  vi
+    .mocked(window.showToast)
+    .mock.calls.map(([text]) => String(text))
+    .join(' ')
 
 /** Types `value` into `input`, as a keyboard does. */
 async function type(input: HTMLInputElement | null | undefined, value: string) {
@@ -455,6 +485,101 @@ describe("My view's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
       .join(' ')
     expect(said).toContain('discarded')
     expect(said).not.toContain('still in the')
+  })
+
+  it('asks before the page goes with hours that are not a number, holding the app update, and Discard puts the saved hours back', async () => {
+    const { page, hasUnsaved, isUpdateBlocked } = await keptOverview()
+    await type(hours('wire'), 'four')
+    await blur(hours('wire'))
+    expect(page.held()).toEqual(['remaining hours'])
+    // an app update would lose the text
+    expect(isUpdateBlocked()).toBe(true)
+    await act(async () => page.discard())
+    expect(hours('wire')?.value).toBe('4')
+    expect(row('wire')?.textContent).not.toContain('Enter the remaining hours')
+    expect(hasUnsaved()).toBe(false)
+    expect(isUpdateBlocked()).toBe(false)
+  })
+
+  it('asks before the page goes with hours whose save was refused', async () => {
+    const { page } = await keptOverview()
+    const settle = heldUpdates()
+    await type(hours('wire'), '5')
+    await press('Enter')
+    await settle(false)
+    expect(hours('wire')?.value).toBe('5')
+    expect(page.held()).toEqual(['remaining hours'])
+  })
+
+  it('asks nothing for hours on their way or submitted behind them, and asks for hours typed after them', async () => {
+    const { page } = await keptOverview()
+    heldUpdates()
+    await type(hours('wire'), '5')
+    await press('Enter')
+    expect(patches()).toEqual([{ remaining_hours: 5 }])
+    expect(page.held()).toEqual([])
+    await type(hours('wire'), '6')
+    expect(page.held()).toEqual(['remaining hours'])
+    await press('Enter')
+    expect(page.held()).toEqual([])
+  })
+
+  it('asks nothing, and warns of nothing unsaved, for hours typed back to the saved ones', async () => {
+    const { page, hasUnsaved } = await keptOverview()
+    await type(hours('wire'), '5')
+    expect(page.held()).toEqual(['remaining hours'])
+    await type(hours('wire'), '4')
+    expect(page.held()).toEqual([])
+    expect(hasUnsaved()).toBe(false)
+  })
+
+  it('keeps saving the hours submitted during a save when Discard throws away what was typed after them', async () => {
+    const { page, hasUnsaved } = await keptOverview()
+    const settle = heldUpdates()
+    await type(hours('wire'), '5')
+    await press('Enter')
+    await type(hours('wire'), '6')
+    await press('Enter')
+    await type(hours('wire'), '7')
+    await act(async () => page.discard())
+    expect(hours('wire')?.value).toBe('6')
+    expect(hasUnsaved()).toBe(false)
+    await settle()
+    await settle()
+    expect(patches()).toEqual([{ remaining_hours: 5 }, { remaining_hours: 6 }])
+  })
+
+  it('drops hours whose save is refused while the page hides behind another one, sending none submitted after them, and says they were discarded', async () => {
+    const { show } = await keptOverview()
+    const settle = heldUpdates()
+    await type(hours('wire'), '7')
+    await press('Enter')
+    await type(hours('wire'), '8')
+    await press('Enter')
+    await show(false)
+    await settle(
+      new ConvexError({
+        code: 'conflict',
+        reason: 'field_changed',
+        message: 'changed',
+        changes: [
+          {
+            record: 'task',
+            id: 'wire',
+            field: 'remaining_hours',
+            by: null,
+            at: '2026-11-25T10:00:00.000Z',
+          },
+        ],
+      }),
+    )
+    await repaint()
+    expect(patches()).toEqual([{ remaining_hours: 7 }])
+    expect(toasts()).toContain('discarded')
+    expect(toasts()).not.toContain('still in the')
+    await show(true)
+    expect(hours('wire')?.value).toBe('4')
+    expect(row('wire')?.textContent).not.toContain('The remaining hours were not saved')
   })
 
   it('adds no line to a row and takes none away while it saves, nor while a press is held when the save answers', async () => {
