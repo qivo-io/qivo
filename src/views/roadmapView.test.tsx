@@ -1910,7 +1910,7 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(page.held()).toEqual(['planned dates for QN-1'])
   })
 
-  it('leaves the dates another person set when Cancel ends a session, and says so', async () => {
+  it('leaves the dates another person set when Cancel ends a session that set none', async () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     board.P.roadmapContext(true, false)
     await renderRoadmap(board, { focusPlan: planOne(board) })
@@ -1928,13 +1928,36 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     await settle()
     expect(planCard()).toBeNull()
     expect(datesSent('one-1')).toEqual([])
-    expect(window.showToast).toHaveBeenCalledWith(
-      "QN-1's dates changed outside this planning session, so Qivo left them as they are.",
-      'info',
-    )
+    expect(window.showToast).not.toHaveBeenCalled()
   })
 
-  it('restores nothing when another person changed one of the dates the session sent', async () => {
+  it("goes back to the dates another person set, not to the session's first ones, after a move of its own", async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await board.answer()
+    await settle()
+    await flush()
+    const theirs = { start_week: week(2), end_week: week(2) }
+    Object.assign(board.snapshot.issues[0], theirs)
+    await board.deliver()
+    await settle()
+    network.mutation.mockClear()
+    await dragBar('QN-1', 2)
+    expect(datesSent('one-1')).toEqual([{ start_week: week(4), end_week: week(4) }])
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    network.mutation.mockClear()
+    const cancel = [...(planCard()?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Cancel',
+    )
+    await act(async () => cancel?.click())
+    await settle()
+    expect(datesSent('one-1')).toEqual([theirs])
+  })
+
+  it('restores nothing once another person changed one of the dates the session set', async () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     board.P.roadmapContext(true, false)
     await renderRoadmap(board, { focusPlan: planOne(board) })
@@ -1960,10 +1983,7 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     await act(async () => cancel?.click())
     await settle()
     expect(datesSent('one-1')).toEqual([])
-    expect(window.showToast).toHaveBeenCalledWith(
-      "QN-1's dates changed outside this planning session, so Qivo left them as they are.",
-      'info',
-    )
+    expect(window.showToast).not.toHaveBeenCalled()
   })
 
   it("counts Auto-move's dates for the planned task as its session's", async () => {
