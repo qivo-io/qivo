@@ -31,6 +31,7 @@ import { OUT_OF_USE } from '@/lib/viewHidden'
 const SAVE_WORDS = {
   save: { verb: 'Save', done: 'saved', busy: 'Saving…' },
   send: { verb: 'Send', done: 'sent', busy: 'Sending…' },
+  confirm: { verb: 'Confirm', done: 'confirmed', busy: 'Confirming…' },
 }
 
 /** The one question about unsent text, mounted once at the root. */
@@ -47,7 +48,10 @@ export function DiscardPrompt() {
   const list = unsentList(shown?.what ?? [])
   const several = (shown?.what.length ?? 0) > 1
   const saves = shown?.saves
-  const words = saves && SAVE_WORDS[saves.every((save) => save.verb === 'send') ? 'send' : 'save']
+  const own = shown?.what.length === 1 && saves?.length === 1 ? saves[0].question : undefined
+  const words =
+    saves &&
+    SAVE_WORDS[own ? saves[0].verb : saves.every((save) => save.verb === 'send') ? 'send' : 'save']
   return (
     <AlertDialog
       open={!!ask}
@@ -70,16 +74,22 @@ export function DiscardPrompt() {
       >
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {words ? `${words.verb} your ${list}?` : `Discard your unsent ${list}?`}
+            {own
+              ? own.title
+              : words
+                ? `${words.verb} your ${list}?`
+                : `Discard your unsent ${list}?`}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {words
-              ? `${several ? 'They are' : 'It is'} not ${words.done} yet. If you discard ${several ? 'them' : 'it'}, Qivo keeps no copy.`
-              : 'It was not sent, and Qivo keeps no copy.'}
+            {own
+              ? own.body
+              : words
+                ? `${several ? 'They are' : 'It is'} not ${words.done} yet. If you discard ${several ? 'them' : 'it'}, Qivo keeps no copy.`
+                : 'It was not sent, and Qivo keeps no copy.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel data-discard-keep>Keep editing</AlertDialogCancel>
+          <AlertDialogCancel data-discard-keep>{own?.keep ?? 'Keep editing'}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             data-discard-confirm

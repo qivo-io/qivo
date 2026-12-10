@@ -173,6 +173,14 @@ you leave it, such as a task's title or remaining hours, saves first, so Qivo
 asks about it only when that save could not happen, for example while editing
 pauses or when the remaining hours you typed are not a number.
 
+Leaving the Roadmap during a **Plan on roadmap** session asks too, when the
+task's dates differ from those it had when the session started. **Keep
+planning** stays on the Roadmap, **Discard** restores the original dates and
+**Confirm** keeps the new ones, and both go where you were going. When the
+question also asks about text, its **Save**, where offered, confirms the
+dates as well. With the dates unchanged, the session ends without asking
+([Plan on roadmap](./planning-against-real-capacity.md#plan-on-roadmap)).
+
 ## Desktop app
 
 Windows and Linux desktop apps are in development and not available to

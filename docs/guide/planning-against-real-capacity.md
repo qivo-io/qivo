@@ -21,6 +21,15 @@ Planning another task while a session is open moves the session to that
 task once the Roadmap shows it; the first task's dates stay as they were
 saved.
 
+Leaving the Roadmap ends the session, whether you open another view, project,
+page or Settings, or go back in your browser to another page. When the
+task's dates differ from those it had when the session started, Qivo asks
+first. **Keep planning** stays on the Roadmap with the session open,
+**Discard** restores the original dates and goes on, and **Confirm** keeps
+the new dates and goes on. With the dates unchanged, Qivo goes at once. Every
+date is saved as you change it, so closing or reloading Qivo does not ask
+about the session, and the dates stay as they were saved.
+
 A task with subtasks takes its dates from them, so its button reads
 **Show on roadmap**. It opens the timeline and finds the task's bar or
 unplanned row without starting a planning session or changing any dates.

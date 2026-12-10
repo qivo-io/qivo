@@ -68,8 +68,15 @@ export const onlyExportUnsaved = () => leases.size > 0 && exportLeases.size === 
     offers. `run` starts it as the holder's own button does, with that
     button's refusals and messages, and answers whether the text is saved
     or on its way as that button leaves it. The question runs each `run`
-    once, however many leases carry it. `verb` is the button's word. */
-export type UnsentSave = { run: () => boolean | Promise<boolean>; verb: 'save' | 'send' }
+    once, however many leases carry it. `verb` is the button's word.
+    `question` is the question's own title, description and word for its
+    Keep button, which it shows when this save's text is all it asks
+    about. */
+export type UnsentSave = {
+  run: () => boolean | Promise<boolean>
+  verb: 'save' | 'send' | 'confirm'
+  question?: { title: string; body: string; keep: string }
+}
 
 /** The unsent text one window holds, so a close can ask first. A lease held
     in a window inside another one counts for both. */

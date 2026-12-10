@@ -16,6 +16,7 @@ import type React from 'react'
 import {
   memo,
   useCallback,
+  useContext as useContextR,
   useEffect as useEffectR,
   useLayoutEffect as useLayoutEffectR,
   useMemo as useMemoR,
@@ -26,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { Toggle } from '@/components/ui/toggle'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { focusAround } from '@/lib/focusWhenGone'
+import { UnsentScopeContext } from '@/lib/leaveGuard'
 import { REVEAL_MS } from '@/lib/reveal'
 import {
   DONE_WITHOUT_DATES,
@@ -362,8 +364,9 @@ function Roadmap({
   }
   sessionRef.current = session
   // the session ends when the Roadmap goes, and when it hides (a kept page,
-  // components/KeptView): leaving the page leaves the planning, and the
-  // requests it had not resolved
+  // components/KeptView), its dates as they were saved: leaving the page
+  // leaves the planning, and the requests it had not resolved. The person's
+  // move away asks first while the dates differ (the planning lease below)
   useEffectR(
     () => () => {
       sessionRef.current = null
@@ -1174,6 +1177,36 @@ function Roadmap({
     if (s && it && !P.isGroup(it)) P.updateIssue(s.issueId, restoreWeekDates(s.orig))
     setSession(null)
   }
+  /* The planning lease: while the session's task has other dates than at
+     its start, the person's move that hides the Roadmap asks first. A
+     group's Cancel restores nothing, so it asks nothing. Every date is
+     saved as it changes, so the lease is only the page's (UnsentScope),
+     with no browser warning as the tab closes or reloads (lib/leaveGuard
+     holdUnsaved). */
+  const unsentPage = useContextR(UnsentScopeContext)
+  const changedKey = (() => {
+    if (!session || !sessionModel || P.isGroup(sessionModel)) return null
+    const now = captureWeekDates(sessionModel)
+    const same = now.start === session.orig.start && now.end === session.orig.end
+    return same ? null : sessionModel.key
+  })()
+  const discardPlan = useLatest(cancelPlanning)
+  const confirmPlan = useLatest(() => {
+    confirmPlanning()
+    return true
+  })
+  useLayoutEffectR(() => {
+    if (!unsentPage || changedKey === null) return
+    return unsentPage.hold(`planned dates for ${changedKey}`, discardPlan, {
+      run: confirmPlan,
+      verb: 'confirm',
+      question: {
+        title: `Confirm your planned dates for ${changedKey}?`,
+        body: 'Planning ends when you leave this Roadmap. Discard restores the original dates.',
+        keep: 'Keep planning',
+      },
+    })
+  }, [unsentPage, changedKey, discardPlan, confirmPlan])
   /* The two ways here that must SHOW one task (planning and the read-only
      reveal) share these steps. `openTo` gives the timeline its pane back (a
      maxed strip hides it) and opens the task's track and, where they differ,

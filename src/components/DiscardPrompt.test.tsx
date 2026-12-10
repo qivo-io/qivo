@@ -118,6 +118,39 @@ describe('closing a window with unsent text', () => {
     expect(buttons()).toEqual(['Keep editing', 'Discard', 'Save'])
   })
 
+  it("asks in a save's own words while its lease is all the question is about", async () => {
+    const confirm = {
+      run: () => new Promise<boolean>(() => {}),
+      verb: 'confirm' as const,
+      question: {
+        title: 'Confirm your planned dates for QV-12?',
+        body: 'Planning ends when you leave this Roadmap. Discard restores the original dates.',
+        keep: 'Keep planning',
+      },
+    }
+    scope.hold('planned dates for QV-12', undefined, confirm)
+    await close(vi.fn())
+    expect(prompt()?.querySelector('h2')?.textContent).toBe('Confirm your planned dates for QV-12?')
+    expect(prompt()?.querySelector('p')?.textContent).toBe(
+      'Planning ends when you leave this Roadmap. Discard restores the original dates.',
+    )
+    expect(buttons()).toEqual(['Keep planning', 'Discard', 'Confirm'])
+    await press('[data-discard-save]')
+    expect(buttons()).toEqual(['Keep planning', 'Discard', 'Confirming…'])
+    await press('[data-discard-keep]')
+
+    // with other text held too, it asks in the words every save shares
+    scope.hold('comment', undefined, { run: () => true, verb: 'save' })
+    await close(vi.fn())
+    expect(prompt()?.querySelector('h2')?.textContent).toBe(
+      'Save your planned dates for QV-12 and comment?',
+    )
+    expect(prompt()?.querySelector('p')?.textContent).toBe(
+      'They are not saved yet. If you discard them, Qivo keeps no copy.',
+    )
+    expect(buttons()).toEqual(['Keep editing', 'Discard', 'Save'])
+  })
+
   it('holds the window while a save from the question is awaited', async () => {
     let answer: (saved: boolean) => void = () => {}
     const save = {

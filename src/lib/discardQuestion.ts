@@ -9,8 +9,10 @@ import { OUT_OF_USE } from '@/lib/viewHidden'
    task opened in it, a move elsewhere in the app) goes through closeOrAsk,
    which asks with Keep editing and Discard, and with Save when every text
    it names has a save of its own (UnsentSave). The editors' leases
-   (lib/leaveGuard) say what each window holds. One prompt, mounted once at
-   the root, serves every window. */
+   (lib/leaveGuard) say what each window holds. A lease can also stand for
+   saved dates the person has not confirmed, a Roadmap planning session's
+   (views/Roadmap.tsx), whose save brings the question's own words. One
+   prompt, mounted once at the root, serves every window. */
 
 // `field` is the field that held focus, which Keep editing returns to.
 // `saves` is null when a text it names has no save of its own (savesIn).
