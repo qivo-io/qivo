@@ -282,6 +282,7 @@ describe('archiving the task from its window', { timeout: BOARD_TEST_TIMEOUT }, 
       const actions = {
         setScope: vi.fn(),
         setView: vi.fn(),
+        showBoardOf: vi.fn(),
         openIssue: setOpened,
         newIssue: vi.fn(),
         newProject: vi.fn(),

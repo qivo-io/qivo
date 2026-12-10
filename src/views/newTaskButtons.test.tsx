@@ -271,6 +271,7 @@ describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () =>
     const actions = {
       setScope: vi.fn(),
       setView: vi.fn(),
+      showBoardOf: vi.fn(),
       openIssue: vi.fn(),
       newIssue: vi.fn(),
       newProject: vi.fn(),
@@ -297,8 +298,7 @@ describe("the empty Overview's New task", { timeout: BOARD_TEST_TIMEOUT }, () =>
     const choices = [...document.querySelectorAll<HTMLElement>('[data-ov-choice]')]
     expect(choices.map((c) => c.dataset.ovChoice).sort()).toEqual(['one', 'three', 'two'])
     await click(document.querySelector('[data-ov-choice="two"]'))
-    expect(several.setScope).toHaveBeenLastCalledWith('two')
-    expect(several.setView).toHaveBeenLastCalledWith('kanban')
+    expect(several.showBoardOf).toHaveBeenLastCalledWith('two')
     await remount()
     // a person who may only view them gets the list, with no word of adding
     await overview(plan(3, { empty: true, readOnly: true }))

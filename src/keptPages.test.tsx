@@ -24,9 +24,10 @@ import { taskRow } from './views/boardFixture.setup'
    and the real store (lib/keptPages.ts): each page opened stays in the
    page, hidden, and shows again as the same elements; Settings goes when
    the person leaves it; and once the person leaves the app alone for 30
-   minutes, every kept page but the one shown goes. A Plan on roadmap made
-   while the Roadmap waits for its answer plans the task once the answer
-   holds it, only while the person stays on the Roadmap. */
+   minutes, every kept page but the one shown goes. A page that holds
+   input it could not save asks before another page hides it. A Plan on
+   roadmap made while the Roadmap waits for its answer plans the task once
+   the answer holds it, only while the person stays on the Roadmap. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
 vi.mock('./lib/convex', async () => {
@@ -280,6 +281,8 @@ async function boot(prepare: (snap: Snapshot) => void = () => {}) {
   const { syncStatus } = await import('./lib/syncStatus')
   syncStatus.setSocket({ connected: true, everConnected: true })
   const { default: App } = await import('./App')
+  // the question about unsent text, which main.tsx mounts beside App
+  const { DiscardPrompt } = await import('./components/DiscardPrompt')
   // the account's appearance as the sign-in gate hands it on, which the
   // Roadmap waits for
   const appearance = await import('./lib/appearanceContext')
@@ -288,6 +291,7 @@ async function boot(prepare: (snap: Snapshot) => void = () => {}) {
       <Appearance context={appearance}>
         <TooltipProvider>
           <App />
+          <DiscardPrompt />
         </TooltipProvider>
       </Appearance>,
     ),
@@ -866,6 +870,53 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(await shownPage('inbox')).toBe(inbox)
     await waitFor(() => inbox.querySelector('[data-task-popout]'), 'the next task in the pane')
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it("asks before another page hides My view's Overview with remaining hours it could not save, and Discard puts the saved hours back", async () => {
+    const org = await boot((snap) => {
+      const task = snap.issues.find((t) => t.id === 't1')
+      if (task) task.remaining_hours = 4
+    })
+    await go(`/app/${org}/overview/mine`)
+    const overview = await shownPage('overview')
+    const field = await waitFor(
+      () => overview.querySelector<HTMLInputElement>('[data-work-id="t1"] input'),
+      'the remaining hours of Write the release notes',
+    )
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      field.focus()
+      set?.call(field, 'four')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => field.blur())
+    const board = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-view-switch] button')].find(
+        (b) => b.textContent?.trim() === 'Board',
+      )
+    await act(async () => board()?.click())
+    const keep = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-discard-prompt] [data-discard-keep]'),
+      'the question',
+    )
+    expect(document.querySelector('[data-discard-prompt] h2')?.textContent).toBe(
+      'Discard your unsent remaining hours?',
+    )
+    expect(document.querySelector('[data-discard-prompt] [data-discard-save]')).toBeNull()
+    await act(async () => keep.click())
+    await waitFor(() => !document.querySelector('[data-discard-prompt]'), 'the question closed')
+    expect(await shownPage('overview')).toBe(overview)
+    expect(field.value).toBe('four')
+
+    await act(async () => board()?.click())
+    const discard = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-discard-prompt] [data-discard-confirm]'),
+      'the question again',
+    )
+    await act(async () => discard.click())
+    await shownPage('kanban')
+    expect(overview.dataset.hiddenView).toBe('overview')
+    await waitFor(() => field.value === '4', 'the saved hours back in the hidden Overview')
   })
 })
 

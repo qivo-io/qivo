@@ -11,19 +11,21 @@
    and only for a task the person may edit. Every row of every group lays
    its values on the same columns (MyOverview.css). */
 
-import { type FocusEvent, type ReactNode, useCallback, useRef, useState } from 'react'
+import { type FocusEvent, type ReactNode, useCallback, useContext, useRef, useState } from 'react'
 import { StatusSelect } from '@/components/StatusSelect'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useAfterPress } from '@/lib/afterPress'
 import { isoToWeek, TODAY_WEEK } from '@/lib/dates'
 import { focusAround, useFocusWhenGone } from '@/lib/focusWhenGone'
+import { useUnsaved } from '@/lib/leaveGuard'
 import { remainingNumber, remainingPatchFromInput, remainingValue } from '@/lib/remaining'
 import { headingTarget, shownEmptyState } from '@/lib/taskFocus'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useLatest } from '@/lib/useLatest'
 import { useMobile } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
+import { HiddenViewContext } from '@/lib/viewHidden'
 import { fmtHours } from '@/lib/workload'
 import type { WorkView } from '@/store/overviewLists'
 import type { WorkAnswer, WorkRow } from '../../../convex/lib/overviewWork'
@@ -105,14 +107,14 @@ function startOf(row: WorkRow): string | null {
 
 /** A task's remaining hours typed in Your work and not yet saved: the
     field's text, the hours the field showed when the person began, which
-    a save sends as the value they saw, whether a save is on its way, the
-    text submitted while it was (`queued`), which saves once it answers or
-    as the Overview's rows go, whichever comes first, and what the last
-    submit or save says, if anything. */
+    a save sends as the value they saw, the text of the save on its way,
+    null while none is, the text submitted while it was (`queued`), which
+    saves once it answers or as the Overview's rows go, whichever comes
+    first, and what the last submit or save says, if anything. */
 type HoursDraft = {
   text: string
   seen: number | null
-  saving: boolean
+  saving: string | null
   queued: string | null
   note: 'invalid' | 'failed' | null
 }
@@ -131,17 +133,23 @@ type TaskRef = Pick<IssueVM, 'id' | 'uuid'>
  * nothing and stays. A save sends the hours shown when the person began
  * typing as the ones they saw, so a value someone else saved meanwhile
  * refuses it with the conflict notice; the text stays, and saving it again
- * replaces the other value. Each Enter or blur submits the text the field
- * holds then: during a save the last text submitted saves once that save
- * answers, or as the Overview's rows go where that comes first, and text
- * typed after it stays in the field until the person submits it too. A
- * status change on its way takes no second one.
+ * replaces the other value. A refusal that arrives while the Overview is
+ * hidden behind another page, or gone, drops the text instead, and the
+ * conflict notice says it was discarded. Each Enter or blur submits the
+ * text the field holds then: during a save the last text submitted saves
+ * once that save answers, or as the Overview's rows go where that comes
+ * first, and text typed after it stays in the field until the person
+ * submits it too. A status change on its way takes no second one.
  */
 function useWorkEdits() {
   const hours = useRef(new Map<string, HoursDraft>())
   const changes = useRef(new Map<string, Change>())
   // this page of the Overview left for good, and the fields and their text with it
   const gone = useRef(false)
+  // a page hidden behind another one holds no lease (components/KeptView),
+  // so text it kept there would go without a question
+  const view = useContext(HiddenViewContext)
+  const hidden = () => view?.get() === true
   const [, render] = useState(0)
   const put = (uuid: string, draft: HoursDraft | null) => {
     if (draft === null) hours.current.delete(uuid)
@@ -162,9 +170,9 @@ function useWorkEdits() {
       return
     }
     let shown = d.seen
-    put(it.uuid, { ...d, saving: true, queued: null, note: null })
+    put(it.uuid, { ...d, saving: text, queued: null, note: null })
     const sendQueued = (now: HoursDraft, queued: string) =>
-      send(it, { ...now, seen: patch.value, saving: false, queued: null }, queued)
+      send(it, { ...now, seen: patch.value, saving: null, queued: null }, queued)
     // the Overview's rows can go before this save answers, as where a press
     // opens another page, and the store sends nothing for a task they no
     // longer hold. Text submitted meanwhile goes then, with this save's
@@ -184,7 +192,7 @@ function useWorkEdits() {
         seen: { remaining_hours: d.seen },
         keepDraft: (value) => {
           shown = typeof value === 'number' ? value : null
-          return !gone.current
+          return !gone.current && !hidden()
         },
       },
     ).then((saved) => {
@@ -193,10 +201,14 @@ function useWorkEdits() {
       if (left || now === undefined) return
       // after a refusal nothing submitted during the save is sent, as it
       // would replace unseen the value a conflict names
-      if (!saved) put(it.uuid, { ...now, seen: shown, saving: false, queued: null, note: 'failed' })
+      if (!saved)
+        put(
+          it.uuid,
+          hidden() ? null : { ...now, seen: shown, saving: null, queued: null, note: 'failed' },
+        )
       else if (now.queued !== null) sendQueued(now, now.queued)
       else if (now.text === text) put(it.uuid, null)
-      else put(it.uuid, { ...now, seen: patch.value, saving: false })
+      else put(it.uuid, { ...now, seen: patch.value, saving: null })
     })
   }
   return {
@@ -208,7 +220,7 @@ function useWorkEdits() {
       put(
         it.uuid,
         d === undefined
-          ? { text, seen: it.remaining ?? null, saving: false, queued: null, note: null }
+          ? { text, seen: it.remaining ?? null, saving: null, queued: null, note: null }
           : { ...d, text, note: null },
       )
     },
@@ -218,12 +230,20 @@ function useWorkEdits() {
       if (d === undefined) return
       if (remainingNumber(d.text) === undefined)
         put(it.uuid, { ...d, queued: null, note: 'invalid' })
-      else if (d.saving) put(it.uuid, { ...d, queued: d.text })
+      else if (d.saving !== null) put(it.uuid, { ...d, queued: d.text })
       else send(it, d, d.text)
     },
     /** Puts back the saved hours, except while a save is on its way. */
     escape(it: TaskRef) {
-      if (hours.current.get(it.uuid)?.saving !== true) put(it.uuid, null)
+      if (hours.current.get(it.uuid)?.saving == null) put(it.uuid, null)
+    },
+    /** Throws away the text no save covers: puts back the saved hours, or
+        while a save is on its way the text last submitted, which still
+        saves. */
+    discard(it: TaskRef) {
+      const d = hours.current.get(it.uuid)
+      if (d === undefined) return
+      put(it.uuid, d.saving === null ? null : { ...d, text: d.queued ?? d.saving, note: null })
     },
     /** Says a status change of `it` is on its way, false where one already is. */
     begin(it: TaskRef): boolean {
@@ -254,8 +274,17 @@ function HoursField({
   // the field holds the lease, not useWorkEdits, as the draft of a row that
   // left Your work shows nowhere and nobody could end its lease
   useUpdateBlocker(draft !== undefined)
+  // the text last submitted, on its way or queued behind a save, asks
+  // nothing, so a press on another page, which leaves the field and so
+  // submits its text, moves at once
+  useUnsaved(
+    draft !== undefined && draft.text !== (draft.queued ?? draft.saving),
+    'remaining hours',
+    undefined,
+    () => edits.discard(it),
+  )
   return (
-    <span className="mov-hours-box" data-state={draft?.saving ? 'saving' : undefined}>
+    <span className="mov-hours-box" data-state={draft?.saving != null ? 'saving' : undefined}>
       <Input
         type="text"
         inputMode="decimal"
@@ -434,7 +463,7 @@ function WorkRowView({
   // shows in place and changes no size
   const note = useAfterPress(draft?.note ?? null)
   const changeFailed = useAfterPress(change === 'failed')
-  const saving = draft?.saving === true || change === 'saving'
+  const saving = draft?.saving != null || change === 'saving'
   const editable = !!it && P.canWrite(it.project) && !P.createOnItsWay(it.uuid)
   const remaining = it?.remaining ?? row.remaining_hours ?? null
   const hoursText = remaining === null ? 'no estimate' : `${fmtHours(remaining)} hours left`
@@ -957,10 +986,7 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
                   noun="projects"
                   health={answers.health}
                   orgOf={(row) => P.project(row.project_id)?.org ?? ''}
-                  onOpen={(id) => {
-                    actions.setScope(id)
-                    actions.setView('kanban')
-                  }}
+                  onOpen={actions.showBoardOf}
                   onMore={() => P.overviewMore('health')}
                   onRetry={() => P.overviewRetry('health')}
                 />

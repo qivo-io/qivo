@@ -313,6 +313,9 @@ Use the row controls to change tasks without opening them:
 
 - **Remaining** saves on Enter or leaving the field. Changing steps or
   leaving the page also saves the focused field and refreshes the projection.
+  Text that is not a number saves nothing and stays in the field, and
+  changing steps or leaving the page then asks first
+  ([App updates](./qivo-in-one-minute.md#app-updates)).
 - **Status** includes all five statuses and **Pause / Resume**. Done moves
   the task to Done since; Backlog removes it from the review. Entering In
   Review applies review time ([Review time](./will-it-be-ready-in-time-the-delay-status.md#review-time)) and transfers ownership to a named reviewer.

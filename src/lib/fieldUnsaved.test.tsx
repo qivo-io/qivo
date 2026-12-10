@@ -99,6 +99,16 @@ describe('useFieldUnsaved', () => {
     expect(hasUnsaved()).toBe(false)
   })
 
+  it('keeps the warning while the field holds text it cannot read as a number', async () => {
+    // an entry such as 1-2: the browser marks it badInput and its value ''
+    Object.defineProperty(container.querySelector('input'), 'validity', {
+      configurable: true,
+      value: { badInput: true },
+    })
+    await typeAndLeave('')
+    expect(hasUnsaved()).toBe(true)
+  })
+
   it('drops the warning once the save went out', async () => {
     await typeAndLeave('12')
     expect(hasUnsaved()).toBe(false)

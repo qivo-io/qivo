@@ -2387,8 +2387,9 @@ function App() {
       }
     })
   }
-  /* A sub-project's Board, from Team sync's note for one past its limits:
-     leave the page for the Board of that sub-project. */
+  /* A project's Board, from Team sync's note for a sub-project past its
+     limits and from the Overview's project rows: leave the page for the
+     Board of that project in one move, which asks once about unsent text. */
   const showBoardOf = (projectId: string) => {
     if (!projectId) return
     move({ sync: null, scope: projectId, view: 'kanban', openIssue: null }, () => {
@@ -2504,6 +2505,7 @@ function App() {
         if (mobile) setView('kanban')
       }),
     setView: navView,
+    showBoardOf,
     planOnRoadmap,
     // a project id opens Search on that project; a click opens it on All
     // projects
@@ -2551,12 +2553,28 @@ function App() {
     window.showToast?.(`Created ${P.keyOfOpen(open)}`)
     /* A create from a scope that does not hold the task moves to the
        task's sub-project, whose parent the project cache names (the
-       create refused unless the cache answered it). */
+       create refused unless the cache answered it), so the task shows
+       underneath its window. The move asks first about the windows it
+       closes, the page of the old scope among them. It does not go
+       through move, which would also make the new scope the person's pick
+       (taskScope, setPicks). */
     const inScope =
       !!scope && (scope === issue.project || P.project(issue.project)?.parent === scope)
-    // Keep the task visible underneath its editor when creation changes scope.
-    if (!inScope) setScope(issue.project)
-    navOpenIssue(open)
+    const from = hereRef.current
+    const to: UiState = {
+      ...from,
+      ...(inScope ? {} : { scope: issue.project }),
+      openIssue: open,
+      inboxOpen: false,
+      projectsOpen: false,
+    }
+    closeOrAsk(closedBy(from, to, unsent), () => {
+      if (!inScope) setScope(issue.project)
+      navMoved()
+      setInboxOpen(false)
+      setProjectsOpen(false)
+      setOpenIssue(open)
+    })
     return true
   }
   // The sidebar's tree shows the new project once the server's list holds
@@ -2625,23 +2643,30 @@ function App() {
           // while it saved; otherwise follow the new project, its facts
           // seeded from the create and its answer, as a navigation row
           // seeds them, so its views and the sidebar's scope rule place it
-          // at once while the project cache checks it
+          // at once while the project cache checks it. The move asks first
+          // about the windows it closes, and does not go through move, which
+          // would also make the project the person's pick and drop
+          // startup's check (navMoved)
           if (!saved.open || placeRef.current !== placeAtCreate) return
-          P.seedProjects([
-            {
-              id: created.id,
-              org_id: created.org,
-              name: p.name,
-              num: created.num,
-              parent_id: p.type === 'meta' ? null : (p.parent ?? null),
-            },
-          ])
-          setScope(id)
-          setProjectsOpen(false)
-          setSync(null)
-          focusAfterMove.current = () => projectTarget(id, p.type !== 'meta' && writes)
-          // the tree's row may come a commit later than the move
-          askFocusRow(id, id)
+          const from = hereRef.current
+          const to: UiState = { ...from, scope: id, projectsOpen: false, sync: null }
+          closeOrAsk(closedBy(from, to, unsent), () => {
+            P.seedProjects([
+              {
+                id: created.id,
+                org_id: created.org,
+                name: p.name,
+                num: created.num,
+                parent_id: p.type === 'meta' ? null : (p.parent ?? null),
+              },
+            ])
+            setScope(id)
+            setProjectsOpen(false)
+            setSync(null)
+            focusAfterMove.current = () => projectTarget(id, p.type !== 'meta' && writes)
+            // the tree's row may come a commit later than the move
+            askFocusRow(id, id)
+          })
         }
         if (p.type === 'meta' || !id) follow(true)
         else if (sees === false) follow(false)
