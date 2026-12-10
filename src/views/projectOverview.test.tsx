@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ForcedOverview } from '../store/overviewStandIn.setup'
 import type { ScopeInfo } from '../store/planner'
 import type { Snapshot } from '../store/plannerFixture.setup'
@@ -135,6 +135,35 @@ const tab = (kind: string) => q(`[data-ov-tab="${kind}"]`)
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-need]')]
 const needsAsked = (board: Awaited<ReturnType<typeof overview>>['board']) =>
   board.server.overview.asked.filter((a) => a.query === 'needs').map((a) => a.args)
+
+/** Puts ProjectOverview.css in the document for the rest of the case, and
+    gives the width it lays out a row's actions at: auto where they keep
+    their room, 0px where they take none. */
+function actionsWidth() {
+  const style = document.createElement('style')
+  style.textContent = readFileSync(join(__dirname, 'overview/ProjectOverview.css'), 'utf8')
+  document.head.append(style)
+  onTestFinished(() => style.remove())
+  return (row: HTMLElement | undefined) => {
+    const actions = row?.querySelector('.pov-need-actions')
+    return actions ? getComputedStyle(actions).width : null
+  }
+}
+
+/** Opens `action`'s panel and moves the pointer onto it, off the row, as
+    the open panel takes focus and the pointer from the row. jsdom matches
+    :hover from the last mouse event, which is the click until then. */
+async function openPanel(action: HTMLElement | null | undefined, panel: string) {
+  await act(async () => {
+    action?.focus()
+    action?.click()
+  })
+  const opened = document.activeElement?.closest(panel)
+  expect(opened, panel).not.toBeNull()
+  await act(async () => {
+    opened?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+  })
+}
 
 describe("a project's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
   it('states the overdue tasks, then says nothing needs attention and what is left once none does', async () => {
@@ -387,53 +416,28 @@ describe("a project's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.querySelector('[data-need] [aria-label^="Move due date"]')).toBeNull()
   })
 
-  it("keeps a row's actions in place while Reassign's menu or Move due date's calendar is open", async () => {
+  it("keeps a row's Reassign in place while its menu is open", async () => {
     await overview(plan)
-    const style = document.createElement('style')
-    style.textContent = readFileSync(join(__dirname, 'overview/ProjectOverview.css'), 'utf8')
-    document.head.append(style)
-    const actionsRoom = [...(style.sheet?.cssRules ?? [])].find(
-      (rule): rule is CSSStyleRule =>
-        rule instanceof CSSStyleRule &&
-        rule.selectorText.endsWith('.pov-need-actions') &&
-        rule.style.width === 'auto',
-    )?.selectorText
-    style.remove()
-    expect(actionsRoom).toBeDefined()
-    const roomy = (row: HTMLElement | undefined) =>
-      row?.querySelector('.pov-need-actions')?.matches(actionsRoom ?? '')
-    // The open panel takes focus and the pointer from the row. jsdom
-    // matches :hover from the last mouse event, which is the click until
-    // the pointer moves onto the panel.
-    const open = async (action: HTMLElement | null | undefined, panel: string) => {
-      await act(async () => {
-        action?.focus()
-        action?.click()
-      })
-      const opened = document.activeElement?.closest(panel)
-      expect(opened, panel).not.toBeNull()
-      await act(async () => {
-        opened?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
-      })
-    }
+    const width = actionsWidth()
     const [first, second] = rows()
-    await open(
+    await openPanel(
       second?.querySelector<HTMLElement>('[aria-label^="Reassign"]'),
       '[data-radix-popper-content-wrapper]',
     )
-    expect(roomy(second)).toBe(true)
-    expect(roomy(first)).toBe(false)
-    await act(async () => {
-      document.activeElement?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
-      )
-    })
-    await open(
+    expect(width(second)).toBe('auto')
+    expect(width(first)).toBe('0px')
+  })
+
+  it("keeps a row's Move due date in place while its calendar is open", async () => {
+    await overview(plan)
+    const width = actionsWidth()
+    const [first, second] = rows()
+    await openPanel(
       first?.querySelector<HTMLElement>('[aria-label^="Move due date"]'),
       '[data-calendar]',
     )
-    expect(roomy(first)).toBe(true)
-    expect(roomy(second)).toBe(false)
+    expect(width(first)).toBe('auto')
+    expect(width(second)).toBe('0px')
   })
 })
 
