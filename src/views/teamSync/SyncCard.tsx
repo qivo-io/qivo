@@ -50,6 +50,7 @@ import {
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useLatest } from '@/lib/useLatest'
 import { useMenuBackLayer, useMobileBackLayer } from '@/lib/useMobile'
+import { usePopoverShown } from '@/lib/usePopoverShown'
 import { cn } from '@/lib/utils'
 import { fmtHours } from '@/lib/workload'
 import { type IssueVM, type OwnerChoice, type OwnerChoices, P } from '@/store/planner'
@@ -508,6 +509,7 @@ export function MentionCtl({
   editable: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const shown = usePopoverShown()
   const [who, setWho] = useState<Recipient | null>(null)
   // whether the person pressed a row, or a check at Send or at a kept
   // note's reopening cleared their choice, since the window last opened
@@ -649,6 +651,7 @@ export function MentionCtl({
           variant="ghost"
           size="icon"
           data-sync-mention={it.id}
+          data-popover-shown={shown.shown || undefined}
           disabled={!canWrite}
           title={canWrite ? 'Mention someone on this task' : READ_ONLY}
           aria-label="Mention someone on this task"
@@ -661,6 +664,8 @@ export function MentionCtl({
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        ref={shown.content}
+        onCloseAutoFocus={shown.closed}
         align="end"
         sideOffset={6}
         // the discard question takes focus without closing the note window
@@ -747,6 +752,7 @@ const JUMP_GLYPH = 'w-control-sm h-control-sm shrink-0 text-text-3 hover:text-te
    the Roadmap returns to the sync (the Palette's order). */
 function PhoneJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
   const [open, setOpen] = useState(false)
+  const shown = usePopoverShown()
   const close = useMenuBackLayer(open, () => setOpen(false))
   const jump = (view: 'kanban' | 'roadmap') => close(() => ctx.onShowTask(view, it.id))
   return (
@@ -757,6 +763,7 @@ function PhoneJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
           variant="ghost"
           size="icon"
           data-sync-jumps={it.id}
+          data-popover-shown={shown.shown || undefined}
           aria-label="Show elsewhere"
           className={JUMP_GLYPH}
         >
@@ -764,6 +771,8 @@ function PhoneJumps({ it, ctx }: { it: IssueVM; ctx: PageCtx }) {
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        ref={shown.content}
+        onCloseAutoFocus={shown.closed}
         align="end"
         sideOffset={6}
         className="z-[120] w-[200px] rounded-lg p-1 shadow-pop"
@@ -834,7 +843,9 @@ type SyncCardProps = {
 
 /** One row of a person's page, as a board card: the delay banner, the
     title, the meta and marks lines, then the controls. `later` quiets a
-    To Do row planned past this week. */
+    To Do row planned past this week until it is under the pointer, holds
+    focus or has a menu or window of its own open or still fading out,
+    which takes the pointer and focus from the row (data-popover-shown). */
 function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
   const ownerRef = useRef<HTMLSpanElement>(null)
   // the agenda's `editable` decides, the projects the person may write in
@@ -842,6 +853,8 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
   const canWrite = ctx.editable(it.project)
   const editable = canWrite && ctx.frozen === null
   const offTitle = canWrite ? (ctx.frozen ?? READ_ONLY) : READ_ONLY
+  // a stale meeting writes nothing, so the prompt goes with it
+  const prompting = ctx.prompt === it.id && ctx.frozen === null
   const marks = rowMarks(it, {
     person: ctx.owner,
     since: ctx.since,
@@ -876,7 +889,8 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
         data-sync-card={it.id}
         className={cn(
           'board-card overflow-hidden rounded-md border border-border bg-surface-1 shadow-card',
-          later && 'opacity-60 focus-within:opacity-100 hover:opacity-100',
+          later &&
+            'opacity-60 focus-within:opacity-100 hover:opacity-100 has-[[aria-expanded=true]]:opacity-100 has-[[data-popover-shown]]:opacity-100',
         )}
       >
         <DelayBanner it={it} verdict={verdict} />
@@ -962,7 +976,12 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
               />
               <span className="text-sm text-text-3">h</span>
               <StatusCtl it={it} ctx={ctx} canWrite={editable} offTitle={offTitle} />
-              <span ref={ownerRef} data-sync-owner={it.id} className="inline-flex shrink-0">
+              <span
+                ref={ownerRef}
+                data-sync-owner={it.id}
+                data-popover-shown={prompting || undefined}
+                className="inline-flex shrink-0"
+              >
                 <AssigneeAvatar
                   issue={it}
                   variant="chevron"
@@ -985,10 +1004,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
             </span>
           </div>
         </div>
-        {/* a stale meeting writes nothing, so the prompt goes with it */}
-        {ctx.prompt === it.id && ctx.frozen === null && (
-          <ReviewerPrompt it={it} ctx={ctx} anchor={ownerRef} />
-        )}
+        {prompting && <ReviewerPrompt it={it} ctx={ctx} anchor={ownerRef} />}
       </div>
     </UnsentScopeContext.Provider>
   )
