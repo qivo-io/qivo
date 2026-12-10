@@ -1380,10 +1380,11 @@ Existing assignments survive a downgrade to Viewer access, an organization
 Viewer role or a switched-off account; updates that omit `assignee_id`
 preserve them.
 Sending the task's current `assignee_id` again is not a change and passes
-even when that person is no longer eligible, as in the app. Any other non-null
-`assignee_id` requires current eligibility. Reviewers follow the same rules.
-Moving a task in the app checks its assignee and its reviewer against the
-destination project, except that a task with
+even when that person is no longer eligible, as in the app, unless the same
+request moves the task, which checks that person against the destination.
+Any other non-null `assignee_id` requires current eligibility. Reviewers
+follow the same rules. Moving a task checks its assignee and its reviewer
+against the destination project, except that a task with
 active subtasks is never refused for its reviewer: the move clears a
 `reviewer_id` the destination would refuse. An agent can be a viewer
 too, and that is the read-only key described above: its row here reads

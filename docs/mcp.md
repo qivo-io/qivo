@@ -3531,8 +3531,9 @@ with effective User or Lead access, including inherited team/parent
 access and the organization Viewer ceiling. Existing assignments survive a
 permission downgrade, a switched-off account and updates that omit
 `assignee_id`. Sending the task's current `assignee_id` again is not a change
-and passes even when that person is no longer eligible, as in the app. Any
-other non-null `assignee_id` requires current eligibility.
+and passes even when that person is no longer eligible, as in the app,
+unless the same call moves the task, which checks that person against the
+destination. Any other non-null `assignee_id` requires current eligibility.
 `reviewer_id` follows the same rule: only a row with `assignable: true` may be
 a reviewer, and `null` clears it. The refusal sentences are the assignee's,
 except that the one about project access ends `to review work`. A reviewer may be
