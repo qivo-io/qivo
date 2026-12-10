@@ -570,7 +570,11 @@ or View-only. The rules are the same. In the descriptions:
 
 - `list_users`, `list_project_users`, `create_task` and `update_task` say
   "effective User or Lead access to" where they said "effective Edit or Lead
-  permission on".
+  permission on". `update_task` also says that a new `assignee_id` is
+  checked against the destination when the call also moves the task, that
+  sending the current assignee again is not checked, and that a move
+  checks the assignee and the reviewer it keeps against the destination.
+  Those were the rules before too.
 - `delete_attachment`, `start_attachment_upload` and `attach_text_file`
   say "User or Lead access to" where they said "Edit access to", and
   `set_milestone` and `delete_milestone` say it where they said "Edit
