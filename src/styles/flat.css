@@ -115,8 +115,11 @@
     margin-inline: 0;
   }
   /* An empty Overview's card, and My view's empty Roadmap card, sit like
-     the other views' (workspace.css). */
-  html[data-layout="flat"] :is([data-overview-root], .roadmap-view) > .qivo-empty-state {
+     the other views' (workspace.css). A phone's landscape Roadmap is
+     mounted outside [data-roadmap-root] and keeps its own. */
+  html[data-layout="flat"]
+    :is([data-overview-root], [data-roadmap-root] > .roadmap-view)
+    > .qivo-empty-state {
     flex: 0 1 auto;
     align-self: flex-start;
     width: calc(100% - 40px);
