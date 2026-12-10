@@ -268,8 +268,10 @@ Some parts of a page close when you leave it:
   first step ([Team sync](./planning-against-real-capacity.md#team-sync)).
 - The phone's landscape Roadmap timeline closes, and the Roadmap comes back
   on its agenda.
-- A **Plan on roadmap** session ends. When you changed its task's dates,
-  Qivo asks first whether to keep them
+- A **Plan on roadmap** session ends. When the session has changed its
+  task's dates, Qivo asks first whether to keep them. That includes the
+  starter bar of a task that had no dates and an end that auto-fit set, but
+  not a change someone else made
   ([Plan on roadmap](./planning-against-real-capacity.md#plan-on-roadmap)).
 
 After 30 minutes without using Qivo (no pointer, key, touch or scroll wheel

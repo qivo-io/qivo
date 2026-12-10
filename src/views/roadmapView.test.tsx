@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DependencyAnswer, RoadmapAnswer } from '../../convex/lib/roadmap'
 import { TODAY_WEEK, weekToISO } from '../lib/dates'
+import type { UnsentScope } from '../lib/leaveGuard'
 import type { IssueFilters } from '../store/planner'
 import type { Snapshot } from '../store/plannerFixture.setup'
 import { answerRoadmap } from '../store/roadmapStandIn.setup'
@@ -143,16 +144,19 @@ async function renderRoadmap(
     revealTask = null,
     actions = {},
     hideDone,
+    unsent = null,
   }: {
     filters?: IssueFilters
     focusPlan?: RoadmapRequest | null
     revealTask?: RoadmapRequest | null
     actions?: Record<string, (...args: unknown[]) => void>
     hideDone?: boolean | null
+    unsent?: UnsentScope | null
   } = {},
 ) {
   const { Roadmap } = await import('./Roadmap')
   const { WorkspaceShell } = await import('../components/WorkspaceShell')
+  const { UnsentScopeContext } = await import('../lib/leaveGuard')
   const appearance = await import('../lib/appearanceContext')
   const all = new Proxy(actions, {
     get: (target, name: string) => target[name] ?? (() => {}),
@@ -161,15 +165,17 @@ async function renderRoadmap(
   await board.renderView(root, (info) => (
     <Appearance context={appearance} hide={hideDone}>
       <WorkspaceShell header={null}>
-        <Roadmap
-          info={info}
-          filters={filters}
-          actions={all}
-          filterControls={() => null}
-          focusPlan={focusPlan}
-          revealTask={revealTask}
-          onFocusConsumed={consumedPlans}
-        />
+        <UnsentScopeContext.Provider value={unsent}>
+          <Roadmap
+            info={info}
+            filters={filters}
+            actions={all}
+            filterControls={() => null}
+            focusPlan={focusPlan}
+            revealTask={revealTask}
+            onFocusConsumed={consumedPlans}
+          />
+        </UnsentScopeContext.Provider>
       </WorkspaceShell>
     </Appearance>
   ))
@@ -1836,6 +1842,101 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(datesSent('one-1')).toEqual(saved)
     expect(window.showToast).not.toHaveBeenCalled()
     expect(consumedPlans).toHaveBeenCalledWith(2)
+  })
+
+  it('asks about the planned dates only while the task has the weeks its session sent', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const page = createUnsentScope()
+    await renderRoadmap(board, { focusPlan: planOne(board), unsent: page })
+    await board.answer()
+    await settle()
+    await flush()
+    // another person moves QN-1 two weeks later while the session sends nothing
+    Object.assign(board.snapshot.issues[0], { start_week: week(2), end_week: week(3) })
+    await board.deliver()
+    await settle()
+    expect(planCard()?.textContent).toContain(board.P.fmtDate(board.P.weekToDate(TODAY_WEEK + 2)))
+    expect(page.held()).toEqual([])
+    // the session's own move, whose end auto-fit sets in its first week
+    network.mutation.mockClear()
+    await dragBar('QN-1', 2)
+    expect(datesSent('one-1')).toEqual([{ start_week: week(4), end_week: week(4) }])
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+  })
+
+  it('closes the question about the page once a plan request it waited for starts its session', async () => {
+    // one-3 passes no filter, so only its plan request sends it with the read
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        plan(snap)
+        snap.issues.push({
+          ...taskRow(snap, 'one-3', 'todo', 3),
+          remaining_hours: 2,
+          start_week: week(0),
+          end_week: week(0),
+        })
+      },
+      { scope: 'plan' },
+    )
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const { closeOrAsk, currentQuestion } = await import('../lib/discardQuestion')
+    const page = createUnsentScope()
+    const filters = { ...ROW, priority: 'high' }
+    await renderRoadmap(board, { filters, focusPlan: planOne(board), unsent: page })
+    await flush()
+    network.mutation.mockClear()
+    await dragBar('QN-1', 1)
+    const saved = datesSent('one-1')
+    expect(page.held()).toEqual(['planned dates for QN-1'])
+    // Plan on roadmap for one-3, whose answer is on its way, and a move off
+    // the page, which asks about QN-1 meanwhile
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await renderRoadmap(board, {
+      filters,
+      unsent: page,
+      focusPlan: { ...planOne(board, 2), id: 'QN-3', key: 'QN-3', uuid: 'one-3', end: TODAY_WEEK },
+    })
+    const go = vi.fn()
+    await act(async () => void closeOrAsk([page], go))
+    await settle()
+    await settle()
+    expect(currentQuestion()?.what).toEqual(['planned dates for QN-1'])
+    board.server.roadmap.hold = false
+    await board.answer()
+    await settle()
+    await flush()
+    expect(planCard('QN-3')).not.toBeNull()
+    expect(currentQuestion()).toBeNull()
+    expect(go).not.toHaveBeenCalled()
+    expect(datesSent('one-1')).toEqual(saved)
+  })
+
+  it("says so when Cancel cannot restore the task's original dates", async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    await renderRoadmap(board, { focusPlan: planOne(board) })
+    await flush()
+    await dragBar('QN-1', 1)
+    network.mutation.mockClear()
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.reject(new ConvexError({ code: 'rule', message: 'Refused here' }))
+        : new Promise(() => {}),
+    )
+    const cancel = [...(planCard()?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Cancel',
+    )
+    await act(async () => cancel?.click())
+    await settle()
+    expect(datesSent('one-1')).toEqual([{ start_week: week(0) }])
+    expect(window.showToast).toHaveBeenCalledWith(
+      "Qivo could not restore QN-1's original dates, so its dates stay as they were saved.",
+      'error',
+    )
   })
 
   it('says a Done task without dates has nothing to plan, starting no session and keeping the open one', async () => {

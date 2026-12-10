@@ -26,6 +26,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Toggle } from '@/components/ui/toggle'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { closeQuestion, currentQuestion } from '@/lib/discardQuestion'
 import { focusAround } from '@/lib/focusWhenGone'
 import { UnsentScopeContext } from '@/lib/leaveGuard'
 import { REVEAL_MS } from '@/lib/reveal'
@@ -351,10 +352,15 @@ function Roadmap({
   /* The planning session's task and the answers to its date changes, so
      Confirm says it was planned only once every change saved. */
   const plannedWrites = useRefR<{ id: string; writes: Promise<boolean>[] } | null>(null)
-  /* Sends a task's new dates, and keeps the answer when it is the session's. */
+  // the weeks the session last sent for its task (the planning lease)
+  const [sessionSent, setSessionSent] = useStateR<{ start: number; end: number } | null>(null)
+  /* Sends a task's new dates, and keeps the answer and the weeks when it
+     is the session's. */
   const sendDates = (id, patch) => {
     const saved = P.updateIssue(id, patch)
-    if (plannedWrites.current?.id === id) plannedWrites.current.writes.push(saved)
+    if (plannedWrites.current?.id !== id) return
+    plannedWrites.current.writes.push(saved)
+    setSessionSent({ start: patch.start, end: patch.end })
   }
   const noteFit = (s: PlanSession, found: boolean) => {
     if (s.noFit === !found) return
@@ -1174,18 +1180,30 @@ function Roadmap({
     plannedWrites.current = null
     // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
-    if (s && it && !P.isGroup(it)) P.updateIssue(s.issueId, restoreWeekDates(s.orig))
+    if (s && it && !P.isGroup(it))
+      void P.updateIssue(s.issueId, restoreWeekDates(s.orig)).then((restored) => {
+        if (!restored)
+          window.showToast?.(
+            `Qivo could not restore ${it.key}'s original dates, so its dates stay as they were saved.`,
+            'error',
+          )
+      })
     setSession(null)
   }
   /* The planning lease: while the session's task has other dates than at
-     its start, the person's move that hides the Roadmap asks first. A
-     group's Cancel restores nothing, so it asks nothing. Every date is
-     saved as it changes, so the lease is only the page's (UnsentScope),
-     with no browser warning as the tab closes or reloads (lib/leaveGuard
-     holdUnsaved). */
+     its start, the person's move that hides the Roadmap asks first. It
+     holds only while the task has the weeks the session last sent, as
+     another person's move or a new week grid is not the session's to
+     confirm or undo; a refused write takes its weeks back, and the lease
+     with them. A group's Cancel restores nothing, so it asks nothing. Every
+     date is saved as it changes, so the lease is only the page's
+     (UnsentScope), with no browser warning as the tab closes or reloads
+     (lib/leaveGuard holdUnsaved). */
   const unsentPage = useContextR(UnsentScopeContext)
   const changedKey = (() => {
-    if (!session || !sessionModel || P.isGroup(sessionModel)) return null
+    if (!session || !sessionModel || !sessionSent || P.isGroup(sessionModel)) return null
+    if (sessionModel.start !== sessionSent.start || sessionModel.end !== sessionSent.end)
+      return null
     const now = captureWeekDates(sessionModel)
     const same = now.start === session.orig.start && now.end === session.orig.end
     return same ? null : sessionModel.key
@@ -1204,6 +1222,10 @@ function Roadmap({
         title: `Confirm your planned dates for ${changedKey}?`,
         body: 'Planning ends when you leave this Roadmap. Discard restores the original dates.',
         keep: 'Keep planning',
+        among: (verb) =>
+          verb
+            ? `${verb} also confirms your planned dates for ${changedKey}. Discard restores the original dates.`
+            : `Discard also restores the original dates of ${changedKey}.`,
       },
     })
   }, [unsentPage, changedKey, discardPlan, confirmPlan])
@@ -1480,6 +1502,7 @@ function Roadmap({
     const wasUnscheduled = it.start == null
     const orig = captureWeekDates(it)
     plannedWrites.current = { id: it.id, writes: [] }
+    setSessionSent(null)
     // give an unscheduled issue a provisional bar to plan (due-capped, like the
     // Plan pickers); auto-fit refines its end once the workload arrives
     if (wasUnscheduled) {
@@ -1502,6 +1525,9 @@ function Roadmap({
     }
     sessionRef.current = started
     setSession(started)
+    // a question open about the page asks about the session this one
+    // replaced, which ends as above
+    if (unsentPage && currentQuestion()?.scopes.includes(unsentPage)) closeQuestion()
     // Pan to the (possibly just placed) bar and center it. Consuming earlier
     // changes focusPlan and cancels these frames in the effect cleanup
     // before the task can be scrolled into view.
