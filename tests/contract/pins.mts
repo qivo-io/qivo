@@ -6,5 +6,5 @@
  * If a tool's wire bytes ever change deliberately, regenerate BOTH pins there
  * first — this file only mirrors them. */
 
-export const SHA_TOOLS_LEGACY = '003c10dfbe1aab118ede84794f5460c43037bb22d2e1269e603561e8f5fede19'
-export const SHA_TOOLS_MODERN = 'f8d73f60e5f31a6a670d0371d7431183f0d6986d325c091972af682d3f0d5d9f'
+export const SHA_TOOLS_LEGACY = '84ae0c8ddcffddd8304a39c69b292aa45a28ebe688c4cf5664f8c0885cf6ae11'
+export const SHA_TOOLS_MODERN = 'c7fb001be10dde357532234db15612276a9a573d1095d0339fc7372a0f742166'

@@ -28,7 +28,7 @@ import {
   MACHINE_INBOX_LIST,
   mcpUpdateInbox,
 } from '../machine/discussion'
-import { pretty } from '../machine/shared'
+import { toolText } from '../machine/shared'
 import { TRASH_BUDGET } from '../model/deletedItems'
 import { itemEdits, REKEY } from '../model/inboxItems'
 import { INBOX_LIST, INBOX_PAGE } from '../model/inboxPage'
@@ -994,7 +994,7 @@ type Measured = Awaited<ReturnType<typeof measuredPage>>
  * refuse the call. */
 function logged(label: string, r: Measured): Measured {
   const restBytes = JSON.stringify(r.answer).length
-  const mcpBytes = pretty(r.answer).length
+  const mcpBytes = toolText(r.answer).length
   console.log(
     `${label}: ${r.answer.items.length} items, ${r.ranges} ranges, ${r.documents} documents, ` +
       `${Math.round(r.bytes / 1024)} KB read, ${r.answer.next_cursor === null ? 'the end' : 'a cursor'}, ` +

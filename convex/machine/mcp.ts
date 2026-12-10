@@ -177,10 +177,10 @@ import {
   offsetSent,
   MCP_PROVENANCE as PROVENANCE,
   pageLimit,
-  pretty,
   quotedNames,
   readBody,
   shownName,
+  toolText,
   WRITE_CONFLICT,
   WRITE_CONFLICT_RETRY_AFTER,
 } from './shared'
@@ -245,7 +245,7 @@ type ToolInput = Principal & {
   args: Record<string, unknown>
 }
 
-/** One MCP tool. `run` answers the already pretty-printed result text. */
+/** One MCP tool. `run` answers the result text, already stringified. */
 type McpTool = MachineEntry<ToolInput, string> & { def: ToolDef }
 
 export const TOOLS: McpTool[] = [
@@ -530,7 +530,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'list_tasks',
       title: 'List tasks',
-      description: `Tasks you can see, optionally filtered, oldest first by creation. \`is_group: true\` identifies a parent whose stored status is dormant; status filters exclude groups. Every task identifies its reporter (\`reporter_id\`, \`reporter_name\`), assignee (\`assignee_id\`, \`assignee_name\`) and reviewer (\`reviewer_id\`, \`reviewer_name\`); while a task is in \`review\` with a reviewer set, it is the reviewer's to act on, and \`owner_id\` names whose work it is. A group's \`progress\` counts the done and total tasks without subtasks under it, \`delay\` is the app's projected delay when the task's project tracks it, \`unavailable\` where the page could not read the owner's other work (get_task reads it for one task), and \`last_comment_at\` is when a task was last commented on. \`project\` accepts a project number, a key like ENC, or a uuid; a meta project includes its sub-projects. \`status\` takes one status or a list. \`search\` matches every whitespace-separated fragment across task ID, title, description, status, priority, assignee name and label names, case-insensitively and in any order. The answer is \`{next_cursor, tasks}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` tasks (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listTasks.max}), even none. \`offset\` is refused unless 0. Active tasks only by default. \`archived: true\` lists archived tasks instead, most recently archived first, and needs \`project\`, which then includes all its sub-projects you can read, archived ones too; to cover them all, name each top-level project that \`list_projects\` pages, with and without \`archived: true\`. Tasks in an ARCHIVED PROJECT are left out of active lists unless \`project\` names that project. Archiving a project and archiving a task are separate things, and only the second has a flag here.`,
+      description: `Tasks you can see, optionally filtered, oldest first by creation. Each row leaves out the task's \`description\` unless you pass \`include_description: true\`, and \`get_task\` gives one task's full text. \`is_group: true\` identifies a parent whose stored status is dormant; status filters exclude groups. Every task identifies its reporter (\`reporter_id\`, \`reporter_name\`), assignee (\`assignee_id\`, \`assignee_name\`) and reviewer (\`reviewer_id\`, \`reviewer_name\`); while a task is in \`review\` with a reviewer set, it is the reviewer's to act on, and \`owner_id\` names whose work it is. A group's \`progress\` counts the done and total tasks without subtasks under it, \`delay\` is the app's projected delay when the task's project tracks it, \`unavailable\` where the page could not read the owner's other work (get_task reads it for one task), and \`last_comment_at\` is when a task was last commented on. \`project\` accepts a project number, a key like ENC, or a uuid; a meta project includes its sub-projects. \`status\` takes one status or a list. \`search\` matches every whitespace-separated fragment across task ID, title, description, status, priority, assignee name and label names, case-insensitively and in any order. The answer is \`{next_cursor, tasks}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` tasks (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listTasks.max}), even none. \`offset\` is refused unless 0. Active tasks only by default. \`archived: true\` lists archived tasks instead, most recently archived first, and needs \`project\`, which then includes all its sub-projects you can read, archived ones too; to cover them all, name each top-level project that \`list_projects\` pages, with and without \`archived: true\`. Tasks in an ARCHIVED PROJECT are left out of active lists unless \`project\` names that project. Archiving a project and archiving a task are separate things, and only the second has a flag here.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -575,6 +575,9 @@ export const TOOLS: McpTool[] = [
           archived: {
             type: 'boolean',
           },
+          include_description: {
+            type: 'boolean',
+          },
           limit: {
             type: 'integer',
             minimum: LIMITS.listTasks.min,
@@ -605,6 +608,7 @@ export const TOOLS: McpTool[] = [
           owner_id?: string
           search?: string
           archived?: boolean
+          include_description?: boolean
           limit?: number
           offset?: number
           cursor?: string
@@ -1441,7 +1445,7 @@ function pickArgs(tool: ToolDef, raw: unknown): Record<string, unknown> {
  * answer as its own 401 sentence. */
 
 export type McpHeaders = { get(name: string): string | null }
-/* Returns the tool result ALREADY 2-space-pretty-printed (the deployed
+/* Returns the tool result ALREADY stringified as compact JSON (the deployed
  * `text()` bytes). Stringification happens INSIDE the internal fn, before the
  * function-boundary crossing: Convex canonically SORTS object keys in values
  * that cross it, and the deployed projections' key order is the wire. */
@@ -1811,7 +1815,7 @@ const mustWrite = async (ctx: QueryCtx, me: Caller, projectId: string): Promise<
   if (!(await hasProjectLevel(ctx, me, projectId, 'user'))) throw noWrite()
 }
 
-/* The deployed `text()` body is machine/shared.ts pretty, stringified INSIDE
+/* The deployed `text()` body is machine/shared.ts toolText, stringified INSIDE
  * the function so the projections' insertion key order survives the Convex
  * value boundary (which sorts object keys). Every fn below returns these
  * bytes. */
@@ -1831,7 +1835,7 @@ export const getMe = internalQuery({
   args: { callerId: v.string(), access: vCredentialAccess, credential: vEventOwner },
   handler: async (ctx, { callerId, access, credential }): Promise<string> => {
     const me = await asMachineCaller(ctx, callerId, access)
-    return pretty(await meCore(ctx, me, access, credential))
+    return toolText(await meCore(ctx, me, access, credential))
   },
 })
 
@@ -1851,7 +1855,7 @@ export const listTeams = internalQuery({
   args: { callerId: v.string(), access: vCredentialAccess, ...vNamedPaging },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
-    return pretty(await teamPage(ctx, me, namedPaging(LIMITS.listTeams, 'teams', a)))
+    return toolText(await teamPage(ctx, me, namedPaging(LIMITS.listTeams, 'teams', a)))
   },
 })
 
@@ -1865,7 +1869,7 @@ export const listTeamMembers = internalQuery({
     const paging = namedPaging(LIMITS.listTeamMembers, 'team members', a)
     const team = await orgTeam(ctx, me, a.team_id)
     if (team === null) throw mcpTeamMissing(a.team_id)
-    return pretty(await memberPage(ctx, me, team, paging))
+    return toolText(await memberPage(ctx, me, team, paging))
   },
 })
 
@@ -1881,7 +1885,7 @@ export const listProjects = internalQuery({
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
     const paging = namedPaging(LIMITS.listProjects, 'projects', a)
-    return pretty(
+    return toolText(
       await projectPage(ctx, me, a.access, { ...paging, archived: a.archived === true }),
     )
   },
@@ -1893,7 +1897,7 @@ export const listUsers = internalQuery({
   args: { callerId: v.string(), access: vCredentialAccess, ...vNamedPaging },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
-    return pretty(await userPage(ctx, me, namedPaging(LIMITS.listUsers, 'users', a)))
+    return toolText(await userPage(ctx, me, namedPaging(LIMITS.listUsers, 'users', a)))
   },
 })
 
@@ -1917,7 +1921,7 @@ export const listProjectUsers = internalQuery({
     if (target === null || !(await seesProject(ctx, me, target))) {
       throw notFound(`project "${a.project}" not found (or not visible to you)`)
     }
-    return pretty(await projectUserPage(ctx, me, target, paging))
+    return toolText(await projectUserPage(ctx, me, target, paging))
   },
 })
 
@@ -1945,7 +1949,7 @@ export const updateUser = internalMutation({
       hours: plannable_hours,
       expected,
     })
-    return pretty(userJson(fresh))
+    return toolText(userJson(fresh))
   },
 })
 
@@ -1953,7 +1957,8 @@ export const updateUser = internalMutation({
  * archived tasks, as `{next_cursor, tasks}`, paged with `cursor`
  * (lib/activeTaskPage.ts listActiveIssuesCore, lib/core.ts
  * listArchivedIssuesCore), and refuses any `offset` but 0 (shared.ts
- * offsetSent). */
+ * offsetSent). Its rows carry `description` only with
+ * `include_description: true`. */
 export const listIssues = internalQuery({
   args: {
     callerId: v.string(),
@@ -1966,6 +1971,7 @@ export const listIssues = internalQuery({
     owner_id: v.optional(v.string()),
     search: v.optional(v.string()),
     archived: v.optional(v.boolean()),
+    include_description: v.optional(v.boolean()),
     limit: v.optional(v.number()),
     offset: v.optional(v.number()),
     cursor: v.optional(v.string()),
@@ -1994,7 +2000,12 @@ export const listIssues = internalQuery({
       stars: false, // MCP has no wildcard, so a literal `*` must not widen
       limit: pageLimit(LIMITS.listTasks, a.limit),
     }
-    const view = { surface: 'mcp', cat, readable } as const
+    const view = {
+      surface: 'mcp',
+      cat,
+      readable,
+      description: a.include_description === true,
+    } as const
     // naming a LIVE meta asks for its active tasks as it stands, so a
     // sub-project archived out of it stays out; naming an archived one asks
     // for it as it was put away, and everything under it comes (0106).
@@ -2014,7 +2025,7 @@ export const listIssues = internalQuery({
         view,
       )
       // the cursor first, so a truncated tool result still shows it
-      return pretty({ next_cursor: page.next, tasks: page.rows })
+      return toolText({ next_cursor: page.next, tasks: page.rows })
     }
     const page = await listArchivedIssuesCore(
       ctx,
@@ -2023,7 +2034,7 @@ export const listIssues = internalQuery({
       view,
     )
     // the cursor first, so a truncated tool result still shows it
-    return pretty({
+    return toolText({
       next_cursor: page.next === null ? null : await archiveCursorText(page.next, req.project),
       tasks: page.rows,
     })
@@ -2040,7 +2051,7 @@ export const getIssue = internalQuery({
   handler: async (ctx, { callerId, access, today, ref }) => {
     const me = await asMachineCaller(ctx, callerId, access)
     const issue = await mustFindIssue(ctx, me, ref)
-    return pretty(await taskOut(ctx, issue, { surface: 'mcp', me, today }))
+    return toolText(await taskOut(ctx, issue, { surface: 'mcp', me, today }))
   },
 })
 
@@ -2067,7 +2078,7 @@ export const listComments = internalQuery({
     const names = await commentNames(ctx, me, rows)
     const out = []
     for (const c of rows) out.push(await commentOut(ctx, c, { surface: 'mcp', names }))
-    return pretty(out)
+    return toolText(out)
   },
 })
 
@@ -2085,7 +2096,7 @@ export const addComment = internalMutation({
     // read 'New comment'. There is deliberately NO activity row, because the
     // comment IS its own feed entry on the discussion spine.
     const comment = await postComment(ctx, { issue, author: me, body: text, now })
-    return pretty({ id: comment.id, task: issueKey(issue.num), created_at: now })
+    return toolText({ id: comment.id, task: issueKey(issue.num), created_at: now })
   },
 })
 
@@ -2178,7 +2189,7 @@ export const createIssue = internalMutation({
       now,
       machine: { provenance: PROVENANCE },
     })
-    return pretty({ id: row.id, key: issueKey(row.num) })
+    return toolText({ id: row.id, key: issueKey(row.num) })
   },
 })
 
@@ -2303,7 +2314,7 @@ export const updateIssue = internalMutation({
     if (toggles) updated.push('archived_at')
     if (updated.length === 0) {
       if (a.archived !== undefined)
-        return pretty({ id: issue.id, key: issueKey(issue.num), updated: [] })
+        return toolText({ id: issue.id, key: issueKey(issue.num), updated: [] })
       throw badRequest('no fields to update')
     }
     // machine pre-check: fires on ANY non-null value, not only on change —
@@ -2347,7 +2358,7 @@ export const updateIssue = internalMutation({
       // the answer names the task and the fields it changed, and reads nothing
       answerReadsSubtasks: false,
     })
-    return pretty({ id: issue.id, key: issueKey(issue.num), updated })
+    return toolText({ id: issue.id, key: issueKey(issue.num), updated })
   },
 })
 
@@ -2376,7 +2387,7 @@ export const deleteIssue = internalMutation({
       provenance: PROVENANCE,
       via,
     })
-    return pretty({ deleted: true, key: issueKey(issue.num) })
+    return toolText({ deleted: true, key: issueKey(issue.num) })
   },
 })
 
@@ -2409,7 +2420,7 @@ export const setTaskLink = internalMutation({
           })
         ).added
       : (await removeLinkCore(ctx, { me, a: issue, b: other, kind: a.kind })) > 0
-    return pretty({
+    return toolText({
       key: issueKey(issue.num),
       other: issueKey(other.num),
       kind: a.kind,
@@ -2426,7 +2437,7 @@ export const listLabels = internalQuery({
   args: { callerId: v.string(), access: vCredentialAccess, ...vNamedPaging },
   handler: async (ctx, a): Promise<string> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
-    return pretty(await labelPage(ctx, me, namedPaging(LIMITS.listLabels, 'labels', a)))
+    return toolText(await labelPage(ctx, me, namedPaging(LIMITS.listLabels, 'labels', a)))
   },
 })
 
@@ -2464,7 +2475,7 @@ export const setLabel = internalMutation({
         now,
         provenance: PROVENANCE,
       })
-      return pretty({ ...labelJson(label), created: true })
+      return toolText({ ...labelJson(label), created: true })
     }
     assertLabelManager(me)
     const label = await findLabel(ctx, me.org_id, a.label)
@@ -2477,7 +2488,7 @@ export const setLabel = internalMutation({
       color: a.color,
       expected: a.expected,
     })
-    return pretty({ ...labelJson(after), created: false })
+    return toolText({ ...labelJson(after), created: false })
   },
 })
 

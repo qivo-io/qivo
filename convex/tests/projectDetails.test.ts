@@ -40,7 +40,7 @@ import {
   projectRead,
   restUpdateProject,
 } from '../machine/projects'
-import { pretty } from '../machine/shared'
+import { toolText } from '../machine/shared'
 import { MILESTONE_READ } from '../model/milestones'
 import { PICKERS } from '../model/pickers'
 import { UNKEYED_MOST } from '../model/projectSettings'
@@ -944,7 +944,7 @@ async function measuredUsers(t: T, me: Doc<'profiles'>, project: Doc<'projects'>
     const { out, read } = await measured(t, (ctx) =>
       projectUserPage(ctx, me, project, { limit, cursor }),
     )
-    reads.push({ ...read, rows: out.users.length, answer: pretty(out).length })
+    reads.push({ ...read, rows: out.users.length, answer: toolText(out).length })
     rows += out.users.length
     if (out.next_cursor === null) return { reads, rows }
     cursor = out.next_cursor
@@ -1099,7 +1099,7 @@ describe('reads at the design size', () => {
     show(
       'case 1, the details',
       detail.read,
-      `, ${(pretty(detail.out).length / 1024).toFixed(1)} KB as MCP text`,
+      `, ${(toolText(detail.out).length / 1024).toFixed(1)} KB as MCP text`,
     )
     const patch = await measured(t, (ctx) =>
       (

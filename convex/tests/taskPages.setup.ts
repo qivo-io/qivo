@@ -5,7 +5,7 @@
 import type { FunctionArgs } from 'convex/server'
 import { internal } from '../_generated/api'
 import { ACTIVE_PAGE, ACTIVE_RESERVE } from '../lib/activeTaskPage'
-import type { McpIssueOut, RestIssueJson } from '../lib/core'
+import type { McpListRow, RestIssueJson } from '../lib/core'
 import { type T, TODAY } from './helpers.setup'
 
 /** A page as both surfaces answer it. */
@@ -26,7 +26,7 @@ export const restPage = (t: T, args: RestArgs): Promise<Page<RestIssueJson>> =>
   t.query(internal.machine.rest.listIssues, { today: TODAY, ...args })
 
 /** One page of MCP list_tasks, parsed. */
-export const mcpPage = async (t: T, args: McpArgs): Promise<Page<McpIssueOut>> =>
+export const mcpPage = async (t: T, args: McpArgs): Promise<Page<McpListRow>> =>
   JSON.parse(await t.query(internal.machine.mcp.listIssues, { today: TODAY, ...args }))
 
 /** Every page of a list from the first, the rows in the order they came,

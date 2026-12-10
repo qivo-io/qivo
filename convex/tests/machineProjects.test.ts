@@ -43,7 +43,7 @@ import {
   projectRead,
   restUpdateProject,
 } from '../machine/projects'
-import { pretty } from '../machine/shared'
+import { toolText } from '../machine/shared'
 import { PROJECT_NAV } from '../model/projectNavReads'
 import { SHAPES } from './accessShapes.setup'
 import {
@@ -1221,7 +1221,7 @@ async function measuredPages(t: T, me: Doc<'profiles'>, ask: Omit<ListAsk, 'curs
       rows: out.projects.length,
       next: out.next_cursor !== null,
       bytes: JSON.stringify(out).length,
-      mcpBytes: pretty(out).length,
+      mcpBytes: toolText(out).length,
     })
     rows.push(...out.projects)
     if (out.next_cursor === null) return { pages, rows }

@@ -425,6 +425,19 @@ description says so. The tool takes the same arguments, so a client holding
 the older catalogue keeps working, but its model reads the old figure until
 the client refreshes its tool list.
 
+Later in December 2026 `list_tasks` rows stopped holding `description`, and
+the tool gained `include_description`. With `include_description: true` the
+rows hold it as before, and `get_task` still answers one task's full text.
+A `search` still matches the text. At the same time every tool's result
+became compact JSON, without the line breaks and indentation it had. It
+holds the same values with the same keys in the same order, so a client
+that parses the JSON needs no change, but code that compared or cut the
+text as printed must. A client holding the older catalogue gets rows
+without `description`. Code that read `description` from `list_tasks` rows
+must pass `include_description: true` or call `get_task` for the task, and
+its model learns about the argument only after the client refreshes its
+tool list (see [Task results](#task-results)).
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -1436,7 +1449,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `list_teams` | One page of the teams in your organization, as `{next_cursor, teams}`, each `{id, name, member_count}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). `member_count` is `null` for a moment while Qivo counts the team, never `0` for a count it does not have. Teams group users for project sharing and administration. A team's project grants are in `get_project`, and `list_project_users` shows who has access through them. Neither project type has an owning team (renamed from `list_workspaces` by migration 0078). See [Teams](#teams) |
 | `list_team_members` | One page of the members of `team_id`, as `{next_cursor, team, members}`, each member `{id, name, leader}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor`. `team` is the team as `list_teams` lists it, its `member_count` the whole team's whatever the search. See [Teams](#teams) |
 | `list_projects` | One page of the projects (meta + sub) you can see, `{next_cursor, projects}`, in tree order, each with its durable `num`; both types have a lead and a nullable legacy `team_id` that is `null` for new rows, while team sharing remains explicit access; ACTIVE ones by default; `archived: true` lists the ones that have been put away instead (0106). `search` finds projects by their own name or key; follow `next_cursor` until it is `null`. Each row has `archived` and your `access` (`read`, `write`) on that project, as REST's rows do. See [Projects, access and milestones](#projects-access-and-milestones) |
-| `list_tasks` | Filter by `project` (number/key/uuid; metas include their subs), `status` (one status or a list of them), `priority`, `assignee_id`, `owner_id`, `search` (all word fragments across the fields the app's task filter searches: task ID, title, description, status name except on a task with subtasks, priority name, assignee name and label names; case-insensitive and in any order; `*` stays literal), `limit` (50 by default, at most 200) and `cursor`; every result includes reporter, assignee, reviewer and owner. `assignee_id` matches the stored assignee, also while a reviewer owns the task; `owner_id` matches whose work it is, the reviewer while the task is in review with one and the assignee otherwise. Every result also has `progress` (for a group, the done and total tasks without subtasks under it), `delay` (the app's projected delay when the task's project tracks it, `unavailable` when Qivo did not read the owner's other work) and `last_comment_at`. Answers `{next_cursor, tasks}`; pass `next_cursor` back as `cursor` until it is `null`, even after a short or empty page. `offset` is refused unless `0`. Active tasks only by default, oldest first by creation. `archived: true` lists archived tasks instead (0070), one `project` at a time with all its sub-projects you can read (see [Task results](#task-results)). Tasks in an ARCHIVED PROJECT are left out of active lists unless `project` names that project (0106). That is a different axis, and the one without a flag |
+| `list_tasks` | Filter by `project` (number/key/uuid; metas include their subs), `status` (one status or a list of them), `priority`, `assignee_id`, `owner_id`, `search` (all word fragments across the fields the app's task filter searches: task ID, title, description, status name except on a task with subtasks, priority name, assignee name and label names; case-insensitive and in any order; `*` stays literal), `limit` (50 by default, at most 200) and `cursor`; every result includes reporter, assignee, reviewer and owner. A row leaves out the task's `description` unless the call passes `include_description: true`; `get_task` answers one task's full text. `assignee_id` matches the stored assignee, also while a reviewer owns the task; `owner_id` matches whose work it is, the reviewer while the task is in review with one and the assignee otherwise. Every result also has `progress` (for a group, the done and total tasks without subtasks under it), `delay` (the app's projected delay when the task's project tracks it, `unavailable` when Qivo did not read the owner's other work) and `last_comment_at`. Answers `{next_cursor, tasks}`; pass `next_cursor` back as `cursor` until it is `null`, even after a short or empty page. `offset` is refused unless `0`. Active tasks only by default, oldest first by creation. `archived: true` lists archived tasks instead (0070), one `project` at a time with all its sub-projects you can read (see [Task results](#task-results)). Tasks in an ARCHIVED PROJECT are left out of active lists unless `project` names that project (0106). That is a different axis, and the one without a flag |
 | `get_project` | One `project` (number/key/uuid) you read or manage, as the `list_projects` row plus `lead_id`, `lead_name`, `review_hours` (its own, `null` when it uses its parent's or the default), `effective_review_hours`, `track_delay`, `completion` (how much of the project is Done: its active tasks without subtasks and how many of them are Done, `status: "counting"` for a moment after any project is archived or restored, or `status: "unavailable"` in a project with very many sub-projects or one you manage without reading), the first 50 of the top-level project's `milestones` (`null` for a project you manage without reading) and of its own `grants`, each list with its cursor (`milestones_next_cursor`, `user_grants_next_cursor`, `team_grants_next_cursor`) that `list_project_related` continues. See [Projects, access and milestones](#projects-access-and-milestones) |
 | `list_project_related` | One page of one of a `project`'s lists, which `list` names: `milestones`, `user_grants` or `team_grants`, as `{next_cursor, <list>}`, with `limit` (50 by default, at most 200) and `cursor`, such as `get_project`'s `user_grants_next_cursor`. Milestones are the top-level project's by date; grants are the project's own by name, each with its `level`. See [Projects, access and milestones](#projects-access-and-milestones) |
 | `create_project` | Create a top-level project from `name` (at most 80 characters), or with `parent` (number/key/uuid) a sub-project; optional `lead_id` (you by default) and `description`. Answers like `get_project` |
@@ -2251,9 +2264,12 @@ because the projected week rests on that work. `unavailable` arrived on
 `null` when it has none. Editing a comment does not change it, and deleting
 the newest one makes the one before it the newest.
 
-Each row's `description` and `last_comment_at` are one read each, besides
-the task. A `list_tasks` page whose rows do not all fit in one request ends
-early and answers a `next_cursor`, active and archived alike.
+A `list_tasks` row leaves out the task's `description` unless the call
+passes `include_description: true`, active and archived alike. `get_task`
+always holds it. A row's `last_comment_at` is one read besides the task,
+and with `include_description: true` so is its `description`. A
+`list_tasks` page whose rows do not all fit in one request ends early and
+answers a `next_cursor`, active and archived alike.
 
 `get_task` adds twelve fields, which name only tasks you can read:
 
@@ -2373,9 +2389,10 @@ large the organization is. A short or empty page is never the end of the
 list. Only a `null` `next_cursor` is. `limit` is 50 by default and may
 change from one page to the next, and one that is not a whole number from 1
 to 200 is refused with `limit must be a whole number of tasks from 1 to
-200.`, as on REST. Each row's `description` reads the task's description
-and its `last_comment_at` the task's newest comment, and a row whose parent
-is not on the page reads that parent. A row whose reads do not fit
+200.`, as on REST. With `include_description: true` each row's
+`description` reads the task's description. Each row's `last_comment_at`
+reads the task's newest comment, and a row whose parent is not on the page
+reads that parent. A row whose reads do not fit
 in the rest of a page ends the page before it, and the next page starts
 with it. The first task a page looks at always answers, so paging moves on.
 A group's row reads all of its active subtasks, so its dates and `progress`
@@ -2395,7 +2412,9 @@ them.
 
 A cursor works only for the organization, caller, project, filters and
 search it came from, whether you name the project by number, key or uuid. A
-changed filter or search starts a new list, from the first page. A cursor
+changed filter or search starts a new list, from the first page.
+`include_description` is no filter, so like `limit` it may change from one
+page to the next, and the list goes on with the same tasks. A cursor
 from REST's `GET /v1/tasks` does not continue on `list_tasks`, even with the
 same search, because a `*` in a REST search widens it and here it stays
 literal.
