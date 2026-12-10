@@ -133,7 +133,7 @@ const INSTRUCTIONS = [
   '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
   '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
   "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
-  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying.',
+  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token keeps the access it was created with, so making changes takes a new token created with Allow changes.',
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
 ].join('\n')
 
@@ -151,8 +151,8 @@ const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', vers
 
 /* sha256 of the current tools/list bytes (legacy data line, id 2; modern
  * whole body, id 3). */
-const SHA_TOOLS_LEGACY = '974a63ac79019d3f7867f33f9f58f0bf5570fa30303c4a2fddebf83c553f62ff'
-const SHA_TOOLS_MODERN = 'ab08187e8dd7c3ced9270fba0f3303de3513029173fe1d31840a8328387132f0'
+const SHA_TOOLS_LEGACY = '28ced6ac74be2e150f15cb7778d2702f8a4343c0dddffb376f81cee79538d2bb'
+const SHA_TOOLS_MODERN = '7650c0e302e99e1a2e8ea7909a9bf5b5a3bcb4efe2804c9a8b57dda24ebdb244'
 
 /* ----------------------------------------------------------------- fixture */
 

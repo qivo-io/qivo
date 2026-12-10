@@ -2047,7 +2047,7 @@ export const PROJECT_TOOLS: McpTool[] = [
       name: 'set_project_access',
       title: 'Set project access',
       description:
-        'Give one user (`user_id`) or one team (`team_id`) `user` or `viewer` access to a project, or with `level: null` remove it. `on_held_tasks` settles open tasks a removal hides from the people working on them: `leave` (the default; the result lists those you can see and counts the others in `hidden`), `keep_as_viewer`, or `{"reassign_to": user id or null}`. Needs managing the project, as its lead or an organization admin, and only a person may change access. ' +
+        'Give one user (`user_id`) or one team (`team_id`) `user` or `viewer` access to a project, or with `level: null` remove it. `on_held_tasks` settles open tasks a removal hides from the people working on them: `leave` (the default; the result lists those you can see and counts the others in `hidden`), `keep_as_viewer`, or `{"reassign_to": user id or null}`. Needs managing the project, as its lead or an organization admin, and only a person may change access; an agent\'s credential is refused whatever its role or grants. ' +
         EXPECTED_SENTENCE +
         ' Its `level` is the access get_project or list_project_related shows, null for none, and takes no removal.',
       inputSchema: {

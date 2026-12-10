@@ -505,18 +505,21 @@ ends with its access token, and one whose refresh token ran out and was
 deleted before then has none left. Connecting either again gives it renewal.
 
 Also in December 2026 the `instructions` lost their last line, which named
-the guide for agents at `https://qivo.io/skill.md`, and their line on
-statuses gained the names the app shows for them (see [Protocol
-revision](#protocol-revision)). The `body` of `add_comment` and
-`update_comment` gained a description that names the mention form that
+the guide for agents at `https://qivo.io/skill.md`. Their line on statuses
+gained the names the app shows for them, and their line on read-only
+credentials gained that a personal token keeps the access it was created
+with, so making changes takes a new token created with **Allow changes**
+(see [Protocol revision](#protocol-revision)). The `body` of `add_comment`
+and `update_comment` gained a description that names the mention form that
 notifies, `@[Name](user:<user id>)`. The `get_me` description now names
 `organization.week_start` and how it counts the days, `create_task` says
 that a parent loses its own `remaining_hours`, `set_following` says that it
-changes only your own following, and `get_task` gives the app's names for
-the delay statuses. The tools take the same arguments and answer the same
-way, so a client needs no change. A client reads the new instructions when
-it next connects, and its model reads the old descriptions until the client
-refreshes its tool list.
+changes only your own following, `get_task` gives the app's names for the
+delay statuses, and `set_project_access` says that an agent's credential
+is refused whatever its role or grants. The tools take the same arguments
+and answer the same way, so a client needs no change. A client reads the
+new instructions when it next connects, and its model reads the old
+descriptions until the client refreshes its tool list.
 
 ## Access model: the credential is a user
 
@@ -1285,8 +1288,8 @@ field. Clients such as Codex, Claude Code and VS Code hand it to their
 model. It is plain text in short lines. The first line says what Qivo
 is and how to list your own tasks in one call, and the lines after it give
 the rules that span tools, such as the statuses and the names the app shows
-for them, when `get_me` is needed, how lists page and which refusals are
-safe to send again. The first line holds at most 250
+for them, when `get_me` is needed, how lists page, which refusals are safe
+to send again and what a read-only personal token needs. The first line holds at most 250
 characters, because Codex shows only that much of it until the tools load,
 and the whole text stays well under the 4,096 characters Claude Code keeps.
 
@@ -1668,7 +1671,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `list_project_related` | One page of one of a `project`'s lists, which `list` names: `milestones`, `user_grants` or `team_grants`, as `{next_cursor, <list>}`, with `limit` (50 by default, at most 200) and `cursor`, such as `get_project`'s `user_grants_next_cursor`. Milestones are the top-level project's by date; grants are the project's own by name, each with its `level`. See [Projects, access and milestones](#projects-access-and-milestones) |
 | `create_project` | Create a top-level project from `name` (at most 80 characters), or with `parent` (number/key/uuid) a sub-project; optional `lead_id` (you by default) and `description`. Answers like `get_project` |
 | `update_project` | Change a project you manage, as its lead or an organization admin: `name` (at most 80 characters), `description`, `review_hours`, `track_delay`, `archived: true/false` to archive or restore it, and `lead_id` to hand over the lead (people only). An archive or restore and a rename in one call share one budget of 2,000 sub-projects and access entries (see [Limits](#limits)) and of the data one change can read; a project tree past that data is refused with `this project, or the top-level project above it, has sub-projects that hold more data than one change can read, so it cannot be archived or restored at once. Shorten the longest project names or descriptions there, or delete some of those sub-projects first.` and nothing changes. When a call that archives or restores and renames is refused on that budget, make the archive or restore and the rename two calls, which each get the whole budget. A top-level project that more people have among their favorites than one change can update is refused with `more people have this project among their favorites than one change can update, so it cannot be archived, restored or renamed at once. Contact support@qivo.io so we can help.` and nothing changes; one call that archives or restores and renames it updates each favorite once, so two calls would meet the same refusal. Answers like `get_project`. It takes no `archive_reason`, which only tasks take. `expected` holds what you last read of the fields it changes, `lead_id` as `get_project` shows it. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
-| `set_project_access` | Give one `user_id` or `team_id` `level` `user` or `viewer` on a `project`, or with `level: null` remove it, settling the open tasks it hides by `on_held_tasks`. People only, as the project's lead or an organization admin. With a level, `expected` holds the `level` you last read in `get_project`'s `grants` or `list_project_related`, `null` only when neither lists one with `list_project_related` followed until `next_cursor` is `null`; with `level: null` it is refused. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
+| `set_project_access` | Give one `user_id` or `team_id` `level` `user` or `viewer` on a `project`, or with `level: null` remove it, settling the open tasks it hides by `on_held_tasks`. People only, as the project's lead or an organization admin; an agent's credential is refused whatever its role or grants. With a level, `expected` holds the `level` you last read in `get_project`'s `grants` or `list_project_related`, `null` only when neither lists one with `list_project_related` followed until `next_cursor` is `null`; with `level: null` it is refused. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_milestone` | Add a milestone (`name` of at most 80 characters, `date`) to a `project`'s top-level project, or with `milestone` rename or move one; then `expected` holds the `name` and `date` you last read of the fields it changes. A top-level project holds at most one milestone a week. See [Projects, access and milestones](#projects-access-and-milestones) and [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_milestone` | Delete a `milestone` of a `project`. `expected` holds the `name` and `date` you last read, either or both. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_team` | Without `team_id`, create a team called `name` (at most 80 characters, organization admins only); with `team_id`, rename it (an organization admin or a leader of the team), and then `expected` holds the `name` you last read. Answers the team as `list_teams` lists it, `{id, name, member_count}`, with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
