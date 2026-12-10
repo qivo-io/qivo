@@ -2377,7 +2377,7 @@ are.
 ```json
 {
   "next_cursor": "…",
-  "tasks": [{ "id": "…uuid…", "key": "QN-3", "archived": false, "…": "…" }]
+  "tasks": [{ "id": "…uuid…", "key": "QN-3", "archived_at": null, "…": "…" }]
 }
 ```
 
