@@ -196,9 +196,14 @@ const numberOf = (raw: string | number): number =>
 /** A list's `limit`, the rows of one page, from a REST query parameter or an
  * MCP argument, checked against `range`, the list's registry entry (such as
  * LIMITS.listTasks, listWorkload or listUsers), and refused with its
- * sentence on both surfaces. Absent is DEFAULT_PAGE_SIZE. */
-export function pageLimit(range: Limit, raw: string | number | undefined): number {
-  return raw === undefined ? DEFAULT_PAGE_SIZE : limitedWhole(range, numberOf(raw))
+ * sentence on both surfaces. Absent is `fallback`, DEFAULT_PAGE_SIZE unless
+ * the list names another, as MCP list_tasks does. */
+export function pageLimit(
+  range: Limit,
+  raw: string | number | undefined,
+  fallback = DEFAULT_PAGE_SIZE,
+): number {
+  return raw === undefined ? fallback : limitedWhole(range, numberOf(raw))
 }
 
 /** Whether a list that pages with a cursor was sent an `offset` other than

@@ -93,7 +93,7 @@ answers a project they only manage with `access.read` `false`, completion
   subtasks, links, labels, attachments, comments, the inbox, following and
   archive/restore. The endpoint is
   `https://api.qivo.io/mcp`. Use the client's discovered tools and current
-  `tools/list` schemas for arguments. `list_tasks` defaults to 50 results and
+  `tools/list` schemas for arguments. `list_tasks` defaults to 25 results and
   allows at most 200, and refuses a `limit` outside 1 to 200 as REST does.
   It answers `{next_cursor, tasks}` for active and archived lists; pass
   `next_cursor` back as `cursor` until it is null, even after an empty page.

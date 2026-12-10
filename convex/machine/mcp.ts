@@ -90,7 +90,14 @@ import {
 } from '../lib/enums'
 import { badRequest, forbidden, notFound, type Refusal } from '../lib/functions'
 import { limitedText } from '../lib/limitRules'
-import { DEFAULT_PAGE_SIZE, grouped, LIMITS, serviceBusy, tooManyRequests } from '../lib/limits'
+import {
+  DEFAULT_PAGE_SIZE,
+  grouped,
+  LIMITS,
+  MCP_TASK_PAGE_SIZE,
+  serviceBusy,
+  tooManyRequests,
+} from '../lib/limits'
 import { utcToday } from '../lib/machineDelay'
 import { mcpResource, mcpResourceMetadata, OAUTH_SCOPES } from '../lib/oauth'
 import { answerAfterBody } from '../lib/requestBody'
@@ -559,7 +566,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'list_tasks',
       title: 'List tasks',
-      description: `Tasks you can see, optionally filtered, oldest first by creation. \`assignee_id\` and \`owner_id\` take a user id, or \`me\` for yourself, so \`assignee_id: "me"\` lists the tasks assigned to you. Each row leaves out the task's \`description\` unless you pass \`include_description: true\`, and \`get_task\` gives one task's full text. \`is_group: true\` identifies a parent whose stored status is dormant; status filters exclude groups. Every task identifies its reporter (\`reporter_id\`, \`reporter_name\`), assignee (\`assignee_id\`, \`assignee_name\`) and reviewer (\`reviewer_id\`, \`reviewer_name\`); while a task is in \`review\` with a reviewer set, it is the reviewer's to act on, and \`owner_id\` names whose work it is. A group's \`progress\` counts the done and total tasks without subtasks under it, \`delay\` is the app's projected delay when the task's project tracks it, \`unavailable\` where the page could not read the owner's other work (get_task reads it for one task), and \`last_comment_at\` is when a task was last commented on. \`project\` accepts a project number, a key like ENC, or a uuid; a meta project includes its sub-projects. \`status\` takes one status or a list. \`search\` matches every whitespace-separated fragment across task ID, title, description, status, priority, assignee name and label names, case-insensitively and in any order. The answer is \`{next_cursor, tasks}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` tasks (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listTasks.max}), even none. \`offset\` is refused unless 0. Active tasks only by default. \`archived: true\` lists archived tasks instead, most recently archived first, and needs \`project\`, which then includes all its sub-projects you can read, archived ones too; to cover them all, name each top-level project that \`list_projects\` pages, with and without \`archived: true\`. Tasks in an ARCHIVED PROJECT are left out of active lists unless \`project\` names that project. Archiving a project and archiving a task are separate things, and only the second has a flag here.`,
+      description: `Tasks you can see, optionally filtered, oldest first by creation. \`assignee_id\` and \`owner_id\` take a user id, or \`me\` for yourself, so \`assignee_id: "me"\` lists the tasks assigned to you. Each row leaves out the task's \`description\` unless you pass \`include_description: true\`, and \`get_task\` gives one task's full text. \`is_group: true\` identifies a parent whose stored status is dormant; status filters exclude groups. Every task identifies its reporter (\`reporter_id\`, \`reporter_name\`), assignee (\`assignee_id\`, \`assignee_name\`) and reviewer (\`reviewer_id\`, \`reviewer_name\`); while a task is in \`review\` with a reviewer set, it is the reviewer's to act on, and \`owner_id\` names whose work it is. A group's \`progress\` counts the done and total tasks without subtasks under it, \`delay\` is the app's projected delay when the task's project tracks it, \`unavailable\` where the page could not read the owner's other work (get_task reads it for one task), and \`last_comment_at\` is when a task was last commented on. \`project\` accepts a project number, a key like ENC, or a uuid; a meta project includes its sub-projects. \`status\` takes one status or a list. \`search\` matches every whitespace-separated fragment across task ID, title, description, status, priority, assignee name and label names, case-insensitively and in any order. The answer is \`{next_cursor, tasks}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` tasks (${MCP_TASK_PAGE_SIZE} by default, at most ${LIMITS.listTasks.max}), even none. \`offset\` is refused unless 0. Active tasks only by default. \`archived: true\` lists archived tasks instead, most recently archived first, and needs \`project\`, which then includes all its sub-projects you can read, archived ones too; to cover them all, name each top-level project that \`list_projects\` pages, with and without \`archived: true\`. Tasks in an ARCHIVED PROJECT are left out of active lists unless \`project\` names that project. Archiving a project and archiving a task are separate things, and only the second has a flag here.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -2060,7 +2067,7 @@ export const listIssues = internalQuery({
       owner: callerRef(a.owner_id, me.id)?.toLowerCase(),
       search: a.search,
       stars: false, // MCP has no wildcard, so a literal `*` must not widen
-      limit: pageLimit(LIMITS.listTasks, a.limit),
+      limit: pageLimit(LIMITS.listTasks, a.limit, MCP_TASK_PAGE_SIZE),
     }
     const view = {
       surface: 'mcp',
