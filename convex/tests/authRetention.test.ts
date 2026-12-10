@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
-import { AUTH_EXPIRY, REPLAY_HASH_KEEP_MS } from '../authRetention'
+import { AUTH_EXPIRY } from '../authRetention'
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from '../lib/oauth'
 import { newT, runInAuth, type T, uuid, withOrg } from './helpers.setup'
 
@@ -151,7 +151,12 @@ describe('the spent OAuth token cleanup', () => {
     t: T,
     model: 'oauthAccessToken' | 'oauthRefreshToken',
     profile: Doc<'profiles'>,
-    times: { expiresAt?: number; revoked?: number },
+    times: {
+      expiresAt?: number
+      revoked?: number | null
+      createdAt?: number
+      referenceId?: string
+    },
   ) =>
     runInAuth(t, (ctx) =>
       ctx.db.insert(model, {
@@ -168,7 +173,7 @@ describe('the spent OAuth token cleanup', () => {
       refresh: (await ctx.db.query('oauthRefreshToken').collect()).map((row) => row._id).sort(),
     }))
 
-  it('deletes expired tokens and refresh tokens revoked over an hour ago, and keeps the rest', async () => {
+  it('deletes expired access tokens and refresh tokens revoked over an hour ago, and keeps the rest', async () => {
     const t = newT()
     const f = await withOrg(t)
     await token(t, 'oauthAccessToken', f.user, { expiresAt: RUN - 1 })
@@ -178,7 +183,6 @@ describe('the spent OAuth token cleanup', () => {
       expiresAt: RUN + HOUR,
       revoked: RUN - 2 * HOUR,
     })
-    await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN - 1 })
     // rotated by a refresh two hours ago, so a revoked refresh token
     await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN + DAY, revoked: RUN - 2 * HOUR })
     const justRotated = await token(t, 'oauthRefreshToken', f.user, {
@@ -196,7 +200,74 @@ describe('the spent OAuth token cleanup', () => {
       refresh: [justRotated, liveRefresh, noExpiry].sort(),
     })
     expect(await runRows(t, 'expire_oauth_tokens')).toEqual([
-      { deleted: 3, before: new Date(RUN).toISOString() },
+      { deleted: 2, before: new Date(RUN).toISOString() },
+    ])
+  })
+
+  it('renews a refresh token past its stored expiry while its connection lasts, and deletes one whose connection was revoked, is gone or is not named', async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    /** An approved OAuth connection of `profile`, revoked at `revokedAt`
+     * when given. Answers its id. */
+    const connection = (revokedAt?: number) =>
+      t.run(async (ctx) => {
+        const id = uuid()
+        const at = new Date(RUN - 60 * DAY).toISOString()
+        await ctx.db.insert('oauth_connections', {
+          id,
+          authorization_hash: uuid(),
+          auth_user_id: f.user.auth_user_id as string,
+          profile_id: f.user.id,
+          org_id: f.org.id,
+          client_id: 'client',
+          client_name: 'Client',
+          resource: 'https://example.test/mcp',
+          requested_scopes: ['qivo:read', 'offline_access'],
+          scopes: ['qivo:read', 'offline_access'],
+          created_at: at,
+          authorization_expires_at: at,
+          approved_at: at,
+          ...(revokedAt === undefined ? {} : { revoked_at: new Date(revokedAt).toISOString() }),
+        })
+        return id
+      })
+    const live = await connection()
+    const revoked = await connection(RUN - DAY)
+    // issued 31 days before the run with the 30-day expiry an earlier
+    // release stored, which also left a token without a revocation time
+    // when its connection ended
+    const issued = RUN - 31 * DAY
+    const stored = { createdAt: issued, expiresAt: issued + 30 * DAY }
+    const renewed = await token(t, 'oauthRefreshToken', f.user, { ...stored, referenceId: live })
+    await token(t, 'oauthRefreshToken', f.user, { ...stored, referenceId: revoked })
+    // stored with null for no revocation time
+    await token(t, 'oauthRefreshToken', f.user, { ...stored, referenceId: revoked, revoked: null })
+    // its connection row deleted, as a profile removal does
+    await token(t, 'oauthRefreshToken', f.user, { ...stored, referenceId: uuid() })
+    await token(t, 'oauthRefreshToken', f.user, stored)
+    // of an ended connection, but within its stored expiry
+    const notYet = await token(t, 'oauthRefreshToken', f.user, {
+      createdAt: issued,
+      expiresAt: RUN + DAY,
+      referenceId: revoked,
+    })
+
+    await t.mutation(internal.authRetention.expireTokens, {})
+
+    const rows = await runInAuth(t, async (ctx) =>
+      (await ctx.db.query('oauthRefreshToken').collect()).map(({ _id, expiresAt }) => ({
+        _id,
+        expiresAt,
+      })),
+    )
+    expect(rows.sort((a, b) => a._id.localeCompare(b._id))).toEqual(
+      [
+        { _id: renewed, expiresAt: issued + 100 * 365 * DAY },
+        { _id: notYet, expiresAt: RUN + DAY },
+      ].sort((a, b) => a._id.localeCompare(b._id)),
+    )
+    expect(await runRows(t, 'expire_oauth_tokens')).toEqual([
+      { deleted: 4, before: new Date(RUN).toISOString() },
     ])
   })
 
@@ -206,7 +277,7 @@ describe('the spent OAuth token cleanup', () => {
     const f = await withOrg(t)
     for (let i = 0; i < 3; i++) {
       await token(t, 'oauthAccessToken', f.user, { expiresAt: RUN - DAY + i })
-      await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN - DAY + i })
+      await token(t, 'oauthRefreshToken', f.user, { expiresAt: RUN + DAY, revoked: RUN - DAY + i })
     }
     const live = await token(t, 'oauthAccessToken', f.user, { expiresAt: RUN + HOUR })
 
@@ -220,7 +291,7 @@ describe('the spent OAuth token cleanup', () => {
     ])
   })
 
-  it('deletes the hashes of refresh tokens used past their lifetime and a day, after the spent tokens', async () => {
+  it('deletes the hashes of refresh tokens used over 31 days ago, after the spent tokens', async () => {
     Object.assign(AUTH_EXPIRY, { tokens: 2 })
     const t = newT()
     const f = await withOrg(t)
@@ -235,12 +306,12 @@ describe('the spent OAuth token cleanup', () => {
       )
     const spent = await token(t, 'oauthAccessToken', f.user, { expiresAt: RUN - DAY })
     // used before the bound, the second a millisecond before it
-    await hash('refresh_token', RUN - REPLAY_HASH_KEEP_MS - DAY)
-    await hash('refresh_token', RUN - REPLAY_HASH_KEEP_MS - 1)
-    // still within its token's lifetime and the day after it, and a code's
+    await hash('refresh_token', RUN - 32 * DAY)
+    await hash('refresh_token', RUN - 31 * DAY - 1)
+    // used within 31 days, and a code's
     const kept = [
-      await hash('refresh_token', RUN - REPLAY_HASH_KEEP_MS + 60_000),
-      await hash('authorization_code', RUN - REPLAY_HASH_KEEP_MS - DAY),
+      await hash('refresh_token', RUN - 31 * DAY + 60_000),
+      await hash('authorization_code', RUN - 32 * DAY),
     ]
 
     await t.mutation(internal.authRetention.expireTokens, {})

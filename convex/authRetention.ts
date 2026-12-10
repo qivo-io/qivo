@@ -1,13 +1,15 @@
 /* Deletes the sign-in rows Better Auth never deletes on its own: sessions
  * that have expired, OAuth access and refresh tokens that protect nothing
- * any more, and the hashes Qivo keeps of used refresh tokens once those
- * tokens could no longer be accepted. Without this a login keeps every
- * session it ever let expire, since Better Auth deletes one only when its
- * cookie is presented again, and every MCP token refresh adds an access
- * token, a refresh token and a hash for good.
+ * any more, and the hashes Qivo keeps of used refresh tokens once they are
+ * 31 days old. Without this a login keeps every session it ever let expire,
+ * since Better Auth deletes one only when its cookie is presented again, and
+ * every MCP token refresh adds an access token, a refresh token and a hash
+ * for good. It also renews the stored expiry of a refresh token that an
+ * earlier release stored with a 30-day expiry, once that passed, while its
+ * connection lasts.
  *
  * Each nightly cron (crons.ts) starts a run with empty arguments, which
- * fixes the run's cutoff. A step that deleted a full page schedules the
+ * fixes the run's cutoff. A step that handled a full page schedules the
  * next. When the run deleted any, its last step writes one audit row with
  * the count, as the nightly jobs do (jobs.ts). Convex drops the calls a
  * failed step scheduled, so a failure ends the run, and the next night's
@@ -19,17 +21,20 @@
  * issued in the session before it expired and keeps the months the session
  * was used in (lib/sessionEnd.ts). Tokens go without a trigger, since
  * nothing else depends on them (betterAuth/oauth.ts deleteSpentTokens), and
- * so do the hashes (REPLAY_HASH_KEEP_MS).
+ * so do the hashes (REPLAY_HASH_KEEP_MS). A refresh token without a
+ * revocation time goes only when its connection ended
+ * (settleExpiredRefreshTokens).
  *
  * Each deleted session schedules one call that keeps its older months
  * (usage.ts keepSignIn), and a step of 1,000 token rows or hashes reads and
- * deletes only those rows. A night with nothing to delete is one call for
- * each job, reading one index entry for sessions and two for tokens and
- * hashes. At 10,000 organizations of about ten people, assuming each person
- * leaves about one session a week to expire and one in five refreshes an
- * MCP connection about ten times a day, a night deletes about 14,000
- * sessions in 140 steps with 14,000 month calls, and about 400,000 token
- * rows and 200,000 hashes in 600 steps, about 15,000 function calls a
+ * deletes or renews only those rows, with the connection of each refresh
+ * token past its stored expiry. A night with nothing to delete is one call
+ * for each job, reading one index range for sessions, four for tokens and
+ * one for hashes. At 10,000 organizations of about ten people, assuming
+ * each person leaves about one session a week to expire and one in five
+ * refreshes an MCP connection about ten times a day, a night deletes about
+ * 14,000 sessions in 140 steps with 14,000 month calls, and about 400,000
+ * token rows and 200,000 hashes in 600 steps, about 15,000 function calls a
  * night, or 450,000 a month. The hashes then hold about 31 days of
  * refreshes, about 6 million rows, where they grew without end before. */
 
@@ -37,6 +42,7 @@ import { createFunctionHandle, makeFunctionReference } from 'convex/server'
 import { type ObjectType, v } from 'convex/values'
 import { components, internal } from './_generated/api'
 import { internalMutation, type MutationCtx } from './_generated/server'
+import { byId } from './lib/db'
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS, OAUTH_REFRESH_TOKEN_TTL_SECONDS } from './lib/oauth'
 import { audit } from './model/admin'
 
@@ -51,29 +57,32 @@ export const AUTH_EXPIRY = {
    * (lib/authUser.ts) besides a module with no imports, so it stays small;
    * tests/authTriggers.test.ts pins what the trigger loads. */
   sessions: 100,
-  /** OAuth token rows and refresh token hashes one step deletes at most,
-   * far below Convex's read and write limits for one transaction. */
+  /** OAuth token rows and refresh token hashes one step deletes or renews
+   * at most, far below Convex's read and write limits for one transaction
+   * also when each is a refresh token whose connection the step reads. */
   tokens: 1000,
 }
 
 /** How long the hash of a used refresh token (oauth_credential_uses) is
- * kept after its use: as long as the token could still be accepted,
- * OAUTH_REFRESH_TOKEN_TTL_SECONDS from its issue, which came before its use,
- * plus a day. While it is kept, a replay of the token ends the whole grant
- * (oauthConnections.ts revokeReplay). Better Auth refuses a refresh token
- * that expired, and Qivo's adapter hides a used one (lib/oauthAdapter.ts),
- * so a replay after the nightly job deleted the hash is refused all the
- * same, but it no longer ends the grant. The job runs once a day, so a hash
- * lasts up to a day past this, and a client that refreshes at most once an
- * hour, as its access token runs out, keeps at most 32 × 24 = 768 hashes a
- * connection. A code's hash is kept for the connection's life, one an
+ * kept after its use: 31 days, whatever a refresh token's lifetime
+ * (lib/oauth.ts OAUTH_REFRESH_TOKEN_TTL_SECONDS), so that the hashes of a
+ * connection that keeps refreshing do not pile up. While it is kept, a
+ * replay of the token ends the whole grant (oauthConnections.ts
+ * revokeReplay). Qivo's adapter hides a used refresh token from Better Auth
+ * (lib/oauthAdapter.ts), and this job deletes its row on the first night
+ * after its use, so a replay after the job deleted the hash is refused all
+ * the same, but it no longer ends the grant. The job runs once a day, so a
+ * hash lasts up to a day past this, and a client that refreshes at most once
+ * an hour, as its access token runs out, keeps at most 32 × 24 = 768 hashes
+ * a connection. A code's hash is kept for the connection's life, one an
  * authorization. */
-export const REPLAY_HASH_KEEP_MS = (OAUTH_REFRESH_TOKEN_TTL_SECONDS + 86_400) * 1_000
+const REPLAY_HASH_KEEP_MS = 31 * 86_400_000
 
 const runArgs = {
-  // rows that ran out before this time, in ms, are deleted, a time fixed by
-  // the run's first step. A later value is ignored, so no call deletes a row
-  // that has not run out.
+  // rows that ran out before this time, in ms, are deleted, or renewed for a
+  // refresh token whose connection lasts, a time fixed by the run's first
+  // step. A later value is ignored, so no call deletes a row that has not run
+  // out.
   cutoff: v.optional(v.number()),
   // rows the run's earlier steps deleted
   deleted: v.optional(v.number()),
@@ -118,22 +127,33 @@ export const expireSessions = internalMutation({
 })
 
 /** One step of the nightly OAuth token cleanup. Empty arguments start a run.
- * Each step deletes up to AUTH_EXPIRY.tokens rows that protect nothing any
- * more: first access tokens and refresh tokens that expired before the
- * cutoff, and refresh tokens revoked an access token's lifetime before it
- * (betterAuth/oauth.ts deleteSpentTokens), then the hashes of refresh tokens
- * used REPLAY_HASH_KEEP_MS before it. The audit row counts both. Safe to run
- * twice or beside another run. */
+ * Each step handles up to AUTH_EXPIRY.tokens rows: first it deletes access
+ * tokens that expired before the cutoff and refresh tokens revoked an access
+ * token's lifetime before it (betterAuth/oauth.ts deleteSpentTokens), then
+ * it settles refresh tokens without a revocation time whose stored expiry
+ * passed before it (settleExpiredRefreshTokens), then it deletes the hashes
+ * of refresh tokens used REPLAY_HASH_KEEP_MS before it. The audit row counts
+ * the rows it deleted, not the refresh tokens it renewed. Safe to run twice
+ * or beside another run. */
 export const expireTokens = internalMutation({
   args: runArgs,
   handler: async (ctx, a): Promise<null> => {
     const cutoff = cutoffOf(a, Date.now())
-    let count: number = await ctx.runMutation(components.betterAuth.oauth.deleteSpentTokens, {
+    let left = AUTH_EXPIRY.tokens
+    let deleted = a.deleted ?? 0
+    const spent: number = await ctx.runMutation(components.betterAuth.oauth.deleteSpentTokens, {
       expiredBefore: cutoff,
       revokedBefore: cutoff - OAUTH_ACCESS_TOKEN_TTL_SECONDS * 1_000,
-      numItems: AUTH_EXPIRY.tokens,
+      numItems: left,
     })
-    if (count < AUTH_EXPIRY.tokens) {
+    left -= spent
+    deleted += spent
+    if (left > 0) {
+      const expired = await settleExpiredRefreshTokens(ctx, cutoff, left)
+      left -= expired.settled
+      deleted += expired.deleted
+    }
+    if (left > 0) {
       const hashes = await ctx.db
         .query('oauth_credential_uses')
         .withIndex('by_used', (q) =>
@@ -141,12 +161,12 @@ export const expireTokens = internalMutation({
             .eq('kind', 'refresh_token')
             .lt('used_at', new Date(cutoff - REPLAY_HASH_KEEP_MS).toISOString()),
         )
-        .take(AUTH_EXPIRY.tokens - count)
+        .take(left)
       for (const row of hashes) await ctx.db.delete(row._id)
-      count += hashes.length
+      left -= hashes.length
+      deleted += hashes.length
     }
-    const deleted = (a.deleted ?? 0) + count
-    if (count === AUTH_EXPIRY.tokens) {
+    if (left === 0) {
       await ctx.scheduler.runAfter(0, expireTokensRef, { cutoff, deleted })
       return null
     }
@@ -154,6 +174,37 @@ export const expireTokens = internalMutation({
     return null
   },
 })
+
+/** Settles up to `numItems` refresh tokens without a revocation time whose
+ * stored expiry passed before `cutoff`, and answers how many it settled and
+ * how many of those it deleted. The adapter renews a refresh token until its
+ * connection ends (lib/oauthAdapter.ts), so one of a connection that exists
+ * and is not revoked is kept, and its stored expiry becomes the one the
+ * adapter hands the provider. One whose connection is revoked or gone, or
+ * that names none, is deleted: an earlier release left such tokens without a
+ * revocation time when their connection ended, and claimIssuance refuses
+ * them. Each settled token leaves the range the next step reads. */
+async function settleExpiredRefreshTokens(ctx: MutationCtx, cutoff: number, numItems: number) {
+  const tokens = await ctx.runQuery(components.betterAuth.oauth.expiredRefreshTokens, {
+    expiredBefore: cutoff,
+    numItems,
+  })
+  const live: string[] = []
+  const ended: string[] = []
+  for (const token of tokens) {
+    const connection =
+      token.connectionId === null ? null : await byId(ctx, 'oauth_connections', token.connectionId)
+    if (connection && !connection.revoked_at) live.push(token.id)
+    else ended.push(token.id)
+  }
+  const deleted = await ctx.runMutation(components.betterAuth.oauth.settleExpiredRefreshTokens, {
+    ended,
+    live,
+    expiredBefore: cutoff,
+    lifetime: OAUTH_REFRESH_TOKEN_TTL_SECONDS * 1_000,
+  })
+  return { settled: tokens.length, deleted }
+}
 
 /** The one audit row of a run that deleted rows. */
 const auditRun = (

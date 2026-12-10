@@ -261,6 +261,7 @@ import type * as model_webhookQueue from "../model/webhookQueue.js";
 import type * as nameCopies from "../nameCopies.js";
 import type * as notifications from "../notifications.js";
 import type * as oauthAccess from "../oauthAccess.js";
+import type * as oauthConnectionEnd from "../oauthConnectionEnd.js";
 import type * as oauthConnections from "../oauthConnections.js";
 import type * as oauthRegistrations from "../oauthRegistrations.js";
 import type * as orgExport from "../orgExport.js";
@@ -555,6 +556,7 @@ declare const fullApi: ApiFromModules<{
   nameCopies: typeof nameCopies;
   notifications: typeof notifications;
   oauthAccess: typeof oauthAccess;
+  oauthConnectionEnd: typeof oauthConnectionEnd;
   oauthConnections: typeof oauthConnections;
   oauthRegistrations: typeof oauthRegistrations;
   orgExport: typeof orgExport;

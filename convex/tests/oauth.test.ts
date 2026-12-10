@@ -7,6 +7,7 @@ import { hashPassword } from 'better-auth/crypto'
 import { generateCodeChallenge } from 'better-auth/oauth2'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, components, internal } from '../_generated/api'
+import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
 import { createAuth } from '../auth'
 import * as adapter from '../betterAuth/adapter'
@@ -20,6 +21,7 @@ import { REMOVAL_BUDGET } from '../model/cascade'
 import { notifyIssueUpdate } from '../model/messages'
 import { deleteOrgStep } from '../model/orgDeletion'
 import { touch as touchConnection } from '../oauthAccess'
+import { CONNECTION_END } from '../oauthConnectionEnd'
 import {
   expectRefusal,
   flushWebhookEvents,
@@ -965,13 +967,18 @@ describe('OAuth provider and MCP integration', () => {
     }
   })
 
-  it('rejects scope expansion and preserves current project permissions', async () => {
+  it('rejects scope expansion, keeping the connection, and preserves current project permissions', async () => {
     const f = await fixture('viewer')
     const c = await connect(f, READ)
-    await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token, { scope: WRITE }), [
-      'invalid_scope',
-      'invalid_grant',
-    ])
+    for (const scope of [WRITE, 'qivo:read qivo:write'])
+      await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token, { scope }), [
+        'invalid_scope',
+      ])
+    const renewed = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    expect(renewed.scope.split(' ').sort()).toEqual(READ.split(' ').sort())
+    expect(await projectRows(await mcp(f, renewed.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
     const writeGrant = await connect(f, WRITE)
     const result = await toolResult(
       await mcp(f, writeGrant.access_token, 'create_task', {
@@ -1647,6 +1654,411 @@ describe('OAuth organization selection', () => {
   })
 })
 
+describe('OAuth renewal, which only ends with the connection', () => {
+  /** Renews `rounds` times from `token`, each round with the refresh token
+   * the round before issued, and lists projects with each access token.
+   * Answers the last round's tokens. */
+  async function renewals(
+    f: Fx,
+    clientId: string,
+    token: string,
+    rounds: number,
+    overrides: Record<string, string> = {},
+  ) {
+    let last: Tokens | undefined
+    for (let round = 0; round < rounds; round += 1) {
+      last = await tokens(await refresh(f, clientId, last?.refresh_token ?? token, overrides))
+      expect(await projectRows(await mcp(f, last.access_token, 'list_projects'))).toBeInstanceOf(
+        Array,
+      )
+    }
+    return last!
+  }
+  const sorted = (scope: string) => scope.split(' ').sort()
+
+  it.each([
+    {
+      client: 'a client that requests reading and changes',
+      requested: 'qivo:read qivo:write',
+      stored: undefined,
+      granted: WRITE,
+    },
+    {
+      // Better Auth 1.6 stored the scopes a registration named, where 1.7
+      // stores every scope Qivo offers.
+      client: 'a client registered with reading and changes only',
+      requested: 'qivo:read qivo:write',
+      stored: ['qivo:read', 'qivo:write'],
+      granted: WRITE,
+    },
+    {
+      client: 'a client that requests reading',
+      requested: 'qivo:read',
+      stored: undefined,
+      granted: READ,
+    },
+  ])(
+    'gives $client without offline_access renewal that lasts round after round past sign-out',
+    async ({ requested, stored, granted }) => {
+      const f = await fixture()
+      const clientId = await register(f, requested)
+      if (stored)
+        await runInAuth(f.t, async (ctx) => {
+          const client = await ctx.db
+            .query('oauthClient')
+            .withIndex('clientId', (q) => q.eq('clientId', clientId))
+            .unique()
+          if (!client) throw new Error('the client is not stored')
+          await ctx.db.patch(client._id, { scopes: stored })
+        })
+      const request = await authorization(f, clientId, requested)
+      const oauthQuery = await consentPage(request)
+      // The connect page lists renewal with the access asked for, and approves
+      // what it lists.
+      const context = await f.as.mutation(api.oauthConnections.getContext, {
+        oauth_query: oauthQuery,
+      })
+      expect(context.scopes.sort()).toEqual(sorted(granted))
+      const approved = await consent(request, oauthQuery, true, context.scopes.join(' '))
+      const code = new URL((await json(approved)).url as string).searchParams.get('code')
+      const c = await tokens(await exchange(request, code!))
+      expect(sorted(c.scope)).toEqual(sorted(granted))
+      expect((await connectedApps(f.as))[0].scopes.sort()).toEqual(sorted(granted))
+      expect((await signOut(f)).status).toBe(200)
+      await deniedAccess(f, c.access_token)
+      const last = await renewals(f, clientId, c.refresh_token, 3)
+      expect(sorted(last.scope)).toEqual(sorted(granted))
+      const write = await mcp(f, last.access_token, 'create_task', {
+        project: f.sub.id,
+        title: 'Renewed write',
+      })
+      if (granted === WRITE)
+        expect(await toolData(write)).toMatchObject({
+          id: expect.any(String),
+          key: expect.any(String),
+        })
+      else await insufficientScope(write, 'qivo:write')
+    },
+  )
+
+  it.each([
+    { refreshToken: 'stored with offline_access', stored: undefined },
+    {
+      // a row a deployment may hold from a refresh whose scope lacked
+      // offline_access
+      refreshToken: 'stored without offline_access',
+      stored: ['qivo:read', 'qivo:write'],
+    },
+  ])(
+    'renews a refresh token $refreshToken through refreshes that name a scope without offline_access, past sign-out, and gives a smaller scope no more than it names',
+    async ({ stored }) => {
+      const f = await fixture()
+      const c = await connect(f)
+      const clientId = c.request.clientId
+      if (stored)
+        await runInAuth(f.t, async (ctx) => {
+          const token = await ctx.db.query('oauthRefreshToken').unique()
+          if (!token) throw new Error('the connection has no refresh token')
+          await ctx.db.patch(token._id, { scopes: stored })
+        })
+      const scope = { scope: 'qivo:read qivo:write' }
+      const before = await renewals(f, clientId, c.refresh_token, 2, scope)
+      expect(sorted(before.scope)).toEqual(sorted(WRITE))
+      expect((await signOut(f)).status).toBe(200)
+      const after = await renewals(f, clientId, before.refresh_token, 2, scope)
+      expect(sorted(after.scope)).toEqual(sorted(WRITE))
+      // A smaller scope reads only, and the connection keeps it from then on.
+      const narrowed = await renewals(f, clientId, after.refresh_token, 2, { scope: 'qivo:read' })
+      expect(sorted(narrowed.scope)).toEqual(sorted(READ))
+      await insufficientScope(
+        await mcp(f, narrowed.access_token, 'create_task', { project: f.sub.id, title: 'No' }),
+        'qivo:write',
+      )
+      const next = await renewals(f, clientId, narrowed.refresh_token, 1)
+      expect(sorted(next.scope)).toEqual(sorted(READ))
+      await oauthRefusal(await refresh(f, clientId, next.refresh_token, scope), ['invalid_scope'])
+    },
+  )
+
+  it('renews a refresh token stored without offline_access when the person signs out before the client first uses it', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    await runInAuth(f.t, async (ctx) => {
+      const token = await ctx.db.query('oauthRefreshToken').unique()
+      if (!token) throw new Error('the connection has no refresh token')
+      await ctx.db.patch(token._id, { scopes: ['qivo:read', 'qivo:write'] })
+    })
+    expect((await signOut(f)).status).toBe(200)
+    await deniedAccess(f, c.access_token)
+    const last = await renewals(f, c.request.clientId, c.refresh_token, 2)
+    expect(sorted(last.scope)).toEqual(sorted(WRITE))
+  })
+
+  it.each([
+    { refreshToken: 'issued by this release', expiry: undefined },
+    // a row an earlier release stored, which expired 30 days after its issue
+    { refreshToken: 'stored with a 30-day expiry', expiry: 30 * 86_400_000 },
+  ])(
+    'renews a connection that nobody used for a year, with a refresh token $refreshToken, after the nightly cleanups of that time',
+    async ({ expiry }) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        const f = await fixture()
+        const start = Date.now()
+        const c = await connect(f)
+        if (expiry)
+          await runInAuth(f.t, async (ctx) => {
+            const token = await ctx.db.query('oauthRefreshToken').unique()
+            if (!token?.createdAt) throw new Error('the connection has no refresh token')
+            await ctx.db.patch(token._id, { expiresAt: token.createdAt + expiry })
+          })
+        expect((await signOut(f)).status).toBe(200)
+        vi.setSystemTime(start + 365 * 86_400_000)
+        await f.t.mutation(internal.authRetention.expireSessions, {})
+        await f.t.mutation(internal.authRetention.expireTokens, {})
+        await renewals(f, c.request.clientId, c.refresh_token, 2)
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+})
+
+describe('the refresh tokens of an ended connection', () => {
+  /** The connection that access token `accessToken` acts for. */
+  const connectionOf = async (f: Fx, accessToken: string) => {
+    const grant = await f.t.query(internal.oauthAccess.lookupAccess, {
+      tokenHash: await sha256hex(accessToken.slice(4)),
+      resource: RESOURCE,
+    })
+    if (!grant) throw new Error('the access token acts for no connection')
+    return grant.connectionId
+  }
+  /** The stored refresh tokens of connection `id`. */
+  const refreshTokensOf = (f: Fx, id: string) =>
+    runInAuth(f.t, async (ctx) =>
+      (await ctx.db.query('oauthRefreshToken').collect()).filter((row) => row.referenceId === id),
+    )
+  /** The nightly token cleanup as it runs two hours from now, an hour past
+   * what it keeps of a revoked refresh token. */
+  async function nightlyCleanup(f: Fx) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.now() + 2 * 3_600_000)
+      await f.t.mutation(internal.authRetention.expireTokens, {})
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  it.each([
+    {
+      ending: 'deleted in Settings',
+      end: (f: Fx, id: string) => f.as.mutation(api.oauthConnections.revoke, { id }),
+    },
+    {
+      ending: 'revoked by an administrator',
+      end: (f: Fx, id: string) =>
+        f.t
+          .withIdentity({ subject: f.admin.auth_user_id! })
+          .mutation(api.apiAccess.revoke, { org_id: f.org.id, table: 'oauth_connections', id }),
+    },
+    {
+      ending: 'ended by the reuse of a used refresh token',
+      end: async (f: Fx, _: string, c: Awaited<ReturnType<typeof connect>>) => {
+        await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+        await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+      },
+    },
+  ])(
+    'lets the nightly cleanup delete the refresh tokens of a connection $ending, and another connection of the same person and client keeps renewing',
+    async ({ end }) => {
+      const f = await fixture()
+      const ended = await connect(f)
+      const kept = await connect(f, WRITE, ended.request.clientId)
+      const id = await connectionOf(f, ended.access_token)
+      expect(await refreshTokensOf(f, id)).toHaveLength(1)
+      await end(f, id, ended)
+      // before the client presents a token, which revokes what is left too
+      expect(await unrevokedOf(f, id)).toEqual([])
+      await oauthRefusal(await refresh(f, ended.request.clientId, ended.refresh_token), [
+        'invalid_grant',
+      ])
+      await nightlyCleanup(f)
+      expect(await refreshTokensOf(f, id)).toEqual([])
+      const renewed = await tokens(await refresh(f, kept.request.clientId, kept.refresh_token))
+      expect(await projectRows(await mcp(f, renewed.access_token, 'list_projects'))).toBeInstanceOf(
+        Array,
+      )
+    },
+  )
+
+  it.each([
+    {
+      ending: 'removes the person from the organization',
+      end: async (f: Fx) => {
+        await f.t
+          .withIdentity({ subject: f.admin.auth_user_id! })
+          .mutation(api.profiles.remove, { org_id: f.org.id, id: f.profile.id })
+        await f.t.finishAllScheduledFunctions(() => {})
+      },
+    },
+    {
+      ending: 'deletes the organization',
+      end: async (f: Fx) => {
+        await beginDeletion(f)
+        await deleteGrants(f)
+      },
+    },
+  ])(
+    'lets the nightly cleanup delete the refresh tokens of the connections it deletes when Qivo $ending',
+    async ({ end }) => {
+      const f = await fixture()
+      const c = await connect(f)
+      const id = await connectionOf(f, c.access_token)
+      expect(await refreshTokensOf(f, id)).toHaveLength(1)
+      await end(f)
+      await nightlyCleanup(f)
+      expect(await refreshTokensOf(f, id)).toEqual([])
+    },
+  )
+
+  /** The stored refresh tokens of connection `id` without a revocation time. */
+  const unrevokedOf = async (f: Fx, id: string) =>
+    (await refreshTokensOf(f, id)).filter((row) => row.revoked == null)
+  /** Refreshes `rounds` times from the refresh token of `c`, and answers the
+   * last refresh token. */
+  async function rotate(f: Fx, c: Awaited<ReturnType<typeof connect>>, rounds: number) {
+    let token = c.refresh_token
+    for (let round = 0; round < rounds; round += 1)
+      token = (await tokens(await refresh(f, c.request.clientId, token))).refresh_token
+    return token
+  }
+
+  it('deletes a connection in Settings with the same reads however many refresh tokens its rotations revoked', async () => {
+    const f = await fixture()
+    const fresh = await connect(f)
+    const rotated = await connect(f, WRITE, fresh.request.clientId)
+    const freshId = await connectionOf(f, fresh.access_token)
+    const rotatedId = await connectionOf(f, rotated.access_token)
+    await rotate(f, rotated, 12)
+    expect(await refreshTokensOf(f, rotatedId)).toHaveLength(13)
+    /** The documents the deletion of connection `id` in Settings reads. */
+    const reads = (id: string) =>
+      f.as.run(async (ctx) => {
+        await ctx.runMutation(api.oauthConnections.revoke, { id })
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used
+      })
+    expect(await reads(rotatedId)).toBe(await reads(freshId))
+    expect(await unrevokedOf(f, rotatedId)).toEqual([])
+  })
+
+  it('revokes every refresh token without a revocation time of a connection deleted in Settings, older ones too, a page per transaction', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const id = await connectionOf(f, c.access_token)
+    await rotate(f, c, 3)
+    // A rotation whose answer never reached the client leaves its successor
+    // without a revocation time, older than the tokens of later rotations.
+    // Convex may also hold null for no revocation time.
+    await runInAuth(f.t, async (ctx) => {
+      const rows = (await ctx.db.query('oauthRefreshToken').collect()).filter(
+        (row) => row.referenceId === id && row.revoked != null,
+      )
+      expect(rows).toHaveLength(3)
+      await ctx.db.patch(rows[0]._id, { revoked: undefined })
+      await ctx.db.patch(rows[1]._id, { revoked: null })
+    })
+    expect(await unrevokedOf(f, id)).toHaveLength(3)
+    const page = CONNECTION_END.refreshTokens
+    CONNECTION_END.refreshTokens = 1
+    try {
+      await f.as.mutation(api.oauthConnections.revoke, { id })
+      expect(await unrevokedOf(f, id)).toHaveLength(2)
+      await f.t.finishAllScheduledFunctions(() => {})
+    } finally {
+      CONNECTION_END.refreshTokens = page
+    }
+    expect(await unrevokedOf(f, id)).toEqual([])
+    await nightlyCleanup(f)
+    expect(await refreshTokensOf(f, id)).toEqual([])
+  })
+
+  it('revokes the refresh tokens of a connection that a replay ended once more later, which reaches a successor that a refresh in flight stored afterwards', async () => {
+    const f = await fixture()
+    const c = await connect(f)
+    const id = await connectionOf(f, c.access_token)
+    await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
+    const refused = Date.now()
+    expect(await unrevokedOf(f, id)).toEqual([])
+    // The first refresh stores its successor after the replay revoked the
+    // connection's refresh tokens, and its client never presents it.
+    await runInAuth(f.t, async (ctx) => {
+      const rows = (await ctx.db.query('oauthRefreshToken').collect()).filter(
+        (row) => row.referenceId === id,
+      )
+      await ctx.db.patch(rows[rows.length - 1]._id, { revoked: undefined })
+    })
+    expect(await unrevokedOf(f, id)).toHaveLength(1)
+    const jobs = (
+      await f.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+    ).filter((job) => job.name === 'oauthConnectionEnd:revokeTokensLeft')
+    expect(jobs).toHaveLength(1)
+    // more than the 30 minutes a token request can run, as a Convex action,
+    // counted from after the replay was refused
+    expect(jobs[0].scheduledTime).toBeGreaterThan(refused + 30 * 60_000)
+    expect(jobs[0].scheduledTime).toBeLessThanOrEqual(refused + 60 * 60_000)
+    const [key] = jobs[0].args
+    await f.t.mutation(internal.oauthConnectionEnd.revokeTokensLeft, key)
+    expect(await unrevokedOf(f, id)).toEqual([])
+    await nightlyCleanup(f)
+    expect(await refreshTokensOf(f, id)).toEqual([])
+  })
+
+  it.each([
+    {
+      ending: 'revoked',
+      end: (ctx: MutationCtx, row: Doc<'oauth_connections'>) =>
+        ctx.db.patch(row._id, {
+          revoked_at: new Date().toISOString(),
+          revocation_reason: 'deleted',
+        }),
+    },
+    {
+      // as a profile removal does
+      ending: 'deleted',
+      end: (ctx: MutationCtx, row: Doc<'oauth_connections'>) => ctx.db.delete(row._id),
+    },
+  ])(
+    'revokes a refresh token stored after its connection was $ending once the client presents it, so that the nightly cleanup deletes it',
+    async ({ end }) => {
+      const f = await fixture()
+      const c = await connect(f)
+      const id = await connectionOf(f, c.access_token)
+      const successor = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+      // The end of the connection commits after the refresh claimed issuance
+      // and before it stored the successor, so it revokes no successor.
+      await f.t.run(async (ctx) => {
+        const row = await ctx.db
+          .query('oauth_connections')
+          .withIndex('by_uuid', (q) => q.eq('id', id))
+          .unique()
+        if (!row) throw new Error('the connection is not stored')
+        await end(ctx, row)
+      })
+      expect(await unrevokedOf(f, id)).toHaveLength(1)
+      for (let attempt = 0; attempt < 2; attempt += 1)
+        await oauthRefusal(await refresh(f, c.request.clientId, successor.refresh_token), [
+          'invalid_grant',
+        ])
+      expect(await unrevokedOf(f, id)).toEqual([])
+      await nightlyCleanup(f)
+      expect(await refreshTokensOf(f, id)).toEqual([])
+    },
+  )
+})
+
 describe('OAuth revocation, replay and live account checks', () => {
   it('ends the access token of a connection with the browser session it was granted in, and renews it', async () => {
     const f = await fixture()
@@ -1824,7 +2236,7 @@ describe('OAuth revocation, replay and live account checks', () => {
     ])
   })
 
-  it("keeps a used refresh token's hash while the token could be accepted, and the nightly cleanup deletes it then", async () => {
+  it("keeps a used refresh token's hash for 31 days after its use, and the nightly cleanup deletes it then", async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       const f = await fixture()
@@ -1854,8 +2266,8 @@ describe('OAuth revocation, replay and live account checks', () => {
       expect(await projectRows(await mcp(f, fifth.access_token, 'list_projects'))).toBeInstanceOf(
         Array,
       )
-      // The second expired a day ago, and its hash is kept for that day: its
-      // replay still ends the whole grant.
+      // The second was used 31 days ago less a minute, so its hash is kept:
+      // its replay still ends the whole grant.
       await oauthRefusal(await refresh(f, c.request.clientId, second.refresh_token), [
         'invalid_grant',
       ])
@@ -1997,7 +2409,7 @@ describe('OAuth revocation, replay and live account checks', () => {
     )
   })
 
-  it('expires access and refresh tokens independently', async () => {
+  it('refuses an expired access token and renews it with the refresh token', async () => {
     const f = await fixture()
     const c = await connect(f)
     await f.t.mutation(components.betterAuth.adapter.updateMany, {
@@ -2013,17 +2425,6 @@ describe('OAuth revocation, replay and live account checks', () => {
     expect(await projectRows(await mcp(f, renewed.access_token, 'list_projects'))).toBeInstanceOf(
       Array,
     )
-    await f.t.mutation(components.betterAuth.adapter.updateMany, {
-      input: {
-        model: 'oauthRefreshToken',
-        where: [{ field: 'clientId', value: c.request.clientId }],
-        update: { expiresAt: Date.now() - 1 },
-      },
-      paginationOpts: { numItems: 100, cursor: null },
-    })
-    await oauthRefusal(await refresh(f, c.request.clientId, renewed.refresh_token), [
-      'invalid_grant',
-    ])
   })
 
   it('limits deletion to the owner, removes the connection from the list and requires a new grant to reconnect', async () => {

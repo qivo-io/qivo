@@ -25,6 +25,7 @@ import {
 } from './lib/oauth'
 import { authorizationHash } from './lib/oauthProvider'
 import { newUuid } from './model/orgs'
+import { revokeConnectionTokens, revokeReplayedConnectionTokens } from './oauthConnectionEnd'
 
 /** A new connection's client name as stored, with its key (schema.ts
  * oauth_connections name_key). */
@@ -107,6 +108,7 @@ export const revoke = authedMutation({
       revoked_at: connection.revoked_at ?? new Date().toISOString(),
       revocation_reason: 'deleted',
     })
+    await revokeConnectionTokens(ctx, connection)
     return true
   },
 })
@@ -239,9 +241,18 @@ export const claimIssuance = internalMutation({
   handler: async (ctx, args) => {
     const row = await byId(ctx, 'oauth_connections', args.id)
     const now = new Date().toISOString()
+    if (!row || row.revoked_at) {
+      // A refresh stores the successor of the token it rotates in a later
+      // mutation than this one, so a revocation or deletion of the
+      // connection between the two finds no successor to revoke. The client
+      // presents that successor next, and this revokes it.
+      await revokeConnectionTokens(
+        ctx,
+        row ?? { id: args.id, client_id: args.clientId, auth_user_id: args.authUserId },
+      )
+      return false
+    }
     if (
-      !row ||
-      row.revoked_at ||
       !row.approved_at ||
       row.auth_user_id !== args.authUserId ||
       row.client_id !== args.clientId ||
@@ -272,6 +283,7 @@ export const claimIssuance = internalMutation({
       // Return refusal, then throw outside this mutation: throwing here would
       // roll back the revocation and let a concurrent winner survive replay.
       await ctx.db.patch(row._id, { revoked_at: now, revocation_reason: 'credential_replay' })
+      await revokeReplayedConnectionTokens(ctx, row)
       return false
     }
     if (args.kind === 'authorization_code' && (!used || used.connection_id !== row.id)) return false
@@ -299,11 +311,13 @@ export const revokeReplay = internalMutation({
       .unique()
     if (!used) return
     const row = await byId(ctx, 'oauth_connections', used.connection_id)
-    if (row && row.client_id === args.clientId && !row.revoked_at)
+    if (row && row.client_id === args.clientId && !row.revoked_at) {
       await ctx.db.patch(row._id, {
         revoked_at: new Date().toISOString(),
         revocation_reason: 'credential_replay',
       })
+      await revokeReplayedConnectionTokens(ctx, row)
+    }
   },
 })
 

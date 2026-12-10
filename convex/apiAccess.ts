@@ -82,6 +82,7 @@ import {
   usageRanked,
 } from './model/billingUsage'
 import { nameKeysReady, profileIndex } from './model/nameKeys'
+import { revokeConnectionTokens } from './oauthConnectionEnd'
 
 const CREDENTIAL_TABLES = ['agent_keys', 'mcp_tokens', 'oauth_connections'] as const
 export type CredentialTable = (typeof CREDENTIAL_TABLES)[number]
@@ -1341,6 +1342,7 @@ export const revoke = accessRemovalMutation({
       detail = `a personal token “${row.name}”`
     } else {
       await ctx.db.patch(row._id, { revoked_at: now, revocation_reason: 'admin' })
+      await revokeConnectionTokens(ctx, row)
       detail = `the connection to “${row.client_name}”`
     }
     // Narrated against the owner; only admins read it, in the export

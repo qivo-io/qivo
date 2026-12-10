@@ -493,6 +493,17 @@ does not bring them back under it." A delete did this before too. The
 arguments and answer the same way, so a client needs no change, but its
 model reads the old descriptions until the client refreshes its tool list.
 
+Also in December 2026 every OAuth connection began to renew until it is
+deleted or revoked (see [OAuth protocol and
+deployment](#oauth-protocol-and-deployment)). Qivo adds `offline_access` to
+an authorization request that leaves it out, a refresh request that names a
+`scope` keeps renewing, and a refresh token lasts 100 years from its issue.
+A refresh token issued before then, with its 30-day lifetime, also lasts 100
+years from its issue. A client needs no change. A connection approved before
+then without `offline_access` holds no refresh token, so its access still
+ends with its access token, and one whose refresh token ran out and was
+deleted before then has none left. Connecting either again gives it renewal.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -505,9 +516,10 @@ requested manual setup; agent keys give automation its own identity.
   line and cut to 80 characters followed by `…` when it is longer. Approval
   binds the client to the displayed home profile and organization. The default
   request includes `qivo:read`, `qivo:write` and `offline_access`; the person
-  can turn off **Allow changes** to approve reading only. Opaque access tokens
-  (`qvo_…`) and rotating refresh tokens (`qvr_…`, when `offline_access` is
-  approved) go directly to the client. Delete the connection under **Settings
+  can turn off **Allow changes** to approve reading only. Every approval
+  includes `offline_access`, automatic renewal, also when the client's request
+  leaves it out. Opaque access tokens (`qvo_…`) and rotating refresh tokens
+  (`qvr_…`) go directly to the client. Delete the connection under **Settings
   → Your preferences → MCP access → Connected apps** to stop its access and
   remove it from the list. Previously revoked connections can also be deleted.
 - **A person's token.** Each person mints their own under **Settings → Your
@@ -862,8 +874,9 @@ the range.
 For an OAuth-capable remote MCP client, add `https://api.qivo.io/mcp` and start
 its browser authorization flow. Qivo asks the person to sign in and approve
 the named client, organization and requested access. The default request
-includes reading, changes and automatic renewal. **Allow changes** starts
-checked for a write request; turning it off narrows access to reading only.
+includes reading and changes, and every connection includes automatic
+renewal. **Allow changes** starts checked for a write request; turning it off
+narrows access to reading only.
 The client handles code exchange and credential storage; users do not paste
 secrets. The app name is
 client-supplied, so users should approve only a flow they initiated.
@@ -1078,8 +1091,10 @@ example an OpenID Connect userinfo or end-session request.
 The initial 401 challenge advertises
 `scope="qivo:read qivo:write offline_access"` so clients following it request
 normal task access and automatic renewal. A client can request a smaller
-scope set, and consent can remove write access. Authorization sends a login
-that belongs to no organization to the consent page, which says why and what
+scope set, and consent can remove write access. Qivo adds `offline_access`
+to an authorization request that leaves it out, so the consent page lists
+automatic renewal and every approved connection renews. Authorization sends
+a login that belongs to no organization to the consent page, which says why and what
 to do next. Consent refuses such a login, or one whose organization seat left
 after the consent page opened, with `403` and `access_denied`. Its
 `error_description` says why and what to do next, and the refusal grants
@@ -1104,8 +1119,9 @@ refresh requests should specify that same single resource. For compatibility,
 an omitted resource selects this sole canonical default; foreign or repeated
 values are refused. `qivo:read` permits
 discovery and reading; `qivo:write` permits writing subject to current account
-and project permissions. `offline_access` requests automatic renewal and is
-an authorization-server scope. Read-only grants receive HTTP 403 with
+and project permissions. `offline_access` stands for automatic renewal and
+is an authorization-server scope. Every connection holds it, so a client
+cannot give renewal up. Read-only grants receive HTTP 403 with
 `insufficient_scope` when attempting a writing tool, on either MCP protocol
 leg. OAuth tokens also support REST webhook management. They are refused by
 other REST routes and background curation, so an OAuth connection attaches
@@ -1139,14 +1155,20 @@ provider token's expiry are checked when authenticating requests. Deleting a
 connection prevents access and refresh and hides the grant from the person's
 list. Signing out of the browser session that approved a connection ends the
 access tokens issued in that session, so the client's next request gets HTTP
-`401`; its refresh token, which `offline_access` keeps, renews access without
-a new approval. A refresh request that names a `scope` without
-`offline_access` gives that renewal up. Once the browser session has ended,
-such a request is refused with `invalid_grant`. Before then it returns a
-refresh token that renews access one more time, while the session lasts, and
-gets no successor. A second use of that token is refused and revokes the
-connection, as reuse of a consumed refresh token does. Leave `scope` out of
-a refresh request, or include `offline_access` in it, to keep renewing.
+`401`; its refresh token renews access without a new approval. Apart from
+the account checks and the replay rules this section names, a connection
+keeps renewing until the person deletes it or the client revokes its refresh
+token at the revocation endpoint. A refresh token lasts 100 years from its
+issue, so it renews however long the connection goes unused. A refresh
+request may name a `scope`, with or without `offline_access`, and keeps
+renewing before and after the browser session ends. A request that names
+less than the connection holds, such as `qivo:read` alone on a connection
+with `qivo:write`, gets an access token with only the access it names, and
+the token response's `scope` lists `offline_access` beside it. The
+connection keeps that smaller scope for every later refresh, so the rest
+needs a new approval. A request that names a scope the connection does not
+hold is refused with `invalid_scope`, and the connection and the refresh
+token it sent stay usable.
 The access tokens also end when the session is deleted some
 other way, such as when Qivo removes an expired session that is used again,
 and for every session that ends at once. A password reset ends no session,
@@ -1164,9 +1186,9 @@ must serialize refresh requests. A code exchange that the client that
 received the code sends and that is refused with `invalid_grant`, such as
 one with the wrong PKCE verifier or redirect URI, revokes the connection
 too, so a corrected request needs a new approval. Qivo keeps a consumed refresh token's hash
-for at least 31 days after its use, the token's 30-day lifetime plus a day,
-until the next nightly cleanup deletes it. A reuse of the token after that
-is still refused, but it no longer revokes the connection. A client that
+for at least 31 days after its use, until the next nightly cleanup after
+then deletes it. A reuse of the token after that is still refused, but it
+no longer revokes the connection. A client that
 refreshes at most once an hour keeps at most 768 such hashes a connection,
 32 days of refreshes. A fresh connection creates a new grant.
 

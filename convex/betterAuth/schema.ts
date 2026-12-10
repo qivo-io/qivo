@@ -26,15 +26,20 @@ export const tables = {
   /* When a revocation loses its refresh token to a rotation, the provider
    * deletes the access tokens of the client and login, and the refresh tokens
    * of the client and login that Qivo narrows to the connection
-   * (lib/oauthAdapter.ts). The nightly token cleanup finds the rows that
-   * protect nothing any more by the last indexes (oauth.ts deleteSpentTokens). */
+   * (lib/oauthAdapter.ts), through the prefix of the refresh token index that
+   * ends in `revoked`. Qivo reads an ended connection's refresh tokens that
+   * have no revocation time through all of it (oauth.ts
+   * revokeConnectionRefreshTokens), so that the read does not grow with the
+   * tokens its rotations revoked. The nightly token cleanup finds the rows
+   * it deletes or renews by the last indexes (oauth.ts deleteSpentTokens,
+   * expiredRefreshTokens): `revoked_expiresAt` holds both the revoked
+   * refresh tokens, by revocation time, and those without one, by expiry. */
   oauthAccessToken: generatedTables.oauthAccessToken
     .index('clientId_userId', ['clientId', 'userId'])
     .index('expiresAt', ['expiresAt']),
   oauthRefreshToken: generatedTables.oauthRefreshToken
-    .index('clientId_referenceId_userId', ['clientId', 'referenceId', 'userId'])
-    .index('expiresAt', ['expiresAt'])
-    .index('revoked', ['revoked']),
+    .index('clientId_referenceId_userId_revoked', ['clientId', 'referenceId', 'userId', 'revoked'])
+    .index('revoked_expiresAt', ['revoked', 'expiresAt']),
 }
 
 export default defineSchema(tables)

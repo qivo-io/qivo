@@ -19,6 +19,7 @@ import {
   OAUTH_REFRESH_TOKEN_TTL_SECONDS,
   OAUTH_SCOPES,
   validateOAuthQuery,
+  withRenewal,
 } from './oauth'
 import { clientMetadataTooLarge, OAUTH_CLIENT_METADATA_MAX_BYTES } from './oauthRegistration'
 
@@ -506,6 +507,14 @@ export function oauthHooks(ctx: GenericCtx<DataModel>) {
         // a resource only when the request names one.
         const parsed = requestBody(endpoint.query)
         if (parsed && !query.has('resource')) parsed.resource = mcpResource()
+        // The provider signs the request for the connection page and stores
+        // the code's scope from this parsed query, so the page shows renewal
+        // and the code exchange issues a refresh token that outlives the
+        // session.
+        if (parsed)
+          parsed.scope = withRenewal((query.get('scope') || '').split(' ').filter(Boolean)).join(
+            ' ',
+          )
       }
       if (endpoint.path === '/oauth2/token' || endpoint.path === '/oauth2/revoke') {
         // Every client is public (registration above), so a request that
@@ -549,6 +558,13 @@ export function oauthHooks(ctx: GenericCtx<DataModel>) {
         // Single-resource server: omission always means this same resource,
         // including refresh. The immutable grant is checked before issuance.
         body.resource = mcpResource()
+        // The provider binds a refresh whose scope lacks offline_access to the
+        // browser session: it refuses one after sign-out, and the refresh
+        // token it issues before then gets no successor. Its access token
+        // keeps the narrower qivo: scopes the request names.
+        const scopes = typeof body.scope === 'string' ? body.scope.split(' ').filter(Boolean) : []
+        if (body.grant_type === 'refresh_token' && scopes.length > 0)
+          body.scope = withRenewal(scopes).join(' ')
       }
     }),
     after: createAuthMiddleware(async (endpoint) => {

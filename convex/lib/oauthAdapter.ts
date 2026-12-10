@@ -2,8 +2,35 @@ import { getCurrentAuthContext } from '@better-auth/core/context'
 import type { DBAdapter } from '@better-auth/core/db/adapter'
 import type { BetterAuthOptions } from 'better-auth/minimal'
 import { sha256hex } from '../machine/auth'
+import { OAUTH_REFRESH_TOKEN_TTL_SECONDS, withRenewal } from './oauth'
 
 type LazyAdapter = (options: BetterAuthOptions) => DBAdapter
+
+/* A deployment may hold rows from before every connection renewed: clients
+ * that Better Auth 1.6 registered with only the scopes they named, refresh
+ * tokens issued by a refresh whose scope lacked offline_access, and refresh
+ * tokens stored with the 30-day expiry of then. The provider would refuse
+ * the scope the hooks add (lib/oauthProvider.ts oauthHooks) with
+ * invalid_scope, bind such a refresh token to its browser session, revoke it
+ * at sign-out (its backchannel logout reads the session's tokens with
+ * findMany), and refuse it once that expiry passed. The provider stores
+ * `createdAt` and `expiresAt` on every refresh token, and the Convex adapter
+ * hands both over as milliseconds. */
+function renewing<T>(model: string, row: T): T {
+  if (model !== 'oauthClient' && model !== 'oauthRefreshToken') return row
+  const stored = row as { scopes?: unknown; createdAt?: unknown; expiresAt?: unknown }
+  let current = row
+  if (Array.isArray(stored.scopes) && !stored.scopes.includes('offline_access'))
+    current = { ...current, scopes: withRenewal(stored.scopes) }
+  if (
+    model === 'oauthRefreshToken' &&
+    typeof stored.createdAt === 'number' &&
+    typeof stored.expiresAt === 'number' &&
+    stored.expiresAt < stored.createdAt + OAUTH_REFRESH_TOKEN_TTL_SECONDS * 1_000
+  )
+    current = { ...current, expiresAt: stored.createdAt + OAUTH_REFRESH_TOKEN_TTL_SECONDS * 1_000 }
+  return current
+}
 
 // Wrap the final Better Auth adapter, after its transforms, to keep a
 // refresh token's replay from touching other connections. The provider's
@@ -52,11 +79,13 @@ export const oauthAdapter =
           (row as { revoked?: number }).revoked != null
         )
           return null
-        return row
+        return row && renewing(operation.model, row)
       },
       findMany: async <T>(operation: Parameters<DBAdapter['findMany']>[0]) => {
         const where = await narrowFamily(operation)
-        return where === null ? [] : adapter.findMany<T>({ ...operation, where })
+        if (where === null) return []
+        const rows = await adapter.findMany<T>({ ...operation, where })
+        return rows.map((row) => renewing(operation.model, row))
       },
       deleteMany: async (operation) => {
         const where = await narrowFamily(operation)
