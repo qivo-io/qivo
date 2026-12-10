@@ -21,8 +21,10 @@ Planning another task while a session is open moves the session to that
 task once the Roadmap shows it; the first task's dates stay as they were
 saved. A change saved in a task's window, or an owner changed through a
 Roadmap portrait, ends the Roadmap's undo history for that visit, and an
-open session ends with it, its dates as they were saved. A session started
-later in the same visit stays open through such changes.
+open session ends with it, its dates as they were saved. That does not end
+a session started later in the same visit. Such a session still ends when
+its task can no longer be planned there, as after it gets its first
+subtask.
 
 Leaving the Roadmap ends the session, whether you open another view, project,
 page or Settings, or go back in your browser to another page. When the
