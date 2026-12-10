@@ -965,13 +965,18 @@ describe('OAuth provider and MCP integration', () => {
     }
   })
 
-  it('rejects scope expansion and preserves current project permissions', async () => {
+  it('rejects scope expansion, keeping the connection, and preserves current project permissions', async () => {
     const f = await fixture('viewer')
     const c = await connect(f, READ)
-    await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token, { scope: WRITE }), [
-      'invalid_scope',
-      'invalid_grant',
-    ])
+    for (const scope of [WRITE, 'qivo:read qivo:write'])
+      await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token, { scope }), [
+        'invalid_scope',
+      ])
+    const renewed = await tokens(await refresh(f, c.request.clientId, c.refresh_token))
+    expect(renewed.scope.split(' ').sort()).toEqual(READ.split(' ').sort())
+    expect(await projectRows(await mcp(f, renewed.access_token, 'list_projects'))).toBeInstanceOf(
+      Array,
+    )
     const writeGrant = await connect(f, WRITE)
     const result = await toolResult(
       await mcp(f, writeGrant.access_token, 'create_task', {
@@ -1647,6 +1652,149 @@ describe('OAuth organization selection', () => {
   })
 })
 
+describe('OAuth renewal, which only ends with the connection', () => {
+  /** Renews `rounds` times from `token`, each round with the refresh token
+   * the round before issued, and lists projects with each access token.
+   * Answers the last round's tokens. */
+  async function renewals(
+    f: Fx,
+    clientId: string,
+    token: string,
+    rounds: number,
+    overrides: Record<string, string> = {},
+  ) {
+    let last: Tokens | undefined
+    for (let round = 0; round < rounds; round += 1) {
+      last = await tokens(await refresh(f, clientId, last?.refresh_token ?? token, overrides))
+      expect(await projectRows(await mcp(f, last.access_token, 'list_projects'))).toBeInstanceOf(
+        Array,
+      )
+    }
+    return last!
+  }
+  const sorted = (scope: string) => scope.split(' ').sort()
+
+  it.each([
+    {
+      client: 'a client that requests reading and changes',
+      requested: 'qivo:read qivo:write',
+      stored: undefined,
+      granted: WRITE,
+    },
+    {
+      // Better Auth 1.6 stored the scopes a registration named, where 1.7
+      // stores every scope Qivo offers.
+      client: 'a client registered with reading and changes only',
+      requested: 'qivo:read qivo:write',
+      stored: ['qivo:read', 'qivo:write'],
+      granted: WRITE,
+    },
+    {
+      client: 'a client that requests reading',
+      requested: 'qivo:read',
+      stored: undefined,
+      granted: READ,
+    },
+  ])(
+    'gives $client without offline_access renewal that lasts round after round past sign-out',
+    async ({ requested, stored, granted }) => {
+      const f = await fixture()
+      const clientId = await register(f, requested)
+      if (stored)
+        await runInAuth(f.t, async (ctx) => {
+          const client = await ctx.db
+            .query('oauthClient')
+            .withIndex('clientId', (q) => q.eq('clientId', clientId))
+            .unique()
+          if (!client) throw new Error('the client is not stored')
+          await ctx.db.patch(client._id, { scopes: stored })
+        })
+      const request = await authorization(f, clientId, requested)
+      const oauthQuery = await consentPage(request)
+      // The connect page lists renewal with the access asked for, and approves
+      // what it lists.
+      const context = await f.as.mutation(api.oauthConnections.getContext, {
+        oauth_query: oauthQuery,
+      })
+      expect(context.scopes.sort()).toEqual(sorted(granted))
+      const approved = await consent(request, oauthQuery, true, context.scopes.join(' '))
+      const code = new URL((await json(approved)).url as string).searchParams.get('code')
+      const c = await tokens(await exchange(request, code!))
+      expect(sorted(c.scope)).toEqual(sorted(granted))
+      expect((await connectedApps(f.as))[0].scopes.sort()).toEqual(sorted(granted))
+      expect((await signOut(f)).status).toBe(200)
+      await deniedAccess(f, c.access_token)
+      const last = await renewals(f, clientId, c.refresh_token, 3)
+      expect(sorted(last.scope)).toEqual(sorted(granted))
+      const write = await mcp(f, last.access_token, 'create_task', {
+        project: f.sub.id,
+        title: 'Renewed write',
+      })
+      if (granted === WRITE)
+        expect(await toolData(write)).toMatchObject({
+          id: expect.any(String),
+          key: expect.any(String),
+        })
+      else await insufficientScope(write, 'qivo:write')
+    },
+  )
+
+  it.each([
+    { refreshToken: 'stored with offline_access', stored: undefined },
+    {
+      // a row a deployment may hold from a refresh whose scope lacked
+      // offline_access
+      refreshToken: 'stored without offline_access',
+      stored: ['qivo:read', 'qivo:write'],
+    },
+  ])(
+    'renews a refresh token $refreshToken through refreshes that name a scope without offline_access, past sign-out, and gives a smaller scope no more than it names',
+    async ({ stored }) => {
+      const f = await fixture()
+      const c = await connect(f)
+      const clientId = c.request.clientId
+      if (stored)
+        await runInAuth(f.t, async (ctx) => {
+          const token = await ctx.db.query('oauthRefreshToken').unique()
+          if (!token) throw new Error('the connection has no refresh token')
+          await ctx.db.patch(token._id, { scopes: stored })
+        })
+      const scope = { scope: 'qivo:read qivo:write' }
+      const before = await renewals(f, clientId, c.refresh_token, 2, scope)
+      expect(sorted(before.scope)).toEqual(sorted(WRITE))
+      expect((await signOut(f)).status).toBe(200)
+      const after = await renewals(f, clientId, before.refresh_token, 2, scope)
+      expect(sorted(after.scope)).toEqual(sorted(WRITE))
+      // A smaller scope reads only, and the connection keeps it from then on.
+      const narrowed = await renewals(f, clientId, after.refresh_token, 2, { scope: 'qivo:read' })
+      expect(sorted(narrowed.scope)).toEqual(sorted(READ))
+      await insufficientScope(
+        await mcp(f, narrowed.access_token, 'create_task', { project: f.sub.id, title: 'No' }),
+        'qivo:write',
+      )
+      const next = await renewals(f, clientId, narrowed.refresh_token, 1)
+      expect(sorted(next.scope)).toEqual(sorted(READ))
+      await oauthRefusal(await refresh(f, clientId, next.refresh_token, scope), ['invalid_scope'])
+    },
+  )
+
+  it('renews a connection that nobody used for a year, after the nightly cleanups of that time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const f = await fixture()
+      const start = Date.now()
+      const c = await connect(f)
+      expect((await signOut(f)).status).toBe(200)
+      vi.setSystemTime(start + 365 * 86_400_000)
+      await f.t.mutation(internal.authRetention.expireSessions, {})
+      await f.t.mutation(internal.authRetention.expireTokens, {})
+      await renewals(f, c.request.clientId, c.refresh_token, 2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('OAuth revocation, replay and live account checks', () => {
   it('ends the access token of a connection with the browser session it was granted in, and renews it', async () => {
     const f = await fixture()
@@ -1824,7 +1972,7 @@ describe('OAuth revocation, replay and live account checks', () => {
     ])
   })
 
-  it("keeps a used refresh token's hash while the token could be accepted, and the nightly cleanup deletes it then", async () => {
+  it("keeps a used refresh token's hash for 31 days after its use, and the nightly cleanup deletes it then", async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       const f = await fixture()
@@ -1854,8 +2002,8 @@ describe('OAuth revocation, replay and live account checks', () => {
       expect(await projectRows(await mcp(f, fifth.access_token, 'list_projects'))).toBeInstanceOf(
         Array,
       )
-      // The second expired a day ago, and its hash is kept for that day: its
-      // replay still ends the whole grant.
+      // The second was used 31 days ago less a minute, so its hash is kept:
+      // its replay still ends the whole grant.
       await oauthRefusal(await refresh(f, c.request.clientId, second.refresh_token), [
         'invalid_grant',
       ])

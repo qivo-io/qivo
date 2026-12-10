@@ -1,10 +1,10 @@
 /* Deletes the sign-in rows Better Auth never deletes on its own: sessions
  * that have expired, OAuth access and refresh tokens that protect nothing
- * any more, and the hashes Qivo keeps of used refresh tokens once those
- * tokens could no longer be accepted. Without this a login keeps every
- * session it ever let expire, since Better Auth deletes one only when its
- * cookie is presented again, and every MCP token refresh adds an access
- * token, a refresh token and a hash for good.
+ * any more, and the hashes Qivo keeps of used refresh tokens once they are
+ * 31 days old. Without this a login keeps every session it ever let expire,
+ * since Better Auth deletes one only when its cookie is presented again, and
+ * every MCP token refresh adds an access token, a refresh token and a hash
+ * for good.
  *
  * Each nightly cron (crons.ts) starts a run with empty arguments, which
  * fixes the run's cutoff. A step that deleted a full page schedules the
@@ -37,7 +37,7 @@ import { createFunctionHandle, makeFunctionReference } from 'convex/server'
 import { type ObjectType, v } from 'convex/values'
 import { components, internal } from './_generated/api'
 import { internalMutation, type MutationCtx } from './_generated/server'
-import { OAUTH_ACCESS_TOKEN_TTL_SECONDS, OAUTH_REFRESH_TOKEN_TTL_SECONDS } from './lib/oauth'
+import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from './lib/oauth'
 import { audit } from './model/admin'
 
 /** Step sizes. Tests lower them. */
@@ -57,18 +57,19 @@ export const AUTH_EXPIRY = {
 }
 
 /** How long the hash of a used refresh token (oauth_credential_uses) is
- * kept after its use: as long as the token could still be accepted,
- * OAUTH_REFRESH_TOKEN_TTL_SECONDS from its issue, which came before its use,
- * plus a day. While it is kept, a replay of the token ends the whole grant
- * (oauthConnections.ts revokeReplay). Better Auth refuses a refresh token
- * that expired, and Qivo's adapter hides a used one (lib/oauthAdapter.ts),
- * so a replay after the nightly job deleted the hash is refused all the
- * same, but it no longer ends the grant. The job runs once a day, so a hash
- * lasts up to a day past this, and a client that refreshes at most once an
- * hour, as its access token runs out, keeps at most 32 × 24 = 768 hashes a
- * connection. A code's hash is kept for the connection's life, one an
+ * kept after its use: 31 days, whatever a refresh token's lifetime
+ * (lib/oauth.ts OAUTH_REFRESH_TOKEN_TTL_SECONDS), so that the hashes of a
+ * connection that keeps refreshing do not pile up. While it is kept, a
+ * replay of the token ends the whole grant (oauthConnections.ts
+ * revokeReplay). Qivo's adapter hides a used refresh token from Better Auth
+ * (lib/oauthAdapter.ts), and this job deletes its row on the first night
+ * after its use, so a replay after the job deleted the hash is refused all
+ * the same, but it no longer ends the grant. The job runs once a day, so a
+ * hash lasts up to a day past this, and a client that refreshes at most once
+ * an hour, as its access token runs out, keeps at most 32 × 24 = 768 hashes
+ * a connection. A code's hash is kept for the connection's life, one an
  * authorization. */
-export const REPLAY_HASH_KEEP_MS = (OAUTH_REFRESH_TOKEN_TTL_SECONDS + 86_400) * 1_000
+const REPLAY_HASH_KEEP_MS = 31 * 86_400_000
 
 const runArgs = {
   // rows that ran out before this time, in ms, are deleted, a time fixed by

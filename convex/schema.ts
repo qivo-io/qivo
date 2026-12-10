@@ -3149,9 +3149,8 @@ export default defineSchema({
 
   // Retained hash tombstones catch replay even after the provider deletes its
   // code/refresh rows. Never store a bearer credential here. A used refresh
-  // token's hash is kept while the token could still be accepted, plus a
-  // day, and a code's for the connection's life (authRetention.ts
-  // expireTokens).
+  // token's hash is kept for 31 days after its use, and a code's for the
+  // connection's life (authRetention.ts expireTokens).
   oauth_credential_uses: defineTable({
     connection_id: v.string(),
     credential_hash: v.string(),

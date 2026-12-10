@@ -125,8 +125,8 @@ export const deleteClients = mutation({
  * - A refresh token revoked before `revokedBefore`, such as one a refresh
  *   rotated. Qivo's adapter hides a revoked one from Better Auth
  *   (lib/oauthAdapter.ts), and Qivo detects its replay by the hash it keeps
- *   of a used one while it could still be accepted (oauth_credential_uses),
- *   so the row protects nothing.
+ *   of a used one for 31 days after its use (oauth_credential_uses), so the
+ *   row protects nothing.
  * A row without an expiry or a revocation time is kept. */
 export const deleteSpentTokens = mutation({
   args: { expiredBefore: v.number(), revokedBefore: v.number(), numItems: v.number() },

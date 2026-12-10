@@ -7,10 +7,18 @@ export const OAUTH_SCOPES = ['qivo:read', 'qivo:write', 'offline_access']
 /** How long an OAuth access token lasts, as Better Auth's default. An ended
  * session's record lasts as long (lib/sessionEnd.ts endSessionAccess). */
 export const OAUTH_ACCESS_TOKEN_TTL_SECONDS = 3_600
-/** How long an OAuth refresh token lasts from its issue, as Better Auth's
- * default, named for the hashes Qivo keeps of used ones
- * (authRetention.ts REPLAY_HASH_KEEP_MS). */
-export const OAUTH_REFRESH_TOKEN_TTL_SECONDS = 30 * 86_400
+/** How long an OAuth refresh token lasts from its issue: 100 years, because
+ * Better Auth 1.7 has no setting for one that never expires, and a
+ * connection that nobody uses must keep renewing until someone deletes it. */
+export const OAUTH_REFRESH_TOKEN_TTL_SECONDS = 100 * 365 * 86_400
+
+/** `scopes` with offline_access added when it is missing. Every connection
+ * renews, whatever its client requested: the authorize and token hooks
+ * (lib/oauthProvider.ts oauthHooks) add it to a request, and the adapter
+ * (lib/oauthAdapter.ts) to a client registration or a refresh token stored
+ * without it. */
+export const withRenewal = (scopes: readonly string[]): string[] =>
+  scopes.includes('offline_access') ? [...scopes] : [...scopes, 'offline_access']
 export const oauthIssuer = () => {
   const origin = process.env.CONVEX_SITE_URL
   if (!origin) throw new Error('CONVEX_SITE_URL is not set')

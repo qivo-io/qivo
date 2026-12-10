@@ -41,9 +41,10 @@ someone's plannable hours, need a person's credential.
 For OAuth, add `https://api.qivo.io/mcp` to the assistant's remote MCP
 connections and start its authorization flow. Sign in to Qivo, review the
 app, organization and requested access, and choose **Connect**. The
-default request includes reading, changes and automatic renewal. **Allow
-changes** starts on for a write request; turn it off for reading only. The
-client receives its credentials directly; the person does not copy a token.
+default request includes reading and changes, and every connection includes
+automatic renewal. **Allow changes** starts on for a write request; turn it
+off for reading only. The client receives its credentials directly; the
+person does not copy a token.
 Only approve a connection you started in the intended assistant. For Codex,
 [Connecting Codex](https://github.com/qivo-io/qivo/blob/main/docs/mcp.md#connecting-codex)
 gives the commands and the setting that makes it wait for Qivo when a thread
@@ -77,6 +78,8 @@ bound to the MCP server, so on REST they reach only webhook management; REST
 task, project and user routes take personal tokens and agent keys.
 The MCP endpoint's initial HTTP 401 challenge advertises
 `qivo:read qivo:write offline_access`; clients can request a smaller scope set.
+Qivo adds `offline_access` to an authorization request that leaves it out, so
+every approved connection renews.
 
 ## Manual credentials
 
@@ -236,14 +239,18 @@ Delete OAuth connections under **Settings → Your preferences → MCP access �
 apps**. Deleting removes the connection from the list and prevents subsequent
 access and refresh requests. Previously revoked connections can also be
 deleted. Connecting again requires fresh approval in the assistant. OAuth
-access tokens expire; clients can renew them with a rotating refresh token
-when offline access was approved. A refresh request that names a `scope`
-without `offline_access` gives that renewal up. The refresh token it returns
-renews access once more, while the browser session lasts, and a second use
-of it is refused and revokes the connection. Leave `scope` out of refresh
-requests, or include `offline_access` in it. Reusing a consumed authorization code, or
-a consumed refresh token for at least 31 days after its use, revokes that
-connection, so clients must serialize refreshes. A code exchange by the
+access tokens expire after an hour; clients renew them with the rotating
+refresh token every connection gets. A connection keeps renewing, also after
+the browser session that approved it ends and however long it goes unused,
+until it is deleted here, the client revokes its refresh token, or a rule
+in this section ends it. A refresh request that names a `scope` renews too.
+One that names less than the connection holds, such as `qivo:read` alone,
+gets an access token with only that access, and the connection keeps the
+smaller scope from then on; reconnect to get the rest back. One that names
+more is refused with `invalid_scope`, and the connection stays usable.
+Reusing a consumed authorization code, or a consumed refresh token for at
+least 31 days after its use, revokes that connection, so clients must
+serialize refreshes. A code exchange by the
 client that received the code that is refused with `invalid_grant`, such as
 one with the wrong PKCE verifier or redirect URI, revokes the connection
 too, so a corrected request needs a new approval. Once the nightly cleanup

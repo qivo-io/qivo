@@ -2,6 +2,7 @@ import { getCurrentAuthContext } from '@better-auth/core/context'
 import type { DBAdapter } from '@better-auth/core/db/adapter'
 import type { BetterAuthOptions } from 'better-auth/minimal'
 import { sha256hex } from '../machine/auth'
+import { withRenewal } from './oauth'
 
 type LazyAdapter = (options: BetterAuthOptions) => DBAdapter
 
@@ -52,6 +53,19 @@ export const oauthAdapter =
           (row as { revoked?: number }).revoked != null
         )
           return null
+        // A deployment may hold rows without offline_access: clients that Better
+        // Auth 1.6 registered with only the scopes they named, and refresh
+        // tokens issued by a refresh whose scope lacked it. The provider would
+        // refuse the scope the hooks add (lib/oauthProvider.ts oauthHooks)
+        // with invalid_scope, and bind such a refresh token to its browser
+        // session.
+        const scopes = (row as { scopes?: unknown } | null)?.scopes
+        if (
+          (operation.model === 'oauthClient' || operation.model === 'oauthRefreshToken') &&
+          Array.isArray(scopes) &&
+          !scopes.includes('offline_access')
+        )
+          return { ...row, scopes: withRenewal(scopes) } as T
         return row
       },
       findMany: async <T>(operation: Parameters<DBAdapter['findMany']>[0]) => {

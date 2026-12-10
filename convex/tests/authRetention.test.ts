@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
-import { AUTH_EXPIRY, REPLAY_HASH_KEEP_MS } from '../authRetention'
+import { AUTH_EXPIRY } from '../authRetention'
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from '../lib/oauth'
 import { newT, runInAuth, type T, uuid, withOrg } from './helpers.setup'
 
@@ -220,7 +220,7 @@ describe('the spent OAuth token cleanup', () => {
     ])
   })
 
-  it('deletes the hashes of refresh tokens used past their lifetime and a day, after the spent tokens', async () => {
+  it('deletes the hashes of refresh tokens used over 31 days ago, after the spent tokens', async () => {
     Object.assign(AUTH_EXPIRY, { tokens: 2 })
     const t = newT()
     const f = await withOrg(t)
@@ -235,12 +235,12 @@ describe('the spent OAuth token cleanup', () => {
       )
     const spent = await token(t, 'oauthAccessToken', f.user, { expiresAt: RUN - DAY })
     // used before the bound, the second a millisecond before it
-    await hash('refresh_token', RUN - REPLAY_HASH_KEEP_MS - DAY)
-    await hash('refresh_token', RUN - REPLAY_HASH_KEEP_MS - 1)
-    // still within its token's lifetime and the day after it, and a code's
+    await hash('refresh_token', RUN - 32 * DAY)
+    await hash('refresh_token', RUN - 31 * DAY - 1)
+    // used within 31 days, and a code's
     const kept = [
-      await hash('refresh_token', RUN - REPLAY_HASH_KEEP_MS + 60_000),
-      await hash('authorization_code', RUN - REPLAY_HASH_KEEP_MS - DAY),
+      await hash('refresh_token', RUN - 31 * DAY + 60_000),
+      await hash('authorization_code', RUN - 32 * DAY),
     ]
 
     await t.mutation(internal.authRetention.expireTokens, {})
