@@ -60,6 +60,11 @@
   --checkbox-bg: var(--surface-1);
   --board-parent-text: #dfebff;
   --board-hierarchy-line: #647d9f;
+  /* A parent's Board card is a frame around its subtasks' cards: the
+     frame darkens what lies under it, and a subtask's card has the fill
+     a loose card has on the lane (here --surface-1). */
+  --board-frame-fill: rgba(0, 0, 0, 0.3);
+  --board-subtask-fill: var(--surface-1);
 
   /* shadcn's semantic surface vocabulary. Qivo's former blue --accent is
      --primary now; shadcn correctly reserves accent for the quiet hover
@@ -282,6 +287,8 @@
   --text-2: #c4c9cf;
   --board-parent-text: var(--text-1);
   --board-hierarchy-line: var(--border-strong);
+  /* A loose card is transparent on the lane's panel fill. */
+  --board-subtask-fill: var(--workspace-panel);
 
   /* Component hooks (listed with Light's below). The checked theme card is
      the hover ink over the opaque control fill, a quiet lift; the primary
@@ -337,6 +344,9 @@
   --image-control-bg: rgba(255, 255, 255, 0.94);
   --board-parent-text: var(--text-1);
   --board-hierarchy-line: var(--border-strong);
+  /* The frame tints the white lane with the text ink, so the white
+     subtask cards in it stand out. */
+  --board-frame-fill: rgba(25, 39, 56, 0.06);
   /* Roadmap group bands a step darker than the white rows. Opaque, so pinned
      headings still cover scrolling rows. */
   --roadmap-group: #eef2f7;
@@ -419,6 +429,11 @@
 [data-canvas-preview] {
   --workspace-panel: color-mix(in srgb, #0e1015 90%, transparent);
   --lit: #3a3c40;
+  /* A subtask's card over the frame (30% black) gives what a loose card
+     (--board-card-fill, half of #1a1c1f) gives over the lane, whatever
+     the photo shows there: 2/7 of 1.75 times #1a1c1f. Change it with
+     either of them. */
+  --board-subtask-fill: rgb(45.5 49 54.25 / 0.2857);
 }
 /* Light frosts at 90% white, which halves the photo's spread under the ink
    states while it still reads through. Group bands sit a step under the
@@ -427,6 +442,10 @@
   --workspace-panel: color-mix(in srgb, var(--surface-1) 90%, transparent);
   --roadmap-group: #e4e8ed;
   --tooltip-material: color-mix(in srgb, var(--foreground) 95%, transparent);
+  /* White cannot undo the frame's ink exactly, so a subtask's card takes
+     the white that matches a loose card over the frosted lane to within
+     4 of 255 in each channel, whatever the photo shows there. */
+  --board-subtask-fill: color-mix(in srgb, var(--surface-1) 75%, transparent);
 }
 
 /* Theme-picker illustrations show each palette regardless of the active

@@ -6,14 +6,11 @@
 }
 
 /* The card a jump to the Board revealed (src/lib/reveal.ts), ringed for a
-   moment. A task that shares its card with a parent heading or siblings
-   rings its own row instead. */
-.board-card[data-board-revealed] {
+   moment: a card of its own, or a subtask's card inside its parent's. */
+.board-card[data-board-revealed],
+.board-card [data-child-row][data-board-revealed] {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
-}
-.board-card [data-board-revealed] {
-  box-shadow: inset 0 0 0 2px var(--primary);
 }
 
 /* The body of a lane below a large Board's first screen (Kanban): the

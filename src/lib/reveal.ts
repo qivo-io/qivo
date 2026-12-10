@@ -45,9 +45,9 @@ export const withoutTaken =
 const ROWS = '[data-card], [data-parent-heading]'
 
 /** The element that shows task `id` in `pane` and takes the ring: a card
-    of its own, or the row of a task that shares its card with a parent
-    heading or siblings. A parent task rings the first card under its
-    heading. Values are compared, not put in a selector, so any id works. */
+    of its own, or a subtask's card inside its parent's. A parent task rings
+    the first card that shows its heading, whole. Values are compared, not
+    put in a selector, so any id works. */
 export function revealTarget(pane: ParentNode, id: string): HTMLElement | null {
   const row = [...pane.querySelectorAll<HTMLElement>(ROWS)].find(
     (element) => (element.dataset.card ?? element.dataset.parentHeading) === id,
@@ -56,7 +56,9 @@ export function revealTarget(pane: ParentNode, id: string): HTMLElement | null {
   const card = row.closest<HTMLElement>('.board-card')
   if (!card) return row
   const parent = row.dataset.card === undefined
-  return parent || card.querySelectorAll(ROWS).length === 1 ? card : row
+  return parent || card.querySelectorAll(ROWS).length === 1
+    ? card
+    : (row.closest<HTMLElement>('[data-child-row]') ?? row)
 }
 
 /** Where `pane` scrolls to put `target` in its middle, and to bring it

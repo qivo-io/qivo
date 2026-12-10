@@ -203,10 +203,12 @@ export function createCellGrouper<T extends BoardCellIssue>() {
    task's meta line wraps its items as flex-wrap does, 8px apart across and
    4px down, and a line of text is 17.4px high, a line of the 11px priority
    mark alone 11px (measured on the 10,000-task local Northstar).
+   A parent's card holds each subtask as a card of its own with a 1px
+   border, 6px inside the parent's card and 6px apart (SUBTASK_INSET).
    A title's lines come from wrapping its words at the widths of their
    characters (TITLE_GLYPH_PX). A task title is 54px narrower than its card
-   (borders, padding, portrait and gap), a child's another 12px for the
-   rail, a parent title 18px. */
+   (borders, padding, portrait and gap), a subtask's another 14px for the
+   insets and its own borders, a parent title 18px. */
 const ROW_PAD = 8
 const TITLE_LINE = 18.9
 const META_TOP = 8
@@ -233,9 +235,10 @@ const TITLE_GLYPH_PX = [
 const TITLE_GLYPH_SCALE = 0.98
 const TITLE_GLYPH_OTHER_PX = 8
 const TASK_CHROME_PX = 54
-const CHILD_CHROME_PX = TASK_CHROME_PX + 12
 const PARENT_CHROME_PX = 18
 const CARD_BORDER = 2
+const SUBTASK_INSET = 6
+const SUBTASK_CHROME_PX = TASK_CHROME_PX + 2 * SUBTASK_INSET + CARD_BORDER
 /** The gap between cards in a cell. */
 export const CARD_GAP = 8
 /** The least a card and the gap after it take: one plain row of one line,
@@ -336,11 +339,11 @@ export function estimateCardHeight<T extends BoardCellIssue & { title: string }>
   let height = CARD_BORDER
   if (group.parent) {
     height += heading(group.parent)
-    // the children's bottom padding and the rule between two children
-    if (group.issues.length) height += ROW_PAD + group.issues.length - 1
-  }
-  const chrome = group.parent ? CHILD_CHROME_PX : TASK_CHROME_PX
-  for (const issue of group.issues) height += task(issue, chrome)
+    // each subtask's borders and the inset below it: the next one's gap,
+    // or the bottom of the parent's card
+    for (const issue of group.issues)
+      height += CARD_BORDER + SUBTASK_INSET + task(issue, SUBTASK_CHROME_PX)
+  } else for (const issue of group.issues) height += task(issue, TASK_CHROME_PX)
   return Math.ceil(height)
 }
 
