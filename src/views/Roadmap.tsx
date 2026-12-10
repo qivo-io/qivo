@@ -1253,8 +1253,8 @@ function Roadmap({
   const sessionNow =
     session && sessionModel && !P.isGroup(sessionModel) ? sessionModel.planDates : null
   const sessionNowKey = sessionNow && datesKey(sessionNow)
-  /* Dates the session did not give its task came from outside it, from
-     another person or the task's window. They are not the session's to
+  /* Dates the session did not give its task came from outside it, as
+     from another person. They are not the session's to
      confirm or undo, so the session goes on from them: they are what
      Cancel restores from then on, and what the session gave the task
      before them no longer counts. That holds too when they are the dates

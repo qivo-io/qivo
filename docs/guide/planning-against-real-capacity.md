@@ -19,7 +19,9 @@ session, for example because someone moved it to another sub-project that
 your filters hide, the session ends and its dates stay as they were saved.
 Planning another task while a session is open moves the session to that
 task once the Roadmap shows it; the first task's dates stay as they were
-saved.
+saved. Saving a change in a task's window, or changing an owner through a
+Roadmap portrait, ends the session too, as it ends the Roadmap's undo
+history, and the dates stay as they were saved.
 
 Leaving the Roadmap ends the session, whether you open another view, project,
 page or Settings, or go back in your browser to another page. When the
@@ -76,10 +78,10 @@ The planning panel offers:
   organization Viewer looking at someone else's work, the panel says
   **Counts only projects you can see**.
 - **Confirm** to keep the dates or **Cancel** to restore the dates from
-  before your changes, including an unscheduled state. Dates the task got
-  outside the session meanwhile, from someone else or in the task's window,
-  stay, and **Cancel** then goes back to those. Dates that **Auto-move**
-  gave it during the session count as the session's.
+  before your changes, including an unscheduled state. Dates someone else
+  gave the task meanwhile stay, and **Cancel** then goes back to those.
+  Dates that **Auto-move** gave it during the session count as the
+  session's.
 
 Agents have no weekly capacity limit. Auto-fit ends in the start week, the
 measurement week or the current week, whichever is latest, and shows **No
