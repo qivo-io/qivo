@@ -46,8 +46,8 @@ const ROWS = '[data-card], [data-parent-heading]'
 
 /** The element that shows task `id` in `pane` and takes the ring: a card
     of its own, or a subtask's card inside its parent's. A parent task rings
-    the first card under its heading. Values are compared, not put in a
-    selector, so any id works. */
+    the first card that shows its heading, whole. Values are compared, not
+    put in a selector, so any id works. */
 export function revealTarget(pane: ParentNode, id: string): HTMLElement | null {
   const row = [...pane.querySelectorAll<HTMLElement>(ROWS)].find(
     (element) => (element.dataset.card ?? element.dataset.parentHeading) === id,
