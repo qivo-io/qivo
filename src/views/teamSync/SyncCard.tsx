@@ -271,12 +271,13 @@ function ReviewerPrompt({
   ctx: PageCtx
   anchor: RefObject<HTMLElement>
 }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const [at, setAt] = useState<{ x: number; y: number; opener: Element } | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const skip = useMenuBackLayer(true, () => ctx.setPrompt(null))
   useLayoutEffect(() => {
-    const r = anchor.current?.getBoundingClientRect()
-    if (r) setAt({ x: r.right, y: r.bottom })
+    const opener = anchor.current
+    const r = opener?.getBoundingClientRect()
+    if (opener && r) setAt({ x: r.right, y: r.bottom, opener })
   }, [])
   // on close the focused search box goes with the prompt: return focus to
   // the row, unless the close already put it somewhere
@@ -310,7 +311,15 @@ function ReviewerPrompt({
   }, [placed, it.id])
   if (!at) return null
   return (
-    <AnchoredPop x={at.x} y={at.y} width={260} align="right" gap={6} onClose={() => skip()}>
+    <AnchoredPop
+      x={at.x}
+      y={at.y}
+      width={260}
+      align="right"
+      gap={6}
+      opener={at.opener}
+      onClose={() => skip()}
+    >
       <div ref={body} data-sync-reviewer-prompt={it.id} className="p-1">
         <OwnerPickList
           issue={it}

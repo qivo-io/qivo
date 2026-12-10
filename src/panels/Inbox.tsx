@@ -376,8 +376,10 @@ type ListedRows = { id: string | null; ids: string[] }
 
 /** The row menu: where it opened, and the row it opened on as it showed
     then, which its actions name with that row's cutoff, also when the
-    live page moves or drops the row while the menu is open. */
-type RowMenu = { x: number; y: number; row: InboxRowVM | null }
+    live page moves or drops the row while the menu is open, with the
+    element it opened on, the row or else the list, as the menu's opener
+    (AnchoredPop). */
+type RowMenu = { x: number; y: number; row: InboxRowVM | null; opener: Element }
 
 /** The task a row opens, by a reference with the row's organization, the
     task's number and its uuid, as two organizations can hold one task id
@@ -845,7 +847,12 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
   const openMenu = (e: React.MouseEvent, row?: InboxRowVM) => {
     e.preventDefault()
     e.stopPropagation()
-    setMenu({ x: e.clientX + MENU_W / 2, y: e.clientY, row: row ?? null })
+    setMenu({
+      x: e.clientX + MENU_W / 2,
+      y: e.clientY,
+      row: row ?? null,
+      opener: e.currentTarget,
+    })
     setSnoozeFor({ hours: 1, days: 1, weeks: 1 })
   }
   /** Runs `fn` on the row the menu opened on, as it showed then, and
@@ -1151,7 +1158,13 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           AnchoredPop owns Escape in the capture phase, so dismissing the menu
           can't also exit the inbox. */}
       {menu && (
-        <AnchoredPop x={menu.x} y={menu.y} width={MENU_W} onClose={() => setMenu(null)}>
+        <AnchoredPop
+          x={menu.x}
+          y={menu.y}
+          width={MENU_W}
+          opener={menu.opener}
+          onClose={() => setMenu(null)}
+        >
           <div data-msg-menu className="[padding:5px]">
             {menuRow && (
               <>

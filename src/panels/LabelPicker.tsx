@@ -60,7 +60,7 @@ import { type ListEnd, listEnd, usePagedList, useSettledSearch } from '../lib/pa
 import { PICKER_CAPS } from '../lib/pickerCaps'
 import { labelBlock } from '../lib/taskCaps'
 import { type IssueVM, type LabelChoice, type LabelChoices, P } from '../store/planner'
-import { PickerRefusal } from './RelationPicker'
+import { type PickerAnchor, PickerRefusal } from './RelationPicker'
 import { keepNamed, useTaskLabels } from './taskLabels'
 
 /* -------------------------------------------------------------- the picker */
@@ -86,7 +86,7 @@ export function LabelPickerPopup({
   onDone,
 }: {
   it: IssueVM
-  anchor: { x: number; y: number }
+  anchor: PickerAnchor
   onDone: () => void
 }) {
   const [text, setText] = useState('')
@@ -262,6 +262,7 @@ export function LabelPickerPopup({
       x={anchor.x}
       y={anchor.y}
       width={Math.min(300, window.innerWidth - 24)}
+      opener={anchor.opener}
       onClose={onDone}
     >
       <div

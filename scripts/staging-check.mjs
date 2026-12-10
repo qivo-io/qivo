@@ -4182,6 +4182,7 @@ export const SHARED = {
   favorites: "Nora's star on the run's project",
   prefs: "Nora's view preferences, which every load of the app saves whole, as it read them",
   noraInbox: "Nora's Inbox and her item of t0",
+  t0Files: "t0's files, which its window shows above Linked tasks",
   stdInbox: "the Standard agent's Inbox",
   secondProject: "the run's second project, or the project a step makes in its place",
 }
@@ -15016,11 +15017,13 @@ export const BODY_PLAN = [
   },
   { name: 'ui/board', fn: () => boardCheck(), shares: [S.prefs] },
   // after the facts, whose counts of the second project its task would change
+  // beside no step that adds or removes a file on t0: a file going above
+  // Linked tasks moves its heading, which closes the open Link task picker
   {
     name: RELATION_STEP,
     fn: () => relationPickersCheck(),
     after: ['subtask-rule', 'facts'],
-    shares: [S.noraInbox, S.prefs],
+    shares: [S.noraInbox, S.t0Files, S.prefs],
   },
   {
     name: LABEL_MENTION_STEP,
@@ -15109,6 +15112,7 @@ export const BODY_PLAN = [
   {
     name: UPLOAD_STEP,
     fn: () => attachmentUploadCheck(),
+    holds: [S.t0Files],
     shares: [S.noraInbox, S.stdInbox, S.prefs],
   },
   {

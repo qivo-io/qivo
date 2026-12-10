@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { KeptView } from './KeptView'
+import { AnchoredPop } from './qivo'
+
+// the pop comes with the store, which would connect
+vi.mock('@/lib/convex', () => ({
+  convex: { mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() },
+}))
+vi.mock('@/lib/auth', () => ({ armConvexAuth: vi.fn(), authClient: {}, signOut: vi.fn() }))
+
+let container: HTMLDivElement
+let root: Root
+let page: HTMLDivElement
+let pane: HTMLDivElement
+let otherPane: HTMLDivElement
+let opener: HTMLButtonElement
+let otherOpener: HTMLButtonElement
+// where the pane and each opener stand; jsdom lays nothing out, so the test
+// moves them
+let paneTop = 0
+let openerTop = 100
+let otherOpenerTop = 300
+// whether the kept view the pop opened in shows
+let shown = true
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  page = document.createElement('div')
+  pane = document.createElement('div')
+  otherPane = document.createElement('div')
+  opener = document.createElement('button')
+  otherOpener = document.createElement('button')
+  pane.append(opener)
+  otherPane.append(otherOpener)
+  page.append(pane, otherPane)
+  document.body.append(page)
+  paneTop = 0
+  openerTop = 100
+  otherOpenerTop = 300
+  pane.getBoundingClientRect = () => new DOMRect(0, paneTop, 400, 600)
+  opener.getBoundingClientRect = () => new DOMRect(40, paneTop + openerTop, 120, 28)
+  otherOpener.getBoundingClientRect = () => new DOMRect(40, otherOpenerTop, 120, 28)
+  shown = true
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+  page.remove()
+  vi.unstubAllGlobals()
+})
+
+/** Renders the pop anchored at `from` below the point `at`, in a kept view
+    that shows while `shown`, as the app keeps its main pages. */
+const show = (from: Element | null, onClose: () => void, at = { x: 100, y: 124 }) =>
+  act(async () =>
+    root.render(
+      <KeptView view="inbox" shown={shown} className="view">
+        <AnchoredPop x={at.x} y={at.y} opener={from} onClose={onClose}>
+          <span data-pop />
+        </AnchoredPop>
+      </KeptView>,
+    ),
+  )
+
+const open = async (from: Element | null) => {
+  const onClose = vi.fn()
+  await show(from, onClose)
+  return onClose
+}
+
+/** Lets the kept view's frames and the tasks after them run. */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
+
+const scroll = (target: Element) =>
+  act(async () => {
+    target.dispatchEvent(new Event('scroll'))
+  })
+
+it('stays open through a scroll that leaves its opener in place, and closes once a scroll moved it', async () => {
+  const onClose = await open(opener)
+  await scroll(otherPane)
+  // the browser keeping what shows in place, in the opener's own pane
+  await scroll(pane)
+  expect(onClose).not.toHaveBeenCalled()
+  openerTop = 60
+  await scroll(pane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('stays open through a scroll of another pane after its opener moved without a scroll', async () => {
+  const onClose = await open(opener)
+  openerTop = 160
+  await scroll(otherPane)
+  expect(onClose).not.toHaveBeenCalled()
+  await scroll(pane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('stays open when the pane holding its opener slides and then scrolls with the opener in place within it', async () => {
+  const onClose = await open(opener)
+  paneTop = -4
+  await scroll(pane)
+  expect(onClose).not.toHaveBeenCalled()
+  openerTop = 40
+  await scroll(pane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('watches the opener it was anchored at anew', async () => {
+  const onClose = vi.fn()
+  await show(opener, onClose)
+  await show(otherOpener, onClose, { x: 100, y: 324 })
+  openerTop = 60
+  await scroll(pane)
+  expect(onClose).not.toHaveBeenCalled()
+  otherOpenerTop = 260
+  await scroll(otherPane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('measures its opener from where it was anchored after its view hid and showed again', async () => {
+  const onClose = vi.fn()
+  await show(opener, onClose)
+  shown = false
+  await show(opener, onClose)
+  await settle()
+  expect(document.querySelector('[data-pop]')).toBeNull()
+  openerTop = 60
+  shown = true
+  await show(opener, onClose)
+  await settle()
+  expect(document.querySelector('[data-pop]')).not.toBeNull()
+  await scroll(pane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('closes on a scroll once its opener left the page', async () => {
+  const onClose = await open(opener)
+  opener.remove()
+  await scroll(otherPane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('closes on any scroll outside it without an opener', async () => {
+  const onClose = await open(null)
+  await scroll(otherPane)
+  expect(onClose).toHaveBeenCalledTimes(1)
+})

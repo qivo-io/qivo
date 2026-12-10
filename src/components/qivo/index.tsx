@@ -39,6 +39,7 @@ import { questionOpen } from '@/lib/discardQuestion'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { LandscapeContext, type LandscapeViewport } from '@/lib/landscape'
 import { type StaticControls, useStaticControls } from '@/lib/liveControls'
+import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { hasTooltip } from '@/lib/passEscapeOn'
 import { useMenuBackLayer } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
@@ -328,7 +329,7 @@ function LandscapePopover({
   wrapStyle,
 }: PopoverProps) {
   const landscape = useContext(LandscapeContext)
-  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
+  const [anchor, setAnchor] = useState<{ x: number; y: number; opener: Element } | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -346,7 +347,7 @@ function LandscapePopover({
     const rect = trigger.getBoundingClientRect()
     // Choose the physical corner corresponding to the logical bottom edge.
     // This works for either rotation direction and for the unrotated frame.
-    setAnchor(landscapeBottomAnchor(rect, landscape, align))
+    setAnchor({ ...landscapeBottomAnchor(rect, landscape, align), opener: trigger })
   }
   useLayoutEffect(() => {
     if (!anchor || !contentRef.current || contentRef.current.contains(document.activeElement))
@@ -377,6 +378,7 @@ function LandscapePopover({
           width={width}
           align={align}
           gap={6}
+          opener={anchor.opener}
           onClose={() => close()}
         >
           <div ref={contentRef} id={id} role="dialog" aria-labelledby={triggerId} className="p-1">
@@ -708,13 +710,30 @@ type AnchoredPopProps = {
   gap?: number
   onClose: () => void
   stayOnScroll?: boolean
+  /** the element the pop opens from: a scroll closes the pop only once it
+      moved this element or took it off the page; without one, every scroll
+      outside the pop closes it */
+  opener?: Element | null
   children?: ReactNode
 }
 
 /** A pop at a point. It goes, with its listeners, while the kept view it
     opened in is hidden (lib/viewHidden.ts). */
 function AnchoredPop(props: AnchoredPopProps) {
-  return useViewHidden() ? null : <AnchoredPopLayer {...props} />
+  const { opener = null, x, y } = props
+  // Taken when the pop is anchored and again only when it is anchored anew,
+  // at a new point or opener. A hidden kept view unmounts the layer and runs
+  // this effect again as it shows, so the check keeps the first record, and
+  // a pop shown again measures its opener's moves from where it was anchored.
+  const anchored = useRef<{ opener: Element | null; x: number; y: number } | null>(null)
+  const opened = useRef<Opened | null>(null)
+  useLayoutEffect(() => {
+    const was = anchored.current
+    if (was?.opener === opener && was.x === x && was.y === y) return
+    anchored.current = { opener, x, y }
+    opened.current = opener ? openedFrom(opener) : null
+  }, [opener, x, y])
+  return useViewHidden() ? null : <AnchoredPopLayer {...props} opened={opened} />
 }
 
 function AnchoredPopLayer({
@@ -725,8 +744,9 @@ function AnchoredPopLayer({
   gap = 10,
   onClose,
   stayOnScroll = false,
+  opened,
   children,
-}: AnchoredPopProps) {
+}: AnchoredPopProps & { opened: RefObject<Opened | null> }) {
   const ref = useRef<HTMLDivElement>(null)
   const landscape = useContext(LandscapeContext)
   const viewportWidth = landscape?.width ?? window.innerWidth
@@ -797,12 +817,18 @@ function AnchoredPopLayer({
     // and scroll a pane underneath, so the listener stays as the safety net.
     // stayOnScroll opts out for pops whose anchor sits in non-scrolling chrome
     // — their own layout changes may clamp a pane's scrollLeft mid-use.
+    // A scroll that cannot have moved the opener keeps the pop
+    // (scrollStrands): the browser scrolls a pane by itself to keep what
+    // shows in place as rows change, in the pane or in a page behind, as when
+    // a task gains a file under an open picker or a project moves in the
+    // sidebar behind a task window.
     const s = (e) => {
       if (
         !stayOnScroll &&
         ref.current &&
         e.target instanceof Node &&
-        !ref.current.contains(e.target)
+        !ref.current.contains(e.target) &&
+        scrollStrands(e.target, opened.current)
       )
         closeRef.current()
     }
@@ -1009,6 +1035,7 @@ function Seg<T extends string>({
 function CalendarPop({
   x,
   y,
+  opener,
   value,
   contentRef,
   onPick,
@@ -1019,6 +1046,7 @@ function CalendarPop({
 }: {
   x: number
   y: number
+  opener: Element
   value?: string | null
   contentRef: RefObject<HTMLDivElement | null>
   onPick: (iso: string) => void
@@ -1133,7 +1161,7 @@ function CalendarPop({
     )
   }
   return (
-    <AnchoredPop x={x} y={y} width={280} onClose={onClose}>
+    <AnchoredPop x={x} y={y} width={280} opener={opener} onClose={onClose}>
       <div
         ref={contentRef}
         data-calendar
@@ -1245,7 +1273,7 @@ function DateCtl({
   /** the trigger's accessible name, with `face` */
   label?: string
 }) {
-  const [pop, setPop] = useState(null)
+  const [pop, setPop] = useState<{ x: number; y: number; opener: Element } | null>(null)
   const landscape = useContext(LandscapeContext)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const calendarRef = useRef<HTMLDivElement>(null)
@@ -1284,11 +1312,12 @@ function DateCtl({
         onClick={(e) => {
           if (disabled) return
           const r = e.currentTarget.getBoundingClientRect()
-          setPop(
-            landscape
+          setPop({
+            ...(landscape
               ? landscapeBottomAnchor(r, landscape)
-              : { x: r.left + r.width / 2, y: r.bottom - 4 },
-          )
+              : { x: r.left + r.width / 2, y: r.bottom - 4 }),
+            opener: e.currentTarget,
+          })
         }}
         style={style}
         variant="unstyled"
@@ -1306,6 +1335,7 @@ function DateCtl({
         <CalendarPop
           x={pop.x}
           y={pop.y}
+          opener={pop.opener}
           value={value}
           contentRef={calendarRef}
           label={label ?? 'Choose a date'}

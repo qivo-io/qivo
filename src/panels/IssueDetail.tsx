@@ -115,7 +115,12 @@ import {
   WAITS_FOR_CHECK,
   WAITS_FOR_SAVE,
 } from './Modals'
-import { type CurrentRelation, type CurrentRelations, RelationPicker } from './RelationPicker'
+import {
+  type CurrentRelation,
+  type CurrentRelations,
+  type PickerAnchor,
+  RelationPicker,
+} from './RelationPicker'
 import { useTaskKey } from './taskKey'
 import { useTaskLabels } from './taskLabels'
 
@@ -1583,10 +1588,10 @@ function IssueDetail({
       mountedRef.current = false
     }
   }, [])
-  const [labelAnchor, setLabelAnchor] = useStateID<{ x: number; y: number } | null>(null)
-  const [subAnchor, setSubAnchor] = useStateID<{ x: number; y: number } | null>(null)
-  const [parentAnchor, setParentAnchor] = useStateID<{ x: number; y: number } | null>(null)
-  const [linkAnchor, setLinkAnchor] = useStateID<{ x: number; y: number } | null>(null)
+  const [labelAnchor, setLabelAnchor] = useStateID<PickerAnchor | null>(null)
+  const [subAnchor, setSubAnchor] = useStateID<PickerAnchor | null>(null)
+  const [parentAnchor, setParentAnchor] = useStateID<PickerAnchor | null>(null)
+  const [linkAnchor, setLinkAnchor] = useStateID<PickerAnchor | null>(null)
   const [linkType, setLinkType] = useStateID('blocked_by')
   const [moveOpen, setMoveOpen] = useStateID(false)
   // the Archive or delete window, from the task menu
@@ -1692,7 +1697,7 @@ function IssueDetail({
     head.scrollIntoView({ block: 'nearest', behavior: 'instant' })
     requestAnimationFrame(() => {
       const r = head.getBoundingClientRect()
-      set({ x: r.left + width / 2, y: r.bottom - 4 })
+      set({ x: r.left + width / 2, y: r.bottom - 4, opener: head })
     })
   }
   /* Puts the window's own state back as it is when a task opens in it: no

@@ -90,6 +90,10 @@ export function PickerRefusal({ limit }: { limit: Limit }) {
   )
 }
 
+/** Where a task window's picker opens: the point under its section's
+    heading, and the heading (AnchoredPop's opener). */
+export type PickerAnchor = { x: number; y: number; opener?: Element }
+
 /** A task of the window's own lists of the picker's relation: the Parent
     row, a Subtasks row, or a Linked tasks row with its relation as seen
     from the window's task. A Subtasks row the workspace does not hold
@@ -222,7 +226,7 @@ export function RelationPicker({
       list, so a task that moves reads its list again from the start, as
       the server refuses a cursor read before the move */
   task: { uuid: string; org: string; project: string }
-  anchor: { x: number; y: number }
+  anchor: PickerAnchor
   onDone: () => void
   placeholder: string
   current: CurrentRelations
@@ -483,6 +487,7 @@ export function RelationPicker({
       x={anchor.x}
       y={anchor.y}
       width={Math.min(340, window.innerWidth - 24)}
+      opener={anchor.opener}
       onClose={onDone}
     >
       <div
