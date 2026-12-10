@@ -1645,9 +1645,9 @@ They change nothing about what a credential may do.
   has a place for a tool's title in both. A client of revision 2025-03-26
   finds it only in `annotations`, because that revision's tools have no
   top-level `title`. Later revisions tell a client to show the top-level
-  `title` first and `annotations.title` when it is missing, and some clients
-  and directories of MCP servers read the annotations alone. Both hold the
-  same text, so a client may read either.
+  `title` first and `annotations.title` when it is missing, and some
+  directories of MCP servers look for the title in the annotations. Both
+  hold the same text, so a client may read either.
 - `readOnlyHint` is `true` for the 16 tools that only read: `get_me`,
   `list_teams`, `list_team_members`, `list_projects`, `get_project`,
   `list_project_related`, `list_users`, `list_project_users`, `list_tasks`,
