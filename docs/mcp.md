@@ -507,9 +507,10 @@ deleted before then has none left. Connecting either again gives it renewal.
 Also in December 2026 the `instructions` lost their last line, which named
 the guide for agents at `https://qivo.io/skill.md`. Their line on statuses
 gained the names the app shows for them, and their line on read-only
-credentials gained that a personal token keeps the access it was created
-with, so making changes takes a new token created with **Allow changes**
-(see [Protocol revision](#protocol-revision)). The `body` of `add_comment`
+credentials gained that a personal token and an OAuth connection keep the
+access they were given, so making changes takes a new token created with
+**Allow changes**, or a new connection approved with it (see
+[Protocol revision](#protocol-revision)). The `body` of `add_comment`
 and `update_comment` gained a description that names the mention form that
 notifies, `@[Name](user:<user id>)`. The `get_me` description now names
 `organization.week_start` and how it counts the days, `create_task` says
@@ -1289,7 +1290,7 @@ model. It is plain text in short lines. The first line says what Qivo
 is and how to list your own tasks in one call, and the lines after it give
 the rules that span tools, such as the statuses and the names the app shows
 for them, when `get_me` is needed, how lists page, which refusals are safe
-to send again and what a read-only personal token needs. The first line holds at most 250
+to send again and what a read-only token or connection needs. The first line holds at most 250
 characters, because Codex shows only that much of it until the tools load,
 and the whole text stays well under the 4,096 characters Claude Code keeps.
 
