@@ -866,6 +866,25 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     ).toBe(false)
   })
 
+  it('keeps the menu opened off a row open while the list scrolls, and closes it once the list moved', async () => {
+    await openInbox(five)
+    await until(() => expect(rows()).toHaveLength(5))
+    const list = container.querySelector<HTMLElement>('.inbox-list-scroll')
+    if (!list?.parentElement) throw new Error('no list')
+    let listTop = 120
+    list.getBoundingClientRect = () => new DOMRect(300, listTop, 360, 500)
+    await act(async () => {
+      list.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    })
+    const menu = () => document.querySelector('[data-msg-menu]')
+    expect(menu()?.textContent).toContain('Mark all as read')
+    await act(async () => list.dispatchEvent(new Event('scroll')))
+    expect(menu()?.textContent).toContain('Mark all as read')
+    listTop = 60
+    await act(async () => list.parentElement?.dispatchEvent(new Event('scroll')))
+    expect(menu()).toBeNull()
+  })
+
   it('offers Open task in board for a task the workspace does not hold, by its reference, on every row with a project', async () => {
     await openInbox(() => {
       project('firmware', 'Firmware', { parent_id: 'atlas' })

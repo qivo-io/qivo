@@ -377,8 +377,9 @@ type ListedRows = { id: string | null; ids: string[] }
 /** The row menu: where it opened, and the row it opened on as it showed
     then, which its actions name with that row's cutoff, also when the
     live page moves or drops the row while the menu is open, with the
-    row's element as the menu's opener (AnchoredPop). */
-type RowMenu = { x: number; y: number; row: InboxRowVM | null; opener: Element | null }
+    element it opened on, the row or else the list, as the menu's opener
+    (AnchoredPop). */
+type RowMenu = { x: number; y: number; row: InboxRowVM | null; opener: Element }
 
 /** The task a row opens, by a reference with the row's organization, the
     task's number and its uuid, as two organizations can hold one task id
@@ -850,7 +851,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
       x: e.clientX + MENU_W / 2,
       y: e.clientY,
       row: row ?? null,
-      opener: row ? e.currentTarget : null,
+      opener: e.currentTarget,
     })
     setSnoozeFor({ hours: 1, days: 1, weeks: 1 })
   }
