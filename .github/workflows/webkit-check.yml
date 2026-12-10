@@ -12,9 +12,11 @@ name: WebKit check on macOS
 on:
   workflow_dispatch:
 
+# A run started while another of its ref runs waits for it and cancels none,
+# so two people who start one for the same release both get their result.
 concurrency:
   group: webkit-check-${{ github.ref }}
-  cancel-in-progress: true
+  queue: max
 
 permissions:
   contents: read
