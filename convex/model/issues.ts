@@ -153,9 +153,9 @@ export const REPORTER_IMMUTABLE_SENTENCE =
  * per field for every failure, foreign uuids included: no oracle), and the
  * refusal for a reviewer on a group, parallel to the status-on-group rule. */
 export const ASSIGNEE_RULE =
-  'a task can only be assigned to an active user with Edit permission or higher on its project'
+  'a task can only be assigned to an active user with User or Lead access to its project'
 export const REVIEWER_RULE =
-  'a task can only be reviewed by an active user with Edit permission or higher on its project'
+  'a task can only be reviewed by an active user with User or Lead access to its project'
 
 /** Someone whose work on a task's subtasks refuses its move (moveIssueCore):
  * their name and the IDs of the subtasks they are assigned to or reviewing.
@@ -190,7 +190,7 @@ function blockersSentence(blockers: readonly MoveBlocker[], unchecked: boolean):
   // one subtask is "that subtask", also where two people hold it
   const tasks = new Set(blockers.flatMap((b) => b.tasks))
   const one = rest === 0 && !unchecked && tasks.size === 1
-  return `${who} cannot edit that sub-project; give them Edit access there, or change who works on ${one ? 'that subtask' : 'those subtasks'} first`
+  return `${who} cannot edit that sub-project; give them User access there, or change who works on ${one ? 'that subtask' : 'those subtasks'} first`
 }
 
 export const REVIEWER_ON_GROUP =
@@ -472,7 +472,7 @@ export async function assertAssignable(
   }
   if (!(await profileCanBeAssigned(ctx, p, project))) {
     throw badRequest(
-      `user "${profileId}" needs Edit permission or higher on this project to ${role === 'reviewer' ? 'review work' : 'be assigned work'}`,
+      `user "${profileId}" needs User or Lead access to this project to ${role === 'reviewer' ? 'review work' : 'be assigned work'}`,
     )
   }
 }

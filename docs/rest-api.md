@@ -498,8 +498,8 @@ refused. Your own tasks and workload need no call first, because
   with a key or token the deletion has already removed.
 - `credential.access` is `write` when this credential may make changes and
   `read` when it can only read, such as a Viewer agent's key. It is the same
-  rule that refuses writes (see Authentication). A write still needs Edit
-  access on the project and an organization that billing does not pause.
+  rule that refuses writes (see Authentication). A write still needs User
+  or Lead access to the project and an organization that billing does not pause.
 - `credential.kind` is `agent_key` or `personal_token`, and `name` is the
   key's or token's name. `expires_at` is the instant a personal token stops
   working, or `null`. It is `null` for an agent key, which never expires, and
@@ -752,8 +752,8 @@ Its rows are the rows of `GET /v1/users`, plus
 `"assignable": true | false`. Every returned row is an existing Qivo profile
 that can see the named project. Any row may be used as `reporter_id`;
 `assignee_id` and `reviewer_id` additionally require `assignable: true` (the
-profile is active and has effective Edit (`user`) or Lead access to the
-project, under the organization Viewer ceiling). A user with only View access
+profile is active and has effective User or Lead access to the
+project, under the organization Viewer ceiling). A user with only Viewer access
 remains a valid reporter, but cannot be selected as assignee or reviewer.
 Unknown projects and projects the caller cannot read both return `404`. Use
 this route when mapping identities for an import instead of guessing from the
@@ -1060,7 +1060,7 @@ sub-project before 14 October 2026 is left out, as in the app.
 Milestones live on a top-level project's roadmap. Naming a sub-project in
 `{ref}` adds the milestone to its top-level project, as the app does, and a
 milestone id must belong to the top-level project of `{ref}`, else `404`
-`milestone not found`. Writing a milestone needs Edit (`user`) access on the
+`milestone not found`. Writing a milestone needs User or Lead access to the
 top-level project, so a grant on a sub-project alone is refused with `no
 write access to this project`. An archived project takes no new milestones
 (`that project is archived, so restore it first`).
@@ -1348,9 +1348,9 @@ is `false` for a user who has been switched off (migration 0099), and
 seat and signs in, reads exactly the projects they were added to, and writes
 nothing — being assigned a task included. Either way they keep their history
 and their name still renders on everything they touched, but neither can hold
-*new* work. Effective project Edit (`user`) or Lead access is the third
+*new* work. Effective User or Lead access to the project is the third
 condition, including inherited access through teams and the parent project;
-View access alone is insufficient. The project-user route combines these
+Viewer access alone is insufficient. The project-user route combines these
 conditions into `assignable`, which gates `reviewer_id` exactly as it gates
 `assignee_id`. An `assignee_id` or `reviewer_id` naming an ineligible
 user is a `400` that says which condition failed:
@@ -1358,7 +1358,7 @@ user is a `400` that says which condition failed:
 ```json
 { "error": "user \"<uuid>\" is switched off and can hold no new work" }
 { "error": "user \"<uuid>\" is a viewer, who reads the projects they are added to and is never assigned work" }
-{ "error": "user \"<uuid>\" needs Edit permission or higher on this project to be assigned work" }
+{ "error": "user \"<uuid>\" needs User or Lead access to this project to be assigned work" }
 ```
 
 For `reviewer_id` the last sentence ends `… to review work` instead; the
@@ -1690,8 +1690,8 @@ sub-projects the caller can read:
 
 `parent` makes the new task a subtask of another task, named by key, number
 or uuid. A POST that sends `parent_id` or `project_id` instead is refused
-(see PATCH below). The caller must be able to read the parent and needs Edit
-access on the parent's project, because the parent becomes a group and
+(see PATCH below). The caller must be able to read the parent and needs User
+or Lead access to the parent's project, because the parent becomes a group and
 loses its own remaining hours. A parent the caller cannot read answers `400` with `parent
 task not found`; one it can read but not edit answers `403` with `no write
 access to the parent task`. The new task's project still comes from
@@ -1763,7 +1763,7 @@ existing task`.
 exactly as on POST. Name the destination sub-project directly as `project`, or
 its project as `project` and the sub-project as `sub_project`. `sub_project`
 without `project` is a `400`. The move follows the app's Move dialog. The
-caller needs Edit access on both the current and the destination sub-project;
+caller needs User or Lead access to both the current and the destination sub-project;
 a readable destination it cannot write answers `403`, and one it cannot read
 answers like an unknown one. An archived destination is a `400`. The task's
 assignee, and the reviewer of a task without subtasks, must be able to work in
@@ -1781,7 +1781,7 @@ project. The assignee and the reviewer of
 each active subtask the move carries must be able to work in the
 destination. Otherwise the PATCH is a `400` that names them with their
 subtasks, such as `Aisha Rahman (on QN-14, QN-15) and Leo Martins (on QN-16)
-cannot edit that sub-project; give them Edit access there, or change who
+cannot edit that sub-project; give them User access there, or change who
 works on those subtasks first`, up to five people with up to three subtasks
 each, the rest counted. A task with more than 200 subtasks, archived ones
 included, cannot move (otherwise `400`, `this task has
@@ -2247,10 +2247,10 @@ single-task `links` shape, a page at a time as the
 
 `kind` is `blocks`, `blocked_by` or `relates`, and `task` and `{other}` are
 task refs. Adding or removing a link needs read access to both tasks and
-Edit access on at least one, the rule the app uses. A task the caller cannot
+User or Lead access to the project of at least one, the rule the app uses. A task the caller cannot
 read answers like an unknown one (`400` `task must name a task by key,
 number or uuid` for `task`, `404` for `{other}`); two readable tasks
-without Edit access on either answer `403`. `POST` answers `201` with the
+without User or Lead access to either project answer `403`. `POST` answers `201` with the
 link as seen from `{ref}`, in the single-task `links` shape. Sending the
 same link again changes nothing, while a different link between the same
 two tasks is a `400` (`these tasks are already linked`). Remove it first. A
@@ -2292,7 +2292,7 @@ Names are trimmed, at most 40 characters (`a label name must be at most 40
 characters. Shorten it.`) and unique in the organization in any case. A
 color is `#` followed by six hex digits; a label stored before that rule
 reads as `#8A8F98`. Creating a label needs an organization admin,
-or a person or agent with the User role and Edit access to a top-level
+or a person or agent with the User organization role and User or Lead access to a top-level
 project (a sub-project alone is not enough), and answers `201`; it
 writes a `created label` activity row with the provenance. Qivo checks
 that rule by reading the caller's own project access, teams and the
@@ -2732,7 +2732,7 @@ Uploading takes three requests:
 1. `POST /v1/tasks/{ref}/attachments` with `{ "name": "wiring.pdf",
    "content_type": "application/pdf", "size": 48213 }`. `name` is 1 to 255
    characters after trimming, `content_type` is optional, and `size` is the
-   exact number of bytes. It needs Edit access to the task's project. A
+   exact number of bytes. It needs User or Lead access to the task's project. A
    task holds at most 100 attachments, images in its description included,
    so a full task is a `400` before any bytes are sent (`this task already
    has 100 attachments, images in its description included, the most a task
@@ -2839,8 +2839,8 @@ MCP offers the same upload through `start_attachment_upload` and
 the credential, so the same user can confirm a ticket started over MCP here,
 and the reverse.
 
-`DELETE` needs Edit access to the task's project, as in the app, where
-anyone with Edit may remove any file, not only their own. It deletes the
+`DELETE` needs User or Lead access to the task's project, as in the app, where
+anyone with that access may remove any file, not only their own. It deletes the
 file, which no link serves from then on and whose contents Qivo erases
 within 7 days
 ([Deleted items](guide/how-work-is-organized.md#deleted-items)), and

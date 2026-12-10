@@ -170,7 +170,7 @@ describe('project team sharing', () => {
         assignee_id: person.id,
       }),
       'rule',
-      /active user with Edit permission or higher on its project/,
+      /active user with User or Lead access to its project/,
     )
     for (const thread of [api.snapshot.threadComments, api.snapshot.threadHistory])
       await expectRefusal(

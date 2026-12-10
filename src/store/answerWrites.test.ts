@@ -623,7 +623,7 @@ describe('a write from the window’s own answer fails closed', { timeout: 30_00
     last('issues:update').reject(new ConvexError({ code: 'rule', message: ASSIGNEE_RULE }))
     await expect(assigned).resolves.toBe(false)
     expect(window.showToast).toHaveBeenCalledWith(
-      'A task can only be assigned to an active user with Edit permission or higher on its project. Change reverted.',
+      'A task can only be assigned to an active user with User or Lead access to its project. Change reverted.',
       'error',
     )
     expect(shown().assignee).not.toBe(EMIL)

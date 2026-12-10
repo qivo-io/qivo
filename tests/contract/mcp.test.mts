@@ -636,7 +636,7 @@ describe('write trip (modern leg, qva key — creates only what it deletes)', ()
     )
     expect(refusedCreate.isError).toBe(true)
     expect(refusedCreate.content[0].text).toBe(
-      `user "${viewOnly.id}" needs Edit permission or higher on this project to be assigned work`,
+      `user "${viewOnly.id}" needs User or Lead access to this project to be assigned work`,
     )
 
     const refusedUpdate = await callToolRaw(
@@ -646,7 +646,7 @@ describe('write trip (modern leg, qva key — creates only what it deletes)', ()
     )
     expect(refusedUpdate.isError).toBe(true)
     expect(refusedUpdate.content[0].text).toBe(
-      `user "${viewOnly.id}" needs Edit permission or higher on this project to be assigned work`,
+      `user "${viewOnly.id}" needs User or Lead access to this project to be assigned work`,
     )
 
     const refusedReviewer = await callToolRaw(
@@ -656,7 +656,7 @@ describe('write trip (modern leg, qva key — creates only what it deletes)', ()
     )
     expect(refusedReviewer.isError).toBe(true)
     expect(refusedReviewer.content[0].text).toBe(
-      `user "${viewOnly.id}" needs Edit permission or higher on this project to review work`,
+      `user "${viewOnly.id}" needs User or Lead access to this project to review work`,
     )
 
     const comment = JSON.parse(

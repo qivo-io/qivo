@@ -1515,7 +1515,7 @@ describe('project access, one user or team at a time', () => {
     await refused(
       setAccess(fx, fx.user, { user_id: fx.pia.id, on_held_tasks: { reassign_to: fx.viewer.id } }),
       'rule',
-      'a task can only be assigned to an active user with Edit permission or higher on its project',
+      'a task can only be assigned to an active user with User or Lead access to its project',
     )
     expect((await grants(fx.t, fx.sub.id))[fx.pia.id]).toBe('user')
     expect((await taskRow(fx.t, open.id))?.assignee_id).toBe(fx.pia.id)
@@ -1616,7 +1616,7 @@ describe('project access, one user or team at a time', () => {
       status: 400,
       body: {
         error:
-          'a task can only be assigned to an active user with Edit permission or higher on its project',
+          'a task can only be assigned to an active user with User or Lead access to its project',
       },
     })
     expect((await grants(fx.t, fx.sub.id))[fx.pia.id]).toBe('viewer')

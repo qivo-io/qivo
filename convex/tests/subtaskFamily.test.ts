@@ -269,7 +269,7 @@ describe('moving a task with subtasks', () => {
     const before = await allIssues(t, f.org.id)
     const r = await expectRefusal(appMove(t, f, root.id, f.sub2.id), 'rule')
     expect(r.data.message).toBe(
-      `Nia None (on ${issueKey(kid.num)}) cannot edit that sub-project; give them Edit access there, or change who works on that subtask first`,
+      `Nia None (on ${issueKey(kid.num)}) cannot edit that sub-project; give them User access there, or change who works on that subtask first`,
     )
     expect(await allIssues(t, f.org.id)).toEqual(before)
     // once she edits the destination too, the move carries her subtask there
@@ -352,7 +352,7 @@ describe('moving a task with subtasks', () => {
     const kid = await plantIssue(t, { ...base, parent_id: root.id, assignee_id: f.guest.id })
     const named = moveSubtreeHolderRule([{ name: f.guest.name, tasks: [issueKey(kid.num)] }])
     expect(named).toBe(
-      `${f.guest.name} (on ${issueKey(kid.num)}) cannot edit that sub-project; give them Edit access there, or change who works on that subtask first`,
+      `${f.guest.name} (on ${issueKey(kid.num)}) cannot edit that sub-project; give them User access there, or change who works on that subtask first`,
     )
     const holder = await expectRefusal(appMove(t, f, root.id, backend.id), 'rule')
     expect(holder.data.message).toBe(named)
@@ -369,7 +369,7 @@ describe('moving a task with subtasks', () => {
     })
     const both = await expectRefusal(appMove(t, f, root.id, backend.id), 'rule')
     expect(both.data.message).toBe(
-      `Nia None (on ${issueKey(kid.num)}) and ${f.guest.name} (on ${issueKey(kid.num)}) cannot edit that sub-project; give them Edit access there, or change who works on that subtask first`,
+      `Nia None (on ${issueKey(kid.num)}) and ${f.guest.name} (on ${issueKey(kid.num)}) cannot edit that sub-project; give them User access there, or change who works on that subtask first`,
     )
     await t.run(async (ctx) => {
       await ctx.db.patch(kid._id, { assignee_id: undefined })
@@ -383,7 +383,7 @@ describe('moving a task with subtasks', () => {
     try {
       const stopped = await expectRefusal(appMove(t, f, root.id, backend.id), 'rule')
       expect(stopped.data.message).toBe(
-        `${f.guest.name} (on ${issueKey(kid.num)}) and possibly others cannot edit that sub-project; give them Edit access there, or change who works on those subtasks first`,
+        `${f.guest.name} (on ${issueKey(kid.num)}) and possibly others cannot edit that sub-project; give them User access there, or change who works on those subtasks first`,
       )
     } finally {
       Object.assign(SUBTREE_ROOM, saved)

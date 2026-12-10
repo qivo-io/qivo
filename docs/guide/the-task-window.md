@@ -364,7 +364,7 @@ marked **Current**, and says "No other sub-project you can move it to." when
 there is none. **Move** turns on once Qivo has checked the one you choose.
 Under the list the window says it is opening that sub-project while it
 checks it, and if the check fails or cannot finish it says so with
-**Retry**. If your access there drops below Edit while the window is open,
+**Retry**. If your access there drops below User while the window is open,
 **Move** turns off and the window says you can no longer move the task
 there.
 The task keeps its ID, comments, attachments, labels,
@@ -391,7 +391,7 @@ task. Moving a group clears an ineligible reviewer instead of refusing the
 move for that reviewer. Qivo checks everyone on the task and on the subtasks
 that move when you choose **Move**, and when someone cannot work there it refuses the
 move, names them with the subtasks they work on, and says what to change:
-give them Edit access there, or change who works on those subtasks. It
+give them User access there, or change who works on those subtasks. It
 names up to five people with up to three subtasks each and counts the rest.
 
 ## Archiving

@@ -560,6 +560,26 @@ takes the same arguments and answers the same way, so a client needs no
 change, but its model reads the old name until the client refreshes its
 tool list.
 
+In the same month the tool texts and refusals began to name project access
+by the app's levels, **Lead**, **User** and **Viewer**, where they said Edit.
+The descriptions of `list_users`, `list_project_users`, `create_task`,
+`update_task`, `set_task_link`, `set_label`, `set_milestone`,
+`delete_milestone`, `delete_attachment`, `start_attachment_upload` and
+`attach_text_file` now say "User or Lead access" for "Edit access", "Edit
+permission" and "Edit or Lead permission", and `list_users` says "users with
+Viewer access" for "View-only users". The rules are the same. Three refusal
+sentences changed their wording: `user "<id>" needs Edit permission or
+higher on this project to be assigned work` (or `to review work`) now reads
+`user "<id>" needs User or Lead access to this project to be assigned work`,
+`a task can only be assigned to an active user with Edit permission or higher
+on its project` now reads `a task can only be assigned to an active user with
+User or Lead access to its project`, and the refusal of a move that names the
+people on the subtasks now ends `give them User access there, or change who
+works on those subtasks first` where it said `give them Edit access there`.
+The tools take the same arguments and refuse the same calls, so a client
+needs no change unless it matched on the old text, and its model reads the
+old descriptions until the client refreshes its tool list.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -1763,21 +1783,21 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `set_team` | Without `team_id`, create a team called `name` (at most 80 characters, organization admins only); with `team_id`, rename it (an organization admin or a leader of the team), and then `expected` holds the `name` you last read. Answers the team as `list_teams` lists it, `{id, name, member_count}`, with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_team_member` | Add (`member: true`) or remove (`member: false`) one `user_id` in a team, and with `member: true` make or unmake them a leader (`leader`). People only, as an organization admin or a leader of the team. A removal settles the user's open tasks by `on_held_tasks` |
 | `list_users` | One page of the Qivo users in the organization, for general roster discovery, as `{next_cursor, users}` in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). The row is `id`, `name`, `org_role`, `kind`, `active` and `plannable_hours`, with no email address and no profile picture. Presence here does **not** prove access to a destination project; use `list_project_users` before writing `reporter_id`, `assignee_id` or `reviewer_id`. `plannable_hours` is the **whole** hours a week that user has for **planned project work** (the work week minus meetings and other overhead). It is what the planner divides by, so plan someone at most that many hours in a week, shared across every project they work on (0092). It is **`null` for an agent** (0103), whose capacity is unbounded, never zero. A user missing from the pages you have read is not gone until `next_cursor` is `null` |
-| `list_project_users` | One page of the users with access to `project` (number/key/uuid), and therefore valid non-null `reporter_id` values, as `{next_cursor, users}` in name order, with `limit` (50 by default, at most 200) and `cursor`; a user missing from the pages you have read is not ineligible until `next_cursor` is `null`. On a parent project these are the people with access to the parent itself (its lead and the people its individual or team grants reach, an organization admin only through these); someone who reaches the parent only through one of its sub-projects is listed under that sub-project. It returns the `list_users` shape plus `assignable`: only active users with effective project Edit (`user`) or Lead access have `assignable: true` and are valid new `assignee_id` or `reviewer_id` selections. Inactive users and users with only View access remain valid reporters when they can see the project, because reporter is attribution rather than work or permission |
+| `list_project_users` | One page of the users with access to `project` (number/key/uuid), and therefore valid non-null `reporter_id` values, as `{next_cursor, users}` in name order, with `limit` (50 by default, at most 200) and `cursor`; a user missing from the pages you have read is not ineligible until `next_cursor` is `null`. On a parent project these are the people with access to the parent itself (its lead and the people its individual or team grants reach, an organization admin only through these); someone who reaches the parent only through one of its sub-projects is listed under that sub-project. It returns the `list_users` shape plus `assignable`: only active users with effective User or Lead access to the project have `assignable: true` and are valid new `assignee_id` or `reviewer_id` selections. Inactive users and users with only Viewer access remain valid reporters when they can see the project, because reporter is attribution rather than work or permission |
 | `get_task` | One task with full description and reporter, assignee and reviewer, `progress` for a group, `delay` and `last_comment_at`, plus its `labels`, whether you follow it (`following`), the first 50 of each of its `subtasks`, `links`, `followers` and `attachments` (with download links), each with its cursor before it (`subtasks_next_cursor` and so on, `null` when the list ends there, and `has_more_subtasks` when the subtasks go on), and, for a group, `group_remaining_hours` (see [Task results](#task-results)); `ref` is `QN-482`, `482`, or a uuid. It resolves archived tasks too (`archived_at` is non-null on them) |
 | `list_task_related` | One page of one of a task's lists, `list` being `subtasks`, `links`, `followers` or `attachments`, as `{next_cursor, <list>}` with the rows of `get_task`'s same list, in its order, `limit` of them (50 by default, at most 200). Pass `get_task`'s `<list>_next_cursor`, or the page's `next_cursor`, as `cursor` with the same `ref` and `list` until it is `null`. An archived group's subtask page can hold fewer rows than `limit`, or none, while `next_cursor` is set. `offset` is refused unless `0`. Download links are minted for the page's files alone. See [Task results](#task-results) |
 | `list_comments` | The task's newest comments, oldest first, with author and edit attribution. `limit` (50 by default, at most 50) caps how many, and `before`, a comment's `id`, reads the comments posted before it. See [Comments, inbox and following](#comments-inbox-and-following) |
 | `add_comment` | Comment on a task **as yourself** (the credential's user is the pinned author); markdown body of at most 20,000 characters, in which a mention is written as `@[Name](user:<user id>)`, while a plain @name, or a mention inside a code span or a fenced block, is only text; returns the comment `id`, task reference as `task`, and `created_at`; leaves no activity row, because the comment is its own feed entry. A task holds at most 1,000 comments, and you post at most 60 on one task in any 60 seconds (see [Comments, inbox and following](#comments-inbox-and-following)) |
-| `create_task` | New task in a sub-project you can write to; `project` names it directly, or names a meta with `sub_project` naming one of ITS subs. Another project's sub-project is a hard error; move a task later with `update_task`. `parent` (a task ref) makes it a subtask; you need Edit access on the parent's project, because the parent becomes a group and loses its own `remaining_hours`, and the parent must be in the same sub-project. `start_week` and `end_week` plan it (week starts, both or neither), and `paused` holds it. Optional `reporter_id` is a user returned by `list_project_users`; omission defaults it to the credential's user. `null` is refused, and the reporter cannot be changed after creation. Optional `reviewer_id` follows the `assignee_id` rule. Created straight into `review`, the task gets its project's review time as `remaining_hours` unless the call sends hours. `title` holds at most 255 characters and `description` 20,000 (see [Limits](#limits)). Returns `id` and `key` |
+| `create_task` | New task in a sub-project you can write to; `project` names it directly, or names a meta with `sub_project` naming one of ITS subs. Another project's sub-project is a hard error; move a task later with `update_task`. `parent` (a task ref) makes it a subtask; you need User or Lead access to the parent's project, because the parent becomes a group and loses its own `remaining_hours`, and the parent must be in the same sub-project. `start_week` and `end_week` plan it (week starts, both or neither), and `paused` holds it. Optional `reporter_id` is a user returned by `list_project_users`; omission defaults it to the credential's user. `null` is refused, and the reporter cannot be changed after creation. Optional `reviewer_id` follows the `assignee_id` rule. Created straight into `review`, the task gets its project's review time as `remaining_hours` unless the call sends hours. `title` holds at most 255 characters and `description` 20,000 (see [Limits](#limits)). Returns `id` and `key` |
 | `update_task` | Patch title/description/status/priority/assignee/reviewer/due date/plan weeks/remaining hours/paused (`paused: true` holds work; only a To Do, In Progress or In Review task without subtasks can be paused, and a move to Done or Backlog resumes it), plus `archived: true/false` to archive/restore (archiving carries the subtasks along; restoring surfaces the parent chain, and a subtask whose parent already has 100 active subtasks comes back without it) and `archive_reason`, posted as your comment when the call archives the task, which the comment limits can refuse, archiving nothing. It also moves the task (`project`, `sub_project`; its subtasks move along, and a subtask must leave its parent in the same call or get one in the destination), sets or clears its parent (`parent`, `null` detaches) and adds or removes labels (`add_labels`, `remove_labels`, label ids or names). See [Moving, parents and labels](#moving-parents-and-labels). The reporter is immutable: any `reporter_id` argument, including `null` or the current reporter, is refused before any other field is changed. `title` holds at most 255 characters, `description` 20,000 and `archive_reason` 500 (see [Limits](#limits)). The result's `updated` lists the fields you sent (`parent_id` for `parent`, `project_id` for a move, `labels` for label changes, and `archived_at` for a toggle), never a value the server set on its own, such as the review time. `expected` holds what you last read of the fields the call changes, keyed as `get_task` reads them, with `parent_id` for `parent` and `project_id` for a move. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_task` | Move a task to Deleted items with its comments, attachments, links, labels and follows; its subtasks become top-level tasks, the active ones at once and the archived ones a moment later, and their followers hear of it moments later; its inbox messages are deleted. A person can restore it in the app for 30 days, and no tool restores. A restore does not bring the subtasks back under it. Answers `{deleted: true, key}` |
-| `set_task_link` | Add (`linked: true`) or remove (`linked: false`) the link between `ref` and `other`, with `kind` `blocks`, `blocked_by` or `relates` as seen from `ref`. Two tasks share at most one link. It needs read access to both tasks and Edit access on either, the app's rule. Adding the link that exists, or removing one that does not, changes nothing; `changed` in the result says whether the call did. A different link between the same tasks is refused with `these tasks are already linked`. A task is an end of at most 100 links, and a new link to a full task is refused naming it, such as `QN-9 already has 100 links, the most a task can have. Remove one of its links first.`. `get_task` lists the first links, and `list_task_related` the rest |
+| `set_task_link` | Add (`linked: true`) or remove (`linked: false`) the link between `ref` and `other`, with `kind` `blocks`, `blocked_by` or `relates` as seen from `ref`. Two tasks share at most one link. It needs read access to both tasks and User or Lead access to the project of either, the app's rule. Adding the link that exists, or removing one that does not, changes nothing; `changed` in the result says whether the call did. A different link between the same tasks is refused with `these tasks are already linked`. A task is an end of at most 100 links, and a new link to a full task is refused naming it, such as `QN-9 already has 100 links, the most a task can have. Remove one of its links first.`. `get_task` lists the first links, and `list_task_related` the rest |
 | `list_labels` | One page of the organization's labels as `{next_cursor, labels}`, each `id`, `name` and `color`, by name in any case, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)) |
-| `set_label` | Without `label`, create a label from `name` (at most 40 characters) and `color` (`#` and six hex digits); this needs an organization admin, or a user (person or agent) with the User role and Edit access to a top-level project. When the caller's own project access, teams and led projects are too many to read in one request, the create is refused with `you belong to too many projects and teams for Qivo to check in one request whether you may create labels; an organization admin can create this label` and creates nothing. With `label` (an id or name), rename or recolor that label; only organization admins may, as on the app's Labels settings page, and `expected` holds the `name` and `color` you last read of the fields it changes. Returns the label with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
-| `delete_attachment` | Delete a file attached to the task `ref`; `attachment` is an id from the `attachments` of `get_task` or `list_task_related`. It needs Edit access to the task's project, as in the app, and leaves description images (`inline: true`) to the app. See [Attachments](#attachments) |
-| `start_attachment_upload` | Start attaching a file to the task `ref`, given its `name` (1 to 255 characters), its exact `size` in bytes and an optional `content_type`. Answers `ticket`, an `upload_url` that stores one file and `expires_at`, an hour on. Send exactly `size` bytes to `upload_url`, then call `confirm_attachment_upload`. It needs Edit access to the task's project. See [Attachments](#attachments) |
+| `set_label` | Without `label`, create a label from `name` (at most 40 characters) and `color` (`#` and six hex digits); this needs an organization admin, or a user (person or agent) with the User organization role and User or Lead access to a top-level project. When the caller's own project access, teams and led projects are too many to read in one request, the create is refused with `you belong to too many projects and teams for Qivo to check in one request whether you may create labels; an organization admin can create this label` and creates nothing. With `label` (an id or name), rename or recolor that label; only organization admins may, as on the app's Labels settings page, and `expected` holds the `name` and `color` you last read of the fields it changes. Returns the label with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
+| `delete_attachment` | Delete a file attached to the task `ref`; `attachment` is an id from the `attachments` of `get_task` or `list_task_related`. It needs User or Lead access to the task's project, as in the app, and leaves description images (`inline: true`) to the app. See [Attachments](#attachments) |
+| `start_attachment_upload` | Start attaching a file to the task `ref`, given its `name` (1 to 255 characters), its exact `size` in bytes and an optional `content_type`. Answers `ticket`, an `upload_url` that stores one file and `expires_at`, an hour on. Send exactly `size` bytes to `upload_url`, then call `confirm_attachment_upload`. It needs User or Lead access to the task's project. See [Attachments](#attachments) |
 | `confirm_attachment_upload` | Attach the file sent to `upload_url`, given the task `ref`, the `ticket` and the `storageId` the upload answered as `storage_id`. Only the user that started the upload can confirm it, for the same task, and the file attaches once. A confirm sent again with the same `ticket` and `storage_id` answers the same attachment, and any other ticket is refused. Answers the attachment as `get_task` lists it |
-| `attach_text_file` | Attach text you write yourself, such as notes, a CSV table or a log, to the task `ref` as a file called `name`, with an optional `content_type` (`text/plain; charset=utf-8` by default). Qivo stores `text` as UTF-8, at most 256 KiB and within the organization's per-file limit. It needs Edit access to the task's project and answers the attachment as `get_task` lists it |
+| `attach_text_file` | Attach text you write yourself, such as notes, a CSV table or a log, to the task `ref` as a file called `name`, with an optional `content_type` (`text/plain; charset=utf-8` by default). Qivo stores `text` as UTF-8, at most 256 KiB and within the organization's per-file limit. It needs User or Lead access to the task's project and answers the attachment as `get_task` lists it |
 | `list_task_activity` | The task's newest history, at most 500 rows, oldest first, as the task window's Activity shows it: `id`, `created_at`, `actor_id`, `actor_name`, `verb` and `detail`. `before` (a row's `id`) reads the rows before it. See [Task activity](#task-activity) |
 | `get_workload` | Each person's planned hours per week from the week holding `from_week` (default this week) for `weeks` weeks (1 to 52, default 8), optionally limited to one `project`, one page of people in name order (`limit` 1 to 200, 50 by default), paged with `cursor` until `next_cursor` is `null`, or one `person` alone, a user id or `me` for yourself. See [Workload](#workload) |
 | `update_comment` | Replace a comment's `body` (at most 20,000 characters); `comment` is its `id` from `list_comments`. A mention is written as in `add_comment`. The comment's author may, and so may a lead of the task's project. `expected` holds the `body` you last read. See [Comments, inbox and following](#comments-inbox-and-following) and [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
@@ -2129,7 +2149,7 @@ once, as an array in key order, and took only `archived`.
   project rows. `read` is `true` on every row `list_projects` returns, and
   `false` on a project `get_project` answers that you manage without reading
   it. `write` is `true` when you may create, edit and delete tasks in the
-  project and comment on them. It needs Edit (`user`) or Lead access there
+  project and comment on them. It needs User or Lead access there
   and a credential that can make changes, so a read-only credential and a
   Viewer get `false` on every project. Changing the project's settings or
   its access needs managing it, as its lead or an organization admin, which
@@ -2357,7 +2377,7 @@ remove. `on_held_tasks` with a level is refused, and so is a misspelled
 `project`; with `milestone` (an id from `get_project` or `list_project_related`) it renames or moves it.
 `delete_milestone` removes one. A milestone that is not on the top-level
 project of `project` answers `milestone "<id>" not found (or not visible to
-you)`. Both need Edit access on the top-level project, and an archived
+you)`. Both need User or Lead access to the top-level project, and an archived
 project takes no new milestone. Results are `{id, name, date, project_id,
 created}` and `{deleted: true, id}`.
 
@@ -2848,7 +2868,7 @@ sub-projects`).
 
 `update_task` moves a task with `project` and `sub_project`, named as in
 `create_task`; `sub_project` without `project` is refused. The move follows
-the app's Move dialog. You need Edit access on the current and the
+the app's Move dialog. You need User or Lead access to the current and the
 destination sub-project; a destination you can read but not write is
 refused with `your account has no write access to that project`, and one you
 cannot read reads `project "<ref>" not found (or not visible to you)`. The
@@ -2864,7 +2884,7 @@ included, to another sub-project of the same project as to another project.
 The assignee and the reviewer of each active subtask the move carries must
 be able to work in the destination. Otherwise the refusal names them with their subtasks,
 such as `Aisha Rahman (on QN-14, QN-15) and Leo Martins (on QN-16) cannot
-edit that sub-project; give them Edit access there, or change who works on
+edit that sub-project; give them User access there, or change who works on
 those subtasks first`, up to five people with up to three subtasks each,
 the rest counted. A group's own reviewer who cannot work there is
 cleared. A task with more than 200 subtasks, archived ones included,
@@ -2904,7 +2924,7 @@ deleted after this task was archived, so the task comes back as a top-level
 task; restore it without naming that parent`.
 
 `parent` (a task ref) makes the task a subtask of that task, and `null`
-detaches it. You need Edit access on the parent's project, because the
+detaches it. You need User or Lead access to the parent's project, because the
 parent becomes a group and loses its own remaining hours. A parent you
 cannot read reads `parent task "<ref>" not found (or not visible to you)`.
 A subtask stays in its parent's own sub-project, so a parent in any other
@@ -2960,7 +2980,7 @@ it expires. Images open in the browser and other types download.
 `delete_attachment` deletes one file and writes a `removed an attachment
 from` activity row signed `via MCP`. No link serves the file from then on,
 and Qivo erases its contents within 7 days
-([Deleted items](guide/how-work-is-organized.md#deleted-items)). Anyone with Edit access to the
+([Deleted items](guide/how-work-is-organized.md#deleted-items)). Anyone with User or Lead access to the
 project may delete any file, not only their own. An id that is not a file of
 that task reads `attachment "<id>" not found on QN-<n>`. A description
 image goes when the description stops showing it, so `delete_attachment`
@@ -2990,7 +3010,7 @@ Uploading a file takes three steps, the same as on REST:
 
 1. `start_attachment_upload` with the task `ref`, the file's `name` (1 to
    255 characters after trimming), its exact `size` in bytes and optionally
-   its `content_type`. It needs Edit access to the task's project. A task
+   its `content_type`. It needs User or Lead access to the task's project. A task
    holds at most 100 attachments, images in its description included, so a
    full task is refused before any bytes are sent, with `this task already
    has 100 attachments, images in its description included, the most a task
@@ -3076,7 +3096,7 @@ made mostly of control characters, which JSON writes as six bytes each, can
 meet the body limit's `413` first.
 A request that is not valid UTF-8 is refused before anything is stored, as
 [Request limits and billing](#request-limits-and-billing) describes.
-It needs Edit access to the task's project like the upload, answers the
+It needs User or Lead access to the task's project like the upload, answers the
 attachment and writes the same activity row. A refused call keeps no
 file.
 
@@ -3465,7 +3485,7 @@ never accepted in a Qivo user field. Omit `reporter_id` to use the importing
 credential's user when there is no suitable mapping; an explicit `null` is
 refused. The same project-visibility rule applies to `assignee_id`, with the
 additional requirement that its roster row says `assignable: true`: active
-with effective Edit (`user`) or Lead access, including inherited team/parent
+with effective User or Lead access, including inherited team/parent
 access and the organization Viewer ceiling. Existing assignments survive a
 permission downgrade, a switched-off account and updates that omit
 `assignee_id`. Sending the task's current `assignee_id` again is not a change
@@ -3473,7 +3493,7 @@ and passes even when that person is no longer eligible, as in the app. Any
 other non-null `assignee_id` requires current eligibility.
 `reviewer_id` follows the same rule: only a row with `assignable: true` may be
 a reviewer, and `null` clears it. The refusal sentences are the assignee's,
-except that the Edit-permission one ends `to review work`. A reviewer may be
+except that the one about project access ends `to review work`. A reviewer may be
 the same user as the assignee. `assignee_id` and `reviewer_id` also take
 `me`, the user the credential acts as, under the same rules; `reporter_id`
 does not.
