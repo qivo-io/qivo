@@ -945,7 +945,7 @@ export const DISCUSSION_TOOLS: McpTool[] = [
         },
         required: ['ref', 'following'],
       },
-      annotations: writes({ destructive: false, idempotent: true }),
+      annotations: writes({ destructive: true, idempotent: true }),
     },
     run: (r, { callerId, access, args }) =>
       r.runMutation(internal.machine.discussion.mcpSetFollowing, {

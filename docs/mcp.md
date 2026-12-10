@@ -922,9 +922,11 @@ server's `startup_timeout_sec`, 30 seconds unless set. Codex then does not
 start a thread, and `codex exec` ends with an error, while Qivo cannot
 connect, for example while its sign-in has run out.
 
-Type `/mcp` in a thread to see each server, its tools and whether it is
-signed in. If Qivo or its tools are missing there, sign in again and start a
-new thread.
+Type `/mcp` in a thread to see each server, whether it connected or needs
+a sign-in, and how many tools it has. `/mcp verbose` also names the tools.
+When Qivo shows `authentication required`, sign in again. When it failed or
+has no tools, check that the token's environment variable is set where
+Codex starts, or the sign-in, then start a new thread.
 
 In its default approval mode, Codex asks before a tool call unless the tool
 is marked read-only, or is marked neither destructive nor open-world (see
@@ -934,12 +936,12 @@ change.
 
 ## Calling a tool directly
 
-A script or an agent that holds a personal token or an agent key can call a
-tool with one HTTP request, without `initialize` or any other call first.
-Keep the secret in an environment variable, here `QIVO_TOKEN`, rather than
-typing it into the command. In this revision's style the body carries the protocol
-envelope in `params._meta`, and the `Mcp-Method` and `Mcp-Name` headers
-repeat the method and the tool's name:
+A script, or an agent that a person gave a personal token or an agent key,
+can call a tool with one HTTP request, without `initialize` or any other
+call first. Keep the secret in an environment variable, here `QIVO_TOKEN`,
+rather than typing it into the command. In this revision's style the body
+carries the protocol envelope in `params._meta`, and the `Mcp-Method` and
+`Mcp-Name` headers repeat the method and the tool's name:
 
 ```sh
 curl -sS https://api.qivo.io/mcp \
@@ -950,10 +952,15 @@ curl -sS https://api.qivo.io/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tasks","arguments":{"assignee_id":"me","status":["todo","progress","review"]},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
 ```
 
-The answer is one JSON-RPC object. `result.content[0].text` holds the tool's
-answer as JSON text, and `result.isError` is `true` when Qivo refused the
-call. In the 2025-era style the body carries no envelope, no `Mcp-*` header
-is needed, and `Accept` must name both media types:
+The answer is one JSON-RPC object. Check it in this order. An HTTP status
+other than 200 means Qivo ran no tool, and the body's `error` says why,
+such as `401` for an expired or revoked credential. A top-level `error`
+with status 200 means the same, for example for an unknown tool name.
+`result.isError: true` means the tool refused the call, and
+`result.content[0].text` is then a sentence that says why. Otherwise that
+text is the tool's answer as JSON. In the 2025-era style the body carries
+no envelope, no `Mcp-*` header is needed, and `Accept` must name both media
+types:
 
 ```sh
 curl -sS https://api.qivo.io/mcp \
@@ -1633,15 +1640,13 @@ about what a credential may do.
   flag that decides whether an OAuth connection needs `qivo:write` for the
   tool.
 - `destructiveHint` is `false` for the read tools and for the tools marked as
-  additive, `create_task`, `add_comment`, `start_attachment_upload`,
-  `confirm_attachment_upload`, `attach_text_file`, `set_following` and
-  `create_project`. Two of them can still take something away. `create_task`
-  with `parent` clears the parent's own remaining hours, because the parent
-  becomes a group, and `set_following` with `following: false` removes your
-  own follow, which following again restores. Every other tool is marked
-  `true`, because it can change or remove what is stored, in at least one of
-  its modes, such as `set_task_link` with `linked: false` or `update_inbox`
-  with `remove`.
+  additive, which only add: `add_comment`, `start_attachment_upload`,
+  `confirm_attachment_upload`, `attach_text_file` and `create_project`.
+  Every other tool is marked `true`, because it can change or remove what is
+  stored, in at least one of its modes. `create_task` with `parent` clears
+  the parent's own remaining hours, because the parent becomes a group,
+  `set_following` with `following: false` removes your follow, and
+  `set_task_link` with `linked: false` removes a link.
 - `idempotentHint` is `true` for the read tools and for every tool whose
   second identical call leaves the stored data as the first left it. It is
   `false` for `create_task`, `add_comment`, `start_attachment_upload`,

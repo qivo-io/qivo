@@ -31,11 +31,12 @@ access or replace the person's approval of the assistant's connection.
 ## Common questions
 
 Start with the call that answers the question. None of these needs a
-`get_me` call first, because the person filters take `"me"` for you.
+`get_me` call first, because the person filters take `"me"`, the user this
+credential acts as, which for an agent key is the agent itself.
 
 | Question | MCP call | REST request |
 | --- | --- | --- |
-| Which tasks are assigned to me? | `list_tasks` with `assignee_id: "me"` and `status: ["todo", "progress", "review"]` | `GET /v1/tasks?assignee=me&status=todo,progress,review` |
+| Which open tasks are assigned to me? | `list_tasks` with `assignee_id: "me"` and `status: ["todo", "progress", "review"]` | `GET /v1/tasks?assignee=me&status=todo,progress,review` |
 | What is mine to act on, reviews included? | `list_tasks` with `owner_id: "me"` and the same `status` | `GET /v1/tasks?owner=me&status=todo,progress,review` |
 | What is in a project? | `list_tasks` with `project` | `GET /v1/tasks?project=<ref>` |
 | Which task mentions these words? | `list_tasks` with `search` | `GET /v1/tasks?search=<words>` |
@@ -163,14 +164,17 @@ the credential that deleted the task.
 
 ## When Qivo's tools are missing
 
-If Qivo is connected but its MCP tools are not among your tools, tell the
-person that Qivo's tools did not load in this chat. Ask them to check the
-Qivo connection in their assistant's MCP settings, sign in again if it asks
-them to, and start a new chat. Do not write an MCP client of your own, call
-the MCP endpoint another way or take any other route that skips the
-assistant's approval of tool calls. An assistant that holds a personal token
-or an agent key can use the REST API with it instead. An OAuth connection
-reaches MCP only.
+Some assistants list Qivo among tools to search for or load before its
+tools appear. Load them that way first. If Qivo is connected but its tools
+still do not appear, tell the person that Qivo's tools did not load in this
+chat. Ask them to check the Qivo connection in their assistant's MCP
+settings, sign in again if it asks them to, and start a new chat. Do not
+stand in for the missing tools with an MCP client of your own, with
+credentials taken from the assistant's settings or by any other route that
+skips the assistant's approval of tool calls. An assistant that the person
+gave a personal token or an agent key can use the REST API with it instead.
+An OAuth connection reaches MCP and the REST webhook routes only, so it has
+no such fallback for tasks.
 
 ## Resolve the work and people
 
