@@ -4045,6 +4045,21 @@ describe('staging check parts', () => {
     await done
   })
 
+  it("keeps the relation pickers apart from the step that adds and removes a file on t0, above their Link task picker's heading", async () => {
+    const { make, end, running, settle } = steps()
+    const entry = (name) => {
+      const { fn, after, ...claim } = BODY_PLAN.find((step) => step.name === name)
+      return make(name, claim)
+    }
+    const done = runPlan([entry(RELATION_STEP), entry(UPLOAD_STEP)], [{}, {}])
+    await settle()
+    expect(running()).toEqual([RELATION_STEP])
+    await end(RELATION_STEP)
+    expect(running()).toEqual([UPLOAD_STEP])
+    await end(UPLOAD_STEP)
+    await done
+  })
+
   it('starts a step only once every step its after names has ended', async () => {
     const { make, end, running, settle } = steps()
     const done = runPlan(
