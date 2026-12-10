@@ -524,6 +524,15 @@ describe("My view's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(page.held()).toEqual([])
   })
 
+  it('asks nothing, and warns of nothing unsaved, for hours typed back to the saved ones', async () => {
+    const { page, hasUnsaved } = await keptOverview()
+    await type(hours('wire'), '5')
+    expect(page.held()).toEqual(['remaining hours'])
+    await type(hours('wire'), '4')
+    expect(page.held()).toEqual([])
+    expect(hasUnsaved()).toBe(false)
+  })
+
   it('keeps saving the hours submitted during a save when Discard throws away what was typed after them', async () => {
     const { page, hasUnsaved } = await keptOverview()
     const settle = heldUpdates()

@@ -42,7 +42,7 @@ import {
 } from './components/WorkspaceShell'
 import { flushWalkInput } from './components/walkRows'
 import { addressMoved, rememberAddress } from './lib/addressBook'
-import { closeOrAsk } from './lib/discardQuestion'
+import { closeOrAsk, questionOpen } from './lib/discardQuestion'
 import { lazyFromModule, preloadInBackground } from './lib/lazyModule'
 import { parseSyncScope, SYNC_MILESTONE_SLOTS } from './lib/teamSync'
 import { useMobile, useMobileBackLayer } from './lib/useMobile'
@@ -2639,15 +2639,17 @@ function App() {
             sees: seen,
           })
           window.showToast?.(saved.message)
-          // stay put when the creator cannot see it, or moved elsewhere
-          // while it saved; otherwise follow the new project, its facts
+          // stay put when the creator cannot see it, moved elsewhere
+          // while it saved, or is being asked about a move of their own,
+          // whose answer this one would take over (lib/discardQuestion
+          // show); otherwise follow the new project, its facts
           // seeded from the create and its answer, as a navigation row
           // seeds them, so its views and the sidebar's scope rule place it
           // at once while the project cache checks it. The move asks first
           // about the windows it closes, and does not go through move, which
           // would also make the project the person's pick and drop
           // startup's check (navMoved)
-          if (!saved.open || placeRef.current !== placeAtCreate) return
+          if (!saved.open || placeRef.current !== placeAtCreate || questionOpen()) return
           const from = hereRef.current
           const to: UiState = { ...from, scope: id, projectsOpen: false, sync: null }
           closeOrAsk(closedBy(from, to, unsent), () => {
