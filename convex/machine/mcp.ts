@@ -728,7 +728,7 @@ export const TOOLS: McpTool[] = [
           },
           body: {
             description:
-              'Markdown. A mention written as `@[Name](user:<user id>)`, outside code, notifies that user, unless it is you, they cannot see the task, or they are a Viewer or Inactive agent. A plain @name is only text.',
+              'Markdown. A mention is written as `@[Name](user:<user id>)`; a plain @name is only text.',
             type: 'string',
             minLength: 1,
             maxLength: LIMITS.comment.max,
