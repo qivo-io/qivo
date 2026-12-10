@@ -298,6 +298,24 @@ const issuesTable = defineTable({
   // documented order, created_at and then number, from a cursor
   // (lib/activeTaskPage.ts). Convex builds it at deploy; it needs no backfill.
   .index('by_project_archived_created', ['project_id', 'archived_at', 'created_at', 'num'])
+  // The same lists with an assignee or owner filter read each project's
+  // active tasks of that one person, as assignee and for the owner also as
+  // reviewer, in the same order (lib/activeTaskPage.ts projectTasks).
+  // Convex builds them at deploy; they need no backfill.
+  .index('by_project_archived_assignee_created', [
+    'project_id',
+    'archived_at',
+    'assignee_id',
+    'created_at',
+    'num',
+  ])
+  .index('by_project_archived_reviewer_created', [
+    'project_id',
+    'archived_at',
+    'reviewer_id',
+    'created_at',
+    'num',
+  ])
   .index('by_parent', ['parent_id'])
   // REST and MCP page a task's subtasks in number order from a cursor
   // (lib/core.ts subtasksByNumber), which by_parent's creation order is not

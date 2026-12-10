@@ -8,8 +8,9 @@
  * on one stays listed. Every caller's page, an organization admin's
  * included, reads only those projects, each one's active tasks in the
  * documented order (issues by_project_archived_created, created_at and then
- * number), merged side by side. So where a page stops and whether more
- * follows never depend on a task of a project the caller cannot read.
+ * number), or with a person filter that person's alone (projectTasks),
+ * merged side by side. So where a page stops and whether more follows never
+ * depend on a task of a project the caller cannot read.
  * Since the admin access split an admin's readable projects are those
  * their own leads, grants and team shares reach, as anyone's.
  *
@@ -23,6 +24,7 @@
  * request without room for the whole budget is refused
  * (TASK_LIST_UNREADABLE) rather than answered with a shorter page. */
 
+import type { IndexRange } from 'convex/server'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { latestComment } from '../model/comments'
@@ -63,7 +65,7 @@ import { ownerSettled, ROW_BYTES } from './viewReads'
  * limits less ACTIVE_RESERVE. The rows may read all of it but `delays`,
  * the share their delays read once the rows are fixed
  * (lib/machineDelay.ts pageForecaster). A page also stops after looking at
- * `tasks` tasks, and opens at most `opening` projects' ranges at once. A
+ * `tasks` tasks, and opens at most `opening` ranges at once. A
  * call whose request has no room for the whole budget, past the design
  * size only, is refused with TASK_LIST_UNREADABLE. Tests lower these
  * and set them back with structuredClone.
@@ -120,7 +122,7 @@ const before = (a: Position, b: Position): boolean =>
   a.created_at < b.created_at || (a.created_at === b.created_at && a.num < b.num)
 
 /* The next task of each open project range, the earliest on top. */
-type Head = { task: Doc<'issues'>; rest: AsyncGenerator<Doc<'issues'>> }
+type Head = { task: Doc<'issues'>; rest: AsyncGenerator<Doc<'issues'>, void> }
 
 /* A binary heap of heads in list order, so taking the next task costs
  * comparisons in the logarithm of the projects open, not one for each. */
@@ -190,8 +192,13 @@ async function cursorPosition(
  * It merges the list's projects side by side (above), opening their
  * ranges `opening` at a time and checking the page's budget before each
  * batch, so it refuses with TASK_LIST_UNREADABLE when they cannot all open
- * rather than place a task without every head. Then it takes the tasks in
- * order, and each one the filters keep becomes a row. A page stops at
+ * rather than place a task without every head. With an assignee filter a
+ * project's range holds that person's tasks alone, and with an owner filter
+ * alone a project opens two, the owner's tasks as assignee and as reviewer
+ * (lib/review.ts taskOwnerId), merged in list order with a task both hold
+ * taken once. Then it takes the tasks in order, and each one the filters
+ * keep becomes a row, so the owner rule still leaves out a task of the
+ * assignee range that its reviewer owns. A page stops at
  * `o.limit` rows, after looking at ACTIVE_PAGE.tasks tasks, or once its
  * rows have spent the budget less the delays' share, so it can hold fewer
  * rows than `o.limit`, even none, while `next` is set. `next` is the last
@@ -343,9 +350,17 @@ export async function listActiveIssuesCore(
     return await matches(task, textOf, groupOf)
   }
 
-  const streams: AsyncGenerator<Doc<'issues'>>[] = []
+  const people: People = o.assignee
+    ? [{ role: 'assignee', id: o.assignee }]
+    : o.owner
+      ? [
+          { role: 'assignee', id: o.owner },
+          { role: 'reviewer', id: o.owner },
+        ]
+      : [null]
+  const streams: AsyncGenerator<Doc<'issues'>, void>[] = []
   try {
-    const heap = await openHeads(ctx, ids, after, tally, rowsCeiling, streams)
+    const heap = await openHeads(ctx, ids, people, after, tally, rowsCeiling, streams)
     const kept: Doc<'issues'>[] = []
     const lastComments = new Map<string, string | null>()
     /* Reads what the row of `task` needs besides what its filters read:
@@ -451,28 +466,67 @@ export async function listActiveIssuesCore(
  * in two ranges instead (projectTasks). */
 const TIE_SKIPS = 64
 
-/* The active tasks of project `projectId` in list order, after `after`,
- * each counted by `tally`. A range starts at the cursor's created_at, that
- * instant included, and skips the tasks there at or before the cursor's
- * number, which one range cannot leave out, so a resumed page takes one
- * range a project. Past TIE_SKIPS of those, as when an import gave many
- * tasks one instant, it reads the project in two ranges that skip nothing,
- * the rest of the cursor's instant and everything created after it, so no
- * page reads more than that again before it passes its cursor. */
+/* Whose active tasks a project's range reads: one person's as assignee or
+ * as reviewer, or with null everyone's. */
+type Person = { role: 'assignee' | 'reviewer'; id: string } | null
+
+/* The people whose ranges each project of a list opens, one or two. */
+type People = readonly [Person] | readonly [Person, Person]
+
+/* What each index of projectTasks leaves to bound past its equal fields:
+ * created_at, then number. */
+type ListOrder = IndexRange & {
+  gte(field: 'created_at', value: string): IndexRange
+  gt(field: 'created_at', value: string): IndexRange
+  eq(field: 'created_at', value: string): { gt(field: 'num', value: number): IndexRange }
+}
+
+/* The active tasks of project `projectId` of `person` in list order,
+ * within `bound`. */
+function activeRange(
+  ctx: QueryCtx,
+  projectId: string,
+  person: Person,
+  bound: (q: ListOrder) => IndexRange,
+) {
+  const issues = ctx.db.query('issues')
+  if (person === null)
+    return issues.withIndex('by_project_archived_created', (q) =>
+      bound(q.eq('project_id', projectId).eq('archived_at', undefined)),
+    )
+  if (person.role === 'assignee')
+    return issues.withIndex('by_project_archived_assignee_created', (q) =>
+      bound(
+        q.eq('project_id', projectId).eq('archived_at', undefined).eq('assignee_id', person.id),
+      ),
+    )
+  return issues.withIndex('by_project_archived_reviewer_created', (q) =>
+    bound(q.eq('project_id', projectId).eq('archived_at', undefined).eq('reviewer_id', person.id)),
+  )
+}
+
+/* The active tasks of project `projectId` of `person` in list order, after
+ * `after`, each counted by `tally`. A range starts at the cursor's
+ * created_at, that instant included, and skips the tasks there at or before
+ * the cursor's number, which one range cannot leave out, so a resumed page
+ * takes one range a project and person. Past TIE_SKIPS of those, as when an
+ * import gave many tasks one instant, it reads them in two ranges that skip
+ * nothing, the rest of the cursor's instant and everything created after
+ * it, so no page reads more than that again before it passes its cursor. */
 async function* projectTasks(
   ctx: QueryCtx,
   projectId: string,
+  person: Person,
   after: Position | null,
   tally: ReadTally,
-): AsyncGenerator<Doc<'issues'>> {
-  const active = () =>
-    ctx.db.query('issues').withIndex('by_project_archived_created', (q) => {
-      const project = q.eq('project_id', projectId).eq('archived_at', undefined)
-      return after === null ? project : project.gte('created_at', after.created_at)
-    })
+): AsyncGenerator<Doc<'issues'>, void> {
   tally.range()
   let skipped = 0
-  for await (const task of active()) {
+  const first = () =>
+    activeRange(ctx, projectId, person, (q) =>
+      after === null ? q : q.gte('created_at', after.created_at),
+    )
+  for await (const task of first()) {
     tally.doc(task)
     if (after === null || task.created_at !== after.created_at || task.num > after.num) {
       yield task
@@ -483,24 +537,10 @@ async function* projectTasks(
   if (after === null || skipped <= TIE_SKIPS) return
   const rest = [
     () =>
-      ctx.db
-        .query('issues')
-        .withIndex('by_project_archived_created', (q) =>
-          q
-            .eq('project_id', projectId)
-            .eq('archived_at', undefined)
-            .eq('created_at', after.created_at)
-            .gt('num', after.num),
-        ),
-    () =>
-      ctx.db
-        .query('issues')
-        .withIndex('by_project_archived_created', (q) =>
-          q
-            .eq('project_id', projectId)
-            .eq('archived_at', undefined)
-            .gt('created_at', after.created_at),
-        ),
+      activeRange(ctx, projectId, person, (q) =>
+        q.eq('created_at', after.created_at).gt('num', after.num),
+      ),
+    () => activeRange(ctx, projectId, person, (q) => q.gt('created_at', after.created_at)),
   ]
   for (const range of rest) {
     tally.range()
@@ -511,34 +551,69 @@ async function* projectTasks(
   }
 }
 
-/* Opens the ranges of `ids` after `after` and answers their heads in a
- * heap, a batch of at most ACTIVE_PAGE.opening at a time, and fewer when
- * the room left under `ceiling` holds fewer rows at lib/viewReads.ts
- * ROW_BYTES. Each stream goes into `streams`, which the caller closes.
- * Refused with TASK_LIST_UNREADABLE when the heads do not all fit under
- * `ceiling`. */
+/* The tasks of two ranges of one project in list order, a task that both
+ * hold once, as it stands at the same place in both. */
+async function* eitherRange(
+  a: AsyncGenerator<Doc<'issues'>, void>,
+  b: AsyncGenerator<Doc<'issues'>, void>,
+): AsyncGenerator<Doc<'issues'>, void> {
+  const next = async (range: AsyncGenerator<Doc<'issues'>, void>) => {
+    const step = await range.next()
+    return step.done === true ? null : step.value
+  }
+  try {
+    let [x, y] = await Promise.all([next(a), next(b)])
+    for (;;) {
+      if (y !== null && (x === null || before(y, x))) {
+        yield y
+        y = await next(b)
+      } else if (x === null) {
+        return
+      } else if (y === null || before(x, y)) {
+        yield x
+        x = await next(a)
+      } else {
+        yield x
+        ;[x, y] = await Promise.all([next(a), next(b)])
+      }
+    }
+  } finally {
+    await a.return(undefined)
+    await b.return(undefined)
+  }
+}
+
+/* Opens the ranges of `ids` after `after`, those of each of `people` in
+ * each project, and answers each project's head in a heap, a batch of at
+ * most ACTIVE_PAGE.opening ranges at a time, and fewer when the room left
+ * under `ceiling` holds fewer rows at lib/viewReads.ts ROW_BYTES. Each
+ * stream goes into `streams`, which the caller closes. Refused with
+ * TASK_LIST_UNREADABLE when the heads do not all fit under `ceiling`. */
 async function openHeads(
   ctx: QueryCtx,
   ids: readonly string[],
+  people: People,
   after: Position | null,
   tally: ReadTally,
   ceiling: ReadCeiling,
-  streams: AsyncGenerator<Doc<'issues'>>[],
+  streams: AsyncGenerator<Doc<'issues'>, void>[],
 ) {
   const heap = headHeap()
+  const open = (id: string) => {
+    const range = (person: Person) => projectTasks(ctx, id, person, after, tally)
+    return people.length === 1 ? range(people[0]) : eitherRange(range(people[0]), range(people[1]))
+  }
   for (let at = 0; at < ids.length; ) {
     if (!(await tally.under(ceiling))) throw badRequest(TASK_LIST_UNREADABLE)
     const left = tally.left(ceiling)
-    const n = Math.max(
-      1,
-      Math.min(
-        ACTIVE_PAGE.opening,
-        left.ranges,
-        left.documents,
-        Math.floor(left.bytes / ROW_BYTES),
-      ),
+    const ranges = Math.min(
+      ACTIVE_PAGE.opening,
+      left.ranges,
+      left.documents,
+      Math.floor(left.bytes / ROW_BYTES),
     )
-    const batch = ids.slice(at, at + n).map((id) => projectTasks(ctx, id, after, tally))
+    const n = Math.max(1, Math.floor(ranges / people.length))
+    const batch = ids.slice(at, at + n).map(open)
     streams.push(...batch)
     const firsts = await Promise.all(batch.map((rest) => rest.next()))
     for (const [i, first] of firsts.entries()) {

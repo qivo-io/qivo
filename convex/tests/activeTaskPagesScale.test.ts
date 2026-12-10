@@ -13,7 +13,13 @@
  * 10,000 tasks shows, a search that matches nothing included, so these
  * organizations hold a few thousand tasks. One more case pages a search
  * for one task to its end at everyday sizes, under a lowered
- * ACTIVE_PAGE.tasks, raising no figure. */
+ * ACTIVE_PAGE.tasks, raising no figure.
+ *
+ * A page filtered by a person opens that person's range in each project,
+ * and for an owner alone their reviewer range too, so its reads follow the
+ * projects and that person's tasks: two cases page the 200 sub-projects
+ * one person reads by an owner's tasks, and read a person's page alike in
+ * organizations of 1,000 and 10,000 tasks. */
 /// <reference types="vite/client" />
 
 import { describe, expect, it } from 'vitest'
@@ -250,6 +256,75 @@ describe('active pages at the design size', () => {
     expect(lRare.figures.documents - lBefore.documents).toBe(
       sRare.figures.documents - sBefore.documents,
     )
+  })
+
+  it("pages a member who reads 200 sub-projects by one owner's tasks, as assignee and as owner", async () => {
+    const e = await pageOrg({ tops: 70, subs: 206, memberSubs: 200, tasks: 1000, archived: 0 })
+    expect(e.readable).toHaveLength(200)
+    // every fiftieth task, none of them a group or Done
+    const owner = e.owners[1]
+    const readable = new Set(e.readable.map((p) => p.id))
+    const theirs = await e.t.run(async (ctx) =>
+      (
+        await ctx.db
+          .query('issues')
+          .withIndex('by_assignee_archived', (q) =>
+            q.eq('assignee_id', owner.id).eq('archived_at', undefined),
+          )
+          .collect()
+      ).filter((task) => readable.has(task.project_id)),
+    )
+    expect(theirs.length).toBeGreaterThan(10)
+    for (const filter of ['assignee', 'owner'] as const) {
+      const got = await readPage(e.t, { callerId: e.member.id, limit: '200', [filter]: owner.id })
+      record(`a member of 200 sub-projects, one ${filter}'s tasks`, got.figures)
+      expect(got.figures.rows).toBe(theirs.length)
+      expect(got.figures.next).toBe(false)
+      inside(got.figures)
+    }
+  })
+
+  it("reads the same page of a person's tasks in an organization of 1,000 active tasks as in one of 10,000", async () => {
+    const noDelays = { page: { delays: { ranges: 1, documents: 1, bytes: 1 } } }
+    const sizes = { tops: 33, subs: 101, people: 100 }
+    // the same 30 tasks of the lead, who owns none of pageOrg's, in both
+    const page = async (o: PageOrg) => {
+      for (let i = 0; i < 30; i++)
+        await plantIssue(o.t, {
+          org_id: o.org.id,
+          project_id: o.readable[i % 10].id,
+          title: `Lead's task ${i}`,
+          status: i % 3 === 0 ? 'review' : 'progress',
+          assignee_id: o.user.id,
+          reviewer_id: i % 3 === 0 ? o.owners[0].id : undefined,
+          created_at: new Date(Date.parse('2025-03-01T00:00:00.000Z') + i * 60_000).toISOString(),
+        })
+      const before = await readBefore(o.t, o.member.id)
+      const read = async (filter: 'assignee' | 'owner') => {
+        const got = await lowered(noDelays, () =>
+          readPage(o.t, { callerId: o.member.id, limit: '50', [filter]: o.user.id }),
+        )
+        return {
+          figures: got.figures,
+          ranges: got.figures.ranges - before.ranges,
+          documents: got.figures.documents - before.documents,
+        }
+      }
+      return { assignee: await read('assignee'), owner: await read('owner') }
+    }
+    const small = await page(await pageOrg({ ...sizes, tasks: 1000, archived: 0 }))
+    const large = await page(await pageOrg({ ...sizes, tasks: 10_000, archived: 5000 }))
+    for (const filter of ['assignee', 'owner'] as const) {
+      record(`the lead's 30 tasks by ${filter}, of 1,000 tasks, no delays`, small[filter].figures)
+      record(
+        `the lead's 30 tasks by ${filter}, of 10,000 tasks and 5,000 archived, no delays`,
+        large[filter].figures,
+      )
+      expect(large[filter].figures.rows).toBe(filter === 'assignee' ? 30 : 20)
+      expect(large[filter].figures.next).toBe(false)
+      expect(large[filter].ranges).toBe(small[filter].ranges)
+      expect(large[filter].documents).toBe(small[filter].documents)
+    }
   })
 
   it('pages the lead of every programme past the oldest active tasks of an archived sub-project to the end, reading none of them', async () => {
