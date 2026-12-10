@@ -268,6 +268,26 @@ describe('the task followers popover of a task the window shows from its own ans
     expect(writes('issues:subscribe')).toEqual([{ org_id: org, issue_id: 'far' }])
   })
 
+  it('names Me by its visible text whether or not the person follows, and says which by its pressed state', async () => {
+    await showFromAnswer()
+    await press('[data-task-subscribe]')
+    const me = () => document.querySelector<HTMLButtonElement>('[data-task-subscribe-me]')
+    expect(me()?.getAttribute('aria-label')).toBe('Me, follow this task')
+    expect(me()?.getAttribute('aria-pressed')).toBe('false')
+    await press('[data-task-subscribe-me]')
+    const issue = P.taskDetail('far')?.view
+    if (!issue) throw new Error('the window shows no task from its answer')
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <ui.IssueSubscribers issue={issue} />
+        </TooltipProvider>,
+      ),
+    )
+    expect(me()?.getAttribute('aria-label')).toBe('Me, follow this task')
+    expect(me()?.getAttribute('aria-pressed')).toBe('true')
+  })
+
   describe('in an organization of 1,000 people', () => {
     beforeAll(() => {
       crowd = 997

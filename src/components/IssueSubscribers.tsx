@@ -143,7 +143,7 @@ export function IssueSubscribers({
         variant="ghost"
         size="icon"
         data-task-subscribe={issue.subscribed ? 'on' : 'off'}
-        aria-label={issue.subscribed ? 'Stop following this task' : 'Follow this task'}
+        aria-label="Follow this task"
         aria-pressed={!!issue.subscribed}
         className="w-control-sm h-control-sm"
         title={`${issue.subscribed ? 'Following' : 'Not following'} · Followers: ${rosterWaits}`}
@@ -221,7 +221,7 @@ export function IssueSubscribers({
       >
         <MenuItem
           data-task-subscribe-me={issue.subscribed ? 'on' : 'off'}
-          aria-label={issue.subscribed ? 'Stop following this task' : 'Follow this task'}
+          aria-label="Me, follow this task"
           aria-pressed={!!issue.subscribed}
           disabled={!issue.subscribed && full}
           title={!issue.subscribed && full ? fullTip : undefined}
