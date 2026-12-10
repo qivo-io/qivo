@@ -853,6 +853,8 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
   const canWrite = ctx.editable(it.project)
   const editable = canWrite && ctx.frozen === null
   const offTitle = canWrite ? (ctx.frozen ?? READ_ONLY) : READ_ONLY
+  // a stale meeting writes nothing, so the prompt goes with it
+  const prompting = ctx.prompt === it.id && ctx.frozen === null
   const marks = rowMarks(it, {
     person: ctx.owner,
     since: ctx.since,
@@ -974,7 +976,12 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
               />
               <span className="text-sm text-text-3">h</span>
               <StatusCtl it={it} ctx={ctx} canWrite={editable} offTitle={offTitle} />
-              <span ref={ownerRef} data-sync-owner={it.id} className="inline-flex shrink-0">
+              <span
+                ref={ownerRef}
+                data-sync-owner={it.id}
+                data-popover-shown={prompting || undefined}
+                className="inline-flex shrink-0"
+              >
                 <AssigneeAvatar
                   issue={it}
                   variant="chevron"
@@ -997,10 +1004,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
             </span>
           </div>
         </div>
-        {/* a stale meeting writes nothing, so the prompt goes with it */}
-        {ctx.prompt === it.id && ctx.frozen === null && (
-          <ReviewerPrompt it={it} ctx={ctx} anchor={ownerRef} />
-        )}
+        {prompting && <ReviewerPrompt it={it} ctx={ctx} anchor={ownerRef} />}
       </div>
     </UnsentScopeContext.Provider>
   )
