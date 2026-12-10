@@ -494,6 +494,215 @@ describe('visibility', () => {
   })
 })
 
+describe('person filters', () => {
+  /* The active tasks the agent reads, of TBED, FW and PCB, in list order,
+   * each with its assignee and whose work it is: the reviewer while a task
+   * without subtasks waits In Review with one, else the assignee. */
+  const ownedOrder = (fx: Fx) =>
+    fx.t.run(async (ctx) => {
+      const rows = (
+        await ctx.db
+          .query('issues')
+          .withIndex('by_org', (q) => q.eq('org_id', fx.org.id))
+          .collect()
+      ).filter((r) => r.archived_at === undefined)
+      const parents = new Set(rows.map((r) => r.parent_id))
+      return rows
+        .filter((r) => [fx.meta.id, fx.sub.id, fx.sub2.id].includes(r.project_id))
+        .sort((a, b) =>
+          a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.num - b.num,
+        )
+        .map((r) => ({
+          id: r.id,
+          assignee: r.assignee_id,
+          owner:
+            r.status === 'review' && r.reviewer_id !== undefined && !parents.has(r.id)
+              ? r.reviewer_id
+              : r.assignee_id,
+        }))
+    })
+
+  it('answer the list filtered by assignee, by owner and by both, across page boundaries, on both surfaces', async () => {
+    const fx = await setup()
+    const statuses = ['todo', 'review', 'done', 'review', 'progress', 'review', 'backlog'] as const
+    const planted: Doc<'issues'>[] = []
+    // assignees, reviewers and statuses that meet in every combination,
+    // a task whose assignee is its reviewer among them, in TBED, FW and PCB,
+    // with ties at one instant
+    for (let i = 0; i < 48; i++)
+      planted.push(
+        await plantIssue(fx.t, {
+          org_id: fx.org.id,
+          project_id: i % 13 === 0 ? fx.meta.id : i % 2 === 0 ? fx.sub.id : fx.sub2.id,
+          title: `Task ${i}`,
+          assignee_id: [fx.user.id, fx.guest.id, undefined][i % 3],
+          reviewer_id: [undefined, fx.guest.id, fx.user.id, fx.user.id][i % 4],
+          status: statuses[i % 7],
+          created_at: i % 5 === 0 ? at(3) : at(60 - i),
+        }),
+      )
+    // groups In Review stay with their assignee
+    const group = async (assignee: Doc<'profiles'>, reviewer: Doc<'profiles'>, i: number) => {
+      const parent = await plantIssue(fx.t, {
+        org_id: fx.org.id,
+        project_id: fx.sub.id,
+        title: `Group ${i}`,
+        assignee_id: assignee.id,
+        reviewer_id: reviewer.id,
+        status: 'review',
+        created_at: at(20 + i),
+      })
+      const child = await plantIssue(fx.t, {
+        org_id: fx.org.id,
+        project_id: fx.sub.id,
+        parent_id: parent.id,
+        assignee_id: reviewer.id,
+        reviewer_id: assignee.id,
+        status: 'review',
+        created_at: at(21 + i),
+      })
+      return { parent, child }
+    }
+    const userGroup = await group(fx.user, fx.guest, 0)
+    const guestGroup = await group(fx.guest, fx.user, 2)
+    // tasks the agent cannot read or that are archived stay out
+    for (let i = 0; i < 4; i++)
+      await plantIssue(fx.t, {
+        org_id: fx.org.id,
+        project_id: i % 2 === 0 ? fx.hidden.id : fx.sub.id,
+        assignee_id: fx.user.id,
+        reviewer_id: fx.guest.id,
+        status: 'review',
+        archived_at: i % 2 === 0 ? undefined : NOW,
+        created_at: at(10 + i),
+      })
+    const order = await ownedOrder(fx)
+    type Row = (typeof order)[number]
+    const cases: { rest: { assignee?: string; owner?: string }; keep: (r: Row) => boolean }[] = [
+      { rest: { assignee: fx.user.id }, keep: (r) => r.assignee === fx.user.id },
+      { rest: { assignee: fx.guest.id }, keep: (r) => r.assignee === fx.guest.id },
+      { rest: { owner: fx.user.id }, keep: (r) => r.owner === fx.user.id },
+      { rest: { owner: fx.guest.id }, keep: (r) => r.owner === fx.guest.id },
+      {
+        rest: { assignee: fx.user.id, owner: fx.guest.id },
+        keep: (r) => r.assignee === fx.user.id && r.owner === fx.guest.id,
+      },
+      {
+        rest: { assignee: fx.guest.id, owner: fx.guest.id },
+        keep: (r) => r.assignee === fx.guest.id && r.owner === fx.guest.id,
+      },
+    ]
+    const owned = (who: Doc<'profiles'>) => order.filter((r) => r.owner === who.id).map((r) => r.id)
+    // the reviewer owns a task In Review, a group stays with its assignee,
+    // and a task the user both holds and reviews is the user's
+    expect(owned(fx.guest)).toContain(planted[33].id)
+    expect(owned(fx.user)).not.toContain(planted[33].id)
+    expect(owned(fx.user)).toContain(userGroup.parent.id)
+    expect(owned(fx.guest)).toContain(guestGroup.parent.id)
+    expect(owned(fx.user)).toContain(planted[3].id)
+    expect(planted[3]).toMatchObject({ assignee_id: fx.user.id, reviewer_id: fx.user.id })
+    const base = { callerId: fx.agent.id, access: 'read' as const }
+    for (const c of cases) {
+      const expected = order.filter(c.keep).map((r) => r.id)
+      const label = JSON.stringify(c.rest)
+      expect(expected.length, label).toBeGreaterThan(2)
+      const one = await restPages(fx.t, { ...base, ...c.rest, limit: '1' })
+      expect(ids(one.rows), label).toEqual(expected)
+      // pages that stop after looking at two tasks
+      const looked = await lowered({ page: { tasks: 2 } }, () =>
+        restPages(fx.t, { ...base, ...c.rest, limit: '200' }),
+      )
+      expect(ids(looked.rows), label).toEqual(expected)
+      const mcp = await mcpPages(fx.t, {
+        ...base,
+        assignee_id: c.rest.assignee,
+        owner_id: c.rest.owner,
+        limit: 4,
+      })
+      expect(ids(mcp.rows), label).toEqual(expected)
+    }
+  })
+
+  it("pages over 100 of a person's tasks created at one instant, 70 a page", async () => {
+    const fx = await setup()
+    await fx.t.run(async (ctx) => {
+      for (let i = 0; i < 140; i++) {
+        const user = i % 7 !== 0 && i < 120
+        await ctx.db.insert('issues', {
+          id: uuid(),
+          org_id: fx.org.id,
+          project_id: fx.sub.id,
+          num: 60_000 + i,
+          title: `Tied ${i}`,
+          status: i % 2 === 0 ? 'review' : 'todo',
+          priority: 'medium',
+          paused: false,
+          assignee_id: user ? fx.user.id : fx.guest.id,
+          reviewer_id: i % 4 === 0 ? fx.guest.id : undefined,
+          created_at: NOW,
+          updated_at: NOW,
+        })
+      }
+    })
+    const order = await ownedOrder(fx)
+    const base = { callerId: fx.agent.id, access: 'read' as const, limit: '70' }
+    const mine = order.filter((r) => r.assignee === fx.user.id).map((r) => r.id)
+    // the second page passes 70 of them at the cursor's instant, more than
+    // one range skips
+    expect(mine.length).toBeGreaterThan(100)
+    const assigned = await restPages(fx.t, { ...base, assignee: fx.user.id })
+    expect(ids(assigned.rows)).toEqual(mine)
+    expect(assigned.sizes).toEqual([70, mine.length - 70])
+    const guest = await restPages(fx.t, { ...base, limit: '20', owner: fx.guest.id })
+    expect(ids(guest.rows)).toEqual(order.filter((r) => r.owner === fx.guest.id).map((r) => r.id))
+  })
+
+  it("pages a person's tasks the same whatever the caller's hidden projects hold of theirs", async () => {
+    const fx = await setup()
+    for (let i = 0; i < 12; i++)
+      await plantIssue(fx.t, {
+        org_id: fx.org.id,
+        project_id: i % 2 === 0 ? fx.sub.id : fx.sub2.id,
+        title: `Row ${i}`,
+        assignee_id: fx.user.id,
+        reviewer_id: i % 3 === 0 ? fx.guest.id : undefined,
+        status: i % 3 === 0 ? 'review' : 'todo',
+        created_at: at(2 * i),
+      })
+    const filters = [{ assignee: fx.user.id }, { owner: fx.user.id }, { owner: fx.guest.id }]
+    // pages that stop after looking at two tasks, so a hidden task looked at
+    // would move where they stop
+    const shape = () =>
+      lowered({ page: { tasks: 2 } }, async () => {
+        const out = []
+        for (const filter of filters) {
+          const got = await restPages(fx.t, {
+            callerId: fx.agent.id,
+            access: 'read',
+            limit: '200',
+            ...filter,
+          })
+          out.push({ rows: ids(got.rows), sizes: got.sizes })
+        }
+        return out
+      })
+    const before = await shape()
+    expect(before[1].rows).toHaveLength(8)
+    // the same people's tasks in SKNK, which the agent cannot read, between
+    // and beside them
+    for (let i = 0; i < 60; i++)
+      await plantIssue(fx.t, {
+        org_id: fx.org.id,
+        project_id: fx.hidden.id,
+        assignee_id: i % 2 === 0 ? fx.user.id : fx.guest.id,
+        reviewer_id: i % 2 === 0 ? fx.guest.id : fx.user.id,
+        status: i % 3 === 0 ? 'review' : 'todo',
+        created_at: at(i % 25),
+      })
+    expect(await shape()).toEqual(before)
+  })
+})
+
 describe('groups', () => {
   it("answers their rows' group facts without a check of their subtasks", async () => {
     const fx = await setup()

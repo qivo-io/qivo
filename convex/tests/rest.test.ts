@@ -772,7 +772,7 @@ describe('GET /v1/tasks', () => {
         assignee: 'not-a-uuid',
       }),
       'bad_request',
-      'assignee must be a profile uuid',
+      'assignee must be a profile uuid, or me for yourself',
     )
   })
 
@@ -1489,7 +1489,11 @@ describe('POST /v1/tasks', () => {
         keyName: KEY,
         body: JSON.stringify({ project: 'FW', title: 'x', assignee_id }),
       })
-    await refused(post('nope'), 'bad_request', 'assignee_id must be a profile uuid or null')
+    await refused(
+      post('nope'),
+      'bad_request',
+      'assignee_id must be a profile uuid, me for yourself, or null',
+    )
     await refused(
       post(f.otherAdmin.id),
       'bad_request',
@@ -1555,7 +1559,11 @@ describe('POST /v1/tasks', () => {
     expect(out.reviewer_name).toBe('guest')
     expect(out.assignee_id).toBeNull()
     for (const malformed of ['nope', 42]) {
-      await refused(post(malformed), 'bad_request', 'reviewer_id must be a profile uuid or null')
+      await refused(
+        post(malformed),
+        'bad_request',
+        'reviewer_id must be a profile uuid, me for yourself, or null',
+      )
     }
     await expectRefusal(post(f.viewer.id), 'bad_request', /is a viewer/)
     await expectRefusal(

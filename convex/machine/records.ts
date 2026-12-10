@@ -106,6 +106,7 @@ import type { TOOLS } from './mcp'
 import { conflictRetrying } from './registry'
 import type { ROUTES, route as restRoute } from './rest'
 import {
+  callerRef,
   cursorPaging,
   MCP_NO_WRITE,
   MCP_PROVENANCE,
@@ -724,8 +725,8 @@ async function workloadProject(
 export const PERSON_NO_CURSOR = 'cursor does not apply with person'
 
 /* The person a workload read names, a profile uuid of the caller's
- * organization, inactive ones included, or undefined when it names none;
- * `missing` words the refusal. */
+ * organization, inactive ones included, or me for the caller, or undefined
+ * when it names none; `missing` words the refusal. */
 async function workloadPerson(
   ctx: QueryCtx,
   me: Caller,
@@ -733,7 +734,8 @@ async function workloadPerson(
   missing: (ref: string) => ConvexError<Refusal>,
 ): Promise<Doc<'profiles'> | undefined> {
   if (ref === undefined || ref === '') return undefined
-  const person = UUID.test(ref) ? await byId(ctx, 'profiles', ref.toLowerCase()) : null
+  const id = callerRef(ref, me.id)
+  const person = UUID.test(id) ? await byId(ctx, 'profiles', id.toLowerCase()) : null
   if (person === null || person.org_id !== me.org_id) throw missing(ref)
   return person
 }
@@ -1060,6 +1062,7 @@ export const RECORD_TOOLS: McpTool[] = [
             type: 'string',
           },
           person: {
+            description: 'A user id, or `me` for yourself.',
             type: 'string',
           },
           limit: {

@@ -439,6 +439,25 @@ must pass `include_description: true` or call `get_task` for the task, and
 its model learns about the argument only after the client refreshes its
 tool list (see [Task results](#task-results)).
 
+In the same month `assignee_id` and `owner_id` on `list_tasks`,
+`assignee_id` and `reviewer_id` on `create_task` and `update_task`, and
+`person` on `get_workload` began to take `me`, the user the credential acts
+as, beside a user id. The task properties lost `format: "uuid"` and their
+pattern accepts `me`, and each of these properties gained a description
+that says so, as does the `list_tasks` description. A string in one of the
+task properties that is neither a uuid nor `me` is refused with `Invalid
+user id: expected a uuid, or "me" for yourself` instead of `Invalid UUID`,
+and `null` still clears an assignee or reviewer. On `get_workload` an empty
+`person` still answers as if it were left out, and any other string that is
+neither `me` nor a user of the organization still answers `person "<id>"
+not found`. An active list filtered by `assignee_id` now looks only at that
+person's tasks as assignee, and one filtered by `owner_id` alone at their
+tasks as assignee and the tasks in review that name them as reviewer, so it
+answers the same tasks in the same order but can break into pages at other
+places. A client holding the older catalogue keeps working and needs no
+change, but its model learns about `me` only after the client refreshes its
+tool list.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -1450,7 +1469,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `list_teams` | One page of the teams in your organization, as `{next_cursor, teams}`, each `{id, name, member_count}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). `member_count` is `null` for a moment while Qivo counts the team, never `0` for a count it does not have. Teams group users for project sharing and administration. A team's project grants are in `get_project`, and `list_project_users` shows who has access through them. Neither project type has an owning team (renamed from `list_workspaces` by migration 0078). See [Teams](#teams) |
 | `list_team_members` | One page of the members of `team_id`, as `{next_cursor, team, members}`, each member `{id, name, leader}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor`. `team` is the team as `list_teams` lists it, its `member_count` the whole team's whatever the search. See [Teams](#teams) |
 | `list_projects` | One page of the projects (meta + sub) you can see, `{next_cursor, projects}`, in tree order, each with its durable `num`; both types have a lead and a nullable legacy `team_id` that is `null` for new rows, while team sharing remains explicit access; ACTIVE ones by default; `archived: true` lists the ones that have been put away instead (0106). `search` finds projects by their own name or key; follow `next_cursor` until it is `null`. Each row has `archived` and your `access` (`read`, `write`) on that project, as REST's rows do. See [Projects, access and milestones](#projects-access-and-milestones) |
-| `list_tasks` | Filter by `project` (number/key/uuid; metas include their subs), `status` (one status or a list of them), `priority`, `assignee_id`, `owner_id`, `search` (all word fragments across the fields the app's task filter searches: task ID, title, description, status name except on a task with subtasks, priority name, assignee name and label names; case-insensitive and in any order; `*` stays literal), `limit` (50 by default, at most 200) and `cursor`; every result includes reporter, assignee, reviewer and owner. A row leaves out the task's `description` unless the call passes `include_description: true`; `get_task` answers one task's full text. `assignee_id` matches the stored assignee, also while a reviewer owns the task; `owner_id` matches whose work it is, the reviewer while the task is in review with one and the assignee otherwise. Every result also has `progress` (for a group, the done and total tasks without subtasks under it), `delay` (the app's projected delay when the task's project tracks it, `unavailable` when Qivo did not read the owner's other work) and `last_comment_at`. Answers `{next_cursor, tasks}`; pass `next_cursor` back as `cursor` until it is `null`, even after a short or empty page. `offset` is refused unless `0`. Active tasks only by default, oldest first by creation. `archived: true` lists archived tasks instead (0070), one `project` at a time with all its sub-projects you can read (see [Task results](#task-results)). Tasks in an ARCHIVED PROJECT are left out of active lists unless `project` names that project (0106). That is a different axis, and the one without a flag |
+| `list_tasks` | Filter by `project` (number/key/uuid; metas include their subs), `status` (one status or a list of them), `priority`, `assignee_id`, `owner_id`, `search` (all word fragments across the fields the app's task filter searches: task ID, title, description, status name except on a task with subtasks, priority name, assignee name and label names; case-insensitive and in any order; `*` stays literal), `limit` (50 by default, at most 200) and `cursor`; every result includes reporter, assignee, reviewer and owner. A row leaves out the task's `description` unless the call passes `include_description: true`; `get_task` answers one task's full text. `assignee_id` matches the stored assignee, also while a reviewer owns the task; `owner_id` matches whose work it is, the reviewer while the task is in review with one and the assignee otherwise. Both take a user id, or `me` for the user you act as. Every result also has `progress` (for a group, the done and total tasks without subtasks under it), `delay` (the app's projected delay when the task's project tracks it, `unavailable` when Qivo did not read the owner's other work) and `last_comment_at`. Answers `{next_cursor, tasks}`; pass `next_cursor` back as `cursor` until it is `null`, even after a short or empty page. `offset` is refused unless `0`. Active tasks only by default, oldest first by creation. `archived: true` lists archived tasks instead (0070), one `project` at a time with all its sub-projects you can read (see [Task results](#task-results)). Tasks in an ARCHIVED PROJECT are left out of active lists unless `project` names that project (0106). That is a different axis, and the one without a flag |
 | `get_project` | One `project` (number/key/uuid) you read or manage, as the `list_projects` row plus `lead_id`, `lead_name`, `review_hours` (its own, `null` when it uses its parent's or the default), `effective_review_hours`, `track_delay`, `completion` (how much of the project is Done: its active tasks without subtasks and how many of them are Done, `status: "counting"` for a moment after any project is archived or restored, or `status: "unavailable"` in a project with very many sub-projects or one you manage without reading), the first 50 of the top-level project's `milestones` (`null` for a project you manage without reading) and of its own `grants`, each list with its cursor (`milestones_next_cursor`, `user_grants_next_cursor`, `team_grants_next_cursor`) that `list_project_related` continues. See [Projects, access and milestones](#projects-access-and-milestones) |
 | `list_project_related` | One page of one of a `project`'s lists, which `list` names: `milestones`, `user_grants` or `team_grants`, as `{next_cursor, <list>}`, with `limit` (50 by default, at most 200) and `cursor`, such as `get_project`'s `user_grants_next_cursor`. Milestones are the top-level project's by date; grants are the project's own by name, each with its `level`. See [Projects, access and milestones](#projects-access-and-milestones) |
 | `create_project` | Create a top-level project from `name` (at most 80 characters), or with `parent` (number/key/uuid) a sub-project; optional `lead_id` (you by default) and `description`. Answers like `get_project` |
@@ -1477,7 +1496,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `confirm_attachment_upload` | Attach the file sent to `upload_url`, given the task `ref`, the `ticket` and the `storageId` the upload answered as `storage_id`. Only the user that started the upload can confirm it, for the same task, and the file attaches once. A confirm sent again with the same `ticket` and `storage_id` answers the same attachment, and any other ticket is refused. Answers the attachment as `get_task` lists it |
 | `attach_text_file` | Attach text you write yourself, such as notes, a CSV table or a log, to the task `ref` as a file called `name`, with an optional `content_type` (`text/plain; charset=utf-8` by default). Qivo stores `text` as UTF-8, at most 256 KiB and within the organization's per-file limit. It needs Edit access to the task's project and answers the attachment as `get_task` lists it |
 | `list_task_activity` | The task's newest history, at most 500 rows, oldest first, as the task window's Activity shows it: `id`, `created_at`, `actor_id`, `actor_name`, `verb` and `detail`. `before` (a row's `id`) reads the rows before it. See [Task activity](#task-activity) |
-| `get_workload` | Each person's planned hours per week from the week holding `from_week` (default this week) for `weeks` weeks (1 to 52, default 8), optionally limited to one `project`, one page of people in name order (`limit` 1 to 200, 50 by default), paged with `cursor` until `next_cursor` is `null`, or one `person` alone. See [Workload](#workload) |
+| `get_workload` | Each person's planned hours per week from the week holding `from_week` (default this week) for `weeks` weeks (1 to 52, default 8), optionally limited to one `project`, one page of people in name order (`limit` 1 to 200, 50 by default), paged with `cursor` until `next_cursor` is `null`, or one `person` alone, a user id or `me` for yourself. See [Workload](#workload) |
 | `update_comment` | Replace a comment's `body` (at most 20,000 characters); `comment` is its `id` from `list_comments`. The comment's author may, and so may a lead of the task's project. `expected` holds the `body` you last read. See [Comments, inbox and following](#comments-inbox-and-following) and [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_comment` | Delete a comment, by the same rule as `update_comment`. `expected` holds the `body` you last read, because a deleted comment cannot be restored |
 | `list_inbox` | One page of your inbox as `{next_cursor, items}`, one item per active task you can read, latest activity first, with `unread_only`, `include_snoozed`, `limit` (50 by default, at most 200), `cursor` and `offset` (refused unless 0) |
@@ -2418,7 +2437,8 @@ changed filter or search starts a new list, from the first page.
 page to the next, and the list goes on with the same tasks. A cursor
 from REST's `GET /v1/tasks` does not continue on `list_tasks`, even with the
 same search, because a `*` in a REST search widens it and here it stays
-literal.
+literal. `me` and your own user id are the same filter, so a cursor of one
+continues the other.
 
 Pages are not a snapshot. A task created while you page lands at the end of
 the list. A task restored from Deleted items or from the archive keeps its
@@ -2427,11 +2447,14 @@ start again from the first page. So does a task of a project you gain
 access to while you page.
 
 A page reads only the projects the list covers, side by side, and never
-tasks of projects you cannot read. In a very large organization a list can
-be refused when the call has no room for a page beside your projects and
-access, or when the list covers more projects than one page can open side
-by side. If the list covers too many projects, name a project to list one
-project's tasks instead.
+tasks of projects you cannot read. With `assignee_id` it looks only at that
+person's tasks as assignee in each of them, and with `owner_id` alone only
+at their tasks as assignee and the tasks in review that name them as
+reviewer. In a very large organization a list can be refused when the call
+has no room for a page beside your projects and access, or when the list
+covers more projects than one page can open side by side. If the list
+covers too many projects, name a project to list one project's tasks
+instead.
 
 These active list calls are refused: an `offset` other than `0`, negative
 ones included (`offset does not apply to active tasks; pass next_cursor as
@@ -2835,7 +2858,8 @@ at a time:
   you page. Without it a page asked for after the week turns in UTC refuses
   the cursor. Pages are not a snapshot, so a person added or renamed while
   you page lands where their name puts them.
-- `person` (a user id from `list_users`) answers that person alone with
+- `person` (a user id from `list_users`, or `me` for the user you act as)
+  answers that person alone with
   `next_cursor` `null`, also when they are inactive and have no hours. It
   takes `project`, ignores `limit` and `offset`, and refuses `cursor`. An id
   that is not a user of the organization is refused with `person "<id>" not
@@ -3120,7 +3144,9 @@ other non-null `assignee_id` requires current eligibility.
 `reviewer_id` follows the same rule: only a row with `assignable: true` may be
 a reviewer, and `null` clears it. The refusal sentences are the assignee's,
 except that the Edit-permission one ends `to review work`. A reviewer may be
-the same user as the assignee.
+the same user as the assignee. `assignee_id` and `reviewer_id` also take
+`me`, the user the credential acts as, under the same rules; `reporter_id`
+does not.
 The browser always uses its signed-in user as reporter and never offers a
 reporter picker.
 

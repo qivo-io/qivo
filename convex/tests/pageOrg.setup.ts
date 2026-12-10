@@ -68,6 +68,8 @@ export type RestArgs = {
   cursor?: string
   status?: string
   archived?: string
+  assignee?: string
+  owner?: string
 }
 export type RestPage = { next_cursor: string | null; tasks: { id: string; delay: unknown }[] }
 

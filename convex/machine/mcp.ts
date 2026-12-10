@@ -167,6 +167,8 @@ import {
   runEntry,
 } from './registry'
 import {
+  CALLER_ME,
+  callerRef,
   cursorPaging,
   hasLoneSurrogate,
   internalError,
@@ -217,9 +219,19 @@ type SchemaProp = {
   required?: string[]
 }
 
+const UUID_FORMS =
+  '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff'
+
 /* The uuid pattern every uuid property of the tool schemas carries. */
-const UUID_PATTERN =
-  '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$'
+const UUID_PATTERN = `^(${UUID_FORMS})$`
+
+/* The pattern of a user id property that also takes CALLER_ME. Such a
+ * property has no `format: 'uuid'`, because a client that enforces the
+ * format would refuse CALLER_ME. */
+const USER_PATTERN = `^(${CALLER_ME}|${UUID_FORMS})$`
+
+/* The issue for a value of a USER_PATTERN property that matches neither. */
+const NOT_A_USER = `Invalid user id: expected a uuid, or "${CALLER_ME}" for yourself`
 
 /* A task date or week start, or null to clear it. */
 const NULLABLE_DATE: SchemaProp = {
@@ -530,7 +542,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'list_tasks',
       title: 'List tasks',
-      description: `Tasks you can see, optionally filtered, oldest first by creation. Each row leaves out the task's \`description\` unless you pass \`include_description: true\`, and \`get_task\` gives one task's full text. \`is_group: true\` identifies a parent whose stored status is dormant; status filters exclude groups. Every task identifies its reporter (\`reporter_id\`, \`reporter_name\`), assignee (\`assignee_id\`, \`assignee_name\`) and reviewer (\`reviewer_id\`, \`reviewer_name\`); while a task is in \`review\` with a reviewer set, it is the reviewer's to act on, and \`owner_id\` names whose work it is. A group's \`progress\` counts the done and total tasks without subtasks under it, \`delay\` is the app's projected delay when the task's project tracks it, \`unavailable\` where the page could not read the owner's other work (get_task reads it for one task), and \`last_comment_at\` is when a task was last commented on. \`project\` accepts a project number, a key like ENC, or a uuid; a meta project includes its sub-projects. \`status\` takes one status or a list. \`search\` matches every whitespace-separated fragment across task ID, title, description, status, priority, assignee name and label names, case-insensitively and in any order. The answer is \`{next_cursor, tasks}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` tasks (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listTasks.max}), even none. \`offset\` is refused unless 0. Active tasks only by default. \`archived: true\` lists archived tasks instead, most recently archived first, and needs \`project\`, which then includes all its sub-projects you can read, archived ones too; to cover them all, name each top-level project that \`list_projects\` pages, with and without \`archived: true\`. Tasks in an ARCHIVED PROJECT are left out of active lists unless \`project\` names that project. Archiving a project and archiving a task are separate things, and only the second has a flag here.`,
+      description: `Tasks you can see, optionally filtered, oldest first by creation. \`assignee_id\` and \`owner_id\` take a user id, or \`me\` for yourself, so \`assignee_id: "me"\` lists the tasks assigned to you. Each row leaves out the task's \`description\` unless you pass \`include_description: true\`, and \`get_task\` gives one task's full text. \`is_group: true\` identifies a parent whose stored status is dormant; status filters exclude groups. Every task identifies its reporter (\`reporter_id\`, \`reporter_name\`), assignee (\`assignee_id\`, \`assignee_name\`) and reviewer (\`reviewer_id\`, \`reviewer_name\`); while a task is in \`review\` with a reviewer set, it is the reviewer's to act on, and \`owner_id\` names whose work it is. A group's \`progress\` counts the done and total tasks without subtasks under it, \`delay\` is the app's projected delay when the task's project tracks it, \`unavailable\` where the page could not read the owner's other work (get_task reads it for one task), and \`last_comment_at\` is when a task was last commented on. \`project\` accepts a project number, a key like ENC, or a uuid; a meta project includes its sub-projects. \`status\` takes one status or a list. \`search\` matches every whitespace-separated fragment across task ID, title, description, status, priority, assignee name and label names, case-insensitively and in any order. The answer is \`{next_cursor, tasks}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` tasks (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listTasks.max}), even none. \`offset\` is refused unless 0. Active tasks only by default. \`archived: true\` lists archived tasks instead, most recently archived first, and needs \`project\`, which then includes all its sub-projects you can read, archived ones too; to cover them all, name each top-level project that \`list_projects\` pages, with and without \`archived: true\`. Tasks in an ARCHIVED PROJECT are left out of active lists unless \`project\` names that project. Archiving a project and archiving a task are separate things, and only the second has a flag here.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -559,14 +571,14 @@ export const TOOLS: McpTool[] = [
             enum: ['urgent', 'high', 'medium', 'low'],
           },
           assignee_id: {
+            description: "The assignee's user id, or `me` for yourself.",
             type: 'string',
-            format: 'uuid',
-            pattern: UUID_PATTERN,
+            pattern: USER_PATTERN,
           },
           owner_id: {
+            description: "The owner's user id, or `me` for yourself.",
             type: 'string',
-            format: 'uuid',
-            pattern: UUID_PATTERN,
+            pattern: USER_PATTERN,
           },
           search: {
             type: 'string',
@@ -740,11 +752,11 @@ export const TOOLS: McpTool[] = [
             enum: ['urgent', 'high', 'medium', 'low'],
           },
           assignee_id: {
+            description: 'A user id, or `me` for yourself; null for none.',
             anyOf: [
               {
                 type: 'string',
-                format: 'uuid',
-                pattern: UUID_PATTERN,
+                pattern: USER_PATTERN,
               },
               {
                 type: 'null',
@@ -752,11 +764,11 @@ export const TOOLS: McpTool[] = [
             ],
           },
           reviewer_id: {
+            description: 'A user id, or `me` for yourself; null for none.',
             anyOf: [
               {
                 type: 'string',
-                format: 'uuid',
-                pattern: UUID_PATTERN,
+                pattern: USER_PATTERN,
               },
               {
                 type: 'null',
@@ -863,11 +875,11 @@ export const TOOLS: McpTool[] = [
             enum: ['urgent', 'high', 'medium', 'low'],
           },
           assignee_id: {
+            description: 'A user id, or `me` for yourself; null for none.',
             anyOf: [
               {
                 type: 'string',
-                format: 'uuid',
-                pattern: UUID_PATTERN,
+                pattern: USER_PATTERN,
               },
               {
                 type: 'null',
@@ -875,11 +887,11 @@ export const TOOLS: McpTool[] = [
             ],
           },
           reviewer_id: {
+            description: 'A user id, or `me` for yourself; null for none.',
             anyOf: [
               {
                 type: 'string',
-                format: 'uuid',
-                pattern: UUID_PATTERN,
+                pattern: USER_PATTERN,
               },
               {
                 type: 'null',
@@ -1270,9 +1282,10 @@ function hasType(p: SchemaProp, x: unknown): boolean {
 const UNPAIRED_SURROGATE = 'Invalid string: has an unpaired surrogate, which UTF-8 cannot encode'
 
 /* The issue with `x` against `p`, or null. It checks the type, an enum, a
- * uuid's or date's pattern and the items of an array. A length, a range or
- * an array's size is the server's check, which answers its limit's sentence
- * (lib/limits.ts) on REST and MCP alike, so this leaves them to it. */
+ * uuid's, user id's or date's pattern and the items of an array. A length,
+ * a range or an array's size is the server's check, which answers its
+ * limit's sentence (lib/limits.ts) on REST and MCP alike, so this leaves
+ * them to it. */
 function checkValue(p: SchemaProp, x: unknown): string | null {
   if (p.anyOf !== undefined) {
     // the alternative of the value's own type decides, else the first one
@@ -1292,6 +1305,7 @@ function checkValue(p: SchemaProp, x: unknown): string | null {
         if (p.pattern !== undefined && !new RegExp(p.pattern).test(x)) return 'Invalid UUID'
         return null
       }
+      if (p.pattern === USER_PATTERN) return new RegExp(p.pattern).test(x) ? null : NOT_A_USER
       if (p.pattern !== undefined && !new RegExp(p.pattern).test(x)) {
         return `Invalid string: must match pattern /${p.pattern}/`
       }
@@ -1994,8 +2008,8 @@ export const listIssues = internalQuery({
     const filters = {
       statuses: typeof a.status === 'string' ? [a.status] : a.status,
       priority: a.priority,
-      assignee: a.assignee_id?.toLowerCase(),
-      owner: a.owner_id?.toLowerCase(),
+      assignee: callerRef(a.assignee_id, me.id)?.toLowerCase(),
+      owner: callerRef(a.owner_id, me.id)?.toLowerCase(),
       search: a.search,
       stars: false, // MCP has no wildcard, so a literal `*` must not widen
       limit: pageLimit(LIMITS.listTasks, a.limit),
@@ -2158,8 +2172,10 @@ export const createIssue = internalMutation({
     }
     // …and again on the resolved target: a sub can be archived on its own
     assertLive(target)
-    const assignee = typeof a.assignee_id === 'string' ? a.assignee_id.toLowerCase() : undefined
-    const reviewer = typeof a.reviewer_id === 'string' ? a.reviewer_id.toLowerCase() : undefined
+    const assignee =
+      typeof a.assignee_id === 'string' ? callerRef(a.assignee_id, me.id).toLowerCase() : undefined
+    const reviewer =
+      typeof a.reviewer_id === 'string' ? callerRef(a.reviewer_id, me.id).toLowerCase() : undefined
     const reporter = typeof a.reporter_id === 'string' ? a.reporter_id.toLowerCase() : undefined
     if (assignee !== undefined) await assertAssignable(ctx, target, assignee)
     if (reviewer !== undefined) await assertAssignable(ctx, target, reviewer, 'reviewer')
@@ -2251,11 +2267,13 @@ export const updateIssue = internalMutation({
       updated.push('priority')
     }
     if (a.assignee_id !== undefined) {
-      patch.assignee_id = a.assignee_id === null ? null : a.assignee_id.toLowerCase()
+      patch.assignee_id =
+        a.assignee_id === null ? null : callerRef(a.assignee_id, me.id).toLowerCase()
       updated.push('assignee_id')
     }
     if (a.reviewer_id !== undefined) {
-      patch.reviewer_id = a.reviewer_id === null ? null : a.reviewer_id.toLowerCase()
+      patch.reviewer_id =
+        a.reviewer_id === null ? null : callerRef(a.reviewer_id, me.id).toLowerCase()
       updated.push('reviewer_id')
     }
     if (a.due_date !== undefined) {

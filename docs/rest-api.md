@@ -1461,10 +1461,12 @@ GET    /v1/tasks?project=ENC                scoped to a project (uuid, number
                                            values separated by commas
                                            (status=todo,progress)
        &assignee=<profile-uuid>            the stored assignee, also while
-                                           a reviewer owns the task
+                                           a reviewer owns the task; me for
+                                           the user you act as
        &owner=<profile-uuid>               whose work it is, the reviewer
                                            while the task is in review with
-                                           one, else the assignee
+                                           one, else the assignee; me for
+                                           the user you act as
        &search=text                        matches fragments of the fields the
                                            app's task filter searches (below;
                                            substring; * acts as a wildcard),
@@ -1553,7 +1555,8 @@ search it came from, whether you name the project by uuid, number or key. A
 changed filter or search starts a new list, from the first page. A cursor
 from `GET /v1/tasks` does not continue a `list_tasks` list on MCP,
 even with the same search, because a `*` in a REST search widens it and on
-MCP it stays literal.
+MCP it stays literal. `me` and your own profile uuid are the same filter, so
+a cursor of one continues the other.
 
 Pages are not a snapshot. A task created while you page lands at the end of
 the list. A task restored from Deleted items or from the archive keeps its
@@ -1562,11 +1565,13 @@ start again from the first page. So does a task of a project you gain
 access to while you page.
 
 A page reads only the projects the list covers, side by side, and never
-tasks of projects you cannot read. In a very large organization a list can
-be refused when the request has no room for a page beside your projects and
-access, or when the list covers more projects than one page can open side
-by side. If the list covers too many projects, name a project to list one
-project's tasks instead.
+tasks of projects you cannot read. With `assignee` it looks only at that
+person's tasks as assignee in each of them, and with `owner` alone only at
+their tasks as assignee and the tasks in review that name them as reviewer.
+In a very large organization a list can be refused when the request has no
+room for a page beside your projects and access, or when the list covers
+more projects than one page can open side by side. If the list covers too
+many projects, name a project to list one project's tasks instead.
 
 A `limit` that is not a whole number from 1 to 200 is a `400` with `limit
 must be a whole number of tasks from 1 to 200.` Until October 2026 a list
@@ -1670,8 +1675,8 @@ sub-projects the caller can read:
   "description": "Markdown text",
   "status": "todo",
   "priority": "high",
-  "assignee_id": "…profile uuid… or null",
-  "reviewer_id": "…profile uuid… or null",
+  "assignee_id": "…profile uuid…, me or null",
+  "reviewer_id": "…profile uuid…, me or null",
   "reporter_id": "…profile uuid…",
   "parent": "QN-482",
   "start_week": "2026-07-06", "end_week": "2026-07-20",
@@ -1708,7 +1713,8 @@ always uses its signed-in user and never offers a reporter picker.
 The selected reporter must have access to the destination project. It may
 be inactive or an organization viewer because reporting is attribution rather
 than workload. A non-null `assignee_id` must name a row from the same route
-whose `assignable` flag is true. Thus neither field can point at a
+whose `assignable` flag is true. `assignee_id` also takes `me`, the user the
+credential acts as, under the same rule; `reporter_id` does not. Thus neither field can point at a
 source-system-only identity or a Qivo user who cannot see the project. Malformed ids return `400`; unknown and
 foreign ids return `user "<uuid>" not found in your organization`, while a
 same-organization profile without project access returns
@@ -1717,8 +1723,9 @@ different user when a requested reporter is invalid.
 
 **Reviewer.** `reviewer_id` follows the assignee's rules: a non-null value
 must be a row with `assignable: true`, `null` clears it, and an ineligible
-user gets the sentences above, ending `… to review work`. Malformed values
-return `reviewer_id must be a profile uuid or null`. A reviewer may be the
+user gets the sentences above, ending `… to review work`. `me` names the
+user the credential acts as. Malformed values return `reviewer_id must be a
+profile uuid, me for yourself, or null`. A reviewer may be the
 same user as the assignee. While a task is in `review` with a reviewer set, it
 is the reviewer's task: the app counts its remaining hours against the
 reviewer's week and shows the reviewer as its owner. In every other status the
@@ -2909,7 +2916,7 @@ wording.
 ```
 GET /v1/workload?from_week=2026-10-12&weeks=8&project=ENC&limit=50     (read)
 GET /v1/workload?from_week=2026-10-12&weeks=8&cursor=<next_cursor>     (read)
-GET /v1/workload?from_week=2026-10-12&person=<user uuid>               (read)
+GET /v1/workload?from_week=2026-10-12&person=<user uuid or me>         (read)
 ```
 
 Each person's planned hours per week, as the Roadmap's Team strip and the
@@ -3006,7 +3013,8 @@ turns refuses the cursor. Pages are not a snapshot. A person added or
 renamed while you page lands where their name puts them, so a page may
 miss them or show them again.
 
-`person` (a user uuid from `GET /v1/users`) answers that person alone, with
+`person` (a user uuid from `GET /v1/users`, or `me` for the user you act
+as) answers that person alone, with
 `next_cursor` `null`, also when they are inactive and have no hours. It
 takes `project` with the same rule, ignores `limit` and `offset`, and
 refuses `cursor`. An id that is not a user of the organization is a `404`
