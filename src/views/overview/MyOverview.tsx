@@ -20,6 +20,7 @@ import { isoToWeek, TODAY_WEEK } from '@/lib/dates'
 import { focusAround, useFocusWhenGone } from '@/lib/focusWhenGone'
 import { remainingNumber, remainingPatchFromInput, remainingValue } from '@/lib/remaining'
 import { headingTarget, shownEmptyState } from '@/lib/taskFocus'
+import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useLatest } from '@/lib/useLatest'
 import { useMobile } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
@@ -250,6 +251,9 @@ function HoursField({
   note: HoursDraft['note']
   edits: WorkEdits
 }) {
+  // the field holds the lease, not useWorkEdits, as the draft of a row that
+  // left Your work shows nowhere and nobody could end its lease
+  useUpdateBlocker(draft !== undefined)
   return (
     <span className="mov-hours-box" data-state={draft?.saving ? 'saving' : undefined}>
       <Input
