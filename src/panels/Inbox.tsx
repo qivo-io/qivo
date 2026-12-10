@@ -377,9 +377,17 @@ type ListedRows = { id: string | null; ids: string[] }
 /** The row menu: where it opened, and the row it opened on as it showed
     then, which its actions name with that row's cutoff, also when the
     live page moves or drops the row while the menu is open, with the
-    element it opened on, the row or else the list, as the menu's opener
-    (AnchoredPop). */
-type RowMenu = { x: number; y: number; row: InboxRowVM | null; opener: Element }
+    element it opened on, the row, the row's Message actions button or else
+    the list, as the menu's opener (AnchoredPop). `atPointer`: it opened at
+    the pointer, by a right-click or a long press, rather than from the
+    button. */
+type RowMenu = {
+  x: number
+  y: number
+  atPointer: boolean
+  row: InboxRowVM | null
+  opener: Element
+}
 
 /** The task a row opens, by a reference with the row's organization, the
     task's number and its uuid, as two organizations can hold one task id
@@ -847,11 +855,17 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
   const openMenu = (e: React.MouseEvent, row?: InboxRowVM) => {
     e.preventDefault()
     e.stopPropagation()
+    const opener = e.currentTarget
+    // a click of the Message actions button opens the menu from the button,
+    // as a click from the keyboard carries no pointer place
+    const atPointer = e.type === 'contextmenu'
+    const r = opener.getBoundingClientRect()
     setMenu({
-      x: e.clientX + MENU_W / 2,
-      y: e.clientY,
+      x: atPointer ? e.clientX + MENU_W / 2 : r.right,
+      y: atPointer ? e.clientY : r.bottom,
+      atPointer,
       row: row ?? null,
-      opener: e.currentTarget,
+      opener,
     })
     setSnoozeFor({ hours: 1, days: 1, weeks: 1 })
   }
@@ -1162,8 +1176,10 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           x={menu.x}
           y={menu.y}
           width={MENU_W}
+          align={menu.atPointer ? 'center' : 'right'}
+          gap={menu.atPointer ? 10 : 6}
           opener={menu.opener}
-          atPointer
+          atPointer={menu.atPointer}
           onClose={() => setMenu(null)}
         >
           <div data-msg-menu className="[padding:5px]">
