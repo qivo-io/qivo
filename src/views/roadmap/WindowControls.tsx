@@ -190,8 +190,10 @@ export function WinRangePicker({
     if (winWeeks(next) <= LIMITS.roadmapWeeks.max) onApply(next)
   }
   return (
-    // stayOnScroll: applying a shrink can clamp the pane's scrollLeft, and that
-    // scroll event must not dismiss the picker mid-use
+    // stayOnScroll: a picker that comes back with a reopened timeline holds
+    // the button of the timeline before, which is off the page, so the opener
+    // rule would close it on the first scroll, such as one inside the
+    // calendar of a date field
     <AnchoredPop x={x} y={y} width={344} opener={opener} onClose={onClose} stayOnScroll>
       <div
         data-win-picker
