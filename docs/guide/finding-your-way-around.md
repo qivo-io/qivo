@@ -422,7 +422,10 @@ loaded, and the same goes for a bookmark, a reload and Back or Forward to a
 task. A link opens the task in the organization its address names, never
 another organization's task with the same number. Opening it keeps the
 project you opened last if that project holds the task; otherwise, once the
-task has loaded, it opens the task's project. Recipients still need access. A link to an
+task has loaded, it opens the task's project. When Back or Forward reaches
+such a task while leaving the page you are on would ask first, as with a
+planning session's changed dates, the page stays, with the task's window
+over it. Recipients still need access. A link to an
 archived task opens it read-only, with **Restore** for someone who can edit
 its project ([Archiving](./the-task-window.md#archiving)). A link to a task
 you cannot open says that it can't be opened, the same whether it does not

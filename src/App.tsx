@@ -1246,6 +1246,12 @@ function App() {
       go()
     })
   }
+  /** Whether showing scope `to` would hide a page that holds input it has
+      not saved, for a scope the app chooses with no move of the person's. */
+  const hidesUnsaved = (to: string) =>
+    closedBy(hereRef.current, { ...hereRef.current, scope: to }, unsent).some(
+      (closed) => closed === unsent.page && closed.held().length > 0,
+    )
   // edits made on the sync page are not roadmap edits, whatever the view below
   const roadmapActive = view === 'roadmap' && !settingsPage && !inboxOpen && !projectsOpen && !sync
   useLayoutEffect(() => {
@@ -1580,6 +1586,9 @@ function App() {
   ])
   // the task the boot, Back or Forward named by a reference, once its
   // answer names its project: its scope, unless the page moved meanwhile.
+  // The scope also stays while the page holds input it has not saved,
+  // which another scope would hide unasked, as the answer is no move of the
+  // person's to ask about. The task's window opens over the page instead.
   // A boot, Back or Forward that waits for it with no scope takes the
   // startup rule once the wait ends without one, or once the answer names
   // no project.
@@ -1617,6 +1626,7 @@ function App() {
     // the entry names the task, which takes it over in place
     replaceNextHistory.current = true
     if (liveScope(sc) && sc !== scope) {
+      if (hidesUnsaved(sc)) return
       if (!pending.scope) taskScope.current = sc
       // the remembered project a boot's task kept with no scope on screen
       // (bootHold) opens as the remembered one, for the chooser's line and
@@ -1630,11 +1640,12 @@ function App() {
   // the task's project (scopeToSettle), which App names with the cache
   // meanwhile. Once the cache names it, the task's own sub-project unless
   // it lies in the preferred project, as the boot would have chosen with
-  // the name, and nothing where the cache answers the task's project gone
-  // or the person moved on. A preferred project the cache answers gone is
-  // the access guard's to settle, as the guard, which runs after this
-  // effect, would otherwise lose the scope this effect moved. In the
-  // render in which the pending task's effect marked it, the preferred
+  // the name, and nothing where the cache answers the task's project gone,
+  // the person moved on or the page holds input it has not saved, as the
+  // pending task's effect above keeps it. A preferred project the cache
+  // answers gone is the access guard's to settle, as the guard, which runs
+  // after this effect, would otherwise lose the scope this effect moved. In
+  // the render in which the pending task's effect marked it, the preferred
   // project it queued has not committed yet, so the scope on screen is
   // still the one it was marked over (`over`), as when the task's answer
   // and a workspace update share that render. That is no move of the
@@ -1658,7 +1669,7 @@ function App() {
     }
     done()
     const sc = scopeForIssue(settle.task, settle.preferred)
-    if (!liveScope(sc) || sc === scope) return
+    if (!liveScope(sc) || sc === scope || hidesUnsaved(sc)) return
     taskScope.current = sc
     setScope(sc)
   }, [scope, openIssue, rev])
