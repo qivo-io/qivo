@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -383,6 +385,55 @@ describe("a project's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(rows()).toHaveLength(3)
     expect(document.querySelector('[data-need] [aria-label^="Reassign"]')).toBeNull()
     expect(document.querySelector('[data-need] [aria-label^="Move due date"]')).toBeNull()
+  })
+
+  it("keeps a row's actions in place while Reassign's menu or Move due date's calendar is open", async () => {
+    await overview(plan)
+    const style = document.createElement('style')
+    style.textContent = readFileSync(join(__dirname, 'overview/ProjectOverview.css'), 'utf8')
+    document.head.append(style)
+    const actionsRoom = [...(style.sheet?.cssRules ?? [])].find(
+      (rule): rule is CSSStyleRule =>
+        rule instanceof CSSStyleRule &&
+        rule.selectorText.endsWith('.pov-need-actions') &&
+        rule.style.width === 'auto',
+    )?.selectorText
+    style.remove()
+    expect(actionsRoom).toBeDefined()
+    const roomy = (row: HTMLElement | undefined) =>
+      row?.querySelector('.pov-need-actions')?.matches(actionsRoom ?? '')
+    // The open panel takes focus and the pointer from the row. jsdom
+    // matches :hover from the last mouse event, which is the click until
+    // the pointer moves onto the panel.
+    const open = async (action: HTMLElement | null | undefined, panel: string) => {
+      await act(async () => {
+        action?.focus()
+        action?.click()
+      })
+      const opened = document.activeElement?.closest(panel)
+      expect(opened, panel).not.toBeNull()
+      await act(async () => {
+        opened?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      })
+    }
+    const [first, second] = rows()
+    await open(
+      second?.querySelector<HTMLElement>('[aria-label^="Reassign"]'),
+      '[data-radix-popper-content-wrapper]',
+    )
+    expect(roomy(second)).toBe(true)
+    expect(roomy(first)).toBe(false)
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+    })
+    await open(
+      first?.querySelector<HTMLElement>('[aria-label^="Move due date"]'),
+      '[data-calendar]',
+    )
+    expect(roomy(first)).toBe(true)
+    expect(roomy(second)).toBe(false)
   })
 })
 
