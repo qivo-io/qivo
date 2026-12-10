@@ -608,12 +608,11 @@ Four refusal sentences changed their wording:
   user with User or Lead access to its project`.
 - The refusal of a move that names the people on the subtasks now ends
   `cannot edit that sub-project; change who works on those subtasks first,
-  or give them User access there if they are active and not an
-  organization viewer` (`that subtask` for one subtask) where it ended
-  `cannot edit that sub-project; give them Edit access there, or change who
-  works on those subtasks first`. A grant does not let a switched-off
-  person or an organization viewer work on a task, so the sentence offers
-  it only for the others.
+  or move the task once they can edit that sub-project` (`that subtask` for
+  one subtask) where it ended `cannot edit that sub-project; give them Edit
+  access there, or change who works on those subtasks first`. Moving a task
+  does not need the right to give access, so the sentence no longer offers
+  it.
 
 The tools take the same arguments and refuse the same calls, so a client
 needs no change unless it matched on the old text, and its model reads the
@@ -2923,8 +2922,8 @@ included, to another sub-project of the same project as to another project.
 The assignee and the reviewer of each active subtask the move carries must
 be able to work in the destination. Otherwise the refusal names them with their subtasks,
 such as `Aisha Rahman (on QN-14, QN-15) and Leo Martins (on QN-16) cannot
-edit that sub-project; change who works on those subtasks first, or give
-them User access there if they are active and not an organization viewer`,
+edit that sub-project; change who works on those subtasks first, or move
+the task once they can edit that sub-project`,
 up to five people with up to three subtasks each,
 the rest counted. A group's own reviewer who cannot work there is
 cleared. A task with more than 200 subtasks, archived ones included,

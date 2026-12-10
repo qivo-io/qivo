@@ -363,7 +363,7 @@ describe('the Move window over a task the window shows from its own answer', () 
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(window.showToast).toHaveBeenCalledWith(
       expect.stringContaining(
-        'Rita Lund (on QN-7) cannot edit that sub-project; change who works on that subtask first, or give them User access there if they are active and not an organization viewer.',
+        'Rita Lund (on QN-7) cannot edit that sub-project; change who works on that subtask first, or move the task once they can edit that sub-project.',
       ),
       'error',
     )

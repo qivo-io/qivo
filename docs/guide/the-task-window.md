@@ -390,9 +390,9 @@ before moving. The same holds for each active subtask that moves with the
 task. Moving a group clears an ineligible reviewer instead of refusing the
 move for that reviewer. Qivo checks everyone on the task and on the subtasks
 that move when you choose **Move**, and when someone cannot work there it refuses the
-move, names them with the subtasks they work on, and says what to change:
-change who works on those subtasks, or give them User access there if they
-are active and not an organization viewer. It
+move, names them with the subtasks they work on, and says to change who
+works on those subtasks first, or to move the task once they can edit that
+sub-project. It
 names up to five people with up to three subtasks each and counts the rest.
 
 ## Archiving
