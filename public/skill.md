@@ -44,7 +44,7 @@ credential acts as, which for an agent key is the agent itself.
 | What does one task say? | `get_task` with `ref` | `GET /v1/tasks/{ref}` |
 | Who is in the organization? | `list_users` | `GET /v1/users` |
 | Who can work on a project? | `list_project_users` with `project` | `GET /v1/projects/{ref}/users` |
-| How much work does a person have planned? | `get_workload` with `person`, `"me"` for you | `GET /v1/workload?person=me` |
+| How much work does a person have planned? | `get_workload` with `person`, `"me"` for you | `GET /v1/workload?person=<user id>`, `me` for you |
 | What is new in my inbox? | `list_inbox` with `unread_only: true` | `GET /v1/inbox?unread_only=true` |
 
 `search` and the person filters cover the active tasks of every project you

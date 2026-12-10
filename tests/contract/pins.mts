@@ -11,8 +11,9 @@ export const SHA_TOOLS_LEGACY = 'c3f9456cfc085ae4a7119dee398c86e6c6252e976449236
 export const SHA_TOOLS_MODERN = '2379bb3f53bec37252027c0f82c5a3ca3f40942b66c8899d5b6e0af0ecef031c'
 
 export const INSTRUCTIONS = [
-  'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks. owner_id "me" lists what is yours to act on, reviews included.',
-  '- You need no get_me call and no project for that, and "me" is the user this credential acts as. The statuses are backlog, todo, progress, review and done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
+  'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',
+  '- owner_id "me" with that status lists what is yours to act on now, reviews included. You need no get_me call and no project for either, and "me" is the user this credential acts as.',
+  '- The statuses are backlog, todo, progress, review and done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
   '- To find a task by its words, call list_tasks with search. It searches every project you can read that is not archived, and project narrows it to one.',
   '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
   '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
