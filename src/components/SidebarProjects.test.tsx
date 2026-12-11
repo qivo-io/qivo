@@ -499,17 +499,24 @@ describe('the order', { timeout: 60_000 }, () => {
 describe('the projects figure', { timeout: 60_000 }, () => {
   it('loads 200 top-level projects 25 at a time on Load more and as the marker comes into view, one read a batch, and stops at a lowered bound', async () => {
     // IntersectionObserver reports the marker where the layout puts it,
-    // out of view below 25 rows until a scroll
+    // out of view below 25 rows until a scroll. The marker's observer
+    // watches against the window; the tree's end (MoreBelow) is watched
+    // against the tree.
     const markers: ((seen: boolean) => void)[] = []
     vi.stubGlobal(
       'IntersectionObserver',
       class {
         report: (seen: boolean) => void
-        constructor(receive: (entries: { isIntersecting: boolean }[]) => void) {
+        inTree: boolean
+        constructor(
+          receive: (entries: { isIntersecting: boolean }[]) => void,
+          options?: IntersectionObserverInit,
+        ) {
           this.report = (seen) => receive([{ isIntersecting: seen }])
+          this.inTree = !!options?.root
         }
         observe() {
-          markers.push(this.report)
+          if (!this.inTree) markers.push(this.report)
           this.report(false)
         }
         disconnect() {}
@@ -1168,5 +1175,23 @@ describe('focus', { timeout: 60_000 }, () => {
       pressed.focus()
     })
     expect(scrolled).toEqual([])
+  })
+
+  it('brings a focused row clear of the tree’s bottom scroll padding, also one already in view above the edge', async () => {
+    const next0 = base()
+    const ids = projects(next0, 30)
+    await load(next0)
+    await render('mine')
+    const list = find('[data-sidebar-projects]')
+    // the No image layout's room above the fade at the tree's lower edge
+    list.style.scrollPaddingBottom = '28px'
+    // the ninth row shows whole, its bottom at 318 of the tree's 320, under
+    // the fade
+    tops.set(list, 10)
+    await act(async () => find('button', row(ids[8])).focus())
+    expect(tops.get(list)).toBe(10 + 26)
+    // one below the edge comes up to 28px above it
+    await act(async () => find('button', row(ids[20])).focus())
+    expect(tops.get(list)).toBe(40 + 21 * 32 - 292)
   })
 })

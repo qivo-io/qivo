@@ -67,7 +67,9 @@
      Retry.
    - The tree scrolls without a visible scrollbar (styles/appearance.css),
      and a row that takes focus by anything but a press inside the tree
-     scrolls into its view, as a Tab focus does by itself. Load more gives
+     scrolls into its view, as a Tab focus does by itself, above its bottom
+     scroll padding: the No image layout fades the tree's lower edge while
+     more lies below it (MoreBelow, styles/flat.css). Load more gives
      focus to the first new row only for the batch the person's press asked
      for; the tree's own loads, as its end scrolls into view or the scope
      rule reads on, never move focus, also after a pressed batch landed.
@@ -106,6 +108,7 @@ import { cn } from '../lib/utils'
 import { OUT_OF_USE } from '../lib/viewHidden'
 import { useViewVisibility } from '../lib/viewVisibility'
 import { P } from '../store/planner'
+import { MoreBelow } from './MoreBelow'
 import { navRowDiv } from './navRow'
 import {
   CHILDREN_WORDS,
@@ -183,14 +186,16 @@ function passedTop(rows: readonly NavPageRow[], name: string, id: string) {
   return last?.favorite === false && after(last, name, id)
 }
 
-/** Scrolls `scroller` by its own scrollTop so `row` shows whole in it, or
-    from its top where it is taller. */
+/** Scrolls `scroller` by its own scrollTop so `row` shows whole in it, above
+    its bottom scroll padding, or from its top where it is taller. */
 function intoView(scroller: HTMLElement, row: Element) {
   const box = row.getBoundingClientRect()
   const view = scroller.getBoundingClientRect()
+  const bottom =
+    view.bottom - (Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0)
   if (box.top < view.top) scroller.scrollTop -= view.top - box.top
-  else if (box.bottom > view.bottom)
-    scroller.scrollTop += Math.min(box.bottom - view.bottom, box.top - view.top)
+  else if (box.bottom > bottom)
+    scroller.scrollTop += Math.min(box.bottom - bottom, box.top - view.top)
 }
 
 /** Scrolls the tree `list` so `row` shows in it, and then the rail around
@@ -578,6 +583,7 @@ export function SidebarProjects({
           }}
           onAll={() => actions.openProjects()}
         />
+        <MoreBelow />
       </div>
     </>
   )

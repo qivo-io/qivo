@@ -151,7 +151,9 @@ Below the top bar the view lies on one solid sheet, and its panels have no
 frames of their own. On a computer with a mouse or a trackpad and no
 touchscreen, a project or sub-project row in the sidebar shows its **…** menu
 while you point at it or the keyboard focus is in it, and the current row
-always shows it. The Board, the Roadmap, the Inbox and All projects use the
+always shows it. When the project list in the sidebar, or the list down the
+left of **Settings**, holds more than fits, it fades out at its lower edge
+until you scroll to its end. The Board, the Roadmap, the Inbox and All projects use the
 full width, while the Overview, Team sync and Settings keep their reading
 width. In Settings the sheet is only as wide as the page, and has the same
 width on every page. On a phone the layout is the same for every Canvas
