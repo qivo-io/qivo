@@ -43,7 +43,9 @@ export const UPDATE_RELOAD_KEY = 'qivo:update-reload'
     must not bring the notice back. Only `waits` and `offline` last, so only
     they can be hidden; `soon` reloads once the page has been quiet for
     UPDATE_QUIET_MS. */
-export function updateNoticeTopic(state: AppUpdateState): 'updating' | 'offline' | 'waits' | 'soon' {
+export function updateNoticeTopic(
+  state: AppUpdateState,
+): 'updating' | 'offline' | 'waits' | 'soon' {
   if (state.reloading) return 'updating'
   if (state.offline) return 'offline'
   if (state.blocked || state.automaticPaused) return 'waits'

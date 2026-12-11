@@ -12,13 +12,7 @@ export function HideNoticeButton({
   className?: string
 }) {
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      noTooltip
-      className={cn('gap-1', className)}
-      onClick={onHide}
-    >
+    <Button variant="ghost" size="sm" noTooltip className={cn('gap-1', className)} onClick={onHide}>
       <X size={14} aria-hidden="true" />
       Hide notice
     </Button>
