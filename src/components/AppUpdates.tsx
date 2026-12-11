@@ -132,10 +132,18 @@ export function AppUpdates() {
       activity()
       if (navigator.onLine) void monitor.check()
     }
+    // While focus moves from one field to the next, focusout runs with the
+    // page body focused, which would count as the edit ending; the focusin
+    // that follows counts the move.
+    const onFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Element && event.relatedTarget.matches(editable)) return
+      activity()
+    }
     // dragover repeats while a dragged file hangs over the page, so the quiet
     // time starts again until the drop
-    const events = ['input', 'focusin', 'focusout', 'dragover', 'drop'] as const
+    const events = ['input', 'focusin', 'dragover', 'drop'] as const
     for (const event of events) document.addEventListener(event, activity, true)
+    document.addEventListener('focusout', onFocusOut, true)
     document.addEventListener('click', onFileClick, true)
     document.addEventListener('change', onChange, true)
     document.addEventListener('cancel', onChange, true)
@@ -167,6 +175,7 @@ export function AppUpdates() {
       unsubscribe()
       clearInterval(interval)
       for (const event of events) document.removeEventListener(event, activity, true)
+      document.removeEventListener('focusout', onFocusOut, true)
       document.removeEventListener('click', onFileClick, true)
       document.removeEventListener('change', onChange, true)
       document.removeEventListener('cancel', onChange, true)

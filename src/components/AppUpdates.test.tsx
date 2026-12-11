@@ -142,4 +142,39 @@ describe('hiding the update notice', () => {
     await event(window, 'online')
     expect(notice()?.textContent).toContain('Qivo will update automatically in a moment.')
   })
+
+  it('keeps a notice hidden while a field is focused hidden when Tab moves to the next field', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    const name = document.createElement('input')
+    const email = document.createElement('input')
+    // beside the root's container, which the first render empties
+    document.body.append(name, email)
+    // a browser's focus: during focusout the page body is focused
+    let active: Element = name
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active })
+    const move = async (from: Element, to: Element | null) => {
+      await act(async () => {
+        active = document.body
+        from.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: to }))
+      })
+      if (!to) return
+      await act(async () => {
+        active = to
+        to.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: from }))
+      })
+    }
+    try {
+      await show()
+      expect(notice()?.textContent).toContain('Finish or discard your edits.')
+      await hide()
+      await move(name, email)
+      expect(notice()).toBeNull()
+      await move(email, null)
+      expect(notice()?.textContent).toContain('Qivo will update automatically in a moment.')
+    } finally {
+      Reflect.deleteProperty(document, 'activeElement')
+      name.remove()
+      email.remove()
+    }
+  })
 })
