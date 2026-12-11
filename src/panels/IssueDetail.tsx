@@ -2211,10 +2211,22 @@ function IssueDetail({
       // to body, rather than making its own ancestor inert. Menus and dialogs
       // created later in portals remain available above the task, and so do
       // the announcer and the floating column of toasts and notices
-      // ([data-top-layer]). So does a menu that holds focus already, as the
-      // Task actions of an Inbox pane that becomes the phone's window when
-      // the screen narrows, and it keeps that focus (held).
-      const held = landed?.closest<HTMLElement>('[data-radix-popper-content-wrapper]') ?? null
+      // ([data-top-layer]). So does a menu of this window that holds focus
+      // already, as the Task actions of an Inbox pane that becomes the
+      // phone's window when the screen narrows, and it keeps that focus
+      // (held). A control inside the window names the menu it opened
+      // (aria-controls), so a menu of the page behind, as the Inbox list's
+      // Filter, goes inert with its page.
+      const layer = landed?.closest<HTMLElement>('[data-radix-popper-content-wrapper]') ?? null
+      const menu = layer?.firstElementChild?.id
+      const held =
+        layer &&
+        menu &&
+        Array.from(frame.querySelectorAll('[aria-controls]')).some(
+          (control) => control.getAttribute('aria-controls') === menu,
+        )
+          ? layer
+          : null
       let branch: HTMLElement = frame
       while (branch.parentElement) {
         for (const sibling of branch.parentElement.children) {
