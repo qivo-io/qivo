@@ -907,7 +907,9 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
             />
             {it.paused && (
               <HoverTooltip content="Paused">
-                <PausedMark className="mt-0.5" />
+                {/* named Paused already, so a description of its own, though
+                    empty, keeps the tooltip from saying the same word again */}
+                <PausedMark className="mt-0.5" aria-describedby={undefined} />
               </HoverTooltip>
             )}
             {ctx.mobile && tick}
