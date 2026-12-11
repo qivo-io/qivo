@@ -1105,8 +1105,10 @@ try {
         )
           return false
         const style = getComputedStyle(frame)
+        const sheet = getComputedStyle(frame.closest('.workspace-shell'), '::before')
         return {
           mode: root.dataset.appearance,
+          layout: root.dataset.layout,
           cached: localStorage.getItem('qivo-appearance-mode'),
           background: getComputedStyle(document.body).backgroundColor,
           scheme: getComputedStyle(root).colorScheme,
@@ -1114,6 +1116,10 @@ try {
           images: document.querySelectorAll('[data-appearance-background]').length,
           sameImage: !image || image === canvas,
           panel: { background: style.backgroundColor, blur: style.backdropFilter },
+          sheet:
+            sheet.content === 'none'
+              ? null
+              : { background: sheet.backgroundColor, blur: sheet.backdropFilter },
           canvasDisabled: document.querySelector('[data-appearance-image-controls]')?.disabled,
           sources: Array.from(
             document.querySelectorAll('[data-appearance-source]:enabled'),
@@ -1212,7 +1218,8 @@ try {
   )
 
   // No image paints and requests nothing, including after a fresh visit, and
-  // keeps the custom upload. Every theme's panels turn solid.
+  // keeps the custom upload. Every theme lays the page out flat, where the
+  // view's sheet is solid and the panels on it draw no fill of their own.
   const noneRequests = canvasRequests.length
   await pageA.locator('[data-appearance-source="none"]').click()
   await waitChecked('[data-appearance-source="none"]')
@@ -1220,8 +1227,12 @@ try {
   for (const mode of ['dark', 'light']) {
     await chooseTheme(mode)
     const paint = await settledCanvas({ source: 'none', state: 'none', mode })
-    const material = panelMaterial(paint.panel)
-    if (material !== 'solid') await fail(`${mode} panels are ${material} with No image, not solid`)
+    if (paint.layout !== 'flat') await fail(`${mode} with No image is not the flat layout`)
+    if (!paint.sheet) await fail(`${mode} with No image draws no sheet under the view`)
+    const sheet = panelMaterial(paint.sheet)
+    if (sheet !== 'solid') await fail(`${mode} sheet is ${sheet} with No image, not solid`)
+    if (paint.panel.background !== 'rgba(0, 0, 0, 0)' || paint.panel.blur !== 'none')
+      await fail(`${mode} Settings panel paints ${panelMaterial(paint.panel)} on the sheet`)
   }
   await pageA.reload({ waitUntil: 'domcontentloaded' })
   await waitChecked('[data-appearance-source="none"]')
@@ -1235,7 +1246,7 @@ try {
   if ((await accountAppearance()).customImage !== customImage)
     await fail('No image changed the existing custom upload')
   pageA.off('request', recordCanvas)
-  log('A: No image paints and requests nothing; every theme turns its panels solid')
+  log('A: No image paints and requests nothing; every theme lays Settings on a solid sheet')
 
   await pageA.locator('[data-appearance-source="custom"]').click()
   await waitChecked('[data-appearance-source="custom"]')
