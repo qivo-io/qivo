@@ -415,6 +415,7 @@ export function SidebarProjects({
                 variant="ghost"
                 size="icon"
                 className="w-control-xs h-control-xs"
+                data-row-menu
                 aria-label="Project actions"
                 onClick={(e) => {
                   e.stopPropagation()
@@ -851,6 +852,7 @@ function SidebarChildren({
                     variant="ghost"
                     size="icon"
                     className="w-control-xs h-control-xs"
+                    data-row-menu
                     aria-label="Sub-project actions"
                     onClick={(e) => {
                       e.stopPropagation()
