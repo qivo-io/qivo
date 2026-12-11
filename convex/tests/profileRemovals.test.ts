@@ -192,6 +192,7 @@ async function plantHistory(
         created_at: NOW,
         authorization_expires_at: NOW,
         approved_at: NOW,
+        code_used_at: NOW,
       })
       await ctx.db.insert('oauth_credential_uses', {
         connection_id: connection,
@@ -640,6 +641,7 @@ describe('access ends in the removal transaction', () => {
         scopes: ['qivo:read'],
         created_at: NOW,
         approved_at: NOW,
+        code_used_at: NOW,
         authorization_expires_at: new Date(Date.now() + 60_000).toISOString(),
       })
     })
@@ -1191,6 +1193,7 @@ describe('bounds a long credential and file history', () => {
           created_at: NOW,
           authorization_expires_at: NOW,
           approved_at: NOW,
+          code_used_at: NOW,
         })
       }
     })

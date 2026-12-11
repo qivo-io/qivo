@@ -71,11 +71,14 @@ tokens only, not DPoP-bound ones. Register once and keep the client ID.
 Each hour Qivo accepts 60 registration requests from one source address, 120
 from one IPv6 /48 network over all of its /64 networks, and 600 for the whole
 server. Past a limit, registration returns HTTP `429` with `Retry-After`. A
-daily cleanup deletes a client that nobody approved on its first run after
-the client turns three days old, unless an authorization for it is still in
-progress then. A deleted client must register again. OAuth access tokens are
-bound to the MCP server, so on REST they reach only webhook management; REST
-task, project and user routes take personal tokens and agent keys.
+daily cleanup deletes a client that no connection was finished with on its
+first run after the client turns three days old. A connection request that
+nobody approved keeps the client until the request runs out, and an approved
+request that the client never finishes keeps it until a daily cleanup
+deletes that request, at the earliest an hour after the request ran out. A
+deleted client must register again. OAuth access tokens are bound
+to the MCP server, so on REST they reach only webhook management; REST task,
+project and user routes take personal tokens and agent keys.
 The MCP endpoint's initial HTTP 401 challenge advertises
 `qivo:read qivo:write offline_access`; clients can request a smaller scope set.
 Qivo adds `offline_access` to an authorization request that leaves it out, so
@@ -234,6 +237,13 @@ project, hands over its lead or changes a team's members and leaders, so an
 agent's key cannot grant access, even to itself.
 
 ## Revocation and connection failures
+
+A connection appears under **Settings → Your preferences → MCP access →
+Connected apps**, and for organization admins under **API access**, once the
+client has finished connecting by exchanging its authorization code for
+tokens. A connection request that the client never finishes, approved or
+not, appears in neither, and a daily cleanup deletes it, with its consent,
+at the earliest an hour after the request ran out.
 
 Delete OAuth connections under **Settings → Your preferences → MCP access → Connected
 apps**. Deleting removes the connection from the list and prevents subsequent

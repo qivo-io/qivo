@@ -74,6 +74,7 @@ async function fixture() {
                 requested_scopes: ['qivo:read'],
                 scopes: ['qivo:read'],
                 approved_at: new Date().toISOString(),
+                code_used_at: new Date().toISOString(),
                 authorization_expires_at: '2027-01-01T00:00:00Z',
               })
       return {

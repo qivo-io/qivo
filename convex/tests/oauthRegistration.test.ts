@@ -510,7 +510,12 @@ function plantClient(t: T, clientId: string, fields: Json = {}) {
 const plantConnection = (
   t: T,
   clientId: string,
-  fields: { authorization_expires_at: string; approved_at?: string; revoked_at?: string },
+  fields: {
+    authorization_expires_at: string
+    approved_at?: string
+    code_used_at?: string
+    revoked_at?: string
+  },
 ) =>
   t.run((ctx) =>
     ctx.db.insert('oauth_connections', {
@@ -558,10 +563,12 @@ describe('unused client cleanup', () => {
       },
     })
     const at = (ms: number) => new Date(ms).toISOString()
-    // someone approved this connection and later revoked it
+    // someone approved this connection, its app collected its access, and
+    // it was revoked later
     await plantConnection(t, 'connected', {
       authorization_expires_at: at(NOW + 10 * 60_000),
       approved_at: at(NOW + 60_000),
+      code_used_at: at(NOW + 90_000),
       revoked_at: at(NOW + 2 * 60_000),
     })
     // someone opened the consent page and never approved

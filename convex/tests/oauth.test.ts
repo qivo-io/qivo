@@ -15,6 +15,7 @@ import authSchema from '../betterAuth/schema'
 import { LIMITS, NAME_MAX } from '../lib/limits'
 import { NO_ORGANIZATION, ORGANIZATION_GONE } from '../lib/oauth'
 import { REFRESH_WAIT } from '../lib/oauthProvider'
+import { OAUTH_UNUSED_CLIENT_TTL_MS } from '../lib/oauthRegistration'
 import { sha256hex } from '../machine/auth'
 import { TOOLS } from '../machine/mcp'
 import { BODY_MAX_BYTES } from '../machine/shared'
@@ -24,6 +25,7 @@ import { deleteOrgStep } from '../model/orgDeletion'
 import { touch as touchConnection } from '../oauthAccess'
 import { CONNECTION_END } from '../oauthConnectionEnd'
 import * as oauthConnections from '../oauthConnections'
+import { REQUEST_CLEANUP } from '../oauthRegistrations'
 import schema from '../schema'
 import {
   expectRefusal,
@@ -1433,6 +1435,64 @@ describe('OAuth consent and resource binding', () => {
     expect(await connectedApps(f.as)).toEqual([])
   })
 
+  it('lists a connected app only once the app has collected its access', async () => {
+    const f = await fixture()
+    const request = await authorization(f, await register(f))
+    const code = await codeFor(request)
+    expect(await connectedApps(f.as)).toEqual([])
+    await tokens(await exchange(request, code))
+    expect(await connectedApps(f.as)).toHaveLength(1)
+  })
+
+  it('lists a connection on API access only once its app has collected its access, and an admin revoke of an earlier one finds nothing', async () => {
+    const f = await fixture()
+    const admin = f.t.withIdentity({ subject: f.admin.auth_user_id! })
+    const listed = async () => {
+      const page = await admin.query(api.apiAccess.page, {
+        org_id: f.org.id,
+        kind: 'oauth_connections',
+        state: 'all',
+      })
+      if (page.state !== 'ready') throw new Error(`API access answered ${page.state}`)
+      return page.rows.map((row) => row.id)
+    }
+    await codeFor(await authorization(f, await register(f)))
+    const [approved] = await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())
+    expect(approved.approved_at).toBeDefined()
+    expect(await listed()).toEqual([])
+    await expectRefusal(
+      admin.mutation(api.apiAccess.revoke, {
+        org_id: f.org.id,
+        table: 'oauth_connections',
+        id: approved.id,
+      }),
+      'not_found',
+      /^credential not found$/,
+    )
+    const c = await connect(f)
+    expect(await listed()).toEqual([await connectionOf(f, c.access_token)])
+  })
+
+  it('stores a connection request that runs out at most 10 minutes after it starts, whatever end the request names', async () => {
+    const f = await fixture()
+    const clientId = await register(f)
+    const far = String(Math.floor(Date.now() / 1000) + 365 * 86_400)
+    for (const exp of [far, 'soon']) {
+      // without prompt=consent the provider stores the connection at the
+      // authorization, from the client's own request
+      const request = await authorization(f, clientId)
+      request.query.delete('prompt')
+      request.query.set('exp', exp)
+      const before = Date.now()
+      await consentPage(request)
+      const after = Date.now()
+      const rows = await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())
+      const end = Date.parse(rows[rows.length - 1].authorization_expires_at)
+      expect(end, exp).toBeGreaterThanOrEqual(before + 10 * 60_000)
+      expect(end, exp).toBeLessThanOrEqual(after + 10 * 60_000)
+    }
+  })
+
   it('refuses bad code verifiers, client substitutions, redirect substitutions and consumed codes', async () => {
     const f = await fixture()
     const clientId = await register(f)
@@ -1527,7 +1587,8 @@ describe('OAuth client names and request bodies', () => {
       oauth_query: oauthQuery,
     })
     expect(context.clientName).toBe(cut)
-    expect((await consent(request, oauthQuery)).status).toBe(200)
+    const approved = await json(await consent(request, oauthQuery))
+    await tokens(await exchange(request, new URL(approved.url as string).searchParams.get('code')!))
     // approving without that read stores the connection at consent instead
     await connect(f, WRITE, clientId)
     const connections = await connectedApps(f.as)
@@ -2522,13 +2583,15 @@ describe('OAuth revocation, replay and live account checks', () => {
     await oauthRefusal(await refresh(f, c.request.clientId, c.refresh_token), ['invalid_grant'])
   })
 
-  it('refuses the unused code and signed consent of a deleted connection', async () => {
+  it('refuses the unused code and signed consent of a connection deleted before its app collected it', async () => {
     const f = await fixture()
     const request = await authorization(f, await register(f))
     const oauthQuery = await consentPage(request)
     const approval = await json(await consent(request, oauthQuery))
     const code = new URL(approval.url as string).searchParams.get('code')!
-    const row = (await connectedApps(f.as))[0]
+    // the list shows no connection before its app collects it, so the id
+    // comes from the stored row
+    const [row] = await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())
     await f.as.mutation(api.oauthConnections.revoke, { id: row.id })
     await expectRefusal(
       f.as.mutation(api.oauthConnections.getContext, { oauth_query: oauthQuery }),
@@ -3612,6 +3675,108 @@ describe('OAuth smoke cleanup', () => {
     expect(await projectRows(await mcp(f, other.access_token, 'list_projects'))).toBeInstanceOf(
       Array,
     )
+  })
+})
+
+/* The nightly cleanup of connection requests that no app completed
+ * (oauthRegistrations.ts sweepRequests), and the client cleanup after it. */
+describe('the nightly cleanup of connection requests', () => {
+  const DEFAULTS = { ...REQUEST_CLEANUP }
+  afterEach(() => {
+    vi.useRealTimers()
+    Object.assign(REQUEST_CLEANUP, DEFAULTS)
+  })
+  /** Sets the clock to `ms` after `start`. */
+  const clockAt = (start: number, ms: number) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(start + ms)
+  }
+  /** The id of the connection stored last. */
+  const newest = async (f: Fx) => {
+    const rows = await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())
+    return rows[rows.length - 1].id
+  }
+  /** The stored connections' ids, and the connection of each code or
+   * refresh token hash. */
+  const stored = (f: Fx) =>
+    f.t.run(async (ctx) => ({
+      connections: (await ctx.db.query('oauth_connections').collect()).map((row) => row.id).sort(),
+      uses: (await ctx.db.query('oauth_credential_uses').collect()).map((use) => use.connection_id),
+    }))
+  /** The connection each Better Auth consent names. */
+  const consents = (f: Fx) =>
+    runInAuth(f.t, async (ctx) =>
+      (await ctx.db.query('oauthConsent').collect()).map((consent) => consent.referenceId).sort(),
+    )
+  const clients = (f: Fx) =>
+    runInAuth(f.t, async (ctx) =>
+      (await ctx.db.query('oauthClient').collect()).map((client) => client.clientId).sort(),
+    )
+  /** One run of the cleanup, every leg of it. */
+  const cleanup = async (f: Fx) => {
+    await f.t.mutation(internal.oauthRegistrations.sweepRequests, {})
+    await f.t.finishAllScheduledFunctions(() => {})
+  }
+
+  it('deletes a request no app completed an hour after it ran out, approved or only opened, with its code hashes and consent, and keeps every connection an app collected', async () => {
+    const f = await fixture()
+    const start = Date.now()
+    // approved, and its app never exchanged the code
+    await codeFor(await authorization(f, await register(f)))
+    const approved = await newest(f)
+    // the connect page opened, and nobody chose Connect
+    const opened = await authorization(f, await register(f))
+    await f.as.mutation(api.oauthConnections.getContext, { oauth_query: await consentPage(opened) })
+    const kept = await connect(f)
+    const keptId = await connectionOf(f, kept.access_token)
+    const ended = await connect(f)
+    const endedId = await connectionOf(f, ended.access_token)
+    await f.as.mutation(api.oauthConnections.revoke, { id: endedId })
+    expect((await stored(f)).connections).toHaveLength(4)
+    expect(await consents(f)).toEqual([approved, keptId, endedId].sort())
+    // approved 50 minutes on, so it can still finish at the run
+    clockAt(start, 50 * 60_000)
+    await codeFor(await authorization(f, await register(f)))
+    const recent = await newest(f)
+    clockAt(start, 75 * 60_000)
+    await cleanup(f)
+    const after = await stored(f)
+    expect(after.connections).toEqual([keptId, endedId, recent].sort())
+    expect(new Set(after.uses)).toEqual(new Set([keptId, endedId, recent]))
+    expect(await consents(f)).toEqual([keptId, endedId, recent].sort())
+    // the client cleanup then deletes every client no app connected through
+    clockAt(start, OAUTH_UNUSED_CLIENT_TTL_MS + 2 * 3_600_000)
+    await cleanup(f)
+    await f.t.mutation(internal.oauthRegistrations.sweepClients, {})
+    await f.t.finishAllScheduledFunctions(() => {})
+    expect(await clients(f)).toEqual([kept.request.clientId, ended.request.clientId].sort())
+  })
+
+  it('deletes a backlog larger than a leg over several legs', async () => {
+    const f = await fixture()
+    const start = Date.now()
+    // each request holds itself, one code hash and one consent
+    for (let n = 0; n < 2; n++) await codeFor(await authorization(f, await register(f)))
+    REQUEST_CLEANUP.rows = 2
+    clockAt(start, 75 * 60_000)
+    await f.t.mutation(internal.oauthRegistrations.sweepRequests, {})
+    expect((await stored(f)).connections).toHaveLength(2)
+    await f.t.finishAllScheduledFunctions(() => {})
+    expect(await stored(f)).toEqual({ connections: [], uses: [] })
+    expect(await consents(f)).toEqual([])
+  })
+
+  it('deletes a backlog of more requests than a leg may read over several legs', async () => {
+    const f = await fixture()
+    const start = Date.now()
+    for (let n = 0; n < 2; n++) await codeFor(await authorization(f, await register(f)))
+    // less than one request, so a leg reads one and stops
+    REQUEST_CLEANUP.bytes = 1
+    clockAt(start, 75 * 60_000)
+    await f.t.mutation(internal.oauthRegistrations.sweepRequests, {})
+    expect((await stored(f)).connections).toHaveLength(1)
+    await f.t.finishAllScheduledFunctions(() => {})
+    expect(await stored(f)).toEqual({ connections: [], uses: [] })
   })
 })
 

@@ -192,7 +192,6 @@ describe('credential keys', () => {
         requestedScopes: ['qivo:read'],
         scopes: ['qivo:read'],
         approve,
-        expiresAt: '2099-01-01T00:00:00.000Z',
       })
     await consent('one', '  Claude   Désktop ', false)
     await consent('two', 'abandoned', false)

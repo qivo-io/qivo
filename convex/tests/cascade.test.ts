@@ -748,6 +748,7 @@ describe('removeProfile', () => {
           created_at: NOW,
           authorization_expires_at: NOW,
           approved_at: NOW,
+          code_used_at: NOW,
         })
         await ctx.db.insert('oauth_credential_uses', {
           connection_id: connectionId,

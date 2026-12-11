@@ -143,8 +143,9 @@ export function OAuthConnect({
     </div>
   )
   const deleteHint = (
-    <p className="mb-5 text-sm text-text-2">
-      You can delete this connection in Settings → Your preferences → MCP access → Connected apps.
+    <p className="mb-5 break-words text-sm text-text-2">
+      Once {context.clientName} has finished connecting, you can delete this connection in Settings
+      → Your preferences → MCP access → Connected apps.
     </p>
   )
 

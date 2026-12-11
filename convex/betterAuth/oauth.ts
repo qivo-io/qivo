@@ -114,6 +114,30 @@ export const deleteClients = mutation({
   },
 })
 
+/** Deletes up to `numItems` consents of login `userId` to client `clientId`
+ * that name `referenceId`, an app oauth_connections id, and answers how many
+ * it deleted. Fewer than `numItems` means none is left. For a connection
+ * request that no app completed (app oauthRegistrations.ts sweepRequests),
+ * whose consent would otherwise keep the client from the cleanup of unused
+ * clients (unusedClients). */
+export const deleteConsents = mutation({
+  args: { clientId: v.string(), referenceId: v.string(), userId: v.string(), numItems: v.number() },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    const consents = await ctx.db
+      .query('oauthConsent')
+      .withIndex('clientId_referenceId_userId', (q) =>
+        q
+          .eq('clientId', args.clientId)
+          .eq('referenceId', args.referenceId)
+          .eq('userId', args.userId),
+      )
+      .take(args.numItems)
+    for (const consent of consents) await ctx.db.delete(consent._id)
+    return consents.length
+  },
+})
+
 /** Deletes up to `numItems` OAuth token rows that protect nothing any more,
  * and answers how many it deleted (app authRetention.ts expireTokens):
  * - An access token that expired before `expiredBefore`. /mcp refuses it

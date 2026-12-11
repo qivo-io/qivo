@@ -1338,6 +1338,7 @@ const appRows = Array.from({ length: appCount }, (_, n) => ({
   revokedAt: n === 1 ? now : null,
   login: 'perf-account',
   approvedAt: hoursAgo(appCount + 2, n),
+  codeUsedAt: hoursAgo(appCount + 2, n),
   revocationReason: n === 1 ? 'admin' : null,
   created: n,
   docId: `perf-connection-${n}`,

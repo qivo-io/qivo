@@ -91,7 +91,8 @@ const plantToken = async (
     ...row,
   })
 
-/* An approved connected app of `profile`, keyed as oauthConnections.ts stores it. */
+/* A connected app of `profile` whose app collected its access, keyed as
+ * oauthConnections.ts stores it. */
 const plantConnection = (
   ctx: MutationCtx,
   id: string,
@@ -114,6 +115,7 @@ const plantConnection = (
     created_at: CREATED,
     authorization_expires_at: CREATED,
     approved_at: CREATED,
+    code_used_at: CREATED,
     ...row,
   })
 
@@ -243,6 +245,7 @@ async function fixture(t: T) {
     })
     await plantConnection(ctx, ids.pending, f.admin, 'Pending', {
       approved_at: undefined,
+      code_used_at: undefined,
       scopes: [],
     })
     const deleted = { revoked_at: '2026-09-18T00:00:00.000Z', revocation_reason: 'deleted' }

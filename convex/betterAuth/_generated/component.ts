@@ -3793,6 +3793,18 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         any,
         Name
       >;
+      deleteConsents: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          clientId: string;
+          numItems: number;
+          referenceId: string;
+          userId: string;
+        },
+        number,
+        Name
+      >;
       deleteSpentTokens: FunctionReference<
         "mutation",
         "internal",

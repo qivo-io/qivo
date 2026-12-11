@@ -51,7 +51,7 @@ const ensureRef = makeFunctionReference<
     requestedScopes: string[]
     scopes: string[]
     approve: boolean
-    expiresAt: string
+    exp?: string
   },
   string | null
 >('oauthConnections:ensure')
@@ -220,9 +220,7 @@ export function qivoOAuthProvider(ctx: GenericCtx<DataModel>, siteUrl: string, s
           requestedScopes: (query.get('scope') || '').split(' ').filter(Boolean),
           scopes,
           approve: endpoint.path === '/oauth2/consent' && endpoint.body?.accept === true,
-          expiresAt: new Date(
-            Number(query.get('exp') || Math.floor(Date.now() / 1000) + 600) * 1000,
-          ).toISOString(),
+          exp: query.get('exp') ?? undefined,
         })
         if (!id) throw invalid()
         return id

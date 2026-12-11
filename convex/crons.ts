@@ -151,8 +151,20 @@ crons.interval(
   makeFunctionReference<'mutation', Record<string, never>, null>('webhookQueue:dispatch'),
 )
 
-// Deletes OAuth clients that nobody approved within three days of
-// registration. The empty arguments start a run; each leg schedules the next
+// Deletes the OAuth connection requests that no app completed, once they
+// are 70 minutes old, before the client cleanup below looks at their
+// clients. The empty arguments start a run; each leg schedules the next
+// (oauthRegistrations.ts sweepRequests).
+crons.daily(
+  'oauth connection request cleanup',
+  { hourUTC: 4, minuteUTC: 5 },
+  internal.oauthRegistrations.sweepRequests,
+  {},
+)
+
+// Deletes OAuth clients that no app connected through within three days of
+// registration, once the cleanup above has deleted their unfinished
+// requests. The empty arguments start a run; each leg schedules the next
 // (oauthRegistrations.ts).
 crons.daily(
   'oauth client cleanup',
