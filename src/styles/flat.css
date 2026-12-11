@@ -211,9 +211,7 @@
   /* Settings' sheet has one width and ends with the page, with as much
      space between its line and the page's content on the right as on the
      left. The scroll bar stands in the right-hand space at the sheet's
-     line, so that space is the same whether the page scrolls or not, and
-     the frame's sides give way to the sheet's line. A page's title row and
-     sections take the whole width between. */
+     line, and the frame's sides give way to the sheet's line. */
   html[data-layout="flat"] .settings-shell {
     --settings-sheet-w: 832px;
     --settings-content-inset: 45px;
@@ -225,14 +223,20 @@
   html[data-layout="flat"] .workspace-shell.settings-shell > main .settings-content-frame {
     max-width: var(--settings-sheet-w);
     border-inline-width: 0;
+    container-type: inline-size;
   }
   html[data-layout="flat"] .settings-content-scroll {
-    padding-inline: var(--settings-content-inset)
-      calc(var(--settings-content-inset) - var(--scrollbar-size));
+    padding-inline: var(--settings-content-inset) 0;
     padding-bottom: 24px;
   }
+  /* The page's content takes the sheet's width less the space on both
+     sides, so the space right of it stays the same however wide the
+     browser draws the scroll bar that stands in it. A page's title row and
+     sections take that whole width. */
+  html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > *,
+  html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > .contents > *,
   html[data-layout="flat"] .settings-content-scroll :is(.settings-page-title, .settings-section) {
-    max-width: none;
+    max-width: calc(100cqw - 2 * var(--settings-content-inset));
   }
   /* All projects' list spans its section like the other lists, and Archived
      tasks' search takes the rest of its row like Deleted items', so both
