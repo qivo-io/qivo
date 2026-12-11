@@ -27,7 +27,7 @@ export function AppUpdates() {
   const [state, setState] = useState<AppUpdateState | null>(null)
   const topic = state?.available ? updateNoticeTopic(state) : null
   const [hidden, hide] = useHiddenNotice(state?.available ? updateNoticeHolds(state) : [])
-  const hideable = topic === 'offline' || topic === 'edits'
+  const hideable = topic !== null && topic !== 'updating' && topic !== 'soon'
   const monitorRef = useRef<ReturnType<typeof createAppUpdateMonitor> | null>(null)
 
   // The Electron shell owns downloading and installing native updates. Keep

@@ -92,17 +92,22 @@ async function check() {
 }
 
 describe('hiding the update notice', () => {
-  it('offers Hide notice only while the update waits for the connection or for edits', async () => {
+  it('offers no Hide notice while Qivo is about to update by itself', async () => {
+    await show()
+    expect(notice()?.textContent).toContain('Qivo will update automatically in a moment.')
+    expect(button('Hide notice')).toBeUndefined()
+  })
+
+  it('keeps a notice hidden while it asks for Update now hidden through a press', async () => {
     sessionStorage.setItem(UPDATE_RELOAD_KEY, 'running-build:newer-build')
     await show()
     expect(notice()?.textContent).toContain('Select Update now to update Qivo.')
-    expect(button('Hide notice')).toBeUndefined()
+    await hide()
     // a press holds the update while it lasts, as an edit does
     await event(document.body, 'pointerdown')
-    expect(notice()?.textContent).toContain('Finish or discard your edits.')
-    expect(button('Hide notice')).toBeDefined()
+    expect(notice()).toBeNull()
     await event(window, 'pointerup')
-    expect(button('Hide notice')).toBeUndefined()
+    expect(notice()).toBeNull()
   })
 
   it('keeps a notice hidden during an edit hidden while a version check fails and answers again', async () => {
@@ -112,6 +117,7 @@ describe('hiding the update notice', () => {
     await hide()
     answers = false
     await check()
+    expect(notice()).toBeNull()
     answers = true
     await check()
     expect(fetchVersion).toHaveBeenCalledTimes(3)

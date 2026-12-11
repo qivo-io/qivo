@@ -7,10 +7,10 @@
    column, the axis of the page header (styles/float-stack.css).
 
    Notices and toasts lie on top of the page, which keeps its size and place
-   under them. A notice that lasts can be hidden (lib/hiddenNotice), except
-   the update notice while Update now ends it. The two notice slots share one
-   box that takes at most half the window and scrolls inside, so notices
-   that do not fit never cover more of the page than that.
+   under them. A notice that lasts can be hidden (lib/hiddenNotice). The two
+   notice slots share one box that takes at most half the window and scrolls
+   inside, so notices that do not fit never cover more of the page than
+   that.
 
    The column is a [data-top-layer] child of <body>, so modal layers leave it
    exposed and usable (lib/useHideOthers, the task window's inert siblings). */
