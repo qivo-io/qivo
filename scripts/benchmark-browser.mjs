@@ -6,9 +6,12 @@
 //     [--fixture varied] [--files parameters] [--serve [--host address]]
 //
 // The options are read in scripts/perf/options.mjs, which its test checks.
-// A --cpu below 1 or not a number, and --samples, --sizes or --thread
-// values that are not whole numbers of at least 1, stop the run with a
-// sentence that says so before it builds anything.
+// A value the run could not finish with, or that would build a case past
+// the design size, stops the run with a sentence that says why before it
+// builds anything: a --browser or --fixture it does not have, a --cpu
+// below 1, a --latency below 0, an --mbps of 0 or less, --sizes outside 14
+// to 958, and --samples, --timeout, --messages or --thread values that are
+// not whole numbers of at least 1.
 //
 // --browser picks the browser Playwright drives, Chromium by default.
 // Chromium's own figures come from a CDP session, which Firefox and WebKit
@@ -28,17 +31,23 @@
 // of the three is the condition that compares them.
 //
 // Each --sizes case puts that many visible tasks in the stand-in's
-// workspace, in top-level projects of 3 sub-projects each (perf/page.mjs
-// programsFor, perf/options.mjs SIZE_CASE_SHAPE), with one hidden
-// sub-project as full as a visible one. The stand-in makes every sixth
-// task Done, so the default 100 is an everyday project, and 958 is 799
-// open tasks of one project with 159 Done, fewer than 300 open in each
-// sub-project. The sample's create of one open task takes that project to
-// the design size's 800 open tasks, and so does another person's create
-// (remoteCreate), each deleted again before the next; its status changes
-// move tasks between open statuses only (perf/options.mjs STATUS_WRITES).
-// Neither case raises two figures at once, and no phase passes the design
-// size (perf/options.test.mjs counts the tasks after each).
+// workspace, all in the one top-level project of 3 sub-projects the app
+// opens (perf/options.mjs SIZE_CASE_SHAPE), with one hidden sub-project as
+// full as a visible one. The stand-in makes every sixth task Done, so the
+// default 100 is an everyday project, and 958 is 799 open tasks of one
+// project with 159 Done, fewer than 300 open in each sub-project. The
+// sample's create of one open task takes that project to the design size's
+// 800 open tasks, and so does another person's create (remoteCreate), each
+// deleted again before the next; its status changes move tasks between
+// open statuses only (perf/options.mjs STATUS_WRITES). Neither case raises
+// two figures at once, and no phase passes the design size
+// (perf/options.test.mjs counts the tasks after each). So 958 is the
+// largest size (perf/options.mjs MOST_SIZE). No size stands for an
+// organization's tasks. The app holds no task and reads the tasks of the
+// view it shows, and 10,000 visible tasks in sub-projects of the everyday
+// 30 open tasks would be more sub-projects than the 200 one person can
+// read. The sample changes the status of 12 open tasks the Roadmap shows,
+// so 14 is the smallest size (perf/options.mjs LEAST_SIZE).
 //
 // The page loads a realistic workspace from a stand-in server in a Web Worker
 // (scripts/perf/server.mjs) and pays for every delivery what a real client
@@ -73,13 +82,12 @@
 // and a local edit on each (overviewAfterBoard*, roadmapAfterBoard*).
 //
 // The Board answers one top-level project from the server (tasks:board),
-// at most 1,000 tasks. The workspace spreads its tasks over a top-level
-// project for each 1,000 of them or part of them (perf/page.mjs
-// programsFor), so the one the app opens holds every task of a case up to
-// 1,000, in a build that filters in the browser as in one that asks the
-// server. The Board's phases wait for its answer where the build marks
-// its state (data-board-state), so they include the round trip and the
-// answer's bytes.
+// at most 1,000 tasks, and the Roadmap at most 1,000 rows. The project the
+// app opens holds every task of a case, within both, in a build that
+// filters in the browser as in one that asks the server. The Board's
+// phases wait for its answer where the build marks its state
+// (data-board-state), so they include the round trip and the answer's
+// bytes.
 //
 // --fixture varied also opens a second page per sample on the varied
 // workspace (scripts/perf/transport.mjs, shape=varied) and measures opening
@@ -113,7 +121,17 @@
 // URLs itself (scripts/perf/files.mjs routePerfFiles), and each sample
 // records the image and picture downloads it served (fileDownloads,
 // pictureDownloads), the most of each in flight at once (fileMostInFlight,
-// pictureMostInFlight) and their bytes (fileBytesServed).
+// pictureMostInFlight) and their bytes (fileBytesServed), with
+// --fixture varied's pages under their own keys (variedFileDownloads,
+// syncFileDownloads and so on). The first task holds the images, and the
+// sample's task window is that task's: with images, it waits until every
+// image in the view of the description's box shows and records the
+// downloads by then (fileDownloadsOpen), before the comments phase. After
+// it, untimed, it scrolls the box to its end by its height at a time,
+// waiting at each step until the images in view show, and back to its
+// top, and records the bytes the store's image loader keeps of images out
+// of reach and near view (imageKeptBytes, imageNearBytes). A sample whose
+// window shows no image, or one as unavailable, fails.
 // Each sample records the machine's load average in `loads`. --serve only
 // builds and serves the pages, on --host (127.0.0.1 by default), until it
 // is stopped.
@@ -485,7 +503,7 @@ async function openPage(origin, tasks, metrics, query = '') {
     })
   }
   // the stand-in's perf.invalid files, which only this page can serve
-  const fileStats = servesFiles(query + filesQuery) ? await routePerfFiles(page) : null
+  const files = servesFiles(query + filesQuery) ? await routePerfFiles(page) : null
   const settle = () =>
     page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
@@ -526,21 +544,24 @@ async function openPage(origin, tasks, metrics, query = '') {
   await page.goto(
     `${origin}/?${workspaceParameters(tasks)}&view=overview&latency=${latency}&mbps=${bandwidth}${query}${filesQuery}`,
   )
-  /* Adds the files the page served to `metrics`, once its sample ends. */
-  const recordFiles = () => {
-    if (!fileStats) return
+  /* Adds the files the page served to `metrics` under keys that start with
+     `prefix`, once its sample ends. The pages of one sample share
+     `metrics`, so each records under its own keys. */
+  const recordFiles = (prefix = '') => {
+    if (!files) return
     for (const [key, value] of [
-      ['fileDownloads', fileStats.files],
-      ['pictureDownloads', fileStats.avatars],
-      ['fileMostInFlight', fileStats.mostInFlight.files],
-      ['pictureMostInFlight', fileStats.mostInFlight.avatars],
-      ['fileBytesServed', fileStats.bytes],
+      ['fileDownloads', files.files],
+      ['pictureDownloads', files.avatars],
+      ['fileMostInFlight', files.mostInFlight.files],
+      ['pictureMostInFlight', files.mostInFlight.avatars],
+      ['fileBytesServed', files.bytes],
     ]) {
-      metrics[key] ??= []
-      metrics[key].push(value)
+      const named = prefix ? `${prefix}${key[0].toUpperCase()}${key.slice(1)}` : key
+      metrics[named] ??= []
+      metrics[named].push(value)
     }
   }
-  return { context, page, cdp, errors, settle, appRenders, timed, recordFiles }
+  return { context, page, cdp, errors, settle, appRenders, timed, files, recordFiles }
 }
 
 /* The shown view counts as complete when nothing on it waits to mount and,
@@ -889,6 +910,62 @@ async function scrollBoard({ page, timed }, metrics, name) {
   metrics[`${name}LongestFrameMs`].push(longest)
 }
 
+/* Whether --files puts description images in the workspace's first task
+   (scripts/perf/server.mjs images), which the sample's task window shows. */
+const descriptionImages = Number(new URLSearchParams(filesQuery).get('images')) > 0
+
+/** In the open task window, waits until every description image in the
+    view of the description's scrolling box shows, and at least one does,
+    failing at once on one that shows as unavailable and after --timeout on
+    one that does not show. With `through` it then scrolls the box down by
+    its height at a time to its end, waiting at each step until the images
+    in view show, and back to its top. The box is the nearest scrolling
+    ancestor of the images, which the app's image loader measures near view
+    against (src/lib/inlineImages.ts scrollRoot). */
+const showImages = (page, through) =>
+  page.evaluate(
+    async ({ through, limit }) => {
+      const first = document.querySelector('.mdimgreach')
+      if (!first) throw new Error('The task window shows no description image')
+      let box = first.parentElement
+      while (box && !['auto', 'scroll'].includes(getComputedStyle(box).overflowY))
+        box = box.parentElement
+      if (!box) throw new Error("The description's images have no scrolling box")
+      /* The images in the box's view, or null while one of them waits. */
+      const shown = () => {
+        const view = box.getBoundingClientRect()
+        const seen = [...box.querySelectorAll('.mdimgreach')].filter((reach) => {
+          const at = reach.getBoundingClientRect()
+          return at.bottom > view.top && at.top < view.bottom
+        })
+        if (seen.some((reach) => reach.textContent.includes('Image unavailable')))
+          throw new Error('A description image in view shows as unavailable')
+        return seen.every((reach) => reach.querySelector('img.mdimg')?.complete)
+          ? seen.length
+          : null
+      }
+      const showing = async (least) => {
+        const until = performance.now() + limit
+        while ((shown() ?? -1) < least) {
+          if (performance.now() > until)
+            throw new Error(`The description images in view did not show within ${limit} ms`)
+          await new Promise(requestAnimationFrame)
+        }
+      }
+      await showing(1)
+      if (!through) return
+      for (;;) {
+        const top = box.scrollTop
+        box.scrollTop = top + box.clientHeight
+        if (box.scrollTop === top) break
+        await showing(0)
+      }
+      box.scrollTop = 0
+      await showing(1)
+    },
+    { through, limit: timeout },
+  )
+
 /** How many rows Search shows for "signed firm", which every visible task
     of the stand-in holds: a build that searches on the server shows the
     stand-in's first page of 25 (scripts/perf/server.mjs searchPage), and a
@@ -1022,11 +1099,24 @@ async function runSample(origin, tasks, metrics, query = '', searchRows = Math.m
   await page.evaluate(() => window.__perf.deliverDelete())
   await settle()
   // a window opened from a Roadmap row, which shows its task from its own
-  // answer (taskWindow.task)
-  await page.locator('[data-roadmap-task-open]').first().click()
+  // answer (taskWindow.task). With --files images it is the row of the
+  // first task, which holds them, since the drag can move another row
+  // above it.
+  await page
+    .locator(descriptionImages ? '[data-roadmap-task-open$="-1"]' : '[data-roadmap-task-open]')
+    .first()
+    .click()
   phase('comments')
   await page.locator('[data-task-close]').waitFor()
   await page.waitForFunction(() => window.PLANNER.commentsLoaded)
+  // before the timed phase, so that it times no image download
+  if (descriptionImages) {
+    phase('imagesOpen')
+    await showImages(page, false)
+    metrics.fileDownloadsOpen ??= []
+    metrics.fileDownloadsOpen.push(opened.files.files)
+    phase('comments')
+  }
   await settle()
   const renders = await appRenders()
   metrics.comments.push(
@@ -1045,6 +1135,18 @@ async function runSample(origin, tasks, metrics, query = '', searchRows = Math.m
   const roadmapSize = await pageSize(page, cdp)
   metrics.heapMb.push(roadmapSize.heapMb)
   metrics.domNodes.push(roadmapSize.domNodes)
+  if (descriptionImages) {
+    phase('imagesThrough')
+    await showImages(page, true)
+    const kept = await page.evaluate(() => window.PLANNER.fileStats?.().images ?? null)
+    for (const [key, value] of [
+      ['imageKeptBytes', kept?.cachedBytes ?? null],
+      ['imageNearBytes', kept?.pinnedBytes ?? null],
+    ]) {
+      metrics[key] ??= []
+      metrics[key].push(value)
+    }
+  }
   await page.locator('[data-task-close]').click()
   await settle()
   const paintTimer = () => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)))
@@ -1169,24 +1271,19 @@ async function runSample(origin, tasks, metrics, query = '', searchRows = Math.m
       await paintTimer()
     }),
   )
-  // the Roadmap's answer names the new task, or says its project passed
-  // the ceiling
+  // the Roadmap's answer names the new task, or no longer does
   const roadmapNames = (id, named) =>
     page.waitForFunction(
       ({ id, named }) => {
         const answer = window.PLANNER.roadmapRead().value
-        if (answer?.state === 'over_ceiling') return named
         return answer?.state === 'ok' && answer.rows.some((row) => row.id === id) === named
       },
       { id, named },
       { timeout: timeout * 2 },
     )
   await roadmapNames(made, true)
-  // At whole thousands the new task takes the top-level project the app
-  // opens past the Roadmap's 1,000 tasks, the design size, and a build that
-  // reads the Roadmap from the server shows its ceiling note there instead
-  // of rows. Its creator deletes it again, untimed, on both builds, so the
-  // phases after it time the Roadmap with its rows as before.
+  // Its creator deletes it again, untimed, so the project holds the tasks
+  // it held before, within the design size, for the phases after it.
   await page.evaluate(() => window.__perf.deliverDelete())
   await roadmapNames(made, false)
   await shows(page, '[data-roadmap-task-open]')
@@ -1469,7 +1566,7 @@ async function runVariedSample(origin, tasks, metrics, query = '') {
     await timed(() => page.waitForFunction(boardComplete, null, { timeout: timeout * 10 })),
   )
   assert.deepEqual(errors, [], `Browser errors at ${tasks} varied tasks`)
-  opened.recordFiles()
+  opened.recordFiles('varied')
   await context.close()
 }
 
@@ -1601,7 +1698,7 @@ async function runSyncSample(origin, metrics, query = '') {
   )
   await page.keyboard.press('Escape')
   assert.deepEqual(errors, [], 'Browser errors on Team sync')
-  opened.recordFiles()
+  opened.recordFiles('sync')
   await context.close()
 }
 

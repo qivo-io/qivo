@@ -3222,7 +3222,9 @@ describe('files on the benchmark page', () => {
     expect(routed).toBeGreaterThan(0)
     expect(routed).toBeLessThan(open.indexOf('await page.goto('))
     expect(open).toMatch(/\$\{query\}\$\{filesQuery\}`/)
-    // each sample records what the page served before it closes
-    expect(driver.match(/opened\.recordFiles\(\)\n {2}await context\.close\(\)/g)).toHaveLength(3)
+    // each page records what it served, under its own keys, before it closes
+    expect(
+      driver.match(/opened\.recordFiles\((?:'\w+')?\)\n {2}await context\.close\(\)/g),
+    ).toHaveLength(3)
   })
 })
