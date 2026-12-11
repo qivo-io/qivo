@@ -512,7 +512,7 @@ describe('Back to a task still to arrive', { timeout: 60_000 }, () => {
     await back(`/app/${org}/board/tasks/qn-2`)
     await waitFor(() => document.querySelector('[data-task-loading]'), 'the waiting window')
     // the project cache answers the loss at once, and the store repaints
-    // for it a frame later (store/planner.ts projectFrame), so App first
+    // for it a frame later (store/planner.ts repaintFrame), so App first
     // renders it with the task's answer, which comes within that frame
     await act(async () => {
       publishChange((next) => {

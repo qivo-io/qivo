@@ -1609,7 +1609,7 @@ function App() {
     pendingTask.current = null
     const here = { scope, view, settingsPage, inboxOpen, projectsOpen, sync }
     // a project scope the project cache answers gone has left the page,
-    // also before App renders that news (store/planner.ts projectFrame
+    // also before App renders that news (store/planner.ts repaintFrame
     // repaints a frame later), which can then land with the task's answer.
     // The access guard drops it after this effect, so the answer moves
     // nothing, as when the guard ran first
