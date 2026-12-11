@@ -233,6 +233,17 @@ async function sweep(scope, label) {
   log(`${label}: ${count} visible controls retain their resting border, shadow and SVG stroke`)
 }
 
+/** Sweeps the settings page shown, within its own content, which must fit
+    its scrolling area, so that the sweep sees all of it. */
+async function sweepSettings(label) {
+  const fits = await page.evaluate(() => {
+    const scroller = document.querySelector('.settings-content-scroll')
+    return !scroller || scroller.scrollHeight <= scroller.clientHeight + 1
+  })
+  assert.ok(fits, `${label}: the page is longer than the sweep's window`)
+  await sweep(page.locator('[data-settings-page]'), label)
+}
+
 async function activeField(locator, label) {
   await settle(locator)
   const state = await locator.evaluate((node) => {
@@ -361,8 +372,6 @@ try {
   await page.keyboard.press('Shift')
   await activeField(retention, 'Native select after screenshot modifier')
   await sweep(page.locator('body'), 'Account preferences lower controls')
-  // no organization setting is a switch, so the account's one switch stands
-  // for them
   const hideDone = page.locator('[data-appearance-hide-done]')
   await hideDone.scrollIntoViewIfNeeded()
   await sweep(hideDone, 'Hide Done in Roadmap switch')
@@ -370,8 +379,56 @@ try {
   await page.locator('[data-project-creators]').scrollIntoViewIfNeeded()
   await sweep(page.locator('body'), 'Organization settings selectors')
 
+  // The other settings pages, each within its own content, as the sweeps of
+  // Your preferences covered the settings navigation. Each waits for what
+  // its read shows, in a window tall enough to show all of it.
+  await page.setViewportSize({ width: 1500, height: 3000 })
+  const sensor = await navProject(page, 'Luma Sensor')
+  const electronics = sensor.children.find((child) => child.name === 'Electronics')
+  assert.ok(electronics, 'Northstar holds no Electronics under Luma Sensor')
+  await route(`settings/project/${sensor.num}`, '[data-project-access-user]')
+  await sweepSettings('Project settings')
+  // once more on its own, so that a switch the sweep cannot reach fails it
+  const delayTracking = page.locator('[data-project-delay-toggle]')
+  await delayTracking.scrollIntoViewIfNeeded()
+  await sweep(delayTracking, 'Delay tracking switch')
+  await route(`settings/project/${electronics.num}`, '[data-project-access-user]')
+  await sweepSettings('Sub-project settings')
+  for (const [path, ready, label] of [
+    ['org-users', '[data-users-state]:not([aria-busy]) [data-user-row]', 'Organization users'],
+    ['org-teams', '[data-team-row]', 'Organization teams'],
+    ['org-labels', '[data-label-row]', 'Organization labels'],
+    ['org-api', '[data-api-credential]', 'API access'],
+    ['org-billing', '[data-billing-accounts-end]:not([aria-busy])', 'Billing'],
+    ['projects', '[data-project-row]', 'Settings project list'],
+    ['projects-archived-tasks', '[data-archive-project]', 'Archived tasks'],
+    ['projects-deleted', '[data-deleted-state]:not([aria-busy])', 'Deleted items'],
+  ]) {
+    await route(`settings/${path}`, `[data-settings-page="${path}"] ${ready}`)
+    await sweepSettings(label)
+  }
+  // a person's own page shows on a phone alone, below; a team's opens
+  // from the list
+  await route('settings/org-users', '[data-users-state]:not([aria-busy]) [data-user-row]')
+  const person = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('[data-user-row]')]
+        .find(
+          (row) =>
+            row.querySelector('[data-user-email]') &&
+            row.getAttribute('data-user-row') !== window.PLANNER.CURRENT_USER,
+        )
+        ?.getAttribute('data-user-row') ?? null,
+  )
+  assert.ok(person, 'Northstar lists no other person with an address')
+  await route('settings/org-teams', '[data-team-row]')
+  await page.locator('[data-team-open]').first().click()
+  await page.locator('[data-settings-team-member]').first().waitFor()
+  await sweepSettings("A team's settings")
+  await page.setViewportSize({ width: 1500, height: 1000 })
+
   // Luma Sensor's Board, as no view shows a scope over all projects
-  const luma = (await navProject(page, 'Luma Sensor')).num
+  const luma = sensor.num
   await route(`board/p/${luma}`, '[data-view-switch]')
   const newProject = page.getByRole('button', { name: 'New project', exact: true })
   await newProject.click()
@@ -426,6 +483,11 @@ try {
   await detailsTab.click()
   await sweep(page.locator('[data-mobile-task]'), 'Mobile task details and fields')
   await page.locator('[data-mobile-task-back]').click()
+  await page.setViewportSize({ width: 390, height: 2400 })
+  await route('settings/menu', '[data-settings-page="menu"] button')
+  await sweepSettings('Mobile settings menu')
+  await route(`settings/user:${person}`, '[data-person-state="ok"]')
+  await sweepSettings("Mobile person's settings")
 
   assert.deepEqual(errors, [], 'Uncaught browser errors')
   const state = await page.evaluate(async () => {
