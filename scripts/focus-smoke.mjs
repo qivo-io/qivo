@@ -5,7 +5,14 @@
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
-import { inspectBrowserDemo, loadBrowserDemo, navProject, signInDemo } from './browser-demo.mjs'
+import {
+  inspectBrowserDemo,
+  loadBrowserDemo,
+  navProject,
+  restorePreferences,
+  savedPreferences,
+  signInDemo,
+} from './browser-demo.mjs'
 
 const demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199')
 const before = await inspectBrowserDemo(demo)
@@ -14,7 +21,9 @@ const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } })
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))
 const log = (message) => console.log(`[focus] ${message}`)
-let initialUI
+// the person's saved view preferences as sign-in found them, which the
+// projects and views the drive opens change
+let savedUI
 let passed = false
 
 async function paint(locator) {
@@ -112,9 +121,7 @@ async function pickerFocus(trigger, popup, message) {
 
 try {
   await signInDemo(page, demo)
-  // the view preferences as sign-in found them, before the drive opens a
-  // project
-  initialUI = await page.evaluate(() => window.PLANNER.loadUI())
+  savedUI = await savedPreferences(page)
   // Sign-in opens the project directory over the view saved last, which
   // may have no task filters, and a sidebar project keeps the view, so the
   // drive opens Luma Sensor's Board by its number before it picks a sidebar
@@ -126,12 +133,9 @@ try {
   })
   await page.getByRole('heading', { name: 'Luma Sensor', exact: true }).waitFor()
   await page.evaluate(() => {
-    const P = window.PLANNER
     // Opening a task reads its inbox item (P.readOnOpen). Preserve the
-    // demo's Inbox for this visual-only drive; the original function is
-    // restored below.
-    window.__focusSmokeReadOnOpen = P.readOnOpen
-    P.readOnOpen = () => false
+    // demo's Inbox for this visual-only drive.
+    window.PLANNER.readOnOpen = () => false
   })
 
   const project = page.locator('aside').getByRole('button', { name: 'Pilot & Launch', exact: true })
@@ -312,20 +316,12 @@ try {
   mkdirSync('scripts/shots', { recursive: true })
   await page.screenshot({ path: 'scripts/shots/focus-failure.png' }).catch(() => {})
 } finally {
+  // the page signs out and closes before the preferences go back, so that
+  // none of its saves can come after that
+  await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+  await page.context().close()
   try {
-    if (initialUI) {
-      await page.evaluate(async (prefs) => {
-        const P = window.PLANNER
-        if (window.__focusSmokeReadOnOpen) {
-          P.readOnOpen = window.__focusSmokeReadOnOpen
-          delete window.__focusSmokeReadOnOpen
-        }
-        P.saveUINow(prefs)
-        const { convex } = await import('/src/lib/convex.ts')
-        await convex.mutation('prefs:save', { profile_id: P.CURRENT_USER, prefs: P.loadUI() })
-      }, initialUI)
-      await page.evaluate(() => window.PLANNER.signOut())
-    }
+    if (savedUI) await restorePreferences(browser, demo, savedUI)
     assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
   } catch (error) {
     passed = false

@@ -3,7 +3,8 @@
  * Requires a running dev server. Creates one temporary milestone through the
  * window, edits and deletes it there, and one past milestone through the
  * backend that Past shows once expanded; finally removes the milestones the
- * run made, by their ids, never seeds or resets. It reads milestones from
+ * run made, by their ids, and puts back the person's saved view
+ * preferences, never seeds or resets. It reads milestones from
  * the server (milestones.between, as the window reads milestones.section),
  * never from the workspace's copy, so a copy seeded before Northstar had
  * past milestones runs too. */
@@ -11,7 +12,14 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
-import { inspectBrowserDemo, loadBrowserDemo, navRows, signInDemo } from './browser-demo.mjs'
+import {
+  inspectBrowserDemo,
+  loadBrowserDemo,
+  navRows,
+  restorePreferences,
+  savedPreferences,
+  signInDemo,
+} from './browser-demo.mjs'
 
 const demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199')
 const before = await inspectBrowserDemo(demo)
@@ -24,6 +32,9 @@ const log = (message) => console.log(`[milestone-window] ${message}`)
 const modal = () => page.locator('[data-modal-shell]')
 const editor = () => modal().locator('[data-milestone-editor]')
 const editButton = (name) => modal().getByRole('button', { name: `Edit ${name}`, exact: true })
+// the person's saved view preferences as sign-in found them, which the
+// drive's project, views and Roadmap window change
+let savedUI
 let passed = false
 
 async function selectView(name) {
@@ -145,6 +156,7 @@ async function cleanup() {
 
 try {
   await signInDemo(page, demo)
+  savedUI = await savedPreferences(page)
   /* A top-level project holds one milestone a week, so the run uses a
      Northstar project, Luma Sensor when it can, whose milestones leave this
      week and the week two ahead free for the milestone it adds and moves,
@@ -341,10 +353,15 @@ try {
   await page.screenshot({ path: 'scripts/shots/milestone-window-failure.png' }).catch(() => {})
 } finally {
   try {
+    // the page closes before the preferences go back, so that none of its
+    // saves can come after that
     await page.close()
     await cleanup()
+    if (savedUI) await restorePreferences(browser, demo, savedUI)
     assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
-    log('Temporary milestone removed; Northstar counts and anchor preserved')
+    log(
+      'Temporary milestone removed; saved view preferences, Northstar counts and anchor preserved',
+    )
   } catch (error) {
     passed = false
     console.error('[milestone-window] cleanup failed:', error?.message || 'Unknown cleanup failure')

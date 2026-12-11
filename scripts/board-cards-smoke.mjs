@@ -15,7 +15,10 @@ import {
   loadBrowserDemo,
   navProject,
   purgeDeletedTasks,
+  restorePreferences,
+  savedPreferences,
   signInDemo,
+  swimlanesByProject,
 } from './browser-demo.mjs'
 
 const demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199')
@@ -46,10 +49,10 @@ const lane = (id) =>
     .locator(`${SHOWN} [data-swimlane-panel]`)
     .filter({ has: page.locator(`[data-lane="${id}"]`) })
 const cell = (laneId, status) => lane(laneId).locator(`[data-board-cell][data-status="${status}"]`)
-// the person's saved view preferences as sign-in found them (prefs.get),
-// which the drive changes. Opening Luma Sensor's Board makes it the
-// remembered project, and the drive switches the layout and Focus.
-let initialUI
+// the person's saved view preferences as sign-in found them, which the
+// drive changes. Opening Luma Sensor's Board makes it the remembered
+// project, and the drive switches the layout and Focus.
+let savedUI
 let passed = false
 
 /* The desktop Board's slot, whose answer (tasks.board) brings the cards
@@ -261,35 +264,11 @@ async function assertDragBoundary(id, sourceProject, otherProject) {
   }
 }
 
-/* Puts back initialUI on `cleanupPage`, which shows no project, so its app
-   saves no remembered project over it. The server stores the preferences
-   as one object (prefs.save), so a key the drive added is cleared, in the
-   page too, whose own saves would send it again. */
-async function restorePreferences(cleanupPage) {
-  const stored = await cleanupPage.evaluate(async (prefs) => {
-    const P = window.PLANNER
-    const added = Object.keys(P.loadUI()).filter((key) => !(key in prefs))
-    P.saveUINow({ ...Object.fromEntries(added.map((key) => [key, undefined])), ...prefs })
-    const { convex } = await import('/src/lib/convex.ts')
-    await convex.mutation('prefs:save', { profile_id: P.CURRENT_USER, prefs })
-    return (await convex.query('prefs:get', { profile_id: P.CURRENT_USER }))?.prefs
-  }, initialUI)
-  assert.deepEqual(stored, initialUI, 'The saved view preferences differ from what sign-in found')
-}
-
 async function cleanupFixture() {
   const context = await browser.newContext()
   const cleanupPage = await context.newPage()
   try {
     await signInDemo(cleanupPage, demo)
-    if (initialUI)
-      await restorePreferences(cleanupPage).catch((error) => {
-        passed = false
-        console.error(
-          '[board-cards] preference restore failed:',
-          error?.message || 'Unknown failure',
-        )
-      })
     await cleanupPage.evaluate(
       async ({ tasks, orgSlug }) => {
         const { convex } = await import('/src/lib/convex.ts')
@@ -326,11 +305,7 @@ async function cleanupFixture() {
 
 try {
   await signInDemo(page, demo)
-  initialUI = await page.evaluate(async () => {
-    const { convex } = await import('/src/lib/convex.ts')
-    const P = window.PLANNER
-    return (await convex.query('prefs:get', { profile_id: P.CURRENT_USER }))?.prefs ?? {}
-  })
+  savedUI = await savedPreferences(page)
   // Sign-in opens the project directory over the view saved last, and a
   // sidebar project keeps the view, so the drive opens Luma Sensor's Board
   // by its number
@@ -343,17 +318,12 @@ try {
     waitUntil: 'domcontentloaded',
   })
   await page.getByRole('heading', { name: 'Luma Sensor', exact: true }).waitFor()
-  if (initialUI.focus) await page.locator('[data-filter-focus]').click()
   // a large Board mounts in slices; this one is small, so this only guards
   await page.waitForFunction(
     (shown) => !document.querySelector(`${shown} [data-board-mount="pending"]`),
     SHOWN,
   )
-  // the closed switcher names the layout in a word
-  if (!(await page.locator('[data-group-menu]').innerText()).includes('Project')) {
-    await page.locator('[data-group-menu]').click()
-    await page.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
-  }
+  await swimlanesByProject(page)
 
   const fixture = await page.evaluate(
     async ({ tasks, children }) => {
@@ -605,6 +575,11 @@ try {
     passed = false
     console.error('[board-cards] task cleanup failed:', error?.message || 'Unknown failure')
   }
+  if (savedUI)
+    await restorePreferences(browser, demo, savedUI).catch((error) => {
+      passed = false
+      console.error('[board-cards] preference restore failed:', error?.message || 'Unknown failure')
+    })
   try {
     assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
     log('Temporary family removed; Northstar counts and anchor preserved')

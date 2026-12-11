@@ -1,13 +1,22 @@
 /* Read-only swimlane wheel and panel-paint regression against the Northstar development demo.
- * It drives the sub-project lanes of Luma Sensor's Board: the lane boundary
- * legs in a pane short enough for two neighbouring lanes to outgrow it, then
- * the short and tall lanes at full height. Last, My view's lanes, which fit
- * at full height.
+ * It drives the sub-project lanes of Luma Sensor's Board in Swimlanes by
+ * project with Focus off: the lane boundary legs in a pane short enough for
+ * two neighbouring lanes to outgrow it, then the short and tall lanes at
+ * full height. Last, My view's lanes, which fit at full height.
  * Usage: node scripts/board-scroll-smoke.mjs [baseURL]
- * Requires the running dev server; never seeds, resets, or edits demo data. */
+ * Requires the running dev server; never seeds, resets, or edits demo data,
+ * and puts back the person's saved view preferences. */
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
-import { inspectBrowserDemo, loadBrowserDemo, navProject, signInDemo } from './browser-demo.mjs'
+import {
+  inspectBrowserDemo,
+  loadBrowserDemo,
+  navProject,
+  restorePreferences,
+  savedPreferences,
+  signInDemo,
+  swimlanesByProject,
+} from './browser-demo.mjs'
 
 const demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199')
 const before = await inspectBrowserDemo(demo)
@@ -460,10 +469,14 @@ async function assertSteadyResponse({ short = false, motion, interval, deltaY = 
   }
 }
 
-let initialLayout
+// the person's saved view preferences as sign-in found them, which opening
+// Luma Sensor's Board, the layout and Focus change
+let savedUI
+let passed = false
 
 try {
   await signInDemo(page, demo)
+  savedUI = await savedPreferences(page)
   // Luma Sensor's Board, by its number
   const luma = (await navProject(page, 'Luma Sensor')).num
   assert.ok(luma != null, 'Northstar holds no Luma Sensor')
@@ -471,12 +484,8 @@ try {
     waitUntil: 'domcontentloaded',
   })
   await page.getByRole('heading', { name: 'Luma Sensor', exact: true }).waitFor()
-  // the drive reads project lanes; a saved by-assignee layout is put back at the end
-  initialLayout = await page.evaluate(() => window.PLANNER.loadUI().metaViz || 'swimlanes')
-  if (initialLayout !== 'swimlanes') {
-    await page.locator('[data-group-menu]').click()
-    await page.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
-  }
+  // the lanes' heights hold Backlog and Done, which Focus hides
+  await swimlanesByProject(page)
   await panel(UPPER).waitFor()
   // a large Board mounts in slices; these are small, so this only guards
   await page.waitForFunction(
@@ -849,23 +858,21 @@ try {
   assert.deepEqual(pageErrors, [], 'Browser reported uncaught errors')
   const after = await inspectBrowserDemo(demo)
   assert.deepEqual(after, before, 'The read-only drive changed the demo anchor or counts')
-  log('PASS. Demo anchor and counts preserved')
+  passed = true
 } finally {
-  if (initialLayout && initialLayout !== 'swimlanes') {
-    // Runs on the failure path too, so say what happened rather than
-    // swallowing it: a drive that leaves the account on another layout is
-    // the next drive's mystery.
-    const restored = await page
-      .evaluate(async (metaViz) => {
-        const P = window.PLANNER
-        P.saveUINow({ metaViz })
-        const { convex } = await import('/src/lib/convex.ts')
-        await convex.mutation('prefs:save', { profile_id: P.CURRENT_USER, prefs: P.loadUI() })
-        return P.loadUI().metaViz
-      }, initialLayout)
-      .catch((error) => `not restored: ${error?.message || error}`)
-    log(`board layout restored: ${restored}`)
-  }
+  // the page signs out and closes before the preferences go back, so that
+  // none of its saves can come after that
   await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+  await page.context().close()
+  if (savedUI)
+    await restorePreferences(browser, demo, savedUI).catch((error) => {
+      passed = false
+      process.exitCode = 1
+      console.error(
+        '[board-scroll] preference restore failed:',
+        error?.message || 'Unknown failure',
+      )
+    })
   await browser.close()
 }
+if (passed) log('PASS. Demo anchor and counts preserved, saved view preferences put back')

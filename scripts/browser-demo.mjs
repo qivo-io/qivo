@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { ConvexHttpClient } from 'convex/browser'
 import { makeFunctionReference } from 'convex/server'
 import {
@@ -180,6 +181,82 @@ export async function signInDemo(page, demo, key = 'nora') {
   await page.waitForSelector('[data-all-nav]', { timeout: 30000 })
   const slug = await page.evaluate(() => window.PLANNER.org?.slug)
   if (slug !== demo.orgSlug) throw new Error('Browser did not sign in to Northstar Labs.')
+}
+
+/* Waits until every write the app on `page` sent has answered, a
+   preference save among them: the Roadmap's busy flag covers every write
+   in flight, whatever view sent it. */
+function writesLanded(page) {
+  return page.waitForFunction(() => !window.PLANNER.roadmapUndo.busy, undefined, {
+    timeout: 30000,
+  })
+}
+
+/** The saved view preferences (prefs.get's row) of the person signed in on
+ * `page`, a page of a fresh browser context whose app has just loaded. Every
+ * load of the app saves the view it opens on into the row, so this sends
+ * that save at once and returns the row as the server holds it once the
+ * save has landed. Reads through window.PLANNER alone, so the production
+ * build serves it too. */
+export async function savedPreferences(page) {
+  await page.evaluate(() => window.PLANNER.saveUINow({}))
+  await writesLanded(page)
+  return page.evaluate(() => window.PLANNER.loadUI())
+}
+
+/** Signs Nora in on a page of a fresh context of `browser` and runs `work`
+ * with it, then signs out and closes the context. */
+async function asNora(browser, demo, work) {
+  const context = await browser.newContext()
+  try {
+    const page = await context.newPage()
+    await signInDemo(page, demo)
+    const result = await work(page)
+    // PLANNER.signOut reloads the page, which can end the evaluation first
+    await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+    return result
+  } finally {
+    await context.close()
+  }
+}
+
+/** Puts back `saved`, Nora's view preferences as savedPreferences read them
+ * when the drive signed in, as her whole row, and throws when a fresh
+ * sign-in then reads another row. The server keeps the row as one object
+ * (prefs.save), so a key the drive added is cleared. Call it once every
+ * page the drive signed Nora in on is closed, since any of them could
+ * still save the view it shows over the row. */
+export async function restorePreferences(browser, demo, saved) {
+  await asNora(browser, demo, async (page) => {
+    await page.evaluate((prefs) => {
+      const P = window.PLANNER
+      const added = Object.keys(P.loadUI()).filter((key) => !(key in prefs))
+      P.saveUINow({ ...Object.fromEntries(added.map((key) => [key, undefined])), ...prefs })
+    }, saved)
+    await writesLanded(page)
+  })
+  const stored = await asNora(browser, demo, savedPreferences)
+  if (!isDeepStrictEqual(stored, saved))
+    throw new Error(
+      `The saved view preferences differ from what sign-in found: ${JSON.stringify(stored)} in place of ${JSON.stringify(saved)}`,
+    )
+}
+
+/** Shows the Board of `page` in Swimlanes by project with Focus off, through
+ * its own controls, whatever layout and Focus the person saved last. */
+export async function swimlanesByProject(page) {
+  const focus = page.locator('[data-filter-focus]')
+  if ((await focus.getAttribute('aria-pressed')) === 'true') {
+    await focus.click()
+    await page.locator('[data-filter-focus][aria-pressed="false"]').waitFor()
+  }
+  // the closed switcher names the layout in a word
+  const layout = page.locator('[data-group-menu]')
+  if (!(await layout.innerText()).includes('Project')) {
+    await layout.click()
+    await page.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
+    await page.locator('[data-group-menu]', { hasText: 'Project' }).waitFor()
+  }
 }
 
 /** Every row of navigation list `query` (projectNav:page, children, search
