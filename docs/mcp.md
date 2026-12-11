@@ -633,9 +633,15 @@ requested manual setup; agent keys give automation its own identity.
   can turn off **Allow changes** to approve reading only. Every approval
   includes `offline_access`, automatic renewal, also when the client's request
   leaves it out. Opaque access tokens (`qvo_…`) and rotating refresh tokens
-  (`qvr_…`) go directly to the client. Delete the connection under **Settings
-  → Your preferences → MCP access → Connected apps** to stop its access and
-  remove it from the list. Previously revoked connections can also be deleted.
+  (`qvr_…`) go directly to the client. The connection appears under
+  **Settings → Your preferences → MCP access → Connected apps**, and for
+  organization admins under **API access**, once the client has exchanged
+  its authorization code for tokens. A connection request that the client
+  never completes, approved or not, appears in neither, and a daily cleanup
+  deletes it, with its consent, on its first run more than an hour after the
+  request ran out. Delete the connection under **Connected apps** to stop
+  its access and remove it from the list. Previously revoked connections can
+  also be deleted.
 - **A person's token.** Each person mints their own under **Settings → Your
   preferences → MCP access → Personal access tokens**; the secret (`qvt_…`, shown once,
   stored as SHA-256 + display prefix, migration 0030) maps to that account,
@@ -1172,13 +1178,17 @@ asks for `"application_type": "web"`. Qivo issues Bearer tokens
 only and does not support DPoP: the token endpoint ignores a `DPoP` header,
 an authorization request with `dpop_jkt` gets `invalid_request`, and a
 registration's `dpop_bound_access_tokens` is dropped. Register
-once and keep the client ID. A daily cleanup deletes a client that nobody
-approved on its first run after the client turns three days old, which is
-three to four days after it registered. A client stays while a consent, a
-token, an approved connection or a pending authorization refers to it. After
-the cleanup deletes a client, its next authorization request fails with
-`invalid_client` and the client must register again. Qivo serves no other
-client management endpoints, so a client cannot be changed after it
+once and keep the client ID. A daily cleanup deletes a client that no
+connection was completed with on its first run after the client turns three
+days old, which is three to four days after it registered. A client stays
+while a consent, a token or a completed connection refers to it, also a
+connection revoked or deleted since, and while a connection request for it
+is still in progress. A connection request that the client never completes
+stops keeping the client once the cleanup of connection requests deletes it
+with its consent, on its first run more than an hour after the request ran
+out. After the cleanup deletes a client, its next authorization request
+fails with `invalid_client` and the client must register again. Qivo serves
+no other client management endpoints, so a client cannot be changed after it
 registered.
 
 The MCP endpoint advertises its protected-resource metadata in

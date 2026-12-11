@@ -227,6 +227,7 @@ describe('the spent OAuth token cleanup', () => {
           created_at: at,
           authorization_expires_at: at,
           approved_at: at,
+          code_used_at: at,
           ...(revokedAt === undefined ? {} : { revoked_at: new Date(revokedAt).toISOString() }),
         })
         return id

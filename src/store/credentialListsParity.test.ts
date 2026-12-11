@@ -5,8 +5,9 @@
  * reads. It compares every batch from the start to the end, and with
  * searches, cursors compared by where they lead, over everyday rows, 26
  * tokens of one seat, 26 tokens over three seats, 26 approved connections
- * interleaved with 26 deleted ones and 20 unfinished authorizations,
- * equal creation and approval times, and connections that show "Removed
+ * interleaved with 26 deleted ones, 20 unfinished authorizations and 6
+ * approvals whose app never collected its access, equal creation and
+ * approval times, and connections that show "Removed
  * member" and "Removed organization". It also compares the refusals, and
  * holds the stand-in's own forced states. No design-size figure covers
  * these lists, so no case raises one. */
@@ -118,12 +119,15 @@ type ConnectionSeed = {
   /** its public id, a fresh uuid when left out */
   id?: string
   approved_at?: string
+  /** false for an approval whose app never exchanged its code */
+  collected?: false
   seat?: Doc<'profiles'>
   revocation_reason?: string
 }
 
 /** Plants connections of `login`, in order, on `seat` unless a seed names
-    another. */
+    another. An approved one's app collects its access when it is
+    approved, unless the seed says it never did. */
 async function plantConnections(
   t: T,
   login: string,
@@ -148,6 +152,9 @@ async function plantConnections(
         created_at: s.approved_at ?? at(0),
         authorization_expires_at: at(10_000),
         ...(s.approved_at === undefined ? {} : { approved_at: s.approved_at }),
+        ...(s.approved_at === undefined || s.collected === false
+          ? {}
+          : { code_used_at: s.approved_at }),
         ...(s.revocation_reason === undefined
           ? {}
           : { revoked_at: at(900), revocation_reason: s.revocation_reason }),
@@ -201,6 +208,7 @@ async function worldOf(
         revokedAt: r.revoked_at ?? null,
         login: r.auth_user_id,
         approvedAt: r.approved_at ?? null,
+        codeUsedAt: r.code_used_at ?? null,
         revocationReason: r.revocation_reason ?? null,
         created: r._creationTime,
         docId: r._id,
@@ -292,6 +300,7 @@ describe("MCP access's stand-in", () => {
       { client: 'Cursor', approved_at: at(2), seat: seats[1] },
       { client: 'Zed', approved_at: at(3), revocation_reason: 'admin' },
       { client: 'Attempt' },
+      { client: 'Abandoned', approved_at: at(4), collected: false },
     ])
     const world = await worldOf(t, login, seats)
     const tokens = await same(t, login, world, 'tokens:personalTokens')
@@ -341,7 +350,7 @@ describe("MCP access's stand-in", () => {
     expect(three.tokens.some((tk) => tk.seat === f.admin.id)).toBe(false)
   })
 
-  it('answers 26 approved connections among deleted ones and unfinished authorizations, with ties', async () => {
+  it('answers 26 approved connections among deleted ones, unfinished authorizations and approvals no app collected, with ties', async () => {
     const { t, login, seats } = await caller()
     await runInAuth(t, async (ctx) => {
       for (const client of ['Assistant', 'Tied'])
@@ -355,6 +364,8 @@ describe("MCP access's stand-in", () => {
       })
       seeds.push({ client: 'Gone', approved_at: at(10 + n), revocation_reason: 'deleted' })
       if (n < 20) seeds.push({ client: `Attempt ${n}` })
+      if (n % 5 === 0)
+        seeds.push({ client: 'Abandoned', approved_at: at(10 + n), collected: false })
     }
     seeds.push({ client: 'Elsewhere', approved_at: at(3), seat: seats[1] })
     await plantConnections(t, login, seats[0], seeds)
@@ -506,6 +517,7 @@ describe("the stand-in's forced states", () => {
       revokedAt: null,
       login: 'login',
       approvedAt: at(i),
+      codeUsedAt: at(i),
       revocationReason: null,
       created: i,
       docId: `doc-${i}`,

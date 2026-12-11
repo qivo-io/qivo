@@ -13,7 +13,8 @@
    - connectedApps:list: the caller's login's approved connections, newest
      approval first, equal approvals newest row first by creation time and
      then by document id, as the server ties on [_creationTime, _id], each
-     deleted one looked at and left out; a row names its seat and
+     one whose app has not collected its access and each deleted one looked
+     at and left out; a row names its seat and
      organization, or "Removed member" and "Removed organization" when the
      world gives none; the search keeps a row when every word is in the
      name key of its app's, organization's or seat's shown name; a gone
@@ -52,6 +53,9 @@ export type StandInConnection = Omit<
   login: string
   /** when it was approved, or null for an unfinished authorization */
   approvedAt: string | null
+  /** when its app collected its access by exchanging its code, or null
+      while no app has */
+  codeUsedAt: string | null
   /** why it was revoked, 'deleted' for one its owner deleted */
   revocationReason: string | null
   /** its creation time, which orders equal approvals, newest first */
@@ -204,7 +208,7 @@ export function credentialListsStandIn(
       .filter((c) => c.login === world.login && c.approvedAt !== null && c.approvedAt !== '')
       .map((c): Item<ConnectedAppRow> => {
         const at = { key: c.approvedAt as string, tie: [c.created, c.docId] }
-        if (c.revocationReason === 'deleted') return { at, row: null }
+        if (c.codeUsedAt === null || c.revocationReason === 'deleted') return { at, row: null }
         const profileName = c.profileName || REMOVED_MEMBER
         const orgName = c.orgName || REMOVED_ORGANIZATION
         const kept =

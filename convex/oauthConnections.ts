@@ -29,6 +29,7 @@ import {
   mcpResource,
   OAUTH_REFRESH_GRACE_MS,
   ORGANIZATION_GONE,
+  oauthRequestEnd,
   validateOAuthQuery,
 } from './lib/oauth'
 import { authorizationHash } from './lib/oauthProvider'
@@ -73,6 +74,7 @@ export const getContext = authedMutation({
       throw badRequest(ORGANIZATION_GONE)
     const org = await byId(ctx, 'organizations', profile.org_id)
     if (!org) throw badRequest('This organization is no longer available.')
+    const now = Date.now()
     if (!connection)
       await ctx.db.insert('oauth_connections', {
         id: newUuid(),
@@ -85,8 +87,8 @@ export const getContext = authedMutation({
         resource: mcpResource(),
         requested_scopes: (query.get('scope') || '').split(' ').filter(Boolean),
         scopes: [],
-        created_at: new Date().toISOString(),
-        authorization_expires_at: new Date(Number(query.get('exp')) * 1000).toISOString(),
+        created_at: new Date(now).toISOString(),
+        authorization_expires_at: oauthRequestEnd(query.get('exp'), now),
       })
     return {
       oauthQuery,
@@ -146,10 +148,13 @@ export const ensure = internalMutation({
     requestedScopes: v.array(v.string()),
     scopes: v.array(v.string()),
     approve: v.boolean(),
-    expiresAt: v.string(),
+    // the authorization request's `exp` parameter as it came, which a new
+    // row's end is taken from (lib/oauth.ts oauthRequestEnd)
+    exp: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const now = new Date().toISOString()
+    const at = Date.now()
+    const now = new Date(at).toISOString()
     let row = await ctx.db
       .query('oauth_connections')
       .withIndex('by_authorization', (q) => q.eq('authorization_hash', args.authorizationHash))
@@ -172,7 +177,7 @@ export const ensure = internalMutation({
         requested_scopes: args.requestedScopes,
         scopes: [],
         created_at: now,
-        authorization_expires_at: args.expiresAt,
+        authorization_expires_at: oauthRequestEnd(args.exp, at),
       })
       row = await ctx.db.get(id)
     }

@@ -110,9 +110,11 @@ Settings. The private demo signs you in as Nora and does not support external ag
 
 **Settings → Organization → API access** lists every credential in the
 organization in one table: each member's personal tokens and connected apps
-and every agent key. Each row shows the person, kind, whether it can make
-changes or only read, the expiry of a token that has one, its last use and
-its calls in the selected period. Credentials with calls come first, most
+and every agent key. A connected app appears once the app has finished
+connecting, as on the member's own **Connected apps** list. Each row shows
+the person, kind, whether it can make changes or only read, the expiry of a
+token that has one, its last use and its calls in the selected period.
+Credentials with calls come first, most
 calls first, then the ones without calls by name. The table shows 25
 credentials at a time. **Next** and **Previous** move through the whole
 list, and the line above the table names the rows on screen, such as

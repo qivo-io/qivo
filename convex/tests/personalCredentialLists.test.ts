@@ -461,10 +461,13 @@ describe('personal tokens', () => {
 /* ---------------------------------------------------- the connected apps */
 
 /** A connection to plant: its app's name and when it was approved, or
- * undefined for an unfinished authorization, with any stored field. */
+ * undefined for an unfinished authorization, with any stored field. An
+ * approved one's app collects its access when it is approved unless the
+ * seed gives code_used_at. */
 type ConnectionSeed = {
   client: string
   approved_at?: string
+  code_used_at?: string
   created_at?: string
   profile_id?: string
   org_id?: string
@@ -499,6 +502,7 @@ async function plantConnections(
         scopes: seed.approved_at === undefined ? [] : ['qivo:read'],
         created_at: seed.created_at ?? seed.approved_at ?? at(0),
         authorization_expires_at: at(10_000),
+        ...(seed.approved_at === undefined ? {} : { code_used_at: seed.approved_at }),
         ...seed,
       })
       const row = await ctx.db.get(_id)

@@ -235,6 +235,7 @@ describe('the Connected apps list read from the server', () => {
       revokedAt: null,
       login: 'login',
       approvedAt: new Date(Date.UTC(2026, 8, 1) + i * 60_000).toISOString(),
+      codeUsedAt: new Date(Date.UTC(2026, 8, 1) + i * 60_000).toISOString(),
       revocationReason: null,
       created: i,
       docId: `doc-${i}`,

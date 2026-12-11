@@ -1382,6 +1382,7 @@ async function credentials() {
         scopes,
         created_at: new Date().toISOString(),
         approved_at: new Date().toISOString(),
+        code_used_at: new Date().toISOString(),
         authorization_expires_at: new Date(Date.now() + 60_000).toISOString(),
       }),
     )

@@ -10,8 +10,11 @@
  * (lib/namedPages.ts) in descending order, keyed by approved_at with the
  * tie [_creationTime, _id], Convex's implicit last fields, so equal
  * approval times come newest row first. Every range starts above an
- * approved_at of '', so the unfinished authorizations every consent
- * attempt leaves are never read. ensure (oauthConnections.ts) sets
+ * approved_at of '', so the unfinished authorizations every opened connect
+ * page leaves are never read. An approval whose app has not collected its
+ * access yet is read and left out (lib/oauth.ts connectionCollected) until
+ * the app does, or until the nightly cleanup deletes the request
+ * (oauthRegistrations.ts sweepRequests). ensure (oauthConnections.ts) sets
  * approved_at once, so a connection never moves in the list. A cursor is
  * sealed to the list, the login and the search's name key, and a batch
  * reads under a read share of its own (CONNECTED_APPS) and answers
@@ -44,6 +47,7 @@ import {
   type ReadGuard,
 } from '../lib/namedPages'
 import { nameKey } from '../lib/nameKey'
+import { connectionCollected } from '../lib/oauth'
 import { allWordsMatcher } from '../lib/search'
 
 /** What one batch of connected apps may read past what the call read
@@ -176,13 +180,15 @@ async function once<V>(seen: Map<string, V>, key: string, read: () => Promise<V>
  * is read.
  *
  * It reads the login's approved connections only, newest approval first,
- * and leaves out each one its owner or a profile removal deleted
- * (revocation_reason 'deleted'), which it reads and counts. A kept row
- * names its seat when the seat still exists and belongs to the login, else
- * REMOVED_MEMBER, and its organization, else REMOVED_ORGANIZATION, each id
- * looked up once a call. A search keeps the rows whose app name,
- * organization name or seat name, as the row shows them, holds every
- * whitespace-separated fragment of it, ignoring case and accents. Only
+ * and leaves out each one whose app has not collected its access
+ * (lib/oauth.ts connectionCollected) and each one its owner or a profile
+ * removal deleted (revocation_reason 'deleted'), which it reads and counts.
+ * A kept row names its seat when the seat still exists and belongs to the
+ * login, else REMOVED_MEMBER, and its organization, else
+ * REMOVED_ORGANIZATION, each id looked up once a call. A search keeps the
+ * rows whose app name, organization name or seat name, as the row shows
+ * them, holds every whitespace-separated fragment of it, ignoring case and
+ * accents. Only
  * then does it ask the Better Auth component whether an unrevoked row's
  * client still exists, once a client a call, so at most LIST_BATCH asks a
  * batch, and it looks at the read guard again after each ask, since a
@@ -218,6 +224,7 @@ export async function connectedAppsOf(
         row: Doc<'oauth_connections'>,
         guard: ReadGuard,
       ): Promise<ConnectedAppRow | null> => {
+        if (!connectionCollected(row)) return null
         // deleted from the person's list; its grant and hashes stay
         if (row.revocation_reason === 'deleted') return null
         const seat = await once(seats, row.profile_id, () =>

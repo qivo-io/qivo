@@ -1,11 +1,13 @@
 /* OAuth client registration limits and cleanup. lib/oauthRegistration.ts
  * holds the limits and explains them. The Better Auth hook in
  * lib/oauthProvider.ts calls admit before the provider stores a client; the
- * crons run the two sweeps. */
+ * crons run the three sweeps. */
 
 import { v } from 'convex/values'
 import { components, internal } from './_generated/api'
-import { internalMutation, type QueryCtx } from './_generated/server'
+import type { Doc } from './_generated/dataModel'
+import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server'
+import { connectionCollected } from './lib/oauth'
 import {
   OAUTH_REGISTRATION_SOURCE_PREFIX,
   OAUTH_REGISTRATION_TOTAL_KEY,
@@ -123,6 +125,79 @@ export const sweepClients = internalMutation({
       await ctx.scheduler.runAfter(0, internal.oauthRegistrations.sweepClients, {
         cursor: page.cursor,
       })
+    return null
+  },
+})
+
+/** How long after a connection request's end (authorization_expires_at) the
+ * nightly cleanup deletes it when no app collected its access. Qivo issues
+ * a request's last code before its end (oauthConnections.ts ensure), a code
+ * lasts 10 minutes (Better Auth's codeExpiresIn, lib/oauth.ts
+ * OAUTH_REQUEST_MS), and the token request that exchanges it is an HTTP
+ * action, which may run up to 30 minutes. An hour leaves no exchange that
+ * could still succeed. */
+export const REQUEST_SETTLE_MS = 60 * 60_000
+
+/** The rows one leg of the cleanup of connection requests deletes at most:
+ * requests, their code hashes and their consents. Tests lower it. */
+export const REQUEST_CLEANUP = { rows: 500 }
+
+/** Deletes connection request `request`, which no app completed, with the
+ * hashes of its codes and the Better Auth consents that name it, using at
+ * most `budget` rows, and answers how many it deleted. The request goes
+ * last, once nothing that names it is left, so a leg that runs out of
+ * rows first leaves it for the next leg to find again. */
+async function deleteRequest(
+  ctx: MutationCtx,
+  request: Doc<'oauth_connections'>,
+  budget: number,
+): Promise<number> {
+  const uses = await ctx.db
+    .query('oauth_credential_uses')
+    .withIndex('by_connection', (q) => q.eq('connection_id', request.id))
+    .take(budget)
+  for (const use of uses) await ctx.db.delete(use._id)
+  let spent = uses.length
+  if (spent >= budget) return spent
+  // Better Auth stores a consent only when the person accepts, after ensure
+  // has set approved_at, so a request that was never approved has none.
+  if (request.approved_at !== undefined)
+    spent += await ctx.runMutation(components.betterAuth.oauth.deleteConsents, {
+      clientId: request.client_id,
+      referenceId: request.id,
+      userId: request.auth_user_id,
+      numItems: budget - spent,
+    })
+  if (spent >= budget) return spent
+  await ctx.db.delete(request._id)
+  return spent + 1
+}
+
+/** One leg of the nightly cleanup of connection requests: deletes the
+ * oauth_connections rows whose app never collected its access
+ * (lib/oauth.ts connectionCollected) and whose end passed more than
+ * REQUEST_SETTLE_MS ago, approved or not, revoked or not, each with what
+ * deleteRequest deletes, up to REQUEST_CLEANUP.rows rows a leg. A leg that
+ * used all its rows schedules the next. A connection an app collected is
+ * never read. It writes no audit row. Once a client's requests are gone,
+ * sweepClients deletes the client when nothing else refers to it. */
+export const sweepRequests = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<null> => {
+    const before = new Date(Date.now() - REQUEST_SETTLE_MS).toISOString()
+    let left = REQUEST_CLEANUP.rows
+    const requests = await ctx.db
+      .query('oauth_connections')
+      .withIndex('by_code_used_end', (q) =>
+        q.eq('code_used_at', undefined).lt('authorization_expires_at', before),
+      )
+      .take(left)
+    for (const request of requests) {
+      if (connectionCollected(request)) continue
+      left -= await deleteRequest(ctx, request, left)
+      if (left <= 0) break
+    }
+    if (left <= 0) await ctx.scheduler.runAfter(0, internal.oauthRegistrations.sweepRequests, {})
     return null
   },
 })

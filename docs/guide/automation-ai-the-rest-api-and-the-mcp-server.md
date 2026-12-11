@@ -204,10 +204,14 @@ the client supplies its displayed app name, and Qivo shows at most its first
 80 characters.
 
 Manage connections in **Settings → Your preferences → MCP access → Connected
-apps**. The list shows your newest connections first, 25 at a time, and
-**Load more** shows more. Once you have more than 25, a search finds a
-connection by its app, organization or account name. **Delete** asks for
-confirmation, stops further access and renewal, and removes that connection.
+apps**. A connection appears there once the assistant has finished
+connecting after you chose **Connect**. If the assistant never finishes, the
+connection does not appear and gives no access, and a daily cleanup deletes
+the unfinished request. The list shows your newest connections first, 25 at
+a time, and **Load more** shows more. Once you have more than 25, a search
+finds a connection by its app, organization or account name. **Delete** asks
+for confirmation, stops further access and renewal, and removes that
+connection.
 Reconnecting requires new approval.
 OAuth clients need authorization code with PKCE and dynamic client
 registration. Client ID Metadata Documents and device-code flows are not

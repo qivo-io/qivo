@@ -247,6 +247,7 @@ export async function plantCredential(
               created_at: NOW,
               authorization_expires_at: NOW,
               approved_at: NOW,
+              code_used_at: NOW,
             })
     return {
       profile_id: profile.id,

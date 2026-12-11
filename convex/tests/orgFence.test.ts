@@ -202,6 +202,7 @@ describe('0056 §A+B — every ref-taking door: a foreign ref answers byte-ident
         created_at: NOW,
         authorization_expires_at: NOW,
         approved_at: NOW,
+        code_used_at: NOW,
       })
     })
     // a ready project item in the other org, with one stored task whose

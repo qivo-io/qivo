@@ -66,6 +66,7 @@ import {
   STOPPED,
 } from './lib/namedPages'
 import { nameKey } from './lib/nameKey'
+import { connectionCollected } from './lib/oauth'
 import { allWordsMatcher } from './lib/search'
 import { logActivity } from './model/activity'
 import { usageAllowance } from './model/billing'
@@ -814,12 +815,13 @@ async function usagePart(
     const owner = await joins.member(usage.profile_id, guard)
     const doc = owner === null ? null : await guard.lookup(() => byId(ctx, ref.table, ref.id))
     // the calls belong to this row only when it is the same profile's, and
-    // an approved connection rather than an unfinished authorization
+    // a connection whose app collected its access rather than an
+    // unfinished authorization
     const own =
       owner !== null &&
       doc !== null &&
       doc.profile_id === usage.profile_id &&
-      !('client_id' in doc && doc.approved_at === undefined)
+      !('client_id' in doc && !connectionCollected(doc))
     if (!own) {
       const gone = goneRow(usage, ref, owner)
       return passesState(ask, gone) && searched(ask, gone) ? gone : null
@@ -1021,10 +1023,7 @@ async function zeroPart(
   }
   const listed = async (doc: CredentialDoc, guard: ReadGuard): Promise<ApiCredential | null> => {
     // left out on the row and one usage read, which the read guard bounds
-    if (
-      'client_id' in doc &&
-      (doc.approved_at === undefined || doc.revocation_reason === 'deleted')
-    )
+    if ('client_id' in doc && (!connectionCollected(doc) || doc.revocation_reason === 'deleted'))
       return null
     const created = 'client_id' in doc ? (doc.approved_at ?? doc.created_at) : doc.created_at
     if (Date.parse(created) >= closed) return null
@@ -1328,8 +1327,9 @@ export const revoke = accessRemovalMutation({
     const row = await byId(ctx, table, id)
     const profile = row ? await byId(ctx, 'profiles', row.profile_id) : null
     if (!row || !profile || profile.org_id !== ctx.me.org_id) throw notFound('credential not found')
-    // an OAuth row without approval is an unfinished authorization, not a credential
-    if ('client_id' in row && !row.approved_at) throw notFound('credential not found')
+    // an OAuth row whose app never collected its access is an unfinished
+    // authorization, not a credential
+    if ('client_id' in row && !connectionCollected(row)) throw notFound('credential not found')
     if (row.revoked_at !== undefined) return false
     const now = new Date().toISOString()
     let detail: string

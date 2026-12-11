@@ -28,6 +28,31 @@ export const OAUTH_REFRESH_GRACE_MS = 60_000
  * request inside the 30 seconds Claude waits for an answer. */
 export const OAUTH_REFRESH_STORE_MS = 15_000
 
+/** How long a connection request lasts at most from when Qivo stores it:
+ * the 10 minutes for which Better Auth signs the request it sends to the
+ * connect page (codeExpiresIn, left at its default). */
+export const OAUTH_REQUEST_MS = 10 * 60_000
+
+/** The end Qivo stores for a connection request at `now` (ms), as ISO-8601:
+ * the time `exp` names, in seconds as an authorization request's `exp`
+ * parameter holds it, but no later than OAUTH_REQUEST_MS after `now`, and
+ * that bound when `exp` is missing or names no time. On the authorize path
+ * `exp` comes unchecked from the client's own request. */
+export function oauthRequestEnd(exp: string | null | undefined, now: number): string {
+  const most = now + OAUTH_REQUEST_MS
+  const end = new Date(Math.min(exp ? Number(exp) * 1000 : most, most))
+  return (Number.isNaN(end.getTime()) ? new Date(most) : end).toISOString()
+}
+
+/** Whether an app has collected connection `row`'s access by exchanging its
+ * authorization code. Qivo issues no token before that (oauthConnections.ts
+ * claimIssuance), so a connection without it gives access to nothing.
+ * Connected apps and API access list only a collected connection, and the
+ * nightly cleanup of connection requests deletes only the others
+ * (oauthRegistrations.ts sweepRequests). */
+export const connectionCollected = (row: Pick<Doc<'oauth_connections'>, 'code_used_at'>) =>
+  row.code_used_at !== undefined
+
 /** `scopes` with offline_access added when it is missing. Every connection
  * renews, whatever its client requested: the authorize and token hooks
  * (lib/oauthProvider.ts oauthHooks) add it to a request, and the adapter

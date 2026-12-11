@@ -3138,14 +3138,18 @@ export default defineSchema({
     .index('by_client', ['client_id', 'approved_at', 'authorization_expires_at'])
     // API access: the organization's connections, or one person's, in name
     // order. Unfinished authorizations are in these ranges too; readers skip
-    // the rows without approved_at.
+    // the rows whose app has not collected its access (lib/oauth.ts
+    // connectionCollected).
     .index('by_org_name', ['org_id', 'name_key', 'id'])
     .index('by_profile_name', ['profile_id', 'name_key', 'id'])
     // The login's connected apps, newest approval first (connectedApps.ts
     // list). A range above approved_at '' reads approved connections only,
-    // so the unfinished authorizations every consent attempt leaves are
-    // never read.
-    .index('by_auth_user_approved', ['auth_user_id', 'approved_at']),
+    // so the rows of connect pages that were only opened are never read.
+    .index('by_auth_user_approved', ['auth_user_id', 'approved_at'])
+    // The nightly cleanup of connection requests that no app completed reads
+    // the rows without code_used_at by their end (oauthRegistrations.ts
+    // sweepRequests).
+    .index('by_code_used_end', ['code_used_at', 'authorization_expires_at']),
 
   // Retained hash tombstones catch replay even after the provider deletes its
   // code/refresh rows. Never store a bearer credential here. A used refresh
