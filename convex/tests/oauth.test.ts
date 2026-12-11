@@ -3642,6 +3642,30 @@ describe('OAuth smoke cleanup', () => {
     expect(await projectRows(await mcp(f, own.access_token, 'list_projects'))).toBeInstanceOf(Array)
   })
 
+  it('takes an app served at the IPv6 loopback address and no other host', async () => {
+    const t = newT()
+    const cleanup = (site: string) => {
+      process.env.SITE_URL = site
+      return t.mutation(internal.internal.oauthSmoke.cleanup, {
+        expected_site_url: site,
+        client_id: 'client-a',
+        client_name: 'Ordinary client',
+      })
+    }
+    try {
+      // past the site check, the name check refuses the ordinary client
+      await expectRefusal(cleanup('http://[::1]:5241'), 'rule', /uniquely named/)
+      for (const site of [
+        'http://localhost.example.com:5241',
+        'http://203.0.113.7:5241',
+        'http://[2001:db8::1]:5241',
+      ])
+        await expectRefusal(cleanup(site), 'rule', /exact localhost/)
+    } finally {
+      process.env.SITE_URL = APP
+    }
+  })
+
   it('deletes only the named smoke client and its credentials and preserves another connected app', async () => {
     const f = await fixture()
     const name = `Qivo OAuth smoke ${uuid()}`

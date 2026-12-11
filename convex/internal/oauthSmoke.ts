@@ -16,7 +16,7 @@ export const cleanup = internalMutation({
     const url = new URL(args.expected_site_url)
     require(process.env.SITE_URL === args.expected_site_url &&
       args.expected_site_url.startsWith('http://') &&
-      ['localhost', '127.0.0.1'].includes(url.hostname) &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
       url.origin === args.expected_site_url, rule(
       'OAuth smoke cleanup requires the exact localhost development deployment.',
     ))
