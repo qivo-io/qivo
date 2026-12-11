@@ -1159,6 +1159,19 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(one('taskWindow:task')).toBe(read)
     expect(document.querySelector('[data-task-title]')?.textContent).toBe('Tune the antenna')
   })
+
+  it("holds focus on a phone while its task's read is asked, and gives it to Back once the task shows", async () => {
+    viewport(true)
+    await load()
+    // the phone list's row the task opened from
+    const row = document.body.appendChild(document.createElement('button'))
+    row.focus()
+    await openWindow(await noteTask(far()))
+    await act(async () => vi.waitFor(() => expect(document.activeElement).toBe(dialog())))
+    expect(note()?.textContent).toBe('Loading QN-40…')
+    await answer('taskWindow:task', okAnswer(far()))
+    expect(document.activeElement?.matches('[data-mobile-task-back]')).toBe(true)
+  })
 })
 
 describe('an image pasted into a description shown from its answer', { timeout: 30_000 }, () => {

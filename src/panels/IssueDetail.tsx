@@ -2166,6 +2166,9 @@ function IssueDetail({
   // Keyed on being modal, not on the breakpoint, so a resize across it keeps
   // the setup (and the focus) of a window that stays modal.
   const modal = open && modalActive && (!embedded || mobile)
+  // a phone's window that opened before its task's read answered, whose
+  // Back takes focus once the task shows
+  const backOwed = useRefID(false)
   useEffectID(() => {
     if (!modal) return
     const frame = frameRef.current
@@ -2226,18 +2229,21 @@ function IssueDetail({
       }
       // A phone focuses Back. A desktop focuses the window itself, drawn
       // without a ring, which reads as "Task, dialog" and opens no tooltip,
-      // so Escape still closes it at once. It is focusable only until it
-      // loses focus or takes a press, so a press on text or a scrollbar
-      // leaves focus where the browser puts it without a focusable window:
-      // in a field, or on the page, which then scrolls the column under the
-      // press. Neither steals focus from a field inside or a focus window.
+      // so Escape still closes it at once. So does a phone while the window
+      // waits for its task's read, as Back comes with the task, and Back
+      // takes focus once the task shows (backOwed). The window itself is
+      // focusable only until it loses focus or takes a press, so a press on
+      // text or a scrollbar leaves focus where the browser puts it without a
+      // focusable window: in a field, or on the page, which then scrolls the
+      // column under the press. Neither steals focus from a field inside or
+      // a focus window.
       initialFocus = requestAnimationFrame(() => {
+        const back = mobile ? frame.querySelector<HTMLElement>('[data-mobile-task-back]') : null
+        backOwed.current = mobile && !back
         if (frame.contains(document.activeElement)) return
         if (document.querySelector('[data-focus-window]')) return
-        if (mobile) {
-          frame
-            .querySelector<HTMLElement>('[data-mobile-task-back]')
-            ?.focus({ preventScroll: true })
+        if (back) {
+          back.focus({ preventScroll: true })
         } else if (dialog) {
           dialog.tabIndex = -1
           dialog.addEventListener('blur', release, { once: true })
@@ -2275,6 +2281,7 @@ function IssueDetail({
     return () => {
       clearTimeout(settle)
       cancelAnimationFrame(initialFocus)
+      backOwed.current = false
       frame.removeEventListener('keydown', trap)
       dialog?.removeEventListener('blur', release)
       dialog?.removeEventListener('pointerdown', release, true)
@@ -2304,6 +2311,17 @@ function IssueDetail({
     }
     // `mobile` only picks the first focus target when the window opens
   }, [modal])
+  const backShown = mobile && !!it
+  useEffectID(() => {
+    if (!backShown || !backOwed.current) return
+    backOwed.current = false
+    const frame = frameRef.current
+    if (!frame || document.querySelector('[data-focus-window]')) return
+    // the window itself held focus only while it waited for the task
+    const active = document.activeElement
+    if (frame.contains(active) && active !== frame.querySelector('[role="dialog"]')) return
+    frame.querySelector<HTMLElement>('[data-mobile-task-back]')?.focus({ preventScroll: true })
+  }, [backShown])
   const reduceMotion =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
