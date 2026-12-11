@@ -849,7 +849,7 @@ try {
   assert.deepEqual(pageErrors, [], 'Browser reported uncaught errors')
   const after = await inspectBrowserDemo(demo)
   assert.deepEqual(after, before, 'The read-only drive changed the demo anchor or counts')
-  log('PASS — demo anchor and counts preserved')
+  log('PASS. Demo anchor and counts preserved')
 } finally {
   if (initialLayout && initialLayout !== 'swimlanes') {
     // Runs on the failure path too, so say what happened rather than

@@ -43,7 +43,7 @@ export function previewSiteUrl(env) {
   const host = env.VERCEL_BRANCH_URL || env.VERCEL_URL
   if (!host) {
     throw new Error(
-      'vercel-build: preview deploy with neither VERCEL_BRANCH_URL nor VERCEL_URL — ' +
+      'vercel-build: preview deploy with neither VERCEL_BRANCH_URL nor VERCEL_URL, so it ' +
         'cannot tell the preview backend which origin to trust',
     )
   }
@@ -216,7 +216,7 @@ export async function main(
     if (name === null) {
       throw new Error(
         `vercel-build: cannot read a deployment name out of VITE_CONVEX_URL ` +
-          `("${env.VITE_CONVEX_URL ?? ''}") — refusing to ship a preview whose backend ` +
+          `("${env.VITE_CONVEX_URL ?? ''}"), so it refuses to ship a preview whose backend ` +
           `trusts the wrong origin`,
       )
     }

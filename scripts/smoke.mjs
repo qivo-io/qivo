@@ -652,7 +652,7 @@ try {
   // ---- 1. context A signs in as Nora
   await signInDemo(pageA, demo, 'nora')
   await pageA.waitForSelector('text=Northstar Labs', { timeout: 10000 })
-  log('A: Nora signed in — Northstar Labs board renders')
+  log('A: Nora signed in, Northstar Labs board renders')
 
   // ---- 1b. startup: the project Nora opens by its address is remembered,
   // and the bare address opens it again as the scope at once, which the
@@ -2400,14 +2400,14 @@ try {
   const toastText = await pageA.locator('text=/Created QN-\\d+/').first().textContent()
   const key = (toastText.match(/QN-\d+/) || [])[0]
   if (!key) await fail(`create toast carried no QN key: ${toastText}`)
-  log(`A: create toast — ${toastText.trim().slice(0, 60)} (key ${key})`)
+  log(`A: create toast, ${toastText.trim().slice(0, 60)} (key ${key})`)
 
   await pageA.waitForSelector(`text=${TITLE}`, { timeout: 10000 })
   const revertedA = await pageA.locator('text=reverted').count()
   if (revertedA) await fail('a "Change reverted" toast fired during the create')
   await noDisabledCopy(pageA, 'A after create')
   await pageA.screenshot({ path: `${SHOTS}/smoke-board.png` })
-  log('A: created task window — screenshot smoke-board.png')
+  log('A: created task window, screenshot smoke-board.png')
 
   // ---- 4. realtime leg: B sees the issue arrive WITHOUT reload
   await pageB.waitForSelector(`text=${TITLE}`, { timeout: 15000 })
@@ -2634,7 +2634,7 @@ try {
   if (att.name !== PNG_NAME) await fail(`attachment name ${att.name}, expected ${PNG_NAME}`)
   if (att.size !== PNG.length)
     await fail(`server size_bytes ${att.size}, uploaded ${PNG.length} (byte identity broken)`)
-  log(`A: stored row ${att.id} — name+size exact (${att.size} bytes, mime ${att.mime})`)
+  log(`A: stored row ${att.id}, name+size exact (${att.size} bytes, mime ${att.mime})`)
   await pageA.screenshot({ path: `${SHOTS}/smoke-attachment.png` })
 
   // ---- 7b. serve: minted /files/ URL answers 200 with the EXACT bytes
@@ -2661,7 +2661,7 @@ try {
   if (served.ct !== 'image/png') await fail(`served content-type ${served.ct}`)
   if (Buffer.compare(Buffer.from(served.bytes), PNG) !== 0)
     await fail('served bytes are not the PNG we sent')
-  log(`A: /files/ serve — 200, ${served.len} bytes exact, image/png, cache-control "${served.cc}"`)
+  log(`A: /files/ serve, 200, ${served.len} bytes exact, image/png, cache-control "${served.cc}"`)
   log(`   url ${served.u.slice(0, 110)}…`)
 
   // The organization export, prepared on the server's job, saved into a
@@ -3035,7 +3035,7 @@ try {
     (await pageB.locator('[data-appearance-background]').count())
   )
     await fail('Signing out left an account background visible on the sign-in screen')
-  log('both contexts signed out — AuthGate form back')
+  log('both contexts signed out, AuthGate form back')
   passed = true
 } catch (e) {
   console.error('[smoke] FAIL:', e?.message || 'Browser drive failed')

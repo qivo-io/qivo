@@ -430,7 +430,7 @@ try {
     before,
     'Native drive changed demo anchor or counts',
   )
-  console.log('[board-native-wheel] PASS — demo anchor and counts preserved')
+  console.log('[board-native-wheel] PASS. Demo anchor and counts preserved')
 } finally {
   await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
   await browser.close()
