@@ -142,7 +142,7 @@ function AuthShell({
   legal?: boolean
 }) {
   return (
-    <div className="h-[calc(100dvh-var(--float-inset-y))] overflow-y-auto">
+    <div className="h-dvh overflow-y-auto">
       <div className="min-h-full px-5 py-6 [display:grid] [place-items:center]">
         <div
           data-floating-surface

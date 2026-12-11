@@ -445,7 +445,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
       }}
       title="Search tasks and projects"
       description="Search the tasks and projects you can open"
-      className="top-[calc(13vh+var(--float-inset-top))] max-h-[calc(87vh-var(--float-inset-y)-16px)] w-[580px] max-w-[93vw] translate-y-0 grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-xl border-border bg-popover p-0 shadow-pop"
+      className="top-[13vh] max-h-[calc(87vh-16px)] w-[580px] max-w-[93vw] translate-y-0 grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-xl border-border bg-popover p-0 shadow-pop"
     >
       <CommandInput
         ref={inputRef}

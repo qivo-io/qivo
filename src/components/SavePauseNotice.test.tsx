@@ -19,13 +19,6 @@ let root: Root
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  )
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)

@@ -12,25 +12,16 @@
 
    Members taller than the window scroll instead of leaving it. The two
    notices share one box ([data-float-notices]) that takes at most half the
-   window, the most room the page makes for them, and scrolls inside. The
-   column lets presses through to the page, so wheel and touch over a member
-   scroll it, and it shows no scrollbar that could not be dragged.
+   window and scrolls inside. The column lets presses through to the page,
+   so wheel and touch over a member scroll it, and it shows no scrollbar that
+   could not be dragged.
 
-   The page leaves the notices' bands free (--float-inset-top and
-   --float-inset-bottom, measured by lib/floatStack). The column sits above
-   the task window and dialogs (z-index 60 to 101), and below the menus,
-   pickers and tooltips opened from them (110 and up), so a menu that opens
-   near a notice covers the notice rather than the other way round. An open
-   menu or picker takes the first press outside it, on a notice too. */
-:root {
-  --float-inset-top: 0px;
-  --float-inset-bottom: 0px;
-  /* both bands, for a layer as tall as the window */
-  --float-inset-y: calc(var(--float-inset-top) + var(--float-inset-bottom));
-  /* the part of the top safe area (a phone's status bar) that the top band
-     does not already hold, for a layer that starts below the band */
-  --float-safe-top: max(0px, env(safe-area-inset-top) - var(--float-inset-top));
-}
+   The column lies on top of the page, which keeps its size and place under
+   it. It sits above the task window and dialogs (z-index 60 to 101), and
+   below the menus, pickers and tooltips opened from them (110 and up), so a
+   menu that opens near a notice covers the notice rather than the other way
+   round. An open menu or picker takes the first press outside it, on a
+   notice too. */
 .float-stack {
   position: fixed;
   inset: 0;
@@ -48,10 +39,8 @@
 }
 /* The notices' box takes at most half the window and scrolls inside. It
    reaches into the column's padding at the sides and on the window edge, and
-   pads that back, so the notices keep their shadows inside its clip. The page
-   makes room for its content box only (lib/floatStack), so the band stays
-   within the half the page makes free. On a desktop the notices sit at the
-   bottom and their shadows fall downwards. */
+   pads that back, so the notices keep their shadows inside its clip. The
+   notices sit at the bottom and their shadows fall downwards. */
 .float-stack > [data-float-notices] {
   flex-shrink: 0;
   box-sizing: border-box;
@@ -98,26 +87,15 @@
     left: var(--sidebar-w);
   }
 }
-/* Phones put the notices at the top, above the page header, and keep the
-   toasts above the bottom navigation, at the window's full width. */
+/* Phones keep the column above the bottom navigation, at the window's full
+   width, so the page header and the top row of a full-screen window, with
+   its Back button, stay free. */
 @media (max-width: 760px) {
   .float-stack {
     padding-top: max(16px, env(safe-area-inset-top));
     padding-bottom: calc(76px + env(safe-area-inset-bottom));
   }
-  .float-stack > [data-float-slot="toasts"] {
-    order: 1;
-  }
-  /* On a phone they sit at the top, and the shadow below the last one keeps
-     the box's bottom padding, which the page does not leave free. */
-  .float-stack > [data-float-notices] {
-    margin: calc(-1 * max(16px, env(safe-area-inset-top))) -16px 0;
-    padding: max(16px, env(safe-area-inset-top)) 16px 16px;
-  }
   .float-stack .planner-toast-host > * {
     max-width: 100%;
-  }
-  .float-stack :is([data-app-update], [data-snapshot-notice]) {
-    margin: 0 auto 8px;
   }
 }

@@ -65,14 +65,6 @@ const AS_OF = new Date(2026, 9, 16, 14, 32)
 beforeEach(async () => {
   vi.resetModules()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  // jsdom has no layout, so the column's measuring sees nothing to measure
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  )
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 9, 16, 15, 5))
   vi.spyOn(console, 'error').mockImplementation(() => {})

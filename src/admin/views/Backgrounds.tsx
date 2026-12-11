@@ -467,7 +467,7 @@ function ImagePreview({
         data-image-review-preview={image.id}
         aria-busy={busy}
         showCloseButton={!busy}
-        className="max-h-[calc(95dvh-var(--float-inset-y))] w-[calc(100%-2rem)] max-w-[1100px] grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto"
+        className="max-h-[95dvh] w-[calc(100%-2rem)] max-w-[1100px] grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto"
       >
         <DialogHeader className="min-w-0 pr-7">
           <DialogTitle className="leading-snug [overflow-wrap:anywhere]">{image.title}</DialogTitle>
@@ -1844,7 +1844,7 @@ function SubmissionCard({
         >
           <DialogContent
             {...returnFocus}
-            className="max-h-[calc(95dvh-var(--float-inset-y))] w-[calc(100%-2rem)] max-w-[1100px] overflow-y-auto"
+            className="max-h-[95dvh] w-[calc(100%-2rem)] max-w-[1100px] overflow-y-auto"
           >
             <DialogHeader className="pr-7">
               <DialogTitle>{sourceName}</DialogTitle>
@@ -2388,7 +2388,7 @@ function DateAssignment({
     >
       <DialogContent
         {...returnFocus}
-        className="max-h-[calc(90dvh-var(--float-inset-y))] w-[calc(100%-2rem)] max-w-4xl grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto"
+        className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-4xl grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto"
         showCloseButton={!busy}
       >
         <DialogHeader className="min-w-0 pr-7 whitespace-normal [overflow-wrap:anywhere]">
