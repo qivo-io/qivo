@@ -591,7 +591,7 @@ export function ProjectAccessEditor({
           className="h-control-sm w-28 shrink-0 bg-surface-1 text-sm font-sans"
           title={
             row.org_role === 'viewer'
-              ? 'Organization viewers have read-only access'
+              ? 'Organization Viewers can only have Viewer access'
               : 'Direct role; team access still applies'
           }
         >

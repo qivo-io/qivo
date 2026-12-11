@@ -16,11 +16,11 @@ import { PICKER_CAPS } from '@/lib/pickerCaps'
 import { cn } from '@/lib/utils'
 import {
   type IssueVM,
+  NEEDS_EDIT_ACCESS,
   type OwnerChecks,
   type OwnerChoice,
   type OwnerChoices,
   P,
-  READ_ONLY_PROJECT,
 } from '@/store/planner'
 import { LIMITS } from '../../convex/lib/limits'
 import { nameKey } from '../../convex/lib/nameKey'
@@ -486,7 +486,7 @@ export function OwnerField({
           issue={issue}
           field={field}
           onClose={close}
-          off={disabled ? (title ?? READ_ONLY_PROJECT) : undefined}
+          off={disabled ? (title ?? NEEDS_EDIT_ACCESS) : undefined}
         />
       )}
     </Popover>
@@ -531,7 +531,7 @@ export function AssigneeAvatar({
   backLayer?: boolean
   /** the person's right on the task from the view's own answer, as Team
       sync's agenda answers `editable`, which decides in place of the
-      project cache's level (P.canWrite); false says the read-only text */
+      project cache's level (P.canWrite); false says NEEDS_EDIT_ACCESS */
   editable?: boolean
   /** why the control is off although the person may edit the task, such
       as Team sync's stale meeting. Given it, the picker does not open, and
@@ -551,8 +551,8 @@ export function AssigneeAvatar({
   const off = editor
     ? waits
     : editable === false
-      ? READ_ONLY_PROJECT
-      : (P.writeNote(issue.project) ?? READ_ONLY_PROJECT)
+      ? NEEDS_EDIT_ACCESS
+      : (P.writeNote(issue.project) ?? NEEDS_EDIT_ACCESS)
   const canWrite = editor && !waits
   const portrait = portraitFace(compact, <Avatar id={who} size={28} />)
   if (variant === 'portrait' && !editor) return portrait

@@ -8190,7 +8190,7 @@ function factsOfProject(pid: string): ProjectFacts | undefined {
 export const PROJECT_LOADING = 'Loading this project…'
 export const PROJECT_FAILED = "Couldn't load this project."
 export const PROJECT_GONE = "You can't open this project."
-export const READ_ONLY_PROJECT = 'Read-only project access'
+export const NEEDS_EDIT_ACCESS = 'Needs User or Lead access to this project'
 
 /* --- derived snapshot -------------------------------------------------------- */
 
@@ -11043,8 +11043,8 @@ export const PLANNER = {
       may write there: "Loading this project…" until the project cache
       answers, "Couldn't load this project." after its read failed, the
       server's sentence where the check was stopped, "You can't open this
-      project." where the answer left it out, and "Read-only project
-      access" for a known level without Edit. */
+      project." where the answer left it out, and "Needs User or Lead
+      access to this project" for a known level without Edit. */
   writeNote: (pid: string | null | undefined): string | null => {
     if (pid && PLANNER.canWrite(pid)) return null
     const state = PLANNER.projectState(pid)
@@ -11052,7 +11052,7 @@ export const PLANNER = {
     if (state === 'failed') return PROJECT_FAILED
     if (state === 'unchecked') return (pid && projectCache.look(pid).message) || PROJECT_FAILED
     if (state === 'gone') return PROJECT_GONE
-    return READ_ONLY_PROJECT
+    return NEEDS_EDIT_ACCESS
   },
   /** Names project `ids` under owner `owner`, in its order, replacing what
       it named before; an empty list releases them. The project cache reads

@@ -153,7 +153,7 @@ On a group, the pickers show the dates from its subtasks and are disabled
 with the hint **Dates come from subtasks**. Its button reads
 **Show on roadmap**.
 
-Read-only access shows the values but disables editing ([Project access](./who-sees-what-the-access-model.md)).
+Viewer access shows the values but disables editing ([Project access](./who-sees-what-the-access-model.md)).
 While Qivo is still loading a task's project, the task window takes your
 access from the task itself.
 **Assignee** and **Reviewer** open a list of the people who can take the
@@ -296,9 +296,10 @@ is saved against the task as the window showed it, so a change someone else
 made meanwhile is not overwritten. You can also move, archive or delete it
 at once, once the window has read every subtask of it; while it cannot,
 **Move to sub-project…** and **Archive or delete…** say **Not available
-while Qivo cannot read every subtask of this task**. With **Read-only
-project access** you cannot change it or comment on it, but you can link it
-to a task you can edit, and you can still edit or delete your own comments. Anyone who can see the task can
+while Qivo cannot read every subtask of this task**. Without User or Lead
+access to its project you cannot change it or comment on it, but you can
+link it to a task you can edit, and you can still edit or delete your own
+comments. Anyone who can see the task can
 follow it and open **Followers**, and plan it on the roadmap, which opens
 at once and highlights the task once its timeline holds it, unless you have
 left the roadmap meanwhile. If Qivo cannot check such a task for changes, the window keeps showing
