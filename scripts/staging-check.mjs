@@ -789,7 +789,7 @@ function same(actual, expected, what) {
  *  for and why the element could not be used. */
 const WAITED = /^- waiting for (?:locator|getBy)\w*\(/
 const HELD =
-  /^- (?:element is not (?:visible|enabled|stable|editable)|element is outside of the viewport|.{0,160} intercepts pointer events)$/
+  /^- (?:element is not (?:visible|enabled|stable|editable)|element is inert|element is outside of the viewport|.{0,160} intercepts pointer events)$/
 
 /** What a Playwright timeout waited for, from its message's call log: the
  *  element it looked for, a locator this script wrote, and the last reason
