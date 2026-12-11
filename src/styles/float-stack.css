@@ -91,6 +91,11 @@
     left: var(--sidebar-w);
   }
 }
+/* That Roadmap is a phone's screen at any width, so it keeps a phone's
+   room below the column. */
+html[data-landscape-roadmap] .float-stack {
+  --float-room-below: 16px;
+}
 /* Phones keep the column at the bottom, at the window's full width, so the
    page header and the top row of a full-screen window, with its Back
    button, stay free. Beside a workspace it stays above the bottom
