@@ -231,11 +231,13 @@
   }
   /* The page's content takes the sheet's width less the space on both
      sides, so the space right of it stays the same however wide the
-     browser draws the scroll bar that stands in it. A page's title row and
-     sections take that whole width. */
+     browser draws the scroll bar that stands in it. A page's title row, its
+     sections and Users' box with a new agent's key take that whole width. */
   html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > *,
   html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > .contents > *,
-  html[data-layout="flat"] .settings-content-scroll :is(.settings-page-title, .settings-section) {
+  html[data-layout="flat"]
+    .settings-content-scroll
+    :is(.settings-page-title, .settings-section, [data-fresh-agent]) {
     max-width: calc(100cqw - 2 * var(--settings-content-inset));
   }
   /* All projects' list spans its section like the other lists, and Archived
