@@ -366,8 +366,9 @@ separate session. Signing in or out there does not change your planner session.
 
 Qivo Admin pauses changes the way the app does. If the connection drops, or
 saving takes much longer than usual, the same notice appears and a change you
-try says why instead of running. Changes sent just before the connection
-dropped still save once it is back, and the notice counts them. Some changes
+try says why instead of running. **Hide notice** hides it until the pause
+changes or starts again, and changes stay paused. Changes sent just before the
+connection dropped still save once it is back, and the notice counts them. Some changes
 cannot be sent again, such as creating an organization, sending invitations,
 recovery links, bans and billing plan setup. If the connection drops while one
 of them is underway, Qivo Admin says it may or may not have happened, so check

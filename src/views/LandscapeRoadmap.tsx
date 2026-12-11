@@ -1,7 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
-import { useFloatInsets } from '@/lib/floatStack'
 import { LandscapeContext } from '@/lib/landscape'
 import { useRootMark } from '@/lib/rootMark'
 import { useHideOthers } from '@/lib/useHideOthers'
@@ -40,13 +39,9 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
   const closeLayer = useMobileBackLayer(true, onClose, true)
   const closeRef = useRef(closeLayer)
   closeRef.current = closeLayer
-  // The screen fills the window between the floating notices' bands
-  // (lib/floatStack), which stay level while the screen turns.
-  const band = useFloatInsets()
   const rotated = size.height > size.width
-  const room = Math.max(0, size.height - band.top - band.bottom)
-  const width = rotated ? room : size.width
-  const height = rotated ? size.width : room
+  const width = rotated ? size.height : size.width
+  const height = rotated ? size.width : size.height
 
   useEffect(() => {
     const resize = () => setSize({ width: innerWidth, height: innerHeight })
@@ -64,8 +59,7 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
         rotated,
         width,
         height,
-        toLocal: (x, y) =>
-          rotated ? { x: y - band.top, y: size.width - x } : { x, y: y - band.top },
+        toLocal: (x, y) => (rotated ? { x: y, y: size.width - x } : { x, y }),
       }}
     >
       <div
@@ -76,7 +70,6 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
         className="mobile-roadmap-landscape"
         style={
           {
-            top: band.top,
             width,
             height,
             '--landscape-width': `${width}px`,

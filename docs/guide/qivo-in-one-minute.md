@@ -96,8 +96,12 @@ updates too, though a tab you cannot see may do so only when you return to
 it.
 
 **Update now** becomes available when it is safe to update and keeps the
-current address. **Hide notice** dismisses the notice while you edit; it
-returns when your work is finished.
+current address. While you are offline the notice says the update waits for
+the connection, also while you edit. While the notice says the update waits
+for the connection, for your edits or for you to select **Update now**,
+**Hide notice** hides it. It comes back once that wait is over: when the
+connection is back, when your work is finished, or when a newer version is
+ready.
 
 Shortly after your workspace opens, Qivo downloads every view and dialog, so
 they still open if the connection drops later. One you open while the
@@ -136,6 +140,11 @@ meanwhile. Changes you made just before the connection dropped still save once
 Qivo reconnects, and the notice counts them until then. When the connection is
 back and those changes are saved, Qivo says so and editing continues. View
 preferences still change on this device and save once the connection is back.
+
+**Hide notice** hides a notice about loading or saving, so you can read and
+reach what is under it. Editing stays paused. The notice comes back when it
+has something else to say, such as when being offline turns into being signed
+out, and when the trouble ends and starts again.
 
 If you close or reload Qivo while a change is not saved yet, or while a field
 holds text you haven't saved, your browser asks before it leaves. The desktop app

@@ -1,4 +1,3 @@
-import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -6,15 +5,29 @@ import {
   createAppUpdateMonitor,
   UPDATE_CHECK_MS,
   UPDATE_WAKE_MS,
+  updateNoticeHolds,
+  updateNoticeTopic,
 } from '../lib/appUpdates'
 import { floatSlot } from '../lib/floatStack'
+import { useHiddenNotice } from '../lib/hiddenNotice'
 import { reloadPage } from '../lib/pageHistory'
 import { isUpdateBlocked, subscribeUpdateSafety } from '../lib/updateSafety'
+import { HideNoticeButton } from './NoticeCard'
 import { Button } from './ui/button'
+
+const LINES: Record<ReturnType<typeof updateNoticeTopic>, string> = {
+  updating: 'Updating Qivo…',
+  offline: 'The update waits until the connection is back.',
+  edits: 'Finish or discard your edits. Qivo will update when you’re ready.',
+  updateNow: 'Select Update now to update Qivo.',
+  soon: 'Qivo will update automatically in a moment.',
+}
 
 export function AppUpdates() {
   const [state, setState] = useState<AppUpdateState | null>(null)
-  const [noticeHidden, setNoticeHidden] = useState(false)
+  const topic = state?.available ? updateNoticeTopic(state) : null
+  const [hidden, hide] = useHiddenNotice(state?.available ? updateNoticeHolds(state) : [])
+  const hideable = topic !== null && topic !== 'updating' && topic !== 'soon'
   const monitorRef = useRef<ReturnType<typeof createAppUpdateMonitor> | null>(null)
 
   // The Electron shell owns downloading and installing native updates. Keep
@@ -27,12 +40,6 @@ export function AppUpdates() {
     publish()
     return subscribeUpdateSafety(publish)
   }, [])
-
-  useEffect(() => {
-    // Hiding a notice makes room for the editor. Once work finishes, show
-    // the imminent update again; the queued version and safety leases persist.
-    if (!state?.available || !state.blocked) setNoticeHidden(false)
-  }, [state?.available, state?.blocked])
 
   useEffect(() => {
     // Vite HMR owns development reloads. The build ID and manifest belong to
@@ -125,10 +132,18 @@ export function AppUpdates() {
       activity()
       if (navigator.onLine) void monitor.check()
     }
+    // While focus moves from one field to the next, focusout runs with the
+    // page body focused, which would count as the edit ending; the focusin
+    // that follows counts the move.
+    const onFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Element && event.relatedTarget.matches(editable)) return
+      activity()
+    }
     // dragover repeats while a dragged file hangs over the page, so the quiet
     // time starts again until the drop
-    const events = ['input', 'focusin', 'focusout', 'dragover', 'drop'] as const
+    const events = ['input', 'focusin', 'dragover', 'drop'] as const
     for (const event of events) document.addEventListener(event, activity, true)
+    document.addEventListener('focusout', onFocusOut, true)
     document.addEventListener('click', onFileClick, true)
     document.addEventListener('change', onChange, true)
     document.addEventListener('cancel', onChange, true)
@@ -160,6 +175,7 @@ export function AppUpdates() {
       unsubscribe()
       clearInterval(interval)
       for (const event of events) document.removeEventListener(event, activity, true)
+      document.removeEventListener('focusout', onFocusOut, true)
       document.removeEventListener('click', onFileClick, true)
       document.removeEventListener('change', onChange, true)
       document.removeEventListener('cancel', onChange, true)
@@ -184,7 +200,7 @@ export function AppUpdates() {
   // toasts (lib/floatStack).
   return createPortal(
     <div aria-live="polite" aria-atomic="true">
-      {state?.available && !noticeHidden && (
+      {state && topic && !hidden && (
         <div
           data-app-update
           data-floating-surface
@@ -196,17 +212,7 @@ export function AppUpdates() {
         >
           <div className="min-w-0 flex-1 basis-60 text-sm">
             <div className="font-semibold">A new version of Qivo is ready</div>
-            <div className="mt-1 text-muted-foreground">
-              {state.reloading
-                ? 'Updating Qivo…'
-                : state.blocked
-                  ? 'Finish or discard your edits. Qivo will update when you’re ready.'
-                  : state.offline
-                    ? 'The update waits until the connection is back.'
-                    : state.automaticPaused
-                      ? 'Select Update now to update Qivo.'
-                      : 'Qivo will update automatically in a moment.'}
-            </div>
+            <div className="mt-1 text-muted-foreground">{LINES[topic]}</div>
           </div>
           <Button
             variant="outline"
@@ -215,17 +221,7 @@ export function AppUpdates() {
           >
             Update now
           </Button>
-          {state.blocked && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ml-auto gap-1"
-              onClick={() => setNoticeHidden(true)}
-            >
-              <X size={14} aria-hidden="true" />
-              Hide notice
-            </Button>
-          )}
+          {hideable && <HideNoticeButton className="ml-auto" onHide={hide} />}
         </div>
       )}
     </div>,

@@ -36,6 +36,26 @@ export const UPDATE_FRESH_MS = 30_000
 export const UPDATE_RETRY_MS = 60_000
 export const UPDATE_RELOAD_KEY = 'qivo:update-reload'
 
+/** What the update waits for, each while it holds: the connection, the
+    edits and a person selecting Update now. The notice says the first, so
+    while Qivo is offline it says so, also during an edit. A hidden notice
+    shows again once the one it said when hidden ends (lib/hiddenNotice). A
+    press or a focused field counts as an edit while it lasts. */
+export function updateNoticeHolds(state: AppUpdateState) {
+  const holds: ('offline' | 'edits' | 'updateNow')[] = []
+  if (state.offline) holds.push('offline')
+  if (state.blocked) holds.push('edits')
+  if (state.automaticPaused) holds.push('updateNow')
+  return holds
+}
+
+/** What the update notice says. Only a wait lasts, so only a wait can be
+    hidden: `updating` and `soon` end by themselves within moments. */
+export function updateNoticeTopic(state: AppUpdateState) {
+  if (state.reloading) return 'updating'
+  return updateNoticeHolds(state)[0] ?? 'soon'
+}
+
 export function createAppUpdateMonitor(options: Options) {
   const now = options.now ?? Date.now
   let target: string | null = null

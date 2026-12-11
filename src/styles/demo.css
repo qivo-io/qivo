@@ -1,5 +1,5 @@
 .demo-workspace {
-  height: calc(100dvh - var(--float-inset-y));
+  height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -31,7 +31,7 @@
   height: 100%;
 }
 .demo-gate {
-  min-height: calc(100dvh - var(--float-inset-y));
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 24px 20px;

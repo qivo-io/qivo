@@ -13,8 +13,9 @@ import { Button } from './ui/button'
     every seat is gone: it says when the view was last current and that
     editing is paused, and offers Try again, or Reload when only a reload
     can help. Then, while Qivo cannot save (offline, or saving takes too
-    long), it says so and counts the changes still waiting. Neither can be
-    hidden while editing is paused. Last, it tells about changes a page that
+    long), it says so and counts the changes still waiting. Hide notice
+    hides either one while it reports the same trouble or pause, and editing
+    stays paused (lib/hiddenNotice). Last, it tells about changes a page that
     closed could not confirm, until dismissed. Mounted once at the root, and
     the floating column places it (lib/floatStack). */
 export function SnapshotNotice() {
@@ -75,6 +76,7 @@ export function SnapshotNotice() {
           kind={pause ? pause.kind : 'unconfirmed'}
           title={other.title}
           line={other.line}
+          about={pause ? `pause:${pause.kind}` : undefined}
           actions={
             report && (
               <Button variant="outline" onClick={() => P.dismissUnconfirmedReport()}>
@@ -89,6 +91,7 @@ export function SnapshotNotice() {
           kind={trouble.kind}
           title={words[trouble.kind].title}
           line={words[trouble.kind].line}
+          about={`${trouble.kind}:${trouble.since}:${trouble.reason ?? ''}`}
           details={
             details &&
             !reloadOnly && (

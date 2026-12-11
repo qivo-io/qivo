@@ -19,13 +19,6 @@ let root: Root
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  )
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -41,6 +34,25 @@ afterEach(async () => {
 })
 
 const shown = () => document.querySelector<HTMLElement>('[data-snapshot-notice]')
+async function hide() {
+  const button = [
+    ...document.querySelectorAll<HTMLButtonElement>('[data-snapshot-notice] button'),
+  ].find((element) => element.textContent === 'Hide notice')
+  if (!button) throw new Error('the notice offers no Hide notice')
+  await act(async () => button.click())
+}
+/** Renders the notice on a connected status and lets a write wait into the
+    slow pause. Answers the status and the write's settle. */
+async function slowPause() {
+  const { SavePauseNotice } = await import('./SavePauseNotice')
+  const status = createSyncStatus()
+  status.setSocket({ connected: true, everConnected: true })
+  await act(async () => root.render(<SavePauseNotice status={status} />))
+  const settle = status.track(true)
+  await act(async () => vi.advanceTimersByTime(SLOW_SAVE_MS))
+  expect(shown()?.dataset.snapshotNotice).toBe('slow')
+  return { status, settle }
+}
 
 describe('the console notice', () => {
   it('says why changes pause, counts the waiting ones, and goes when saving can go on', async () => {
@@ -70,6 +82,37 @@ describe('the console notice', () => {
       settle()
     })
     expect(shown()).toBeNull()
+  })
+
+  it('keeps a hidden notice hidden while the same pause lasts, in its live region', async () => {
+    const { status } = await slowPause()
+    await hide()
+    expect(shown()).toBeNull()
+    expect(document.querySelector('[data-float-slot="snapshot"] [aria-live]')).not.toBeNull()
+    status.track(true)
+    await act(async () => vi.advanceTimersByTime(SLOW_SAVE_MS))
+    expect(status.pause()).toEqual({ kind: 'slow', waiting: 2 })
+    expect(shown()).toBeNull()
+  })
+
+  it('shows a hidden notice again when the pause turns into another', async () => {
+    const { status } = await slowPause()
+    await hide()
+    await act(async () => {
+      status.setSocket({ connected: false, everConnected: true })
+      vi.advanceTimersByTime(OFFLINE_DELAY_MS)
+    })
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+  })
+
+  it('shows a hidden notice again when the pause ends and a new one starts', async () => {
+    const { status, settle } = await slowPause()
+    await hide()
+    await act(async () => settle())
+    expect(status.pause()).toBeNull()
+    status.track(true)
+    await act(async () => vi.advanceTimersByTime(SLOW_SAVE_MS))
+    expect(shown()?.dataset.snapshotNotice).toBe('slow')
   })
 
   it('loads without the planner store, as the console does', async () => {

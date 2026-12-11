@@ -1,24 +1,48 @@
-import { CircleAlert } from 'lucide-react'
+import { CircleAlert, X } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useHiddenNotice } from '../lib/hiddenNotice'
+import { cn } from '../lib/utils'
+import { Button } from './ui/button'
+
+export function HideNoticeButton({
+  onHide,
+  className,
+}: {
+  onHide: () => void
+  className?: string
+}) {
+  return (
+    <Button variant="ghost" size="sm" noTooltip className={cn('gap-1', className)} onClick={onHide}>
+      <X size={14} aria-hidden="true" />
+      Hide notice
+    </Button>
+  )
+}
 
 /** One warning in the floating column (lib/floatStack): its title and line,
     then `details` under them and `actions` at its end when given. `kind`
-    names it in data-snapshot-notice. It draws the app's alert icon itself,
-    because the icon set (components/qivo) loads the planner store, which the
-    operator console does not run. */
+    names it in data-snapshot-notice. With `about`, what it reports, it ends
+    with Hide notice, and stays hidden while `about` stays the same
+    (lib/hiddenNotice). It draws the app's alert icon itself, because the
+    icon set (components/qivo) loads the planner store, which the operator
+    console does not run. */
 export function NoticeCard({
   kind,
   title,
   line,
   details,
   actions,
+  about,
 }: {
   kind: string
   title: string
   line: string
   details?: ReactNode
   actions?: ReactNode
+  about?: string
 }) {
+  const [hidden, hide] = useHiddenNotice(about === undefined ? [] : [about])
+  if (hidden) return null
   return (
     <div
       data-snapshot-notice={kind}
@@ -41,15 +65,16 @@ export function NoticeCard({
         <div className="mt-1 text-muted-foreground">{line}</div>
         {details}
       </div>
-      {actions && (
+      {(actions || about !== undefined) && (
         <div
-          className="ml-auto flex items-center gap-2"
+          className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2"
           // A focused button outside an open dialog makes the dialog take
           // focus back and select its field's text, which the next key
           // would replace. The Details text stays selectable.
           onMouseDown={(event) => event.preventDefault()}
         >
           {actions}
+          {about !== undefined && <HideNoticeButton onHide={hide} />}
         </div>
       )}
     </div>
