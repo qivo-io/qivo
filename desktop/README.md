@@ -346,10 +346,66 @@ Local HTTPS proxy tests also verify trusted certificates and reject untrusted
 certificates and hostname mismatches without disabling TLS verification.
 Remove the override once electron-builder's dependency tree no longer needs it.
 
+The root package also overrides `tar` to `8.1.7` for every package that asks
+for a version before 8.0.2. The versions before 8.0.0 are open to 17
+advisories, in which a crafted archive creates links outside the extraction
+folder, forges entry names or sizes, or makes extraction hang or run out of
+memory, such as
+[GHSA-mhqm-9wj8-w7r4](https://github.com/advisories/GHSA-mhqm-9wj8-w7r4) and
+[GHSA-mpg7-vg3p-wc3m](https://github.com/advisories/GHSA-mpg7-vg3p-wc3m).
+Versions 8.0.0 and 8.0.1 are open to
+[GHSA-7c32-79xj-j3jp](https://github.com/advisories/GHSA-7c32-79xj-j3jp),
+where a small archive exhausts memory or CPU. `app-builder-lib` 26.18.1 asks
+for `^7.5.7`. It extracts the toolsets that electron-builder downloads for
+packaging, such as the AppImage runtime, with `extract()` and a `file`, and
+its `tar.*` archive targets, which Qivo does not build, write with
+`create()` and a `file`. Version 8 keeps both calls and their options, and
+each returns a promise.
+
+The root package also overrides `node-gyp` to `13.2.0` for every package
+that asks for a version before 13.2.0. Version 8 of `tar` has no Node.js
+streams. node-gyp 12 pipes the Electron or Node.js headers it downloads into
+`extract()`, which then fails with `extract needs input or file`, so no
+native module would compile. Version 13.2.0 is the first that asks for
+tar 8. `@electron/rebuild` 4.2.1, which electron-builder runs to compile the
+app's native modules for Electron, asks for `^12.2.0`. It drives node-gyp
+through `parseArgv()`, `devDir`, `todo` and `commands`, which version 13
+keeps. Version 13 needs Node.js 22.22.2, 24.15.0 or 26 and later, which the
+root package's `engines` meets. The desktop app has no native module today,
+so a package build compiles nothing, but one added later compiles through
+this path. Remove both overrides once `@electron/rebuild` asks for node-gyp
+13 ([electron/rebuild#1339](https://github.com/electron/rebuild/issues/1339))
+and `app-builder-lib` asks for tar 8, as the electron-builder 27 previews
+do.
+
+The root package also overrides `glob` to `15.0.3` for every package that
+asks for a version before 14.0.6, the versions open to
+[GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g),
+where glob drops an absolute `ignore` pattern when the `root` or `cwd`
+folder has braces in its name. `@electron/asar` 3.4.1 asks for `^7.1.6`, and
+`rimraf` 2.6.3, which `electron-winstaller` reaches through `temp`, asks for
+`^7.1.3`. Version 15 has no callback API. `@electron/asar` 3 waits for a
+callback from `glob()` in `createPackage()` and `createPackageWithOptions()`,
+so these never finish with it, and `rimraf` 2 calls the module as a function
+for a path with glob characters, which fails. electron-builder writes
+`app.asar` with `createPackageFromStreams()` and checks it with
+`statFile()`, which use no glob. Only `@electron/universal` calls
+`createPackage()`, for a macOS universal build, and electron-builder loads
+`electron-winstaller` only for the Squirrel.Windows target. Qivo makes
+neither. A test in [electron-builder.test.ts](electron-builder.test.ts)
+fails while the override is in place and the build configuration has a
+`mac` or `mas` section or a Windows target other than NSIS. Remove the
+override and that test once electron-builder asks for `@electron/asar` 4
+and no longer installs `electron-winstaller`, as the electron-builder 27
+previews do.
+
 The root package also overrides `minimatch` to `11.0.12` for every package
 that asks for a version from 7.0.0 up to 11.0.0, the versions open to
 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249).
-Version 11.0.12 also fixes
+Those from 7.4.0 on are also open to
+[GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4),
+where the pattern that `minimatch.escape()` returns matches more or less
+than the literal input. Version 11.0.12 also fixes
 [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)
 of versions 11.0.6 to 11.0.9, where a `__proto__` key in the options of one
 `minimatch()` call changes the cached matcher that later calls with the same
@@ -367,7 +423,7 @@ objects itself, outside that cache, sets no limit option and calls no
 `unescape()`. `@electron/universal` calls `minimatch()` with
 `matchBase: true` and runs only for macOS universal builds, which Qivo does
 not make. The minimatch 3 and 5 copies of other build packages are older than
-the advisory's range and stay. Remove the override once no package in
+both advisories' ranges and stay. Remove the override once no package in
 the root package's dependency tree asks for a minimatch version from 7.0.0 up
 to 11.0.0. `app-builder-lib` 26.18.1 pins `@electron/universal` 2.0.3, which
 asks for `^9.0.3`, so an `app-builder-lib` that asks for version 11 is not
