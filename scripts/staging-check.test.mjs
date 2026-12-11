@@ -1271,7 +1271,9 @@ describe('staging check REST contract', () => {
     const awaited = step.indexOf('await until(own, ORG_EXPORT_READY_MS)')
     expect(awaited).toBeGreaterThan(own)
     expect(awaited).toBeLessThan(ready)
-    expect(step.slice(step.lastIndexOf('\n', awaited) + 1, awaited)).toMatch(/^\s*if \(!\($/)
+    expect(step.slice(step.lastIndexOf('\n', awaited) + 1)).toMatch(
+      /^\s*if \(!\(await until\(own, ORG_EXPORT_READY_MS\)\)\)\s*fail\(/,
+    )
     expect(step.slice(ready, step.indexOf("=== 'ready'", ready))).toContain('!== earlier')
     const after = step.slice(step.indexOf('} finally {'))
     for (const part of [

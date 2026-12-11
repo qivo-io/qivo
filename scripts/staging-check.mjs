@@ -12699,7 +12699,7 @@ async function orgExportShown() {
   if (seen === null) return 'the export section is not on the page'
   const text = seen.text.replace(/\s+/g, ' ').trim()
   const shown = text.length > 400 ? `${text.slice(0, 397)}...` : text
-  return `the export section reads ${seen.state}, saves by ${seen.delivery} and shows ${JSON.stringify(shown)}`
+  return `the export section reads ${seen.state}, its way to save is ${seen.delivery} and it shows ${JSON.stringify(shown)}`
 }
 
 /** Settings › Organization › General › Export data on the deployment's
