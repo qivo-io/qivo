@@ -1,6 +1,8 @@
-/* Live OAuth browser drive. Requires the localhost app, a pushed development
- * backend and Northstar credentials. Never seeds; removes its own temporary
- * task and OAuth client/connection rows through guarded cleanup. */
+/* Live OAuth browser drive. Requires the localhost app, Northstar credentials
+ * and either the pushed development backend or, with QIVO_FIXTURE_LOCAL=true,
+ * a seeded local backend whose HTTP routes VITE_CONVEX_SITE_URL names. Never
+ * seeds; removes its own temporary task and OAuth client/connection rows
+ * through guarded cleanup. */
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -14,10 +16,20 @@ import {
   purgeDeletedTasks,
   signInBrowser,
 } from './browser-demo.mjs'
+import { isLoopbackOrigin } from './marketing-demo.mjs'
 
 const demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199')
+// A local backend serves its HTTP routes on a port of their own, which its
+// deployment URL does not give, so the drive reads the origin the app reads.
+const local = demo.target.target === 'local'
+const apiOrigin = local
+  ? process.env.VITE_CONVEX_SITE_URL
+  : demo.target.url.replace('.convex.cloud', '.convex.site')
+if (local && !isLoopbackOrigin(apiOrigin))
+  throw new Error(
+    "A local drive needs VITE_CONVEX_SITE_URL set to the loopback HTTP origin of the local backend's HTTP routes.",
+  )
 const before = await inspectBrowserDemo(demo)
-const apiOrigin = demo.target.url.replace('.convex.cloud', '.convex.site')
 const adminClient = new ConvexHttpClient(demo.target.url, { logger: false })
 adminClient.setAdminAuth(demo.target.key)
 const clientName = `Qivo OAuth smoke ${randomUUID()}`
@@ -173,12 +185,12 @@ try {
     ['qivo:read', 'qivo:write', 'offline_access'],
     'Default discovery requests reading, writing and automatic renewal',
   )
-  assert.equal(new URL(metadataUrl).origin, apiOrigin, 'Discovery stays on the development API')
+  assert.equal(new URL(metadataUrl).origin, apiOrigin, "Discovery stays on the backend's API")
   const protectedResource = await jsonResponse(await fetch(metadataUrl), 200, 'Protected resource')
   resource = protectedResource.resource
-  assert.equal(resource, `${apiOrigin}/mcp`, 'Resource belongs to this development deployment')
+  assert.equal(resource, `${apiOrigin}/mcp`, 'Resource belongs to this backend')
   const issuer = new URL(protectedResource.authorization_servers[0])
-  assert.equal(issuer.origin, apiOrigin, 'Issuer belongs to this development deployment')
+  assert.equal(issuer.origin, apiOrigin, 'Issuer belongs to this backend')
   const issuerMetadata = `${issuer.origin}/.well-known/oauth-authorization-server${issuer.pathname.replace(/\/$/, '')}`
   metadata = await jsonResponse(await fetch(issuerMetadata), 200, 'Authorization server metadata')
   for (const endpoint of ['authorization_endpoint', 'token_endpoint', 'registration_endpoint']) {
@@ -369,14 +381,19 @@ try {
     'Fresh approval reconnects; deletion removes active and revoked connections and blocks access and refresh',
   )
   passed = true
-} catch {
-  // Browser navigation errors may contain callback URLs; never log raw errors,
-  // request bodies, cookies, passwords, codes or token endpoint responses.
+} catch (error) {
+  // Browser navigation errors may contain callback URLs, and Node appends the
+  // compared values, tokens among them, to an assertion's message after its
+  // first line, so log only that line of a message this drive wrote. Never
+  // log raw errors, request bodies, cookies, passwords, codes or token
+  // endpoint responses.
   process.exitCode = 1
-  log(`FAILED during ${stage}`)
-  await page
-    .screenshot({ path: '.local/dependency-upgrade/oauth-smoke-failure.png' })
-    .catch(() => {})
+  const failedCheck =
+    error instanceof assert.AssertionError && !error.generatedMessage
+      ? `: ${error.message.split('\n')[0]}`
+      : ''
+  log(`FAILED during ${stage}${failedCheck}`)
+  await page.screenshot({ path: 'scripts/shots/oauth-smoke-failure.png' }).catch(() => {})
 } finally {
   await context.close()
   if (taskAttempted) {
