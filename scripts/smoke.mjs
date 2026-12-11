@@ -1529,9 +1529,18 @@ try {
   await checkPhoneTaskSections()
   await pageA.setViewportSize({ width: 390, height: 844 })
 
-  // The Roadmap legs need Luma Sensor's dependency lines in view, which the
-  // stock window holds, whatever window Nora saved last
-  await pageA.evaluate(() => window.PLANNER.saveUINow({ roadmapWin: window.PLANNER.DEFAULT_WIN }))
+  // The Roadmap legs need Luma Sensor's dependency lines in view. The
+  // fixture's dates stand around its anchor, so the window is the stock one
+  // as of the anchor's week, whatever window Nora saved last and however
+  // long ago the fixture was seeded
+  const anchorWeek = (weeks) =>
+    new Date(Date.parse(`${before.anchor}T00:00:00Z`) + weeks * 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+  await pageA.evaluate((roadmapWin) => window.PLANNER.saveUINow({ roadmapWin }), {
+    start: { mode: 'date', value: anchorWeek(-2) },
+    end: { mode: 'date', value: anchorWeek(6) },
+  })
   // Timeline & team must open a landscape canvas even with portrait rotation
   // locked. Inspect its window controls without changing dates or preferences.
   const roadmapPreferences = () => {

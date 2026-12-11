@@ -380,7 +380,13 @@ try {
         return convex.query('prefs:get', { profile_id: window.PLANNER.CURRENT_USER })
       })
       assert.deepEqual(prefs, savedPrefs, 'The drive changed saved preferences')
-      await page.evaluate(() => window.PLANNER.signOut())
+      // The session's own sign-out, since PLANNER.signOut() reloads the
+      // page, which can destroy the page's context before the evaluate
+      // gets its answer
+      await page.evaluate(async () => {
+        const { signOut } = await import('/src/lib/auth.ts')
+        await signOut()
+      })
     }
     assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
   } catch (error) {

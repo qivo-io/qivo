@@ -929,14 +929,23 @@ const descriptionImages = Number(new URLSearchParams(filesQuery).get('images')) 
 const showImages = (page, through) =>
   page.evaluate(
     async ({ through, limit }) => {
-      const first = document.querySelector('.mdimgreach')
-      if (!first) throw new Error('The task window shows no description image')
-      let box = first.parentElement
-      while (box && !['auto', 'scroll'].includes(getComputedStyle(box).overflowY))
-        box = box.parentElement
-      if (!box) throw new Error("The description's images have no scrolling box")
-      /* The images in the box's view, or null while one of them waits. */
+      /* The images' scrolling box as it is now. The description first
+         shows as plain Markdown, whose box is the window's, and the editor
+         that takes its place scrolls in a box of its own, so every step
+         finds the box again. */
+      const scroller = () => {
+        let box = document.querySelector('.mdimgreach')?.parentElement
+        while (box && !['auto', 'scroll'].includes(getComputedStyle(box).overflowY))
+          box = box.parentElement
+        return box
+      }
+      if (!document.querySelector('.mdimgreach'))
+        throw new Error('The task window shows no description image')
+      /* The images in the box's view, or null while one of them waits or
+         the description is between its two forms. */
       const shown = () => {
+        const box = scroller()
+        if (!box) return null
         const view = box.getBoundingClientRect()
         const seen = [...box.querySelectorAll('.mdimgreach')].filter((reach) => {
           const at = reach.getBoundingClientRect()
@@ -959,12 +968,15 @@ const showImages = (page, through) =>
       await showing(1)
       if (!through) return
       for (;;) {
+        const box = scroller()
+        if (!box) throw new Error("The description's images have no scrolling box")
         const top = box.scrollTop
         box.scrollTop = top + box.clientHeight
         if (box.scrollTop === top) break
         await showing(0)
       }
-      box.scrollTop = 0
+      const box = scroller()
+      if (box) box.scrollTop = 0
       await showing(1)
     },
     { through, limit: timeout },

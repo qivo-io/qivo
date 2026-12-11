@@ -536,19 +536,29 @@ try {
   mkdirSync('scripts/shots', { recursive: true })
   await page.screenshot({ path: 'scripts/shots/roadmap-undo-failure.png' }).catch(() => {})
 } finally {
+  // Stop the tested client before the preferences go back, so its
+  // outstanding preference debounce cannot overwrite the restoration.
+  await page.close().catch(() => {})
   try {
-    // Stop the tested client before the preferences go back, so its
-    // outstanding preference debounce cannot overwrite the restoration.
-    await page.close()
     await cleanup()
-    if (savedUI) await restorePreferences(browser, demo, savedUI)
-    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
-    log(
-      'Temporary tasks and milestones removed; saved view preferences, Northstar counts and anchor preserved',
-    )
   } catch (error) {
     passed = false
     console.error('[roadmap-undo] cleanup failed:', error?.message || 'Unknown cleanup failure')
+  }
+  if (savedUI)
+    await restorePreferences(browser, demo, savedUI).catch((error) => {
+      passed = false
+      console.error('[roadmap-undo] preference restore failed:', error?.message || 'Unknown failure')
+    })
+  try {
+    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
+    if (passed)
+      log(
+        'Temporary tasks and milestones removed; saved view preferences, Northstar counts and anchor preserved',
+      )
+  } catch (error) {
+    passed = false
+    console.error('[roadmap-undo] fixture check failed:', error?.message || 'Unknown failure')
   }
   await browser.close()
 }

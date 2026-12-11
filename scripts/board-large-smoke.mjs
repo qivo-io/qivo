@@ -35,6 +35,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const WORKSPACE = 'tasks=1000&programs=1&subprojects=3&done=0.2&hidden=1'
 const slow = { timeout: 120_000 }
 const log = (message) => console.log(`[board-large] ${message}`)
+if (process.argv.length > 2) {
+  console.error(
+    `[board-large] takes no options, not ${process.argv.slice(2).join(' ')}. It drives one project at its design size, 800 open and 200 Done tasks.`,
+  )
+  process.exit(1)
+}
 // the most cards a first screen of 1000px and 500px more holds in each of
 // five status columns, at the least a card takes (MIN_CARD_PITCH, 63px)
 const FIRST_SCREEN_CARDS = 5 * Math.ceil(1500 / 63)
@@ -416,6 +422,7 @@ try {
       )
     for (let waited = 0; waited < 30_000 && !landed(); waited += 50)
       await new Promise((resolve) => setTimeout(resolve, 50))
+    if (!landed()) throw new Error(`The ${moving.length} status changes did not land within 30 s`)
     await frames(3)
     // back up a step at a time: a card in view moves by the step alone
     let jump = 0

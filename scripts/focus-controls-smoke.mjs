@@ -398,7 +398,7 @@ try {
     ['org-users', '[data-users-state]:not([aria-busy]) [data-user-row]', 'Organization users'],
     ['org-teams', '[data-team-row]', 'Organization teams'],
     ['org-labels', '[data-label-row]', 'Organization labels'],
-    ['org-api', '[data-api-credential]', 'API access'],
+    ['org-api', ':is([data-api-credential], [data-api-access-note="empty"])', 'API access'],
     ['org-billing', '[data-billing-accounts-end]:not([aria-busy])', 'Billing'],
     ['projects', '[data-project-row]', 'Settings project list'],
     ['projects-archived-tasks', '[data-archive-project]', 'Archived tasks'],
@@ -514,7 +514,11 @@ try {
       if (window.__focusControlsOriginals) Object.assign(P, window.__focusControlsOriginals)
       delete window.__focusControlsMutation
       delete window.__focusControlsOriginals
-      await P.signOut()
+      // The session's own sign-out, since P.signOut() reloads the page,
+      // which can destroy the page's context before this evaluate gets its
+      // answer
+      const { signOut } = await import('/src/lib/auth.ts')
+      await signOut()
     })
     assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
   } catch (error) {

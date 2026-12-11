@@ -352,19 +352,32 @@ try {
   mkdirSync('scripts/shots', { recursive: true })
   await page.screenshot({ path: 'scripts/shots/milestone-window-failure.png' }).catch(() => {})
 } finally {
+  // the page closes before the preferences go back, so that none of its
+  // saves can come after that
+  await page.close().catch(() => {})
   try {
-    // the page closes before the preferences go back, so that none of its
-    // saves can come after that
-    await page.close()
     await cleanup()
-    if (savedUI) await restorePreferences(browser, demo, savedUI)
-    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
-    log(
-      'Temporary milestone removed; saved view preferences, Northstar counts and anchor preserved',
-    )
   } catch (error) {
     passed = false
     console.error('[milestone-window] cleanup failed:', error?.message || 'Unknown cleanup failure')
+  }
+  if (savedUI)
+    await restorePreferences(browser, demo, savedUI).catch((error) => {
+      passed = false
+      console.error(
+        '[milestone-window] preference restore failed:',
+        error?.message || 'Unknown failure',
+      )
+    })
+  try {
+    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
+    if (passed)
+      log(
+        'Temporary milestone removed; saved view preferences, Northstar counts and anchor preserved',
+      )
+  } catch (error) {
+    passed = false
+    console.error('[milestone-window] fixture check failed:', error?.message || 'Unknown failure')
   }
   await browser.close()
 }

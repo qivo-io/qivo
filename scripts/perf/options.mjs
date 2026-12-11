@@ -119,7 +119,7 @@ function sizesOf(text) {
       )
     if (size > MOST_SIZE)
       throw new OptionsError(
-        `--sizes takes at most ${MOST_SIZE} tasks, not ${size}. Every task of a case is in the one project the app opens, and past ${MOST_SIZE} the sample's create takes that project past the design size's 800 open tasks of a project (AGENTS.md).`,
+        `--sizes takes at most ${MOST_SIZE} tasks, not ${size}. Every task of a case is in the one project the app opens, and past ${MOST_SIZE} the sample's create takes that project past the design size of 800 open tasks in a project.`,
       )
   }
   return sizes
