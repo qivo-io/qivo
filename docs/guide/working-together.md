@@ -227,8 +227,8 @@ with **×** or use **+ Add** to add an active person or Standard user agent
 who can access the task. **+ Add** lists them 25 at a time, with a
 search over names and **Load more**. It shows and searches no email
 address. Viewer agents receive no new messages and
-cannot be added. People who later lose access remain listed and can be
-removed. Managing followers does not give access to anyone's inbox.
+cannot be added. People who later lose access stay followers. Managing
+followers does not give access to anyone's inbox.
 
 Qivo makes you follow a task when you are assigned or handed it, mentioned
 on it, or comment on it. Creating a task alone does not make you follow it.

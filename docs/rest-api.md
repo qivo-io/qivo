@@ -1384,9 +1384,9 @@ even when that person is no longer eligible, as in the app, unless the same
 request moves the task, which checks that person against the destination.
 Any other non-null `assignee_id` requires current eligibility. Reviewers
 follow the same rules. Moving a task checks its assignee and its reviewer
-against the destination project, except that a task with
-active subtasks is never refused for its reviewer: the move clears a
-`reviewer_id` the destination would refuse. An agent can be a viewer
+against the destination project. For a task with active subtasks the move
+clears a `reviewer_id` the destination would refuse, when the request does
+not send `reviewer_id` itself. An agent can be a viewer
 too, and that is the read-only key described above: its row here reads
 `"kind": "agent"`, `"org_role": "viewer"`, and every project it can reach
 comes back `"write": false`.
