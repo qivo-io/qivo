@@ -1272,6 +1272,7 @@ function ArchivedPlace({ project, archivedAt }: { project: string; archivedAt: n
       {place && <span data-task-gone-place>{P.placeLabel(place)}</span>}
       <HoverTooltip content={deletedAtFull(new Date(archivedAt))}>
         <span data-task-gone-archived tabIndex={-1}>
+          {/* oxlint-disable-next-line react/purity -- the archive day reads as today or yesterday from the clock at each render */}
           Archived {dayInSentence(new Date(archivedAt), new Date())}
         </span>
       </HoverTooltip>

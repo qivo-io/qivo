@@ -412,7 +412,9 @@ describe('the Inbox pane and its pop-out', { timeout: 20_000 }, () => {
       scrollTop: {
         configurable: true,
         get: () => 1000,
-        set: (value: number) => snaps.push(value),
+        set: (value: number) => {
+          snaps.push(value)
+        },
       },
     })
     const button = pane().querySelector<HTMLElement>('[data-task-popout]')

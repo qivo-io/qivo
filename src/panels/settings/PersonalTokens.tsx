@@ -511,6 +511,7 @@ export function NewTokenDialog({
     secret: string
     choice: McpTokenChoice
   } | null>(null)
+  // oxlint-disable-next-line react/purity -- the expiry day is checked and named against today, read at each render
   const now = new Date()
   // undefined means never; null means On without a usable day
   const expiresAt = expires === 'on' ? expiryFromDay(day, now) : undefined

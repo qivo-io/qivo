@@ -484,6 +484,7 @@ export function DeletedItemsPage() {
   const orgs = new Set(lines.map((line) => lineItem(line).org_id))
   const namesOrg = orgs.size > 1
   const wide = lines.some((line) => lineItem(line).can_purge)
+  // oxlint-disable-next-line react/purity -- deletion times read as today or yesterday from the clock at each render
   const now = new Date()
   const itemCount = new Set(lines.map((line) => lineItem(line).id)).size
   const countText =

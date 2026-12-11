@@ -10,6 +10,7 @@
 /* The combining diacritical marks that act as accents, in their five
  * Unicode blocks. Other marks, such as Devanagari vowel signs or the kana
  * voicing marks, make another letter, so they stay. */
+// oxlint-disable-next-line no-misleading-character-class -- the class matches one code unit at a time; the rule reads an unassigned block end and the next block's first mark as one character
 const ACCENTS = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g
 
 /** `name` as lists sort and match it. It takes Unicode NFKD, removes the

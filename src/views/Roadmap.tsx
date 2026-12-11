@@ -947,6 +947,7 @@ function Roadmap({
     // move sets the start and recomputes the end; dragging the end is
     // overridden by the same recompute ("checked against the rest of the plan"),
     // unless the fit finds no end, when the drop keeps the end it dragged to
+    // oxlint-disable-next-line react/immutability -- commit runs when a drag ends, after the render that declares capacityFor
     const cap = capacityFor(it)
     if (sess && sess.issueId === id && sess.autoFit && autoFits(it) && load && cap !== null) {
       const fitted = autoFitEndWeek(load, fitTask(it, l.start), cap, P.TODAY_WEEK)
@@ -1152,6 +1153,7 @@ function Roadmap({
     }
   })()
   const planLoadRef = useRefR<LoadItem[] | null>(null)
+  // oxlint-disable-next-line react/immutability -- a ref; commit above reads it when a drag ends, so the rule sees it captured before useRef returns it
   planLoadRef.current = planLoad?.items ?? null
   // the projects of the owner's work, which the panel names (PlanCard), at
   // most the owner's open tasks' projects
