@@ -193,8 +193,9 @@ function Sidebar({
   const allOn = !inboxOpen && !syncOpen && projectsOpen
   const mineOn = !inboxOpen && !syncOpen && !projectsOpen && P.isMineScope(scope)
   const scopeOn = (id: string) => !syncOpen && !projectsOpen && scope === id
-  /* No rule down the rail's right edge (deviation #63), except in the flat
-     layout of No image (styles/flat.css). */
+  /* No rule down the rail's right edge (deviation #63). In the flat layout
+     of No image the edge of the sheet beside it divides them
+     (styles/flat.css). */
   return (
     <aside
       aria-label="Workspace navigation"
@@ -401,8 +402,8 @@ function TopBar({
   const badge = inboxBadge(P.inboxSummary)
 
   return (
-    /* no rule under it either (deviation #63), except in the flat layout of
-       No image (styles/flat.css) */
+    /* no rule under it either (deviation #63); in the flat layout of No
+       image the edge of the sheet below divides them (styles/flat.css) */
     <>
       {/* nothing at the right: creating a task belongs to the board itself
           (a status column's +, a side-board's +, an empty board's action), so

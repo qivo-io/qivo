@@ -1,17 +1,52 @@
 /* The flat layout of an account whose Canvas is No image, like Qivo Admin's:
-   the shell fills the window, both rails run down its left edge, and the top
-   bar and panels are plain surfaces separated by hairlines.
+   the shell fills the window, both rails run down its left edge, and the
+   rails and the top bar lie on the page background. The toolbar row and the
+   view sit on one sheet in the panel fill, and the panels inside it draw no
+   frame of their own: hairlines divide neighbours where a frame used to.
    AppearanceProvider and app.html's inline script set data-layout="flat".
    Phones keep their own layout. */
 @media not all and (max-width: 760px) {
-  /* :root, to beat Light's own panel shadow (tokens.css). */
+  /* :root, to beat Light's own panel shadow (tokens.css) and the Board's
+     frames (appearance.css). */
   :root[data-layout="flat"] {
     --sidebar-w: 256px;
     --workspace-panel-shadow: none;
+    /* the space between the sheet and the window's right and bottom edges */
+    --flat-sheet-gap: 8px;
+    --flat-sheet-line: 1px;
+    --flat-sheet-radius: var(--r-lg);
+    --board-body-frame: 1px solid transparent;
+    --board-heading-frame: 1px solid transparent;
+    /* the lane's own clip rounds the heading at rest, so it keeps the same
+       corners while it pins */
+    --board-heading-radius: var(--r-lg);
   }
   html[data-layout="flat"] .workspace-shell {
     max-width: none;
     margin-inline: 0;
+  }
+
+  /* A grid item over the toolbar row and the view, so the sheet follows
+     their rows without measuring them. */
+  html[data-layout="flat"] .workspace-shell::before {
+    content: "";
+    grid-column: 2;
+    grid-row: 2 / 4;
+    margin: 0 var(--flat-sheet-gap) var(--flat-sheet-gap) 0;
+    border: var(--flat-sheet-line) solid var(--border);
+    border-radius: var(--flat-sheet-radius);
+    background: var(--workspace-panel);
+    pointer-events: none;
+  }
+  /* Inside the sheet's line, so nothing a view scrolls paints over it. The
+     view's own overflow clip follows the sheet's lower corners. */
+  html[data-layout="flat"] .workspace-shell > :is(.workspace-toolbar, main) {
+    margin-inline: var(--flat-sheet-line) calc(var(--flat-sheet-gap) + var(--flat-sheet-line));
+  }
+  html[data-layout="flat"] .workspace-shell > main {
+    margin-bottom: calc(var(--flat-sheet-gap) + var(--flat-sheet-line));
+    border-radius: 0 0 calc(var(--flat-sheet-radius) - var(--flat-sheet-line))
+      calc(var(--flat-sheet-radius) - var(--flat-sheet-line));
   }
 
   /* Specific enough to beat the sidebar's padding in workspace.css. */
@@ -24,7 +59,6 @@
     padding: 0;
     gap: 0;
     border: 0;
-    border-right: 1px solid var(--border);
     border-radius: 0;
     background: var(--bg);
     box-shadow: none;
@@ -57,9 +91,31 @@
   html[data-layout="flat"] .settings-navigation > :first-child {
     padding-top: 10px;
   }
+  /* A row's "…" shows on the row under the pointer, with keyboard focus in
+     the row, while its menu is open and on the current row. Opacity alone
+     hides it, so Tab and a screen reader still reach it. A device that
+     cannot hover keeps it. */
+  @media (hover: hover) {
+    html[data-layout="flat"]
+      .planner-sidebar
+      :is([data-project-row], [data-subproject-row]):not(:hover, :focus-within, [data-on])
+      [data-row-menu]:not([aria-expanded="true"]) {
+      opacity: 0;
+    }
+  }
+  /* A sub-project's row, and so its highlight, starts where the tree line's
+     tick ends; its name stays where it was. */
+  html[data-layout="flat"] .planner-sidebar .planner-subproject {
+    width: calc(100% - 20px);
+    margin-left: 20px;
+    padding-left: 4px;
+  }
+  html[data-layout="flat"] .planner-sidebar .planner-subproject::before,
+  html[data-layout="flat"] .planner-sidebar .planner-subproject::after {
+    left: -8px;
+  }
 
   html[data-layout="flat"] .planner-topbar {
-    border-bottom: 1px solid var(--border);
     background: var(--bg);
   }
   html[data-layout="flat"] .planner-view-row {
@@ -79,8 +135,22 @@
     background: none;
     box-shadow: none;
   }
+  /* The toolbar row has no height of its own: a view's filter row keeps
+     12px above it, and a view without one keeps the 12px inside what it
+     scrolls (below), so its content scrolls up to the sheet's line instead
+     of vanishing 12px under it. A kept view's hidden row takes no room. */
   html[data-layout="flat"] .workspace-toolbar {
-    min-height: 12px;
+    min-height: 0;
+    margin-top: var(--flat-sheet-line);
+  }
+  html[data-layout="flat"] .workspace-toolbar > * {
+    margin-top: 12px;
+  }
+  html[data-layout="flat"]
+    .workspace-shell
+    > main
+    :is(.overview-view, .inbox-layout, [data-project-chooser]) {
+    padding-top: 12px;
   }
   html[data-layout="flat"]
     .workspace-toolbar
@@ -94,15 +164,32 @@
     justify-content: flex-start;
   }
 
-  /* Views that scroll as a page run to the window's bottom edge. */
+  /* Views that scroll as a page, the Inbox's panes and Settings' page run
+     to the sheet's bottom edge. Settings' page starts where it did below
+     the toolbar row and its frame. */
   html[data-layout="flat"]
     .planner-shell
     :is(
       [data-workspace-view="kanban"],
       [data-workspace-view="overview"],
-      [data-workspace-view="sync"]
+      [data-workspace-view="sync"],
+      .inbox-layout
     ) {
     margin-bottom: 0;
+  }
+  html[data-layout="flat"] .workspace-shell .settings-main,
+  html[data-layout="flat"] .workspace-shell > main .settings-content-frame {
+    padding-block: 0;
+  }
+  html[data-layout="flat"] .settings-content-scroll {
+    padding-bottom: 24px;
+  }
+  /* A spacer, not more padding: sticky rows count from the padding
+     (settings/DeletedItems.tsx). */
+  html[data-layout="flat"] .settings-content-scroll::before {
+    content: "";
+    display: block;
+    height: 20px;
   }
 
   html[data-layout="flat"] .directory-panel {
@@ -125,5 +212,69 @@
     width: calc(100% - 40px);
     max-width: 600px;
     margin: 0 20px 24px;
+  }
+
+  /* The panels take the sheet's fill. Their borders stay, transparent, so
+     nothing inside them moves. */
+  html[data-layout="flat"]
+    .workspace-shell
+    > main
+    :is(
+      .board-status-panel,
+      .board-empty-note,
+      .qivo-empty-state,
+      [data-ov-head],
+      .overview-section,
+      .settings-content-frame,
+      [data-roadmap-panel],
+      [data-split-strip],
+      [data-inbox-list],
+      .inbox-detail-frame,
+      .directory-panel,
+      .project-chooser
+    ) {
+    border-color: transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  html[data-layout="flat"] .workspace-shell > main .overview-section::after {
+    border-color: transparent;
+  }
+  html[data-layout="flat"] .workspace-shell > main :is(.board-status-panel, [data-ov-head]) {
+    border-bottom-color: var(--border);
+  }
+  html[data-layout="flat"] .workspace-shell > main [data-split-strip] {
+    border-top-color: var(--border);
+  }
+  html[data-layout="flat"] .workspace-shell > main .inbox-layout {
+    gap: 0;
+  }
+  /* The pane beside the Inbox's list runs its full height, also while it
+     only says that no message is open, so the hairline does. Stacked under
+     a narrow list, the hairline is its top edge. */
+  html[data-layout="flat"] .workspace-shell > main .inbox-detail-frame {
+    align-self: stretch;
+    border-left-color: var(--border);
+  }
+  html[data-layout="flat"] .workspace-shell > main .inbox-note {
+    align-self: flex-start;
+  }
+  @media (max-width: 1100px) {
+    html[data-layout="flat"] .workspace-shell > main .inbox-detail-frame {
+      border-left-color: transparent;
+      border-top-color: var(--border);
+    }
+  }
+
+  /* A Board's sub-project heading is a band across its columns, in the fill
+     of the Roadmap's group rows. The sheet is the lanes' fill, so the
+     Board's panel underlay paints nothing; its clipping still keeps cards
+     out of a pinned band's corners. */
+  html[data-layout="flat"] .workspace-shell > main .board-panel-heading {
+    background: var(--roadmap-group);
+  }
+  html[data-layout="flat"] .board-panel-material {
+    display: none;
   }
 }

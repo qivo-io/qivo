@@ -503,7 +503,7 @@ function LaneHeader({
     <div
       data-lane={proj?.id || `assignee:${owner || 'unassigned'}`}
       style={{
-        border: FRAME,
+        border: `var(--board-heading-frame, ${FRAME})`,
         borderRadius: `var(--board-heading-radius, ${PANEL_R}px ${PANEL_R}px 0 0)`,
         boxShadow: `0 -${PANEL_R}px 0 0 var(--board-pin-mask, var(--bg))`,
         top: stick,
@@ -1309,7 +1309,7 @@ function KanbanBoard({
                   <div>
                     <div
                       style={{
-                        border: FRAME,
+                        border: `var(--board-heading-frame, ${FRAME})`,
                         borderRadius: `var(--board-heading-radius, ${PANEL_R}px ${PANEL_R}px 0 0)`,
                         boxShadow: `0 -${CANVAS_PAD_T + PANEL_R}px 0 0 var(--board-pin-mask, var(--bg))`,
                         top: CANVAS_PAD_T,

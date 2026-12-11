@@ -119,3 +119,6 @@
   fill: none;
   stroke: var(--preview-border);
 }
+.theme-preview-band {
+  fill: var(--preview-band);
+}

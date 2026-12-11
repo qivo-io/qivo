@@ -96,17 +96,19 @@ function NoImagePreview({ mode }: { mode: AppearancePreferences['mode'] }) {
         focusable="false"
         className="block h-auto w-full bg-[var(--preview-background)]"
       >
-        <path className="theme-preview-rule" d="M40.5 0v108M40 14.5h152M0 95.5h40" />
+        <path className="theme-preview-rule" d="M0 95.5h40" />
         <rect className="theme-preview-heading" x="6" y="6" width="16" height="3" rx="1" />
         <path className="theme-preview-navigation" d="M6 22h28m-28 7h28m-28 7h28" />
         <circle className="theme-preview-avatar" cx="9" cy="102" r="2.5" />
         <rect className="theme-preview-title" x="46" y="6" width="44" height="3" />
-        {[46, 94.5, 143].map((x) => (
+        <rect className="theme-preview-panel" x="40.5" y="14.5" width="149" height="91" rx="3" />
+        <path className="theme-preview-rule" d="M46 27.5h138M92.5 38v40M138.5 38v40" />
+        <rect className="theme-preview-band" x="46" y="31" width="138" height="5" rx="1.5" />
+        {[46, 92, 138].map((x) => (
           <g key={x}>
-            <rect className="theme-preview-panel" x={x} y="20" width="43" height="82" rx="2" />
-            <rect className="theme-preview-title" x={x + 3} y="25" width="23" height="2" />
-            <rect className="theme-preview-task" x={x + 3} y="32" width="37" height="17" rx="1" />
-            <rect className="theme-preview-task" x={x + 3} y="53" width="37" height="17" rx="1" />
+            <rect className="theme-preview-title" x={x + 3} y="21" width="20" height="2" />
+            <rect className="theme-preview-task" x={x + 3} y="41" width="40" height="15" rx="1" />
+            <rect className="theme-preview-task" x={x + 3} y="60" width="40" height="15" rx="1" />
           </g>
         ))}
       </svg>
