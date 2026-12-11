@@ -209,6 +209,7 @@ export async function insertSeededFavorite(
     profile_id: a.seat.id,
     project_id: a.project.id,
     ...copiesOf(a.project),
+    // biome-ignore lint/complexity/useMathMinMax: the times are ISO strings, which Math.max turns into NaN
     created_at: a.seat.created_at > a.now ? a.seat.created_at : a.now,
   })
 }

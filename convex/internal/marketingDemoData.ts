@@ -3999,6 +3999,7 @@ export function northstarTaskTimes(
     issue.touchedDay === undefined
       ? now
       : marketingInstant(anchor, issue.touchedDay, DEMO_EVENT_TIME)
+  // biome-ignore lint/complexity/useMathMinMax: the instants are ISO strings, which Math.max turns into NaN
   return { created, updated: touched > status ? touched : status, done, review, status }
 }
 

@@ -104,6 +104,7 @@ export function lazyFromModule<Module extends object, Props extends object>(
     return { component, state }
   }
   let current = attempt()
+  // biome-ignore lint/correctness/noComponentHookFactories: callers make each view's component once, at module level, as with React.lazy
   return function Deferred(props: Props) {
     const loaded = load.peek()
     if (!loaded && current.state.refused && !codeWaits(status)) current = attempt()
