@@ -2589,6 +2589,14 @@ describe('what a timeout waited for', () => {
         ),
       ),
     ).toBe("waiting for getByRole('button'), element is not enabled")
+    // behind an open task window, as Playwright words it from 1.65
+    expect(
+      waitedFor(
+        timeout(
+          "locator.click: Timeout\n  - waiting for locator('[data-view-switch]')\n    - element is inert",
+        ),
+      ),
+    ).toBe("waiting for locator('[data-view-switch]'), element is inert")
   })
   it('takes nothing from a navigation, whose address can hold a secret, or from another error', () => {
     expect(
