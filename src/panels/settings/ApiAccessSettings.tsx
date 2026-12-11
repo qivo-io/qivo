@@ -63,7 +63,7 @@ import { ModalShell } from '../Modals'
 import { DemoCapabilityNotice } from './controls'
 
 /* Column widths, shared by the headings and every row. The columns need
-   about 640px, so in a narrower list a container query in
+   about 720px, so in a narrower list a container query in
    styles/mobile-settings.css hides the headings and cells and each row's
    summary line says the same. */
 const PERSON_COL = 'w-[140px]'
@@ -906,22 +906,29 @@ function CredentialRow({
           <Icon name={KIND_ICON[row.table]} size={16} color="var(--text-2)" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-base font-semibold text-text-1">{row.name}</div>
-            <div className="flex min-w-0 items-baseline gap-[7px] text-xs">
+            {/* The state, kind and prefix wrap onto another line where one
+                does not hold them. The state is never cut short, since it
+                says why the credential does not work; the prefix is. */}
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-[7px] text-xs">
               {tag && (
                 <span
                   data-api-credential-state={row.state}
                   className={cn(
-                    'shrink-0 font-bold whitespace-nowrap',
+                    'min-w-0 font-bold',
                     row.state === 'inactive' ? 'text-text-2' : 'text-danger',
                   )}
                 >
                   {tag}
                 </span>
               )}
-              <span data-api-credential-kind="" className="shrink-0 whitespace-nowrap text-text-2">
+              <span data-api-credential-kind="" className="min-w-0 text-text-2">
                 {KIND_LABEL[row.table]}
               </span>
-              {prefix && <span className="truncate font-mono text-text-2">{prefix}</span>}
+              {prefix && (
+                <span className="min-w-12 flex-1 basis-0 truncate font-mono text-text-2">
+                  {prefix}
+                </span>
+              )}
             </div>
             {/* the narrow list's stand-in for the columns */}
             <div data-api-credential-summary="" className="text-xs text-text-2">

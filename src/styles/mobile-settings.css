@@ -22,16 +22,18 @@
   }
 }
 
-/* The API access columns need about 640px. A narrower list (a tablet or a
-   phone) hides them, and each row says its owner, access, last use and
-   calls in a line under its name and kind instead. */
+/* The API access columns need about 720px, where a credential's longest
+   state and its kind still share the line under its name. A narrower list
+   (a tablet, a phone or a small window) hides them, and each row says its
+   owner, access, last use and calls in a line under its name and kind
+   instead. */
 [data-api-credential-summary] {
   display: none;
 }
 [data-api-access-list] {
   container: api-access / inline-size;
 }
-@container api-access (max-width: 640px) {
+@container api-access (max-width: 720px) {
   :is([data-api-access-columns], [data-api-credential-cell]) {
     display: none;
   }
