@@ -41,8 +41,8 @@ export function NoticeCard({
   actions?: ReactNode
   about?: string
 }) {
-  const [hidden, hide] = useHiddenNotice(about ?? '')
-  if (about !== undefined && hidden) return null
+  const [hidden, hide] = useHiddenNotice(about === undefined ? [] : [about])
+  if (hidden) return null
   return (
     <div
       data-snapshot-notice={kind}

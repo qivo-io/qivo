@@ -5,6 +5,7 @@ import {
   createAppUpdateMonitor,
   UPDATE_CHECK_MS,
   UPDATE_WAKE_MS,
+  updateNoticeHolds,
   updateNoticeTopic,
 } from '../lib/appUpdates'
 import { floatSlot } from '../lib/floatStack'
@@ -14,11 +15,19 @@ import { isUpdateBlocked, subscribeUpdateSafety } from '../lib/updateSafety'
 import { HideNoticeButton } from './NoticeCard'
 import { Button } from './ui/button'
 
+const LINES: Record<ReturnType<typeof updateNoticeTopic>, string> = {
+  updating: 'Updating Qivo…',
+  offline: 'The update waits until the connection is back.',
+  edits: 'Finish or discard your edits. Qivo will update when you’re ready.',
+  updateNow: 'Select Update now to update Qivo.',
+  soon: 'Qivo will update automatically in a moment.',
+}
+
 export function AppUpdates() {
   const [state, setState] = useState<AppUpdateState | null>(null)
   const topic = state?.available ? updateNoticeTopic(state) : null
-  const [hidden, hide] = useHiddenNotice(topic ?? '')
-  const hideable = topic === 'waits' || topic === 'offline'
+  const [hidden, hide] = useHiddenNotice(state?.available ? updateNoticeHolds(state) : [])
+  const hideable = topic === 'offline' || topic === 'edits'
   const monitorRef = useRef<ReturnType<typeof createAppUpdateMonitor> | null>(null)
 
   // The Electron shell owns downloading and installing native updates. Keep
@@ -182,7 +191,7 @@ export function AppUpdates() {
   // toasts (lib/floatStack).
   return createPortal(
     <div aria-live="polite" aria-atomic="true">
-      {state?.available && !(hideable && hidden) && (
+      {state && topic && !hidden && (
         <div
           data-app-update
           data-floating-surface
@@ -194,17 +203,7 @@ export function AppUpdates() {
         >
           <div className="min-w-0 flex-1 basis-60 text-sm">
             <div className="font-semibold">A new version of Qivo is ready</div>
-            <div className="mt-1 text-muted-foreground">
-              {state.reloading
-                ? 'Updating Qivo…'
-                : state.blocked
-                  ? 'Finish or discard your edits. Qivo will update when you’re ready.'
-                  : state.offline
-                    ? 'The update waits until the connection is back.'
-                    : state.automaticPaused
-                      ? 'Select Update now to update Qivo.'
-                      : 'Qivo will update automatically in a moment.'}
-            </div>
+            <div className="mt-1 text-muted-foreground">{LINES[topic]}</div>
           </div>
           <Button
             variant="outline"

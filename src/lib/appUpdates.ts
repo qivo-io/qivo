@@ -36,20 +36,30 @@ export const UPDATE_FRESH_MS = 30_000
 export const UPDATE_RETRY_MS = 60_000
 export const UPDATE_RELOAD_KEY = 'qivo:update-reload'
 
-/** What the update notice reports, which decides when a hidden notice shows
-    again (lib/hiddenNotice). `waits` holds while the update waits for the
-    person, to finish their edits or to select Update now, whichever the
-    notice asks, because a press or a focused field holds the update too and
-    must not bring the notice back. Only `waits` and `offline` last, so only
-    they can be hidden; `soon` reloads once the page has been quiet for
-    UPDATE_QUIET_MS. */
+/** What the update notice says, which also decides whether it can be
+    hidden and for how long (lib/hiddenNotice). While Qivo is offline it
+    says so, also during an edit, because the update cannot go ahead either
+    way. */
 export function updateNoticeTopic(
   state: AppUpdateState,
-): 'updating' | 'offline' | 'waits' | 'soon' {
+): 'updating' | 'offline' | 'edits' | 'updateNow' | 'soon' {
   if (state.reloading) return 'updating'
   if (state.offline) return 'offline'
-  if (state.blocked || state.automaticPaused) return 'waits'
+  if (state.blocked) return 'edits'
+  if (state.automaticPaused) return 'updateNow'
   return 'soon'
+}
+
+/** What a hidden update notice waits out, in updateNoticeTopic's order:
+    the connection and the edits, each while it holds. The notice can be
+    hidden while it says one of them, and shows again once the one it said
+    when hidden ends. A press or a focused field counts as an edit while it
+    lasts. */
+export function updateNoticeHolds(state: AppUpdateState): ('offline' | 'edits')[] {
+  const holds: ('offline' | 'edits')[] = []
+  if (state.offline) holds.push('offline')
+  if (state.blocked) holds.push('edits')
+  return holds
 }
 
 export function createAppUpdateMonitor(options: Options) {

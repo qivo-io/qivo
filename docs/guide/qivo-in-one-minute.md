@@ -96,10 +96,11 @@ updates too, though a tab you cannot see may do so only when you return to
 it.
 
 **Update now** becomes available when it is safe to update and keeps the
-current address. While the update waits for you or for the connection,
-**Hide notice** hides the notice. It comes back when the connection drops
-or returns, and when your work is finished and Qivo is about to update by
-itself.
+current address. While you are offline the notice says the update waits for
+the connection, also while you edit. While the notice says the update waits
+for the connection or for your edits, **Hide notice** hides it. It comes back
+once that wait is over: when the connection is back, or when your work is
+finished.
 
 Shortly after your workspace opens, Qivo downloads every view and dialog, so
 they still open if the connection drops later. One you open while the
