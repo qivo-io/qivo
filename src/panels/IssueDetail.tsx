@@ -161,6 +161,10 @@ const RESTORE_TO_CHANGE = 'Restore this task to change it'
    project, as Edit on one of them adds or removes a link
    (convex/model/issues.ts linkAccess). */
 const NEEDS_EDIT_ON_EITHER = "Needs User or Lead access to either task's project"
+/* Why Link task is off while Qivo holds no answer on whether the person
+   edits another project (P.editsSomeProject null), which promises nothing,
+   as that answer may be that they edit none. */
+const EDITS_UNKNOWN = 'Not available while Qivo cannot tell which projects you can edit'
 
 /** Whether the store's level agrees that the caller writes in project
     `id`, for a control a task's answer gives Edit: the store's level where
@@ -2525,9 +2529,16 @@ function IssueDetail({
   const canUnlink = (row: RelatedTaskVM) => current && !waits(linked) && linkEditor(row)
   // why a link control is off where roTip asks Edit on this task's project,
   // which a link does not need with Edit on the other task's project
-  // (`editsOther`), so the control then waits for a current read
-  const linkOffTip = (editsOther: boolean) =>
-    roTip !== NEEDS_EDIT_ACCESS ? roTip : editsOther ? WAITS_FOR_CHECK : NEEDS_EDIT_ON_EITHER
+  // (`editsOther`), so the control then waits for a current read; null
+  // while Qivo does not know whether they have it
+  const linkOffTip = (editsOther: boolean | null) =>
+    roTip !== NEEDS_EDIT_ACCESS
+      ? roTip
+      : editsOther === null
+        ? EDITS_UNKNOWN
+        : editsOther
+          ? WAITS_FOR_CHECK
+          : NEEDS_EDIT_ON_EITHER
   const canDetach = (row: RelatedTaskVM) => current && !waits(subtasks) && rowEditor(row)
   // the links the picker lists, those the person could take off in any
   // state of the window's read, so a picker opened while that read fails
@@ -4555,7 +4566,7 @@ function IssueDetail({
                                     ? WAITS_FOR_SAVE
                                     : canLinkAny
                                       ? noLink || 'Link task'
-                                      : linkOffTip(P.editsSomeProject(it.org) === true)
+                                      : linkOffTip(P.editsSomeProject(it.org))
                                 }
                                 disabled={!canLinkAny || !!noLink}
                                 onClick={() => openPickerUnder(linkSecRef, setLinkAnchor, 340)}

@@ -59,6 +59,7 @@ const AT = '2026-09-14T08:00:00.000Z'
 const WAITS_FOR_CHECK = 'Available once Qivo can check this task for changes'
 const FAMILY_UNKNOWN = 'Not available while Qivo cannot read every subtask of this task'
 const NEEDS_EDIT = 'Needs User or Lead access to this project'
+const EDITS_UNKNOWN = 'Not available while Qivo cannot tell which projects you can edit'
 const STALE_SAVE =
   "Couldn't save yet. Saving is available once Qivo can check this task for changes."
 
@@ -858,9 +859,16 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     }
     // Link task waits for the first batch of the sub-projects the person
     // may add tasks to in the task's organization (projectNav.targets),
-    // and is offered once it holds a row
+    // says a link needs Edit on either task once that batch ends empty, and
+    // is offered once it holds a row
     expect(relationButtons()[2]?.disabled).toBe(true)
+    expect(await hintOf(relationButtons()[2])).toBe(EDITS_UNKNOWN)
     expect(one('projectNav:targets').args).toEqual({ org_id: snap.orgs[0].id })
+    await answer('projectNav:targets', { state: 'ok', rows: [], next: null, stopped: false })
+    expect(relationButtons()[2]?.disabled).toBe(true)
+    expect(await hintOf(relationButtons()[2])).toBe(
+      "Needs User or Lead access to either task's project",
+    )
     await answer('projectNav:targets', {
       state: 'ok',
       rows: [
