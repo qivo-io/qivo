@@ -20,7 +20,14 @@ export function SavePauseNotice({ status = syncStatus }: { status?: SyncStatus }
   // so a screen reader hears it even over a dialog.
   return createPortal(
     <div aria-live="polite">
-      {pause && words && <NoticeCard kind={pause.kind} title={words.title} line={words.line} />}
+      {pause && words && (
+        <NoticeCard
+          kind={pause.kind}
+          title={words.title}
+          line={words.line}
+          about={`pause:${pause.kind}`}
+        />
+      )}
     </div>,
     floatSlot('snapshot'),
   )

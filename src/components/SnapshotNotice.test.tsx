@@ -202,6 +202,24 @@ describe('SnapshotNotice', () => {
     expect(shown()?.textContent).toContain('You no longer have access to this workspace')
   })
 
+  it('keeps a hidden trouble notice hidden while the same trouble lasts', async () => {
+    await failWith(new Error('Server Error'))
+    await act(async () => button('Hide notice')?.click())
+    expect(shown()).toBeNull()
+    expect(document.querySelector('[data-float-slot="snapshot"] [aria-live]')).not.toBeNull()
+    await failWith(new Error('Server Error'))
+    expect(store.P.snapshotTrouble()?.kind).toBe('failed')
+    expect(shown()).toBeNull()
+  })
+
+  it('shows a hidden trouble notice again when it becomes another trouble', async () => {
+    await failWith(new Error('Server Error'))
+    await act(async () => button('Hide notice')?.click())
+    expect(shown()).toBeNull()
+    await failWith(new ConvexError({ code: 'forbidden', message: 'not signed in' }))
+    expect(shown()?.dataset.snapshotNotice).toBe('signed_out')
+  })
+
   it('tries again through the store and holds the button while it runs', async () => {
     await failWith(new Error('Server Error'))
     const retry = vi.spyOn(store.P, 'retrySnapshot')
@@ -237,8 +255,9 @@ describe('SnapshotNotice while Qivo cannot save', () => {
       'Editing is paused until the connection is back. 1 change made before the connection dropped will save when it is back. Keep Qivo open until then.',
     )
     expect(shown()?.closest('[aria-live="polite"]')).not.toBeNull()
-    // nothing hides it while editing is paused
-    expect(document.querySelectorAll('[data-snapshot-notice] button')).toHaveLength(0)
+    expect(
+      [...document.querySelectorAll('[data-snapshot-notice] button')].map((b) => b.textContent),
+    ).toEqual(['Hide notice'])
   })
 
   it('puts snapshot trouble before the connection, and the connection before the crash note', async () => {

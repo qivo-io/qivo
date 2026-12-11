@@ -36,6 +36,20 @@ export const UPDATE_FRESH_MS = 30_000
 export const UPDATE_RETRY_MS = 60_000
 export const UPDATE_RELOAD_KEY = 'qivo:update-reload'
 
+/** What the update notice reports, which decides when a hidden notice shows
+    again (lib/hiddenNotice). `waits` holds while the update waits for the
+    person, to finish their edits or to select Update now, whichever the
+    notice asks, because a press or a focused field holds the update too and
+    must not bring the notice back. Only `waits` and `offline` last, so only
+    they can be hidden; `soon` reloads once the page has been quiet for
+    UPDATE_QUIET_MS. */
+export function updateNoticeTopic(state: AppUpdateState): 'updating' | 'offline' | 'waits' | 'soon' {
+  if (state.reloading) return 'updating'
+  if (state.offline) return 'offline'
+  if (state.blocked || state.automaticPaused) return 'waits'
+  return 'soon'
+}
+
 export function createAppUpdateMonitor(options: Options) {
   const now = options.now ?? Date.now
   let target: string | null = null

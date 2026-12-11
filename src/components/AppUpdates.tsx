@@ -1,4 +1,3 @@
-import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -6,15 +5,20 @@ import {
   createAppUpdateMonitor,
   UPDATE_CHECK_MS,
   UPDATE_WAKE_MS,
+  updateNoticeTopic,
 } from '../lib/appUpdates'
 import { floatSlot } from '../lib/floatStack'
+import { useHiddenNotice } from '../lib/hiddenNotice'
 import { reloadPage } from '../lib/pageHistory'
 import { isUpdateBlocked, subscribeUpdateSafety } from '../lib/updateSafety'
+import { HideNoticeButton } from './NoticeCard'
 import { Button } from './ui/button'
 
 export function AppUpdates() {
   const [state, setState] = useState<AppUpdateState | null>(null)
-  const [noticeHidden, setNoticeHidden] = useState(false)
+  const topic = state?.available ? updateNoticeTopic(state) : null
+  const [hidden, hide] = useHiddenNotice(topic ?? '')
+  const hideable = topic === 'waits' || topic === 'offline'
   const monitorRef = useRef<ReturnType<typeof createAppUpdateMonitor> | null>(null)
 
   // The Electron shell owns downloading and installing native updates. Keep
@@ -27,12 +31,6 @@ export function AppUpdates() {
     publish()
     return subscribeUpdateSafety(publish)
   }, [])
-
-  useEffect(() => {
-    // Hiding a notice makes room for the editor. Once work finishes, show
-    // the imminent update again; the queued version and safety leases persist.
-    if (!state?.available || !state.blocked) setNoticeHidden(false)
-  }, [state?.available, state?.blocked])
 
   useEffect(() => {
     // Vite HMR owns development reloads. The build ID and manifest belong to
@@ -184,7 +182,7 @@ export function AppUpdates() {
   // toasts (lib/floatStack).
   return createPortal(
     <div aria-live="polite" aria-atomic="true">
-      {state?.available && !noticeHidden && (
+      {state?.available && !(hideable && hidden) && (
         <div
           data-app-update
           data-floating-surface
@@ -215,17 +213,7 @@ export function AppUpdates() {
           >
             Update now
           </Button>
-          {state.blocked && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ml-auto gap-1"
-              onClick={() => setNoticeHidden(true)}
-            >
-              <X size={14} aria-hidden="true" />
-              Hide notice
-            </Button>
-          )}
+          {hideable && <HideNoticeButton className="ml-auto" onHide={hide} />}
         </div>
       )}
     </div>,

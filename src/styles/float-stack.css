@@ -87,13 +87,18 @@
     left: var(--sidebar-w);
   }
 }
-/* Phones keep the column above the bottom navigation, at the window's full
-   width, so the page header and the top row of a full-screen window, with
-   its Back button, stay free. */
+/* Phones keep the column at the bottom, at the window's full width, so the
+   page header and the top row of a full-screen window, with its Back
+   button, stay free. Beside a workspace it stays above the bottom
+   navigation; without one, as on the sign-in screens and in the operator
+   console, there is none to keep clear. */
 @media (max-width: 760px) {
   .float-stack {
     padding-top: max(16px, env(safe-area-inset-top));
     padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  html:not([data-workspace-shell]) .float-stack {
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
   .float-stack .planner-toast-host > * {
     max-width: 100%;
