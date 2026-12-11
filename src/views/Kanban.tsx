@@ -1555,6 +1555,10 @@ function KanbanBoard({
               <div
                 key={lane.key}
                 data-swimlane-panel={headed(lane) ? '' : undefined}
+                // the flat layout draws no empty lane without a heading (styles/flat.css)
+                data-lane-empty={
+                  laneCells[li].every((cell) => cell.items.length === 0) ? '' : undefined
+                }
                 style={{ borderRadius: fused ? foot : PANEL_R }}
                 className="board-lane [overflow:clip] [box-shadow:var(--qivo-shadow-card)]"
               >

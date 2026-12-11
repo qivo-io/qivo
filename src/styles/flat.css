@@ -103,16 +103,20 @@
       opacity: 0;
     }
   }
-  /* A sub-project's row, and so its highlight, starts where the tree line's
-     tick ends; its name stays where it was. */
+  /* A sub-project's row, and so its highlight, starts right of the tree
+     line, and its name keeps a project row's space to the highlight's edge.
+     The tick stops short of the highlight. */
   html[data-layout="flat"] .planner-sidebar .planner-subproject {
     width: calc(100% - 20px);
     margin-left: 20px;
-    padding-left: 4px;
+    padding-left: 8px;
   }
   html[data-layout="flat"] .planner-sidebar .planner-subproject::before,
   html[data-layout="flat"] .planner-sidebar .planner-subproject::after {
     left: -8px;
+  }
+  html[data-layout="flat"] .planner-sidebar .planner-subproject::after {
+    width: 6px;
   }
 
   html[data-layout="flat"] .planner-topbar {
@@ -136,9 +140,9 @@
     box-shadow: none;
   }
   /* The toolbar row has no height of its own: a view's filter row keeps
-     12px above it, and a view without one keeps the 12px inside what it
-     scrolls (below), so its content scrolls up to the sheet's line instead
-     of vanishing 12px under it. A kept view's hidden row takes no room. */
+     12px above it, and a view without one keeps the 12px inside its content
+     (below), so what it scrolls runs up to the sheet's line instead of
+     vanishing 12px under it. A kept view's hidden row takes no room. */
   html[data-layout="flat"] .workspace-toolbar {
     min-height: 0;
     margin-top: var(--flat-sheet-line);
@@ -146,10 +150,7 @@
   html[data-layout="flat"] .workspace-toolbar > * {
     margin-top: 12px;
   }
-  html[data-layout="flat"]
-    .workspace-shell
-    > main
-    :is(.overview-view, .inbox-layout, [data-project-chooser]) {
+  html[data-layout="flat"] .workspace-shell > main :is(.overview-view, [data-project-chooser]) {
     padding-top: 12px;
   }
   html[data-layout="flat"]
@@ -250,18 +251,36 @@
   html[data-layout="flat"] .workspace-shell > main .inbox-layout {
     gap: 0;
   }
+  /* The Inbox keeps the 12px inside its two panes, so the hairline between
+     them runs the sheet's full height. */
+  html[data-layout="flat"] .workspace-shell > main [data-inbox-list] {
+    padding-top: 12px;
+  }
   /* The pane beside the Inbox's list runs its full height, also while it
-     only says that no message is open, so the hairline does. Stacked under
-     a narrow list, the hairline is its top edge. */
+     only says that no message is open, so the hairline does. It drops its
+     top and bottom borders, whose corners would dim the hairline's ends
+     where they meet the sheet's line, and its padding keeps their 1px.
+     Stacked under a narrow list, the hairline is its top edge, and the 12px
+     go back above the list, which stays as tall as before. */
   html[data-layout="flat"] .workspace-shell > main .inbox-detail-frame {
     align-self: stretch;
+    padding-top: 13px;
+    border-block-width: 0;
     border-left-color: var(--border);
   }
   html[data-layout="flat"] .workspace-shell > main .inbox-note {
     align-self: flex-start;
   }
   @media (max-width: 1100px) {
+    html[data-layout="flat"] .workspace-shell > main .inbox-layout {
+      padding-top: 12px;
+    }
+    html[data-layout="flat"] .workspace-shell > main [data-inbox-list] {
+      padding-top: 0;
+    }
     html[data-layout="flat"] .workspace-shell > main .inbox-detail-frame {
+      padding-top: 0;
+      border-block-width: 1px;
       border-left-color: transparent;
       border-top-color: var(--border);
     }
@@ -275,6 +294,15 @@
     background: var(--roadmap-group);
   }
   html[data-layout="flat"] .board-panel-material {
+    display: none;
+  }
+  /* Without a frame, an empty lane without a heading would be bare column
+     rules under the status row. It holds no card to drag, so it goes, and a
+     note that nothing matches sits under the status row. */
+  html[data-layout="flat"]
+    .workspace-shell
+    > main
+    .board-lane[data-lane-empty]:not([data-swimlane-panel]) {
     display: none;
   }
 }
