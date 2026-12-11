@@ -58,7 +58,8 @@ type Live = {
 const AT = '2026-09-14T08:00:00.000Z'
 const WAITS_FOR_CHECK = 'Available once Qivo can check this task for changes'
 const FAMILY_UNKNOWN = 'Not available while Qivo cannot read every subtask of this task'
-const READ_ONLY = 'Read-only project access'
+const NEEDS_EDIT = 'Needs User or Lead access to this project'
+const EDITS_UNKNOWN = 'Not available while Qivo cannot tell which projects you can edit'
 const STALE_SAVE =
   "Couldn't save yet. Saving is available once Qivo can check this task for changes."
 
@@ -854,13 +855,20 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     const [parent, subtask, link] = relationButtons()
     for (const control of [parent, subtask]) {
       expect(control?.disabled, control?.getAttribute('aria-label') ?? '').toBe(true)
-      expect(await hintOf(control)).toBe(READ_ONLY)
+      expect(await hintOf(control)).toBe(NEEDS_EDIT)
     }
     // Link task waits for the first batch of the sub-projects the person
     // may add tasks to in the task's organization (projectNav.targets),
-    // and is offered once it holds a row
+    // says a link needs Edit on either task once that batch ends empty, and
+    // is offered once it holds a row
     expect(relationButtons()[2]?.disabled).toBe(true)
+    expect(await hintOf(relationButtons()[2])).toBe(EDITS_UNKNOWN)
     expect(one('projectNav:targets').args).toEqual({ org_id: snap.orgs[0].id })
+    await answer('projectNav:targets', { state: 'ok', rows: [], next: null, stopped: false })
+    expect(relationButtons()[2]?.disabled).toBe(true)
+    expect(await hintOf(relationButtons()[2])).toBe(
+      "Needs User or Lead access to either task's project",
+    )
     await answer('projectNav:targets', {
       state: 'ok',
       rows: [
@@ -1003,7 +1011,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
       comments: [comment('c-1', FAR_RO, 'mira', 'Mine'), comment('c-2', FAR_RO, 'leo', 'Theirs')],
       earlier: false,
     })
-    expect(await hintOf(field('Priority'))).toBe(READ_ONLY)
+    expect(await hintOf(field('Priority'))).toBe(NEEDS_EDIT)
     // the Roadmap opens a task of a project the person views
     const roadmap = document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]')
     expect(roadmap?.disabled).toBe(false)
@@ -1548,7 +1556,7 @@ describe('the archived task window', { timeout: 30_000 }, () => {
       'QN-40 was archived. Someone who can edit its project can restore it from Archived tasks.',
     )
     expect(buttonNamed('Restore')).toBeUndefined()
-    expect(await hintOf(field('Priority'))).toBe(READ_ONLY)
+    expect(await hintOf(field('Priority'))).toBe(NEEDS_EDIT)
   })
 
   it("says an archived group's Progress, Remaining and Plan are unknown", async () => {
@@ -1741,7 +1749,7 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     await pickersAnswer()
     await openShown('01000000-0000-4000-8000-000000000031')
     expect(field('Assignee')?.disabled).toBe(true)
-    expect(await hintOf(field('Assignee'))).toBe(READ_ONLY)
+    expect(await hintOf(field('Assignee'))).toBe(NEEDS_EDIT)
     await faces()
     expect(fieldName('Assignee')).toBe('Leo Park')
     const named = byIds().length
@@ -2088,6 +2096,6 @@ describe('the task window on a task whose project the workspace does not hold', 
     await answer('snapshot:threadComments', { comments: [], earlier: false })
     expect(P.projectState('lab-work')).toBe('loading')
     expect(field('Priority')?.disabled).toBe(true)
-    expect(await hintOf(field('Priority'))).toBe(READ_ONLY)
+    expect(await hintOf(field('Priority'))).toBe(NEEDS_EDIT)
   })
 })

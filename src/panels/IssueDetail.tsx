@@ -96,8 +96,8 @@ import {
   type CommentsFailure,
   type CommentVM,
   type IssueVM,
+  NEEDS_EDIT_ACCESS,
   P,
-  READ_ONLY_PROJECT,
   type RelatedTaskVM,
   type SectionAttachmentVM,
   type SectionName,
@@ -157,8 +157,14 @@ function EditorSlot({ fallback, children }: { fallback: ReactNode; children: Rea
 /* Why the fields of an archived task the window shows read-only are off,
    for someone who could restore it. */
 const RESTORE_TO_CHANGE = 'Restore this task to change it'
-/* Why a control is off for someone who can only read the project. */
-const READ_ONLY = READ_ONLY_PROJECT
+/* Why a link control is off for someone without Edit on either task's
+   project, as Edit on one of them adds or removes a link
+   (convex/model/issues.ts linkAccess). */
+const NEEDS_EDIT_ON_EITHER = "Needs User or Lead access to either task's project"
+/* Why Link task is off while Qivo holds no answer on whether the person
+   edits another project (P.editsSomeProject null), which promises nothing,
+   as that answer may be that they edit none. */
+const EDITS_UNKNOWN = 'Not available while Qivo cannot tell which projects you can edit'
 
 /** Whether the store's level agrees that the caller writes in project
     `id`, for a control a task's answer gives Edit: the store's level where
@@ -194,9 +200,9 @@ function MiniIssueRow({
   task: RelatedTaskVM
   onOpen: (id: string) => void
   relation?: { label: string; glyph: string; completedLabel?: string }
-  // disabled when the server would refuse the removal for read-only access,
-  // with `hint` saying why when it is another reason, and `busy` while its
-  // write is on its way, so a second press sends nothing
+  // disabled when the server would refuse the removal, with `hint` saying
+  // why, NEEDS_EDIT_ACCESS without one, and `busy` while its write is on
+  // its way, so a second press sends nothing
   remove?: {
     label: string
     onClick: () => void
@@ -254,7 +260,7 @@ function MiniIssueRow({
           size="icon"
           className="task-related-remove mr-1 h-control-sm w-control-sm shrink-0"
           aria-label={remove.label}
-          title={remove.disabled ? (remove.hint ?? READ_ONLY) : remove.label}
+          title={remove.disabled ? (remove.hint ?? NEEDS_EDIT_ACCESS) : remove.label}
           disabled={remove.disabled}
           aria-busy={remove.busy || undefined}
           {...(remove.busy ? { 'data-remove-busy': '' } : {})}
@@ -2359,8 +2365,8 @@ function IssueDetail({
       : it && answerEditor && archived
         ? RESTORE_TO_CHANGE
         : it && answerLevel !== null && !answerEditor
-          ? READ_ONLY
-          : ((it && P.writeNote(it.project)) ?? READ_ONLY)
+          ? NEEDS_EDIT_ACCESS
+          : ((it && P.writeNote(it.project)) ?? NEEDS_EDIT_ACCESS)
   // The phone's Activity view keeps the two frequent edits within reach.
   // Details uses the same controls, with the same choices and access checks.
   // Pause / Resume is the last row of the status menu: a pause is a state of
@@ -2521,6 +2527,18 @@ function IssueDetail({
     section.state === 'failed' || section.state === 'retrying'
   const linkEditor = (row: RelatedTaskVM) => canRelate || rowEditor(row)
   const canUnlink = (row: RelatedTaskVM) => current && !waits(linked) && linkEditor(row)
+  // why a link control is off where roTip asks Edit on this task's project,
+  // which a link does not need with Edit on the other task's project
+  // (`editsOther`), so the control then waits for a current read; null
+  // while Qivo does not know whether they have it
+  const linkOffTip = (editsOther: boolean | null) =>
+    roTip !== NEEDS_EDIT_ACCESS
+      ? roTip
+      : editsOther === null
+        ? EDITS_UNKNOWN
+        : editsOther
+          ? WAITS_FOR_CHECK
+          : NEEDS_EDIT_ON_EITHER
   const canDetach = (row: RelatedTaskVM) => current && !waits(subtasks) && rowEditor(row)
   // the links the picker lists, those the person could take off in any
   // state of the window's read, so a picker opened while that read fails
@@ -4548,7 +4566,7 @@ function IssueDetail({
                                     ? WAITS_FOR_SAVE
                                     : canLinkAny
                                       ? noLink || 'Link task'
-                                      : roTip
+                                      : linkOffTip(P.editsSomeProject(it.org))
                                 }
                                 disabled={!canLinkAny || !!noLink}
                                 onClick={() => openPickerUnder(linkSecRef, setLinkAnchor, 340)}
@@ -4576,8 +4594,8 @@ function IssueDetail({
                                       hint: current
                                         ? waits(linked)
                                           ? WAITS_FOR_CHECK
-                                          : undefined
-                                        : roTip,
+                                          : NEEDS_EDIT_ON_EITHER
+                                        : linkOffTip(rowEditor(row)),
                                       busy: removing.has(row.uuid),
                                     }}
                                   />

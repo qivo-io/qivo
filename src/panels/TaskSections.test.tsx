@@ -677,7 +677,32 @@ describe("the task window's sections", { timeout: 20_000 }, () => {
       level: 'viewer',
     })
     expect(removeOf()?.disabled).toBe(true)
-    expect(await hintOf(removeOf())).toBe('Read-only project access')
+    expect(await hintOf(removeOf())).toBe('Needs User or Lead access to this project')
+  })
+
+  it('lets a Viewer take off a link to a task they can edit, and says a link needs Edit on either task', async () => {
+    const next = fixture()
+    next.issues.push(task('guide', 33, { title: 'Proofread the guide', project_id: 'manuals' }))
+    await load(next)
+    // Mira views Manuals, where the open task lives, and leads Work
+    await openTask('manual')
+    await answer('taskWindow:task', { ...taskAnswer([], true, 'manual'), level: 'viewer' })
+    await answer(
+      'taskWindow:links',
+      linksAnswer(
+        [link('link-work', 'manual', 'other'), link('link-manuals', 'manual', 'guide')],
+        [short(row('other')), short(row('guide'))],
+      ),
+    )
+    const removeOf = (handle: string) =>
+      section('links').querySelector<HTMLButtonElement>(
+        `[data-related-task="${handle}"] .task-related-remove`,
+      )
+    expect(removeOf('QN-31')?.disabled).toBe(false)
+    expect(removeOf('QN-33')?.disabled).toBe(true)
+    expect(await hintOf(removeOf('QN-33'))).toBe(
+      "Needs User or Lead access to either task's project",
+    )
   })
 
   it('reads each link from the open task, and in the past tense for a Done task', async () => {

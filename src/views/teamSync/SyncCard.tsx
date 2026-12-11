@@ -53,7 +53,13 @@ import { useMenuBackLayer, useMobileBackLayer } from '@/lib/useMobile'
 import { usePopoverShown } from '@/lib/usePopoverShown'
 import { cn } from '@/lib/utils'
 import { fmtHours } from '@/lib/workload'
-import { type IssueVM, type OwnerChoice, type OwnerChoices, P } from '@/store/planner'
+import {
+  type IssueVM,
+  NEEDS_EDIT_ACCESS,
+  type OwnerChoice,
+  type OwnerChoices,
+  P,
+} from '@/store/planner'
 import type { StoreVersion } from '@/store/updates'
 import { LIMITS } from '../../../convex/lib/limits'
 import { DelayBanner } from '../kanbanCards'
@@ -109,9 +115,6 @@ function useCardScope(ctx: PageCtx, uuid: string) {
   }, [cards, scope, uuid, owner])
   return scope
 }
-
-/* The task window's words for every control a read-only viewer finds off. */
-const READ_ONLY = 'Read-only project access'
 
 const firstName = (name: string) => name.split(' ')[0]
 
@@ -653,7 +656,7 @@ export function MentionCtl({
           data-sync-mention={it.id}
           data-popover-shown={shown.shown || undefined}
           disabled={!canWrite}
-          title={canWrite ? 'Mention someone on this task' : READ_ONLY}
+          title={canWrite ? 'Mention someone on this task' : NEEDS_EDIT_ACCESS}
           aria-label="Mention someone on this task"
           className={cn(
             'w-control-sm h-control-sm shrink-0 text-text-3 hover:text-text-1',
@@ -852,7 +855,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
   // that answer, and a stale meeting turns the task controls off
   const canWrite = ctx.editable(it.project)
   const editable = canWrite && ctx.frozen === null
-  const offTitle = canWrite ? (ctx.frozen ?? READ_ONLY) : READ_ONLY
+  const offTitle = canWrite ? (ctx.frozen ?? NEEDS_EDIT_ACCESS) : NEEDS_EDIT_ACCESS
   // a stale meeting writes nothing, so the prompt goes with it
   const prompting = ctx.prompt === it.id && ctx.frozen === null
   const marks = rowMarks(it, {
@@ -967,7 +970,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
                 title={
                   canWrite
                     ? (ctx.frozen ?? 'Remaining hours. Leave empty for no estimate')
-                    : READ_ONLY
+                    : NEEDS_EDIT_ACCESS
                 }
                 disabled={!canWrite}
                 readOnly={ctx.frozen !== null}

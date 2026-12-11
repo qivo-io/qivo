@@ -344,7 +344,7 @@ function AccessChoiceList({
             aria-label={`Project role for ${name}`}
             value={level}
             disabled={viewerOnly}
-            title={viewerOnly ? 'Organization viewers have read-only access' : undefined}
+            title={viewerOnly ? 'Organization Viewers can only have Viewer access' : undefined}
             onChange={(event) => onPersonLevel(id, event.target.value as AccessLevel)}
             className="h-control-sm w-24 shrink-0 bg-surface-1 text-sm"
           >

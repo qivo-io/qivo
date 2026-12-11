@@ -382,8 +382,8 @@ whose tasks a pick will show, and the project you choose opens on the Board
 or the Roadmap filtered to them, on a phone in its task list. Other filters
 clear so tasks remain visible; Focus stays unchanged.
 
-Read-only projects disable edits and mentions. On phones, Back closes an open
-menu or picker before leaving Team sync.
+Projects where you have Viewer access disable edits and mentions. On phones,
+Back closes an open menu or picker before leaving Team sync.
 
 **Review progress.** Row changes also mark a task reviewed. The footer counts
 reviewed rows across people and agents, excluding Done since and Waiting on

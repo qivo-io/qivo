@@ -211,7 +211,7 @@ describe('the project lookups', () => {
     expect(P.levelOn(w.views.id)).toBe('viewer')
     expect(P.canSee(w.views.id)).toBe(true)
     expect(P.canWrite(w.views.id)).toBe(false)
-    expect(P.writeNote(w.views.id)).toBe('Read-only project access')
+    expect(P.writeNote(w.views.id)).toBe('Needs User or Lead access to this project')
     // the parent seen only for navigation answers viewer, so a milestone
     // there takes no add
     expect(P.levelOn(w.unheld.id)).toBe('viewer')
