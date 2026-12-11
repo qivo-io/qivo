@@ -79,6 +79,10 @@ function TooltipContent({
 // TooltipTrigger's state belongs to the tooltip, not a composed Toggle/Select.
 // Discard its button defaults before the original child receives the props;
 // Slot preserves that child's own state, type, ref and event handlers.
+// A child that sets aria-describedby, even to undefined, keeps that
+// description alone. Radix's Slot would add the open tooltip's id to it, and
+// a screen reader would read the tooltip after the child's own description,
+// which often says the same.
 const TooltipTarget = React.forwardRef<
   HTMLElement,
   React.ComponentPropsWithoutRef<typeof Slot.Root> & {
@@ -93,6 +97,8 @@ const TooltipTarget = React.forwardRef<
     'data-state': _tooltipState,
     'data-slot': _tooltipSlot,
     type: _tooltipType,
+    'aria-describedby': tooltipDescription,
+    children,
     tabIndex,
     onPointerMove,
     onPointerLeave,
@@ -122,13 +128,18 @@ const TooltipTarget = React.forwardRef<
   const tooltipEvents = enabled
     ? { onPointerMove, onPointerLeave, onPointerDown, onFocus, onBlur, onClick }
     : {}
+  const ownDescription =
+    React.isValidElement<object>(children) && 'aria-describedby' in children.props
   return (
     <Slot.Root
       ref={attach}
       {...(tabIndex === undefined ? {} : { tabIndex })}
+      {...(ownDescription ? {} : { 'aria-describedby': tooltipDescription })}
       {...tooltipEvents}
       {...props}
-    />
+    >
+      {children}
+    </Slot.Root>
   )
 })
 

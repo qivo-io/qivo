@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Activity, act, type ComponentProps, forwardRef } from 'react'
+import { Activity, act, type ComponentProps, forwardRef, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hasTooltip } from '@/lib/passEscapeOn'
@@ -155,6 +155,32 @@ describe('HoverTooltip', () => {
     await pressEscape(owner)
     // no exit animation to wait for
     expect(content()).toBeNull()
+  })
+
+  it("leaves a target's own description without the tooltip's while the tooltip shows", async () => {
+    const refusal = 'This address cannot get a password login.'
+    let shown = 0
+    const describedWhileShown = async (target: ReactElement<ComponentProps<'input'>>) => {
+      await act(async () =>
+        root.render(
+          <TooltipProvider>
+            <HoverTooltip key={++shown} content={refusal}>
+              {target}
+            </HoverTooltip>
+            <p id="note">{refusal}</p>
+          </TooltipProvider>,
+        ),
+      )
+      const field = container.querySelector('input') as HTMLInputElement
+      await act(async () => field.focus())
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(refusal)
+      return field.getAttribute('aria-describedby')
+    }
+    // a note that says what the tooltip says is read once
+    expect(await describedWhileShown(<input aria-describedby="note" />)).toBe('note')
+    // an undefined one keeps the target undescribed, so a switch named by its
+    // tooltip's text is not described by that text again
+    expect(await describedWhileShown(<input aria-describedby={undefined} />)).toBeNull()
   })
   it('does not render again as a kept page hides and shows, and still opens after', async () => {
     // the target renders each time the tooltip's trigger renders
