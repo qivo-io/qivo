@@ -228,12 +228,16 @@ export async function navProject(page, name) {
 
 /** Removes what a drive left in Northstar: its tasks titled `issueTitle`, a
  * temporary agent, agent key and member, then deletes for good the Deleted
- * items of those tasks and of `taskIds`, the tasks the drive deleted itself. */
+ * items of those tasks and of `taskIds`, the tasks the drive deleted itself.
+ * A failure throws an error that names the step it failed in. */
 export async function cleanupDemoArtifacts(browser, demo, artifacts) {
   const context = await browser.newContext()
+  // Playwright's error when it loses the page does not say which step failed
+  let step = 'signing in'
   try {
     const page = await context.newPage()
     await signInDemo(page, demo)
+    step = "removing the drive's tasks, agent, key and member"
     const deleted = await page.evaluate(
       async ({ issueTitle, agentKeyName, agentName, memberEmail, orgSlug }) => {
         // Use the dev app's authenticated singleton so cleanup awaits backend
@@ -333,9 +337,11 @@ export async function cleanupDemoArtifacts(browser, demo, artifacts) {
       },
       { ...artifacts, orgSlug: demo.orgSlug },
     )
+    step = 'deleting the tasks for good from Deleted items'
     // the tasks it deleted, and those the drive deleted itself (taskIds)
     await purgeDeletedTasks(demo, [...(artifacts.taskIds ?? []), ...deleted])
     if (artifacts.memberEmail) {
+      step = "removing the temporary member's login"
       try {
         await devClient(demo).mutation(makeFunctionReference('adminAuth:deleteOrphanLogin'), {
           email: artifacts.memberEmail,
@@ -345,7 +351,16 @@ export async function cleanupDemoArtifacts(browser, demo, artifacts) {
           throw new Error('Could not remove the temporary break-glass login.')
       }
     }
-    await page.evaluate(() => window.PLANNER.signOut())
+    step = 'signing out'
+    // The session's own sign-out, since PLANNER.signOut() reloads the page,
+    // which can destroy the page's context before an evaluate that waits
+    // for it gets its answer
+    await page.evaluate(async () => {
+      const { signOut } = await import('/src/lib/auth.ts')
+      await signOut()
+    })
+  } catch (error) {
+    throw new Error(`Cleanup failed while ${step}. ${error?.message ?? ''}`, { cause: error })
   } finally {
     await context.close()
   }
