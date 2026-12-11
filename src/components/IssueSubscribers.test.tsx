@@ -477,4 +477,34 @@ describe('the task followers popover', () => {
     expect(search()?.value).toBe('')
     await vi.waitFor(() => expect(offered()).toEqual(['aisha', 'leo']))
   })
+
+  it('puts focus on Add after an add, also when a frame comes before the popover renders again', async () => {
+    await showFromAnswer()
+    await press('[data-task-subscribe]')
+    await press('[data-task-subscriber-add-open]')
+    await vi.waitFor(() => expect(offered()).toContain('leo'))
+    // every frame comes right after the microtasks queued before it, so
+    // before React renders what the write's answer changed
+    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => {
+      queueMicrotask(() => frame(performance.now()))
+      return 0
+    })
+    document.querySelector<HTMLElement>('[data-task-subscriber-add="leo"]')?.focus()
+    await press('[data-task-subscriber-add="leo"]')
+    expect(writes('issues:setSubscriber')).toEqual([
+      { org_id: org, issue_id: 'far', profile_id: 'leo', subscribed: true },
+    ])
+    expect(search()).toBeNull()
+    expect(document.activeElement?.hasAttribute('data-task-subscriber-add-open')).toBe(true)
+  })
+
+  it('puts focus on Add when the person search is cancelled', async () => {
+    await showFromAnswer()
+    await press('[data-task-subscribe]')
+    await press('[data-task-subscriber-add-open]')
+    document.querySelector<HTMLElement>('[aria-label="Cancel adding follower"]')?.focus()
+    await press('[aria-label="Cancel adding follower"]')
+    expect(search()).toBeNull()
+    expect(document.activeElement?.hasAttribute('data-task-subscriber-add-open')).toBe(true)
+  })
 })
