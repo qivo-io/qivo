@@ -2211,14 +2211,18 @@ function IssueDetail({
       // to body, rather than making its own ancestor inert. Menus and dialogs
       // created later in portals remain available above the task, and so do
       // the announcer and the floating column of toasts and notices
-      // ([data-top-layer]).
+      // ([data-top-layer]). So does a menu that holds focus already, as the
+      // Task actions of an Inbox pane that becomes the phone's window when
+      // the screen narrows, and it keeps that focus (held).
+      const held = landed?.closest<HTMLElement>('[data-radix-popper-content-wrapper]') ?? null
       let branch: HTMLElement = frame
       while (branch.parentElement) {
         for (const sibling of branch.parentElement.children) {
           if (
             sibling !== branch &&
             sibling instanceof HTMLElement &&
-            !sibling.matches('[data-focus-window], [data-modal-shell], [data-top-layer]')
+            !sibling.matches('[data-focus-window], [data-modal-shell], [data-top-layer]') &&
+            !(held && sibling.contains(held))
           ) {
             outside.set(sibling, sibling.inert)
             sibling.inert = true
@@ -2241,6 +2245,7 @@ function IssueDetail({
         const back = mobile ? frame.querySelector<HTMLElement>('[data-mobile-task-back]') : null
         framed.current = true
         if (frame.contains(document.activeElement)) return
+        if (held?.contains(document.activeElement)) return
         if (document.querySelector('[data-focus-window]')) return
         if (back) {
           back.focus({ preventScroll: true })
