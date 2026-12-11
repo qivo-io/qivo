@@ -595,6 +595,10 @@ async function openPage(origin, tasks, metrics, query = '') {
    in a project's or My view's Overview, which shows a health section, so
    both sides wait for the table. */
 const boardComplete = () => {
+  // Playwright runs this on every frame, and a read that finds nothing
+  // walks the whole page, so while the view mounts in slices this stops at
+  // its mark before the other reads and leaves the frame to the slices.
+  if (document.querySelector('[data-workspace-view] [data-board-mount="pending"]')) return false
   const state = document.querySelector('[data-workspace-view] [data-board-root]')
   const overview = document.querySelector('[data-workspace-view] [data-overview-root]')
   const health = document.querySelector('[data-workspace-view] [data-ov-health]')
@@ -615,7 +619,6 @@ const boardComplete = () => {
         !health.hasAttribute('data-ov-health-kept')
       : !healthSection || document.querySelector('[data-workspace-view] [data-ov-table]') !== null
   return (
-    !document.querySelector('[data-workspace-view] [data-board-mount="pending"]') &&
     (state === null || state.getAttribute('data-board-state') === 'ok') &&
     (roadmap === null || roadmap.getAttribute('data-roadmap-state') === 'ok') &&
     !document.querySelector('[data-workspace-view] [data-load-waiting]') &&
