@@ -176,7 +176,6 @@
   .settings-navigation .settings-nav-footer {
     margin: 24px 0 0;
     padding: 0 0 var(--mobile-content-inset);
-    border-top: 0;
   }
   .settings-navigation :is([data-settings-item], .settings-docs-link) {
     height: auto;

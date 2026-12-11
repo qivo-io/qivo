@@ -40,11 +40,13 @@
 .settings-nav-scroll > div:last-child {
   margin-bottom: 0;
 }
+/* 16px, with the list's 12px bottom padding, puts Documentation 28px below
+   the menu's last row: as far as Settings sits below a sub-project at the
+   end of the workspace's project tree, and 1px more than below a project. */
 .settings-nav-footer {
   flex-shrink: 0;
   margin: 0 12px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+  padding-top: 16px;
 }
 .settings-main {
   display: flex;
