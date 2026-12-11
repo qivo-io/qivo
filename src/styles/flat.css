@@ -48,6 +48,20 @@
     border-radius: 0 0 calc(var(--flat-sheet-radius) - var(--flat-sheet-line))
       calc(var(--flat-sheet-radius) - var(--flat-sheet-line));
   }
+  /* While the shown view puts nothing in the toolbar row, the view starts
+     at the sheet's top line, and its clip follows the upper corners too, so
+     a notice at its top, such as the billing notice, stays inside them. */
+  html[data-layout="flat"] .workspace-toolbar:not([data-filled]) ~ main {
+    border-radius: calc(var(--flat-sheet-radius) - var(--flat-sheet-line));
+  }
+  /* The billing and deletion notices keep the views' 20px from the sheet's
+     sides, so their text lines up with the filters and the view below. */
+  html[data-layout="flat"]
+    .workspace-shell
+    > main
+    > :is([data-billing-notice], [data-deletion-notice]) {
+    padding-inline: 20px;
+  }
 
   /* Specific enough to beat the sidebar's padding in workspace.css. */
   html[data-layout="flat"] .workspace-shell > aside:is(.planner-sidebar, .settings-navigation) {
@@ -94,8 +108,10 @@
   /* A row's "…" shows on the row under the pointer, with keyboard focus in
      the row, while its menu is open and on the current row. Opacity alone
      hides it, so Tab and a screen reader still reach it. A device that
-     cannot hover keeps it. */
-  @media (hover: hover) {
+     cannot hover keeps it, and so does one with a touchscreen beside its
+     mouse or trackpad (hover looks at the main pointer only), where a
+     finger could otherwise open a menu it never saw. */
+  @media (hover: hover) and (not (any-pointer: coarse)) {
     html[data-layout="flat"]
       .planner-sidebar
       :is([data-project-row], [data-subproject-row]):not(:hover, :focus-within, [data-on])
@@ -139,10 +155,12 @@
     background: none;
     box-shadow: none;
   }
-  /* The toolbar row has no height of its own: a view's filter row keeps
-     12px above it, and a view without one keeps the 12px inside its content
-     (below), so what it scrolls runs up to the sheet's line instead of
-     vanishing 12px under it. A kept view's hidden row takes no room. */
+  /* The toolbar row has no height of its own. A view's filter row starts
+     12px below the sheet's line, and with the row's own 12px of padding its
+     controls sit 25px below the sheet's edge. A view without one keeps the
+     12px inside its content (below), so what it scrolls runs up to the
+     sheet's line instead of vanishing 12px under it. A kept view's hidden
+     row takes no room. */
   html[data-layout="flat"] .workspace-toolbar {
     min-height: 0;
     margin-top: var(--flat-sheet-line);
@@ -296,13 +314,15 @@
   html[data-layout="flat"] .board-panel-material {
     display: none;
   }
-  /* Without a frame, an empty lane without a heading would be bare column
-     rules under the status row. It holds no card to drag, so it goes, and a
-     note that nothing matches sits under the status row. */
+  /* When the Board's filters match nothing, its note sits right under the
+     status row: the empty lane without a heading above it would be bare
+     column rules, and it holds no card to drag. Without the note, as under
+     Focus or while the Board loads, the empty columns stay. */
   html[data-layout="flat"]
     .workspace-shell
     > main
-    .board-lane[data-lane-empty]:not([data-swimlane-panel]) {
+    [data-lane-grid]:has(> .board-empty-note)
+    > .board-lane:not([data-swimlane-panel]) {
     display: none;
   }
 }

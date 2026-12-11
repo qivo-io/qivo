@@ -148,12 +148,12 @@ cards, windows and menus are tinted glass that lets the image show through.
 With **No image** the workspace fills the window. The sidebar runs down the
 window's left edge and the view selector sits at the left of a plain top bar.
 Below the top bar the view lies on one solid sheet, and its panels have no
-frames of their own. With a mouse or a trackpad, a project or sub-project
-row in the sidebar shows its **…** menu while you point at it or the
-keyboard focus is in it, and the current row always shows it. The Board, the
-Roadmap, the Inbox and All projects use the full width, while the Overview,
-Team sync and Settings keep their reading width. On a phone the layout is the
-same for every Canvas choice.
+frames of their own. On a computer with a mouse or a trackpad and no
+touchscreen, a project or sub-project row in the sidebar shows its **…** menu
+while you point at it or the keyboard focus is in it, and the current row
+always shows it. The Board, the Roadmap, the Inbox and All projects use the
+full width, while the Overview, Team sync and Settings keep their reading
+width. On a phone the layout is the same for every Canvas choice.
 
 The settings page shows a preview of the chosen image, the small copy Qivo
 made of it. For a weekly image without one it shows the background itself.
