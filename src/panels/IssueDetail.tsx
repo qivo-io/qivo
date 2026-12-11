@@ -2165,6 +2165,16 @@ function IssueDetail({
   // the open window's first frame has passed, so on a phone Back takes
   // focus when it shows from then on
   const framed = useRefID(false)
+  // the window stays open with nothing over it, so it stops being modal
+  // only as an Inbox pane that widens out of the phone's window. Set before
+  // the modal setup's cleanup reads it, and cleared on unmount.
+  const staysOpen = useRefID(false)
+  useLayoutEffectID(() => {
+    staysOpen.current = open && modalActive
+    return () => {
+      staysOpen.current = false
+    }
+  }, [open, modalActive])
   useEffectID(() => {
     if (!modal) return
     const frame = frameRef.current
@@ -2207,37 +2217,41 @@ function IssueDetail({
       // to body, rather than making its own ancestor inert. Menus and dialogs
       // created later in portals remain available above the task, and so do
       // the announcer and the floating column of toasts and notices
-      // ([data-top-layer]). So does a menu of this window that holds focus
-      // already, as the Task actions of an Inbox pane that becomes the
-      // phone's window when the screen narrows, and it keeps that focus
-      // (held). A control inside the window names the menu it opened
-      // (aria-controls), so a menu of the page behind, as the Inbox list's
-      // Filter, goes inert with its page.
-      const layer = landed?.closest<HTMLElement>('[data-radix-popper-content-wrapper]') ?? null
-      const menu = layer?.firstElementChild?.id
-      const held =
-        layer &&
-        menu &&
-        Array.from(frame.querySelectorAll('[aria-controls]')).some(
-          (control) => control.getAttribute('aria-controls') === menu,
-        )
-          ? layer
-          : null
+      // ([data-top-layer]).
+      const layers: HTMLElement[] = []
       let branch: HTMLElement = frame
       while (branch.parentElement) {
         for (const sibling of branch.parentElement.children) {
           if (
-            sibling !== branch &&
-            sibling instanceof HTMLElement &&
-            !sibling.matches('[data-focus-window], [data-modal-shell], [data-top-layer]') &&
-            !(held && sibling.contains(held))
-          ) {
+            sibling === branch ||
+            !(sibling instanceof HTMLElement) ||
+            sibling.matches('[data-focus-window], [data-modal-shell], [data-top-layer]')
+          )
+            continue
+          if (sibling.matches('[data-radix-popper-content-wrapper]')) layers.push(sibling)
+          else {
             outside.set(sibling, sibling.inert)
             sibling.inert = true
           }
         }
         if (branch.parentElement === document.body) break
         branch = branch.parentElement
+      }
+      const behind = (node: Node) => Array.from(outside.keys()).some((part) => part.contains(node))
+      // A menu or picker that is open already stays usable as long as the
+      // control that opened it (aria-controls) does: the Task actions of an
+      // Inbox pane that becomes the phone's window when the screen narrows,
+      // or the Lead picker of New project above it. The Inbox list's Filter
+      // goes inert with its page. A menu opened from another comes after it
+      // in the body, so its opener's fate is settled first.
+      const openers = Array.from(document.querySelectorAll('[aria-controls]'))
+      for (const layer of layers) {
+        const menu = layer.firstElementChild?.id
+        const opener =
+          menu && openers.find((control) => control.getAttribute('aria-controls') === menu)
+        if (opener && !behind(opener)) continue
+        outside.set(layer, layer.inert)
+        layer.inert = true
       }
       // A phone focuses Back. A desktop focuses the window itself, drawn
       // without a ring, which reads as "Task, dialog" and opens no tooltip,
@@ -2247,13 +2261,15 @@ function IssueDetail({
       // focusable only until it loses focus or takes a press, so a press on
       // text or a scrollbar leaves focus where the browser puts it without a
       // focusable window: in a field, or on the page, which then scrolls the
-      // column under the press. Neither steals focus from a field inside or
-      // a focus window.
+      // column under the press. Either takes focus only from the page behind
+      // or from nothing, never from a field inside, a window above, as New
+      // project where the person types, or a menu that stays usable, and
+      // none while a focus window is open.
       initialFocus = requestAnimationFrame(() => {
         const back = mobile ? frame.querySelector<HTMLElement>('[data-mobile-task-back]') : null
         framed.current = true
-        if (frame.contains(document.activeElement)) return
-        if (held?.contains(document.activeElement)) return
+        const active = document.activeElement
+        if (active && !active.contains(frame) && !behind(active)) return
         if (document.querySelector('[data-focus-window]')) return
         if (back) {
           back.focus({ preventScroll: true })
@@ -2300,6 +2316,10 @@ function IssueDetail({
       dialog?.removeEventListener('pointerdown', release, true)
       release()
       for (const [element, wasInert] of outside) element.inert = wasInert
+      // a pane that widens keeps the focus the person still uses, in it, in
+      // a menu of it or in a window above it
+      const active = document.activeElement
+      if (staysOpen.current && active && active !== document.body) return
       if (previousFocus?.isConnected && !previousFocus.closest(OUT_OF_USE)) {
         restoreFocus(previousFocus)
       } else {

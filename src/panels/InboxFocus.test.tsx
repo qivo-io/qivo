@@ -9,10 +9,12 @@ import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFix
 /* Where keyboard focus goes in the Inbox when a row leaves the list: after
    the pane's Archive or delete window takes its task away, after a row's
    own menu removes or snoozes it, and after that menu or the toolbar acts
-   on the whole list. On the real store, at desktop width unless a test
-   takes a phone's, with the server answering every write at once unless a
-   test holds it, and sending the Inbox page a row write changed before its
-   answer, as Convex does (serverWrite). */
+   on the whole list. Also where it goes, and what stays usable, when the
+   screen's width crosses a phone's with the task open. On the real store,
+   at desktop width unless a test takes a phone's, with the server
+   answering every write at once unless a test holds it, and sending the
+   Inbox page a row write changed before its answer, as Convex does
+   (serverWrite). */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
 vi.mock('../lib/convex', async () => ({
@@ -40,6 +42,8 @@ let reach: 'one' | 'many' | null
 let reachGate: Promise<void> | null
 /* Shows or hides the Inbox's kept view, for an Inbox opened `kept`. */
 let showKept: (shown: boolean) => void
+/* Opens New project over the Inbox, as the sidebar's New project does. */
+let openNewProject: () => void
 /* Sends the workspace as the server now holds it (`snap`). */
 let publishWhole: () => void = () => {}
 /* The Inbox's onExit, which Escape calls once nothing else takes it. */
@@ -118,25 +122,34 @@ async function openInbox(
   await store.initStore()
   const handle = (n: number) => store.P.openTask(uuids[n], store.P.homeOrg, null)
   const { Inbox } = await import('./Inbox')
+  const { NewProjectModal } = await import('./Modals')
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
   const { KeptView } = await import('../components/KeptView')
   onClose = vi.fn<() => void>()
   onExit = vi.fn<() => void>()
-  /** The Inbox as App holds it, its pane on the task the address names. */
+  /** The Inbox as App holds it, its pane on the task the address names,
+      with App's New project beside it. */
   function InboxHost() {
     usePlannerVersion()
     const [openIssue, setOpenIssue] = useState<string | null>(shown === null ? null : handle(shown))
+    const [creating, setCreating] = useState(false)
+    useEffect(() => {
+      openNewProject = () => setCreating(true)
+    }, [])
     return (
-      <Inbox
-        showOnBoard={vi.fn()}
-        onExit={onExit}
-        openTask={(next: string | null) => {
-          if (next === null) onClose()
-          setOpenIssue(next)
-        }}
-        openIssue={openIssue}
-        onPlanOnRoadmap={vi.fn()}
-      />
+      <>
+        <Inbox
+          showOnBoard={vi.fn()}
+          onExit={onExit}
+          openTask={(next: string | null) => {
+            if (next === null) onClose()
+            setOpenIssue(next)
+          }}
+          openIssue={openIssue}
+          onPlanOnRoadmap={vi.fn()}
+        />
+        {creating && <NewProjectModal onClose={() => setCreating(false)} onCreate={vi.fn()} />}
+      </>
     )
   }
   /** The Inbox in a kept view, as App keeps it beside the other pages. */
@@ -708,5 +721,147 @@ describe('Inbox bulk actions that take more than one round', { timeout: 20_000 }
     expect(notice()).toBeNull()
     expect(sentMarks()).toEqual([])
     expect(markAllButton()?.disabled).toBe(false)
+  })
+})
+
+/* A screen whose width a test changes: the phone breakpoint matches while
+   `phoneWidth` holds, and resize() tells the app, as a browser tells it of
+   a resize across that breakpoint. */
+let phoneWidth = false
+const breakpointHeard = new Set<() => void>()
+function resizableScreen(phone: boolean) {
+  phoneWidth = phone
+  breakpointHeard.clear()
+  const breakpoint = '(max-width: 760px)'
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      get matches() {
+        return query === breakpoint && phoneWidth
+      },
+      addEventListener: (_type: string, heard: () => void) => {
+        if (query === breakpoint) breakpointHeard.add(heard)
+      },
+      removeEventListener: (_type: string, heard: () => void) => breakpointHeard.delete(heard),
+    })),
+  )
+}
+async function resize(phone: boolean) {
+  await act(async () => {
+    phoneWidth = phone
+    for (const heard of [...breakpointHeard]) heard()
+  })
+  // the window's focus step, a timer and then a frame after the change
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+  })
+}
+
+/** Whether the window made `element` or a branch holding it inert, which
+    the browser makes unusable as a whole. */
+function inert(element: Element | null | undefined) {
+  for (let node = element ?? null; node; node = node.parentElement)
+    if (node instanceof HTMLElement && node.inert) return true
+  return false
+}
+const back = () => document.querySelector<HTMLElement>('[data-mobile-task-back]')
+const menuItem = (text: string) =>
+  [...document.querySelectorAll<HTMLElement>('[data-slot="popover-content"] button')].find((b) =>
+    b.textContent?.includes(text),
+  )
+const newProject = () => document.querySelector<HTMLElement>('[data-modal-shell]')
+
+/** Opens the task of the Inbox's first row from that row on a phone, and
+    waits for Back to take focus. */
+async function openOnPhone() {
+  const [uuid] = await openInbox(2)
+  await press(rowOpen(uuid))
+  await act(async () => {
+    await vi.waitFor(() => {
+      if (document.activeElement !== back()) throw new Error('Back has no focus yet')
+    })
+  })
+  return uuid
+}
+
+describe("The Inbox's task when the screen's width crosses a phone's", { timeout: 20_000 }, () => {
+  it("keeps the pane's open Task actions usable and focused as the pane becomes the phone's window", async () => {
+    resizableScreen(false)
+    const uuids = await openInbox(2, 0)
+    await press(document.querySelector<HTMLElement>('[aria-label="Task actions"]'))
+    const copy = menuItem('Copy link')
+    await act(async () => copy?.focus())
+    await resize(true)
+    expect(inert(rowOpen(uuids[1]))).toBe(true)
+    expect(document.activeElement).toBe(copy)
+    expect(inert(copy)).toBe(false)
+  })
+
+  it("makes the list's open Filter inert and gives Back focus as the pane becomes the phone's window", async () => {
+    resizableScreen(false)
+    await openInbox(2, 0)
+    await press(document.querySelector<HTMLElement>('[data-inbox-filter]'))
+    const unread = menuItem('Unread only')
+    await act(async () => unread?.focus())
+    await resize(true)
+    expect(document.activeElement).toBe(back())
+    expect(inert(unread)).toBe(true)
+  })
+
+  it("keeps the Lead picker of New project above the pane usable and focused as the pane becomes the phone's window", async () => {
+    resizableScreen(false)
+    const uuids = await openInbox(2, 0)
+    await act(async () => openNewProject())
+    await press(newProject()?.querySelector<HTMLElement>('[data-project-lead-picker]'))
+    const search = document.querySelector<HTMLInputElement>('[data-lead-picker-search]')
+    await act(async () => search?.focus())
+    await resize(true)
+    expect(inert(rowOpen(uuids[1]))).toBe(true)
+    expect(document.activeElement).toBe(search)
+    expect(inert(search)).toBe(false)
+    expect(inert(newProject())).toBe(false)
+  })
+
+  it("leaves the name typed in New project above the pane unselected as the pane becomes the phone's window", async () => {
+    resizableScreen(false)
+    const uuids = await openInbox(2, 0)
+    await act(async () => openNewProject())
+    const name = newProject()?.querySelector<HTMLInputElement>('input[aria-label="Name"]')
+    if (!name) throw new Error('New project has no Name field')
+    await act(async () => {
+      name.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+        name,
+        'Website',
+      )
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+      name.setSelectionRange(7, 7)
+    })
+    await resize(true)
+    expect(inert(rowOpen(uuids[1]))).toBe(true)
+    expect(document.activeElement).toBe(name)
+    expect([name.value, name.selectionStart, name.selectionEnd]).toEqual(['Website', 7, 7])
+  })
+
+  it('keeps the open Task actions and their focus as the phone window widens into the pane', async () => {
+    resizableScreen(true)
+    const uuid = await openOnPhone()
+    await press(document.querySelector<HTMLElement>('[aria-label="Task actions"]'))
+    const copy = menuItem('Copy link')
+    await act(async () => copy?.focus())
+    await resize(false)
+    expect(back()).toBeNull()
+    expect(document.activeElement).toBe(copy)
+    expect(inert(rowOpen(uuid))).toBe(false)
+  })
+
+  it("gives focus back to the task's row as the phone window widens with focus on Back", async () => {
+    resizableScreen(true)
+    const uuid = await openOnPhone()
+    await resize(false)
+    expect(back()).toBeNull()
+    expect(focused()).toBe(`row ${uuid}`)
+    expect(inert(rowOpen(uuid))).toBe(false)
   })
 })
