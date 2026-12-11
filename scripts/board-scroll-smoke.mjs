@@ -1,8 +1,9 @@
 /* Read-only swimlane wheel and panel-paint regression against the Northstar development demo.
  * It drives the sub-project lanes of Luma Sensor's Board in Swimlanes by
  * project with Focus off: the lane boundary legs in a pane short enough for
- * two neighbouring lanes to outgrow it, then the short and tall lanes at
- * full height. Last, My view's lanes, which fit at full height.
+ * two neighbouring lanes to outgrow it, a narrow Board, the short lanes at
+ * full height and a tall lane in a pane lower than it. Last, My view's
+ * lanes, which fit at full height.
  * Usage: node scripts/board-scroll-smoke.mjs [baseURL]
  * Requires the running dev server; never seeds, resets, or edits demo data,
  * and puts back the person's saved view preferences. */

@@ -2,7 +2,8 @@
  * Chromium imprecise mouse path that Playwright/CDP wheel events do not use.
  * It drives the sub-project lanes of Luma Sensor's Board in Swimlanes by
  * project with Focus off: the lane boundary legs in a pane short enough for
- * two neighbouring lanes to outgrow it, then the short lanes at full height.
+ * two neighbouring lanes to outgrow it, a narrow Board, then the short
+ * lanes at full height.
  * Run: xvfb-run -a -s '-screen 0 1800x1500x24' node scripts/board-native-wheel-smoke.mjs [baseURL]
  * Requires Xvfb and xdotool. Never seeds, resets or changes demo records, and
  * puts back the person's saved view preferences. */
