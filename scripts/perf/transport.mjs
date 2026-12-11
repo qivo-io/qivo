@@ -45,6 +45,7 @@ server.onmessage = ({ data }) => {
   window.__perf.cards = data.cards
   window.__perf.boardCards = data.boardCards
   window.__perf.boardRows = data.boardRows
+  window.__perf.roadmapRows = data.roadmapRows
   if (data.type === 'result' && data.error) {
     // a read the server could not answer, as Convex reports a failed query,
     // or a refusal, which Convex throws as a ConvexError with its data
@@ -197,11 +198,13 @@ window.__perf = {
   count: Number(parameters.get('tasks') || 100),
   // the visible tasks the server holds, and how many of them the Board
   // shows as cards (all but the parents); and of the first program, the
-  // Board the app opens, its cards and its tasks, the phone list's rows
+  // Board the app opens, its cards and its tasks, the phone list's rows,
+  // and the rows its Roadmap shows by default (scripts/perf/server.mjs)
   made: 0,
   cards: 0,
   boardCards: 0,
   boardRows: 0,
+  roadmapRows: 0,
   /* Holds every write from now until release(). */
   hold() {
     server.postMessage({ type: 'hold' })

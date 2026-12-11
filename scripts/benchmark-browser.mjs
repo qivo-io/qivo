@@ -946,10 +946,11 @@ async function runSample(origin, tasks, metrics, query = '', searchRows = Math.m
       await shows(page, '[data-roadmap-task-open]')
     }),
   )
-  // the Roadmap of the top-level project the app opens
+  // the Roadmap of the top-level project the app opens, which hides Done
+  // tasks by default
   assert.equal(
     await page.locator('[data-roadmap-task-open]').count(),
-    await page.evaluate(() => window.__perf.boardRows),
+    await page.evaluate(() => window.__perf.roadmapRows),
     'Every task title must remain available before scrolling',
   )
   const bar = page.locator('[data-bar]').first()

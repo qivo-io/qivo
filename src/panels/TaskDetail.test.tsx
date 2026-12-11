@@ -1159,6 +1159,46 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(one('taskWindow:task')).toBe(read)
     expect(document.querySelector('[data-task-title]')?.textContent).toBe('Tune the antenna')
   })
+
+  it("holds focus on a phone while its task's read is asked, and gives it to Back once the task shows", async () => {
+    viewport(true)
+    await load()
+    // the phone list's row the task opened from
+    const row = document.body.appendChild(document.createElement('button'))
+    row.focus()
+    await openWindow(await noteTask(far()))
+    await act(async () => vi.waitFor(() => expect(document.activeElement).toBe(dialog())))
+    expect(note()?.textContent).toBe('Loading QN-40…')
+    await answer('taskWindow:task', okAnswer(far()))
+    expect(document.activeElement?.matches('[data-mobile-task-back]')).toBe(true)
+  })
+
+  it('gives focus to Back again on a phone once the window shows a related task it switched to', async () => {
+    viewport(true)
+    await load()
+    await openWindow(await noteTask(snap.issues[0]))
+    const kidRow = task(FAR_KID, 42, { title: 'Wind the coil', parent_id: FAM })
+    await answer(
+      'taskWindow:task',
+      okAnswer(snap.issues[0], {
+        task: { ...snap.issues[0], has_subtasks: true },
+        subtasks: { rows: [short(kidRow)], complete: true },
+      }),
+    )
+    // the focus the window gives once after it opened is spent on this task
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(document.activeElement?.matches('[data-mobile-task-back]')).toBe(true),
+      ),
+    )
+    await click(buttonNamed('Details'))
+    const row = document.querySelector('[data-section="subtasks"] [data-related-task="QN-42"]')
+    await click(row?.querySelector('button'))
+    expect(note()?.textContent).toBe('Loading QN-42…')
+    await answer('taskWindow:task', okAnswer(kidRow, { parent: short(snap.issues[0], true) }))
+    expect(document.querySelector('[data-task-title]')?.textContent).toBe('Wind the coil')
+    expect(document.activeElement?.matches('[data-mobile-task-back]')).toBe(true)
+  })
 })
 
 describe('an image pasted into a description shown from its answer', { timeout: 30_000 }, () => {

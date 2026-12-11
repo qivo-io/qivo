@@ -2166,6 +2166,9 @@ function IssueDetail({
   // Keyed on being modal, not on the breakpoint, so a resize across it keeps
   // the setup (and the focus) of a window that stays modal.
   const modal = open && modalActive && (!embedded || mobile)
+  // the open window's first frame has passed, so on a phone Back takes
+  // focus when it shows from then on
+  const framed = useRefID(false)
   useEffectID(() => {
     if (!modal) return
     const frame = frameRef.current
@@ -2208,14 +2211,30 @@ function IssueDetail({
       // to body, rather than making its own ancestor inert. Menus and dialogs
       // created later in portals remain available above the task, and so do
       // the announcer and the floating column of toasts and notices
-      // ([data-top-layer]).
+      // ([data-top-layer]). So does a menu of this window that holds focus
+      // already, as the Task actions of an Inbox pane that becomes the
+      // phone's window when the screen narrows, and it keeps that focus
+      // (held). A control inside the window names the menu it opened
+      // (aria-controls), so a menu of the page behind, as the Inbox list's
+      // Filter, goes inert with its page.
+      const layer = landed?.closest<HTMLElement>('[data-radix-popper-content-wrapper]') ?? null
+      const menu = layer?.firstElementChild?.id
+      const held =
+        layer &&
+        menu &&
+        Array.from(frame.querySelectorAll('[aria-controls]')).some(
+          (control) => control.getAttribute('aria-controls') === menu,
+        )
+          ? layer
+          : null
       let branch: HTMLElement = frame
       while (branch.parentElement) {
         for (const sibling of branch.parentElement.children) {
           if (
             sibling !== branch &&
             sibling instanceof HTMLElement &&
-            !sibling.matches('[data-focus-window], [data-modal-shell], [data-top-layer]')
+            !sibling.matches('[data-focus-window], [data-modal-shell], [data-top-layer]') &&
+            !(held && sibling.contains(held))
           ) {
             outside.set(sibling, sibling.inert)
             sibling.inert = true
@@ -2226,18 +2245,22 @@ function IssueDetail({
       }
       // A phone focuses Back. A desktop focuses the window itself, drawn
       // without a ring, which reads as "Task, dialog" and opens no tooltip,
-      // so Escape still closes it at once. It is focusable only until it
-      // loses focus or takes a press, so a press on text or a scrollbar
-      // leaves focus where the browser puts it without a focusable window:
-      // in a field, or on the page, which then scrolls the column under the
-      // press. Neither steals focus from a field inside or a focus window.
+      // so Escape still closes it at once. So does a phone while the window
+      // waits for its task's read, as Back comes with the task, and Back
+      // takes focus once the task shows (framed). The window itself is
+      // focusable only until it loses focus or takes a press, so a press on
+      // text or a scrollbar leaves focus where the browser puts it without a
+      // focusable window: in a field, or on the page, which then scrolls the
+      // column under the press. Neither steals focus from a field inside or
+      // a focus window.
       initialFocus = requestAnimationFrame(() => {
+        const back = mobile ? frame.querySelector<HTMLElement>('[data-mobile-task-back]') : null
+        framed.current = true
         if (frame.contains(document.activeElement)) return
+        if (held?.contains(document.activeElement)) return
         if (document.querySelector('[data-focus-window]')) return
-        if (mobile) {
-          frame
-            .querySelector<HTMLElement>('[data-mobile-task-back]')
-            ?.focus({ preventScroll: true })
+        if (back) {
+          back.focus({ preventScroll: true })
         } else if (dialog) {
           dialog.tabIndex = -1
           dialog.addEventListener('blur', release, { once: true })
@@ -2275,6 +2298,7 @@ function IssueDetail({
     return () => {
       clearTimeout(settle)
       cancelAnimationFrame(initialFocus)
+      framed.current = false
       frame.removeEventListener('keydown', trap)
       dialog?.removeEventListener('blur', release)
       dialog?.removeEventListener('pointerdown', release, true)
@@ -2304,6 +2328,24 @@ function IssueDetail({
     }
     // `mobile` only picks the first focus target when the window opens
   }, [modal])
+  const backShown = mobile && !!it
+  // Back shows after the first frame when the window opened before its
+  // task's read answered, each time the window has switched to another
+  // task, whose loading note took Back's place meanwhile, and when the
+  // window gets the phone's layout again, as a phone turned to landscape
+  // and back does. Back takes the focus that nothing holds then, and the
+  // focus the window itself held while it waited for the task. Focus on
+  // anything else stays, in the window or in a menu of it, which renders
+  // outside the window.
+  useEffectID(() => {
+    if (!backShown || !framed.current) return
+    const frame = frameRef.current
+    if (!frame || document.querySelector('[data-focus-window]')) return
+    const active = document.activeElement
+    if (active && active !== document.body && active !== frame.querySelector('[role="dialog"]'))
+      return
+    frame.querySelector<HTMLElement>('[data-mobile-task-back]')?.focus({ preventScroll: true })
+  }, [backShown])
   const reduceMotion =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&

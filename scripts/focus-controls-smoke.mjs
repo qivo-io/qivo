@@ -142,7 +142,7 @@ function visiblePoint(node) {
   return null
 }
 
-async function sweep(scope, label) {
+async function unaudited(scope) {
   const candidates = await scope
     .locator(
       'button, a[href], summary, input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"], [tabindex]',
@@ -150,12 +150,21 @@ async function sweep(scope, label) {
     .elementHandles()
   const visible = []
   for (const element of candidates) {
-    const included = await element.evaluate(visiblePoint)
+    const included =
+      !(await element.evaluate((node) => window.__focusControlsAudited.has(node))) &&
+      (await element.evaluate(visiblePoint))
     if (included) visible.push(element)
     else await element.dispose()
   }
-  assert.ok(visible.length, `${label}: no visible controls to audit`)
-  log(`${label}: checking ${visible.length} visible controls`)
+  return visible
+}
+
+async function sweep(scope, label) {
+  // each surface audits its controls afresh, as a sidebar row paints
+  // differently once its project is the one shown
+  await page.evaluate(() => {
+    window.__focusControlsAudited = new WeakSet()
+  })
   // Keep the baseline focus inside any modal focus trap. The empty sentinel
   // changes no control styles, values or application focus handlers.
   const sentinel = await scope.evaluateHandle((root) => {
@@ -166,45 +175,60 @@ async function sweep(scope, label) {
   })
   let count = 0
   try {
-    for (const element of visible) {
-      const point = await element.evaluate(visiblePoint)
-      if (!point) continue
-      const description = await element.evaluate((node) =>
-        `${node.tagName.toLowerCase()} ${node.getAttribute('aria-label') || node.textContent || node.getAttribute('data-slot') || node.getAttribute('type') || ''}`
-          .trim()
-          .replace(/\s+/g, ' ')
-          .slice(0, 100),
-      )
-      // Hover is genuine pointer movement; focus() reproduces restored focus
-      // without clicking destructive actions or changing checked state.
-      await page.mouse.move(point.x, point.y)
-      await sentinel.evaluate((node) => node.focus({ preventScroll: true }))
-      await settle(element)
-      const resting = await paint(element)
-      assert.equal(resting.focused, false, `${label}: ${description} has no unfocused baseline`)
-      await element.evaluate((node) => node.focus({ preventScroll: true }))
-      await settle(element)
-      await page.keyboard.down('Shift')
+    // A pointer over a row, such as a Board card or a phone task row, makes
+    // its controls live, which remounts those with a tooltip or a popover
+    // (src/lib/liveControls.tsx), so each pass audits what the last one
+    // remounted.
+    for (let pass = 0; ; pass++) {
+      const visible = await unaudited(scope)
+      if (!visible.length) break
+      assert.ok(pass < 3, `${label}: controls still remount after three passes`)
+      log(`${label}: checking ${visible.length} visible controls`)
       try {
-        await settle(element)
-        const focused = await paint(element)
-        assert.equal(focused.focused, true, `${label}: ${description} did not retain DOM focus`)
-        assert.deepEqual(
-          focused.surfaces,
-          resting.surfaces,
-          `${label}: ${description} gained focus paint after pointer input + Shift`,
-        )
+        for (const element of visible) {
+          const point = await element.evaluate(visiblePoint)
+          if (!point) continue
+          const description = await element.evaluate((node) =>
+            `${node.tagName.toLowerCase()} ${node.getAttribute('aria-label') || node.textContent || node.getAttribute('data-slot') || node.getAttribute('type') || ''}`
+              .trim()
+              .replace(/\s+/g, ' ')
+              .slice(0, 100),
+          )
+          // Hover is genuine pointer movement; focus() reproduces restored focus
+          // without clicking destructive actions or changing checked state.
+          await page.mouse.move(point.x, point.y)
+          await sentinel.evaluate((node) => node.focus({ preventScroll: true }))
+          await settle(element)
+          const resting = await paint(element)
+          assert.equal(resting.focused, false, `${label}: ${description} has no unfocused baseline`)
+          await element.evaluate((node) => node.focus({ preventScroll: true }))
+          await settle(element)
+          await page.keyboard.down('Shift')
+          try {
+            await settle(element)
+            const focused = await paint(element)
+            assert.equal(focused.focused, true, `${label}: ${description} did not retain DOM focus`)
+            assert.deepEqual(
+              focused.surfaces,
+              resting.surfaces,
+              `${label}: ${description} gained focus paint after pointer input + Shift`,
+            )
+          } finally {
+            await page.keyboard.up('Shift')
+          }
+          await element.evaluate((node) => window.__focusControlsAudited.add(node))
+          count++
+        }
       } finally {
-        await page.keyboard.up('Shift')
+        await Promise.all(visible.map((element) => element.dispose()))
+        await page.mouse.move(0, 0)
       }
-      count++
     }
   } finally {
     await sentinel.evaluate((node) => node.remove()).catch(() => {})
     await sentinel.dispose()
-    await Promise.all(visible.map((element) => element.dispose()))
-    await page.mouse.move(0, 0)
   }
+  assert.ok(count, `${label}: no visible controls to audit`)
   coverage.push({ surface: label, controls: count })
   log(`${label}: ${count} visible controls retain their resting border, shadow and SVG stroke`)
 }
@@ -337,10 +361,14 @@ try {
   await page.keyboard.press('Shift')
   await activeField(retention, 'Native select after screenshot modifier')
   await sweep(page.locator('body'), 'Account preferences lower controls')
+  // no organization setting is a switch, so the account's one switch stands
+  // for them
+  const hideDone = page.locator('[data-appearance-hide-done]')
+  await hideDone.scrollIntoViewIfNeeded()
+  await sweep(hideDone, 'Hide Done in Roadmap switch')
   await route('settings/org-general', '[data-settings-page="org-general"]')
-  const orgSwitch = page.getByRole('switch').first()
-  await orgSwitch.scrollIntoViewIfNeeded()
-  await sweep(page.locator('body'), 'Organization settings switches and selectors')
+  await page.locator('[data-project-creators]').scrollIntoViewIfNeeded()
+  await sweep(page.locator('body'), 'Organization settings selectors')
 
   // Luma Sensor's Board, as no view shows a scope over all projects
   const luma = (await navProject(page, 'Luma Sensor')).num
@@ -388,7 +416,9 @@ try {
   await page.locator('.mobile-task-section h2').first().click()
   await sweep(page.locator('body'), 'Mobile task list and navigation')
   await mobileTask.click()
-  await page.locator('[data-mobile-task]').waitFor()
+  // the window shows a loading note until its read answers, and Back comes
+  // with the task
+  await page.locator('[data-mobile-task-back]').waitFor()
   await sweep(page.locator('[data-mobile-task]'), 'Mobile task controls')
   const detailsTab = page
     .locator('[data-mobile-task-sections]')

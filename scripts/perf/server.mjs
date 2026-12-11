@@ -1810,10 +1810,15 @@ function deletedWorld() {
 /* How many cards the Board shows: every visible task but the parents,
    whose subtasks are their cards, and of those how many the first program
    holds, the Board the app opens, and its tasks, the rows of the phone's
-   list. settleTasks keeps them. */
+   list. Also how many of those tasks the Roadmap the app opens gives a row
+   while Hide Done in Roadmap is on, as an account that never set it has
+   it (appearance:get, src/lib/roadmapVisibility.ts hidesDone): every task
+   but the Backlog ones without subtasks and the Done ones, a parent
+   counting as Done once all its subtasks are. settleTasks keeps them. */
 let cards = 0
 let boardCards = 0
 let boardRows = 0
+let roadmapRows = 0
 const firstProgram = new Set(visible.children.map((p) => p.id))
 /* Rebuilds the derived lists after a write: the task rows in creation
    order and the load rows. A write replaces the row objects it changes, so
@@ -1826,6 +1831,14 @@ function settleTasks() {
   const selected = tasks.filter((row) => firstProgram.has(row.project_id))
   boardRows = selected.length
   boardCards = selected.filter((row) => !parents.has(row.id)).length
+  const unfinished = new Set(
+    selected
+      .filter((row) => !parents.has(row.id) && row.status !== 'done')
+      .flatMap((row) => [row.id, row.parent_id]),
+  )
+  roadmapRows = selected.filter(
+    (row) => unfinished.has(row.id) && (parents.has(row.id) || row.status !== 'backlog'),
+  ).length
 }
 settleTasks()
 
@@ -1923,6 +1936,7 @@ const post = (message) =>
     cards,
     boardCards,
     boardRows,
+    roadmapRows,
   })
 let writes = 0
 const listeners = new Map()

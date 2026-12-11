@@ -305,11 +305,6 @@ try {
   await page.setViewportSize({ width: 1500, height: 1000 })
   log('Mobile task open, screenshot keys and close preserve pointer and keyboard focus behavior')
 
-  // Projects and sub-projects have no managing-team selector. Team sharing is
-  // edited in the Project access groups, so there is no team handover control
-  // to exercise in this focus-only drive.
-  log('Teamless project settings have no managing-team focus control')
-
   assert.deepEqual(errors, [], 'Uncaught browser errors')
   passed = true
 } catch (error) {

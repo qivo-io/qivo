@@ -1,7 +1,8 @@
 /* Grouped-card regression against the Northstar development demo.
  * Usage: node scripts/board-cards-smoke.mjs [baseURL]
- * Requires a running dev server. Creates one temporary parent and three
- * children; finally removes only those tasks, never seeds or resets. */
+ * Requires a running dev server. Creates one temporary parent with three
+ * subtasks in Electronics and one task in Firmware; finally removes only
+ * those tasks, never seeds or resets. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -23,7 +24,10 @@ const fixtures = [
   { id: randomUUID(), title: `${prefix} parent` },
   { id: randomUUID(), title: `${prefix} owned child` },
   { id: randomUUID(), title: `${prefix} unassigned child` },
-  { id: randomUUID(), title: `${prefix} other lane child` },
+  { id: randomUUID(), title: `${prefix} review child` },
+  // keeps Firmware's lane on the searched Board, which drops a lane with
+  // no card, so the drag checks have another sub-project's cells
+  { id: randomUUID(), title: `${prefix} other lane task` },
 ]
 const browser = await chromium.launch({ headless: true })
 const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
@@ -352,10 +356,11 @@ try {
       })
       await create(tasks[2], { parent_id: tasks[0].id })
       await create(tasks[3], {
-        project_id: firmware.id,
         parent_id: tasks[0].id,
+        status: 'review',
         assignee_id: leo.id,
       })
+      await create(tasks[4], { project_id: firmware.id })
       return {
         org: P.org.id,
         electronics: electronics.id,
@@ -366,30 +371,32 @@ try {
     },
     { tasks: fixtures, children: lumaProject.children },
   )
-  // their handles, once the Board's answer brings all four
+  // their handles, once the Board's answer brings all five
   const ids = (await boardTasks()).map((task) => task.id)
-  const [parent, assigned, unassigned, otherLane] = ids
-  const childIds = ids.slice(1)
+  const [parent, assigned, unassigned, reviewed] = ids
+  const children = fixtures.slice(1, 4)
+  const cardIds = ids.slice(1)
   const search = page.getByPlaceholder('Filter tasks…')
   await search.fill(prefix)
-  await assertActualCards(childIds)
+  await assertActualCards(cardIds)
   await assertGroup(parent, fixture.electronics, 'todo', [assigned, unassigned])
-  await assertGroup(parent, fixture.firmware, 'todo', [otherLane])
+  await assertGroup(parent, fixture.electronics, 'review', [reviewed])
   assert.equal(
     await family(parent).count(),
     2,
     'Only columns with visible children need a family card',
   )
   assert.equal(await statusCount('todo'), '3')
+  assert.equal(await statusCount('review'), '1')
   assert.equal(await statusCount('done'), '0')
-  log('Siblings share one card per column and swimlane; parent status contributes no card or count')
+  log('Siblings share one card per column; parent status contributes no card or count')
 
   await card(assigned).locator(`[data-avatar="${fixture.nora}"]`).waitFor({ state: 'visible' })
-  await card(otherLane).locator(`[data-avatar="${fixture.leo}"]`).waitFor({ state: 'visible' })
+  await card(reviewed).locator(`[data-avatar="${fixture.leo}"]`).waitFor({ state: 'visible' })
   await card(unassigned).getByRole('img', { name: 'Unassigned', exact: true }).waitFor()
   await page.mouse.move(0, 0)
   await card(assigned).locator('[data-paused]').waitFor({ state: 'visible' })
-  await assertOpacities(childIds)
+  await assertOpacities(cardIds)
   await card(assigned).hover()
   await page.evaluate(async () => {
     await Promise.all(
@@ -399,13 +406,15 @@ try {
         .map((animation) => animation.finished.catch(() => {})),
     )
   })
-  await assertOpacities(childIds)
+  await assertOpacities(cardIds)
   await card(assigned).locator('[data-paused]').waitFor({ state: 'visible' })
   log('Each child shows its own assignee; paused glyph stays visible and hover dims no task')
 
   await openAndClose(assigned)
   // A repeated parent header is context, yet still opens the ordinary task.
-  const repeatedHeader = cell(fixture.firmware, 'todo').locator(`[data-parent-heading="${parent}"]`)
+  const repeatedHeader = cell(fixture.electronics, 'review').locator(
+    `[data-parent-heading="${parent}"]`,
+  )
   await openAndClose(parent, repeatedHeader, false)
   log('Child rows retain editable status; parent context opens details with no status control')
 
@@ -414,7 +423,7 @@ try {
   await assertGroup(parent, fixture.electronics, 'todo', [assigned])
   assert.equal(await family(parent).count(), 1)
   await search.fill(prefix)
-  await assertActualCards(childIds)
+  await assertActualCards(cardIds)
   log(
     'Search retains parent context while excluding unmatched parents and siblings as actual tasks',
   )
@@ -444,7 +453,8 @@ try {
         { status: 'done', assignee: fixture.nora, project: fixture.electronics },
         { status: 'todo', assignee: fixture.nora, project: fixture.electronics },
         { status: 'todo', assignee: null, project: fixture.electronics },
-        { status: 'todo', assignee: fixture.leo, project: fixture.firmware },
+        { status: 'review', assignee: fixture.leo, project: fixture.electronics },
+        { status: 'todo', assignee: null, project: fixture.firmware },
       ],
       `${layout} changed a task after a drop in another sub-project`,
     )
@@ -458,15 +468,15 @@ try {
   await dragChild(assigned, fixture.electronics, 'progress')
   await assertGroup(parent, fixture.electronics, 'progress', [assigned])
   await assertGroup(parent, fixture.electronics, 'todo', [unassigned])
-  await assertGroup(parent, fixture.firmware, 'todo', [otherLane])
+  await assertGroup(parent, fixture.electronics, 'review', [reviewed])
   await dragChild(unassigned, fixture.electronics, 'review')
-  await assertGroup(parent, fixture.electronics, 'review', [unassigned])
+  await assertGroup(parent, fixture.electronics, 'review', [unassigned, reviewed])
   assert.equal(
     await cell(fixture.electronics, 'todo').locator(`[data-parent-card="${parent}"]`).count(),
     0,
     'An empty context-only family card survived moving its final child',
   )
-  await assertActualCards(childIds)
+  await assertActualCards(cardIds)
 
   // The subscribed query can return the optimistic local cache. Wait for the
   // mutation acknowledgement, then verify through an independent HTTP client
@@ -475,13 +485,13 @@ try {
   const stored = await storedTasks(persistedClient, fixture.org)
   assert.deepEqual(
     stored.map((task) => task?.status),
-    ['done', 'progress', 'review', 'todo'],
+    ['done', 'progress', 'review', 'review', 'todo'],
     'Dragged statuses did not persist on the server',
   )
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.locator('[data-group-menu]').waitFor({ state: 'visible' })
   await page.getByPlaceholder('Filter tasks…').fill(prefix)
-  await assertActualCards(childIds)
+  await assertActualCards(cardIds)
   // the fresh load's Board answer brings the stored statuses and parents
   const persisted = (await boardTasks()).map(({ status, parent, project }) => ({
     status,
@@ -492,11 +502,11 @@ try {
     { status: 'done', parent: null, project: fixture.electronics },
     { status: 'progress', parent, project: fixture.electronics },
     { status: 'review', parent, project: fixture.electronics },
-    { status: 'todo', parent, project: fixture.firmware },
+    { status: 'review', parent, project: fixture.electronics },
+    { status: 'todo', parent: null, project: fixture.firmware },
   ])
   await assertGroup(parent, fixture.electronics, 'progress', [assigned])
-  await assertGroup(parent, fixture.electronics, 'review', [unassigned])
-  await assertGroup(parent, fixture.firmware, 'todo', [otherLane])
+  await assertGroup(parent, fixture.electronics, 'review', [unassigned, reviewed])
   assert.deepEqual(pageErrors, [], 'Browser reported uncaught errors')
   log(
     'Child drag merges and creates family cards; parent, siblings and projects remain unchanged after reload',
@@ -504,7 +514,7 @@ try {
 
   // Removing children one at a time must restore the preserved status only
   // when the final child is detached. Keep every temporary issue for cleanup.
-  for (const task of fixtures.slice(1)) {
+  for (const task of children) {
     await page.evaluate(async (id) => {
       const { convex } = await import('/src/lib/convex.ts')
       await convex.mutation('issues:update', {
@@ -520,7 +530,7 @@ try {
       },
       { uuid: task.id, slot: BOARD },
     )
-    if (task.id !== fixtures.at(-1).id) {
+    if (task.id !== children.at(-1).id) {
       assert.equal(
         await card(parent).count(),
         0,

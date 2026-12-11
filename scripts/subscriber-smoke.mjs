@@ -18,7 +18,7 @@ import {
 
 const demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199')
 const before = await inspectBrowserDemo(demo)
-const fixture = { id: randomUUID(), title: `Subscribers ${randomUUID().slice(0, 8)}` }
+const fixture = { id: randomUUID(), title: `Followers ${randomUUID().slice(0, 8)}` }
 const browser = await chromium.launch({ headless: true })
 const manager = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
 const participants = []
@@ -143,27 +143,36 @@ try {
         priority: 'low',
       })
       // the store holds nobody but the signed-in person, so each account is
-      // found on the server: among the people who may follow the new task
-      // (pickers.taskFollowers) by address, with its role from its face
-      // (people.byIds); one who leads the project manages its followers
-      const lead = P.project(project.id)?.lead
-      const found = []
+      // found on the server by its address in Settings › Users' read
+      // (people.settingsPage), which the signed-in admin reads, and takes
+      // part when the Add list (pickers.taskFollowers), which searches
+      // names alone, offers that person for the new task; the lead of the
+      // task's sub-project (its navigation row's lead_id), or of its
+      // project when the sub-project names none, manages its followers
+      const lead = subproject.lead_id ?? P.project(project.id)?.lead
+      const available = []
       for (const account of accounts) {
+        const page = await convex.query('people:settingsPage', {
+          org_id: P.org.id,
+          search: account.email,
+        })
+        const people =
+          page.state === 'ready' ? page.rows.filter((row) => row.email === account.email) : []
+        const [person] = people
+        if (people.length !== 1 || !person.active || person.id === lead) continue
         const batch = await P.followerChoices({
           task: { uuid: task.id, org: P.org.id },
-          search: account.email,
+          search: person.name,
           cursor: null,
         })
-        const row = batch?.state === 'ready' && batch.rows.length === 1 ? batch.rows[0] : null
-        if (row?.active && row.id !== lead) found.push({ key: account.key, row })
+        if (batch?.state === 'ready' && batch.rows.some((row) => row.id === person.id))
+          available.push({
+            key: account.key,
+            id: person.id,
+            name: person.name,
+            role: person.org_role,
+          })
       }
-      const faces = found.length
-        ? await convex.query('people:byIds', { org_id: P.org.id, ids: found.map((f) => f.row.id) })
-        : { rows: [] }
-      const available = found.flatMap(({ key, row }) => {
-        const face = faces.rows.find((f) => f.id === row.id)
-        return face ? [{ key, id: row.id, name: row.name, role: face.org_role }] : []
-      })
       const ordinary = available.find((user) => user.role === 'user')
       if (!ordinary) throw new Error('Northstar has no ordinary account with task access')
       const viewer = available.find((user) => user.role === 'viewer')
