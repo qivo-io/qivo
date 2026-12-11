@@ -12598,7 +12598,7 @@ async function deletedItemsCheck() {
  *  the app (orgExportCheck). */
 export const ORG_EXPORT_STEP = 'ui/org-export'
 
-/** The marks the step waits for on the export section
+/** The marks the step waits for or reads on the export section
  *  (src/panels/OrganizationExport.tsx). */
 export const ORG_EXPORT_MARKS = {
   section: 'data-org-export',
@@ -12613,6 +12613,8 @@ export const ORG_EXPORT_MARKS = {
   sent: 'data-export-sent',
   bytes: 'data-export-bytes',
   lastExport: 'data-org-last-export',
+  // the job's lines and the save's line, which orgExportShown prints
+  status: 'aria-live',
 }
 
 /** The session flag under which the init script stands in for the save
@@ -12665,6 +12667,40 @@ export function exportOfLink(url) {
  *  desktop app): into a chosen file in a secure context that has a save
  *  picker, else by its download link. */
 export const exportWayOf = ({ secure, picker }) => (secure && picker ? 'file' : 'link')
+
+/** What the export section shows now, for the message of a wait that ended
+ *  without what it waited for: its state, how the page saves, and the
+ *  visible text of its status lines, on one line and shortened. That text
+ *  holds dates, sizes, record counts, section names, the names of the
+ *  organization's people, the chosen file's name and sentences that the
+ *  app and the server write. The page never puts the download's signed
+ *  link in it. Never fails. */
+async function orgExportShown() {
+  const m = ORG_EXPORT_MARKS
+  let seen
+  try {
+    seen = await evaluate(
+      app,
+      ([section, state, delivery, status]) => {
+        const el = document.querySelector(`[${section}][${state}]`)
+        if (el === null) return null
+        return {
+          state: el.getAttribute(state),
+          delivery: el.getAttribute(delivery),
+          text: el.querySelector(`[${status}]`)?.innerText ?? '',
+        }
+      },
+      [m.section, m.state, m.delivery, m.status],
+      10_000,
+    )
+  } catch {
+    return 'the page did not say what the export section shows'
+  }
+  if (seen === null) return 'the export section is not on the page'
+  const text = seen.text.replace(/\s+/g, ' ').trim()
+  const shown = text.length > 400 ? `${text.slice(0, 397)}...` : text
+  return `the export section reads ${seen.state}, its way to save is ${seen.delivery} and it shows ${JSON.stringify(shown)}`
+}
 
 /** Settings › Organization › General › Export data on the deployment's
  *  export job (orgExport.request, status and claimDownload, the /exports/
@@ -12764,34 +12800,34 @@ async function orgExportCheck() {
       const own = async () =>
         (await section.getAttribute(m.state)) === 'collecting' ||
         (await section.getAttribute(m.id)) !== earlier
-      expect(
-        await until(own, ORG_EXPORT_READY_MS),
-        `the section still shows the export from before the press, ${earlier ?? 'none'}`,
-      )
+      if (!(await until(own, ORG_EXPORT_READY_MS)))
+        fail(
+          `the section still shows the export from before the press, ${earlier ?? 'none'}; ${await orgExportShown()}`,
+        )
       const ready = await until(
         async () =>
           (await section.getAttribute(m.id)) !== earlier &&
           (await section.getAttribute(m.state)) === 'ready',
         Math.max(1, ORG_EXPORT_READY_MS - (Date.now() - started)),
       )
-      expect(
-        ready,
-        `the export reads ${await section.getAttribute(m.state)} after ${ORG_EXPORT_READY_MS / 60_000} minutes`,
-      )
+      if (!ready)
+        fail(
+          `the export is not ready after ${ORG_EXPORT_READY_MS / 60_000} minutes; ${await orgExportShown()}`,
+        )
       const took = Math.round((Date.now() - started) / 1000)
       let zip
       if (way === 'link') {
-        expect(
-          await until(async () => (await app.locator(`[${m.sent}]`).count()) > 0, 60_000),
-          'the page never said that the browser is downloading the export',
-        )
+        if (!(await until(async () => (await app.locator(`[${m.sent}]`).count()) > 0, 60_000)))
+          fail(
+            `the page never said that the browser is downloading the export; ${await orgExportShown()}`,
+          )
         // this job's download, by the export's id in its address. An
         // earlier job's, started as the page opened, is another export's.
         const ownId = await section.getAttribute(m.id)
         const mine = () => downloads.find((each) => exportOfLink(each.url()) === ownId)
         expect(
           await until(() => mine() !== undefined, 60_000),
-          'the browser started no download of the ready export',
+          `the browser started no download of the ready export, and ${downloads.length === 1 ? '1 download' : `${downloads.length} downloads`} of other addresses`,
         )
         const download = mine()
         try {
@@ -12814,10 +12850,8 @@ async function orgExportCheck() {
         eq(await lastExport(), recordedBefore, 'the record line after a download')
       } else {
         const recorded = app.locator(`[${m.recorded}]`)
-        expect(
-          await until(async () => (await recorded.count()) > 0, 120_000),
-          'the page never said whether the save was recorded',
-        )
+        if (!(await until(async () => (await recorded.count()) > 0, 120_000)))
+          fail(`the page never said whether the save was recorded; ${await orgExportShown()}`)
         eq(
           await recorded.first().getAttribute(m.recorded),
           'true',
