@@ -67,7 +67,7 @@ export function NoticeCard({
       </div>
       {(actions || about !== undefined) && (
         <div
-          className="ml-auto flex items-center gap-2"
+          className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2"
           // A focused button outside an open dialog makes the dialog take
           // focus back and select its field's text, which the next key
           // would replace. The Details text stays selectable.
