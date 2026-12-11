@@ -1111,7 +1111,7 @@ function CalendarPop({
     return new Date(d.getFullYear(), d.getMonth(), 1)
   })
   const ws = P.org.weekStart ?? 1 // JS getDay numbering — the org's first workday
-  // Read the clock when rendering the picker, including immediately after resume.
+  // oxlint-disable-next-line react/purity -- the picker reads today from the clock at each render, also right after a resume
   const todayIso = P.isoFromDate(new Date())
   // the day the arrow keys move from: the picked one, else today; and the
   // day to focus once it renders

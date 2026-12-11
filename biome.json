@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.13/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -49,6 +49,13 @@
       "tailwindDirectives": true
     }
   },
+  "markdown": {
+    "formatter": { "enabled": false },
+    "linter": { "enabled": false }
+  },
+  "yaml": {
+    "formatter": { "enabled": false }
+  },
   "assist": {
     "enabled": true,
     "actions": {
@@ -89,6 +96,36 @@
       "linter": {
         "rules": {
           "style": { "noNonNullAssertion": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.test.*", "**/*.setup.*"],
+      "linter": {
+        "rules": {
+          "correctness": { "noComponentHookFactories": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["scripts/**"],
+      "linter": {
+        "rules": {
+          "performance": { "useDomNodeTextContent": "off" }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/styles/mobile-issue.css",
+        "src/styles/mobile-settings.css",
+        "src/styles/mobile-views.css",
+        "src/styles/mobile.css",
+        "src/styles/tokens.css"
+      ],
+      "linter": {
+        "rules": {
+          "style": { "noDescendingSpecificity": "off" }
         }
       }
     }

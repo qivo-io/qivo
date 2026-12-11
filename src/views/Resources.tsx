@@ -138,6 +138,7 @@ function ResourceStrip({
      screen are spread, however far a plan runs. */
   const views = P.updates.views.getSnapshot()
   const peopleKey = people.map((p) => `${p.org}:${p.id}`).join()
+  const selectionKey = (selection ?? []).join()
   const base = useMemo(() => {
     const range = { from: w0, to: w1 }
     const scopeSet = new Set([info.id, ...(selection ?? [])])
@@ -158,7 +159,7 @@ function ResourceStrip({
     return { out, range, inScope }
     // the views' news and the people's signature cover what the figures read
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [views, peopleKey, w0, w1, scopeOnly, info.id, (selection ?? []).join(), P.gridEpoch])
+  }, [views, peopleKey, w0, w1, scopeOnly, info.id, selectionKey, P.gridEpoch])
   /** Person `id`'s figures, a drag applied as the change of its task alone:
       only a person who owns a dragged task spreads again. */
   const figures = (id: string): Figures | undefined => {

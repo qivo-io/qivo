@@ -94,18 +94,18 @@ html[data-appearance] .planner-sidebar {
    dialogs and task windows keep their --border rim, since their backdrop
    already sets them off the page. */
 html[data-appearance]
-:is(
-  [data-slot="popover-content"],
-  [data-slot="select-content"],
-  [data-anchoredpop-backdrop] + [data-floating-surface]
-) {
+  :is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-anchoredpop-backdrop] + [data-floating-surface]
+  ) {
   border-color: var(--float-border, var(--border));
 }
 
 /* Every backdrop: the dialog and alert dialog overlays and the task and
    focus windows' [data-scrim], whatever fill or blur a call site names. */
 html[data-appearance]
-:is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-scrim]) {
+  :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-scrim]) {
   background: var(--scrim);
   -webkit-backdrop-filter: var(--scrim-blur);
   backdrop-filter: var(--scrim-blur);
@@ -116,7 +116,7 @@ html[data-appearance]
    address-moved cards) are window glass, sampling the content beneath them
    even when another window is already open. */
 html[data-appearance][data-background-state="ready"]
-:is([data-floating-surface], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  :is([data-floating-surface], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
   background: var(--window-material);
   -webkit-backdrop-filter: var(--window-blur);
   backdrop-filter: var(--window-blur);
@@ -128,18 +128,18 @@ html[data-appearance][data-background-state="ready"]
    Its :is() holds (0,2,0) arguments, so this is (0,4,1) and beats the
    sheet rule above. */
 html[data-appearance][data-background-state="ready"]
-:is(
-  [data-slot="popover-content"],
-  [data-slot="select-content"],
-  [data-anchoredpop-backdrop] + [data-floating-surface],
-  .planner-toast-host > [data-floating-surface],
-  [data-app-update],
-  [data-snapshot-notice],
-  [data-plan-card],
-  .mdmenu,
-  .mentionpop,
-  [data-slot="dialog-content"]:has(> [data-slot="command"])
-) {
+  :is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-anchoredpop-backdrop] + [data-floating-surface],
+    .planner-toast-host > [data-floating-surface],
+    [data-app-update],
+    [data-snapshot-notice],
+    [data-plan-card],
+    .mdmenu,
+    .mentionpop,
+    [data-slot="dialog-content"]:has(> [data-slot="command"])
+  ) {
   background: var(--float-material);
   -webkit-backdrop-filter: var(--float-blur);
   backdrop-filter: var(--float-blur);
@@ -272,7 +272,7 @@ html[data-appearance]
    (`data-on`). Keep mobile tabs and the notification permission prompt
    outside this control scope. */
 html[data-appearance]
-:is(.inbox-options-row button:not([data-on]), .inbox-bulk-actions button, .inbox-search-row) {
+  :is(.inbox-options-row button:not([data-on]), .inbox-bulk-actions button, .inbox-search-row) {
   background-color: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -499,10 +499,10 @@ html[data-appearance] [data-archive-search-box] {
    material once, in every state, and hover by laying the ink over it. The
    phone's search box is one of them; its Clear button stays on the box. */
 html[data-appearance][data-background-state="ready"]
-:is(
-  .mobile-project-directory > [data-filter-search],
-  .mobile-project-directory > div:not([data-filter-search]) > button
-) {
+  :is(
+    .mobile-project-directory > [data-filter-search],
+    .mobile-project-directory > div:not([data-filter-search]) > button
+  ) {
   background-color: var(--workspace-panel);
   -webkit-backdrop-filter: var(--workspace-panel-blur);
   backdrop-filter: var(--workspace-panel-blur);
@@ -518,7 +518,10 @@ html[data-appearance][data-background-state="ready"]
 /* Its group headings and page line stand on the photograph too, so each
    sits on the same panel material, as wide as its words. */
 html[data-appearance][data-background-state="ready"]
-:is(.mobile-project-directory > .directory-group, .mobile-project-directory > .settings-page-fold) {
+  :is(
+    .mobile-project-directory > .directory-group,
+    .mobile-project-directory > .settings-page-fold
+  ) {
   align-self: flex-start;
   padding: 4px 10px;
   border-radius: var(--r-md);
@@ -531,7 +534,7 @@ html[data-appearance][data-background-state="ready"]
    menus take the white popover and the float rim like every other menu,
    instead of the grey recess fill. */
 html[data-appearance="light"]
-:is(.planner-toast-host > [data-floating-surface], [data-plan-card], .mentionpop, .mdmenu) {
+  :is(.planner-toast-host > [data-floating-surface], [data-plan-card], .mentionpop, .mdmenu) {
   background: var(--popover);
   border-color: var(--float-border);
 }
@@ -540,29 +543,29 @@ html[data-appearance="light"]
    clear x follows its chip. A step darker than primary keeps 4.5:1 on glass
    over darker photos. */
 html[data-appearance="light"]
-:is(
-  [data-on],
-  [data-slot="toggle"][data-state="on"],
-  [data-slot="toggle-group-item"][data-state="on"]
-),
+  :is(
+    [data-on],
+    [data-slot="toggle"][data-state="on"],
+    [data-slot="toggle-group-item"][data-state="on"]
+  ),
 html[data-appearance="light"] [data-on] ~ [data-filter-x] {
   color: #18338b;
 }
 /* Light: unchecked checkboxes get a 3:1 rim; focus and invalid keep theirs. */
 html[data-appearance="light"]
-[data-slot="checkbox"]:not(
-  [data-state="checked"],
-  [data-state="indeterminate"],
-  :focus-visible,
-  [aria-invalid="true"]
-) {
+  [data-slot="checkbox"]:not(
+    [data-state="checked"],
+    [data-state="indeterminate"],
+    :focus-visible,
+    [aria-invalid="true"]
+  ) {
   border-color: var(--border-strong);
 }
 /* Light: inline rename fields drop the input's shadow ghost box. */
 html[data-appearance="light"]
-:is(
-  [data-org-labels] input[data-slot="input"],
-  input[data-slot="input"]:is([data-user-name], [data-user-email])
-) {
+  :is(
+    [data-org-labels] input[data-slot="input"],
+    input[data-slot="input"]:is([data-user-name], [data-user-email])
+  ) {
   box-shadow: none;
 }

@@ -19,6 +19,7 @@ export default defineConfig({
     environment: 'node',
     globalSetup: 'tests/contract/global.setup.mts',
     fileParallelism: false, // one shared live backend — serialize the two files
+    fsModuleCache: false, // its key leaves out tsconfig, as vitest.config.mts says
     testTimeout: 30_000,
   },
 })

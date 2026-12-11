@@ -25,6 +25,10 @@ export default defineConfig({
      * src/lib/editorTeardown.setup.ts. */
     setupFiles: ['convex/tests/env.setup.ts', 'src/lib/editorTeardown.setup.ts'],
     server: { deps: { inline: ['convex-test'] } },
+    /* Vitest's cache of compiled modules on disk does not take the tsconfig
+     * files into its key. After a change to a compiler option, a run would
+     * test the old output of every file that did not change itself. */
+    fsModuleCache: false,
     /* A test's or hook's limit only has to catch a hang. A test shares the CPU
      * with the other workers, and a busy machine or CI runner makes it several
      * times slower than usual, so every test and hook gets 60 s unless it sets

@@ -619,6 +619,7 @@ export function ArchivedTasksPage({
     )
   }
 
+  // oxlint-disable-next-line react/purity -- archive times read as today or yesterday from the clock at each render
   const now = new Date()
   const rows = visible.map((row, index) => {
     const at = new Date(row.archivedAt)
