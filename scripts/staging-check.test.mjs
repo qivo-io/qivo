@@ -1267,11 +1267,11 @@ describe('staging check REST contract', () => {
     expect(step.indexOf('!== earlier')).toBeGreaterThan(own)
     const ready = step.indexOf('const ready = await until(')
     expect(ready).toBeGreaterThan(own)
-    // the step awaits its own job, as an expectation, before the ready wait
+    // the step fails when its own job does not show, before the ready wait
     const awaited = step.indexOf('await until(own, ORG_EXPORT_READY_MS)')
     expect(awaited).toBeGreaterThan(own)
     expect(awaited).toBeLessThan(ready)
-    expect(step.slice(step.lastIndexOf('expect(', awaited), awaited)).toMatch(/^expect\(\s*$/)
+    expect(step.slice(step.lastIndexOf('\n', awaited) + 1, awaited)).toMatch(/^\s*if \(!\($/)
     expect(step.slice(ready, step.indexOf("=== 'ready'", ready))).toContain('!== earlier')
     const after = step.slice(step.indexOf('} finally {'))
     for (const part of [
@@ -1339,7 +1339,7 @@ describe('staging check REST contract', () => {
     // a browser without a save picker gets none, so its page keeps the link
     expect(stand('1', false)).toBeUndefined()
     // by the link the step reads the browser's download, which nothing records
-    const from = step.indexOf("      if (way === 'link') {\n        expect(")
+    const from = step.indexOf("      if (way === 'link') {\n")
     expect(from).toBeGreaterThan(-1)
     const link = step.slice(from, step.indexOf('\n      } else {', from))
     expect(link).toContain('m.sent')
