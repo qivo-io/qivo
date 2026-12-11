@@ -638,10 +638,10 @@ requested manual setup; agent keys give automation its own identity.
   organization admins under **API access**, once the client has finished
   connecting by exchanging its authorization code for tokens. A connection
   request that the client never finishes, approved or not, appears in
-  neither, and a daily cleanup deletes it, with its consent, on its first
-  run more than an hour after the request ran out. Delete the connection
-  under **Connected apps** to stop its access and remove it from the list.
-  Previously revoked connections can also be deleted.
+  neither, and a daily cleanup deletes it, with its consent, at the earliest
+  an hour after the request ran out. Delete the connection under **Connected
+  apps** to stop its access and remove it from the list. Previously revoked
+  connections can also be deleted.
 - **A person's token.** Each person mints their own under **Settings → Your
   preferences → MCP access → Personal access tokens**; the secret (`qvt_…`, shown once,
   stored as SHA-256 + display prefix, migration 0030) maps to that account,
@@ -1185,8 +1185,8 @@ while a consent, a token or a finished connection refers to it, also a
 connection revoked or deleted since. A connection request that nobody
 approved keeps the client until the request runs out. An approved request
 that the client never finishes keeps it until the cleanup of connection
-requests deletes the request with its consent, on its first run more than an
-hour after the request ran out. After the cleanup deletes a client, its next
+requests deletes the request with its consent, at the earliest an hour after
+the request ran out. After the cleanup deletes a client, its next
 authorization request fails with `invalid_client` and the client must
 register again. Qivo serves no other client management endpoints, so a
 client cannot be changed after it registered.

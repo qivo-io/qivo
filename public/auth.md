@@ -75,8 +75,8 @@ daily cleanup deletes a client that no connection was finished with on its
 first run after the client turns three days old. A connection request that
 nobody approved keeps the client until the request runs out, and an approved
 request that the client never finishes keeps it until a daily cleanup
-deletes that request, on its first run more than an hour after the request
-ran out. A deleted client must register again. OAuth access tokens are bound
+deletes that request, at the earliest an hour after the request ran out. A
+deleted client must register again. OAuth access tokens are bound
 to the MCP server, so on REST they reach only webhook management; REST task,
 project and user routes take personal tokens and agent keys.
 The MCP endpoint's initial HTTP 401 challenge advertises
@@ -243,7 +243,7 @@ Connected apps**, and for organization admins under **API access**, once the
 client has finished connecting by exchanging its authorization code for
 tokens. A connection request that the client never finishes, approved or
 not, appears in neither, and a daily cleanup deletes it, with its consent,
-on its first run more than an hour after the request ran out.
+at the earliest an hour after the request ran out.
 
 Delete OAuth connections under **Settings → Your preferences → MCP access → Connected
 apps**. Deleting removes the connection from the list and prevents subsequent
