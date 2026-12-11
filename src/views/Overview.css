@@ -11,7 +11,7 @@
   html[data-appearance] .overview-view .overview-section {
     position: relative;
     padding: 0;
-    border-color: transparent;
+    border-color: var(--border-hidden);
   }
   .overview-section::after {
     content: "";
@@ -31,7 +31,7 @@
     bottom: 0;
     height: 21px;
     margin: 0 -1px -1px;
-    border: 1px solid transparent;
+    border: 1px solid var(--border-hidden);
     border-top: 0;
     border-radius: 0 0 12px 12px;
     pointer-events: none;

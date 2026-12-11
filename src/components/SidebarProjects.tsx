@@ -817,13 +817,6 @@ function SidebarChildren({
       <div data-sidebar-children={parent.id}>
         {list.batches.flatMap((batch, i) => [
           ...batch.rows.map((row) => (
-            // Compact branch lines show the hierarchy beside the names.
-            // ONE SELECTION IDIOM in the rail: a selected sub-project is
-            // the same LIFTED TILE as a selected project row, the inbox
-            // and the two sentinels — --surface-1 under --qivo-shadow-card.
-            // Depth is carried by this indent and the 600 weight, not by a
-            // second colour language, which is what frees --accent-soft
-            // from doing six unrelated jobs at once.
             <div
               key={row.id}
               data-subproject-row={row.id}

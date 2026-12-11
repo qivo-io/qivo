@@ -342,7 +342,7 @@ function Sidebar({
               type="button"
               data-settings-nav
               onClick={() => actions.openSettings()}
-              className="w-full justify-start border-0 px-2 font-normal text-text-2 shadow-none has-[>svg]:px-2"
+              className="w-full justify-start border-0 px-2 font-normal text-text-2 shadow-none forced-colors:border has-[>svg]:px-2"
             >
               <Icon name="cog" size={16} />
               Settings
