@@ -2167,7 +2167,7 @@ function IssueDetail({
   // the setup (and the focus) of a window that stays modal.
   const modal = open && modalActive && (!embedded || mobile)
   // the open window's first frame has passed, so on a phone Back takes
-  // focus when a task shows from then on
+  // focus when it shows from then on
   const framed = useRefID(false)
   useEffectID(() => {
     if (!modal) return
@@ -2311,22 +2311,24 @@ function IssueDetail({
     }
     // `mobile` only picks the first focus target when the window opens
   }, [modal])
-  const taskShown = !!it
-  // A task shows after the first frame when the window opened before its
-  // read answered, and again each time the window has switched to another
-  // task, whose loading note took Back's place meanwhile. Keyed on the task
-  // showing, not on Back, which also comes when a window that keeps its
-  // task gets the phone's layout, as a turned phone does, and focus stays
-  // where it is then.
+  const backShown = mobile && !!it
+  // Back shows after the first frame when the window opened before its
+  // task's read answered, each time the window has switched to another
+  // task, whose loading note took Back's place meanwhile, and when the
+  // window gets the phone's layout again, as a phone turned to landscape
+  // and back does. Back takes the focus that nothing holds then, and the
+  // focus the window itself held while it waited for the task. Focus on
+  // anything else stays, in the window or in a menu of it, which renders
+  // outside the window.
   useEffectID(() => {
-    if (!taskShown || !mobile || !framed.current) return
+    if (!backShown || !framed.current) return
     const frame = frameRef.current
     if (!frame || document.querySelector('[data-focus-window]')) return
-    // the window itself held focus only while it waited for the task
     const active = document.activeElement
-    if (frame.contains(active) && active !== frame.querySelector('[role="dialog"]')) return
+    if (active && active !== document.body && active !== frame.querySelector('[role="dialog"]'))
+      return
     frame.querySelector<HTMLElement>('[data-mobile-task-back]')?.focus({ preventScroll: true })
-  }, [taskShown])
+  }, [backShown])
   const reduceMotion =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
