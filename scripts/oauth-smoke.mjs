@@ -1,8 +1,9 @@
 /* Live OAuth browser drive. Requires the localhost app, Northstar credentials
  * and either the pushed development backend or, with QIVO_FIXTURE_LOCAL=true,
- * a seeded local backend whose HTTP routes VITE_CONVEX_SITE_URL names. Never
- * seeds; removes its own temporary task and OAuth client/connection rows
- * through guarded cleanup. */
+ * a seeded local backend whose HTTP routes VITE_CONVEX_SITE_URL names, which
+ * the drive checks with that backend before it writes. Never seeds; removes
+ * its own temporary task and OAuth client/connection rows through guarded
+ * cleanup. */
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -29,6 +30,23 @@ if (local && !isLoopbackOrigin(apiOrigin))
   throw new Error(
     "A local drive needs VITE_CONVEX_SITE_URL set to the loopback HTTP origin of the local backend's HTTP routes.",
   )
+if (local) {
+  // A local backend also serves its HTTP routes under /http on its deployment
+  // origin, so the backend that the cleanup reaches names the origin of its
+  // routes there, before the drive registers a client at VITE_CONVEX_SITE_URL.
+  const named = await fetch(`${demo.target.url}/http/.well-known/oauth-protected-resource/mcp`)
+    .then((response) => (response.ok ? response.json() : undefined))
+    .then(
+      (metadata) => metadata?.resource,
+      () => undefined,
+    )
+  if (named !== `${apiOrigin}/mcp`)
+    throw new Error(
+      named === undefined
+        ? `The local backend at ${demo.target.url} does not name the origin of its HTTP routes. Check that it runs and serves Qivo's functions.`
+        : `VITE_CONVEX_SITE_URL is ${apiOrigin}, but the local backend at ${demo.target.url} names ${named} as its MCP address. Set VITE_CONVEX_SITE_URL to the origin of that address.`,
+    )
+}
 const before = await inspectBrowserDemo(demo)
 const adminClient = new ConvexHttpClient(demo.target.url, { logger: false })
 adminClient.setAdminAuth(demo.target.key)
@@ -432,6 +450,6 @@ try {
   )
   if (passed)
     log(
-      'PASS — OAuth default read/write planning, read-only consent, refresh, replay and deletion; demo preserved',
+      'PASS. OAuth default read/write planning, read-only consent, refresh, replay and deletion; demo preserved',
     )
 }
