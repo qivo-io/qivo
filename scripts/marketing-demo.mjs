@@ -572,7 +572,7 @@ async function remote(stage, operation) {
 }
 
 function printPlan(options, target, log) {
-  log(`Northstar Labs — ${options.command}${options.dryRun ? ' (dry run)' : ''}`)
+  log(`Northstar Labs, ${options.command}${options.dryRun ? ' (dry run)' : ''}`)
   log(
     `Target: ${target.siteUrl}${target.deployment ? ` / ${target.deployment}` : ' / deployment not selected'}`,
   )

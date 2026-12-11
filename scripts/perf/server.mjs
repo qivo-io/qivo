@@ -3224,8 +3224,8 @@ const scenarios = {
   /* That person deletes the task deliverCreate made last, so the
      top-level project the app opens holds the tasks it held before. At
      whole thousands the create takes that project past the Roadmap's
-     1,000 tasks, the design size, where the Roadmap shows its ceiling
-     note instead of rows. */
+     1,000 tasks (ROADMAP_TASKS), where the Roadmap shows its ceiling note
+     instead of rows. */
   deliverDelete() {
     const gone = created.pop()
     if (gone === undefined) return null

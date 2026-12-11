@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { ConvexHttpClient } from 'convex/browser'
 import { makeFunctionReference } from 'convex/server'
 import {
@@ -182,6 +183,83 @@ export async function signInDemo(page, demo, key = 'nora') {
   if (slug !== demo.orgSlug) throw new Error('Browser did not sign in to Northstar Labs.')
 }
 
+/* Waits until every write the app on `page` sent has answered, a
+   preference save among them: the Roadmap's busy flag covers every write
+   in flight, whatever view sent it. */
+function writesLanded(page) {
+  return page.waitForFunction(() => !window.PLANNER.roadmapUndo.busy, undefined, {
+    timeout: 30000,
+  })
+}
+
+/** The saved view preferences (prefs.get's row) of the person signed in on
+ * `page`, a page of a fresh browser context whose app has just loaded. Every
+ * load of the app saves the view it opens on into the row, so this sends
+ * that save at once and returns the row as the server holds it once the
+ * save has landed. Reads through window.PLANNER alone, so the production
+ * build serves it too. */
+export async function savedPreferences(page) {
+  await page.evaluate(() => window.PLANNER.saveUINow({}))
+  await writesLanded(page)
+  return page.evaluate(() => window.PLANNER.loadUI())
+}
+
+/** Signs the Northstar account `key` in on a page of a fresh context of
+ * `browser` and runs `work` with it, then signs out and closes the context. */
+async function signedIn(browser, demo, key, work) {
+  const context = await browser.newContext()
+  try {
+    const page = await context.newPage()
+    await signInDemo(page, demo, key)
+    const result = await work(page)
+    // PLANNER.signOut reloads the page, which can end the evaluation first
+    await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+    return result
+  } finally {
+    await context.close()
+  }
+}
+
+/** Puts back `saved`, the view preferences of the Northstar account `key`
+ * as savedPreferences read them when the drive signed it in, as its whole
+ * row, and throws when a fresh sign-in then reads another row. The server
+ * keeps the row as one object (prefs.save), so a key the drive added is
+ * cleared. Call it once every page the drive signed that account in on is
+ * closed, since any of them could still save the view it shows over the
+ * row. */
+export async function restorePreferences(browser, demo, saved, key = 'nora') {
+  await signedIn(browser, demo, key, async (page) => {
+    await page.evaluate((prefs) => {
+      const P = window.PLANNER
+      const added = Object.keys(P.loadUI()).filter((key) => !(key in prefs))
+      P.saveUINow({ ...Object.fromEntries(added.map((key) => [key, undefined])), ...prefs })
+    }, saved)
+    await writesLanded(page)
+  })
+  const stored = await signedIn(browser, demo, key, savedPreferences)
+  if (!isDeepStrictEqual(stored, saved))
+    throw new Error(
+      `The saved view preferences of ${demo.account(key).name} differ from what sign-in found: ${JSON.stringify(stored)} in place of ${JSON.stringify(saved)}`,
+    )
+}
+
+/** Shows the Board of `page` in Swimlanes by project with Focus off, through
+ * its own controls, whatever layout and Focus the person saved last. */
+export async function swimlanesByProject(page) {
+  const focus = page.locator('[data-filter-focus]')
+  if ((await focus.getAttribute('aria-pressed')) === 'true') {
+    await focus.click()
+    await page.locator('[data-filter-focus][aria-pressed="false"]').waitFor()
+  }
+  // the closed switcher names the layout in a word
+  const layout = page.locator('[data-group-menu]')
+  if (!(await layout.innerText()).includes('Project')) {
+    await layout.click()
+    await page.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
+    await page.locator('[data-group-menu]', { hasText: 'Project' }).waitFor()
+  }
+}
+
 /** Every row of navigation list `query` (projectNav:page, children, search
  * or targets) with `args`, as the person signed in on `page` sees it, read
  * batch by batch on the page's Convex client, waiting out `not_ready` for
@@ -228,12 +306,16 @@ export async function navProject(page, name) {
 
 /** Removes what a drive left in Northstar: its tasks titled `issueTitle`, a
  * temporary agent, agent key and member, then deletes for good the Deleted
- * items of those tasks and of `taskIds`, the tasks the drive deleted itself. */
+ * items of those tasks and of `taskIds`, the tasks the drive deleted itself.
+ * A failure throws an error that names the step it failed in. */
 export async function cleanupDemoArtifacts(browser, demo, artifacts) {
   const context = await browser.newContext()
+  // Playwright's error when it loses the page does not say which step failed
+  let step = 'signing in'
   try {
     const page = await context.newPage()
     await signInDemo(page, demo)
+    step = "removing the drive's tasks, agent, key and member"
     const deleted = await page.evaluate(
       async ({ issueTitle, agentKeyName, agentName, memberEmail, orgSlug }) => {
         // Use the dev app's authenticated singleton so cleanup awaits backend
@@ -333,9 +415,11 @@ export async function cleanupDemoArtifacts(browser, demo, artifacts) {
       },
       { ...artifacts, orgSlug: demo.orgSlug },
     )
+    step = 'deleting the tasks for good from Deleted items'
     // the tasks it deleted, and those the drive deleted itself (taskIds)
     await purgeDeletedTasks(demo, [...(artifacts.taskIds ?? []), ...deleted])
     if (artifacts.memberEmail) {
+      step = "removing the temporary member's login"
       try {
         await devClient(demo).mutation(makeFunctionReference('adminAuth:deleteOrphanLogin'), {
           email: artifacts.memberEmail,
@@ -345,7 +429,16 @@ export async function cleanupDemoArtifacts(browser, demo, artifacts) {
           throw new Error('Could not remove the temporary break-glass login.')
       }
     }
-    await page.evaluate(() => window.PLANNER.signOut())
+    step = 'signing out'
+    // The session's own sign-out, since PLANNER.signOut() reloads the page,
+    // which can destroy the page's context before an evaluate that waits
+    // for it gets its answer
+    await page.evaluate(async () => {
+      const { signOut } = await import('/src/lib/auth.ts')
+      await signOut()
+    })
+  } catch (error) {
+    throw new Error(`Cleanup failed while ${step}. ${error?.message ?? ''}`, { cause: error })
   } finally {
     await context.close()
   }

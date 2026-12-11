@@ -1,20 +1,22 @@
 /* A large Board, driven in a real browser without a backend.
- * Usage: node scripts/board-large-smoke.mjs [--tasks 10000]
+ * Usage: node scripts/board-large-smoke.mjs
  * Builds the benchmark page (scripts/perf/page.mjs) from this checkout,
- * serves it on loopback and opens the Board in a workspace of that many
- * tasks. The workspace spreads them over a top-level project of three
- * sub-projects for each 1,000 or part of them (perf/page.mjs programsFor),
- * so the Board, which shows at most 1,000 tasks (convex/lib/limits.ts
- * BOARD_TASKS), opens on about 900 cards in three lanes, about 100 of them
- * in the first lane's To Do. While the Board still mounts in slices (with
- * the CPU 4x slower, so that lasts), it checks the first commit's size, the
- * busy mark, Tab through the waiting space, focus that follows a moved
- * card, a drag and Ctrl+F. Then, at full speed, a drag between statuses,
- * keyboard focus through a card and back from the task window, Find on
- * the last card, scrolling back into a lane that changed above the view,
- * the owner picker on the first tap of a touch screen, the frames of the
- * pooled Board mounting at 4x, and that the pages log no errors. Writes go
- * to the page's synthetic transport only. */
+ * serves it on loopback and opens the Board of one project at the design
+ * size of a project with its sub-projects: 1,000 tasks, a fifth of them
+ * Done, in three sub-projects. The Board opens on about 900 cards in three
+ * lanes, over 80 of them in the first lane's To Do. With the CPU 4x
+ * slower and the page's animation frames held from the Board's first
+ * commit, so no slice mounts until the drive lets it, it checks the first
+ * commit's size, the busy mark, Tab through the waiting space and focus
+ * that follows a moved card; then, while slices go on, a drag and Ctrl+F.
+ * Then, at full speed, a drag between statuses, keyboard focus through a
+ * card and back from the task window, Find on the last card, scrolling
+ * back into a lane that changed above the view and the owner picker on
+ * the first tap of a touch screen. Last, it opens the pooled Board at 4x,
+ * checks that the cards after its first screen mount in six slices or
+ * more, none with more than half of them, and prints its longest frame.
+ * No page may log an error. Writes go to the page's synthetic transport
+ * only. */
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -22,31 +24,33 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { buildPage, programsFor, serve } from './perf/page.mjs'
+import { buildPage, serve } from './perf/page.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const at = process.argv.indexOf('--tasks')
-const tasks = at < 0 ? 10_000 : Number(process.argv[at + 1])
-/* The checks below need a Board that mounts in slices (over 300 cards, and
-   the parents of the generated workspace are no cards of their own) with
-   cards still waiting in the first lane's To Do when they start: the drag
-   check after the Tab and focus checks runs on that cell while slices go
-   on.
-   Cells near the view mount first, so with ten lanes that cell is often
-   whole by then; three lanes of about 300 cards put about 100 there. The
-   Board shows one top-level project, which the page fills with at most
-   1,000 tasks whatever --tasks says (programs), and 3,000 tasks keep the
-   workspace behind it large. */
-const LEAST_TASKS = 3000
-if (!Number.isInteger(tasks) || tasks < LEAST_TASKS) {
-  console.error(`[board-large] --tasks takes a whole number of ${LEAST_TASKS} or more`)
-  process.exit(1)
-}
+/* The open and Done tasks of the design size's project at their sum, as
+   the Board reads both, and one hidden sub-project. The checks need a
+   Board that mounts in slices (over 300 cards; a parent of the generated
+   workspace is no card of its own) whose first lane's cells reach past
+   the first screen. */
+const WORKSPACE = 'tasks=1000&programs=1&subprojects=3&done=0.2&hidden=1'
 const slow = { timeout: 120_000 }
 const log = (message) => console.log(`[board-large] ${message}`)
+if (process.argv.length > 2) {
+  console.error(
+    `[board-large] takes no options, not ${process.argv.slice(2).join(' ')}. It drives one project at its design size, 800 open and 200 Done tasks.`,
+  )
+  process.exit(1)
+}
 // the most cards a first screen of 1000px and 500px more holds in each of
 // five status columns, at the least a card takes (MIN_CARD_PITCH, 63px)
 const FIRST_SCREEN_CARDS = 5 * Math.ceil(1500 / 63)
+/* A slice mounts at most twice the cards of the slice before it, the first
+   8 (src/lib/mountScheduler.ts), so however fast the machine, the 800 or
+   so cards after the pooled Board's first screen take 7 slices or more,
+   none of more than 40% of them. A Board that mounts them in one commit,
+   in a few large ones or a cell at a time falls short of 6 slices or puts
+   more than half of them in one. */
+const LEAST_SLICES = 6
 const pending = () => !!document.querySelector('[data-board-mount="pending"]')
 
 const temporary = await mkdtemp(join(tmpdir(), 'qivo-board-large-'))
@@ -83,17 +87,26 @@ try {
     const cdp = await context.newCDPSession(page)
     return { context, page, cpu: (rate) => cdp.send('Emulation.setCPUThrottlingRate', { rate }) }
   }
-  /** Opens the Board, noting how many cards its first commit held and every
-      long animation frame from the first card on. */
-  const openBoard = async (page) => {
+  const address = `${server.origin}/?${WORKSPACE}&view=overview&latency=0&mbps=10000`
+  /** Opens the Board, noting how many cards its first commit held, the
+      cards each task after it added, and every long animation frame from
+      the first card on. With `hold`, the animation frame callbacks due
+      from the first commit on wait in window.__frames until the drive
+      runs them. */
+  const openBoard = async (page, { hold = false } = {}) => {
     // a fast network: this checks the Board, not how long results take
-    await page.goto(
-      `${server.origin}/?tasks=${tasks}&programs=${programsFor(tasks)}&subprojects=3&view=overview&latency=0&mbps=10000`,
-    )
+    await page.goto(address)
     // the project the app opens, once startup's check let it (App.tsx)
     await page.locator('[data-workspace-view]').first().waitFor(slow)
-    await page.evaluate(() => {
-      const state = { first: null, firstAt: null, frames: [], observer: null }
+    await page.evaluate((hold) => {
+      const state = {
+        first: null,
+        firstAt: null,
+        added: [],
+        frames: [],
+        observer: null,
+        seen: null,
+      }
       window.__boardOpen = state
       // held in the state, so the read below can take the frames it has
       // not delivered yet
@@ -101,34 +114,58 @@ try {
         for (const entry of list.getEntries()) state.frames.push(entry)
       })
       state.observer.observe({ type: 'long-animation-frame' })
-      const seen = new MutationObserver(() => {
+      // A callback asked for before the first commit is held too, as the
+      // mount scheduler can ask for its first frame before the commit's
+      // cards reach the observer below.
+      if (hold) {
+        const original = window.requestAnimationFrame
+        const frames = { held: [], holding: false, original }
+        window.__frames = frames
+        window.requestAnimationFrame = (callback) =>
+          original((time) => (frames.holding ? frames.held.push(callback) : callback(time)))
+      }
+      // A task's DOM changes reach the observer in one call after it, so
+      // each call after the first commit's is one task: a slice, or what
+      // the drive did.
+      let cards = 0
+      state.seen = new MutationObserver(() => {
         const count = document.querySelectorAll('.board-card').length
-        if (!count) return
-        state.first = count
-        state.firstAt = performance.now()
-        seen.disconnect()
+        if (count > cards && state.first === null) {
+          state.first = count
+          state.firstAt = performance.now()
+          if (hold) window.__frames.holding = true
+        } else if (count > cards) state.added.push(count - cards)
+        cards = count
       })
-      seen.observe(document.body, { childList: true, subtree: true })
-    })
+      state.seen.observe(document.body, { childList: true, subtree: true })
+    }, hold)
     await page
       .locator('[data-view-switch]')
       .getByRole('radio', { name: 'Board', exact: true })
       .click(slow)
     await page.locator('[data-card]').first().waitFor(slow)
   }
-  /** The long animation frames (over 50ms) after the first card, with
-      those the observer has not delivered yet. */
-  const longFrames = (page) =>
+  /** What openBoard noted: the first commit's cards, the cards each task
+      added since, and the long animation frames (over 50ms) after the
+      first card, with those the observer has not delivered yet. Stops
+      noting. */
+  const boardOpening = (page) =>
     page.evaluate(() => {
-      const { firstAt, frames, observer } = window.__boardOpen
+      const { first, firstAt, added, frames, observer, seen } = window.__boardOpen
+      seen.disconnect()
       frames.push(...observer.takeRecords())
-      return frames.filter((f) => f.startTime > firstAt).map((f) => f.duration)
+      observer.disconnect()
+      return {
+        first,
+        added,
+        frames: frames.filter((f) => f.startTime > firstAt).map((f) => f.duration),
+      }
     })
 
   const { page, cpu } = await open()
   await cpu(4)
-  await openBoard(page)
-  const firstCommit = await page.evaluate(() => window.__boardOpen.first)
+  await openBoard(page, { hold: true })
+  const { first: firstCommit } = await boardOpening(page)
   assert.ok(
     firstCommit > 0 && firstCommit <= FIRST_SCREEN_CARDS,
     `The first commit must hold the first screen only, not ${firstCommit} cards`,
@@ -147,18 +184,11 @@ try {
 
   // Tab from the last mounted card of a cell into its waiting space lands
   // on the next card's first control: a task's title, or a parent card's
-  // heading. The page's animation frames are held meanwhile, also for the
-  // focus check after it: slices wait for a frame once they used theirs
-  // (src/lib/mountScheduler.ts), so the Board stops mounting and the cells
-  // keep their waiting space through the checks, however fast the machine
-  // is.
-  await page.evaluate(() => {
-    const held = []
-    window.__frames = { held, original: window.requestAnimationFrame }
-    window.requestAnimationFrame = (callback) => held.push(callback)
-  })
-  // the scheduler asked for a frame: no slice runs until it gets one
-  await page.waitForFunction(() => window.__frames.held.length > 0, null, { polling: 10 })
+  // heading. The page's animation frames are held from the first commit
+  // until after the focus check below: the first slice waits for a frame
+  // (src/lib/mountScheduler.ts), so every cell keeps the cards and the
+  // waiting space of the first screen through both checks, however fast
+  // the machine is.
   const lane = page.locator('.board-lane').first()
   const todo = lane.locator('[data-board-cell][data-status="todo"]')
   const progress = lane.locator('[data-board-cell][data-status="progress"]')
@@ -227,12 +257,18 @@ try {
   // the frames go back, and the ones held run
   await page.evaluate(() => {
     const { held, original } = window.__frames
+    window.__frames.holding = false
     window.requestAnimationFrame = original
     delete window.__frames
-    for (const callback of held) original(callback)
+    for (const callback of held) requestAnimationFrame(callback)
   })
 
-  // A drag while the Board mounts writes once.
+  // A drag while the Board mounts writes once. Each drag drops near the
+  // top of the first lane's In Progress cell, which the lane's sticky
+  // heading covers once the Board scrolled past the lane's top, as focus
+  // that followed a card into a cell can scroll it.
+  const toTop = () => pane.evaluate((element) => element.scrollTo({ top: 0, behavior: 'instant' }))
+  await toTop()
   const dragged = todo.locator('[data-card][draggable="true"]').first()
   const draggedId = await dragged.getAttribute('data-card')
   let writes = await page.evaluate(() => window.__perf.writes)
@@ -269,12 +305,13 @@ try {
   await cpu(1)
   // every task but the parents, whose subtasks are their cards, as the
   // stand-in server counts them
+  const boardCards = await page.evaluate(() => window.__perf.boardCards)
   assert.equal(
     await page.locator('[data-card]').count(),
-    await page.evaluate(() => window.__perf.boardCards),
+    boardCards,
     'The Board must show every task',
   )
-  log(`opened with ${tasks} tasks`)
+  log(`the Board shows all ${boardCards} of its tasks`)
 
   const first = todo.locator('[data-card][draggable="true"]').first()
   const id = await first.getAttribute('data-card')
@@ -315,11 +352,11 @@ try {
 
   // One drag from To Do into In Progress writes once.
   writes = await page.evaluate(() => window.__perf.writes)
-  await progress.scrollIntoViewIfNeeded()
+  await toTop()
   await first.dragTo(progress, { targetPosition: { x: 12, y: 12 } })
   await page.waitForFunction((id) => window.PLANNER.anyTask(id)?.status === 'progress', id, slow)
-  // the server counts a write once its results reach the page, which a
-  // large workspace takes seconds to send; then no second write may follow
+  // the server counts a write once its results reach the page; then no
+  // second write may follow
   await page.waitForFunction((count) => window.__perf.writes > count, writes, slow)
   await page.waitForTimeout(500)
   assert.equal(
@@ -371,9 +408,21 @@ try {
     const count = new Map()
     for (const it of cards) count.set(it.status, (count.get(it.status) ?? 0) + 1)
     const tallest = [...count].sort((a, b) => b[1] - a[1])[0][0]
-    const moving = cards.filter((it) => it.status !== tallest && !it.parent && !it.children?.length)
-    for (const it of moving.slice(0, 40)) P.setStatus(it.id, tallest)
-    await new Promise((resolve) => setTimeout(resolve, 1000))
+    const moving = cards
+      .filter((it) => it.status !== tallest && !it.parent && !it.children?.length)
+      .slice(0, 40)
+    const writes = window.__perf.writes
+    for (const it of moving) P.setStatus(it.id, tallest)
+    // the changes land while the lane is above the view: the server answered
+    // each, and each card stands in its new column
+    const landed = () =>
+      window.__perf.writes >= writes + moving.length &&
+      moving.every((it) =>
+        bodies()[1].querySelector(`[data-status="${tallest}"] [data-card="${it.id}"]`),
+      )
+    for (let waited = 0; waited < 30_000 && !landed(); waited += 50)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    if (!landed()) throw new Error(`The ${moving.length} status changes did not land within 30 s`)
     await frames(3)
     // back up a step at a time: a card in view moves by the step alone
     let jump = 0
@@ -418,13 +467,11 @@ try {
   await touch.context.close()
   log('the owner picker opens on the first tap')
 
-  // The pooled Board at 4x mounts in slices. Its frames aim for 50ms; at the
-  // cost a card takes on a shared machine some run over, and no frame may
-  // come near the seconds main freezes for.
+  // The pooled Board at 4x mounts the cards after its first screen in
+  // slices. How many slices and how many cards each adds, unlike how long
+  // they take, do not depend on the machine (LEAST_SLICES).
   const pooled = await open()
-  await pooled.page.goto(
-    `${server.origin}/?tasks=${tasks}&programs=${programsFor(tasks)}&subprojects=3&view=overview&latency=0&mbps=10000`,
-  )
+  await pooled.page.goto(address)
   await pooled.page.locator('[data-workspace-view]').first().waitFor(slow)
   await pooled.page.evaluate(() => window.PLANNER.saveUI({ metaViz: 'pool' }))
   await pooled.cpu(4)
@@ -434,12 +481,17 @@ try {
     null,
     slow,
   )
-  const frames = await longFrames(pooled.page)
-  const longest = Math.max(0, ...frames)
-  assert.ok(longest <= 250, `No frame of the pooled Board at 4x may take ${longest}ms`)
+  const mounted = await boardOpening(pooled.page)
+  const after = mounted.added.reduce((sum, n) => sum + n, 0)
+  const most = Math.max(0, ...mounted.added)
+  const longest = Math.max(0, ...mounted.frames)
+  assert.ok(
+    mounted.added.length >= LEAST_SLICES && most <= after / 2,
+    `The pooled Board must mount the ${after} cards after its first screen in ${LEAST_SLICES} slices or more, none with more than half of them, not ${mounted.added.length} of at most ${most}`,
+  )
   await pooled.context.close()
   log(
-    `the pooled Board at 4x mounted with ${frames.length} frames over 50ms, the longest ${Math.round(longest)}ms`,
+    `the pooled Board at 4x mounted ${mounted.first} cards at once and ${after} in ${mounted.added.length} slices of at most ${most}, with ${mounted.frames.length} frames over 50ms, the longest ${Math.round(longest)}ms`,
   )
 
   assert.deepEqual(errors, [], 'The page logged errors')

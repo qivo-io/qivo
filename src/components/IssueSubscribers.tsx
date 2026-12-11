@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -116,6 +116,21 @@ export function IssueSubscribers({
   const following = new Set((roster?.subscribers ?? []).map((row) => row.id))
   // the followers, named while the popover is open, so their pictures load
   usePeople(open ? others.map((row) => ({ org: issue.org, id: row.id })) : [])
+  // Focus in the person search leaves the page with it, and the popover's
+  // focus trap would then hold the popover itself, so it goes to Add. Add
+  // takes focus only once it is on the page, so React renders it first.
+  // Focus the person has since moved elsewhere stays there.
+  const closeAdding = (clearSearch: boolean) => {
+    flushSync(() => {
+      setAdding(false)
+      if (clearSearch) setSearch('')
+    })
+    const focused = document.activeElement
+    if (focused === document.body || focused === contentRef.current)
+      contentRef.current
+        ?.querySelector<HTMLButtonElement>('[data-task-subscriber-add-open]')
+        ?.focus()
+  }
   const changeSubscriber = (id: string, subscribed: boolean) => {
     setPending((ids) => [...ids, id])
     P.setIssueSubscriber(
@@ -123,17 +138,7 @@ export function IssueSubscribers({
       id,
       subscribed,
       () => setPending((ids) => ids.filter((pendingId) => pendingId !== id)),
-      subscribed
-        ? () => {
-            setAdding(false)
-            setSearch('')
-            requestAnimationFrame(() => {
-              contentRef.current
-                ?.querySelector<HTMLButtonElement>('[data-task-subscriber-add-open]')
-                ?.focus()
-            })
-          }
-        : undefined,
+      subscribed ? () => closeAdding(true) : undefined,
     )
   }
 
@@ -315,7 +320,7 @@ export function IssueSubscribers({
                     variant="ghost"
                     size="icon"
                     aria-label="Cancel adding follower"
-                    onClick={() => setAdding(false)}
+                    onClick={() => closeAdding(false)}
                   >
                     <Icon name="close" size={16} />
                   </Button>

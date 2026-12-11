@@ -1092,7 +1092,9 @@ try {
 
     await signIn(page, EMAIL, PW)
     await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor({ timeout: 20000 })
-    await appPage.evaluate(() => window.PLANNER.signOut())
+    // not awaited in the page: the sign-out reloads it, which can destroy
+    // the page's context before an evaluate that waits gets its answer
+    await appPage.evaluate(() => void window.PLANNER.signOut())
     await appPage.locator('input[type=email]').waitFor({ timeout: 15000 })
     ok(true, 'isolation: app sign-out returns the app to its Sign in form')
     await page.reload({ waitUntil: 'domcontentloaded' })

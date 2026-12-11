@@ -5,14 +5,21 @@
  * QIVO_FIXTURE_LOCAL=true, QIVO_LOCAL_ADMIN_KEY and QIVO_LOCAL_DEPLOYMENT
  * (browser-demo.mjs). Browser
  * routes serve dist/app.html + dist/assets and simulate version.json releases;
- * nothing is deployed and every editor draft is discarded without saving. */
+ * nothing is deployed, every editor draft is discarded without saving and
+ * the person's saved view preferences are put back. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, extname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { inspectBrowserDemo, loadBrowserDemo, signInDemo } from './browser-demo.mjs'
+import {
+  inspectBrowserDemo,
+  loadBrowserDemo,
+  restorePreferences,
+  savedPreferences,
+  signInDemo,
+} from './browser-demo.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const DIST = resolve(ROOT, 'dist')
@@ -336,9 +343,13 @@ async function verifyLazyLoading() {
   log('Failed workspace code reports a load error and retries by reloading the signed-in workspace')
 }
 
+// the person's saved view preferences as sign-in found them, which opening
+// Luma Sensor's Board and Electronics change
+let savedUI
 let passed = false
 try {
   await signInDemo(page, demo)
+  savedUI = await savedPreferences(page)
   await verifyLazyLoading()
   const initialLoads = documentLoads
   assert.ok(versionRequests > 0, 'Production version monitor did not request version.json')
@@ -523,7 +534,18 @@ try {
     // The sign-out redirect can close its execution context. Closing the
     // isolated browser context also destroys the drive's remaining session.
   }
+  // the page's context closes before the preferences go back, so that none
+  // of its saves can come after that
   await context.close()
+  if (savedUI)
+    await restorePreferences(browser, demo, savedUI).catch((error) => {
+      passed = false
+      process.exitCode = 1
+      console.error(
+        '[update-smoke] preference restore failed:',
+        error?.message || 'Unknown failure',
+      )
+    })
   await browser.close()
 }
 if (passed) log('PASS. Production lazy loading, update detection, draft protection and recovery')

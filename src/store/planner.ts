@@ -7707,7 +7707,7 @@ const profileCache = createProfileCache({
    name, read by id and kept within PROJECT_CACHE.most
    (store/projectCache.ts), the store's only source of project facts and
    of the caller's levels, as the workspace holds no project. A change of
-   an entry or a state repaints once a frame (projectFrame), also while
+   an entry or a state repaints once a frame (repaintFrame), also while
    every task loads, where a picture waits for the load: a rebuild, which
    shapes the cached facts, the number tags and P.contextVersion, then a
    workspace emit. P.project, P.levelOn and the lookups built on them
@@ -7718,7 +7718,7 @@ const projectCache = createProjectCache({
     read: (token) => live.read(token),
     onTransition: (fn, options) => live.onTransition(fn, options),
   },
-  changed: () => projectFrame.schedule(),
+  changed: () => repaintFrame.schedule(),
   watchVisibility,
 })
 /* The facts of the cache's rows, by id, shaped in rebuild, each the same
@@ -7744,15 +7744,12 @@ let fileVisibility: (() => void) | null = null
 /* Whether the page is hidden, which holds the pictures and the inline
    images (watchFileVisibility). */
 let filesHidden = false
-/* One repaint a frame for the pictures that became ready or failed. */
-const portraitFrame = frameBatch(() => {
-  rebuild()
-  emit()
-})
-/* One repaint a frame for the project cache's news: the cache is the
-   store's only source of projects, so a scope, a view's groups and the
-   task window's rights wait for it. */
-const projectFrame = frameBatch(() => {
+/* One repaint a frame for the pictures that became ready or failed and for
+   the project cache's news together. Each repaint rebuilds the store and
+   renders the whole app, so news of both in one frame repaints once. The
+   project cache is the store's only source of projects, so a scope, a
+   view's groups and the task window's rights wait for it. */
+const repaintFrame = frameBatch(() => {
   rebuild()
   emit()
 })
@@ -7775,8 +7772,7 @@ function clearAvatarSources() {
   namedPictureKeys = new Set()
   avatarSources.clear()
   avatarSources.setPersistent(null)
-  portraitFrame.cancel()
-  projectFrame.cancel()
+  repaintFrame.cancel()
   if (mintSweep) clearInterval(mintSweep)
   mintSweep = null
 }
@@ -7947,7 +7943,7 @@ async function primeMint(items: MintItem[]): Promise<boolean> {
     would repaint the whole workspace while the parts still to come need
     the page (store/liveParts.ts). */
 function showPortraits() {
-  portraitFrame.schedule()
+  repaintFrame.schedule()
 }
 
 /* The key of person `id`'s uploaded picture, `avatar:<profile id>:<storage

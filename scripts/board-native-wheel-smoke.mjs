@@ -1,15 +1,25 @@
 /* Read-only Northstar regression using native OS wheel input, including the
  * Chromium imprecise mouse path that Playwright/CDP wheel events do not use.
- * It drives the sub-project lanes of Luma Sensor's Board: the lane boundary
- * legs in a pane short enough for two neighbouring lanes to outgrow it, then
- * the short lanes at full height.
+ * It drives the sub-project lanes of Luma Sensor's Board in Swimlanes by
+ * project with Focus off: the lane boundary legs in a pane short enough for
+ * two neighbouring lanes to outgrow it, a narrow Board, then the short
+ * lanes at full height.
  * Run: xvfb-run -a -s '-screen 0 1800x1500x24' node scripts/board-native-wheel-smoke.mjs [baseURL]
- * Requires Xvfb and xdotool. Never seeds, resets or changes demo records. */
+ * Requires Xvfb and xdotool. Never seeds, resets or changes demo records, and
+ * puts back the person's saved view preferences. */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { chromium } from 'playwright'
-import { inspectBrowserDemo, loadBrowserDemo, navProject, signInDemo } from './browser-demo.mjs'
+import {
+  inspectBrowserDemo,
+  loadBrowserDemo,
+  navProject,
+  restorePreferences,
+  savedPreferences,
+  signInDemo,
+  swimlanesByProject,
+} from './browser-demo.mjs'
 
 const run = promisify(execFile),
   demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199'),
@@ -255,16 +265,22 @@ async function finish(label, ticks) {
 
 const click = (button, count = 1, interval = 100) =>
   run('xdotool', ['click', '--repeat', String(count), '--delay', String(interval), String(button)])
+// the person's saved view preferences as sign-in found them, which opening
+// Luma Sensor's Board, the layout and Focus change
+let savedUI
+let passed = false
 try {
   await signInDemo(page, demo)
-  // Luma Sensor's Board, by its number, in Swimlanes by project
+  savedUI = await savedPreferences(page)
+  // Luma Sensor's Board, by its number
   const luma = (await navProject(page, 'Luma Sensor')).num
   assert.ok(luma != null, 'Northstar holds no Luma Sensor')
   await page.goto(`${demo.base}/app/${demo.orgSlug}/board/p/${luma}`, {
     waitUntil: 'domcontentloaded',
   })
   await page.getByRole('heading', { name: 'Luma Sensor', exact: true }).waitFor()
-  await page.locator('[data-group-menu]', { hasText: 'Project' }).waitFor()
+  // the lanes' heights hold Backlog and Done, which Focus hides
+  await swimlanesByProject(page)
   await page.locator('[data-lane]').getByRole('button', { name: UPPER, exact: true }).waitFor()
   await page.evaluate(() => document.fonts.ready)
   await page.setViewportSize(BOUNDARY)
@@ -430,9 +446,21 @@ try {
     before,
     'Native drive changed demo anchor or counts',
   )
-  console.log('[board-native-wheel] PASS — demo anchor and counts preserved')
+  passed = true
 } finally {
+  // the page signs out and closes before the preferences go back, so that
+  // none of its saves can come after that
   await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+  await page.context().close()
+  if (savedUI)
+    await restorePreferences(browser, demo, savedUI).catch((error) => {
+      passed = false
+      process.exitCode = 1
+      console.error(
+        '[board-native-wheel] preference restore failed:',
+        error?.message || 'Unknown failure',
+      )
+    })
   await browser.close()
   assert.deepEqual(
     await inspectBrowserDemo(demo),
@@ -440,3 +468,7 @@ try {
     'Native drive changed demo anchor or counts',
   )
 }
+if (passed)
+  console.log(
+    '[board-native-wheel] PASS. Demo anchor and counts preserved, saved view preferences put back',
+  )

@@ -1,8 +1,9 @@
 /* Roadmap undo regression against the Northstar development demo.
  * Usage: node scripts/roadmap-undo-smoke.mjs [baseURL]
  * Requires the matching backend and a running dev server. Creates only
- * temporary tasks/milestones; finally removes them and reads the milestones
- * again to check none is left, never seeds or resets.
+ * temporary tasks/milestones; finally removes them, reads the milestones
+ * again to check none is left and puts back the person's saved view
+ * preferences, never seeds or resets.
  * It looks its tasks up in the Roadmap's answer (P.viewTask, P.anyTask), so
  * it drives the Roadmap's writes of the answer's rows (src/store/planner.ts
  * updateViewTask), which the jsdom suites pin too
@@ -26,6 +27,8 @@ import {
   loadBrowserDemo,
   navRows,
   purgeDeletedTasks,
+  restorePreferences,
+  savedPreferences,
   signInDemo,
 } from './browser-demo.mjs'
 
@@ -51,7 +54,9 @@ const flag = (id) => page.locator(`[data-workspace-view] [data-msflag="${id}"]`)
    task bars. Bars are looked up in the shown view, which alone has
    data-workspace-view. */
 const bar = (id) => page.locator(`[data-workspace-view] [data-bar="${id}"]`)
-let initialUI
+// the person's saved view preferences as sign-in found them, which the
+// drive's project, views and Roadmap window change
+let savedUI
 /* The run's project, Northstar's top-level project it adds its milestones
    to, and the weeks they lie in, once the evaluation that chose them and
    created the run's first milestone answered. */
@@ -243,7 +248,7 @@ async function cleanup() {
       ? await runMilestones(client, fixture.project, fixture.weeks)
       : await firstMilestone(client)
     await cleanupPage.evaluate(
-      async ({ ids, milestones, orgSlug, initialUI }) => {
+      async ({ ids, milestones, orgSlug }) => {
         const P = window.PLANNER
         const { convex } = await import('/src/lib/convex.ts')
         const org = P.orgs.find((row) => row.slug === orgSlug)
@@ -265,12 +270,8 @@ async function cleanup() {
           if (project?.org_id === org.id)
             await convex.mutation('projects:removeMilestone', { org_id: org.id, id: row.id })
         }
-        if (initialUI) {
-          P.saveUINow(initialUI)
-          await convex.mutation('prefs:save', { profile_id: P.CURRENT_USER, prefs: P.loadUI() })
-        }
       },
-      { ids: tasks.map(({ id }) => id), milestones: made, orgSlug: demo.orgSlug, initialUI },
+      { ids: tasks.map(({ id }) => id), milestones: made, orgSlug: demo.orgSlug },
     )
     // deleting moved the tasks to Deleted items; delete them for good there
     await purgeDeletedTasks(
@@ -293,7 +294,7 @@ async function cleanup() {
 
 try {
   await signInDemo(page, demo)
-  initialUI = await page.evaluate(() => window.PLANNER.loadUI())
+  savedUI = await savedPreferences(page)
   // the demo organization's live top-level projects from the navigation
   // reads, as the store holds no project list
   const listed = await navRows(page, 'projectNav:page', {
@@ -535,16 +536,32 @@ try {
   mkdirSync('scripts/shots', { recursive: true })
   await page.screenshot({ path: 'scripts/shots/roadmap-undo-failure.png' }).catch(() => {})
 } finally {
+  // Stop the tested client before the preferences go back, so its
+  // outstanding preference debounce cannot overwrite the restoration.
+  await page.close().catch(() => {})
   try {
-    // Stop the tested client before cleanup restores preferences, so its
-    // outstanding preference debounce cannot overwrite the restoration.
-    await page.close()
     await cleanup()
-    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
-    log('Temporary tasks and milestones removed; Northstar counts and anchor preserved')
   } catch (error) {
     passed = false
     console.error('[roadmap-undo] cleanup failed:', error?.message || 'Unknown cleanup failure')
+  }
+  if (savedUI)
+    await restorePreferences(browser, demo, savedUI).catch((error) => {
+      passed = false
+      console.error(
+        '[roadmap-undo] preference restore failed:',
+        error?.message || 'Unknown failure',
+      )
+    })
+  try {
+    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
+    if (passed)
+      log(
+        'Temporary tasks and milestones removed; saved view preferences, Northstar counts and anchor preserved',
+      )
+  } catch (error) {
+    passed = false
+    console.error('[roadmap-undo] fixture check failed:', error?.message || 'Unknown failure')
   }
   await browser.close()
 }

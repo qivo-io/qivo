@@ -3,6 +3,7 @@ import {
   BROWSERS,
   benchmarkOptions,
   DEFAULT_SIZES,
+  LEAST_SIZE,
   OptionsError,
   SIZE_CASE_SHAPE,
   STATUS_WRITES,
@@ -175,6 +176,50 @@ describe('the browser benchmark options', () => {
     expect(benchmarkOptions([]).threadFigures).toBeNull()
   })
 
+  it('refuses a size the sample cannot finish or that takes its project past the design size', () => {
+    expect(benchmarkOptions(['--sizes', '14,958']).sizes).toEqual([14, 958])
+    expect(() => benchmarkOptions(['--sizes', '13'])).toThrow(
+      '--sizes takes at least 14 tasks, not 13.',
+    )
+    expect(() => benchmarkOptions(['--sizes', '100,959'])).toThrow(
+      '--sizes takes at most 958 tasks, not 959.',
+    )
+    expect(() => benchmarkOptions(['--sizes', '10000'])).toThrow(
+      '--sizes takes at most 958 tasks, not 10000.',
+    )
+  })
+
+  it('refuses a latency, bandwidth, timeout, message count or fixture the run cannot finish with', () => {
+    expect(
+      benchmarkOptions([
+        '--latency',
+        '0',
+        '--mbps',
+        '0.5',
+        '--timeout',
+        '1000',
+        '--messages',
+        '1',
+        '--fixture',
+        'varied',
+      ]),
+    ).toMatchObject({ latency: 0, bandwidth: 0.5, timeout: 1000, messages: 1, varied: true })
+    for (const argv of [
+      ['--latency', '-1'],
+      ['--latency', 'abc'],
+      ['--mbps', '0'],
+      ['--mbps', '-8'],
+      ['--timeout', '0'],
+      ['--timeout', '2.5'],
+      ['--messages', '0'],
+      ['--messages', 'abc'],
+      ['--fixture', 'varid'],
+      ['--fixture'],
+    ])
+      expect(() => benchmarkOptions(argv), argv.join(' ')).toThrow(OptionsError)
+    expect(() => benchmarkOptions(['--mbps', '0'])).toThrow('--mbps takes a number above 0, not 0')
+  })
+
   it('takes the sizes, the thread figures and the baseline it is given', () => {
     const options = benchmarkOptions(['--sizes', '300', '--thread', '100,150', '--baseline'])
     expect(options.sizes).toEqual([300])
@@ -252,6 +297,21 @@ describe("the benchmark's default cases", () => {
       'doneInProject',
     ])
   }, 30_000)
+
+  /* remoteWhilePending changes the status of one task the Roadmap shows
+     and refusalWithTen of eleven more (benchmark-browser.mjs statusWrites),
+     each open and no parent. */
+  it('hold the open tasks the sample changes from the smallest size on, and not below it', async () => {
+    const changeable = async (tasks) => {
+      const server = await standIn(`${workspaceParameters(tasks)}${SIZE_CASE_SHAPE}`)
+      const { whole } = await server.tasks()
+      return whole.issues.filter(
+        (row) => !row.has_subtasks && Object.hasOwn(STATUS_WRITES, row.status),
+      ).length
+    }
+    expect(await changeable(LEAST_SIZE)).toBeGreaterThanOrEqual(12)
+    expect(await changeable(LEAST_SIZE - 1)).toBeLessThan(12)
+  })
 
   it('change a status only from one open status to another', () => {
     expect(Object.keys(STATUS_WRITES).length).toBeGreaterThan(0)

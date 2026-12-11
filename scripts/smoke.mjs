@@ -13,7 +13,9 @@
    temporary task, held by a temporary agent, from the agents step (the edit
    stamps only that agent) and deletes both; both contexts sign out. Deleted
    tasks wait in Deleted items, so the final cleanup deletes both tasks for
-   good there (browser-demo.mjs purgeDeletedTasks).
+   good there (browser-demo.mjs purgeDeletedTasks). Once both contexts have
+   closed, it puts back Nora's and Leo's saved view preferences as sign-in
+   found them (browser-demo.mjs restorePreferences), also after a failure.
    Auto-fail on any console/page output
    matching /saving is disabled|uploads are disabled/i, any uncaught page
    exception, or the old disabled copy in the DOM. Exits non-zero on the
@@ -29,6 +31,8 @@ import {
   loadBrowserDemo,
   navProject,
   navRows,
+  restorePreferences,
+  savedPreferences,
   signInDemo,
 } from './browser-demo.mjs'
 
@@ -107,6 +111,9 @@ const fail = async (msg) => {
 let passed = false
 let appearanceBefore = null
 let appearanceNeedsRestore = false
+// the saved view preferences of each account the drive signs in, by its
+// key, as sign-in found them, which the projects and views it opens change
+const savedUI = {}
 
 browser = await chromium.launch({ headless: true })
 
@@ -651,8 +658,9 @@ try {
 
   // ---- 1. context A signs in as Nora
   await signInDemo(pageA, demo, 'nora')
+  savedUI.nora = await savedPreferences(pageA)
   await pageA.waitForSelector('text=Northstar Labs', { timeout: 10000 })
-  log('A: Nora signed in — Northstar Labs board renders')
+  log('A: Nora signed in, Northstar Labs board renders')
 
   // ---- 1b. startup: the project Nora opens by its address is remembered,
   // and the bare address opens it again as the scope at once, which the
@@ -1105,8 +1113,10 @@ try {
         )
           return false
         const style = getComputedStyle(frame)
+        const sheet = getComputedStyle(frame.closest('.workspace-shell'), '::before')
         return {
           mode: root.dataset.appearance,
+          layout: root.dataset.layout,
           cached: localStorage.getItem('qivo-appearance-mode'),
           background: getComputedStyle(document.body).backgroundColor,
           scheme: getComputedStyle(root).colorScheme,
@@ -1114,6 +1124,10 @@ try {
           images: document.querySelectorAll('[data-appearance-background]').length,
           sameImage: !image || image === canvas,
           panel: { background: style.backgroundColor, blur: style.backdropFilter },
+          sheet:
+            sheet.content === 'none'
+              ? null
+              : { background: sheet.backgroundColor, blur: sheet.backdropFilter },
           canvasDisabled: document.querySelector('[data-appearance-image-controls]')?.disabled,
           sources: Array.from(
             document.querySelectorAll('[data-appearance-source]:enabled'),
@@ -1212,7 +1226,8 @@ try {
   )
 
   // No image paints and requests nothing, including after a fresh visit, and
-  // keeps the custom upload. Every theme's panels turn solid.
+  // keeps the custom upload. Every theme lays the page out flat, where the
+  // view's sheet is solid and the panels on it draw no fill of their own.
   const noneRequests = canvasRequests.length
   await pageA.locator('[data-appearance-source="none"]').click()
   await waitChecked('[data-appearance-source="none"]')
@@ -1220,8 +1235,12 @@ try {
   for (const mode of ['dark', 'light']) {
     await chooseTheme(mode)
     const paint = await settledCanvas({ source: 'none', state: 'none', mode })
-    const material = panelMaterial(paint.panel)
-    if (material !== 'solid') await fail(`${mode} panels are ${material} with No image, not solid`)
+    if (paint.layout !== 'flat') await fail(`${mode} with No image is not the flat layout`)
+    if (!paint.sheet) await fail(`${mode} with No image draws no sheet under the view`)
+    const sheet = panelMaterial(paint.sheet)
+    if (sheet !== 'solid') await fail(`${mode} sheet is ${sheet} with No image, not solid`)
+    if (paint.panel.background !== 'rgba(0, 0, 0, 0)' || paint.panel.blur !== 'none')
+      await fail(`${mode} Settings panel paints ${panelMaterial(paint.panel)} on the sheet`)
   }
   await pageA.reload({ waitUntil: 'domcontentloaded' })
   await waitChecked('[data-appearance-source="none"]')
@@ -1235,7 +1254,7 @@ try {
   if ((await accountAppearance()).customImage !== customImage)
     await fail('No image changed the existing custom upload')
   pageA.off('request', recordCanvas)
-  log('A: No image paints and requests nothing; every theme turns its panels solid')
+  log('A: No image paints and requests nothing; every theme lays Settings on a solid sheet')
 
   await pageA.locator('[data-appearance-source="custom"]').click()
   await waitChecked('[data-appearance-source="custom"]')
@@ -1510,6 +1529,18 @@ try {
   await checkPhoneTaskSections()
   await pageA.setViewportSize({ width: 390, height: 844 })
 
+  // The Roadmap legs need Luma Sensor's dependency lines in view. The
+  // fixture's dates stand around its anchor, so the window is the stock one
+  // as of the anchor's week, whatever window Nora saved last and however
+  // long ago the fixture was seeded
+  const anchorWeek = (weeks) =>
+    new Date(Date.parse(`${before.anchor}T00:00:00Z`) + weeks * 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+  await pageA.evaluate((roadmapWin) => window.PLANNER.saveUINow({ roadmapWin }), {
+    start: { mode: 'date', value: anchorWeek(-2) },
+    end: { mode: 'date', value: anchorWeek(6) },
+  })
   // Timeline & team must open a landscape canvas even with portrait rotation
   // locked. Inspect its window controls without changing dates or preferences.
   const roadmapPreferences = () => {
@@ -2346,6 +2377,7 @@ try {
   // ---- 2. context B signs in as Leo, who leads Luma Sensor, and opens its
   // Board, where A's new task arrives
   await signInDemo(pageB, demo, 'leo')
+  savedUI.leo = await savedPreferences(pageB)
   await pageB.goto(await lumaPath(pageA), { waitUntil: 'domcontentloaded' })
   await pageB.waitForSelector('[data-card]', { timeout: 30000 })
   log('B: Leo signed in, and the Luma Sensor board renders')
@@ -2400,14 +2432,14 @@ try {
   const toastText = await pageA.locator('text=/Created QN-\\d+/').first().textContent()
   const key = (toastText.match(/QN-\d+/) || [])[0]
   if (!key) await fail(`create toast carried no QN key: ${toastText}`)
-  log(`A: create toast — ${toastText.trim().slice(0, 60)} (key ${key})`)
+  log(`A: create toast, ${toastText.trim().slice(0, 60)} (key ${key})`)
 
   await pageA.waitForSelector(`text=${TITLE}`, { timeout: 10000 })
   const revertedA = await pageA.locator('text=reverted').count()
   if (revertedA) await fail('a "Change reverted" toast fired during the create')
   await noDisabledCopy(pageA, 'A after create')
   await pageA.screenshot({ path: `${SHOTS}/smoke-board.png` })
-  log('A: created task window — screenshot smoke-board.png')
+  log('A: created task window, screenshot smoke-board.png')
 
   // ---- 4. realtime leg: B sees the issue arrive WITHOUT reload
   await pageB.waitForSelector(`text=${TITLE}`, { timeout: 15000 })
@@ -2634,7 +2666,7 @@ try {
   if (att.name !== PNG_NAME) await fail(`attachment name ${att.name}, expected ${PNG_NAME}`)
   if (att.size !== PNG.length)
     await fail(`server size_bytes ${att.size}, uploaded ${PNG.length} (byte identity broken)`)
-  log(`A: stored row ${att.id} — name+size exact (${att.size} bytes, mime ${att.mime})`)
+  log(`A: stored row ${att.id}, name+size exact (${att.size} bytes, mime ${att.mime})`)
   await pageA.screenshot({ path: `${SHOTS}/smoke-attachment.png` })
 
   // ---- 7b. serve: minted /files/ URL answers 200 with the EXACT bytes
@@ -2661,7 +2693,7 @@ try {
   if (served.ct !== 'image/png') await fail(`served content-type ${served.ct}`)
   if (Buffer.compare(Buffer.from(served.bytes), PNG) !== 0)
     await fail('served bytes are not the PNG we sent')
-  log(`A: /files/ serve — 200, ${served.len} bytes exact, image/png, cache-control "${served.cc}"`)
+  log(`A: /files/ serve, 200, ${served.len} bytes exact, image/png, cache-control "${served.cc}"`)
   log(`   url ${served.u.slice(0, 110)}…`)
 
   // The organization export, prepared on the server's job, saved into a
@@ -3035,13 +3067,17 @@ try {
     (await pageB.locator('[data-appearance-background]').count())
   )
     await fail('Signing out left an account background visible on the sign-in screen')
-  log('both contexts signed out — AuthGate form back')
+  log('both contexts signed out, AuthGate form back')
   passed = true
 } catch (e) {
   console.error('[smoke] FAIL:', e?.message || 'Browser drive failed')
   await pageA.screenshot({ path: `${SHOTS}/smoke-failure.png` }).catch(() => {})
   await pageB.screenshot({ path: `${SHOTS}/smoke-failure-b.png` }).catch(() => {})
 } finally {
+  // both contexts close before the preferences go back, so that none of
+  // their saves can come after that
+  await ctxA.close()
+  await ctxB.close()
   try {
     if (appearanceNeedsRestore && appearanceBefore) {
       const restoreContext = await browser.newContext()
@@ -3062,14 +3098,23 @@ try {
       agentName: SYNC_AGENT,
       taskIds: [smokeTaskId, syncTaskId],
     })
+    log('temporary tasks, attachment, agent key and agent removed, also from Deleted items')
+  } catch (e) {
+    passed = false
+    console.error('[smoke] cleanup failed:', e?.message || 'Unknown cleanup failure')
+  }
+  for (const [key, saved] of Object.entries(savedUI))
+    await restorePreferences(browser, demo, saved, key).catch((e) => {
+      passed = false
+      console.error('[smoke] preference restore failed:', e?.message || 'Unknown failure')
+    })
+  try {
     const after = await inspectBrowserDemo(demo)
     if (JSON.stringify(after) !== JSON.stringify(before)) {
       passed = false
       console.error('[smoke] Northstar counts or anchor changed after cleanup')
     } else {
-      log(
-        'temporary tasks, attachment, agent key and agent removed, also from Deleted items; Northstar counts and dates preserved',
-      )
+      log('Northstar counts and dates preserved')
     }
   } catch (e) {
     passed = false

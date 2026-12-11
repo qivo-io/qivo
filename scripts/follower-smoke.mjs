@@ -1,7 +1,9 @@
-/* Subscriber-popover regression against the Northstar development demo.
- * Usage: node scripts/subscriber-smoke.mjs [baseURL]
+/* The task follower popover, checked in Northstar (browser-demo.mjs).
+ * Usage: node scripts/follower-smoke.mjs [baseURL]
  * Creates and removes one temporary task. Never seeds, resets, changes access,
- * or changes subscriptions on an existing task. Run browser drives sequentially. */
+ * or changes follows on an existing task. Puts back the saved view
+ * preferences of each account it signs in, which opening the task by its
+ * Board address changes. Run browser drives sequentially. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -13,6 +15,8 @@ import {
   inspectBrowserDemo,
   loadBrowserDemo,
   navProject,
+  restorePreferences,
+  savedPreferences,
   signInDemo,
 } from './browser-demo.mjs'
 
@@ -24,7 +28,7 @@ const manager = await browser.newPage({ viewport: { width: 1440, height: 1000 } 
 const participants = []
 const pageErrors = []
 manager.on('pageerror', (error) => pageErrors.push(error.message))
-const log = (message) => console.log(`[subscribers] ${message}`)
+const log = (message) => console.log(`[followers] ${message}`)
 const eye = (page) => page.locator('[data-task-subscribe]')
 const popup = (page) => page.locator('[data-task-subscribers]')
 const me = (page) => page.locator('[data-task-subscribe-me]')
@@ -34,22 +38,39 @@ const remove = (page, id) => page.locator(`[data-task-subscriber-remove="${id}"]
 let passed = false
 let taskURL
 let orgId
+// the saved view preferences of each account the drive signs in, by its
+// key, as sign-in found them
+const savedUI = {}
+
+/* page.waitForFunction, failing with `what` beside Playwright's timeout,
+   which does not say what it waited for. */
+async function waitUntil(page, what, check, arg) {
+  try {
+    await page.waitForFunction(check, arg)
+  } catch (error) {
+    throw new Error(`${what}. ${error?.message ?? ''}`)
+  }
+}
 
 async function persistedRoster(page) {
   // Wait for acknowledgement, then query over a fresh HTTP connection. A
   // subscribed query's optimistic cache alone cannot establish persistence.
   await page.evaluate(async () => {
     const { convex } = await import('/src/lib/convex.ts')
-    window.__subscriberSmokeConnection = () => convex.connectionState()
+    window.__followerSmokeConnection = () => convex.connectionState()
   })
-  await page.waitForFunction(() => window.__subscriberSmokeConnection().inflightMutations === 0)
-  await page.evaluate(() => delete window.__subscriberSmokeConnection)
+  await waitUntil(
+    page,
+    'A write of the page never got its answer',
+    () => window.__followerSmokeConnection().inflightMutations === 0,
+  )
+  await page.evaluate(() => delete window.__followerSmokeConnection)
   const client = new ConvexHttpClient(demo.target.url, { logger: false })
   client.setAuth(
     await page.evaluate(async () => {
       const { authClient } = await import('/src/lib/auth.ts')
       const { data } = await authClient.convex.token()
-      if (!data?.token) throw new Error('Could not authenticate subscriber persistence check')
+      if (!data?.token) throw new Error('Could not authenticate the follower persistence check')
       return data.token
     }),
   )
@@ -102,7 +123,9 @@ async function escapeRoster(page) {
   await popup(page).waitFor({ state: 'detached' })
   assert.equal(page.url(), taskURL, 'Nested Escape changed the task URL')
   assert.equal(await page.locator('[data-issue-key]').isVisible(), true)
-  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-task-subscribe'))
+  await waitUntil(page, 'Escape did not return focus to the eye', () =>
+    document.activeElement?.hasAttribute('data-task-subscribe'),
+  )
 }
 
 async function assertWithinViewport(page) {
@@ -120,6 +143,7 @@ async function assertWithinViewport(page) {
 
 try {
   await signInDemo(manager, demo)
+  savedUI.nora = await savedPreferences(manager)
   // Luma Sensor and its Electronics from the navigation reads, as the store
   // holds no project list
   const luma = await navProject(manager, 'Luma Sensor')
@@ -127,7 +151,7 @@ try {
     async ({ task, accounts, project, subproject }) => {
       const P = window.PLANNER
       // the project cache reads Luma Sensor for the manager's level and lead
-      P.nameProjects('subscriber-smoke', [project.id])
+      P.nameProjects('follower-smoke', [project.id])
       const deadline = Date.now() + 15000
       while (P.projectState(project.id) === 'loading' && Date.now() < deadline)
         await new Promise((resolve) => setTimeout(resolve, 100))
@@ -227,12 +251,13 @@ try {
     page.on('pageerror', (error) => pageErrors.push(error.message))
     participants.push(page)
     await signInDemo(page, demo, account.key)
+    savedUI[account.key] = await savedPreferences(page)
     await page.goto(taskURL, { waitUntil: 'domcontentloaded' })
     await eye(page).waitFor({ timeout: 30000 })
     const ordinaryRoster = await openRoster(page)
-    assert.equal(ordinaryRoster.canManage, false)
+    assert.equal(ordinaryRoster.canManage, false, `A ${account.role} may manage other followers`)
     await row(page, setup.managerId).waitFor()
-    assert.equal(await add(page).count(), 0, 'Ordinary user can add other followers')
+    assert.equal(await add(page).count(), 0, `A ${account.role} can add other followers`)
     assert.equal(await page.locator('[data-task-subscriber-remove]').count(), 0)
     await setMe(page, true)
     await row(manager, account.id).waitFor()
@@ -243,27 +268,44 @@ try {
     await add(manager).click()
     const search = manager.locator('[data-task-subscriber-search]')
     await search.waitFor()
-    await manager.waitForFunction(() =>
+    await waitUntil(manager, 'Add did not focus the search', () =>
       document.activeElement?.hasAttribute('data-task-subscriber-search'),
     )
-    await search.fill(`no-subscriber-${randomUUID()}`)
+    await search.fill(`no-follower-${randomUUID()}`)
     await popup(manager).getByText('No users found.', { exact: true }).waitFor()
     assert.equal(await manager.locator('[data-task-subscriber-add]').count(), 0)
     await search.fill(account.name)
     const candidate = manager.locator(`[data-task-subscriber-add="${account.id}"]`)
     await candidate.waitFor()
-    assert.equal(await manager.locator('[data-task-subscriber-add]').count(), 1)
+    await manager.locator('[data-task-subscriber-candidates][data-picker-state="ready"]').waitFor()
+    assert.equal(await candidate.count(), 1, `The Add list offers ${account.name} twice`)
+    // A person whose name holds every word of this name is offered too, so
+    // each name offered is checked against the search's own rule
+    // (pickers.taskFollowers), not the number of rows
+    assert.deepEqual(
+      await manager.evaluate(async (search) => {
+        const { nameKey } = await import('/convex/lib/nameKey.ts')
+        const words = nameKey(search).split(' ')
+        return [...document.querySelectorAll('[data-task-subscriber-add]')]
+          .map((choice) => choice.getAttribute('aria-label').replace(/^Add /, ''))
+          .filter((name) => !words.every((word) => nameKey(name).includes(word)))
+      }, account.name),
+      [],
+      `The Add list offers people whose names do not hold ${account.name}`,
+    )
     await candidate.click()
     await row(manager, account.id).waitFor()
     await search.waitFor({ state: 'detached' })
-    await manager.waitForFunction(() =>
+    await waitUntil(manager, `Adding ${account.name} did not return focus to Add`, () =>
       document.activeElement?.hasAttribute('data-task-subscriber-add-open'),
     )
     assert.equal(
       await remove(manager, account.id).getAttribute('aria-label'),
       `Remove ${account.name} from followers`,
     )
-    await manager.waitForFunction(
+    await waitUntil(
+      manager,
+      `Removing ${account.name} stayed disabled`,
       (id) => !document.querySelector(`[data-task-subscriber-remove="${id}"]`)?.disabled,
       account.id,
     )
@@ -303,7 +345,9 @@ try {
   await popup(manager).waitFor({ state: 'detached' })
   assert.equal(manager.url(), taskURL, 'Clicking outside the popup dismissed the task')
   assert.equal(await manager.locator('[data-issue-key]').isVisible(), true)
-  await manager.waitForFunction(() => document.activeElement?.hasAttribute('data-task-subscribe'))
+  await waitUntil(manager, 'A click outside did not return focus to the eye', () =>
+    document.activeElement?.hasAttribute('data-task-subscribe'),
+  )
   await manager.setViewportSize({ width: 390, height: 844 })
   await openRoster(manager)
   await assertWithinViewport(manager)
@@ -311,7 +355,7 @@ try {
   await manager.locator('[data-task-subscriber-search]').waitFor()
   await assertWithinViewport(manager)
   mkdirSync('scripts/shots', { recursive: true })
-  await manager.screenshot({ path: 'scripts/shots/subscribers-narrow.png' })
+  await manager.screenshot({ path: 'scripts/shots/followers-narrow.png' })
   await escapeRoster(manager)
   await manager.setViewportSize({ width: 1440, height: 1000 })
   await manager.reload({ waitUntil: 'domcontentloaded' })
@@ -319,34 +363,51 @@ try {
   await openRoster(manager)
   await popup(manager).getByText('No other followers.', { exact: true }).waitFor()
   assert.deepEqual(followerIds(await persistedRoster(manager)), [setup.managerId])
-  await manager.screenshot({ path: 'scripts/shots/subscribers-desktop.png' })
+  await manager.screenshot({ path: 'scripts/shots/followers-desktop.png' })
   await escapeRoster(manager)
   assert.deepEqual(pageErrors, [], 'Browser reported uncaught errors')
   log('Escape/outside dismiss only the popup and restore focus; narrow layout stays in bounds')
   if (!setup.users.some((user) => user.role === 'viewer'))
-    log('No Northstar viewer account; viewer authority remains covered by hermetic backend tests')
+    log(
+      "Northstar has no Viewer account, so no Viewer was checked. convex/tests/subscribers.test.ts covers a Viewer's follows.",
+    )
   passed = true
 } catch (error) {
-  console.error('[subscribers] FAIL:', error?.message || 'Browser drive failed')
+  console.error('[followers] FAIL:', error?.message || 'Browser drive failed')
   mkdirSync('scripts/shots', { recursive: true })
-  await manager.screenshot({ path: 'scripts/shots/subscribers-failure.png' }).catch(() => {})
+  await manager.screenshot({ path: 'scripts/shots/followers-failure.png' }).catch(() => {})
   for (const [index, page] of [manager, ...participants].entries()) {
     if (index)
       await page
-        .screenshot({ path: `scripts/shots/subscribers-failure-${index}.png` })
+        .screenshot({ path: `scripts/shots/followers-failure-${index}.png` })
         .catch(() => {})
   }
 } finally {
+  // every page signs out and closes before the preferences go back, so that
+  // none of its saves can come after that
+  for (const page of [manager, ...participants]) {
+    await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+    await page.context().close()
+  }
   try {
     await cleanupDemoArtifacts(browser, demo, { issueTitle: fixture.title })
-    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
-    log('Temporary task removed; Northstar counts and anchor preserved')
+    log('Temporary task removed')
   } catch (error) {
     passed = false
-    console.error('[subscribers] cleanup failed:', error?.message || 'Unknown cleanup failure')
+    console.error('[followers] cleanup failed:', error?.message || 'Unknown cleanup failure')
   }
-  for (const page of [manager, ...participants])
-    await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+  for (const [key, saved] of Object.entries(savedUI))
+    await restorePreferences(browser, demo, saved, key).catch((error) => {
+      passed = false
+      console.error('[followers] preference restore failed:', error?.message || 'Unknown failure')
+    })
+  try {
+    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
+    log('Northstar counts and anchor preserved')
+  } catch (error) {
+    passed = false
+    console.error('[followers] cleanup failed:', error?.message || 'Unknown cleanup failure')
+  }
   await browser.close()
 }
 if (passed) log('PASS')

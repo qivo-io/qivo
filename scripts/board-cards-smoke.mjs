@@ -2,7 +2,8 @@
  * Usage: node scripts/board-cards-smoke.mjs [baseURL]
  * Requires a running dev server. Creates one temporary parent with three
  * subtasks in Electronics and one task in Firmware; finally removes only
- * those tasks, never seeds or resets. */
+ * those tasks and puts back the person's saved view preferences, never
+ * seeds or resets. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -14,7 +15,10 @@ import {
   loadBrowserDemo,
   navProject,
   purgeDeletedTasks,
+  restorePreferences,
+  savedPreferences,
   signInDemo,
+  swimlanesByProject,
 } from './browser-demo.mjs'
 
 const demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199')
@@ -45,8 +49,10 @@ const lane = (id) =>
     .locator(`${SHOWN} [data-swimlane-panel]`)
     .filter({ has: page.locator(`[data-lane="${id}"]`) })
 const cell = (laneId, status) => lane(laneId).locator(`[data-board-cell][data-status="${status}"]`)
-let initialLayout
-let initialFocus
+// the person's saved view preferences as sign-in found them, which the
+// drive changes. Opening Luma Sensor's Board makes it the remembered
+// project, and the drive switches the layout and Focus.
+let savedUI
 let passed = false
 
 /* The desktop Board's slot, whose answer (tasks.board) brings the cards
@@ -248,8 +254,9 @@ async function assertDragBoundary(id, sourceProject, otherProject) {
     await highlighted(invalid, false)
     await highlighted(empty, false)
 
-    // Native dragging skips a rejected target's drop. Force the event too so
-    // the status/assignment write must independently reject another project.
+    // Native dragging skips a rejected target's drop. Force the event too, so
+    // the Board's drop handler itself must refuse another sub-project's cell,
+    // which the caller's read of the stored tasks checks.
     await page.locator(invalid).dispatchEvent('drop', { dataTransfer: transfer })
   } finally {
     await card(id).dispatchEvent('dragend', { dataTransfer: transfer })
@@ -298,8 +305,7 @@ async function cleanupFixture() {
 
 try {
   await signInDemo(page, demo)
-  initialLayout = await page.evaluate(() => window.PLANNER.loadUI().metaViz || 'swimlanes')
-  initialFocus = await page.evaluate(() => !!window.PLANNER.loadUI().focus)
+  savedUI = await savedPreferences(page)
   // Sign-in opens the project directory over the view saved last, and a
   // sidebar project keeps the view, so the drive opens Luma Sensor's Board
   // by its number
@@ -312,17 +318,12 @@ try {
     waitUntil: 'domcontentloaded',
   })
   await page.getByRole('heading', { name: 'Luma Sensor', exact: true }).waitFor()
-  if (initialFocus) await page.locator('[data-filter-focus]').click()
   // a large Board mounts in slices; this one is small, so this only guards
   await page.waitForFunction(
     (shown) => !document.querySelector(`${shown} [data-board-mount="pending"]`),
     SHOWN,
   )
-  // the closed switcher names the layout in a word
-  if (!(await page.locator('[data-group-menu]').innerText()).includes('Project')) {
-    await page.locator('[data-group-menu]').click()
-    await page.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
-  }
+  await swimlanesByProject(page)
 
   const fixture = await page.evaluate(
     async ({ tasks, children }) => {
@@ -562,22 +563,10 @@ try {
   mkdirSync('scripts/shots', { recursive: true })
   await page.screenshot({ path: 'scripts/shots/board-cards-failure.png' }).catch(() => {})
 } finally {
-  try {
-    if (initialLayout) {
-      await page.evaluate(
-        async ({ metaViz, focus }) => {
-          const P = window.PLANNER
-          P.saveUINow({ metaViz, focus })
-          const { convex } = await import('/src/lib/convex.ts')
-          await convex.mutation('prefs:save', { profile_id: P.CURRENT_USER, prefs: P.loadUI() })
-        },
-        { metaViz: initialLayout, focus: initialFocus },
-      )
-    }
-  } catch (error) {
-    passed = false
-    console.error('[board-cards] layout restore failed:', error?.message || 'Unknown failure')
-  }
+  // this page signs out and closes before the cleanup puts the preferences
+  // back, so that none of its saves can come after that
+  await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+  await page.context().close()
   // deleteDeep detaches children; remove all temporary children explicitly
   // before deleting the parent, including when setup failed halfway through.
   try {
@@ -586,6 +575,11 @@ try {
     passed = false
     console.error('[board-cards] task cleanup failed:', error?.message || 'Unknown failure')
   }
+  if (savedUI)
+    await restorePreferences(browser, demo, savedUI).catch((error) => {
+      passed = false
+      console.error('[board-cards] preference restore failed:', error?.message || 'Unknown failure')
+    })
   try {
     assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
     log('Temporary family removed; Northstar counts and anchor preserved')
@@ -593,7 +587,6 @@ try {
     passed = false
     console.error('[board-cards] cleanup failed:', error?.message || 'Unknown cleanup failure')
   }
-  await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
   await browser.close()
 }
 if (passed) log('PASS')
