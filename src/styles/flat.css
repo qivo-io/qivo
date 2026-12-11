@@ -206,10 +206,45 @@
   }
   html[data-layout="flat"] .workspace-shell .settings-main,
   html[data-layout="flat"] .workspace-shell > main .settings-content-frame {
-    padding-block: 0;
+    padding: 0;
+  }
+  /* Settings' sheet has one width and ends with the page, with as much
+     space between its line and the page's content on the right as on the
+     left. The scroll bar stands in the right-hand space at the sheet's
+     line, so that space is the same whether the page scrolls or not, and
+     the frame's sides give way to the sheet's line. A page's title row and
+     sections take the whole width between. */
+  html[data-layout="flat"] .settings-shell {
+    --settings-sheet-w: 832px;
+    --settings-content-inset: 45px;
+  }
+  html[data-layout="flat"] .workspace-shell.settings-shell::before {
+    justify-self: start;
+    width: min(100% - var(--flat-sheet-gap), var(--settings-sheet-w) + 2 * var(--flat-sheet-line));
+  }
+  html[data-layout="flat"] .workspace-shell.settings-shell > main .settings-content-frame {
+    max-width: var(--settings-sheet-w);
+    border-inline-width: 0;
   }
   html[data-layout="flat"] .settings-content-scroll {
+    padding-inline: var(--settings-content-inset)
+      calc(var(--settings-content-inset) - var(--scrollbar-size));
     padding-bottom: 24px;
+  }
+  html[data-layout="flat"] .settings-content-scroll :is(.settings-page-title, .settings-section) {
+    max-width: none;
+  }
+  /* All projects' list spans its section like the other lists, and Archived
+     tasks' search takes the rest of its row like Deleted items', so both
+     reach the page's right edge. */
+  html[data-layout="flat"]
+    .settings-content-scroll
+    :is(div:has(> [data-settings-projects]), .archived-search) {
+    max-width: none;
+  }
+  /* A section's text keeps the line length it had in a 640px section. */
+  html[data-layout="flat"] .settings-content-scroll .settings-section p {
+    max-width: 598px;
   }
   /* A spacer, not more padding: sticky rows count from the padding
      (settings/DeletedItems.tsx). */
@@ -242,7 +277,8 @@
   }
 
   /* The panels take the sheet's fill. Their borders stay, hidden, so
-     nothing inside them moves. */
+     nothing inside them moves; Settings' frame keeps only its top and
+     bottom ones (above). */
   html[data-layout="flat"]
     .workspace-shell
     > main

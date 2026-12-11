@@ -153,7 +153,9 @@ touchscreen, a project or sub-project row in the sidebar shows its **…** menu
 while you point at it or the keyboard focus is in it, and the current row
 always shows it. The Board, the Roadmap, the Inbox and All projects use the
 full width, while the Overview, Team sync and Settings keep their reading
-width. On a phone the layout is the same for every Canvas choice.
+width. In Settings the sheet ends with the page, as the panel does with an
+image, and has the same width on every page. On a phone the layout is the
+same for every Canvas choice.
 
 The settings page shows a preview of the chosen image, the small copy Qivo
 made of it. For a weekly image without one it shows the background itself.
