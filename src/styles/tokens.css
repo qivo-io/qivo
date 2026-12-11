@@ -458,7 +458,6 @@
 [data-theme-preview="dark"] {
   --preview-background: #09090b;
   --preview-panel: #131417;
-  --preview-chrome: #131417;
   --preview-border: #3d3f43;
   --preview-text: #f5f5f5;
   --preview-muted: #c4c9cf;
@@ -466,7 +465,6 @@
 [data-theme-preview="light"] {
   --preview-background: #eef2f6;
   --preview-panel: #fff;
-  --preview-chrome: #eef2f6;
   --preview-border: #c8cbcf;
   --preview-text: #192738;
   --preview-muted: #3e4b5b;
