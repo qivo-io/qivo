@@ -64,7 +64,7 @@ async function closedPort() {
 describe('desktop package fuses', () => {
   it('turns off the Node.js entry points and app code outside app.asar', () => {
     const config = loadConfig()
-    // Every fuse electron-builder sets. Electron 44's ninth, wasmTrapHandlers,
+    // Every fuse electron-builder sets. Electron's ninth, wasmTrapHandlers,
     // only speeds up WebAssembly and keeps its default.
     expect(config.electronFuses).toEqual({
       runAsNode: false,
@@ -79,6 +79,27 @@ describe('desktop package fuses', () => {
     // the fuses rely on the packaged app.asar
     expect(config.asar).toBe(true)
   })
+})
+
+describe('desktop package targets', () => {
+  const { overrides } = require('../package.json') as { overrides: Record<string, unknown> }
+  const forcesGlob = Object.keys(overrides).some((key) => key === 'glob' || key.startsWith('glob@'))
+
+  it.runIf(forcesGlob)(
+    'makes no macOS or Squirrel.Windows build while package.json forces a newer glob',
+    () => {
+      const config = loadConfig()
+      const why =
+        'package.json forces a glob without callbacks, which @electron/asar 3 (macOS universal builds) and rimraf 2 (Squirrel.Windows) call with one. See "Build dependency security" in desktop/README.md.'
+      expect(config.mac, why).toBeUndefined()
+      expect(config.mas, why).toBeUndefined()
+      const windowsTargets = [config.win?.target ?? []]
+        .flat()
+        .map((target) => (typeof target === 'string' ? target : target.target))
+        .map((name) => name.replace(/:[^:]*$/, ''))
+      expect(windowsTargets, why).toEqual(['nsis'])
+    },
+  )
 })
 
 describe('desktop update feed in the build', () => {

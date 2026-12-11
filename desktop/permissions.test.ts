@@ -53,7 +53,7 @@ function install(appOrigin = APP) {
   return { requests, checks, device }
 }
 
-// Every permission Qivo does not use, as Electron 44 names them.
+// Every permission Qivo does not use, as Electron 45 names them.
 const unused: Permission[] = [
   'ar',
   'automatic-fullscreen',
