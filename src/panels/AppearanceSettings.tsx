@@ -96,8 +96,6 @@ function NoImagePreview({ mode }: { mode: AppearancePreferences['mode'] }) {
         focusable="false"
         className="block h-auto w-full bg-[var(--preview-background)]"
       >
-        <rect className="theme-preview-chrome" x="0" y="0" width="40" height="108" />
-        <rect className="theme-preview-chrome" x="40" y="0" width="152" height="14" />
         <path className="theme-preview-rule" d="M40.5 0v108M40 14.5h152M0 95.5h40" />
         <rect className="theme-preview-heading" x="6" y="6" width="16" height="3" rx="1" />
         <path className="theme-preview-navigation" d="M6 22h28m-28 7h28m-28 7h28" />
