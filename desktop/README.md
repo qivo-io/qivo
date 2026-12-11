@@ -332,10 +332,9 @@ reports.
 ## Build dependency security
 
 The root package overrides `tar` to `8.1.7` for every package that asks for
-a version before 8.0.2. The versions before 8.0.0 are open to 17
-advisories, in which a crafted archive creates links outside the extraction
-folder, forges entry names or sizes, or makes extraction hang or run out of
-memory, such as
+a version before 8.0.2. The versions before 8.0.0 are open to advisories in
+which a crafted archive creates links outside the extraction folder, forges
+entry names or sizes, or makes extraction hang or run out of memory, such as
 [GHSA-mhqm-9wj8-w7r4](https://github.com/advisories/GHSA-mhqm-9wj8-w7r4) and
 [GHSA-mpg7-vg3p-wc3m](https://github.com/advisories/GHSA-mpg7-vg3p-wc3m).
 Versions 8.0.0 and 8.0.1 are open to
