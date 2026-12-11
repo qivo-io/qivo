@@ -116,7 +116,8 @@ export const LimitedInput = React.forwardRef<HTMLInputElement, LimitedInputProps
           {...props}
           value={value}
           aria-invalid={c.over || ariaInvalid || undefined}
-          aria-describedby={c.describedBy}
+          // an absent key, not undefined, keeps the tooltip's description
+          {...(c.describedBy ? { 'aria-describedby': c.describedBy } : {})}
           className={cn(className, c.shown && counterRoom(limit))}
         />
         {c.shown && (
@@ -160,7 +161,8 @@ export const LimitedTextarea = React.forwardRef<HTMLTextAreaElement, LimitedText
           {...props}
           value={value}
           aria-invalid={c.over || ariaInvalid || undefined}
-          aria-describedby={c.describedBy}
+          // an absent key, not undefined, keeps the tooltip's description
+          {...(c.describedBy ? { 'aria-describedby': c.describedBy } : {})}
           // important, so it wins over the caller's own padding
           className={cn(className, c.shown && '!pb-6')}
         />

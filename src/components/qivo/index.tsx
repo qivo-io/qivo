@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   cloneElement,
   Fragment,
+  forwardRef,
   isValidElement,
   type ReactElement,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -59,30 +60,27 @@ import { Icon } from './icon'
 /* The one paused mark: the amber pause glyph, named for readers and drives
    (`[data-paused]`). The Board card, phone task row and Overview list draw it;
    task windows use a labelled edge tab. The Roadmap deliberately draws
-   neither (a glyph on the bar would take room the bar cannot spare). */
-function PausedMark({
-  size = 13,
-  className,
-  id,
-}: {
-  size?: number
-  className?: string
-  /** for a control the mark describes (aria-describedby) */
-  id?: string
-}) {
+   neither (a glyph on the bar would take room the bar cannot spare). The
+   span takes the props and ref a tooltip gives its target, which is how a
+   tooltip around the mark opens. */
+const PausedMark = forwardRef<
+  HTMLSpanElement,
+  ComponentPropsWithoutRef<'span'> & { size?: number }
+>(function PausedMark({ size = 13, className, tabIndex = -1, ...props }, ref) {
   return (
     <span
-      id={id}
+      {...props}
+      ref={ref}
       data-paused
       role="img"
-      tabIndex={-1}
+      tabIndex={tabIndex}
       aria-label="Paused"
       className={cn('inline-flex shrink-0', className)}
     >
       {glyph('pause', size, 'var(--warn)')}
     </span>
   )
-}
+})
 
 /* ---- Avatars ---------------------------------------------------------- */
 /** A person's portrait, or Unassigned's (rowElements.tsx draws it). */

@@ -68,25 +68,16 @@ on port 5199. `/` redirects to the planner at `/app`, and Qivo Admin
 is `/admin`. Configure the backend `SITE_URL` to the exact development origin.
 To see the website, run `npm run build` and then `npm run preview`.
 
-The root package overrides `ws` to `8.23.1` for every package that asks for an
-8.x version before 8.23.0, the versions open to
-[GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr),
-where a peer that sends many pings and stops reading makes `ws` hold automatic
-pongs until memory runs out. `convex` 1.51.1 pins `ws` to 8.21.0. Its CLI
-reads queries over a deployment's WebSocket with `ws` in place of the
-browser's `WebSocket` class, for example in `npx convex run --watch`,
-`npx convex env get` and `npx convex data`, and while `npx convex dev`
-watches a table or the environment variables. Versions 8.21.1 to 8.23.1 keep
-that class. By default, `ws` from 8.21.1 on accepts at most 16,384 fragments
-in one message and holds at most 262,144 received chunks that it has not
-parsed yet, down from 131,072 and 1,048,576. From 8.23.0 on, it closes a
-connection when a ping arrives while 60 automatic pongs wait to be sent. The
-Convex client in Node, which `scripts/benchmark-load.mjs` uses, runs on
-Node's own `WebSocket`. `convex` bundles a copy of `ws` 8.21.0 for a Node
-without one, which the override does not change and Node 24 never uses.
-Remove the override once no package in the root package's dependency tree
-asks for a `ws` 8.x version before 8.23.0, which today means once `convex`
-asks for 8.23.0 or later.
+The root package overrides `prosemirror-view` to `1.42.9`, the last release of
+its 1.42 line, which the task description editor runs on through `@tiptap/pm`.
+`@tiptap/pm` 3.35.2 asks for `^1.42.6` and would otherwise get the 1.44 line.
+From 1.43.0 on, `prosemirror-view` handles mouse selection itself instead of
+leaving it to the browser, and the five releases since have fixed selection
+and click problems that came with it. The newest, 1.44.3, again calls handlers
+such as `handleClick`, which the editor's Ctrl or Cmd click on a link uses.
+Tiptap 3.35.2 is built and tested against 1.42.6. Remove the override once the
+Tiptap release in use is built against the 1.44 line or a later one, or once
+releases of the 1.44 line no longer fix selection.
 
 Desktop build packages have overrides of their own, which
 [desktop/README.md](desktop/README.md#build-dependency-security) describes.

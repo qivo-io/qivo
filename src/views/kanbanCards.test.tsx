@@ -272,4 +272,30 @@ describe('static Board cards', { timeout: BOARD_TEST_TIMEOUT }, () => {
     root = createRoot(container)
     await shapes(true)()
   })
+
+  it("show Paused while the pointer rests on a paused card's mark", async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push({ ...taskRow(snap, 'paused', 'todo', 1), paused: true })
+    })
+    await board.render(root)
+    const mark = () => cards()[0].querySelector<HTMLElement>('[data-paused]')
+    // the first move makes the card live, and the live mark takes the next
+    await act(async () => {
+      mark()?.dispatchEvent(pointer('pointermove'))
+    })
+    expect(cards()[0].hasAttribute('data-card-live')).toBe(true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => {
+        mark()?.dispatchEvent(pointer('pointermove'))
+        // the tooltips' hover delay (ui/tooltip.tsx)
+        await vi.advanceTimersByTimeAsync(400)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Paused')
+    // the mark is named Paused, and the tooltip does not say it again
+    expect(mark()?.getAttribute('aria-describedby')).toBeNull()
+  })
 })

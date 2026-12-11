@@ -1,6 +1,6 @@
 /* CRC-32 as ZIP stores it (ISO 3309, the reflected polynomial 0xEDB88320,
  * initial value and final XOR 0xFFFFFFFF), the same value as Node's
- * zlib.crc32. fflate 0.8.3 computes one only inside its ZIP stream classes
+ * zlib.crc32. fflate 0.8.4 computes one only inside its ZIP stream classes
  * and exports no function for it, so the organization export job, which
  * compresses each archive part on its own (orgExport.ts step), computes it
  * here. */

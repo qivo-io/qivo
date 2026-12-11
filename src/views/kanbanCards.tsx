@@ -77,7 +77,9 @@ function DelayBanner({ it, id, verdict }: { it: IssueVM; id?: string; verdict?: 
 function PausedGlyph({ id }: { id?: string }) {
   return (
     <HoverTooltip content="Paused">
-      <PausedMark className="mt-0.5" id={id} />
+      {/* named Paused already, so a description of its own, though empty,
+          keeps the tooltip from saying the same word again */}
+      <PausedMark className="mt-0.5" id={id} aria-describedby={undefined} />
     </HoverTooltip>
   )
 }
