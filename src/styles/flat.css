@@ -231,10 +231,22 @@
   }
   /* The page's content takes the sheet's width less the space on both
      sides, so the space right of it stays the same however wide the
-     browser draws the scroll bar that stands in it. A page's title row, its
-     sections and Users' box with a new agent's key take that whole width. */
-  html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > *,
-  html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > .contents > *,
+     browser draws the scroll bar that stands in it. The caps in this layer
+     sit below Tailwind's utilities, so a block or a section's paragraph
+     that sets a narrower width of its own, such as the demo's notice
+     (settings/controls.tsx), keeps it. */
+  @layer components {
+    html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > *,
+    html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > .contents > * {
+      max-width: calc(100cqw - 2 * var(--settings-content-inset));
+    }
+    /* A section's text keeps the line length it had in a 640px section. */
+    html[data-layout="flat"] .settings-content-scroll .settings-section p {
+      max-width: 598px;
+    }
+  }
+  /* A page's title row, its sections and Users' box with a new agent's key
+     take that whole width, over the 640px they set themselves. */
   html[data-layout="flat"]
     .settings-content-scroll
     :is(.settings-page-title, .settings-section, [data-fresh-agent]) {
@@ -247,10 +259,6 @@
     .settings-content-scroll
     :is(div:has(> [data-settings-projects]), .archived-search) {
     max-width: none;
-  }
-  /* A section's text keeps the line length it had in a 640px section. */
-  html[data-layout="flat"] .settings-content-scroll .settings-section p {
-    max-width: 598px;
   }
   /* A spacer, not more padding: sticky rows count from the padding
      (settings/DeletedItems.tsx). */
