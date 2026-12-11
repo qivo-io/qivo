@@ -1172,6 +1172,27 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     await answer('taskWindow:task', okAnswer(far()))
     expect(document.activeElement?.matches('[data-mobile-task-back]')).toBe(true)
   })
+
+  it('gives focus to Back again on a phone once the window shows a related task it switched to', async () => {
+    viewport(true)
+    await load()
+    await openWindow(await noteTask(snap.issues[0]))
+    const kidRow = task(FAR_KID, 42, { title: 'Wind the coil', parent_id: FAM })
+    await answer(
+      'taskWindow:task',
+      okAnswer(snap.issues[0], {
+        task: { ...snap.issues[0], has_subtasks: true },
+        subtasks: { rows: [short(kidRow)], complete: true },
+      }),
+    )
+    await click(buttonNamed('Details'))
+    const row = document.querySelector('[data-section="subtasks"] [data-related-task="QN-42"]')
+    await click(row?.querySelector('button'))
+    expect(note()?.textContent).toBe('Loading QN-42…')
+    await answer('taskWindow:task', okAnswer(kidRow, { parent: short(snap.issues[0], true) }))
+    expect(document.querySelector('[data-task-title]')?.textContent).toBe('Wind the coil')
+    expect(document.activeElement?.matches('[data-mobile-task-back]')).toBe(true)
+  })
 })
 
 describe('an image pasted into a description shown from its answer', { timeout: 30_000 }, () => {
