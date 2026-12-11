@@ -174,7 +174,10 @@ export function OAuthConnect({
                 <li key={scope}>{connectionScopeLabel(scope)}</li>
               ))}
             </ul>
-            {deleteHint}
+            <p className="mb-5 break-words text-sm text-text-2">
+              Once {context.clientName} has finished connecting, you can delete this connection in
+              Settings → Your preferences → MCP access → Connected apps.
+            </p>
           </>
         )}
       </div>
