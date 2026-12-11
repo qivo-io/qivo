@@ -1,7 +1,7 @@
-/* Subscriber-popover regression against the Northstar development demo.
- * Usage: node scripts/subscriber-smoke.mjs [baseURL]
+/* The task follower popover, checked in Northstar (browser-demo.mjs).
+ * Usage: node scripts/follower-smoke.mjs [baseURL]
  * Creates and removes one temporary task. Never seeds, resets, changes access,
- * or changes subscriptions on an existing task. Run browser drives sequentially. */
+ * or changes follows on an existing task. Run browser drives sequentially. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -24,7 +24,7 @@ const manager = await browser.newPage({ viewport: { width: 1440, height: 1000 } 
 const participants = []
 const pageErrors = []
 manager.on('pageerror', (error) => pageErrors.push(error.message))
-const log = (message) => console.log(`[subscribers] ${message}`)
+const log = (message) => console.log(`[followers] ${message}`)
 const eye = (page) => page.locator('[data-task-subscribe]')
 const popup = (page) => page.locator('[data-task-subscribers]')
 const me = (page) => page.locator('[data-task-subscribe-me]')
@@ -40,16 +40,16 @@ async function persistedRoster(page) {
   // subscribed query's optimistic cache alone cannot establish persistence.
   await page.evaluate(async () => {
     const { convex } = await import('/src/lib/convex.ts')
-    window.__subscriberSmokeConnection = () => convex.connectionState()
+    window.__followerSmokeConnection = () => convex.connectionState()
   })
-  await page.waitForFunction(() => window.__subscriberSmokeConnection().inflightMutations === 0)
-  await page.evaluate(() => delete window.__subscriberSmokeConnection)
+  await page.waitForFunction(() => window.__followerSmokeConnection().inflightMutations === 0)
+  await page.evaluate(() => delete window.__followerSmokeConnection)
   const client = new ConvexHttpClient(demo.target.url, { logger: false })
   client.setAuth(
     await page.evaluate(async () => {
       const { authClient } = await import('/src/lib/auth.ts')
       const { data } = await authClient.convex.token()
-      if (!data?.token) throw new Error('Could not authenticate subscriber persistence check')
+      if (!data?.token) throw new Error('Could not authenticate the follower persistence check')
       return data.token
     }),
   )
@@ -127,7 +127,7 @@ try {
     async ({ task, accounts, project, subproject }) => {
       const P = window.PLANNER
       // the project cache reads Luma Sensor for the manager's level and lead
-      P.nameProjects('subscriber-smoke', [project.id])
+      P.nameProjects('follower-smoke', [project.id])
       const deadline = Date.now() + 15000
       while (P.projectState(project.id) === 'loading' && Date.now() < deadline)
         await new Promise((resolve) => setTimeout(resolve, 100))
@@ -246,7 +246,7 @@ try {
     await manager.waitForFunction(() =>
       document.activeElement?.hasAttribute('data-task-subscriber-search'),
     )
-    await search.fill(`no-subscriber-${randomUUID()}`)
+    await search.fill(`no-follower-${randomUUID()}`)
     await popup(manager).getByText('No users found.', { exact: true }).waitFor()
     assert.equal(await manager.locator('[data-task-subscriber-add]').count(), 0)
     await search.fill(account.name)
@@ -311,7 +311,7 @@ try {
   await manager.locator('[data-task-subscriber-search]').waitFor()
   await assertWithinViewport(manager)
   mkdirSync('scripts/shots', { recursive: true })
-  await manager.screenshot({ path: 'scripts/shots/subscribers-narrow.png' })
+  await manager.screenshot({ path: 'scripts/shots/followers-narrow.png' })
   await escapeRoster(manager)
   await manager.setViewportSize({ width: 1440, height: 1000 })
   await manager.reload({ waitUntil: 'domcontentloaded' })
@@ -319,21 +319,23 @@ try {
   await openRoster(manager)
   await popup(manager).getByText('No other followers.', { exact: true }).waitFor()
   assert.deepEqual(followerIds(await persistedRoster(manager)), [setup.managerId])
-  await manager.screenshot({ path: 'scripts/shots/subscribers-desktop.png' })
+  await manager.screenshot({ path: 'scripts/shots/followers-desktop.png' })
   await escapeRoster(manager)
   assert.deepEqual(pageErrors, [], 'Browser reported uncaught errors')
   log('Escape/outside dismiss only the popup and restore focus; narrow layout stays in bounds')
   if (!setup.users.some((user) => user.role === 'viewer'))
-    log('No Northstar viewer account; viewer authority remains covered by hermetic backend tests')
+    log(
+      "Northstar has no Viewer account, so no Viewer was checked. convex/tests/subscribers.test.ts covers a Viewer's follows.",
+    )
   passed = true
 } catch (error) {
-  console.error('[subscribers] FAIL:', error?.message || 'Browser drive failed')
+  console.error('[followers] FAIL:', error?.message || 'Browser drive failed')
   mkdirSync('scripts/shots', { recursive: true })
-  await manager.screenshot({ path: 'scripts/shots/subscribers-failure.png' }).catch(() => {})
+  await manager.screenshot({ path: 'scripts/shots/followers-failure.png' }).catch(() => {})
   for (const [index, page] of [manager, ...participants].entries()) {
     if (index)
       await page
-        .screenshot({ path: `scripts/shots/subscribers-failure-${index}.png` })
+        .screenshot({ path: `scripts/shots/followers-failure-${index}.png` })
         .catch(() => {})
   }
 } finally {
@@ -343,7 +345,7 @@ try {
     log('Temporary task removed; Northstar counts and anchor preserved')
   } catch (error) {
     passed = false
-    console.error('[subscribers] cleanup failed:', error?.message || 'Unknown cleanup failure')
+    console.error('[followers] cleanup failed:', error?.message || 'Unknown cleanup failure')
   }
   for (const page of [manager, ...participants])
     await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
