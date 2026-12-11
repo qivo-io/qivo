@@ -250,7 +250,10 @@
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
-  /* The color of a border kept only for its room, which draws nothing. */
+  /* The color of a border kept only for its room, which draws nothing. It
+     is Canvas under forced colors (below), so it suits an opaque ground or
+     a line that a drawn one covers; over a panel the photo shows through,
+     give the room to padding instead. */
   --border-hidden: transparent;
 }
 /* A forced-colors theme, such as a Windows contrast theme, draws a
