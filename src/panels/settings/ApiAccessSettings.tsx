@@ -930,8 +930,12 @@ function CredentialRow({
                 </span>
               )}
             </div>
-            {/* the narrow list's stand-in for the columns */}
-            <div data-api-credential-summary="" className="text-xs text-text-2">
+            {/* the narrow list's stand-in for the columns; a name without
+                spaces breaks rather than run under Revoke */}
+            <div
+              data-api-credential-summary=""
+              className="text-xs text-text-2 [overflow-wrap:anywhere]"
+            >
               {summary.join(', ')}
             </div>
           </div>
