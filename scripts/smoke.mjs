@@ -13,7 +13,9 @@
    temporary task, held by a temporary agent, from the agents step (the edit
    stamps only that agent) and deletes both; both contexts sign out. Deleted
    tasks wait in Deleted items, so the final cleanup deletes both tasks for
-   good there (browser-demo.mjs purgeDeletedTasks).
+   good there (browser-demo.mjs purgeDeletedTasks). Once both contexts have
+   closed, it puts back Nora's and Leo's saved view preferences as sign-in
+   found them (browser-demo.mjs restorePreferences), also after a failure.
    Auto-fail on any console/page output
    matching /saving is disabled|uploads are disabled/i, any uncaught page
    exception, or the old disabled copy in the DOM. Exits non-zero on the
@@ -29,6 +31,8 @@ import {
   loadBrowserDemo,
   navProject,
   navRows,
+  restorePreferences,
+  savedPreferences,
   signInDemo,
 } from './browser-demo.mjs'
 
@@ -107,6 +111,9 @@ const fail = async (msg) => {
 let passed = false
 let appearanceBefore = null
 let appearanceNeedsRestore = false
+// the saved view preferences of each account the drive signs in, by its
+// key, as sign-in found them, which the projects and views it opens change
+const savedUI = {}
 
 browser = await chromium.launch({ headless: true })
 
@@ -651,6 +658,7 @@ try {
 
   // ---- 1. context A signs in as Nora
   await signInDemo(pageA, demo, 'nora')
+  savedUI.nora = await savedPreferences(pageA)
   await pageA.waitForSelector('text=Northstar Labs', { timeout: 10000 })
   log('A: Nora signed in, Northstar Labs board renders')
 
@@ -1521,6 +1529,9 @@ try {
   await checkPhoneTaskSections()
   await pageA.setViewportSize({ width: 390, height: 844 })
 
+  // The Roadmap legs need Luma Sensor's dependency lines in view, which the
+  // stock window holds, whatever window Nora saved last
+  await pageA.evaluate(() => window.PLANNER.saveUINow({ roadmapWin: window.PLANNER.DEFAULT_WIN }))
   // Timeline & team must open a landscape canvas even with portrait rotation
   // locked. Inspect its window controls without changing dates or preferences.
   const roadmapPreferences = () => {
@@ -2357,6 +2368,7 @@ try {
   // ---- 2. context B signs in as Leo, who leads Luma Sensor, and opens its
   // Board, where A's new task arrives
   await signInDemo(pageB, demo, 'leo')
+  savedUI.leo = await savedPreferences(pageB)
   await pageB.goto(await lumaPath(pageA), { waitUntil: 'domcontentloaded' })
   await pageB.waitForSelector('[data-card]', { timeout: 30000 })
   log('B: Leo signed in, and the Luma Sensor board renders')
@@ -3053,6 +3065,10 @@ try {
   await pageA.screenshot({ path: `${SHOTS}/smoke-failure.png` }).catch(() => {})
   await pageB.screenshot({ path: `${SHOTS}/smoke-failure-b.png` }).catch(() => {})
 } finally {
+  // both contexts close before the preferences go back, so that none of
+  // their saves can come after that
+  await ctxA.close()
+  await ctxB.close()
   try {
     if (appearanceNeedsRestore && appearanceBefore) {
       const restoreContext = await browser.newContext()
@@ -3073,14 +3089,23 @@ try {
       agentName: SYNC_AGENT,
       taskIds: [smokeTaskId, syncTaskId],
     })
+    log('temporary tasks, attachment, agent key and agent removed, also from Deleted items')
+  } catch (e) {
+    passed = false
+    console.error('[smoke] cleanup failed:', e?.message || 'Unknown cleanup failure')
+  }
+  for (const [key, saved] of Object.entries(savedUI))
+    await restorePreferences(browser, demo, saved, key).catch((e) => {
+      passed = false
+      console.error('[smoke] preference restore failed:', e?.message || 'Unknown failure')
+    })
+  try {
     const after = await inspectBrowserDemo(demo)
     if (JSON.stringify(after) !== JSON.stringify(before)) {
       passed = false
       console.error('[smoke] Northstar counts or anchor changed after cleanup')
     } else {
-      log(
-        'temporary tasks, attachment, agent key and agent removed, also from Deleted items; Northstar counts and dates preserved',
-      )
+      log('Northstar counts and dates preserved')
     }
   } catch (e) {
     passed = false

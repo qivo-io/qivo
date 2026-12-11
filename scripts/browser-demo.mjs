@@ -204,13 +204,13 @@ export async function savedPreferences(page) {
   return page.evaluate(() => window.PLANNER.loadUI())
 }
 
-/** Signs Nora in on a page of a fresh context of `browser` and runs `work`
- * with it, then signs out and closes the context. */
-async function asNora(browser, demo, work) {
+/** Signs the Northstar account `key` in on a page of a fresh context of
+ * `browser` and runs `work` with it, then signs out and closes the context. */
+async function signedIn(browser, demo, key, work) {
   const context = await browser.newContext()
   try {
     const page = await context.newPage()
-    await signInDemo(page, demo)
+    await signInDemo(page, demo, key)
     const result = await work(page)
     // PLANNER.signOut reloads the page, which can end the evaluation first
     await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
@@ -220,14 +220,15 @@ async function asNora(browser, demo, work) {
   }
 }
 
-/** Puts back `saved`, Nora's view preferences as savedPreferences read them
- * when the drive signed in, as her whole row, and throws when a fresh
- * sign-in then reads another row. The server keeps the row as one object
- * (prefs.save), so a key the drive added is cleared. Call it once every
- * page the drive signed Nora in on is closed, since any of them could
- * still save the view it shows over the row. */
-export async function restorePreferences(browser, demo, saved) {
-  await asNora(browser, demo, async (page) => {
+/** Puts back `saved`, the view preferences of the Northstar account `key`
+ * as savedPreferences read them when the drive signed it in, as its whole
+ * row, and throws when a fresh sign-in then reads another row. The server
+ * keeps the row as one object (prefs.save), so a key the drive added is
+ * cleared. Call it once every page the drive signed that account in on is
+ * closed, since any of them could still save the view it shows over the
+ * row. */
+export async function restorePreferences(browser, demo, saved, key = 'nora') {
+  await signedIn(browser, demo, key, async (page) => {
     await page.evaluate((prefs) => {
       const P = window.PLANNER
       const added = Object.keys(P.loadUI()).filter((key) => !(key in prefs))
@@ -235,10 +236,10 @@ export async function restorePreferences(browser, demo, saved) {
     }, saved)
     await writesLanded(page)
   })
-  const stored = await asNora(browser, demo, savedPreferences)
+  const stored = await signedIn(browser, demo, key, savedPreferences)
   if (!isDeepStrictEqual(stored, saved))
     throw new Error(
-      `The saved view preferences differ from what sign-in found: ${JSON.stringify(stored)} in place of ${JSON.stringify(saved)}`,
+      `The saved view preferences of ${demo.account(key).name} differ from what sign-in found: ${JSON.stringify(stored)} in place of ${JSON.stringify(saved)}`,
     )
 }
 

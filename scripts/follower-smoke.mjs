@@ -1,7 +1,9 @@
 /* The task follower popover, checked in Northstar (browser-demo.mjs).
  * Usage: node scripts/follower-smoke.mjs [baseURL]
  * Creates and removes one temporary task. Never seeds, resets, changes access,
- * or changes follows on an existing task. Run browser drives sequentially. */
+ * or changes follows on an existing task. Puts back the saved view
+ * preferences of each account it signs in, which opening the task by its
+ * Board address changes. Run browser drives sequentially. */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -13,6 +15,8 @@ import {
   inspectBrowserDemo,
   loadBrowserDemo,
   navProject,
+  restorePreferences,
+  savedPreferences,
   signInDemo,
 } from './browser-demo.mjs'
 
@@ -34,6 +38,9 @@ const remove = (page, id) => page.locator(`[data-task-subscriber-remove="${id}"]
 let passed = false
 let taskURL
 let orgId
+// the saved view preferences of each account the drive signs in, by its
+// key, as sign-in found them
+const savedUI = {}
 
 /* page.waitForFunction, failing with `what` beside Playwright's timeout,
    which does not say what it waited for. */
@@ -136,6 +143,7 @@ async function assertWithinViewport(page) {
 
 try {
   await signInDemo(manager, demo)
+  savedUI.nora = await savedPreferences(manager)
   // Luma Sensor and its Electronics from the navigation reads, as the store
   // holds no project list
   const luma = await navProject(manager, 'Luma Sensor')
@@ -243,6 +251,7 @@ try {
     page.on('pageerror', (error) => pageErrors.push(error.message))
     participants.push(page)
     await signInDemo(page, demo, account.key)
+    savedUI[account.key] = await savedPreferences(page)
     await page.goto(taskURL, { waitUntil: 'domcontentloaded' })
     await eye(page).waitFor({ timeout: 30000 })
     const ordinaryRoster = await openRoster(page)
@@ -374,16 +383,31 @@ try {
         .catch(() => {})
   }
 } finally {
+  // every page signs out and closes before the preferences go back, so that
+  // none of its saves can come after that
+  for (const page of [manager, ...participants]) {
+    await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+    await page.context().close()
+  }
   try {
     await cleanupDemoArtifacts(browser, demo, { issueTitle: fixture.title })
-    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
-    log('Temporary task removed; Northstar counts and anchor preserved')
+    log('Temporary task removed')
   } catch (error) {
     passed = false
     console.error('[followers] cleanup failed:', error?.message || 'Unknown cleanup failure')
   }
-  for (const page of [manager, ...participants])
-    await page.evaluate(() => window.PLANNER?.signOut()).catch(() => {})
+  for (const [key, saved] of Object.entries(savedUI))
+    await restorePreferences(browser, demo, saved, key).catch((error) => {
+      passed = false
+      console.error('[followers] preference restore failed:', error?.message || 'Unknown failure')
+    })
+  try {
+    assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
+    log('Northstar counts and anchor preserved')
+  } catch (error) {
+    passed = false
+    console.error('[followers] cleanup failed:', error?.message || 'Unknown cleanup failure')
+  }
   await browser.close()
 }
 if (passed) log('PASS')
