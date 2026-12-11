@@ -68,16 +68,16 @@ on port 5199. `/` redirects to the planner at `/app`, and Qivo Admin
 is `/admin`. Configure the backend `SITE_URL` to the exact development origin.
 To see the website, run `npm run build` and then `npm run preview`.
 
-The root package overrides `prosemirror-view` to `1.42.9`, the last release
-of its 1.42 line, which the task description editor runs on through
-`@tiptap/pm`. `@tiptap/pm` 3.35.2 asks for `^1.42.6` and would otherwise get
-the 1.44 line. From 1.43.0 on, `prosemirror-view` handles mouse selection
-itself instead of leaving it to the browser, and the five releases since have
-fixed selection and click problems that came with it. The newest, 1.44.3,
-again calls handlers such as `handleClick`, which the editor's Ctrl or Cmd
-click on a link uses. Tiptap 3.35.2 is built and tested against 1.42.6. Remove the
-override once the Tiptap release in use is built against the 1.44 line or a
-later one, or once releases of the 1.44 line no longer fix selection.
+The root package overrides `prosemirror-view` to `1.42.9`, the last release of
+its 1.42 line, which the task description editor runs on through `@tiptap/pm`.
+`@tiptap/pm` 3.35.2 asks for `^1.42.6` and would otherwise get the 1.44 line.
+From 1.43.0 on, `prosemirror-view` handles mouse selection itself instead of
+leaving it to the browser, and the five releases since have fixed selection
+and click problems that came with it. The newest, 1.44.3, again calls handlers
+such as `handleClick`, which the editor's Ctrl or Cmd click on a link uses.
+Tiptap 3.35.2 is built and tested against 1.42.6. Remove the override once the
+Tiptap release in use is built against the 1.44 line or a later one, or once
+releases of the 1.44 line no longer fix selection.
 
 Desktop build packages have overrides of their own, which
 [desktop/README.md](desktop/README.md#build-dependency-security) describes.
