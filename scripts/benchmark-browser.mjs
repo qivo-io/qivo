@@ -166,10 +166,10 @@
 // runs the same with the window at the phone's 390 by 844, which it
 // narrows to once the task is open, as the phone phases above do.
 import assert from 'node:assert/strict'
-import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { loadavg, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { chromium, firefox, webkit } from 'playwright'
 import { BaselineError, resolveBaseline } from './benchmark-backend.mjs'
 import { gitIn } from './git.mjs'
@@ -213,6 +213,7 @@ const {
   baselineRevision,
   trace,
 } = options
+mkdirSync(dirname(output), { recursive: true })
 /* Whether the page gets a CDP session, which only Chromium has. The CPU
    slowdown, the shaping of the page's own requests, the script, layout and
    style times of every phase and the heap after a collection come from it,

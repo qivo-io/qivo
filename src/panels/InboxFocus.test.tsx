@@ -749,7 +749,7 @@ function resizableScreen(phone: boolean) {
 async function resize(phone: boolean) {
   await act(async () => {
     phoneWidth = phone
-    for (const heard of [...breakpointHeard]) heard()
+    for (const heard of breakpointHeard) heard()
   })
   // the window's focus step, a timer and then a frame after the change
   await act(async () => {
