@@ -864,4 +864,18 @@ describe("The Inbox's task when the screen's width crosses a phone's", { timeout
     expect(focused()).toBe(`row ${uuid}`)
     expect(inert(rowOpen(uuid))).toBe(false)
   })
+
+  it("gives focus back to the task's row as the phone window widens with focus on the window itself", async () => {
+    resizableScreen(true)
+    const uuid = await openOnPhone()
+    // where focus is while the window shows no Back, as while its task
+    // loads: on the window, which takes it for as long as it is modal
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    if (!dialog) throw new Error('no task window')
+    dialog.tabIndex = -1
+    await act(async () => dialog.focus())
+    expect(document.activeElement).toBe(dialog)
+    await resize(false)
+    expect(focused()).toBe(`row ${uuid}`)
+  })
 })

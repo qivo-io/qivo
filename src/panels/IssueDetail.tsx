@@ -2317,9 +2317,10 @@ function IssueDetail({
       release()
       for (const [element, wasInert] of outside) element.inert = wasInert
       // a pane that widens keeps the focus the person still uses, in it, in
-      // a menu of it or in a window above it
+      // a menu of it or in a window above it. The window itself held focus
+      // only while it was modal (release), so that counts as nothing.
       const active = document.activeElement
-      if (staysOpen.current && active && active !== document.body) return
+      if (staysOpen.current && active && active !== document.body && active !== dialog) return
       if (previousFocus?.isConnected && !previousFocus.closest(OUT_OF_USE)) {
         restoreFocus(previousFocus)
       } else {
