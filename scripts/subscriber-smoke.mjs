@@ -126,10 +126,12 @@ try {
   const setup = await manager.evaluate(
     async ({ task, accounts, project, subproject }) => {
       const P = window.PLANNER
-      // the project cache reads Luma Sensor for the manager's level and lead
-      P.nameProjects('subscriber-smoke', [project.id])
+      // the project cache reads Luma Sensor and its Electronics for the
+      // manager's level and their leads
+      const named = [project.id, subproject?.id].filter(Boolean)
+      P.nameProjects('subscriber-smoke', named)
       const deadline = Date.now() + 15000
-      while (P.projectState(project.id) === 'loading' && Date.now() < deadline)
+      while (named.some((id) => P.projectState(id) === 'loading') && Date.now() < deadline)
         await new Promise((resolve) => setTimeout(resolve, 100))
       if (!subproject || !P.canManageOwnProjectAccess(project.id))
         throw new Error('Northstar manager or Luma Sensor project is unavailable')
@@ -146,9 +148,10 @@ try {
       // found on the server by its address in Settings › Users' read
       // (people.settingsPage), which the signed-in admin reads, and takes
       // part when the Add list (pickers.taskFollowers), which searches
-      // names alone, offers that person for the new task; one who leads
-      // the project manages its followers
-      const lead = P.project(project.id)?.lead
+      // names alone, offers that person for the new task; the lead of the
+      // task's sub-project, or of its project when the sub-project names
+      // none, manages its followers
+      const lead = P.project(subproject.id)?.lead ?? P.project(project.id)?.lead
       const available = []
       for (const account of accounts) {
         const page = await convex.query('people:settingsPage', {
