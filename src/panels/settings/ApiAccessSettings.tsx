@@ -63,14 +63,12 @@ import { ModalShell } from '../Modals'
 import { DemoCapabilityNotice } from './controls'
 
 /* Column widths, shared by the headings and every row. The columns need
-   about 840px, so in a narrower list a container query in
+   about 640px, so in a narrower list a container query in
    styles/mobile-settings.css hides the headings and cells and each row's
    summary line says the same. */
 const PERSON_COL = 'w-[140px]'
-const KIND_COL = 'w-[100px]'
 const ACCESS_COL = 'w-[120px]'
-const USED_COL = 'w-[76px]'
-const CALLS_COL = 'w-[128px]'
+const CALLS_COL = 'w-[84px]'
 const ACTION_COL = 'w-[72px]'
 const HEADING = 'shrink-0 text-xs font-semibold text-text-2'
 const CELL = 'shrink-0 text-sm'
@@ -281,7 +279,6 @@ function ApiAccessPage({
   // the people of the credentials on this page, named while it shows
   usePeople(rows.flatMap((row) => (row.removed ? [] : [{ org: P.homeOrg, id: row.profile_id }])))
   const start = shown ? (shown.ask.pages[shown.ask.pages.length - 1] ?? FIRST_PAGE) : FIRST_PAGE
-  const largest = rows.reduce((max, row) => Math.max(max, row.calls), 0)
   const range = rangeLabel(start.first, rows.length)
   const shownPeriod =
     figures?.state === 'ready' ? figures.periods.find((p) => p.key === figures.period) : undefined
@@ -553,16 +550,17 @@ function ApiAccessPage({
                 <div
                   aria-hidden="true"
                   data-api-access-columns=""
-                  className="flex h-8 items-center gap-3 border-b border-border px-3"
+                  className="flex min-h-8 items-center gap-3 border-b border-border px-3 py-1"
                 >
                   <div className={cn(HEADING, 'min-w-0 flex-1')}>Credential</div>
                   <div className={cn(HEADING, PERSON_COL)}>Person</div>
-                  <div className={cn(HEADING, KIND_COL)}>Kind</div>
                   <div className={cn(HEADING, ACCESS_COL)}>Access</div>
-                  <div className={cn(HEADING, USED_COL)}>Last used</div>
-                  <div className={cn(HEADING, CALLS_COL, 'flex items-center gap-1 text-text-1')}>
-                    Calls
-                    <Icon name="child" size={12} />
+                  <div className={cn(HEADING, CALLS_COL, 'text-right')}>
+                    <div className="flex items-center justify-end gap-1 text-text-1">
+                      Calls
+                      <Icon name="child" size={12} />
+                    </div>
+                    <div>Last used</div>
                   </div>
                   <div className={cn('shrink-0', ACTION_COL)} />
                 </div>
@@ -573,7 +571,6 @@ function ApiAccessPage({
                       row={row}
                       me={me}
                       now={now}
-                      largest={largest}
                       onRevoke={() => {
                         const key = credentialKey(row)
                         setAsked({
@@ -874,19 +871,16 @@ function PersonChoices({
 }
 
 /* One credential. Revoked, expired and deleted ones are dimmed and cannot be
-   revoked; one whose owner's account is inactive can. The calls bar is scaled
-   to the largest row shown. */
+   revoked; one whose owner's account is inactive can. */
 function CredentialRow({
   row,
   me,
   now,
-  largest,
   onRevoke,
 }: {
   row: ApiCredentialRow
   me: string
   now: Date
-  largest: number
   onRevoke: () => void
 }) {
   const ended = credentialEnded(row)
@@ -897,7 +891,6 @@ function CredentialRow({
   const used = lastUsedLabel(row.last_used_at, now)
   const summary = [
     `${row.person}${row.profile_id === me ? ' (you)' : ''}`,
-    KIND_LABEL[row.table],
     ...(access ? [access] : []),
     ...(expiry ? [expiry] : []),
     used === 'Never' ? 'never used' : `last used ${used.charAt(0).toLowerCase()}${used.slice(1)}`,
@@ -913,22 +906,23 @@ function CredentialRow({
           <Icon name={KIND_ICON[row.table]} size={16} color="var(--text-2)" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-base font-semibold text-text-1">{row.name}</div>
-            {(tag || prefix) && (
-              <div className="flex min-w-0 items-baseline gap-[7px] text-xs">
-                {tag && (
-                  <span
-                    data-api-credential-state={row.state}
-                    className={cn(
-                      'shrink-0 font-bold whitespace-nowrap',
-                      row.state === 'inactive' ? 'text-text-2' : 'text-danger',
-                    )}
-                  >
-                    {tag}
-                  </span>
-                )}
-                {prefix && <span className="truncate font-mono text-text-2">{prefix}</span>}
-              </div>
-            )}
+            <div className="flex min-w-0 items-baseline gap-[7px] text-xs">
+              {tag && (
+                <span
+                  data-api-credential-state={row.state}
+                  className={cn(
+                    'shrink-0 font-bold whitespace-nowrap',
+                    row.state === 'inactive' ? 'text-text-2' : 'text-danger',
+                  )}
+                >
+                  {tag}
+                </span>
+              )}
+              <span data-api-credential-kind="" className="shrink-0 whitespace-nowrap text-text-2">
+                {KIND_LABEL[row.table]}
+              </span>
+              {prefix && <span className="truncate font-mono text-text-2">{prefix}</span>}
+            </div>
             {/* the narrow list's stand-in for the columns */}
             <div data-api-credential-summary="" className="text-xs text-text-2">
               {summary.join(', ')}
@@ -955,31 +949,19 @@ function CredentialRow({
             {row.profile_id === me && <span className="font-medium text-text-2"> (you)</span>}
           </span>
         </div>
-        <div data-api-credential-cell="kind" className={cn(CELL, KIND_COL, 'text-text-2')}>
-          {KIND_LABEL[row.table]}
-        </div>
         <div data-api-credential-cell="access" className={cn(CELL, ACCESS_COL, 'text-text-1')}>
           {access}
           {expiry && <div className="text-xs text-text-2">{expiry}</div>}
         </div>
-        <div data-api-credential-cell="used" className={cn(CELL, USED_COL, 'text-text-2')}>
-          <span className="sr-only">Last used </span>
-          {used}
-        </div>
-        <div
-          data-api-credential-cell="calls"
-          className={cn('flex shrink-0 items-center gap-2', CALLS_COL)}
-        >
-          <span className="w-[52px] text-right text-sm text-text-1 tabular-nums">
+        <div data-api-credential-cell="calls" className={cn(CELL, CALLS_COL, 'text-right')}>
+          <div data-api-credential-calls="" className="text-text-1 tabular-nums">
             <span className="sr-only">Calls </span>
             {row.calls.toLocaleString()}
-          </span>
-          <Progress
-            aria-hidden="true"
-            value={largest > 0 ? (row.calls / largest) * 100 : 0}
-            className="h-1 flex-1 bg-border"
-            indicatorClassName="rounded-full bg-text-2"
-          />
+          </div>
+          <div data-api-credential-used="" className="text-xs text-text-2">
+            <span className="sr-only">Last used </span>
+            {used}
+          </div>
         </div>
         <div className={cn('flex shrink-0 justify-end', ACTION_COL)}>
           {!ended && (

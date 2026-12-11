@@ -346,6 +346,9 @@ const listed = () =>
 const row = (id: string) => find(`[data-api-credential^="${id}:"]`)
 const cell = (id: string, name: string) =>
   row(id).querySelector(`[data-api-credential-cell="${name}"]`)?.textContent
+/* A value the row shows under its name or in its calls column. */
+const part = (id: string, name: 'kind' | 'calls' | 'used') =>
+  row(id).querySelector(`[data-api-credential-${name}]`)?.textContent
 /* The person cell's name, without the avatar's initials. */
 const person = (id: string) =>
   row(id).querySelector('[data-api-credential-cell="person"] .truncate')?.textContent
@@ -387,13 +390,13 @@ describe('the API access page', () => {
     expect(summaryCalls().map(([, args]) => args)).toEqual([{ org_id: snap.profiles[0].org_id }])
     expect(pageCalls()).toEqual([{ kind: 'all', state: 'all' }])
     expect(person('mcp_tokens:cursor')).toBe('Daniel Berg')
-    expect(cell('mcp_tokens:cursor', 'kind')).toBe('Personal token')
+    expect(part('mcp_tokens:cursor', 'kind')).toBe('Personal token')
     expect(cell('mcp_tokens:cursor', 'access')).toBe('Can make changes')
-    expect(cell('mcp_tokens:cursor', 'used')).toBe('Last used 12 min ago')
-    expect(cell('mcp_tokens:cursor', 'calls')).toBe('Calls 18,544')
+    expect(part('mcp_tokens:cursor', 'used')).toBe('Last used 12 min ago')
+    expect(part('mcp_tokens:cursor', 'calls')).toBe('Calls 18,544')
     expect(person('oauth_connections:claude')).toBe('Planner (you)')
     expect(row('oauth_connections:claude').textContent).toContain('client 4f1c…a90e')
-    expect(cell('agent_keys:github-actions', 'kind')).toBe('Agent key')
+    expect(part('agent_keys:github-actions', 'kind')).toBe('Agent key')
     expect(cell('mcp_tokens:sheets-export-script', 'access')).toBe('Read onlyexpires 2 Dec')
     // the state goes under the name, so the name is never cut short by it
     const old = row('mcp_tokens:cursor-old')
@@ -417,7 +420,7 @@ describe('the API access page', () => {
     expect(raycast.querySelector('[data-api-credential-revoke]')).not.toBeNull()
     // the narrow list's summary line says what the columns say
     expect(find('[data-api-credential-summary]', row('mcp_tokens:cursor')).textContent).toBe(
-      'Daniel Berg, Personal token, Can make changes, last used 12 min ago, 18,544 calls',
+      'Daniel Berg, Can make changes, last used 12 min ago, 18,544 calls',
     )
     // one page holds everything, so there is nothing to browse
     expect(document.querySelector('[data-api-access-pager]')).toBeNull()

@@ -394,9 +394,7 @@ function SettingsScreen({
   })()
   return (
     <WorkspaceShell
-      // API access's table needs a wider frame than the other pages
-      // (settings-layout.css)
-      className={page === 'org-api' ? 'settings-shell settings-shell-wide' : 'settings-shell'}
+      className="settings-shell"
       header={
         narrow ? (
           <header className="settings-mobile-header">
