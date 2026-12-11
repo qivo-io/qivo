@@ -3681,10 +3681,10 @@ describe('OAuth smoke cleanup', () => {
 /* The nightly cleanup of connection requests that no app completed
  * (oauthRegistrations.ts sweepRequests), and the client cleanup after it. */
 describe('the nightly cleanup of connection requests', () => {
-  const DEFAULT_ROWS = REQUEST_CLEANUP.rows
+  const DEFAULTS = { ...REQUEST_CLEANUP }
   afterEach(() => {
     vi.useRealTimers()
-    REQUEST_CLEANUP.rows = DEFAULT_ROWS
+    Object.assign(REQUEST_CLEANUP, DEFAULTS)
   })
   /** Sets the clock to `ms` after `start`. */
   const clockAt = (start: number, ms: number) => {
@@ -3764,6 +3764,19 @@ describe('the nightly cleanup of connection requests', () => {
     await f.t.finishAllScheduledFunctions(() => {})
     expect(await stored(f)).toEqual({ connections: [], uses: [] })
     expect(await consents(f)).toEqual([])
+  })
+
+  it('deletes a backlog of more requests than a leg may read over several legs', async () => {
+    const f = await fixture()
+    const start = Date.now()
+    for (let n = 0; n < 2; n++) await codeFor(await authorization(f, await register(f)))
+    // less than one request, so a leg reads one and stops
+    REQUEST_CLEANUP.bytes = 1
+    clockAt(start, 75 * 60_000)
+    await f.t.mutation(internal.oauthRegistrations.sweepRequests, {})
+    expect((await stored(f)).connections).toHaveLength(1)
+    await f.t.finishAllScheduledFunctions(() => {})
+    expect(await stored(f)).toEqual({ connections: [], uses: [] })
   })
 })
 

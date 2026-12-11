@@ -7,7 +7,7 @@ import { v } from 'convex/values'
 import { components, internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server'
-import { connectionCollected } from './lib/oauth'
+import { OAUTH_REQUEST_MS } from './lib/oauth'
 import {
   OAUTH_REGISTRATION_SOURCE_PREFIX,
   OAUTH_REGISTRATION_TOTAL_KEY,
@@ -129,18 +129,20 @@ export const sweepClients = internalMutation({
   },
 })
 
-/** How long after a connection request's end (authorization_expires_at) the
- * nightly cleanup deletes it when no app collected its access. Qivo issues
- * a request's last code before its end (oauthConnections.ts ensure), a code
- * lasts 10 minutes (Better Auth's codeExpiresIn, lib/oauth.ts
- * OAUTH_REQUEST_MS), and the token request that exchanges it is an HTTP
+/** How long after a connection request can last no longer (lib/oauth.ts
+ * OAUTH_REQUEST_MS from when Qivo stored it) the nightly cleanup deletes it
+ * when no app collected its access. Qivo issues a request's last code before
+ * its end (oauthConnections.ts ensure), a code lasts 10 minutes (Better
+ * Auth's codeExpiresIn), and the token request that exchanges it is an HTTP
  * action, which may run up to 30 minutes. An hour leaves no exchange that
  * could still succeed. */
 export const REQUEST_SETTLE_MS = 60 * 60_000
 
-/** The rows one leg of the cleanup of connection requests deletes at most:
- * requests, their code hashes and their consents. Tests lower it. */
-export const REQUEST_CLEANUP = { rows: 500 }
+/** What one leg of the cleanup of connection requests handles at most:
+ * `rows` it deletes (requests, their code hashes and their consents) and
+ * `bytes` of requests it reads, far below Convex's read limit for one
+ * transaction whatever a request's size. Tests lower `rows`. */
+export const REQUEST_CLEANUP = { rows: 500, bytes: 2 * 1024 * 1024 }
 
 /** Deletes connection request `request`, which no app completed, with the
  * hashes of its codes and the Better Auth consents that name it, using at
@@ -174,30 +176,31 @@ async function deleteRequest(
 }
 
 /** One leg of the nightly cleanup of connection requests: deletes the
- * oauth_connections rows whose app never collected its access
- * (lib/oauth.ts connectionCollected) and whose end passed more than
+ * oauth_connections rows whose app never collected its access (lib/oauth.ts
+ * connectionCollected) and that Qivo stored more than OAUTH_REQUEST_MS and
  * REQUEST_SETTLE_MS ago, approved or not, revoked or not, each with what
- * deleteRequest deletes, up to REQUEST_CLEANUP.rows rows a leg. A leg that
- * used all its rows schedules the next. A connection an app collected is
- * never read. It writes no audit row. Once a client's requests are gone,
- * sweepClients deletes the client when nothing else refers to it. */
+ * deleteRequest deletes. It goes by the time Qivo stored the row and not by
+ * the end the row holds, which a row from before OAUTH_REQUEST_MS bounded it
+ * took from the client. A leg stops at REQUEST_CLEANUP.rows deleted rows or
+ * REQUEST_CLEANUP.bytes of requests read and then schedules the next. A
+ * connection an app collected is never read. It writes no audit row. Once a
+ * client's requests are gone, sweepClients deletes the client when nothing
+ * else refers to it. */
 export const sweepRequests = internalMutation({
   args: {},
   handler: async (ctx): Promise<null> => {
-    const before = new Date(Date.now() - REQUEST_SETTLE_MS).toISOString()
+    const before = Date.now() - OAUTH_REQUEST_MS - REQUEST_SETTLE_MS
     let left = REQUEST_CLEANUP.rows
     const requests = await ctx.db
       .query('oauth_connections')
-      .withIndex('by_code_used_end', (q) =>
-        q.eq('code_used_at', undefined).lt('authorization_expires_at', before),
-      )
-      .take(left)
-    for (const request of requests) {
-      if (connectionCollected(request)) continue
+      .withIndex('by_code_used', (q) => q.eq('code_used_at', undefined).lt('_creationTime', before))
+      .paginate({ cursor: null, numItems: left, maximumBytesRead: REQUEST_CLEANUP.bytes })
+    for (const request of requests.page) {
       left -= await deleteRequest(ctx, request, left)
       if (left <= 0) break
     }
-    if (left <= 0) await ctx.scheduler.runAfter(0, internal.oauthRegistrations.sweepRequests, {})
+    if (left <= 0 || !requests.isDone)
+      await ctx.scheduler.runAfter(0, internal.oauthRegistrations.sweepRequests, {})
     return null
   },
 })

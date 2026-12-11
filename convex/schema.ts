@@ -3147,9 +3147,9 @@ export default defineSchema({
     // so the rows of connect pages that were only opened are never read.
     .index('by_auth_user_approved', ['auth_user_id', 'approved_at'])
     // The nightly cleanup of connection requests that no app completed reads
-    // the rows without code_used_at by their end (oauthRegistrations.ts
-    // sweepRequests).
-    .index('by_code_used_end', ['code_used_at', 'authorization_expires_at']),
+    // the rows without code_used_at, oldest first by _creationTime, Convex's
+    // implicit last field (oauthRegistrations.ts sweepRequests).
+    .index('by_code_used', ['code_used_at']),
 
   // Retained hash tombstones catch replay even after the provider deletes its
   // code/refresh rows. Never store a bearer credential here. A used refresh
