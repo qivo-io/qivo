@@ -203,7 +203,7 @@ export function UserName({
           onChange={(e) => draft.edit(e.target.value)}
           data-user-name={user.id}
           aria-label={`Display name for ${user.name}`}
-          aria-describedby={draft.conflict ? draft.conflictId : undefined}
+          {...(draft.conflict ? { 'aria-describedby': draft.conflictId } : {})}
           spellCheck={false}
           title={
             user.isAgent
