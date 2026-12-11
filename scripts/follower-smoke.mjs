@@ -35,6 +35,16 @@ let passed = false
 let taskURL
 let orgId
 
+/* page.waitForFunction, failing with `what` beside Playwright's timeout,
+   which does not say what it waited for. */
+async function waitUntil(page, what, check, arg) {
+  try {
+    await page.waitForFunction(check, arg)
+  } catch (error) {
+    throw new Error(`${what}. ${error?.message ?? ''}`)
+  }
+}
+
 async function persistedRoster(page) {
   // Wait for acknowledgement, then query over a fresh HTTP connection. A
   // subscribed query's optimistic cache alone cannot establish persistence.
@@ -42,7 +52,11 @@ async function persistedRoster(page) {
     const { convex } = await import('/src/lib/convex.ts')
     window.__followerSmokeConnection = () => convex.connectionState()
   })
-  await page.waitForFunction(() => window.__followerSmokeConnection().inflightMutations === 0)
+  await waitUntil(
+    page,
+    'A write of the page never got its answer',
+    () => window.__followerSmokeConnection().inflightMutations === 0,
+  )
   await page.evaluate(() => delete window.__followerSmokeConnection)
   const client = new ConvexHttpClient(demo.target.url, { logger: false })
   client.setAuth(
@@ -102,7 +116,9 @@ async function escapeRoster(page) {
   await popup(page).waitFor({ state: 'detached' })
   assert.equal(page.url(), taskURL, 'Nested Escape changed the task URL')
   assert.equal(await page.locator('[data-issue-key]').isVisible(), true)
-  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-task-subscribe'))
+  await waitUntil(page, 'Escape did not return focus to the eye', () =>
+    document.activeElement?.hasAttribute('data-task-subscribe'),
+  )
 }
 
 async function assertWithinViewport(page) {
@@ -230,9 +246,9 @@ try {
     await page.goto(taskURL, { waitUntil: 'domcontentloaded' })
     await eye(page).waitFor({ timeout: 30000 })
     const ordinaryRoster = await openRoster(page)
-    assert.equal(ordinaryRoster.canManage, false)
+    assert.equal(ordinaryRoster.canManage, false, `A ${account.role} may manage other followers`)
     await row(page, setup.managerId).waitFor()
-    assert.equal(await add(page).count(), 0, 'Ordinary user can add other followers')
+    assert.equal(await add(page).count(), 0, `A ${account.role} can add other followers`)
     assert.equal(await page.locator('[data-task-subscriber-remove]').count(), 0)
     await setMe(page, true)
     await row(manager, account.id).waitFor()
@@ -243,7 +259,7 @@ try {
     await add(manager).click()
     const search = manager.locator('[data-task-subscriber-search]')
     await search.waitFor()
-    await manager.waitForFunction(() =>
+    await waitUntil(manager, 'Add did not focus the search', () =>
       document.activeElement?.hasAttribute('data-task-subscriber-search'),
     )
     await search.fill(`no-follower-${randomUUID()}`)
@@ -252,18 +268,35 @@ try {
     await search.fill(account.name)
     const candidate = manager.locator(`[data-task-subscriber-add="${account.id}"]`)
     await candidate.waitFor()
-    assert.equal(await manager.locator('[data-task-subscriber-add]').count(), 1)
+    await manager.locator('[data-task-subscriber-candidates][data-picker-state="ready"]').waitFor()
+    assert.equal(await candidate.count(), 1, `The Add list offers ${account.name} twice`)
+    // A person whose name holds every word of this name is offered too, so
+    // each name offered is checked against the search's own rule
+    // (pickers.taskFollowers), not the number of rows
+    assert.deepEqual(
+      await manager.evaluate(async (search) => {
+        const { nameKey } = await import('/convex/lib/nameKey.ts')
+        const words = nameKey(search).split(' ')
+        return [...document.querySelectorAll('[data-task-subscriber-add]')]
+          .map((choice) => choice.getAttribute('aria-label').replace(/^Add /, ''))
+          .filter((name) => !words.every((word) => nameKey(name).includes(word)))
+      }, account.name),
+      [],
+      `The Add list offers people whose names do not hold ${account.name}`,
+    )
     await candidate.click()
     await row(manager, account.id).waitFor()
     await search.waitFor({ state: 'detached' })
-    await manager.waitForFunction(() =>
+    await waitUntil(manager, `Adding ${account.name} did not return focus to Add`, () =>
       document.activeElement?.hasAttribute('data-task-subscriber-add-open'),
     )
     assert.equal(
       await remove(manager, account.id).getAttribute('aria-label'),
       `Remove ${account.name} from followers`,
     )
-    await manager.waitForFunction(
+    await waitUntil(
+      manager,
+      `Removing ${account.name} stayed disabled`,
       (id) => !document.querySelector(`[data-task-subscriber-remove="${id}"]`)?.disabled,
       account.id,
     )
@@ -303,7 +336,9 @@ try {
   await popup(manager).waitFor({ state: 'detached' })
   assert.equal(manager.url(), taskURL, 'Clicking outside the popup dismissed the task')
   assert.equal(await manager.locator('[data-issue-key]').isVisible(), true)
-  await manager.waitForFunction(() => document.activeElement?.hasAttribute('data-task-subscribe'))
+  await waitUntil(manager, 'A click outside did not return focus to the eye', () =>
+    document.activeElement?.hasAttribute('data-task-subscribe'),
+  )
   await manager.setViewportSize({ width: 390, height: 844 })
   await openRoster(manager)
   await assertWithinViewport(manager)
