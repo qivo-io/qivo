@@ -39,6 +39,7 @@ let stage = 'starting'
 let clientId
 let passed = false
 let taskAttempted = false
+let taskId
 const callbacks = new Map()
 const callbackServer = createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1')
@@ -247,6 +248,7 @@ try {
     priority: 'medium',
   })
   assert.ok(task.id, 'OAuth creates a planning task')
+  taskId = task.id
   stage = 'updating the temporary task plan'
   await toolData(
     writeConnection.access_token,
@@ -262,10 +264,10 @@ try {
   assert.equal(planned.priority, 'high', 'Updated priority persists')
   stage = 'deleting the temporary planning task'
   await toolData(writeConnection.access_token, 'delete_task', { ref: task.id })
-  taskAttempted = false
   // delete_task moved it to Deleted items; delete it for good there
   stage = 'deleting the temporary planning task from Deleted items'
   await purgeDeletedTasks(demo, [task.id])
+  taskAttempted = false
   log('Default approval reads, creates, updates and deletes a temporary planning task')
 
   stage = 'approval and read-only MCP access'
@@ -398,7 +400,10 @@ try {
   await context.close()
   if (taskAttempted) {
     try {
-      await cleanupDemoArtifacts(browser, demo, { issueTitle: taskTitle })
+      await cleanupDemoArtifacts(browser, demo, {
+        issueTitle: taskTitle,
+        taskIds: taskId ? [taskId] : [],
+      })
     } catch {
       passed = false
       process.exitCode = 1
