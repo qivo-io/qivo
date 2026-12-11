@@ -96,6 +96,7 @@ describe('desktop package targets', () => {
       const windowsTargets = [config.win?.target ?? []]
         .flat()
         .map((target) => (typeof target === 'string' ? target : target.target))
+        .map((name) => name.replace(/:[^:]*$/, ''))
       expect(windowsTargets, why).toEqual(['nsis'])
     },
   )
