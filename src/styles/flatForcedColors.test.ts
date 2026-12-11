@@ -13,14 +13,28 @@ function declarations(css: string) {
   }))
 }
 
+/** `value` without its `color-mix()` calls, whatever they nest. */
+function withoutColorMix(value: string) {
+  let rest = ''
+  let depth = 0
+  for (let at = 0; at < value.length; at++) {
+    if (depth === 0 && value.startsWith('color-mix(', at)) {
+      depth = 1
+      at += 'color-mix('.length - 1
+    } else if (depth === 0) rest += value[at]
+    else if (value[at] === '(') depth++
+    else if (value[at] === ')') depth--
+  }
+  return rest
+}
+
 /** The border and outline declarations of `css` that hide a line with the
     plain color `transparent`, which a forced-colors theme draws. A line in
     a color mixed with `transparent` is a visible line and is left alone. */
 function linesHiddenWithTransparent(css: string) {
   return declarations(css).filter(
     ({ property, value }) =>
-      /^(border|outline)|-frame$/.test(property) &&
-      /\btransparent\b/.test(value.replace(/color-mix\((?:[^()]|\([^()]*\))*\)/g, '')),
+      /^(border|outline)|-frame$/.test(property) && /\btransparent\b/.test(withoutColorMix(value)),
   )
 }
 
@@ -41,6 +55,9 @@ describe("the flat layout's hidden lines", () => {
     const divider =
       '.row { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }'
     expect(linesHiddenWithTransparent(divider)).toEqual([])
+    expect(
+      linesHiddenWithTransparent(divider.replace('var(--border)', 'var(--edge, var(--border))')),
+    ).toEqual([])
     expect(linesHiddenWithTransparent(divider.replace(/color-mix\(.*\)/, 'transparent'))).toEqual([
       { property: 'border-top', value: '1px solid transparent' },
     ])
