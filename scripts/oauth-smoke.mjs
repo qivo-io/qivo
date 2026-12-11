@@ -395,7 +395,9 @@ try {
   )
   assert.equal(deleted.error, 'invalid_grant', 'Settings deletion prevents refresh')
   stage = 'signing out after OAuth checks'
-  await page.evaluate(() => window.PLANNER.signOut())
+  // not awaited in the page: the sign-out reloads it, which can destroy
+  // the page's context before an evaluate that waits gets its answer
+  await page.evaluate(() => void window.PLANNER.signOut())
   await page.locator('input[type="email"]').waitFor()
   log(
     'Fresh approval reconnects; deletion removes active and revoked connections and blocks access and refresh',
