@@ -2167,7 +2167,7 @@ function IssueDetail({
   // the setup (and the focus) of a window that stays modal.
   const modal = open && modalActive && (!embedded || mobile)
   // the open window's first frame has passed, so on a phone Back takes
-  // focus when it shows from then on
+  // focus when a task shows from then on
   const framed = useRefID(false)
   useEffectID(() => {
     if (!modal) return
@@ -2311,19 +2311,22 @@ function IssueDetail({
     }
     // `mobile` only picks the first focus target when the window opens
   }, [modal])
-  const backShown = mobile && !!it
-  // Back shows after the first frame when the window opened before its
-  // task's read answered, and again each time the window has switched to
-  // another task, whose loading note took Back's place meanwhile
+  const taskShown = !!it
+  // A task shows after the first frame when the window opened before its
+  // read answered, and again each time the window has switched to another
+  // task, whose loading note took Back's place meanwhile. Keyed on the task
+  // showing, not on Back, which also comes when a window that keeps its
+  // task gets the phone's layout, as a turned phone does, and focus stays
+  // where it is then.
   useEffectID(() => {
-    if (!backShown || !framed.current) return
+    if (!taskShown || !mobile || !framed.current) return
     const frame = frameRef.current
     if (!frame || document.querySelector('[data-focus-window]')) return
     // the window itself held focus only while it waited for the task
     const active = document.activeElement
     if (frame.contains(active) && active !== frame.querySelector('[role="dialog"]')) return
     frame.querySelector<HTMLElement>('[data-mobile-task-back]')?.focus({ preventScroll: true })
-  }, [backShown])
+  }, [taskShown])
   const reduceMotion =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&

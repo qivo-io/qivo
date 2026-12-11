@@ -1185,6 +1185,12 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
         subtasks: { rows: [short(kidRow)], complete: true },
       }),
     )
+    // the focus the window gives once after it opened is spent on this task
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(document.activeElement?.matches('[data-mobile-task-back]')).toBe(true),
+      ),
+    )
     await click(buttonNamed('Details'))
     const row = document.querySelector('[data-section="subtasks"] [data-related-task="QN-42"]')
     await click(row?.querySelector('button'))
