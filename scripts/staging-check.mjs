@@ -17,12 +17,20 @@
  * browser. In the app it creates a personal token that can make changes, a
  * read-only one, a Standard agent with two keys and a Viewer agent with one.
  * It approves two OAuth connections on the real consent screen, one with
- * Allow changes and one without. With every credential it checks that reads
- * succeed over REST and MCP, that writes succeed only where allowed, that
- * refusals carry the documented status and sentence, and that activity rows
- * name the credential. It uploads, downloads and deletes attachments, one of
- * them at the per-file limit, checks that an upload URL stores one file, checks
- * the text, name, list and request size limits, unknown arguments, comment
+ * Allow changes and one without. It refreshes the one without, which must
+ * answer new tokens with the scope of its consent (setup/oauth/refresh),
+ * sends the same refresh again at once, which must answer the same tokens
+ * (setup/oauth/refresh-retry), and refreshes with the new refresh token,
+ * which must answer other ones (setup/oauth/refresh-next). The retry
+ * reports SKIP when the first refresh took over 30 seconds, and the last
+ * refresh when the retry failed, since either request could then end the
+ * connection. Every later step of that connection uses the newest of those
+ * tokens. With every credential it checks that reads succeed over REST and
+ * MCP, that writes succeed only where allowed, that refusals carry the
+ * documented status and sentence, and that activity rows name the
+ * credential. It uploads, downloads and deletes attachments, one of them at
+ * the per-file limit, checks that an upload URL stores one file, checks the
+ * text, name, list and request size limits, unknown arguments, comment
  * paging, cursor paging of the active and archived task lists, of the
  * workload's people (machine/workload-pages) and of the user, label, team
  * and member lists with their name search, with a label of its own that it
@@ -14722,6 +14730,9 @@ async function setup() {
       actor: nora.name,
       userId: me.user.id,
     }
+    // here, before the parts start, so that no other step uses the
+    // connection while its tokens change
+    if (!allow) await oauthRefreshChecks(run.creds[key], tokens.scope)
   }
   // the MCP tool catalogue
   await must(
@@ -14810,6 +14821,81 @@ async function authorize(clientId, clientName, allowChanges) {
     'write scope matches consent',
   )
   return tokens.body
+}
+
+/** How long after it sent a refresh the check still sends the same refresh
+ *  token again. A deployment answers a reuse with the same tokens for 60
+ *  seconds from the first request (convex/lib/oauth.ts
+ *  OAUTH_REFRESH_GRACE_MS) and ends the connection after them, so half of
+ *  that is left for the retry to arrive. */
+const OAUTH_RETRY_WITHIN_MS = 30_000
+
+/** `scope` is what the code exchange of OAuth connection `cred` granted.
+ *  `cred` takes the access and refresh token of every refresh that answers
+ *  them, also in a step that fails, so that later steps use the newest. */
+async function oauthRefreshChecks(cred, scope) {
+  const scopes = (value) =>
+    String(value ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .sort()
+  const refresh = async (refreshToken) => {
+    const r = await tokenRequest(cred.clientId, {
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    })
+    expect(r.status === 200, `HTTP ${r.status} ${short(r.body?.error)}`)
+    const body = r.body ?? {}
+    expect(body.access_token?.startsWith('qvo_'), 'the refresh answered no OAuth access token')
+    expect(body.refresh_token?.startsWith('qvr_'), 'the refresh answered no refresh token')
+    cred.secret = body.access_token
+    cred.refresh = body.refresh_token
+    return body
+  }
+  const first = { secret: cred.secret, refresh: cred.refresh }
+  let renewed
+  const sent = Date.now()
+  await check('setup/oauth/refresh', async () => {
+    renewed = await refresh(first.refresh)
+    expect(renewed.access_token !== first.secret, 'the refresh answered the old access token')
+    expect(renewed.refresh_token !== first.refresh, 'the refresh answered the old refresh token')
+    same(scopes(renewed.scope), scopes(scope), 'the scope of the refresh')
+  })
+  const took = Date.now() - sent
+  let retryFailed = false
+  if (took > OAUTH_RETRY_WITHIN_MS)
+    skip(
+      'setup/oauth/refresh-retry',
+      `the first refresh took ${Math.round(took / 1000)} s, and a retry sent so late could reach the deployment after the 60 seconds in which it answers the same tokens`,
+    )
+  else
+    retryFailed = !(await check('setup/oauth/refresh-retry', async () => {
+      const again = await refresh(first.refresh)
+      expect(renewed, 'the first refresh answered no tokens to compare with')
+      expect(again.access_token === renewed.access_token, 'the retry answered another access token')
+      expect(
+        again.refresh_token === renewed.refresh_token,
+        'the retry answered another refresh token',
+      )
+    }))
+  // a retry that got no answer can still run on the deployment, which
+  // ends the connection when the token it answers has been used
+  if (retryFailed)
+    return skip(
+      'setup/oauth/refresh-next',
+      'the retry failed, so a refresh with the new refresh token could end the connection',
+    )
+  if (cred.refresh === first.refresh)
+    return skip('setup/oauth/refresh-next', 'no refresh answered a new refresh token to send')
+  await check('setup/oauth/refresh-next', async () => {
+    const before = { secret: cred.secret, refresh: cred.refresh }
+    const next = await refresh(before.refresh)
+    expect(next.access_token !== before.secret, 'the refresh answered the access token it replaces')
+    expect(
+      next.refresh_token !== before.refresh,
+      'the refresh answered the refresh token it was sent',
+    )
+  })
 }
 
 /** The run's cleanup step that deletes its own Deleted items for good
