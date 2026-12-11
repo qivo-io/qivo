@@ -126,11 +126,7 @@ describe('task subscriber popover', () => {
         issue_id: issue.id,
       })
       for (const subscribed of [true, false]) {
-        await expectRefusal(
-          set(who, f.admin.id, subscribed),
-          'forbidden',
-          /manage other subscribers/,
-        )
+        await expectRefusal(set(who, f.admin.id, subscribed), 'forbidden', /manage other followers/)
       }
     }
     expect((await roster(f.admin)).subscribers).toEqual([f.admin.id])
@@ -245,7 +241,7 @@ describe('task subscriber popover', () => {
     }
     for (const profileId of [f.otherAdmin.id, missing]) {
       for (const subscribed of [true, false]) {
-        await expectRefusal(set(f.user, profileId, subscribed), 'not_found', /subscriber not found/)
+        await expectRefusal(set(f.user, profileId, subscribed), 'not_found', /follower not found/)
       }
     }
     for (const profileId of [inactive.id, f.otherAdmin.id, missing]) {

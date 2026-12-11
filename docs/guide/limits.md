@@ -54,7 +54,7 @@ A view never shows a number it could not count whole as if it were complete. Whe
 | Comments per task | 1,000 comments | This task has reached 1,000 comments, the most a task can have. Ask a project lead to delete comments until it has fewer than 1,000, then post again. |
 | Comments one person or agent posts on one task | 60 comments in any 60 seconds | Too many comments on this task, at most 60 in any 60 seconds from one person or agent. Try again in 60 seconds. |
 | Comments and changes the task window keeps loaded | 150 comments and changes of the open task | The task window keeps about 150 comments and changes of a task loaded and lets go of those farthest from where you read. The page it loaded last and the rows on screen stay until it next lets rows go, so it can hold more for a while. Show earlier and Show newer load them again. |
-| Followers per task | 100 followers | This task already has 100 followers, the most a task can have. Someone must unfollow it first. |
+| Followers per task for following and adding followers | 100 followers | This task has 100 followers or more. Following it, and adding a follower, work only while it has fewer than 100. |
 | People mentioned in one text | 100 people | A text can mention at most 100 people. Remove some mentions and save again. |
 | Invitation emails per organization | 50 emails per hour | This organization sent 50 invitation emails in the last hour, the most it can send. Send this one again once the hour has passed. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | This project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |

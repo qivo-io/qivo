@@ -2,7 +2,7 @@ Open a task to read its discussion and details. The breadcrumb links to its
 project and sub-project Boards. Selecting one keeps the window open over that
 Board and shows the task's card behind it; on a phone it closes the window
 and shows the task's row ([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)). Click the title to edit it. The header also
-contains the subscription control ([Following tasks](./working-together.md#your-inbox)), permanent ID, **Close**, and an
+contains the **Followers** eye button ([Following tasks](./working-together.md#your-inbox)), permanent ID, **Close**, and an
 **…** menu with **Copy task ID**, **Copy link**, **Move to sub-project…** and
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
@@ -37,7 +37,7 @@ Enter you press then picks the first person it finds. In a large
 organization the list can say **Showing the people found so far.**, and
 **Load more** goes on from there. After 64 people it asks you to keep
 typing. Mentions in descriptions and comments notify other people in Inbox
-and subscribe them to the task.
+and make them follow the task.
 
 Paste or drag images into descriptions. Hover for Copy or Download, or
 double-click for full size. Inline images cannot be pasted across tasks.
@@ -299,7 +299,7 @@ at once, once the window has read every subtask of it; while it cannot,
 while Qivo cannot read every subtask of this task**. With **Read-only
 project access** you cannot change it or comment on it, but you can link it
 to a task you can edit, and you can still edit or delete your own comments. Anyone who can see the task can
-follow it and open **Subscribers**, and plan it on the roadmap, which opens
+follow it and open **Followers**, and plan it on the roadmap, which opens
 at once and highlights the task once its timeline holds it, unless you have
 left the roadmap meanwhile. If Qivo cannot check such a task for changes, the window keeps showing
 it as it last loaded and says so, with **Retry**. Its changes then wait with
@@ -315,7 +315,7 @@ has saved it. Each opens the same way from there. A new task's title,
 description, status, priority, dates, hours, due date, pause, labels,
 files, comments and the eye take changes at once, and Qivo saves each of
 them after the task. Its assignee and reviewer, **Parent**, **Subtasks**
-and **Linked tasks**, **Subscribers**, **Plan on roadmap** (**Show on
+and **Linked tasks**, **Followers**, **Plan on roadmap** (**Show on
 roadmap** on a new parent), **Move to sub-project…** and **Archive or
 delete…** read the task on the server, so
 they wait with **Available once this task is saved** until Qivo has saved
@@ -364,7 +364,7 @@ marked **Current**, and says "No other sub-project you can move it to." when
 there is none. **Move** turns on once Qivo has checked the one you choose.
 Under the list the window says it is opening that sub-project while it
 checks it, and if the check fails or cannot finish it says so with
-**Retry**. If your access there drops below Edit while the window is open,
+**Retry**. If your access there drops below User while the window is open,
 **Move** turns off and the window says you can no longer move the task
 there.
 The task keeps its ID, comments, attachments, labels,
@@ -390,8 +390,9 @@ before moving. The same holds for each active subtask that moves with the
 task. Moving a group clears an ineligible reviewer instead of refusing the
 move for that reviewer. Qivo checks everyone on the task and on the subtasks
 that move when you choose **Move**, and when someone cannot work there it refuses the
-move, names them with the subtasks they work on, and says what to change:
-give them Edit access there, or change who works on those subtasks. It
+move, names them with the subtasks they work on, and says to change who
+works on those subtasks first, or to move the task once they can edit that
+sub-project. It
 names up to five people with up to three subtasks each and counts the rest.
 
 ## Archiving

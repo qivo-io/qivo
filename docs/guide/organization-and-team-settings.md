@@ -102,7 +102,7 @@ have not joined:
 It leaves out the contents of files: attachment files, images in descriptions
 and comments, and profile pictures. Their names and references stay, but the
 export cannot bring those files back. It also leaves out personal inboxes,
-subscriptions, preferences, project favorites, private backgrounds, login
+who follows which task, preferences, project favorites, private backgrounds, login
 data, OAuth connections and credentials. Agent-key metadata contains neither
 the key nor its hash. Billing plans, subscriptions, usage and delivery records
 are also excluded. Review current usage in **Billing** and invoices through

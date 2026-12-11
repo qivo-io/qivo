@@ -198,7 +198,7 @@ describe('the people on the subtasks a move carries', () => {
     const keys = hers.map((task) => issueKey(task.num))
     const r = await expectRefusal(move(t, mover, f, top.id, dest.id), 'rule')
     expect(r.data.message).toBe(
-      `Ann Ash (on ${keys.slice(0, MOVE_NAMES.tasks).join(', ')} and 2 more), Bo Birch (on ${issueKey(his.num)}) and ${f.guest.name} (on ${issueKey(guests.num)}) cannot edit that sub-project; give them Edit access there, or change who works on those subtasks first`,
+      `Ann Ash (on ${keys.slice(0, MOVE_NAMES.tasks).join(', ')} and 2 more), Bo Birch (on ${issueKey(his.num)}) and ${f.guest.name} (on ${issueKey(guests.num)}) cannot edit that sub-project; change who works on those subtasks first, or move the task once they can edit that sub-project`,
     )
     expect(await issueRow(t, top.id)).toEqual(top)
     // once each of them edits the destination the move passes
@@ -223,7 +223,7 @@ describe('the people on the subtasks a move carries', () => {
       .map((name, i) => `${name} (on ${issueKey(kids[i].num)})`)
     const r = await expectRefusal(move(t, f.admin, f, top.id, hiddenSub.id), 'rule')
     expect(r.data.message).toBe(
-      `${named.join(', ')} and 2 others cannot edit that sub-project; give them Edit access there, or change who works on those subtasks first`,
+      `${named.join(', ')} and 2 others cannot edit that sub-project; change who works on those subtasks first, or move the task once they can edit that sub-project`,
     )
   })
 })

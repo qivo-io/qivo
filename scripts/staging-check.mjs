@@ -10853,7 +10853,7 @@ export const MOVE_BLOCKERS_STEP = 'ui/move-blockers'
  *  moveSubtreeHolderRule). The sentence starts with the person's name,
  *  whose first letter the app's toast capitalizes. */
 export const moveRefusalTail = (key) =>
-  ` (on ${key}) cannot edit that sub-project; give them Edit access there, or change who works on that subtask first`
+  ` (on ${key}) cannot edit that sub-project; change who works on that subtask first, or move the task once they can edit that sub-project`
 
 /** A move that would carry a subtask to a sub-project where someone
  *  working on it cannot work is refused with that person's name and the

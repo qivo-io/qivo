@@ -34,7 +34,7 @@ import {
 } from './helpers.setup'
 
 const REVIEWER_SENTENCE =
-  /^a task can only be reviewed by an active user with Edit permission or higher on its project$/
+  /^a task can only be reviewed by an active user with User or Lead access to its project$/
 
 const issueRow = (t: T, id: string): Promise<Doc<'issues'>> =>
   t.run(async (ctx) => {
@@ -814,7 +814,7 @@ describe('reviewer eligibility (browser path)', () => {
 })
 
 describe('machine sentence', () => {
-  it('names the role in the Edit-permission sentence', async () => {
+  it('names the role in the project access sentence', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const viewOnly = await plantSeat(t, { org_id: f.org.id })
@@ -828,12 +828,12 @@ describe('machine sentence', () => {
     await expectRefusal(
       t.run((ctx) => assertAssignable(ctx, f.sub, viewOnly.id, 'reviewer')),
       'bad_request',
-      /needs Edit permission or higher on this project to review work$/,
+      /needs User or Lead access to this project to review work$/,
     )
     await expectRefusal(
       t.run((ctx) => assertAssignable(ctx, f.sub, viewOnly.id)),
       'bad_request',
-      /needs Edit permission or higher on this project to be assigned work$/,
+      /needs User or Lead access to this project to be assigned work$/,
     )
   })
 })

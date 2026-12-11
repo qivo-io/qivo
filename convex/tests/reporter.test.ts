@@ -24,7 +24,7 @@ import {
 const REPORTER_SENTENCE = /^a task's reporter must be a user who can see its project$/
 const IMMUTABLE_SENTENCE = /^reporter_id is set when a task is created and cannot be changed$/
 const ASSIGNEE_SENTENCE =
-  /^a task can only be assigned to an active user with Edit permission or higher on its project$/
+  /^a task can only be assigned to an active user with User or Lead access to its project$/
 
 describe('reporter attribution', () => {
   it('browser creation sets the authenticated actor as reporter', async () => {

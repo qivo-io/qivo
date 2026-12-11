@@ -9,7 +9,7 @@ import { subscribersStandIn, taskFollowersStandIn } from '../store/followerStand
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
 import { TooltipProvider } from './ui/tooltip'
 
-/* A task's subscribers popover on the real store as it closes. A close
+/* A task's followers popover on the real store as it closes. A close
    leaves the person search as it was, so the closing popover keeps what it
    showed open but takes no press, and the next opening starts over. Aisha
    and Leo may be added; nobody follows the task yet. The store holds none
@@ -238,7 +238,7 @@ const writes = (name: string) =>
     .filter(([ref]) => getFunctionName(ref) === name)
     .map(([, args]) => args)
 
-describe('the task subscribers popover of a task the window shows from its own answer', () => {
+describe('the task followers popover of a task the window shows from its own answer', () => {
   afterEach(() => {
     crowd = 0
     followers = []
@@ -266,6 +266,26 @@ describe('the task subscribers popover of a task the window shows from its own a
     // Me follows the task from the answer
     await press('[data-task-subscribe-me]')
     expect(writes('issues:subscribe')).toEqual([{ org_id: org, issue_id: 'far' }])
+  })
+
+  it('names Me by its visible text whether or not the person follows, and says which by its pressed state', async () => {
+    await showFromAnswer()
+    await press('[data-task-subscribe]')
+    const me = () => document.querySelector<HTMLButtonElement>('[data-task-subscribe-me]')
+    expect(me()?.getAttribute('aria-label')).toBe('Me, follow this task')
+    expect(me()?.getAttribute('aria-pressed')).toBe('false')
+    await press('[data-task-subscribe-me]')
+    const issue = P.taskDetail('far')?.view
+    if (!issue) throw new Error('the window shows no task from its answer')
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <ui.IssueSubscribers issue={issue} />
+        </TooltipProvider>,
+      ),
+    )
+    expect(me()?.getAttribute('aria-label')).toBe('Me, follow this task')
+    expect(me()?.getAttribute('aria-pressed')).toBe('true')
   })
 
   describe('in an organization of 1,000 people', () => {
@@ -328,7 +348,7 @@ describe('the task subscribers popover of a task the window shows from its own a
       expect(rosterOpen).toBe(1)
       expect(roster()?.getAttribute('aria-busy')).toBe('true')
       expect(listed()).toEqual(['aisha', 'leo'])
-      expect(document.body.textContent).not.toContain('Loading subscribers')
+      expect(document.body.textContent).not.toContain('Loading followers')
       // add and remove stay open while it refreshes
       expect(
         document.querySelector<HTMLButtonElement>('[data-task-subscriber-remove="aisha"]')
@@ -345,7 +365,7 @@ describe('the task subscribers popover of a task the window shows from its own a
   })
 })
 
-describe('the task subscribers popover while the page is hidden', () => {
+describe('the task followers popover while the page is hidden', () => {
   afterEach(() => {
     followers = []
   })
@@ -357,7 +377,7 @@ describe('the task subscribers popover while the page is hidden', () => {
     await setVisibility('hidden')
     await press('[data-task-subscribe]')
     expect(rosterArgs).toEqual([])
-    expect(document.body.textContent).toContain('Loading subscribers')
+    expect(document.body.textContent).toContain('Loading followers')
     await setVisibility('visible')
     await vi.waitFor(() => expect(listed()).toEqual(['aisha']))
     // a close and an opening start over, with no roster until it answers
@@ -366,7 +386,7 @@ describe('the task subscribers popover while the page is hidden', () => {
     await press('[data-task-subscribe]')
     expect(listed()).toEqual([])
     expect(roster()?.getAttribute('data-task-subscribers-roster') ?? null).toBeNull()
-    expect(document.body.textContent).toContain('Loading subscribers')
+    expect(document.body.textContent).toContain('Loading followers')
   })
 
   it('says so when the roster fails', async () => {
@@ -379,12 +399,12 @@ describe('the task subscribers popover while the page is hidden', () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
     expect(document.body.textContent).toContain(
-      'Couldn’t load subscribers. Close and reopen to try again.',
+      'Couldn’t load followers. Close and reopen to try again.',
     )
   })
 })
 
-describe('the task subscribers popover past the followers cap', () => {
+describe('the task followers popover past the followers cap', () => {
   beforeAll(() => {
     crowd = 1
   })
@@ -419,7 +439,7 @@ describe('the task subscribers popover past the followers cap', () => {
   })
 })
 
-describe('the task subscribers popover', () => {
+describe('the task followers popover', () => {
   it('keeps the person search while it closes, and starts over when it opens', async () => {
     await showFromAnswer()
     await press('[data-task-subscribe]')
@@ -440,7 +460,7 @@ describe('the task subscribers popover', () => {
     expect(popover()?.getAttribute('data-state')).toBe('closed')
     expect(search()?.value).toBe('leo@north')
     expect(offered()).toEqual(['leo'])
-    // the fading popover subscribes nobody
+    // the fading popover adds no follower
     const writes = network.mutation.mock.calls.length
     await press('[data-task-subscriber-add="leo"]')
     await act(async () => {

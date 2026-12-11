@@ -151,8 +151,8 @@ const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', vers
 
 /* sha256 of the current tools/list bytes (legacy data line, id 2; modern
  * whole body, id 3). */
-const SHA_TOOLS_LEGACY = '0efe61955b4a094be0ce8511923ba293b7582b70dfc56d6b6d69916e11791779'
-const SHA_TOOLS_MODERN = 'a0ecc1dd537241304473cb9f65ea8499a1da0c5b0aa694dfab469fbb13c2bafe'
+const SHA_TOOLS_LEGACY = '65fac8554f92611813519c4b84b7ca40be5b9f7ed4a9297c08e0e0946040fe9b'
+const SHA_TOOLS_MODERN = '05c9645cddf099ecffd9c67ac0e026cd0ffa1974c1b2c6109344bb46dc497b4f'
 
 /* ----------------------------------------------------------------- fixture */
 
@@ -2122,7 +2122,7 @@ describe('write tools', () => {
         }),
         'bad_request',
         new RegExp(
-          `^user "${viewOnly.id}" needs Edit permission or higher on this project to review work$`,
+          `^user "${viewOnly.id}" needs User or Lead access to this project to review work$`,
         ),
       )
     }

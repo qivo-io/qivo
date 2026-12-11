@@ -383,7 +383,7 @@ into the range.
 | Labels per task | 20 labels | this task already has 20 labels, the most a task can have. Remove one first. |
 | Comments per task | 1,000 comments | this task has reached 1,000 comments, the most a task can have. Ask a project lead to delete comments until it has fewer than 1,000, then post again. |
 | Comments one person or agent posts on one task | 60 comments in any 60 seconds | too many comments on this task, at most 60 in any 60 seconds from one person or agent. Try again in 60 seconds. |
-| Followers per task | 100 followers | this task already has 100 followers, the most a task can have. Someone must unfollow it first. |
+| Followers per task for following and adding followers | 100 followers | this task has 100 followers or more. Following it, and adding a follower, work only while it has fewer than 100. |
 | People mentioned in one text | 100 people | a text can mention at most 100 people. Remove some mentions and save again. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | this project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |
 | Tasks one access removal reassigns | 120 tasks | a removal can reassign at most 120 tasks at once, fewer when the change is too large for one request. Keep the people as Viewers or reassign some of the tasks first. |
@@ -498,8 +498,13 @@ refused. Your own tasks and workload need no call first, because
   with a key or token the deletion has already removed.
 - `credential.access` is `write` when this credential may make changes and
   `read` when it can only read, such as a Viewer agent's key. It is the same
-  rule that refuses writes (see Authentication). A write still needs Edit
-  access on the project and an organization that billing does not pause.
+  rule that refuses writes (see Authentication). A write also needs the
+  access its change asks for, such as User or Lead access to the project
+  to create, edit or delete its tasks and post comments on them, and only
+  read access to the task to follow it, change your own inbox or edit or
+  delete your own comments (see [Authentication](#authentication)). It
+  needs an organization that billing does not pause, except as [Request
+  limits and billing](#request-limits-and-billing) describes.
 - `credential.kind` is `agent_key` or `personal_token`, and `name` is the
   key's or token's name. `expires_at` is the instant a personal token stops
   working, or `null`. It is `null` for an agent key, which never expires, and
@@ -752,8 +757,8 @@ Its rows are the rows of `GET /v1/users`, plus
 `"assignable": true | false`. Every returned row is an existing Qivo profile
 that can see the named project. Any row may be used as `reporter_id`;
 `assignee_id` and `reviewer_id` additionally require `assignable: true` (the
-profile is active and has effective Edit (`user`) or Lead access to the
-project, under the organization Viewer ceiling). A user with only View access
+profile is active and has effective User or Lead access to the
+project, under the organization Viewer ceiling). A user with only Viewer access
 remains a valid reporter, but cannot be selected as assignee or reviewer.
 Unknown projects and projects the caller cannot read both return `404`. Use
 this route when mapping identities for an import instead of guessing from the
@@ -1060,7 +1065,7 @@ sub-project before 14 October 2026 is left out, as in the app.
 Milestones live on a top-level project's roadmap. Naming a sub-project in
 `{ref}` adds the milestone to its top-level project, as the app does, and a
 milestone id must belong to the top-level project of `{ref}`, else `404`
-`milestone not found`. Writing a milestone needs Edit (`user`) access on the
+`milestone not found`. Writing a milestone needs User or Lead access to the
 top-level project, so a grant on a sub-project alone is refused with `no
 write access to this project`. An archived project takes no new milestones
 (`that project is archived, so restore it first`).
@@ -1348,9 +1353,9 @@ is `false` for a user who has been switched off (migration 0099), and
 seat and signs in, reads exactly the projects they were added to, and writes
 nothing — being assigned a task included. Either way they keep their history
 and their name still renders on everything they touched, but neither can hold
-*new* work. Effective project Edit (`user`) or Lead access is the third
+*new* work. Effective User or Lead access to the project is the third
 condition, including inherited access through teams and the parent project;
-View access alone is insufficient. The project-user route combines these
+Viewer access alone is insufficient. The project-user route combines these
 conditions into `assignable`, which gates `reviewer_id` exactly as it gates
 `assignee_id`. An `assignee_id` or `reviewer_id` naming an ineligible
 user is a `400` that says which condition failed:
@@ -1358,7 +1363,7 @@ user is a `400` that says which condition failed:
 ```json
 { "error": "user \"<uuid>\" is switched off and can hold no new work" }
 { "error": "user \"<uuid>\" is a viewer, who reads the projects they are added to and is never assigned work" }
-{ "error": "user \"<uuid>\" needs Edit permission or higher on this project to be assigned work" }
+{ "error": "user \"<uuid>\" needs User or Lead access to this project to be assigned work" }
 ```
 
 For `reviewer_id` the last sentence ends `… to review work` instead; the
@@ -1371,15 +1376,17 @@ never learns anything about the person it names. An otherwise eligible user
 who cannot see the task's project answers
 `user "<uuid>" has no access to this project`.
 
-Existing assignments survive a downgrade to View, an organization Viewer
-role or a switched-off account; updates that omit `assignee_id` preserve them.
+Existing assignments survive a downgrade to Viewer access, an organization
+Viewer role or a switched-off account; updates that omit `assignee_id`
+preserve them.
 Sending the task's current `assignee_id` again is not a change and passes
-even when that person is no longer eligible, as in the app. Any other non-null
-`assignee_id` requires current eligibility. Reviewers follow the same rules.
-Moving a task in the app checks its assignee and its reviewer against the
-destination project, except that a task with
-active subtasks is never refused for its reviewer: the move clears a
-`reviewer_id` the destination would refuse. An agent can be a viewer
+even when that person is no longer eligible, as in the app, unless the same
+request moves the task, which checks that person against the destination.
+Any other non-null `assignee_id` requires current eligibility. Reviewers
+follow the same rules. Moving a task checks its assignee and its reviewer
+against the destination project. For a task with active subtasks the move
+clears a `reviewer_id` the destination would refuse, when the request does
+not send `reviewer_id` itself. An agent can be a viewer
 too, and that is the read-only key described above: its row here reads
 `"kind": "agent"`, `"org_role": "viewer"`, and every project it can reach
 comes back `"write": false`.
@@ -1690,8 +1697,8 @@ sub-projects the caller can read:
 
 `parent` makes the new task a subtask of another task, named by key, number
 or uuid. A POST that sends `parent_id` or `project_id` instead is refused
-(see PATCH below). The caller must be able to read the parent and needs Edit
-access on the parent's project, because the parent becomes a group and
+(see PATCH below). The caller must be able to read the parent and needs User
+or Lead access to the parent's project, because the parent becomes a group and
 loses its own remaining hours. A parent the caller cannot read answers `400` with `parent
 task not found`; one it can read but not edit answers `403` with `no write
 access to the parent task`. The new task's project still comes from
@@ -1763,7 +1770,7 @@ existing task`.
 exactly as on POST. Name the destination sub-project directly as `project`, or
 its project as `project` and the sub-project as `sub_project`. `sub_project`
 without `project` is a `400`. The move follows the app's Move dialog. The
-caller needs Edit access on both the current and the destination sub-project;
+caller needs User or Lead access to both the current and the destination sub-project;
 a readable destination it cannot write answers `403`, and one it cannot read
 answers like an unknown one. An archived destination is a `400`. The task's
 assignee, and the reviewer of a task without subtasks, must be able to work in
@@ -1781,8 +1788,8 @@ project. The assignee and the reviewer of
 each active subtask the move carries must be able to work in the
 destination. Otherwise the PATCH is a `400` that names them with their
 subtasks, such as `Aisha Rahman (on QN-14, QN-15) and Leo Martins (on QN-16)
-cannot edit that sub-project; give them Edit access there, or change who
-works on those subtasks first`, up to five people with up to three subtasks
+cannot edit that sub-project; change who works on those subtasks first, or
+move the task once they can edit that sub-project`, up to five people with up to three subtasks
 each, the rest counted. A task with more than 200 subtasks, archived ones
 included, cannot move (otherwise `400`, `this task has
 more than 200 subtasks, archived ones included, and a move to another
@@ -2247,10 +2254,10 @@ single-task `links` shape, a page at a time as the
 
 `kind` is `blocks`, `blocked_by` or `relates`, and `task` and `{other}` are
 task refs. Adding or removing a link needs read access to both tasks and
-Edit access on at least one, the rule the app uses. A task the caller cannot
+User or Lead access to the project of at least one, the rule the app uses. A task the caller cannot
 read answers like an unknown one (`400` `task must name a task by key,
 number or uuid` for `task`, `404` for `{other}`); two readable tasks
-without Edit access on either answer `403`. `POST` answers `201` with the
+without User or Lead access to either project answer `403`. `POST` answers `201` with the
 link as seen from `{ref}`, in the single-task `links` shape. Sending the
 same link again changes nothing, while a different link between the same
 two tasks is a `400` (`these tasks are already linked`). Remove it first. A
@@ -2291,9 +2298,9 @@ array must now read `labels` and follow `next_cursor` until it is `null`.
 Names are trimmed, at most 40 characters (`a label name must be at most 40
 characters. Shorten it.`) and unique in the organization in any case. A
 color is `#` followed by six hex digits; a label stored before that rule
-reads as `#8A8F98`. Creating a label needs an organization admin,
-or a person or agent with the User role and Edit access to a top-level
-project (a sub-project alone is not enough), and answers `201`; it
+reads as `#8A8F98`. Creating a label needs an organization admin, or a
+person or agent with the Standard user role and User or Lead access to a
+top-level project (a sub-project alone is not enough), and answers `201`; it
 writes a `created label` activity row with the provenance. Qivo checks
 that rule by reading the caller's own project access, teams and the
 projects they lead. When those are too many to read in one request, the
@@ -2421,11 +2428,11 @@ uuid>)` (the label may not contain square brackets; mention syntax inside code
 spans or fenced blocks renders literally and does not notify). A mention (in a
 comment, or newly added to a description) delivers an inbox message to that
 user, and any API write that changes a task — or comments on it — messages
-everyone **subscribed** to that task. Since 0114 that is the whole rule:
-subscribers, not "the assignee", who is simply subscribed by having been
-assigned. Being @mentioned or leaving a comment subscribes you too, so an
+everyone **following** that task. Since 0114 that is the whole rule:
+followers, not "the assignee", who simply follows by having been
+assigned. Being @mentioned or leaving a comment makes you follow too, so an
 agent that comments on a task starts receiving its news, unless the task
-already has 100 followers, the most a task can have. The comment and the
+has 100 followers or more. The comment and the
 mention still go through, and the mention still notifies. A description or
 comment can mention at most 100 distinct people. A `POST` or `PATCH` whose
 text mentions more is a `400` (`a text can mention at most 100 people. Remove
@@ -2433,12 +2440,12 @@ some mentions and save again.`) and saves nothing. Whoever a task passes
 to starts following it as well: the reviewer when the task enters `review`
 with a reviewer set (or a reviewer is set while it is there), who reads
 `Ready for your review`, and the assignee when it leaves `review` again or
-loses its reviewer there. A reviewer set in any other status is not
-subscribed, and a task with subtasks stays with its assignee, so clearing its
-reviewer subscribes nobody. A new assignee or reviewer follows even a task
-that already has 100 followers.
+loses its reviewer there. A reviewer set in any other status does not
+follow yet, and a task with subtasks stays with its assignee, so clearing its
+reviewer makes nobody follow. A new assignee or reviewer follows even a task
+that has 100 followers or more.
 
-Following (subscribing to) a task yourself is [its own route](#following),
+Following a task yourself is [its own route](#following),
 and the caller reads and clears what arrives through [the inbox
 routes](#inbox).
 
@@ -2451,8 +2458,10 @@ because each message wakes theirs. Every follower message of a roadmap save,
 an access removal or the subtasks a task delete detaches also arrives
 moments later (see [Inbox](#inbox)). Unknown or out-of-org uuids in mention
 position are silently ignored, as are users without visibility into the
-project and agents that receive no inbox messages (see [Inbox](#inbox)), so a
-subscription never outlives the project access that justified it.
+project and agents that receive no inbox messages (see [Inbox](#inbox)). A
+follower who loses access to the task's project receives no messages about
+it while the access is gone, and receives them again if it returns. They
+stay among the task's `followers` meanwhile.
 
 Every write here is the caller's, and the server is what says so. Each
 endpoint is one internal function — resolve the ref, check the rules, make
@@ -2460,8 +2469,8 @@ the write and record the trail, in one transaction — and that function takes
 the authenticated caller explicitly, so there is no anonymous path for a
 write to arrive on. (Before 0115 this surface wrote with elevated
 credentials and no session identity, so a task INSERT or PATCH was
-**actor-less** and everyone subscribed to the task was told "Someone" had
-changed it.) The subscriber sees the caller's name, and the activity trail
+**actor-less** and everyone following the task was told "Someone" had
+changed it.) The follower sees the caller's name, and the activity trail
 records that agent or person as the actor even when task creation selects a
 different `reporter_id`. Selecting a reporter never rewrites who performed
 the operation. Task responses expose reporter, assignee and reviewer, with no
@@ -2480,17 +2489,17 @@ Both answer `{ "id": "…uuid…", "key": "QN-3", "following": true | false,
 "changed": true | false }`; `changed` is `false` when the caller already
 was, or was not, following. Following needs only read access to the task,
 as the app's eye button does, and a task the caller cannot read answers
-`404` like an unknown one. A task has at most 100 followers, so `PUT` on a
-task with 100 that the caller does not follow yet is a `400` with `this task
-already has 100 followers, the most a task can have. Someone must unfollow it
-first.` Tasks with more
+`404` like an unknown one. `PUT` on a task with 100 followers or more that
+the caller does not follow yet is a `400` with `this task has 100 followers
+or more. Following it, and adding a follower, work only while it has fewer
+than 100.` Tasks with more
 followers from before this limit keep them. The caller's own follow is the only one these
 routes change; managing other people's follows stays in the app. The
 single-task read shows `following` and the first 50 `followers`, by name,
 and `GET /v1/tasks/{ref}/followers` answers `{ "next_cursor": …,
 "followers": [ … ] }`, a page at a time as the [single-task shape](#tasks)
 describes. A new assignee or reviewer follows the task even when it has
-100 followers, so a task's followers can pass the limit. Qivo also makes the
+100 followers or more, so a task's followers can pass the limit. Qivo also makes the
 caller follow a task when it is assigned or handed the task, mentioned on it
 or comments on it, as described under [Comments](#comments).
 
@@ -2732,7 +2741,7 @@ Uploading takes three requests:
 1. `POST /v1/tasks/{ref}/attachments` with `{ "name": "wiring.pdf",
    "content_type": "application/pdf", "size": 48213 }`. `name` is 1 to 255
    characters after trimming, `content_type` is optional, and `size` is the
-   exact number of bytes. It needs Edit access to the task's project. A
+   exact number of bytes. It needs User or Lead access to the task's project. A
    task holds at most 100 attachments, images in its description included,
    so a full task is a `400` before any bytes are sent (`this task already
    has 100 attachments, images in its description included, the most a task
@@ -2839,8 +2848,8 @@ MCP offers the same upload through `start_attachment_upload` and
 the credential, so the same user can confirm a ticket started over MCP here,
 and the reverse.
 
-`DELETE` needs Edit access to the task's project, as in the app, where
-anyone with Edit may remove any file, not only their own. It deletes the
+`DELETE` needs User or Lead access to the task's project, as in the app, where
+anyone with that access may remove any file, not only their own. It deletes the
 file, which no link serves from then on and whose contents Qivo erases
 within 7 days
 ([Deleted items](guide/how-work-is-organized.md#deleted-items)), and

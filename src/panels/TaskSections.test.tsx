@@ -1030,7 +1030,8 @@ describe('a new task before the server stored it', { timeout: 20_000 }, () => {
     expect(during.fate?.disabled).toBe(true)
     expect(await hintOf(during.fate)).toBe('Available once this task is saved')
     // the eye follows at once, and its roster waits
-    expect(button('Unsubscribe from task updates')?.disabled).toBe(false)
+    expect(button('Follow this task')?.getAttribute('aria-pressed')).toBe('true')
+    expect(button('Follow this task')?.disabled).toBe(false)
     // nothing that names the task reads the server before it exists
     expect(readsOf(uuid)).toEqual([])
     // the server took it: the window reads it, and its own answer ends the wait

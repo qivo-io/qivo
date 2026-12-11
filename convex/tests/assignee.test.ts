@@ -20,9 +20,9 @@ import {
 import { keyOrg } from './nameKeys.setup'
 
 const ASSIGNEE_SENTENCE =
-  /^a task can only be assigned to an active user with Edit permission or higher on its project$/
-const EDIT_REQUIRED = /needs Edit permission or higher on this project to be assigned work$/
-const REVIEW_EDIT_REQUIRED = /needs Edit permission or higher on this project to review work$/
+  /^a task can only be assigned to an active user with User or Lead access to its project$/
+const EDIT_REQUIRED = /needs User or Lead access to this project to be assigned work$/
+const REVIEW_EDIT_REQUIRED = /needs User or Lead access to this project to review work$/
 
 describe('assignee project permission', () => {
   it.each(['user', 'guest'] as const)(

@@ -705,13 +705,13 @@ describe('removing a member settles their open tasks', () => {
     await refused(
       del(fx, fx.user, { on_held_tasks: { reassign_to: fx.viewer.id } }),
       'rule',
-      'a task can only be assigned to an active user with Edit permission or higher on its project',
+      'a task can only be assigned to an active user with User or Lead access to its project',
     )
     // nor to the member who loses sight of them
     await refused(
       del(fx, fx.user, { on_held_tasks: { reassign_to: fx.emil.id } }),
       'rule',
-      'a task can only be assigned to an active user with Edit permission or higher on its project',
+      'a task can only be assigned to an active user with User or Lead access to its project',
     )
     expect(await membership(fx.t, fx.team.id, fx.emil.id)).not.toBeNull()
     expect((await taskRow(fx.t, fx.open.id))?.assignee_id).toBe(fx.emil.id)
@@ -922,7 +922,7 @@ describe("deleting a team settles its members' open tasks", () => {
     await refused(
       deleteHardware(fx, fx.viewer.id),
       'rule',
-      'a task can only be assigned to an active user with Edit permission or higher on its project',
+      'a task can only be assigned to an active user with User or Lead access to its project',
     )
     // nor to the member who loses sight of them
     const e = await expectRefusal(deleteHardware(fx, fx.emil.id), 'rule')

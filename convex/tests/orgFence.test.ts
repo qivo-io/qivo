@@ -111,10 +111,10 @@ async function capture(promise: Promise<unknown>, ref: string): Promise<Captured
  * ONE sentence for foreign, unknown, viewer and switched-off alike — the
  * stronger form of the no-oracle rule. */
 const ASSIGNEE_SENTENCE =
-  'a task can only be assigned to an active user with Edit permission or higher on its project'
+  'a task can only be assigned to an active user with User or Lead access to its project'
 /* The reviewer's twin sentence: the same predicate, the same no-oracle rule. */
 const REVIEWER_SENTENCE =
-  'a task can only be reviewed by an active user with Edit permission or higher on its project'
+  'a task can only be reviewed by an active user with User or Lead access to its project'
 
 describe('0056 §A+B — every ref-taking door: a foreign ref answers byte-identically to a nonexistent one', () => {
   let t: T
@@ -854,7 +854,7 @@ describe('0056 residuals — viewer assignee, hidden endpoints, archived arrival
         assignee_id: f.viewer.id,
       }),
       'rule',
-      /^a task can only be assigned to an active user with Edit permission or higher on its project$/,
+      /^a task can only be assigned to an active user with User or Lead access to its project$/,
     )
   })
 
@@ -866,13 +866,13 @@ describe('0056 residuals — viewer assignee, hidden endpoints, archived arrival
         patch: { assignee_id: f.viewer.id },
       }),
       'rule',
-      /^a task can only be assigned to an active user with Edit permission or higher on its project$/,
+      /^a task can only be assigned to an active user with User or Lead access to its project$/,
     )
   })
 
   it('a viewer as reviewer refuses through api.issues.create and api.issues.update', async () => {
     const sentence =
-      /^a task can only be reviewed by an active user with Edit permission or higher on its project$/
+      /^a task can only be reviewed by an active user with User or Lead access to its project$/
     await expectRefusal(
       as(t, f.admin).mutation(api.issues.create, {
         org_id: f.org.id,

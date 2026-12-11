@@ -677,11 +677,11 @@ export const setSubscriber = orgMutation({
     }
     const profile = await byId(ctx, 'profiles', profile_id)
     if (profile === null || profile.org_id !== issue.org_id) {
-      throw notFound('subscriber not found')
+      throw notFound('follower not found')
     }
     if (subscribed) {
       if (!profile.active || !(await canSeeProject(ctx, profile, project))) {
-        throw rule('subscriber must be an active user who can see this task')
+        throw rule('follower must be an active user who can see this task')
       }
       if (!keepsInbox(profile)) throw rule('a Viewer agent has no inbox and cannot follow tasks')
       await subscribeToIssue(ctx, {

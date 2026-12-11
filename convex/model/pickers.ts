@@ -737,7 +737,7 @@ export type FollowerBatch =
 /** The sentence issues.setSubscriber refuses another person's follow
  * with, for a caller who may not manage the task's followers. */
 export const MANAGE_FOLLOWERS_RULE =
-  'only project leads and organization admins can manage other subscribers'
+  'only project leads and organization admins can manage other followers'
 
 /** The list name the follower cursors are sealed with. */
 const TASK_FOLLOWERS = 'pickers.taskFollowers'

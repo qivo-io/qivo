@@ -398,7 +398,7 @@ describe('write round trip (creates only what it deletes)', () => {
     })
     expect(refusedCreate.status).toBe(400)
     expect(await refusedCreate.json()).toEqual({
-      error: `user "${viewOnly.id}" needs Edit permission or higher on this project to be assigned work`,
+      error: `user "${viewOnly.id}" needs User or Lead access to this project to be assigned work`,
     })
 
     const refusedUpdate = await call('PATCH', `/v1/tasks/${row.key}`, {
@@ -407,7 +407,7 @@ describe('write round trip (creates only what it deletes)', () => {
     })
     expect(refusedUpdate.status).toBe(400)
     expect(await refusedUpdate.json()).toEqual({
-      error: `user "${viewOnly.id}" needs Edit permission or higher on this project to be assigned work`,
+      error: `user "${viewOnly.id}" needs User or Lead access to this project to be assigned work`,
     })
 
     const refusedReviewer = await call('PATCH', `/v1/tasks/${row.key}`, {
@@ -416,7 +416,7 @@ describe('write round trip (creates only what it deletes)', () => {
     })
     expect(refusedReviewer.status).toBe(400)
     expect(await refusedReviewer.json()).toEqual({
-      error: `user "${viewOnly.id}" needs Edit permission or higher on this project to review work`,
+      error: `user "${viewOnly.id}" needs User or Lead access to this project to review work`,
     })
 
     for (const reporter_id of [reporter?.id, null, 'not-a-user']) {

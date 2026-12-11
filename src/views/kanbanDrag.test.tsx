@@ -249,7 +249,7 @@ describe('dragging a Board card', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(laneOf(board, 'a')).toBe(`assignee:${board.snapshot.profiles[0].id}`)
     expect(window.showToast).toHaveBeenCalledWith(
       expect.stringContaining(
-        'A task can only be assigned to an active user with Edit permission or higher on its project',
+        'A task can only be assigned to an active user with User or Lead access to its project',
       ),
       'error',
     )

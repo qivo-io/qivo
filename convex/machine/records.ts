@@ -884,7 +884,7 @@ export const RECORD_TOOLS: McpTool[] = [
       name: 'delete_attachment',
       title: 'Delete attachment',
       description:
-        "Delete a file attached to a task, by `ref` and the `attachment` id from the `attachments` of get_task or list_task_related. Needs Edit access to the task's project. A description image (`inline: true`) goes when the description stops showing it.",
+        "Delete a file attached to a task, by `ref` and the `attachment` id from the `attachments` of get_task or list_task_related. Needs User or Lead access to the task's project. A description image (`inline: true`) goes when the description stops showing it.",
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -913,7 +913,7 @@ export const RECORD_TOOLS: McpTool[] = [
       name: 'start_attachment_upload',
       title: 'Start attachment upload',
       description:
-        "Start attaching a file to the task `ref`. Give the file `name`, its exact `size` in bytes and optionally its `content_type`. Answers an `upload_url` and a `ticket`, valid for an hour. Send exactly `size` bytes, the file's, to `upload_url` in one HTTP POST with the file's type as Content-Type and no Authorization header, for example `curl -X POST -H 'Content-Type: application/pdf' --data-binary @wiring.pdf '<upload_url>'`. Then call confirm_attachment_upload with the `storageId` it answers. Needs Edit access to the task's project.",
+        "Start attaching a file to the task `ref`. Give the file `name`, its exact `size` in bytes and optionally its `content_type`. Answers an `upload_url` and a `ticket`, valid for an hour. Send exactly `size` bytes, the file's, to `upload_url` in one HTTP POST with the file's type as Content-Type and no Authorization header, for example `curl -X POST -H 'Content-Type: application/pdf' --data-binary @wiring.pdf '<upload_url>'`. Then call confirm_attachment_upload with the `storageId` it answers. Needs User or Lead access to the task's project.",
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -987,7 +987,7 @@ export const RECORD_TOOLS: McpTool[] = [
     def: {
       name: 'attach_text_file',
       title: 'Attach text file',
-      description: `Attach a text file you write yourself, such as notes, a CSV table or a log, to the task \`ref\`. Give the file \`name\`, its \`text\` and optionally its \`content_type\` (default \`text/plain; charset=utf-8\`). Qivo stores the text as UTF-8, at most ${LIMITS.textFile.max} KiB and within the organization's per-file limit. To attach a file that already exists, use start_attachment_upload. Needs Edit access to the task's project. Answers the attachment as get_task lists it.`,
+      description: `Attach a text file you write yourself, such as notes, a CSV table or a log, to the task \`ref\`. Give the file \`name\`, its \`text\` and optionally its \`content_type\` (default \`text/plain; charset=utf-8\`). Qivo stores the text as UTF-8, at most ${LIMITS.textFile.max} KiB and within the organization's per-file limit. To attach a file that already exists, use start_attachment_upload. Needs User or Lead access to the task's project. Answers the attachment as get_task lists it.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',

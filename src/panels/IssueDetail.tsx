@@ -141,7 +141,7 @@ function EditorSlot({ fallback, children }: { fallback: ReactNode; children: Rea
 /* WAITS_FOR_SAVE (from Modals.tsx) says why the controls that read the server
    about the person's own new task wait while the window shows it from what
    its create sent (TaskDetailVM saving): the owner, Parent, Subtasks,
-   Linked tasks and Subscribers pickers, a new parent's Remove subtask,
+   Linked tasks and Followers pickers, a new parent's Remove subtask,
    Plan on roadmap (Show on roadmap for a new parent), Move to
    sub-project… and Archive or delete…. Its
    fields, labels, files, comments and the eye take changes
@@ -3579,7 +3579,7 @@ function IssueDetail({
                     className="[display:flex] [align-items:center] [gap:9px] [flex-shrink:0]"
                   >
                     {/* a task shown from its answer follows and opens its
-                        Subscribers from that answer, for anyone it shows
+                        Followers from that answer, for anyone it shows
                         the task to, while its read is current; an archived
                         one has no eye */}
                     {!archived && (

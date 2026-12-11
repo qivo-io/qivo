@@ -1569,7 +1569,7 @@ describe('POST /v1/tasks', () => {
     await expectRefusal(
       post(viewOnly.id),
       'bad_request',
-      /needs Edit permission or higher on this project to review work$/,
+      /needs User or Lead access to this project to review work$/,
     )
     expect(await restTasks(t, { callerId: f.agent.id, access: 'read' })).toHaveLength(1)
   })

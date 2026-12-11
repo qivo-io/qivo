@@ -663,7 +663,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     await act(async () =>
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
     )
-    // the eye follows, and opens Subscribers from the answer
+    // the eye follows, and opens Followers from the answer
     const eye = document.querySelector<HTMLButtonElement>('[data-task-subscribe]')
     expect(eye?.dataset.taskSubscribe).toBe('on')
     expect(eye?.disabled).toBe(false)
