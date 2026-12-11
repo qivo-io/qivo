@@ -548,7 +548,10 @@ try {
   if (savedUI)
     await restorePreferences(browser, demo, savedUI).catch((error) => {
       passed = false
-      console.error('[roadmap-undo] preference restore failed:', error?.message || 'Unknown failure')
+      console.error(
+        '[roadmap-undo] preference restore failed:',
+        error?.message || 'Unknown failure',
+      )
     })
   try {
     assert.deepEqual(await inspectBrowserDemo(demo), before, 'Northstar counts or anchor changed')
