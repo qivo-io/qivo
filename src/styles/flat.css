@@ -15,6 +15,8 @@
     --flat-sheet-gap: 8px;
     --flat-sheet-line: 1px;
     --flat-sheet-radius: var(--r-lg);
+    /* the space a view without a filter row keeps above its content */
+    --flat-view-top: 12px;
     --board-body-frame: 1px solid transparent;
     --board-heading-frame: 1px solid transparent;
     /* the lane's own clip rounds the heading at rest, so it keeps the same
@@ -48,19 +50,16 @@
     border-radius: 0 0 calc(var(--flat-sheet-radius) - var(--flat-sheet-line))
       calc(var(--flat-sheet-radius) - var(--flat-sheet-line));
   }
-  /* While the shown view puts nothing in the toolbar row, the view starts
-     at the sheet's top line, and its clip follows the upper corners too, so
-     a notice at its top, such as the billing notice, stays inside them. */
-  html[data-layout="flat"] .workspace-toolbar:not([data-filled]) ~ main {
-    border-radius: calc(var(--flat-sheet-radius) - var(--flat-sheet-line));
-  }
-  /* The billing and deletion notices keep the views' 20px from the sheet's
-     sides, so their text lines up with the filters and the view below. */
+  /* The billing and deletion notices are a block on the sheet, the views'
+     20px from its sides and 12px below its top line or the filter row, so
+     they never reach its corners. */
   html[data-layout="flat"]
     .workspace-shell
     > main
     > :is([data-billing-notice], [data-deletion-notice]) {
-    padding-inline: 20px;
+    margin: 12px 20px;
+    border: 0;
+    border-radius: var(--r-md);
   }
 
   /* Specific enough to beat the sidebar's padding in workspace.css. */
@@ -169,7 +168,15 @@
     margin-top: 12px;
   }
   html[data-layout="flat"] .workspace-shell > main :is(.overview-view, [data-project-chooser]) {
-    padding-top: 12px;
+    padding-top: var(--flat-view-top);
+  }
+  /* Below a billing or deletion notice, the notice's 12px take its place. */
+  html[data-layout="flat"]
+    .workspace-shell
+    > main
+    > :is([data-billing-notice], [data-deletion-notice])
+    ~ * {
+    --flat-view-top: 0px;
   }
   html[data-layout="flat"]
     .workspace-toolbar
@@ -272,7 +279,7 @@
   /* The Inbox keeps the 12px inside its two panes, so the hairline between
      them runs the sheet's full height. */
   html[data-layout="flat"] .workspace-shell > main [data-inbox-list] {
-    padding-top: 12px;
+    padding-top: var(--flat-view-top);
   }
   /* The pane beside the Inbox's list runs its full height, also while it
      only says that no message is open, so the hairline does. It drops its
@@ -282,7 +289,7 @@
      go back above the list, which stays as tall as before. */
   html[data-layout="flat"] .workspace-shell > main .inbox-detail-frame {
     align-self: stretch;
-    padding-top: 13px;
+    padding-top: calc(var(--flat-view-top) + 1px);
     border-block-width: 0;
     border-left-color: var(--border);
   }
@@ -291,7 +298,7 @@
   }
   @media (max-width: 1100px) {
     html[data-layout="flat"] .workspace-shell > main .inbox-layout {
-      padding-top: 12px;
+      padding-top: var(--flat-view-top);
     }
     html[data-layout="flat"] .workspace-shell > main [data-inbox-list] {
       padding-top: 0;
