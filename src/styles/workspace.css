@@ -98,7 +98,7 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
   height: 24px;
   margin: 0;
   padding: 0 10px;
-  border: 1px solid transparent;
+  border: 1px solid var(--border-hidden);
   border-radius: var(--r-sm);
   color: var(--text-1);
   /* no lit chip (deviation #309): with nothing to switch to, the one entry

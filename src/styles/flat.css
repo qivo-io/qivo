@@ -17,8 +17,8 @@
     --flat-sheet-radius: var(--r-lg);
     /* the space a view without a filter row keeps above its content */
     --flat-view-top: 12px;
-    --board-body-frame: 1px solid transparent;
-    --board-heading-frame: 1px solid transparent;
+    --board-body-frame: 1px solid var(--border-hidden);
+    --board-heading-frame: 1px solid var(--border-hidden);
     /* the lane's own clip rounds the heading at rest, so it keeps the same
        corners while it pins */
     --board-heading-radius: var(--r-lg);
@@ -241,7 +241,7 @@
     margin: 0 20px 24px;
   }
 
-  /* The panels take the sheet's fill. Their borders stay, transparent, so
+  /* The panels take the sheet's fill. Their borders stay, hidden, so
      nothing inside them moves. */
   html[data-layout="flat"]
     .workspace-shell
@@ -260,13 +260,13 @@
       .directory-panel,
       .project-chooser
     ) {
-    border-color: transparent;
+    border-color: var(--border-hidden);
     border-radius: 0;
     background: transparent;
     box-shadow: none;
   }
   html[data-layout="flat"] .workspace-shell > main .overview-section::after {
-    border-color: transparent;
+    border-color: var(--border-hidden);
   }
   html[data-layout="flat"] .workspace-shell > main :is(.board-status-panel, [data-ov-head]) {
     border-bottom-color: var(--border);
@@ -307,7 +307,7 @@
     html[data-layout="flat"] .workspace-shell > main .inbox-detail-frame {
       padding-top: 0;
       border-block-width: 1px;
-      border-left-color: transparent;
+      border-left-color: var(--border-hidden);
       border-top-color: var(--border);
     }
   }
