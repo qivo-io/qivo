@@ -132,6 +132,7 @@ import {
   OWNER_PICKERS_PERSON,
   OWNER_PICKERS_STEP,
   overviewSubLabel,
+  ownCleanupTokens,
   PARENT_READ_STEP,
   PARTS,
   PARTS_MAX,
@@ -190,6 +191,7 @@ import {
   resolveConfig,
   results,
   runPlan,
+  runUsageOf,
   SEARCH_LOST,
   SETTINGS_PROJECTS_MARKS,
   SETTINGS_PROJECTS_STEP,
@@ -228,6 +230,8 @@ import {
   tookMutation,
   typeSearch,
   UPLOAD_STEP,
+  usageBatchOf,
+  usageKey,
   WAITS,
   WORK_QUERY,
   WORKLOAD_PAGE,
@@ -3567,6 +3571,76 @@ describe("the cleanup's Deleted items", () => {
       sweep.indexOf("step('the check for leftovers in the app'"),
     )
     expect(script).not.toContain('Deleted items for 30 days')
+  })
+})
+
+describe("the cleanup's own token and the run's API usage", () => {
+  it("removes on its last look only the sweep's own token, by its id, else by its exact name", () => {
+    const tokens = [
+      { id: 'mine', name: 'stgchk-1a2b3c cleanup token' },
+      { id: 'older', name: 'stgchk-1a2b3c cleanup token' },
+      { id: 'other-run', name: 'stgchk-ffffff cleanup token' },
+      { id: 'longer', name: 'stgchk-1a2b3c cleanup token 2' },
+    ]
+    const name = 'stgchk-1a2b3c cleanup token'
+    expect(ownCleanupTokens(tokens, { id: 'mine', name }).map((t) => t.id)).toEqual(['mine'])
+    // a lost create answer leaves no id
+    expect(ownCleanupTokens(tokens, { id: undefined, name }).map((t) => t.id)).toEqual([
+      'mine',
+      'older',
+    ])
+  })
+
+  it('reads every page of API access, and never takes one that is not ready for no usage left', async () => {
+    const pages = [
+      { state: 'ready', period: '2026-12', rows: ['a'], next: 'first', stopped: false },
+      { state: 'ready', period: '2026-12', rows: [], next: 'second', stopped: true },
+      { state: 'ready', period: '2026-12', rows: ['b'], next: null, stopped: false },
+    ]
+    let read = 0
+    expect(await appBatches('API usage', async () => usageBatchOf(pages[read++]))).toEqual([
+      'a',
+      'b',
+    ])
+    // an agent that is gone and named by no usage, and a period no usage
+    // holds any more, have nothing left
+    for (const state of ['unknown_person', 'period_unavailable'])
+      expect(await appBatches('API usage', async () => usageBatchOf({ state }))).toEqual([])
+    await expect(
+      appBatches('API usage', async () => usageBatchOf({ state: 'not_ready' })),
+    ).rejects.toThrow('API access is not ready')
+    await expect(appBatches('API usage', async () => usageBatchOf(null))).rejects.toThrow(
+      'the app could not list API usage',
+    )
+  })
+
+  it("finds the usage of the run's tagged credentials and its agents' keys, and not an earlier run's with the same tag", () => {
+    const row = (table, id, name, profile, person = 'Nora') => ({
+      table,
+      id,
+      name,
+      profile_id: profile,
+      person,
+    })
+    const tag = 'stgchk-1a2b3c'
+    const earlier = row('mcp_tokens', 'old', `${tag} write token`, 'nora')
+    const rows = [
+      row('mcp_tokens', 't1', `${tag} write token`, 'nora'),
+      row('oauth_connections', 'c1', `${tag} OAuth write client`, 'nora'),
+      row('agent_keys', 'k1', 'Default key', 'agent-1', 'Removed user'),
+      // the same key read again in the period the run began in
+      row('agent_keys', 'k1', 'Default key', 'agent-1', 'Removed user'),
+      earlier,
+      row('mcp_tokens', 't2', 'stgchk-ffffff write token', 'nora'),
+      row('mcp_tokens', 't3', `my ${tag} token`, 'nora'),
+      row('agent_keys', 'k2', 'Default key', 'agent-9', 'Removed user'),
+    ]
+    const found = runUsageOf(rows, {
+      tag,
+      agents: ['agent-1', 'agent-2'],
+      before: new Set([usageKey(earlier)]),
+    })
+    expect(found.map(usageKey)).toEqual(['mcp_tokens:t1', 'oauth_connections:c1', 'agent_keys:k1'])
   })
 })
 

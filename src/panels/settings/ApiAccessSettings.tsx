@@ -18,7 +18,8 @@
 
    Billing's View credentials opens the page with an entry (ApiAccessEntry,
    Settings.tsx): its period and account apply to the very first read, with
-   every kind and state and no search. */
+   every kind and state and no search. Without an entry the page opens on
+   everyone's active credentials of every kind in the current period. */
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -107,12 +108,10 @@ type Ask = ApiAccessFilters & { period: string | undefined; pages: PageStart[] }
     what it asked for. */
 type Shown = { ask: Ask; figures: ApiAccessSummaryAnswer; page: ApiAccessPageAnswer }
 
-/* The first read: the entry's period and account, or the current period
-   and everyone, every kind and state, no search, the first page. */
 const firstAsk = (entry: ApiAccessEntry | null): Ask => ({
   period: entry?.period_key,
   kind: 'all',
-  state: 'all',
+  state: entry ? 'all' : 'active',
   person: entry ? { id: entry.profile_id } : null,
   search: '',
   pages: [FIRST_PAGE],
@@ -133,7 +132,7 @@ const pageArgs = (ask: Ask): ApiAccessPageArgs => {
 
 /** The API access page; the demo shows a notice instead. `entry` comes
     from Billing's View credentials and is used once: `onEntryUsed` lets
-    Settings forget it, so a later visit starts unfiltered. */
+    Settings forget it, so a later visit starts without it. */
 export function OrgApiAccessPage({
   entry = null,
   onEntryUsed,
@@ -279,6 +278,7 @@ function ApiAccessPage({
   // the people of the credentials on this page, named while it shows
   usePeople(rows.flatMap((row) => (row.removed ? [] : [{ org: P.homeOrg, id: row.profile_id }])))
   const start = shown ? (shown.ask.pages[shown.ask.pages.length - 1] ?? FIRST_PAGE) : FIRST_PAGE
+  const hasPrevious = shown !== null && shown.ask.pages.length > 1
   const range = rangeLabel(start.first, rows.length)
   const shownPeriod =
     figures?.state === 'ready' ? figures.periods.find((p) => p.key === figures.period) : undefined
@@ -345,24 +345,42 @@ function ApiAccessPage({
         usage after an update. Refresh in a few minutes.
       </Note>
     )
-  else if (page?.state === 'ready' && rows.length === 0 && !page.stopped)
-    body =
-      start.first > 0 ? (
-        <Note data="none" focusable>
-          No more credentials match.
-        </Note>
-      ) : !shown?.ask || !filteredOf(shown.ask) ? (
-        <Note data="empty">No API credentials yet.</Note>
-      ) : onlyPerson(shown.ask) ? (
-        <Note data="none" focusable>
-          No credentials for {page.person?.name ?? personName} in this period.
-        </Note>
-      ) : (
-        <Note data="none" focusable>
-          No credentials match the filters.
-        </Note>
-      )
-  else if (page?.state === 'ready' && rows.length === 0)
+  else if (shown && page?.state === 'ready' && rows.length === 0 && !page.stopped) {
+    const name = page.person?.name ?? personName
+    const { kind, state, person, search } = shown.ask
+    const showAllHint =
+      start.first === 0 &&
+      state === 'active' &&
+      kind === 'all' &&
+      !person &&
+      search === '' &&
+      figures?.state === 'ready' &&
+      (figures.summary.calls ?? 0) > 0
+        ? ' Choose All to see which credentials made these calls.'
+        : null
+    body = hasPrevious ? (
+      <Note data="none" focusable>
+        No more credentials match.{showAllHint}
+      </Note>
+    ) : kind !== 'all' || search !== '' ? (
+      <Note data="none" focusable>
+        No credentials match the filters.
+      </Note>
+    ) : state === 'active' ? (
+      <Note data={person ? 'none' : 'empty'} focusable>
+        {person
+          ? `${name} has no credentials from this period that are still active.`
+          : 'No API credentials from this period are active now.'}
+        {showAllHint}
+      </Note>
+    ) : person ? (
+      <Note data="none" focusable>
+        No credentials for {name} in this period.
+      </Note>
+    ) : (
+      <Note data="empty">No API credentials yet.</Note>
+    )
+  } else if (page?.state === 'ready' && rows.length === 0)
     // without a filter nothing was a miss: the part it checked holds only
     // credentials it does not list here, such as those listed with their calls
     body = (
@@ -597,18 +615,18 @@ function ApiAccessPage({
                 </p>
               )}
               <p className="mt-3 text-sm text-text-2">
-                Revoked and expired credentials stay listed because their calls in the period still
-                count.
+                The total includes calls from inactive accounts and from revoked, expired and
+                deleted credentials.
               </p>
             </>
           )}
-          {!tooLong && page?.state === 'ready' && (start.first > 0 || page.next !== null) && (
+          {!tooLong && page?.state === 'ready' && (hasPrevious || page.next !== null) && (
             <div data-api-access-pager="" className="mt-3 flex items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
                 data-api-access-previous=""
-                disabled={loading || behind || shown.ask.pages.length < 2}
+                disabled={loading || behind || !hasPrevious}
                 onClick={previous}
               >
                 <Icon name="chevronLeft" size={16} />
@@ -651,11 +669,6 @@ function ApiAccessPage({
 /* Whether `ask` narrows the list at all. */
 const filteredOf = (ask: Ask) =>
   ask.kind !== 'all' || ask.state !== 'all' || ask.person !== null || ask.search !== ''
-
-/* Whether `ask` narrows the list to one person and nothing else, as
-   Billing's View credentials does. */
-const onlyPerson = (ask: Ask) =>
-  ask.person !== null && ask.kind === 'all' && ask.state === 'all' && ask.search === ''
 
 /* A line in place of the list or beside it. `focusable` takes focus when a
    revoke empties the page (focusAround's last resort). */

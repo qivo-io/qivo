@@ -123,22 +123,26 @@ list, and the line above the table names the rows on screen, such as
 period against the plan's included calls, whichever page you are on.
 Choose an earlier period to see its calls. An earlier paid period shows the
 allowance of the seats it was billed for, and other earlier periods show
-only their calls. Credentials and calls of people who left the organization
-stay listed as **Removed user**, and deleted credentials as **deleted**. So
-does a connection to an app that no longer exists in Qivo, which can never
-act again.
+only their calls. Under **All**, credentials and calls of people who left the
+organization stay listed as **Removed user**, and deleted credentials as
+**deleted**. So does a connection to an app that no longer exists in Qivo,
+which can never act again.
 
-Filter by kind, by **Active** or **All**, by person, or by name, prefix or
-person. Qivo applies the filters and the search to the whole list, not
-only the page on screen, and every filter change starts again at the first
-page. The person filter is a list you can search, with your own account
+From the Settings menu, the page opens on **Active** and **Everyone**. Choose
+**All** to include revoked, expired and deleted credentials and those of
+inactive accounts. Their calls still count toward the period total.
+When you choose an earlier period, **Active** uses each credential's
+current status. Call counts refer to the selected period.
+
+You can filter by kind and person and search by name, prefix or person.
+Qivo applies the filters and search to the whole list. Every filter change
+returns you to the first page. The person filter is a list you can search, with your own account
 right after **Everyone**. A person you choose stays chosen, even in a period where they have
 no credentials, and the page then says so. When one page has to look
 through many credentials that do not match, it shows what it found and says
 that Qivo checked part of the list; **Next** continues with the rest. After
 an update, the page can say that API access is not ready yet while Qivo
-prepares the organization's credentials and usage. Revoked and expired
-credentials stay listed because their calls in the period still count.
+prepares the organization's credentials and usage.
 **Refresh** reads current figures for the page on screen. Calls made while
 you browse can move a credential to another page, so a credential can be
 missed or shown twice; going back to the first page with **Previous**, or

@@ -34,6 +34,7 @@ import {
 } from './lib/oauth'
 import { authorizationHash } from './lib/oauthProvider'
 import { newUuid } from './model/orgs'
+import { forgetStagingRunUsage } from './model/stagingRunUsage'
 import { revokeConnectionTokens, revokeReplayedConnectionTokens } from './oauthConnectionEnd'
 
 /** A new connection's client name as stored, with its key (schema.ts
@@ -112,6 +113,7 @@ export const revoke = authedMutation({
     const connection = await byId(ctx, 'oauth_connections', id)
     if (!connection || connection.auth_user_id !== ctx.authUserId)
       throw notFound('Connection not found.')
+    await forgetStagingRunUsage(ctx, { table: 'oauth_connections', row: connection })
     // Delete from the person's list, retaining the grant and replay hashes so
     // previously approved consent and issued credentials cannot revive it.
     await ctx.db.patch(connection._id, {

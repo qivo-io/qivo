@@ -30,6 +30,7 @@ import { deleteOrgBookkeeping } from './orgs'
 import { OVERVIEW_TABLES } from './overviewCounts'
 import { favoritesOfOrg, favoritesOfProfile } from './projectFavorites'
 import { grantee, reachOfGrantee, reachOfOrg } from './projectNav'
+import { forgetStagingRunUsage } from './stagingRunUsage'
 import { deleteStamp } from './syncStamps'
 import { emitTaskEvent } from './taskEvents'
 import { countingOrg, countMemberRemoved, deleteTeamCount } from './teamCounts'
@@ -301,11 +302,14 @@ export async function deleteAccessRows(
   profileId: string,
   budget: RemovalBudget,
   countedIn: string | null,
+  agent?: Doc<'profiles'>,
 ): Promise<boolean> {
   for (const range of ACCESS_RANGES)
     if (
       !(await sweep(budget, range(ctx, profileId), async (row) => {
         await ctx.db.delete(row._id)
+        if (agent && 'key_hash' in row)
+          await forgetStagingRunUsage(ctx, { table: 'agent_keys', row, agent })
         if ('team_id' in row) await countMemberRemoved(ctx, row, countedIn)
       }))
     )
@@ -401,6 +405,7 @@ export async function removeProfile(
     profile.id,
     { rows: ACCESS_FIRST_PASS.rows, bytes: REMOVAL_BUDGET.bytes },
     countedIn,
+    profile.kind === 'agent' ? profile : undefined,
   )
   const membershipsLeft =
     countedIn !== null &&

@@ -226,7 +226,7 @@ export const isMonthKey = (key: string): boolean => MONTH_KEY.test(key)
  * total in billing_usage_totals, which recordApiCall counts itself; this
  * counts the write in that row's account_writes. Every write here thus moves
  * a count that only grows (bucketRevision). */
-async function addRankedCalls(
+export async function addRankedCalls(
   ctx: MutationCtx,
   orgId: string,
   period: string,
