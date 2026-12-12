@@ -97,8 +97,7 @@
   }
 
   [data-mobile-task] [data-issue-header] textarea {
-    min-height: 44px;
-    max-height: 52px;
+    height: 52px;
     padding-block: 4px;
   }
 

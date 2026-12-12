@@ -5,6 +5,7 @@
    The details card (right) owns the window chrome: an actions menu
    (copy ID, copy link, move to another sub-project, delete) and close. */
 
+import type { TiptapEditorHTMLElement } from '@tiptap/core'
 import React, {
   memo,
   type ReactNode,
@@ -1356,8 +1357,26 @@ function topInScroller(el: Element): number {
   return el.getBoundingClientRect().top - top
 }
 
-function revealEditorRect(box: HTMLElement, rect: DOMRect) {
-  if (!rect.height || rect.height > box.clientHeight) return
+function detailsReadingPlace(box: HTMLElement) {
+  const range = box.scrollHeight - box.clientHeight
+  if (!range || box.scrollTop <= 0) return { progress: 0 }
+  if (range - box.scrollTop <= 1) return { progress: 1 }
+  const progress = box.scrollTop / range
+  const { left, width, top, height } = box.getBoundingClientRect()
+  const middle = top + height / 2
+  const hit = document.elementFromPoint(left + width / 2, middle)
+  if (!hit || !box.contains(hit)) return { progress }
+  const field = hit.closest('.task-field, [data-related-task], [data-task-description]')
+  const row = field ?? hit
+  const rect = row.getBoundingClientRect()
+  // A gap between rows can hit the entire list.
+  if (!rect.height || (!field && rect.height >= height)) return { progress }
+  return { progress, row, fraction: (middle - rect.top) / rect.height }
+}
+
+function revealEditorRect(box: HTMLElement, rect: Pick<DOMRect, 'top' | 'bottom'>) {
+  const height = rect.bottom - rect.top
+  if (!height || height > box.clientHeight) return
   const top = box.getBoundingClientRect().top + box.clientTop
   const bottom = top + box.clientHeight
   if (rect.top < top) box.scrollTop += Math.floor(rect.top - top)
@@ -1586,6 +1605,7 @@ function IssueDetail({
     height: window.visualViewport?.height || window.innerHeight,
     top: window.visualViewport?.offsetTop || 0,
   }))
+  const compact = mobile && mobileViewport.height < 600
   useEffectID(() => {
     if (!mobile) return
     const viewport = window.visualViewport
@@ -1728,6 +1748,35 @@ function IssueDetail({
   const subSecRef = useRefID<HTMLElement>(null)
   const parentSecRef = useRefID<HTMLElement>(null)
   const linkSecRef = useRefID<HTMLElement>(null)
+  const detailsPlace = useRefID<ReturnType<typeof detailsReadingPlace> | null>(null)
+  useLayoutEffectID(() => {
+    const body = contentRef.current
+    const box = compact ? body?.parentElement : body
+    if (!mobile || mobileTab !== 'details' || !box) {
+      detailsPlace.current = null
+      return
+    }
+    // The short window scrolls as a whole. Rotation can change the height
+    // of both the row being read and the rows above it.
+    const place = detailsPlace.current
+    if (place?.row && box.contains(place.row) && place.row.getClientRects().length) {
+      const { top, height } = box.getBoundingClientRect()
+      const rect = place.row.getBoundingClientRect()
+      box.scrollTop += rect.top + rect.height * place.fraction - (top + height / 2)
+    } else if (place) box.scrollTop = place.progress * (box.scrollHeight - box.clientHeight)
+    const remember = () => {
+      // Reflow can clamp the old scroller before the resize reaches React.
+      if (
+        window.innerWidth !== mobileViewport.width ||
+        (window.visualViewport?.height || window.innerHeight) !== mobileViewport.height
+      )
+        return
+      detailsPlace.current = detailsReadingPlace(box)
+    }
+    remember()
+    box.addEventListener('scroll', remember)
+    return () => box.removeEventListener('scroll', remember)
+  }, [mobile, mobileTab, mobileViewport.width, mobileViewport.height])
   // Popup opens just below the section heading, left-aligned with the section
   // (AnchoredPop centers on x, so shift by half the popup width).
   const openPickerUnder = (ref, set, width) => {
@@ -1880,26 +1929,16 @@ function IssueDetail({
       return
     if (editor instanceof HTMLTextAreaElement && editor.closest('[data-issue-header]'))
       revealTitleCaret(editor)
-    const selection = window.getSelection()
-    let caret: Element | Range | null = null
-    if (
-      editor.matches('[contenteditable="true"]') &&
-      selection?.focusNode &&
-      editor.contains(selection.focusNode)
-    ) {
-      caret = document.createRange()
-      caret.setStart(selection.focusNode, selection.focusOffset)
-      caret.collapse(true)
-      // An empty paragraph can have a line box but no text rect.
-      if (selection.focusNode instanceof Element && !caret.getBoundingClientRect().height)
-        caret = selection.focusNode
-    }
+    const view = (editor as TiptapEditorHTMLElement).editor?.view
     // A long draft can scroll inside the editor as well as inside the task.
     // Stop at the fixed frame so the page behind the task stays put.
     for (let box = editor.parentElement; box && box !== frame; box = box.parentElement) {
       if (!box.clientHeight || box.scrollHeight <= box.clientHeight) continue
       const field = editor.getBoundingClientRect()
-      const rect = caret && field.height > box.clientHeight ? caret.getBoundingClientRect() : field
+      const rect =
+        view && field.height > box.clientHeight
+          ? view.coordsAtPos(view.state.selection.head)
+          : field
       revealEditorRect(box, rect)
     }
   }, [mobile, mobileViewport.width, mobileViewport.height, notice])
@@ -3669,7 +3708,7 @@ function IssueDetail({
             mobile ? 'mobile' : embedded ? 'embedded' : narrow ? 'stacked' : 'columns'
           }
           data-mobile-task={mobile ? '' : undefined}
-          data-mobile-task-compact={mobile && mobileViewport.height < 600 ? '' : undefined}
+          data-mobile-task-compact={compact ? '' : undefined}
           data-mobile-tab={mobile ? mobileTab : undefined}
           // for the drives: whether the task is archived
           data-task-archived={archived ? '' : undefined}
