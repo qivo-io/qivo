@@ -214,7 +214,18 @@ try {
       viewport.dispatchEvent(new Event('resize'))
     })
     await focusedOn(comment, 'The comment box lost focus when the keyboard opened')
-    await comment.click()
+    assert.ok(
+      await comment.evaluate((node) => {
+        const { top, bottom, left, width, height } = node.getBoundingClientRect()
+        const viewport = window.visualViewport
+        return (
+          top >= viewport.offsetTop &&
+          bottom <= viewport.offsetTop + viewport.height &&
+          node.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+        )
+      }),
+      'The comment box is out of view when the keyboard opens',
+    )
     await page.keyboard.type('Keyboard check')
     assert.equal(await comment.textContent(), 'Keyboard check')
     await page.locator('[data-composer]').getByRole('button', { name: 'Discard changes' }).click()

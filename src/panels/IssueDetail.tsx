@@ -1546,11 +1546,10 @@ function IssueDetail({
   const mobile = useMobile()
   const [mobileTab, setMobileTab] = useStateID('activity')
   const [mobileViewport, setMobileViewport] = useStateID(() => ({
+    width: window.innerWidth,
     height: window.visualViewport?.height || window.innerHeight,
     top: window.visualViewport?.offsetTop || 0,
   }))
-  // The two-row header, title and tabs can take 192px above the 96px feed.
-  const compactLayout = mobileViewport.height <= 288 ? 'scroll' : ''
   useEffectID(() => {
     if (!mobile) return
     const viewport = window.visualViewport
@@ -1559,9 +1558,17 @@ function IssueDetail({
     // editors; pinch zoom keeps the user's ordinary page zoom behavior.
     const update = () => {
       if (viewport && viewport.scale !== 1) return
-      const next = { height: viewport?.height || window.innerHeight, top: viewport?.offsetTop || 0 }
+      const next = {
+        width: window.innerWidth,
+        height: viewport?.height || window.innerHeight,
+        top: viewport?.offsetTop || 0,
+      }
       setMobileViewport((previous) =>
-        previous.height === next.height && previous.top === next.top ? previous : next,
+        previous.width === next.width &&
+        previous.height === next.height &&
+        previous.top === next.top
+          ? previous
+          : next,
       )
     }
     update()
@@ -1823,6 +1830,35 @@ function IssueDetail({
   // after it failed, or runs again from Retry (the note above the task); a
   // new task whose first read failed shows as its create sent it
   const stale = !!it && (detail?.state === 'failed' || detail?.state === 'retrying')
+  const notice = stale ? detail.state : undefined
+  useLayoutEffectID(() => {
+    const frame = frameRef.current
+    const editor = document.activeElement
+    if (
+      !mobile ||
+      !frame?.contains(editor) ||
+      !editor?.matches('input, textarea, [contenteditable="true"]')
+    )
+      return
+    const selection = window.getSelection()
+    const caret =
+      selection?.isCollapsed && editor.contains(selection.focusNode)
+        ? selection.focusNode instanceof Element
+          ? selection.focusNode
+          : selection.getRangeAt(0)
+        : null
+    // A long draft can scroll inside the editor as well as inside the task.
+    // Stop at the fixed frame so the page behind the task stays put.
+    for (let box = editor.parentElement; box && box !== frame; box = box.parentElement) {
+      if (!box.clientHeight || box.scrollHeight <= box.clientHeight) continue
+      const bounds = box.getBoundingClientRect()
+      const field = editor.getBoundingClientRect()
+      const target = caret && field.height > bounds.height ? caret.getBoundingClientRect() : field
+      if (target.top < bounds.top) box.scrollTop += Math.floor(target.top - bounds.top)
+      else if (target.bottom > bounds.bottom)
+        box.scrollTop += Math.ceil(target.bottom - bounds.bottom)
+    }
+  }, [mobile, mobileViewport.width, mobileViewport.height, notice])
   // the window shows an active task from its answer
   const active = !!it && !archived
   // the task the window showed follows its handle as it moves, as App's
@@ -3588,9 +3624,7 @@ function IssueDetail({
             mobile ? 'mobile' : embedded ? 'embedded' : narrow ? 'stacked' : 'columns'
           }
           data-mobile-task={mobile ? '' : undefined}
-          data-mobile-task-compact={
-            mobile && mobileViewport.height < 600 ? compactLayout : undefined
-          }
+          data-mobile-task-compact={mobile && mobileViewport.height < 600 ? '' : undefined}
           data-mobile-tab={mobile ? mobileTab : undefined}
           // for the drives: whether the task is archived
           data-task-archived={archived ? '' : undefined}
