@@ -487,39 +487,41 @@ describe('roadmap batches', () => {
 })
 
 describe('comments', () => {
-  it('names the last editor of a changed body', async () => {
+  it('names the last editor when a checklist update would undo their heading change', async () => {
     const fx = await setup()
     const row = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
     const id = uuid()
+    const original = '# Trace\n\n- [ ] Log'
+    const edited = ' # Trace\n\n- [ ] Log'
     await as(fx.t, fx.guest).mutation(api.comments.create, {
       org_id: fx.org.id,
       id,
       issue_id: row.id,
-      body: 'First words',
+      body: original,
     })
     // the project's lead edits the guest's comment
     await as(fx.t, fx.user).mutation(api.comments.update, {
       org_id: fx.org.id,
       id,
-      body: 'Lead words',
-      expected: { body: titlePrint('First words') },
+      body: edited,
+      expected: { body: printOf(original) },
     })
     const update = (body: string, seen: string) =>
       as(fx.t, fx.guest).mutation(api.comments.update, {
         org_id: fx.org.id,
         id,
         body,
-        expected: { body: titlePrint(seen) },
+        expected: { body: printOf(seen) },
       })
-    const data = await fieldChanged(update('Guest words', 'First words'))
+    const data = await fieldChanged(update('# Trace\n\n- [x] Log', original))
     const stored = await fx.t.run((ctx) => byId(ctx, 'comments', id))
     expect(data.changes).toEqual([
       { record: 'comment', id, field: 'body', by: fx.user.id, at: stored?.edited_at },
     ])
     expect(data.message).toBe(sentence('user', 'body', `comment ${id} on ${key(row)}`))
-    expect(stored?.body).toBe('Lead words')
-    await update('Guest words', 'Lead words')
-    expect((await fx.t.run((ctx) => byId(ctx, 'comments', id)))?.body).toBe('Guest words')
+    expect(stored?.body).toBe(edited)
+    await update(' # Trace\n\n- [x] Log', edited)
+    expect((await fx.t.run((ctx) => byId(ctx, 'comments', id)))?.body).toBe(' # Trace\n\n- [x] Log')
   })
 })
 

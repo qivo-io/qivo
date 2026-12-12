@@ -10541,7 +10541,7 @@ function shownOf(over: Over | undefined): unknown {
    text twice. */
 const PRINTED: Record<string, Record<string, (value: unknown) => unknown>> = {
   issues: { title: trimmedForm, description: descriptionForm },
-  comments: { body: trimmedForm },
+  comments: { body: descriptionForm },
 }
 
 /** A write's `expected` from `over` (convex/model/expected.ts): null for

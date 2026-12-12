@@ -576,6 +576,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(sentArgs('comments:update').at(-1)).toMatchObject({
       id: 'c-1',
       body: body.replace('[x]', '[ ]'),
+      expected: { body: printOf(body) },
     })
   })
 

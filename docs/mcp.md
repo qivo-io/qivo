@@ -1989,10 +1989,12 @@ person, task or project is compared like any other value and can answer as
 a changed field. Qivo does not check that it exists, because a refusal that
 did would tell you which ids exist.
 
-Values compare in a normalized form, so formatting alone never refuses a
-call. Titles, names and comment bodies are trimmed, a task's or project's
-description treats `""` as `null`, `remaining_hours` and `review_hours` are
-rounded to 0.1, and ids and label colors compare in any case.
+Qivo trims titles and names before comparison. A task's or project's
+description treats `""` as `null`. For task descriptions and comments,
+Qivo ignores leading blank lines and trailing whitespace but keeps spaces
+on the first line because they can change the Markdown. Qivo rounds
+`remaining_hours` and `review_hours` to 0.1. Ids and label colors compare
+in any case.
 
 A malformed `expected` is refused before anything is saved or compared,
 with the sentences [REST](rest-api.md#refusing-a-change-when-a-field-changed-since-you-read-it)
@@ -3664,6 +3666,8 @@ Wrap a passage in `<details>` and `</details>` with a
 `<summary>Title</summary>` at the start. The app collapses these sections
 and, by default, fenced code blocks. A task ID such as `QN-123` in text
 links to that task in the same organization. It creates no dependency.
+Outside code, `\<` in Markdown displays a literal `<`. Use inline code for
+paths such as `C:\Users\<name>\AppData` to keep every backslash visible.
 
 Mentions (0074/0075/0114): description and comment markdown may carry the
 app's mention form — `@[Display Name](user:<profile uuid>)` (uuids from

@@ -16,7 +16,7 @@ import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { hasProjectLevel } from '../lib/access'
 import { assertNewRowId, byId, insertUnique } from '../lib/db'
-import { trimmedForm } from '../lib/fieldPrints'
+import { descriptionForm } from '../lib/fieldPrints'
 import { badRequest, forbidden, rule } from '../lib/functions'
 import { limitedMarkdown, limitedText } from '../lib/limitRules'
 import { LIMITS } from '../lib/limits'
@@ -147,8 +147,7 @@ export async function assertCommentEditor(
 /** The key of a comment's `expected`. The app sends the body's print
  * (lib/fieldPrints.ts). */
 export const COMMENT_FIELDS: Fields<Doc<'comments'>> = {
-  // editComment's rule
-  body: { sends: 'body', type: filledText(LIMITS.comment), form: trimmedForm, printed: true },
+  body: { sends: 'body', type: filledText(LIMITS.comment), form: descriptionForm, printed: true },
 }
 
 /** The app's `expected` for a comment edit or delete. */

@@ -14,13 +14,12 @@ import { trimMarkdown } from './limits'
  * the same request again". */
 export const FIELD_CHANGED = 'field_changed'
 
-/** The compare form of a title, a name or a comment body: trimmed, with
- * null for unset. */
+/** Titles and names ignore surrounding whitespace. */
 export const trimmedForm = (value: unknown): string | null =>
   value == null ? null : String(value).trim()
 
-/** The compare form of a description: trimmed, as it is stored, and null
- * when empty or unset. */
+/** Descriptions and comments keep first-line indentation because it
+ * changes Markdown headings and other blocks. */
 export const descriptionForm = (value: unknown): string | null =>
   value == null || String(value).trim() === '' ? null : trimMarkdown(String(value))
 
