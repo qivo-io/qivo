@@ -290,6 +290,23 @@ it('keeps the numbering of items after a selection that starts outside the list'
   expect(editorRef.current!.getText()).toBe('- [ ] Plan\n- [ ] Review\n\n8. Publish')
 })
 
+it.each([
+  ['First', 'First\n\n402. Second\n403. Third'],
+  ['Second', '401. First\n\nSecond\n\n403. Third'],
+])('keeps the other numbers when removing the number from %s', async (item, expected) => {
+  const before = '401. First\n402. Second\n403. Third'
+  const editor = await open(before)
+  await select(editor, item)
+  await click('Numbered list')
+  expect(editorRef.current!.getText()).toBe(expected)
+  const { from, to } = editor.state.selection
+  expect(editor.state.doc.textBetween(from, to)).toBe(item)
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
 it.each(['- Ship', 'Ship'])(
   'numbers %s at the cursor without renumbering later references',
   async (first) => {

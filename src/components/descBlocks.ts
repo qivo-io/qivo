@@ -237,6 +237,17 @@ function splitListAt(tr: Transaction, pos: number) {
   }
 }
 
+function unwrapItems(tr: Transaction, range: NodeRange) {
+  splitListAt(tr, range.end)
+  let end = range.end
+  for (let i = range.endIndex - 1; i >= range.startIndex; i--) {
+    const start = end - range.parent.child(i).nodeSize
+    const item = tr.doc.resolve(start + 1).blockRange(tr.doc.resolve(end - 1))!
+    tr.lift(item, range.depth - 1)
+    end = start
+  }
+}
+
 function joinLists(tr: Transaction, pos: number, listType: NodeType) {
   const { nodeBefore, nodeAfter } = tr.doc.resolve(pos)
   if (
@@ -269,8 +280,22 @@ const toggleList: RawCommands['toggleList'] =
         : findParentNodeClosestToPos($from, (node) => node.type.isInGroup('list'))
     const listType = getNodeType(targetList, state.schema)
     const itemType = getNodeType(targetItem, state.schema)
-    if (list?.node.type === listType && to <= list.pos + list.node.nodeSize)
+    if (list?.node.type === listType && to <= list.pos + list.node.nodeSize) {
+      const range = $from.blockRange(tr.selection.$to, (node) => node === list.node)
+      if (
+        range &&
+        listType.name === 'orderedList' &&
+        (range.depth < 3 || !$from.node(range.depth - 2).type.isInGroup('list'))
+      ) {
+        if (props.dispatch) {
+          closeHistory(tr)
+          unwrapItems(tr, range)
+          tr.scrollIntoView()
+        }
+        return true
+      }
       return coreCommands.toggleList(...args)(props)
+    }
 
     const blocks = selectedBlocks(tr, listType)
     if (!blocks) return coreCommands.toggleList(...args)(props)
