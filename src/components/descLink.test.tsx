@@ -108,6 +108,23 @@ const scroll = (selector: string) =>
     document.querySelector(selector)?.dispatchEvent(new Event('scroll'))
   })
 
+it('links a typed URL through its closing parenthesis but leaves surrounding punctuation outside', async () => {
+  const text = await editorWith('')
+  const url = 'http://example.com/Plan_(2026)'
+  await act(async () => {
+    const { view } = text.editor
+    view.dispatch(view.state.tr.insertText(`See (${url}).`))
+    const { from, to } = view.state.selection
+    const insert = () => view.state.tr.insertText(' ')
+    if (!view.someProp('handleTextInput', (handle) => handle(view, from, to, ' ', insert)))
+      view.dispatch(insert())
+  })
+  const link = text.querySelector('a')
+  expect(link?.textContent).toBe(url)
+  expect(link?.getAttribute('href')).toBe(url)
+  expect(text.textContent).toBe(`See (${url}). `)
+})
+
 it('keeps the link popover open through scrolls that leave its caret in place, also as the text moves around it, and closes once a scroll moved the caret', async () => {
   const text = await editorWith('Some words')
   await act(async () => {

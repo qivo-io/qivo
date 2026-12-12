@@ -65,7 +65,7 @@ import { cn } from '@/lib/utils'
 import { grouped, LIMITS, TEXT_MAX, trimMarkdown } from '../../convex/lib/limits'
 import { compressImage } from '../lib/images'
 import { useUnsaved, useUnsentScope } from '../lib/leaveGuard'
-import { MAX_PARSE, parseMd, sanitizeHref } from '../lib/md'
+import { autoLinkAt, MAX_PARSE, parseMd, sanitizeHref } from '../lib/md'
 import { astToMd } from '../lib/mdSerialize'
 import { beginUpdateBlock, useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
@@ -614,21 +614,24 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           'data-qivo-task': task || '',
           'aria-label': ariaLabel || 'Task description',
         },
-        // autolink when a space completes an http(s) token — boundaries per
-        // md.ts autolink rules (preceding non-word char, no stop chars).
-        // Returning false lets the space insert normally.
         handleTextInput: (view, from, _to, text) => {
           if (text !== ' ') return false
           const { state } = view
           const $from = state.doc.resolve(from)
           if (!$from.parent.isTextblock || $from.parent.type.spec.code) return false
-          const before = state.doc.textBetween($from.start(), from, '￼', '￼')
-          const m = /(?:^|[^\w])(https?:\/\/[^\s<>"')\]]{2,})$/.exec(before)
-          if (!m) return false
-          const urlFrom = from - m[1].length
-          const linkType = state.schema.marks.link
-          if (state.doc.rangeHasMark(urlFrom, from, linkType)) return false
-          view.dispatch(state.tr.addMark(urlFrom, from, linkType.create({ href: m[1] })))
+          const before = state.doc.textBetween($from.start(), from, ' ', ' ')
+          let start = before.length
+          while (start > 0 && !/\s/.test(before[start - 1])) start--
+          for (; start < before.length; start++) {
+            const href = autoLinkAt(before, start)
+            if (!href) continue
+            const urlFrom = $from.start() + start
+            const urlTo = urlFrom + href.length
+            const linkType = state.schema.marks.link
+            if (state.doc.rangeHasMark(urlFrom, urlTo, linkType)) return false
+            view.dispatch(state.tr.addMark(urlFrom, urlTo, linkType.create({ href })))
+            break
+          }
           return false
         },
         clipboardTextParser: clipboardText,

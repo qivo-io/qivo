@@ -324,6 +324,22 @@ describe('astToMd goldens', () => {
     expect(roundTrip('see https://a.io/x, ok')).toBe('see [https://a.io/x](https://a.io/x), ok')
   })
 
+  it('saves the full path after nested parentheses in a bare URL', () => {
+    const url = 'https://example.com/Plan_(Q1_(2026))/report'
+    expect(roundTrip(`See (${url}).`)).toBe(
+      `See ([${url}](https://example.com/Plan_%28Q1_%282026%29%29/report)).`,
+    )
+  })
+
+  it.each(['[report](https://other.example/path)', `@[Ann](user:${UUID})`])(
+    'keeps %s intact immediately after a bare URL',
+    (next) => {
+      expect(roundTrip(`https://a.io/(plan)${next}`)).toBe(
+        `[https://a.io/(plan)](https://a.io/%28plan%29)${next}`,
+      )
+    },
+  )
+
   it('keeps a URL-looking label owned by its own link', () => {
     expect(roundTrip('[https://a.io](https://b.io)')).toBe('[https://a.io](https://b.io)')
     const ast: MdBlock[] = [

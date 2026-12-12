@@ -2433,6 +2433,8 @@ Wrap a passage in `<details>` and `</details>` with a
 `<summary>Title</summary>` at the start. The app collapses these sections
 and, by default, fenced code blocks. A task ID such as `QN-123` in text
 links to that task in the same organization. It creates no dependency.
+Web addresses starting with `https://` or `http://` become links. Paired
+parentheses in the address are part of the link.
 Outside code, `\<` in Markdown displays a literal `<`. Use inline code for
 paths such as `C:\Users\<name>\AppData` to keep every backslash visible.
 

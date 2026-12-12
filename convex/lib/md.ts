@@ -231,6 +231,24 @@ export class Scan {
 const hugsSpace = (inner: string) =>
   inner.length === 0 || /\s/.test(inner[0]) || /\s/.test(inner[inner.length - 1])
 
+export function autoLinkAt(src: string, start: number): string | null {
+  if (!src.startsWith('http://', start) && !src.startsWith('https://', start)) return null
+  if (start > 0 && /\w/.test(src[start - 1])) return null
+  let end = start
+  let depth = 0
+  while (end < src.length && !/[\s<>"'[\]]/.test(src[end])) {
+    if (src.startsWith('@[', end)) break
+    if (src[end] === '(') depth++
+    if (src[end] === ')') {
+      if (depth === 0) break
+      depth--
+    }
+    end++
+  }
+  while (end > start && /[.,;:!?(]/.test(src[end - 1])) end--
+  return end - start > 'https://'.length ? src.slice(start, end) : null
+}
+
 /* The renderer and editor also recurse through this tree. */
 export const MAX_DEPTH = 12
 
@@ -328,21 +346,12 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
     }
     // no autolinks inside a link label: links can't nest (the span model is
     // flat), and a label like "[https://a.io](https://b.io)" must keep b.io
-    if (
-      !inLabel &&
-      (src.startsWith('http://', i) || src.startsWith('https://', i)) &&
-      (i === 0 || !/\w/.test(src[i - 1]))
-    ) {
-      let j = i
-      while (j < src.length && !/[\s<>"')\]]/.test(src[j])) j++
-      while (j > i && /[.,;:!?]/.test(src[j - 1])) j--
-      const url = src.slice(i, j)
-      if (url.length > 'https://'.length) {
-        flush()
-        out.push({ t: 'link', href: url, children: [{ t: 'text', text: url }] })
-        i = j
-        continue
-      }
+    const url = !inLabel && autoLinkAt(src, i)
+    if (url) {
+      flush()
+      out.push({ t: 'link', href: url, children: [{ t: 'text', text: url }] })
+      i += url.length
+      continue
     }
     text += ch
     i++

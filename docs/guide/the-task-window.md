@@ -31,8 +31,9 @@ Choose **Add a description…** on an empty task or the pencil beside
 same formatting row. You can paste Markdown, use the buttons or type
 shortcuts for headings, lists, quotes and code. Formatting
 keys include Ctrl/Cmd+B/I/U/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
-Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph. Include
-`https://` or `http://` when pasting a web address to make it a link.
+Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph.
+Include `https://` or `http://` to make a web address a link. Qivo keeps
+paired parentheses in an address such as `https://example.com/Plan_(2026)/report`.
 Click a link while editing to open, edit or remove it.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web
