@@ -1364,8 +1364,8 @@ function detailsReadingPlace(box: HTMLElement) {
   const progress = box.scrollTop / range
   const { left, width, top, height } = box.getBoundingClientRect()
   const middle = top + height / 2
-  const hit = document.elementFromPoint(left + width / 2, middle)
-  if (!hit || !box.contains(hit)) return { progress }
+  const hit = document.elementsFromPoint(left + width / 2, middle).find((el) => box.contains(el))
+  if (!hit) return { progress }
   const field = hit.closest('.task-field, [data-related-task], [data-task-description]')
   const row = field ?? hit
   const rect = row.getBoundingClientRect()
