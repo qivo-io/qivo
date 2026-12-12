@@ -32,7 +32,7 @@ const { people, teams, projects, issues, labels, links, milestones, comments, hi
   MARKETING_DEMO
 // A fixed profile id for each person, for the descriptions as the seed
 // writes them, with each mention naming its person by id (resolveMentions).
-const PERSON_IDS = new Map(
+const PERSON_IDS = new Map<string, string>(
   people.map((p, i) => [p.key, `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`]),
 )
 const written = (description: string) =>
@@ -272,7 +272,7 @@ describe('the versioned Northstar marketing scenario', () => {
       expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length)
     }
     expect(new Set(projects.map((project) => project.code)).size).toBe(projects.length)
-    const peopleKeys = new Set(people.map((person) => person.key))
+    const peopleKeys = new Set<string>(people.map((person) => person.key))
     const projectByKey = new Map(projects.map((project) => [project.key, project]))
     const issueByKey = new Map(issues.map((issue) => [issue.key, issue]))
     const labelKeys = new Set(labels.map((label) => label.key))

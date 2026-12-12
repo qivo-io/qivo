@@ -1549,6 +1549,7 @@ export default defineSchema({
         v.literal('sofia'),
         v.literal('daniel'),
         v.literal('ben'),
+        v.literal('ingrid'),
         v.literal('atlas'),
       ),
     ),

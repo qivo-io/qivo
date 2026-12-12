@@ -748,7 +748,7 @@ describe('marketing demo rebuild ownership', () => {
         ),
       ),
     )
-    const personIds = new Map(
+    const personIds = new Map<string, string>(
       await Promise.all(
         MARKETING_DEMO.people.map(
           async (person) => [person.key, await demoId(`person:${person.key}`)] as const,

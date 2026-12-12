@@ -54,21 +54,6 @@ import { deleteStamp, writeStamp } from './syncStamps'
 import { insertTeamCount } from './teamCounts'
 import { cleanTeamName } from './teams'
 
-export const SAMPLE_AVATARS = [
-  'nora',
-  'leo',
-  'aisha',
-  'emil',
-  'sofia',
-  'daniel',
-  'ben',
-  'atlas',
-] as const
-export type SampleAvatar = (typeof SAMPLE_AVATARS)[number]
-
-export const isSampleAvatar = (key: string): key is SampleAvatar =>
-  (SAMPLE_AVATARS as readonly string[]).includes(key)
-
 /** The current UTC Monday, independent of the visitor's clock or timezone. */
 export function demoMonday(now: number): string {
   const day = new Date(now)
@@ -348,7 +333,7 @@ async function writeStep(
     // (model/nameKeys.ts), here the keys of the names the loop below gives
     // the people. Seeding needs an organization without teams and projects
     // (holdsNoWork), so no other copy of a person's key is left to follow.
-    const personKeys = new Map(data.people.map((p) => [p.key, nameKey(p.name)]))
+    const personKeys = new Map<string, string>(data.people.map((p) => [p.key, nameKey(p.name)]))
     const teamKeys = new Map<string, string>()
     for (const team of data.teams) {
       const teamName = named(cleanTeamName(team.name))
@@ -863,7 +848,7 @@ async function createPublicDemoOrg(
       kind: person.kind,
       active: true,
       created_at: now,
-      ...(isSampleAvatar(person.key) ? { sample_avatar: person.key } : {}),
+      sample_avatar: person.key,
       ...(person.kind === 'person'
         ? {
             email:

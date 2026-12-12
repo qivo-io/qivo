@@ -46,7 +46,7 @@ const LOCAL_ENV = {
 }
 const LOCAL = { target: 'local', deployment: 'local-qivo-3210' }
 const DEV_TARGET = resolveTarget({ target: 'dev' }, DEV_ENV)
-const PERSON_KEYS = ['nora', 'leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben', 'atlas']
+const PERSON_KEYS = ['nora', 'leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben', 'ingrid', 'atlas']
 
 function folder() {
   const path = mkdtempSync(join(tmpdir(), 'qivo-marketing-demo-'))
@@ -489,7 +489,7 @@ describe('resumable seed execution', () => {
       query: vi.fn(async () => ({
         state,
         people: state === 'absent' ? [] : PERSON_KEYS.map((key) => ({ key })),
-        counts: { users: state === 'absent' ? 0 : 8 },
+        counts: { users: state === 'absent' ? 0 : PERSON_KEYS.length },
         anchor: '2026-08-31',
         credential_set_id: credentialSetId,
       })),
@@ -526,7 +526,7 @@ describe('resumable seed execution', () => {
       log,
     })
     expect(client.setAdminAuth).toHaveBeenCalledWith(DEV_ENV.CONVEX_DEPLOY_KEY)
-    expect(upload).toHaveBeenCalledTimes(8)
+    expect(upload).toHaveBeenCalledTimes(9)
     expect(calls.at(-1)).toMatchObject({
       name: 'apply',
       args: { mode: 'seed', anchor: '2026-08-31' },
@@ -579,6 +579,7 @@ describe('resumable seed execution', () => {
 
   it("adds a newcomer's login on reset of a demo provisioned before them, saving the password first and before any wipe", async () => {
     const cwd = folder()
+    writeAvatars(cwd)
     const created = loadCredentials(cwd, DEV_TARGET, { create: true }).value
     const old = {
       ...created,
@@ -595,14 +596,11 @@ describe('resumable seed execution', () => {
           state: 'ready',
           org_id: 'northstar-org',
           credential_set_id: old.credential_set_id,
-          people: [
-            ...PERSON_KEYS.map((key) => ({
-              key,
-              avatar_storage_id: 'existing',
-              provisioned: true,
-            })),
-            { key: 'ingrid', name: 'Ingrid Holm', provisioned },
-          ],
+          people: PERSON_KEYS.map((key) =>
+            key === 'ingrid'
+              ? { key, name: 'Ingrid Holm', provisioned }
+              : { key, avatar_storage_id: 'existing', provisioned: true },
+          ),
         }
       }),
       mutation: vi.fn(async (reference, args) => {
@@ -625,10 +623,13 @@ describe('resumable seed execution', () => {
       now: NOW,
       clientFactory: () => client,
       hash: async (password) => `hash:${password}`,
+      upload: async () => ({ ok: true, json: async () => ({ storageId: 'ingrid-portrait' }) }),
       log: vi.fn(),
     })
     expect(calls.filter((name) => name !== 'internal/marketingDemo:inspect')).toEqual([
       'internal/marketingDemo:provision',
+      'internal/marketingDemo:avatarUpload',
+      'internal/marketingDemo:adoptAvatar',
       'internal/marketingDemo:checkReserved',
       'deletedItems:purgeOrg',
       'wipe',
@@ -718,8 +719,8 @@ describe('resumable seed execution', () => {
         query: vi.fn(async () => ({
           state: 'ready',
           org_id: 'northstar-org',
-          people: [{ key: 'nora', avatar_storage_id: 'existing' }],
-          counts: { users: 8 },
+          people: PERSON_KEYS.map((key) => ({ key, avatar_storage_id: 'existing' })),
+          counts: { users: PERSON_KEYS.length },
         })),
         mutation: vi.fn(async (reference) =>
           getFunctionName(reference) === 'deletedItems:purgeOrg' ? { done: true } : null,

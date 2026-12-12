@@ -20,7 +20,6 @@ import { monthOf } from '../lib/usage'
 import { writeUsageRow } from '../model/billingUsage'
 import { pendingRemoval } from '../model/cascade'
 import {
-  isSampleAvatar,
   layoutHash,
   NORTHSTAR_COMMENTS,
   NORTHSTAR_STEPS,
@@ -72,7 +71,7 @@ async function seatRow(
     kind: p.kind,
     active: true,
     created_at: now,
-    ...(sampleAvatars === true && isSampleAvatar(p.key) ? { sample_avatar: p.key } : {}),
+    ...(sampleAvatars ? { sample_avatar: p.key } : {}),
     ...(p.kind === 'person'
       ? {
           email: email(p.key),
