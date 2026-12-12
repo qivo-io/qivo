@@ -385,7 +385,7 @@ const SNAP_ROOM = '--board-snap-room'
 
 /* Takes away the room below the last headed lane, and the canvas's padding
    below the lanes, while the lanes at their natural height fit in the pane,
-   so that Board neither scrolls nor shows a scrollbar. Lanes that overflow
+   so the Board does not scroll vertically. Lanes that overflow
    keep both, and the room lets the last one scroll up to the snap line like
    any earlier lane. Neither moves a lane, since each sits at the top of its
    grid row, and the pane's gutter is always reserved, so taking them away
@@ -1425,12 +1425,10 @@ function KanbanBoard({
   const foot = `0 0 ${PANEL_R}px ${PANEL_R}px`
 
   return (
-    /* The gutter is reserved whether or not the scrollbar is up (the Roadmap's
-       pane already does this). Without it, anything that takes the content
-       under the pane height — Focus dropping two columns, a filter, dragging
-       the last card out of the tallest column — reclaims 20px and every panel
-       edge and column divider on screen jumps sideways. On the old full-bleed
-       grid there was nothing whose edge you could watch move.
+    /* Chromium shortens the horizontal scroll range by the width of an empty
+       scrollbar gutter when all lanes fit vertically. Keeping the vertical
+       scrollbar reserves the same space and lets the last column scroll
+       fully into view at any height.
 
        The wheel handler stops at each lane's corresponding edge, then enters
        the next heading going down or the previous lane's last tasks going up.
@@ -1438,49 +1436,51 @@ function KanbanBoard({
        mouse-wheel gesture at an oversized lane's edge and ignore later ticks,
        even when no application listener prevents their default action. */
     <div className="[display:flex] [flex-direction:column] [flex:1] [min-height:0] [overflow:hidden]">
-      <div
-        ref={headerRef}
-        onScroll={(event) => {
-          if (bodyRef.current && bodyRef.current.scrollLeft !== event.currentTarget.scrollLeft) {
-            bodyRef.current.scrollLeft = event.currentTarget.scrollLeft
-          }
-        }}
-        className="[flex-shrink:0] [overflow:hidden] [scrollbar-gutter:stable]"
-      >
-        {/* The status columns and their gap sit outside vertical scrolling.
-            Match the body's gutter and horizontal offset so every column
-            remains aligned even when the board is wider than the viewport. */}
+      {/* Chromium counts a hidden scroller's gutter as usable width when it
+          limits scrollLeft. Reserve the gutter outside that scroller so the
+          header can travel as far as the columns below it. */}
+      <div className="shrink-0 overflow-hidden [scrollbar-gutter:stable]">
         <div
-          style={{
-            minWidth: statuses.length * minColumnWidth + CANVAS_PAD_X * 2,
-            padding: `${CANVAS_PAD_T}px ${CANVAS_PAD_X}px ${fused ? '0px' : 'var(--panel-gap)'}`,
+          ref={headerRef}
+          onScroll={(event) => {
+            if (bodyRef.current && bodyRef.current.scrollLeft !== event.currentTarget.scrollLeft) {
+              bodyRef.current.scrollLeft = event.currentTarget.scrollLeft
+            }
           }}
-          className="board-status-band [background:var(--bg)]"
+          className="overflow-hidden"
         >
-          {/* `hidden` is allowed HERE, unlike on a lane (see below): nothing
-              inside this card is sticky, so there is no pinning for it to
-              break. It aligns with the lanes below only because both are a
-              1px-bordered box inside the same 20px of padding — the header
-              draws its sides on the same element as its grid, a lane draws
-              them on the grid inside a border-less wrapper, and the two arrive
-              at the same content width by different routes. Padding added to
-              either one desynchronises the column dividers, which are the only
-              thing carrying the column structure at 4/255 of fill contrast. */}
           <div
             style={{
-              gridTemplateColumns: gridCols,
+              minWidth: statuses.length * minColumnWidth + CANVAS_PAD_X * 2,
+              padding: `${CANVAS_PAD_T}px ${CANVAS_PAD_X}px ${fused ? '0px' : 'var(--panel-gap)'}`,
             }}
-            className={`board-status-panel grid overflow-hidden border border-border bg-surface-1 ${
-              fused ? 'rounded-t-[12px] shadow-none' : 'rounded-[12px] shadow-card'
-            }`}
-            data-board-fused={fused}
+            className="board-status-band [background:var(--bg)]"
           >
-            <ColHeaderRow
-              statuses={statuses}
-              counts={counts}
-              counted={view.counted}
-              onAdd={addTo}
-            />
+            {/* `hidden` is allowed HERE, unlike on a lane (see below): nothing
+                inside this card is sticky, so there is no pinning for it to
+                break. It aligns with the lanes below only because both are a
+                1px-bordered box inside the same 20px of padding — the header
+                draws its sides on the same element as its grid, a lane draws
+                them on the grid inside a border-less wrapper, and the two arrive
+                at the same content width by different routes. Padding added to
+                either one desynchronises the column dividers, which are the only
+                thing carrying the column structure at 4/255 of fill contrast. */}
+            <div
+              style={{
+                gridTemplateColumns: gridCols,
+              }}
+              className={`board-status-panel grid overflow-hidden border border-border bg-surface-1 ${
+                fused ? 'rounded-t-[12px] shadow-none' : 'rounded-[12px] shadow-card'
+              }`}
+              data-board-fused={fused}
+            >
+              <ColHeaderRow
+                statuses={statuses}
+                counts={counts}
+                counted={view.counted}
+                onAdd={addTo}
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -1502,7 +1502,7 @@ function KanbanBoard({
             headerRef.current.scrollLeft = event.currentTarget.scrollLeft
           }
         }}
-        className="[flex:1] [min-height:0] [overflow:auto] [scrollbar-gutter:stable] [container-type:size] [scroll-padding-top:0]"
+        className="[flex:1] [min-height:0] overflow-x-auto overflow-y-scroll [container-type:size] [scroll-padding-top:0]"
       >
         <BoardPanelMaterial materialRef={materialRef} />
         <div

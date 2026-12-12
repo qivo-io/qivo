@@ -847,7 +847,8 @@ textarea {
   background: var(--text-3);
   background-clip: content-box;
 }
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 
