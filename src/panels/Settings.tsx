@@ -35,6 +35,7 @@ function SettingsScreen({
   page: requestedPage,
   setPage,
   resetPage = setPage,
+  onKeepProfile,
   onBackPage = setPage,
   onExit,
   onNewProject,
@@ -49,8 +50,8 @@ function SettingsScreen({
   /** the person's move to another page, which asks first while the page
       holds unsent text */
   setPage: (page: string) => void
-  /** adjusts the address for an access or layout change, without asking */
-  resetPage?: (page: string, mode?: 'replace') => void
+  resetPage?: (page: string) => void
+  onKeepProfile?: () => void
   onBackPage?: (page: string) => void
   onExit: () => void
   onNewProject: () => void
@@ -79,10 +80,10 @@ function SettingsScreen({
   onProjectGone?: (id: string, parent: string | null) => void
 }) {
   const narrow = useMobile()
-  const account = isPreferencesPage(requestedPage)
   const profileScope = useUnsentScope()
-  const page =
-    narrow && account && profileScope.held().length > 0 ? 'account-profile' : requestedPage
+  const key = settingsPageKey(requestedPage, narrow, profileScope.held().length > 0)
+  const account = isPreferencesPage(key)
+  const page = account && !narrow ? 'account' : key
   const admin = P.isAdmin()
   const desktopSettings = window.qivoDesktop?.isElectron ? window.qivoDesktop.settings : undefined
   // Only home-organization team leaders and admins can open team settings.
@@ -115,9 +116,8 @@ function SettingsScreen({
   }, [onExit, taskOpen])
 
   useEffectS(() => {
-    if (!narrow && page === 'menu') resetPage('account', 'replace')
-    else if (page !== requestedPage) resetPage(page, 'replace')
-  }, [narrow, page, requestedPage, resetPage])
+    if (narrow && page !== requestedPage) onKeepProfile?.()
+  }, [narrow, page, requestedPage, onKeepProfile])
 
   // Desktop preferences share Profile's key so a resize keeps the name
   // field and its draft mounted. Other pages mount fresh, so a control inside
@@ -434,7 +434,7 @@ function SettingsScreen({
       <main data-screen-label="Settings" className="settings-main">
         <div className="settings-content-frame">
           <div
-            key={settingsPageKey(page, narrow)}
+            key={key}
             ref={contentRef}
             data-settings-page={page}
             className="settings-content-scroll"

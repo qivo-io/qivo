@@ -443,6 +443,69 @@ describe('a task someone else removes while the Inbox shows it', { timeout: 30_0
   })
 })
 
+it('returns from All projects to the phone Settings menu after desktop Back and Forward', async () => {
+  const live = await boot('/app/~/settings/menu', true)
+  await press('All projects')
+  await live.resize(false)
+  await act(async () => history.back())
+  await waitFor(() => document.querySelector('[data-account-name]'), 'desktop preferences')
+  await act(async () => history.forward())
+  await waitFor(() => document.querySelector('[data-settings-page="projects"]'), 'All projects')
+  await live.resize(true)
+  await press('Back to settings')
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
+  expect(document.querySelector('[data-settings-item="account"]')).not.toBeNull()
+})
+
+it('keeps the name draft when desktop Back reaches the Settings menu and the window narrows', async () => {
+  const live = await boot('/app/~/settings/menu', true)
+  await press('Your preferences')
+  await live.resize(false)
+  const name = () => document.querySelector<HTMLInputElement>('[data-account-name]')
+  await type(await waitFor(name, 'Your name'), 'Planner Prime')
+  await act(async () => history.back())
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
+  expect(document.querySelector('[data-discard-prompt]')).toBeNull()
+  expect(name()?.value).toBe('Planner Prime')
+  await live.resize(true)
+  expect(name()?.value).toBe('Planner Prime')
+  await press('Back to preferences')
+  await press('Discard')
+  await waitFor(
+    () => document.querySelector('[data-settings-account-section="profile"]'),
+    'the preferences menu',
+  )
+  await press('Back to settings')
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
+})
+
+it('returns from Appearance to preferences after narrowing with an unsaved name', async () => {
+  const live = await boot('/app/~/settings/account', true)
+  const appearance = await waitFor(
+    () => document.querySelector<HTMLElement>('[data-settings-account-section="appearance"]'),
+    'Appearance',
+  )
+  await act(async () => appearance.click())
+  await act(async () => history.back())
+  await waitFor(() => document.querySelector('[data-settings-account-section]'), 'preferences')
+  await live.resize(false)
+  const field = await waitFor(
+    () => document.querySelector<HTMLInputElement>('[data-account-name]'),
+    'Your name',
+  )
+  await type(field, 'Planner Prime')
+  await live.resize(true)
+  await act(async () => history.forward())
+  await press('Discard')
+  await waitFor(
+    () => document.querySelector('[data-settings-account-detail="appearance"]'),
+    'Appearance',
+  )
+  await press('Back to preferences')
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/account'))
+  expect(document.querySelector('[data-settings-account-section="profile"]')).not.toBeNull()
+})
+
 it('keeps Forward to All projects when resizing opens Profile for an unsaved name', async () => {
   const live = await boot('/app/~/settings/account', false)
   await press('All projects')
@@ -453,16 +516,29 @@ it('keeps Forward to All projects when resizing opens Profile for an unsaved nam
     () => document.querySelector<HTMLInputElement>('[data-account-name]'),
     'Your name',
   )
-  const saved = field.value
   await type(field, 'Planner Prime')
   await live.resize(true)
-  expect(location.pathname).toBe('/app/~/settings/account-profile')
-  await type(field, saved)
+  expect(location.pathname).toBe('/app/~/settings/account')
+  expect(document.querySelector('[data-settings-account-detail="profile"]')).not.toBeNull()
+  await press('Save')
+  await live.change((snap) => {
+    snap.profiles[0].name = 'Planner Prime'
+  })
+  await live.resize(false)
+  await live.resize(true)
+  expect(document.querySelector<HTMLInputElement>('[data-account-name]')?.value).toBe(
+    'Planner Prime',
+  )
   await act(async () => history.forward())
   await settle()
   expect(location.pathname).toBe('/app/testbed/settings/projects')
   expect(document.querySelector('[data-settings-page]')?.getAttribute('data-settings-page')).toBe(
     'projects',
+  )
+  await act(async () => history.back())
+  await waitFor(
+    () => document.querySelector('[data-settings-account-section="profile"]'),
+    'the preferences menu',
   )
 })
 

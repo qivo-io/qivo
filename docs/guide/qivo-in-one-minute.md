@@ -296,4 +296,6 @@ keep your changes.
 Tap your portrait for **Settings**. Preferences, organization settings,
 project settings and user profiles open as pages with **Back** controls.
 Under **Your preferences**, Profile, Appearance, Notifications, Inbox and MCP
-access have separate pages.
+access have separate pages. Resizing the window in Settings keeps your
+browser's Back and Forward history intact. If you narrow the window with
+unsaved changes to **Your name**, Qivo keeps your draft open in **Profile**.

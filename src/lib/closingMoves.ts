@@ -13,8 +13,10 @@ const taskWindowAt = (p: UiState) =>
 
 export const isPreferencesPage = (page: string) => page === 'account' || page.startsWith('account-')
 
-export const settingsPageKey = (page: string, narrow: boolean) =>
-  !narrow && isPreferencesPage(page) ? 'account-profile' : page
+export function settingsPageKey(page: string, narrow: boolean, keepProfile = false) {
+  if (page !== 'menu' && !isPreferencesPage(page)) return page
+  return !narrow || keepProfile ? 'account-profile' : page
+}
 
 /** The page a place shows under any task window. Each Team sync step shows
     its own cards. */

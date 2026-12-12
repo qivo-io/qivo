@@ -1015,7 +1015,12 @@ function App() {
     focusAfterMove.current = null
     restoreFocus(element)
   })
-  const [settingsPage, setSettingsPage] = useState(r0?.settings || null) // null | "account" | "org-*" | "team:<id>" | "project:<id>" | "project:<org>/<num>"
+  // A resize can keep Profile open for a draft. The address must stay put
+  // because the next history entry remembers it for the phone's Back button.
+  const [settings, setSettings] = useState({ page: r0?.settings || null, keepProfile: false })
+  const settingsPage = settings.page
+  const shownSettingsPage = settings.keepProfile ? 'account-profile' : settingsPage
+  const setSettingsPage = (page: string | null) => setSettings({ page, keepProfile: false })
   // the tree's focus request while the desktop's rail shows the scope it
   // was made in; once not, it ends, so it never comes back
   const focusRowLive =
@@ -1201,7 +1206,16 @@ function App() {
   useLayoutEffect(() => {
     placeRef.current = place
   }, [place])
-  const here: UiState = { scope, view, openIssue, settingsPage, inboxOpen, projectsOpen, sync }
+  const here = {
+    scope,
+    view,
+    openIssue,
+    settingsPage: shownSettingsPage,
+    settingsAddress: settingsPage,
+    inboxOpen,
+    projectsOpen,
+    sync,
+  }
   // for the popstate handler, like scopeRef
   const hereRef = useRef(here)
   hereRef.current = here
@@ -1680,7 +1694,8 @@ function App() {
       // the same two grammars as the boot read, in the same order, as Back
       // can land on a legacy entry from earlier in this session's history
       const parsed = parsePath(location.pathname) || parseHash(location.hash)
-      const was = hereRef.current
+      const shown = hereRef.current
+      const was = { ...shown, settingsPage: shown.settingsAddress }
       const page = pageKey(was)
       /* The front door names no page. A move onto it from another page
          shows no scope and the startup rule, as a boot there does, with the
@@ -1785,7 +1800,8 @@ function App() {
          returns to the entry it left, so nothing moves, and asks there
          (lib/popRefusal). When it has no entry to return to, the address it
          left is pushed on top instead. */
-      const closing = closingScopes(was, next)
+      const sameSettings = was.settingsPage === next.settingsPage
+      const closing = closingScopes(sameSettings ? was : shown, next)
       if (closing.some((held) => held.held().length)) {
         if (!refusal.refuse(event, closing)) {
           event.stopImmediatePropagation()
@@ -1874,7 +1890,7 @@ function App() {
       setScope(next.scope)
       setView(next.view)
       setOpenIssue(next.openIssue)
-      setSettingsPage(next.settingsPage)
+      if (!sameSettings) setSettingsPage(next.settingsPage)
       setInboxOpen(next.inboxOpen)
       setProjectsOpen(next.projectsOpen)
       setSync(next.sync)
@@ -2828,7 +2844,7 @@ function App() {
   /* Settings owns the screen, and goes when the person leaves it. The
      workspace stays mounted after it, hidden, for the kept pages
      (KeptView). */
-  const settingsView = settingsPage
+  const settingsView = shownSettingsPage
     ? (() => {
         // the scope's top-level project, which Archived tasks opens on once
         // the server resolves it for this person; null from My view, on
@@ -2860,16 +2876,19 @@ function App() {
             <Suspense fallback={<ViewLoading />}>
               <UnsentScopeContext.Provider value={unsent.page}>
                 <SettingsScreen
-                  page={settingsPage}
+                  page={shownSettingsPage}
                   setPage={(page) => move({ settingsPage: page }, () => setSettingsPage(page))}
-                  resetPage={(page, mode) => {
-                    if (mode === 'replace') replaceNextHistory.current = true
-                    setSettingsPage(page)
-                  }}
+                  resetPage={setSettingsPage}
+                  onKeepProfile={() => setSettings({ page: settingsPage, keepProfile: true })}
                   onBackPage={(page) =>
-                    move({ settingsPage: page }, () =>
-                      backOrSet({ settingsPage: page }, () => setSettingsPage(page)),
-                    )
+                    move({ settingsPage: page }, () => {
+                      if (
+                        settings.keepProfile &&
+                        (settingsPage === 'menu' || settingsPage === page)
+                      )
+                        setSettingsPage(page)
+                      else backOrSet({ settingsPage: page }, () => setSettingsPage(page))
+                    })
                   }
                   onExit={exitSettings}
                   onNewProject={() => openNewProject({ kind: 'program' })}
