@@ -36,6 +36,12 @@ describe('astToDoc / docToAst round-trip', () => {
     }
   })
 
+  it('keeps a zero-based list on save, including indented reference numbers', () => {
+    const doc = astToDoc(parseMd('  0. Success\n  1. Failure'))
+    expect(doc.content![0]).toMatchObject({ type: 'orderedList', attrs: { start: 0 } })
+    expect(astToMd(docToAst(doc))).toBe('0. Success\n1. Failure')
+  })
+
   it('keeps the summary, column alignment, nested lists, checks and language on save', () => {
     const md = [
       '<details>',

@@ -87,6 +87,14 @@ function typeText({ view }: Editor, text: string) {
   }
 }
 
+it('keeps inline formatting in pasted numbered items', async () => {
+  await open()
+  const sequence = '1. **Success**\n2. *Failure*'
+  await act(async () => paste(sequence))
+  expect(container.querySelector('li strong')?.textContent).toBe('Success')
+  expect(editorRef.current!.getText()).toBe(sequence)
+})
+
 it.each(['- [x] Review', '```js\nrun()\n```'])(
   'pastes %s as a separate block after existing text',
   async (block) => {

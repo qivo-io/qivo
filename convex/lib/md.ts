@@ -509,7 +509,7 @@ function readLists(lines: Line[], at: number, end: number, state: ParseState) {
     const body = text.slice(marker[0].length)
     const check = !marker[2] && CHECK.exec(body)
     const kind = marker[2] ? 'ol' : check ? 'checklist' : 'ul'
-    const number = marker[2] ? Number(marker[2]) || 1 : undefined
+    const number = marker[2] ? Number(marker[2]) : undefined
     const last = levels.at(-1)
     if (last?.indent === indent) {
       // Repeated "1." is Markdown shorthand. Other jumps start a new

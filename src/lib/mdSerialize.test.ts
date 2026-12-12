@@ -13,7 +13,7 @@
      blank/whitespace-only paragraph lines don't survive
    - hrefs are trimmed and get spaces/parens percent-encoded; image alts get
      the upload flow's sanitization; \r never survives
-   - ordered-list starts clamp to 1..999; heading levels to 1..3
+   - ordered-list starts clamp to 0..999, heading levels to 1..3
    - inline nesting order and adjacent same-mark runs are canonical (flat
      span semantics), nested links resolve to the innermost */
 
@@ -182,8 +182,7 @@ function normalize(blocks: MdBlock[]): unknown[] {
         if (bl.items.length)
           out.push({
             t: bl.t,
-            start:
-              bl.t === 'ol' ? Math.min(999, Math.max(1, Math.floor(bl.start) || 1)) : undefined,
+            start: bl.t === 'ol' ? Math.min(999, Math.max(0, Math.floor(bl.start))) : undefined,
             items: bl.items.map((it) => ({
               line: stripLeadE(normInline(it.children, 'line')),
               checked: it.checked,

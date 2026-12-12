@@ -1,4 +1,4 @@
-import type { MdAlign, MdBlock, MdInline, MdList } from '../lib/md'
+import { type MdAlign, type MdBlock, type MdInline, type MdList, orderedListStart } from '../lib/md'
 
 export type PMMark = { type: string; attrs?: Record<string, unknown> }
 export type PMNode = {
@@ -66,7 +66,7 @@ function listNode(list: MdList): PMNode {
   return {
     type: task ? 'taskList' : list.t === 'ol' ? 'orderedList' : 'bulletList',
     ...(list.t === 'ol' && {
-      attrs: { start: Math.min(999, Math.max(1, Math.floor(list.start) || 1)) },
+      attrs: { start: orderedListStart(list.start) },
     }),
     content: list.items.map((item) => ({
       type: task ? 'taskItem' : 'listItem',
@@ -225,7 +225,7 @@ function readList(list: PMNode): MdList {
     }
   })
   if (list.type === 'orderedList') {
-    const start = Math.min(999, Math.max(1, Math.floor(Number(list.attrs?.start)) || 1))
+    const start = orderedListStart(Number(list.attrs?.start ?? 1))
     return { t: 'ol', start, items }
   }
   return { t: task ? 'checklist' : 'ul', items }

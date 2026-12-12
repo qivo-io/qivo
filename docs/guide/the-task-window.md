@@ -44,7 +44,7 @@ a link while editing to open, edit or remove it.
   the task's status or create subtasks.
 - **Indent** and **Outdent** move items between levels of a bulleted list,
   numbered list or checklist. When pasting Markdown, indent a nested list
-  with two spaces. In a numbered list, you can start each line with
+  with two spaces. Use `0.` to start at zero or start each line with
   `1.` for automatic numbering. A jump from `401.` to `403.` starts a
   new list at 403, so both numbers survive a save.
 - **Insert → Divider** adds a horizontal line (`---`).

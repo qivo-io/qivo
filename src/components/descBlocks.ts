@@ -434,7 +434,8 @@ export const descBlocks = [
     },
   }),
   BulletList,
-  OrderedList,
+  // Tiptap's plain-text paste plugin reparses numbered lines without their inline marks.
+  OrderedList.extend({ addProseMirrorPlugins: () => [] }),
   ListItem.extend(item),
   TaskList,
   TaskItem.extend(item).configure({

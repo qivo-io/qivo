@@ -19,7 +19,7 @@
    shapes the parser's greedy left-to-right scan reads back correctly.
    ========================================================================= */
 
-import type { MdBlock, MdInline, MdList } from './md'
+import { type MdBlock, type MdInline, type MdList, orderedListStart } from './md'
 
 const BOLD = 1,
   ITALIC = 2,
@@ -365,7 +365,7 @@ function oneLine(nodes: MdInline[], trimEnd = false): string {
 }
 
 function writeList(list: MdList, indent: string, lines: string[]) {
-  const start = list.t === 'ol' ? Math.min(999, Math.max(1, Math.floor(list.start) || 1)) : 1
+  const start = list.t === 'ol' ? orderedListStart(list.start) : 1
   list.items.forEach((item, index) => {
     const marker =
       list.t === 'ol'
