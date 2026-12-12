@@ -1172,7 +1172,7 @@ describe('focus', { timeout: 60_000 }, () => {
     const pressed = find('button', row(ids[29]))
     scrolled.length = 0
     await act(async () => {
-      pressed.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      pressed.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
       pressed.focus()
     })
     expect(scrolled).toEqual([])

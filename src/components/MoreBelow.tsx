@@ -3,6 +3,9 @@ import { intoView } from '../lib/intoView'
 function watchEnd(end: HTMLElement | null) {
   const scroller = end?.parentElement
   if (!scroller) return undefined
+  /* A press moves focus as the default action of its mousedown, in the
+     task that dispatches it. A mouse sends that mousedown as a button goes
+     down, any button, and a tap once the finger is up. */
   let pressed = false
   const press = () => {
     pressed = true
@@ -14,7 +17,7 @@ function watchEnd(end: HTMLElement | null) {
     if (!pressed && event.target instanceof Element && event.target !== scroller)
       intoView(scroller, event.target)
   }
-  scroller.addEventListener('pointerdown', press, true)
+  scroller.addEventListener('mousedown', press, true)
   scroller.addEventListener('focusin', focus)
   const observer =
     typeof IntersectionObserver === 'undefined'
@@ -30,7 +33,7 @@ function watchEnd(end: HTMLElement | null) {
         )
   observer?.observe(end)
   return () => {
-    scroller.removeEventListener('pointerdown', press, true)
+    scroller.removeEventListener('mousedown', press, true)
     scroller.removeEventListener('focusin', focus)
     observer?.disconnect()
     scroller.removeAttribute('data-more-below')

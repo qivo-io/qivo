@@ -87,7 +87,7 @@ it('marks its scroller while its end lies below the scroller’s edge, and leave
   await act(async () => root.unmount())
 })
 
-it('brings a control that takes focus whole into view above the scroller’s bottom scroll padding, and leaves one a press focuses', async () => {
+it('brings a control that takes focus whole into view above the scroller’s bottom scroll padding, but not one a press there focuses, by any mouse button or a tap', async () => {
   await act(async () =>
     root.render(
       <div data-scroller="">
@@ -118,19 +118,44 @@ it('brings a control that takes focus whole into view above the scroller’s bot
     if (this === scroller) return new DOMRect(0, 0, 200, 100)
     return new DOMRect(0, controls.indexOf(this as HTMLAnchorElement) * 32 - top, 200, 32)
   })
+  // the events of a press in the order browsers send them
+  const send = (on: Element, type: string, init: PointerEventInit = {}) =>
+    on.dispatchEvent(
+      type.startsWith('pointer')
+        ? new PointerEvent(type, { bubbles: true, isPrimary: true, ...init })
+        : new MouseEvent(type, { bubbles: true, ...init }),
+    )
+  const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)))
   // the third shows whole, its bottom 4px above the edge, inside the 28px
   act(() => controls[2].focus())
   expect(top).toBe(24)
-  // a press leaves the fourth where it is, below the edge
+  // a press with the right button focuses the fourth, below the edge, as
+  // it goes down
   act(() => {
-    controls[3].dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    send(controls[3], 'pointerdown', { pointerType: 'mouse', button: 2 })
+    send(controls[3], 'mousedown', { button: 2 })
     controls[3].focus()
   })
   expect(top).toBe(24)
-  // once the press is over, one above the view comes down to the
-  // scroller's top
-  await act(() => new Promise((resolve) => setTimeout(resolve)))
-  act(() => controls[0].focus())
+  await later()
+  // a tap focuses the fifth with the mousedown it sends once the finger is
+  // up, before its click
+  send(controls[4], 'pointerdown', { pointerType: 'touch' })
+  await later()
+  send(controls[4], 'pointerup', { pointerType: 'touch' })
+  await later()
+  act(() => {
+    send(controls[4], 'mousedown')
+    controls[4].focus()
+  })
+  expect(top).toBe(24)
+  await later()
+  // a press elsewhere, as on a menu item portaled out of the list, that
+  // gives focus back to a control in it, above the view
+  act(() => {
+    send(document.body, 'mousedown')
+    controls[0].focus()
+  })
   expect(top).toBe(0)
   vi.restoreAllMocks()
 })
