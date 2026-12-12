@@ -366,7 +366,25 @@ const revokeCalls = () =>
 const note = () => document.querySelector('[data-api-access-note]')?.textContent
 const count = () => document.querySelector('[data-api-access-count]')?.textContent
 
+const ACTIVE = ['Cursor', 'Claude', 'GitHub Actions', 'Sheets export script']
+const chooseState = (option: 'Active' | 'All') =>
+  click(buttonIn(find('[aria-label="State"]'), option))
+
 describe('the API access page', () => {
+  it('opens on everyone’s active credentials of every kind, and switches to All and back', async () => {
+    await render(<ui.OrgApiAccessPage />)
+    expect(summaryCalls().map(([, args]) => args)).toEqual([{ org_id: snap.profiles[0].org_id }])
+    expect(pageCalls()).toEqual([{ kind: 'all', state: 'active' }])
+    expect(find('[aria-label="State"] [data-state="on"]').textContent).toBe('Active')
+    expect(listed()).toEqual(ACTIVE)
+    await chooseState('All')
+    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'all', period: CURRENT })
+    expect(listed()).toHaveLength(7)
+    await chooseState('Active')
+    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'active', period: CURRENT })
+    expect(listed()).toEqual(ACTIVE)
+  })
+
   it('lists the first page with its owner, kind, access, last use and calls', async () => {
     await render(<ui.OrgApiAccessPage />)
     expect(find('[data-api-access-summary]').textContent).toContain(
@@ -375,6 +393,8 @@ describe('the API access page', () => {
     expect(find('[data-api-access-summary]').textContent).toContain(
       '25,000 calls per seat, shared by the organization. Each started 25,000 above that costs $1.',
     )
+    // every state, so the rows that no longer work show too
+    await chooseState('All')
     // the rows on screen, with no total
     expect(count()).toBe('1–7')
     expect(listed()).toEqual([
@@ -386,9 +406,6 @@ describe('the API access page', () => {
       'Zapier',
       'Raycast',
     ])
-    // one summary and one page, the current period, everything
-    expect(summaryCalls().map(([, args]) => args)).toEqual([{ org_id: snap.profiles[0].org_id }])
-    expect(pageCalls()).toEqual([{ kind: 'all', state: 'all' }])
     expect(person('mcp_tokens:cursor')).toBe('Daniel Berg')
     expect(part('mcp_tokens:cursor', 'kind')).toBe('Personal token')
     expect(cell('mcp_tokens:cursor', 'access')).toBe('Can make changes')
@@ -429,6 +446,8 @@ describe('the API access page', () => {
   it('browses with Next and Previous, reading only the page', async () => {
     server.pageSize = 3
     await render(<ui.OrgApiAccessPage />)
+    // every state, three pages of them
+    await chooseState('All')
     expect([count(), listed()]).toEqual(['1–3', ['Cursor', 'Claude', 'GitHub Actions']])
     expect(find<HTMLButtonElement>('[data-api-access-previous]').disabled).toBe(true)
     await click(find('[data-api-access-next]'))
@@ -452,12 +471,12 @@ describe('the API access page', () => {
     await click(find('[data-api-access-next]'))
     const filters = find('[data-api-access-filters]')
     await click(buttonIn(find('[aria-label="Kind"]', filters), 'Agent keys'))
-    expect(pageCalls().at(-1)).toEqual({ kind: 'agent_keys', state: 'all', period: CURRENT })
+    expect(pageCalls().at(-1)).toEqual({ kind: 'agent_keys', state: 'active', period: CURRENT })
     expect([count(), listed()]).toEqual(['1', ['GitHub Actions']])
     await click(buttonIn(find('[aria-label="Kind"]', filters), 'All'))
     await click(find('[data-api-access-next]'))
-    await click(buttonIn(find('[aria-label="State"]', filters), 'Active'))
-    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'active', period: CURRENT })
+    await click(buttonIn(find('[aria-label="State"]', filters), 'All'))
+    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'all', period: CURRENT })
     expect([count(), listed()]).toEqual(['1–3', ['Cursor', 'Claude', 'GitHub Actions']])
     await click(find('[data-api-access-next]'))
     // the search goes to the server once typing rests
@@ -468,7 +487,7 @@ describe('the API access page', () => {
     await rest()
     expect(pageCalls().at(-1)).toEqual({
       kind: 'all',
-      state: 'active',
+      state: 'all',
       period: CURRENT,
       search: 'sheets',
     })
@@ -481,7 +500,7 @@ describe('the API access page', () => {
     )
     await settle()
     expect(find<HTMLInputElement>('[data-api-access-search]').value).toBe('')
-    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'active', period: CURRENT })
+    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'all', period: CURRENT })
     expect(summaryCalls()).toHaveLength(1)
   })
 
@@ -499,7 +518,7 @@ describe('the API access page', () => {
     await click(find('[data-api-access-person-choice="relay"]'))
     expect(pageCalls().at(-1)).toEqual({
       kind: 'all',
-      state: 'all',
+      state: 'active',
       period: CURRENT,
       person: 'relay',
     })
@@ -508,7 +527,7 @@ describe('the API access page', () => {
     // a person with no credentials in a period stays chosen and named
     await choose(find<HTMLSelectElement>('[data-api-access-period]'), PREVIOUS)
     expect(find('[data-api-access-person]').textContent).toBe('Release bot')
-    expect(note()).toBe('No credentials for Release bot in this period.')
+    expect(note()).toBe('No active credentials for Release bot.')
   })
 
   it('clears the people search on Escape before Escape closes the list', async () => {
@@ -587,7 +606,7 @@ describe('the API access page', () => {
     ])
     await choose(period, PREVIOUS)
     expect(summaryCalls().at(-1)?.[1]).toMatchObject({ period: PREVIOUS })
-    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'all', period: PREVIOUS })
+    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'active', period: PREVIOUS })
     // only the count: no allowance bar and no plan line
     const summary = find('[data-api-access-summary]')
     expect(find('p', summary).textContent).toBe('640 API calls')
@@ -596,7 +615,7 @@ describe('the API access page', () => {
     expect(listed()).toEqual(['Cursor'])
     await click(find('[data-api-access-refresh]'))
     expect(summaryCalls()).toHaveLength(3)
-    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'all', period: PREVIOUS })
+    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'active', period: PREVIOUS })
   })
 
   it('reads the summary again when a filter changes while a period change is on its way', async () => {
@@ -628,12 +647,12 @@ describe('the API access page', () => {
   it('keeps both of two filter changes made before the page renders again', async () => {
     await render(<ui.OrgApiAccessPage />)
     await act(async () => {
-      buttonIn(find('[aria-label="State"]'), 'Active').click()
+      buttonIn(find('[aria-label="State"]'), 'All').click()
       buttonIn(find('[aria-label="Kind"]'), 'Agent keys').click()
     })
     await settle()
-    expect(pageCalls().at(-1)).toEqual({ kind: 'agent_keys', state: 'active', period: CURRENT })
-    expect(find('[aria-label="State"] [data-state="on"]').textContent).toBe('Active')
+    expect(pageCalls().at(-1)).toEqual({ kind: 'agent_keys', state: 'all', period: CURRENT })
+    expect(find('[aria-label="State"] [data-state="on"]').textContent).toBe('All')
     expect(listed()).toEqual(['GitHub Actions'])
   })
 
@@ -668,12 +687,12 @@ describe('the API access page', () => {
     // the figures on screen are still the current period's, and so is the control
     expect(period.value).toBe(CURRENT)
     expect(find('[data-api-access-summary]').textContent).toContain('43,230')
-    expect(listed()).toHaveLength(7)
+    expect(listed()).toEqual(ACTIVE)
     // a failed filter change keeps the filter of the rows shown
     network.query.mockRejectedValueOnce(new Error('offline'))
     await click(buttonIn(find('[aria-label="Kind"]'), 'Agent keys'))
     expect(find('[aria-label="Kind"] [data-state="on"]').textContent).toBe('All')
-    expect(listed()).toHaveLength(7)
+    expect(listed()).toEqual(ACTIVE)
     await click(buttonIn(find('[role="alert"]'), 'Retry'))
     expect(document.querySelector('[role="alert"]')).toBeNull()
     expect(listed()).toEqual(['GitHub Actions'])
@@ -697,8 +716,8 @@ describe('the API access page', () => {
     expect(pageCalls().at(-1)).toMatchObject({ search: 'sheets' })
     expect(box().value).toBe('sheets')
     expect(listed()).toEqual(['Sheets export script'])
-    await click(buttonIn(find('[aria-label="State"]'), 'Active'))
-    expect(pageCalls().at(-1)).toMatchObject({ state: 'active', search: 'sheets' })
+    await click(buttonIn(find('[aria-label="State"]'), 'All'))
+    expect(pageCalls().at(-1)).toMatchObject({ state: 'all', search: 'sheets' })
   })
 
   it('applies the box’s search to a filter change after a failed search read', async () => {
@@ -710,7 +729,7 @@ describe('the API access page', () => {
     await click(buttonIn(find('[aria-label="Kind"]'), 'Personal tokens'))
     expect(pageCalls().at(-1)).toEqual({
       kind: 'mcp_tokens',
-      state: 'all',
+      state: 'active',
       period: CURRENT,
       search: 'sheets',
     })
@@ -751,7 +770,7 @@ describe('the API access page', () => {
     await rest()
     expect(box.value).toBe('cursor')
     expect(pageCalls().at(-1)).toMatchObject({ search: 'cursor' })
-    expect(listed()).toEqual(['Cursor', 'Cursor, old'])
+    expect(listed()).toEqual(['Cursor'])
   })
 
   it('applies the box’s search to a filter change made while a Retry is on its way', async () => {
@@ -760,7 +779,7 @@ describe('the API access page', () => {
     await release()
     expect(pageCalls().at(-1)).toEqual({
       kind: 'agent_keys',
-      state: 'all',
+      state: 'active',
       period: CURRENT,
       search: 'sheets',
     })
@@ -778,16 +797,18 @@ describe('the API access page', () => {
     expect(document.querySelector('[data-api-access]')).toBeNull()
     await click(buttonIn(find('[role="alert"]'), 'Retry'))
     expect(document.querySelector('[role="alert"]')).toBeNull()
-    expect(listed()).toHaveLength(7)
+    expect(listed()).toEqual(ACTIVE)
   })
 })
 
 describe('the explicit states', () => {
-  it('says the organization has no credentials, and that no credentials match', async () => {
+  it('says no credential is active, the organization has none, and none match', async () => {
     server.rows[CURRENT] = []
     await render(<ui.OrgApiAccessPage />)
+    expect(note()).toBe('No active API credentials.')
+    await chooseState('All')
     expect(note()).toBe('No API credentials yet.')
-    await click(buttonIn(find('[aria-label="State"]'), 'Active'))
+    await click(buttonIn(find('[aria-label="Kind"]'), 'Agent keys'))
     expect(note()).toBe('No credentials match the filters.')
   })
 
@@ -807,13 +828,14 @@ describe('the explicit states', () => {
         ? { state: 'ready', period: CURRENT, person: null, rows: [], next: 'more', stopped: true }
         : undefined
     await render(<ui.OrgApiAccessPage />)
-    // with no filter set, nothing it checked was a miss
-    expect(note()).toBe('Qivo checked part of the list. Next continues with the rest.')
-    expect(document.body.textContent).not.toContain('No credentials match')
-    await click(buttonIn(find('[aria-label="State"]'), 'Active'))
+    // Active can miss what it checked
     expect(note()).toBe(
       'Qivo checked part of the list and found no matches there. Next continues with the rest.',
     )
+    // with no filter set, nothing it checked was a miss
+    await chooseState('All')
+    expect(note()).toBe('Qivo checked part of the list. Next continues with the rest.')
+    expect(document.body.textContent).not.toContain('No credentials match')
     server.page = (args) =>
       args.cursor === undefined
         ? {
@@ -928,15 +950,15 @@ describe('arriving from Billing', () => {
     expect(find('[data-api-access-summary]').textContent).toContain('43,230')
   })
 
-  it('reads nothing for another organization’s entry until asked, and then unfiltered', async () => {
+  it('reads nothing for another organization’s entry until asked, and then on the page’s own defaults', async () => {
     await render(<ui.OrgApiAccessPage entry={entry({ org_id: 'another-org' })} />)
     expect(find('[data-api-access-foreign]').textContent).toContain(
       "This link came from another organization's Billing page",
     )
     expect(pageCalls()).toEqual([])
     await click(buttonIn(find('[data-api-access-foreign]'), "Show this organization's credentials"))
-    expect(pageCalls()).toEqual([{ kind: 'all', state: 'all' }])
-    expect(listed()).toHaveLength(7)
+    expect(pageCalls()).toEqual([{ kind: 'all', state: 'active' }])
+    expect(listed()).toEqual(ACTIVE)
   })
 })
 
@@ -965,8 +987,13 @@ describe('revoking', () => {
     expect(document.querySelector('[data-modal-shell]')).toBeNull()
     expect(window.showToast).toHaveBeenCalledWith('“Sheets export script” revoked')
     expect(summaryCalls()).toHaveLength(2)
-    expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'all', period: CURRENT, cursor: '3' })
-    expect(count()).toBe('4–6')
+    expect(pageCalls().at(-1)).toEqual({
+      kind: 'all',
+      state: 'active',
+      period: CURRENT,
+      cursor: '3',
+    })
+    expect(count()).toBe('4')
   })
 
   it('gives focus to the next Revoke, else the previous one, else the line, once a revoke takes its own away', async () => {
@@ -994,14 +1021,15 @@ describe('revoking', () => {
       await click(buttonIn(find('[data-modal-shell]'), 'Revoke'))
       expect(document.querySelector('[data-modal-shell]')).toBeNull()
     }
-    // the row stays without its Revoke, so focus goes to the next row's
+    // under All the row stays without its Revoke, so focus goes to the next row's
+    await chooseState('All')
     await revoke('mcp_tokens:cursor')
     expect(row('mcp_tokens:cursor').querySelector('[data-api-credential-revoke]')).toBeNull()
     expect(document.activeElement).toBe(
       find('[data-api-credential-revoke]', row('oauth_connections:claude')),
     )
     // the Active filter drops the row, and the last one goes to the one before it
-    await click(buttonIn(find('[aria-label="State"]'), 'Active'))
+    await chooseState('Active')
     await revoke('mcp_tokens:sheets-export-script')
     expect(
       document.querySelector('[data-api-credential^="mcp_tokens:sheets-export-script:"]'),
@@ -1033,6 +1061,8 @@ describe('revoking', () => {
     ]
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     await render(<ui.OrgApiAccessPage />)
+    // every state, so the deleted key shows
+    await chooseState('All')
     const keys = [...document.querySelectorAll('[data-api-credential]')].map((r) =>
       r.getAttribute('data-api-credential'),
     )
@@ -1058,7 +1088,7 @@ describe('revoking', () => {
     revoke.blur()
     Object.assign(server.rows[CURRENT][0], { state: 'revoked', revoked_at: NOW.toISOString() })
     await click(find('[data-api-access-refresh]'))
-    expect(row('mcp_tokens:cursor').querySelector('[data-api-credential-revoke]')).toBeNull()
+    expect(document.querySelector('[data-api-credential^="mcp_tokens:cursor:"]')).toBeNull()
     expect(document.activeElement).toBe(document.body)
   })
 
@@ -1070,7 +1100,7 @@ describe('revoking', () => {
     )
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await render(<ui.OrgApiAccessPage />)
-    await click(find('[data-api-credential-revoke]', row('mcp_tokens:raycast')))
+    await click(find('[data-api-credential-revoke]', row('mcp_tokens:cursor')))
     await click(buttonIn(find('[data-modal-shell]'), 'Revoke'))
     expect(find('[data-modal-shell]').textContent).toContain("That didn't go through. Try again.")
     expect(window.showToast).not.toHaveBeenCalled()

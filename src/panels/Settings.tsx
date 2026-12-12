@@ -146,9 +146,9 @@ function SettingsScreen({
   /* The account and period Billing's View credentials opens API access on,
      as App hands Archived tasks its project. API access takes it for its
      first read and lets it go at once, and any other page drops it, so
-     opening API access again from the menu starts unfiltered. Settings
-     keeps it in its own state: the address stays settings/org-api, and a
-     reload opens the page unfiltered. */
+     opening API access again from the menu starts on its own defaults.
+     Settings keeps it in its own state: the address stays
+     settings/org-api, and a reload opens the page on its defaults. */
   const [apiEntry, setApiEntry] = useStateS<ApiAccessEntry | null>(null)
   useEffectS(() => {
     if (page !== 'org-api') setApiEntry(null)
