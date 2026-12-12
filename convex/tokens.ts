@@ -73,6 +73,7 @@ import {
 import { named, nameKey } from './lib/nameKey'
 import { allWordsMatcher } from './lib/search'
 import { logActivity } from './model/activity'
+import { forgetStagingRunUsage } from './model/stagingRunUsage'
 
 type MeCtx = MutationCtx & { me: Doc<'profiles'> }
 
@@ -302,8 +303,9 @@ export const revokeAgentKey = accessRemovalMutation({
 export const deleteAgentKey = accessRemovalMutation({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
-    const { key } = await myAgentKey(ctx, id)
+    const { key, agent } = await myAgentKey(ctx, id)
     await ctx.db.delete(key._id)
+    await forgetStagingRunUsage(ctx, { table: 'agent_keys', row: key, agent })
     return true
   },
 })
@@ -526,6 +528,7 @@ export const deleteMcpToken = authedMutation({
       throw notFound('token not found')
     }
     await ctx.db.delete(token._id)
+    await forgetStagingRunUsage(ctx, { table: 'mcp_tokens', row: token })
     return true
   },
 })
