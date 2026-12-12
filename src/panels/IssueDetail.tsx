@@ -1774,8 +1774,26 @@ function IssueDetail({
       detailsPlace.current = detailsReadingPlace(box)
     }
     remember()
+    // Content can grow without scrolling. In the tall layout the description
+    // sits inside a display: contents card, so it needs its own measurement.
+    const sizes = new ResizeObserver(remember)
+    const observe = () => {
+      sizes.disconnect()
+      sizes.observe(box)
+      for (const part of box.children) sizes.observe(part)
+      const description = box.querySelector('[data-task-description]')
+      if (description) sizes.observe(description)
+    }
+    observe()
+    // In the short layout a warning can join or leave the scrolling header.
+    const notices = compact ? new MutationObserver(observe) : null
+    notices?.observe(box, { childList: true })
     box.addEventListener('scroll', remember)
-    return () => box.removeEventListener('scroll', remember)
+    return () => {
+      box.removeEventListener('scroll', remember)
+      notices?.disconnect()
+      sizes.disconnect()
+    }
   }, [mobile, mobileTab, mobileViewport.width, mobileViewport.height])
   // Popup opens just below the section heading, left-aligned with the section
   // (AnchoredPop centers on x, so shift by half the popup width).
