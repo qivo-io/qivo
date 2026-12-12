@@ -315,6 +315,57 @@ it.each([
   expect(editorRef.current!.getText()).toBe(before)
 })
 
+it('removes selected numbers across a jump, keeping child lists and Undo', async () => {
+  const before = '400. First\n401. **Unauthorized**\n  - [x] Review\n\n403. Forbidden\n404. Last'
+  const editor = await open(before)
+  await select(editor, 'Unauthorized', 'Forbidden')
+  await click('Numbered list')
+  expect(editorRef.current!.getText()).toBe(
+    '400. First\n\n**Unauthorized**\n\n- [x] Review\n\nForbidden\n\n404. Last',
+  )
+  const { from, to } = editor.state.selection
+  expect(editor.state.doc.textBetween(from, to, '\n')).toBe('Unauthorized\nReview\nForbidden')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('removes checklist formatting when selecting all of two separate checklists', async () => {
+  const editor = await open('- [x] Plan\n\n- [ ] Ship')
+  await act(async () => {
+    editor.commands.selectAll()
+  })
+  await click('Checklist')
+  expect(editorRef.current!.getText()).toBe('Plan\n\nShip')
+})
+
+it('lifts selected child numbers across a jump without removing their parent', async () => {
+  const editor = await open('- Errors\n  400. First\n  401. Unauthorized\n  403. Forbidden\n- Last')
+  await select(editor, 'Unauthorized', 'Forbidden')
+  await click('Numbered list')
+  expect(editorRef.current!.getText()).toBe(
+    '- Errors\n  400. First\n- Unauthorized\n- Forbidden\n- Last',
+  )
+})
+
+it.each([
+  ['- Plan', 'Plan', '1. Plan\n2. Ship'],
+  ['Plan\n\nReview', 'Review', '1. Plan\n2. Review\n3. Ship'],
+])('numbers %s together with the following ordinary list', async (first, last, expected) => {
+  const editor = await open(`${first}\n\n1. Ship`)
+  await select(editor, 'Plan', last)
+  await click('Numbered list')
+  expect(editorRef.current!.getText()).toBe(expected)
+})
+
+it('keeps an ordinary list separate when adding a number after a reference', async () => {
+  const editor = await open('401. Unauthorized\n\nPayment required\n\n1. Ship')
+  await select(editor, 'Payment required')
+  await click('Numbered list')
+  expect(editorRef.current!.getText()).toBe('401. Unauthorized\n402. Payment required\n\n1. Ship')
+})
+
 it.each(['- Ship', 'Ship'])(
   'numbers %s at the cursor without renumbering later references',
   async (first) => {

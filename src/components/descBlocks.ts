@@ -201,27 +201,29 @@ const EditorTable = Table.extend({
 
 function selectedBlocks({ doc, selection: { from, to } }: Transaction, listType: NodeType) {
   const blocks: { start: number; end: number }[] = []
+  const matching: typeof blocks = []
   let hasList = false
   doc.nodesBetween(from, to, (node, pos, parent) => {
     if (node.type.name === 'table' || node.type.name === 'detailsSummary') return false
+    let target = blocks
     if (parent?.type.isInGroup('list')) {
       // When the selection starts in a child list, leave its parent alone.
       if (from >= pos + 1 + node.child(0).nodeSize) return true
       hasList = true
-      if (parent.type === listType) return false
-      const previous = blocks.at(-1)
+      if (parent.type === listType) target = matching
+      const previous = target.at(-1)
       if (previous?.end === pos) {
         previous.end += node.nodeSize
         return false
       }
     } else if (!node.isTextblock && node.type.name !== 'blockquote') return true
-    blocks.push({ start: pos, end: pos + node.nodeSize })
+    target.push({ start: pos, end: pos + node.nodeSize })
     return false
   })
   const last = blocks.at(-1)
   const beforeNumbers =
     listType.name === 'orderedList' && last && doc.resolve(last.end).nodeAfter?.type === listType
-  return hasList || beforeNumbers ? blocks : null
+  return hasList || beforeNumbers ? { blocks, matching } : null
 }
 
 function splitListAt(tr: Transaction, pos: number) {
@@ -262,8 +264,10 @@ function joinLists(tr: Transaction, pos: number, listType: NodeType) {
   const end = pos + list.nodeSize
   const next = tr.doc.resolve(end).nodeAfter
   if (next?.type !== listType || list.attrs.type !== next.attrs.type) return
-  if (listType.name === 'orderedList' && next.attrs.start !== list.attrs.start + list.childCount)
-    return
+  if (listType.name === 'orderedList') {
+    const bothStartAtOne = list.attrs.start === 1 && next.attrs.start === 1
+    if (!bothStartAtOne && next.attrs.start !== list.attrs.start + list.childCount) return
+  }
   if (canJoin(tr.doc, end)) tr.join(end)
 }
 
@@ -272,34 +276,32 @@ const toggleList: RawCommands['toggleList'] =
   (props) => {
     const { tr, state } = props
     const [targetList, targetItem, , attributes] = args
-    const { $from, from, to } = tr.selection
-    const selected = $from.nodeAfter
-    const list =
-      selected?.type.isInGroup('list') && selected.nodeSize === to - from
-        ? { node: selected, pos: from }
-        : findParentNodeClosestToPos($from, (node) => node.type.isInGroup('list'))
     const listType = getNodeType(targetList, state.schema)
     const itemType = getNodeType(targetItem, state.schema)
-    if (list?.node.type === listType && to <= list.pos + list.node.nodeSize) {
-      const range = $from.blockRange(tr.selection.$to, (node) => node === list.node)
-      if (
-        range &&
-        listType.name === 'orderedList' &&
-        (range.depth < 3 || !$from.node(range.depth - 2).type.isInGroup('list'))
-      ) {
-        if (props.dispatch) {
-          closeHistory(tr)
-          unwrapItems(tr, range)
-          tr.scrollIntoView()
-        }
-        return true
+    const selected = selectedBlocks(tr, listType)
+    if (!selected) return coreCommands.toggleList(...args)(props)
+    const { blocks, matching } = selected
+    if (!blocks.length) {
+      const first = tr.doc.resolve(matching[0].start)
+      const nested = first.depth >= 3 && first.node(-2).type.isInGroup('list')
+      if (nested) {
+        if (tr.selection.to <= first.after()) return coreCommands.toggleList(...args)(props)
+        // A parent item cannot contain a second paragraph. Lift only trailing
+        // groups that the outer list can accept without changing their type.
+        if (first.node(-1).type !== itemType || matching.at(-1)!.end + 1 !== first.end(-1))
+          return false
       }
-      return coreCommands.toggleList(...args)(props)
+      if (!props.dispatch) return true
+      closeHistory(tr)
+      for (const { start, end } of matching.reverse()) {
+        const range = tr.doc.resolve(start).blockRange(tr.doc.resolve(end))!
+        if (nested) tr.lift(range, range.depth - 2)
+        else unwrapItems(tr, range)
+      }
+      tr.scrollIntoView()
+      return true
     }
 
-    const blocks = selectedBlocks(tr, listType)
-    if (!blocks) return coreCommands.toggleList(...args)(props)
-    if (!blocks.length) return false
     if (!props.dispatch) return true
     closeHistory(tr)
     const originalSize = tr.doc.content.size
