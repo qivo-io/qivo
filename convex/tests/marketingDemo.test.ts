@@ -346,7 +346,7 @@ describe('marketing demo provisioning', () => {
       t.mutation(provisionRef, {
         ...TARGET,
         credential_set_id: CREDENTIAL_SET,
-        password_hashes: { ...HASHES, ben: 'invalid' },
+        password_hashes: { ...HASHES, ingrid: 'invalid' },
       }),
       'bad_request',
       /invalid password hash/,
