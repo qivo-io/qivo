@@ -33,22 +33,6 @@
   min-width: 0;
   min-height: 0;
 }
-/* The populated Board already reserves the browser's scrollbar space on
-   its header and lanes. Reserve it once at the same level on other pages. */
-.planner-shell
-  :is(
-    .overview-view,
-    .inbox-layout,
-    .mobile-task-list,
-    .mobile-roadmap-agenda,
-    [data-project-directory],
-    [data-project-chooser],
-    [data-roadmap-root] > .roadmap-view,
-    [data-board-root]:has(> .qivo-empty-state),
-    [data-workspace-view]:has(> [data-kept-content] > .qivo-empty-state)
-  ) {
-  scrollbar-gutter: stable;
-}
 .planner-shell
   :where(
     [data-kept-content],
@@ -112,6 +96,19 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
   font-weight: 600;
 }
 @media not all and (max-width: 760px) {
+  /* Match the scrollbar space the populated Board reserves on its header and lanes. */
+  .planner-shell
+    :is(
+      .overview-view,
+      .inbox-layout,
+      [data-project-directory],
+      [data-project-chooser],
+      [data-roadmap-root] > .roadmap-view,
+      [data-board-root]:has(> .qivo-empty-state),
+      [data-workspace-view]:has(> [data-kept-content] > .qivo-empty-state)
+    ) {
+    scrollbar-gutter: stable;
+  }
   /* Match Roadmap's 24px space below Team. Keep this outside the scrolling
      content so tall panels and Board's pinned feet stop above the window. */
   .workspace-shell {
@@ -134,10 +131,24 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
   }
 }
 @media (max-width: 760px) {
+  /* A non-overlay scrollbar fits inside the right inset of a full-width phone page. */
+  .planner-shell
+    :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory], .overview-view) {
+    scrollbar-width: thin;
+  }
+  .planner-shell :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory]) {
+    padding-inline-end: 0;
+  }
+  .planner-shell :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory]) > * {
+    max-width: calc(100vw - 2 * var(--mobile-content-inset));
+  }
+  .planner-shell :is(.pov-page, [data-sync-page] > div) {
+    padding-inline-end: max(0px, calc(100% - 100vw + var(--mobile-content-inset)));
+  }
   .planner-shell [data-overview-root] > :is(.qivo-empty-state, .mobile-task-empty) {
     align-self: stretch;
-    width: auto;
-    margin-inline: var(--mobile-content-inset);
+    width: calc(100vw - 2 * var(--mobile-content-inset));
+    margin: var(--mobile-content-inset) 0 24px var(--mobile-content-inset);
   }
   .workspace-shell {
     grid-template-columns: minmax(0, 1fr);
