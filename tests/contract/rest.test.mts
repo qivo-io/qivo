@@ -151,7 +151,7 @@ describe('routing and mount', () => {
   test('GET /v1/projects/{ref}/users returns the project-scoped reporter roster', async () => {
     const res = await call('GET', '/v1/projects/ELEC/users')
     expect(res.status).toBe(200)
-    // a page, which Northstar's eight people fill to its end
+    // a page, which Northstar's nine people fill to its end
     const page = (await res.json()) as {
       next_cursor: string | null
       users: Record<string, unknown>[]
@@ -166,6 +166,7 @@ describe('routing and mount', () => {
       'Daniel Park': false,
       'Sofia Andersson': true,
       'Ben Carter': false,
+      'Ingrid Holm': false,
       Atlas: true,
     })
     const atlas = rows.find((u) => u.name === 'Atlas')

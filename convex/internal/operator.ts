@@ -6,6 +6,7 @@ import { internalAction, internalMutation } from '../_generated/server'
 import { deploymentEnvironment, deploymentOrigin, refuseProduction } from '../lib/deployment'
 import { cleanEmail } from '../lib/email'
 import { audit } from '../model/admin'
+import { newcomersOf } from './marketingDemo'
 import { MARKETING_DEMO, marketingId } from './marketingDemoData'
 
 const FIXTURE_NOTE = 'Private nonproduction fixture operator'
@@ -140,10 +141,12 @@ export const retireLegacyFixtures = internalMutation({
         .query('profiles')
         .withIndex('by_org', (q) => q.eq('org_id', record.org_id))
         .collect()
-      if (roster.length !== MARKETING_DEMO.people.length) {
+      const newcomers = newcomersOf(record.auth_ids)
+      if (roster.length !== MARKETING_DEMO.people.length - newcomers.length) {
         throw new Error('The legacy fixture roster changed. Review it manually before retirement.')
       }
       for (const person of MARKETING_DEMO.people) {
+        if (newcomers.includes(person)) continue
         const profileId = await marketingId('northstar-labs', `person:${person.key}`)
         const profile = roster.find((row) => row.id === profileId)
         if (!profile || profile.kind !== person.kind) {

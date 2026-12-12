@@ -12,14 +12,14 @@ declare class TextEncoder {
   encode(input: string): Uint8Array
 }
 
-export const MARKETING_DEMO_VERSION = 11
+export const MARKETING_DEMO_VERSION = 12
 
 export type DemoPerson = {
   key: string
   name: string
   initials: string
   color: string
-  role: 'admin' | 'user'
+  role: 'admin' | 'user' | 'viewer'
   kind: 'person' | 'agent'
   // Last Team sync, as a negative day offset from the anchor at
   // DEMO_SYNC_TIME. The public demo's anchor is this week's Monday, so 0 or
@@ -175,6 +175,14 @@ const people: DemoPerson[] = [
     syncDay: -3,
     favorites: ['launch'],
   },
+  {
+    key: 'ingrid',
+    name: 'Ingrid Holm',
+    initials: 'IH',
+    color: '#4D7C0F',
+    role: 'viewer',
+    kind: 'person',
+  },
   { key: 'atlas', name: 'Atlas', initials: 'AT', color: '#475569', role: 'user', kind: 'agent' },
 ]
 
@@ -189,7 +197,7 @@ const teams: DemoTeam[] = [
     key: 'cloud-launch',
     name: 'Northstar Cloud & Launch',
     lead: 'daniel',
-    members: ['nora', 'daniel', 'sofia', 'ben', 'atlas'],
+    members: ['nora', 'daniel', 'sofia', 'ben', 'ingrid', 'atlas'],
   },
 ]
 

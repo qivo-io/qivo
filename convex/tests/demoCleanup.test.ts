@@ -493,10 +493,14 @@ describe('public Northstar provisioning and bounded deletion', () => {
     expect(left.projects).toHaveLength(15)
     await expectLiveCounts(t, a.org_id!)
     expect(await expectDescriptions(t, a.org_id!)).toBe(MARKETING_DEMO.issues.length)
-    expect(left.profiles).toHaveLength(8)
+    expect(left.profiles).toHaveLength(MARKETING_DEMO.people.length)
     expect(left.profiles.filter((p) => p.auth_user_id)).toHaveLength(1)
     expect(left.profiles.find((p) => p.auth_user_id)?.name).toBe('Nora Berg')
-    expect(left.profiles.every((p) => p.sample_avatar && !p.avatar_storage_id)).toBe(true)
+    expect(left.profiles.every((p) => !p.avatar_storage_id)).toBe(true)
+    // every person but Ingrid, who has no portrait, shows a bundled sample
+    expect(left.profiles.filter((p) => !p.sample_avatar).map((p) => p.name)).toEqual([
+      'Ingrid Holm',
+    ])
     expect(left.profiles.find((p) => p.kind === 'agent')?.email).toBeUndefined()
     const rightIds = new Set(
       [...right.tasks, ...right.projects, ...right.profiles].map((r) => r.id),

@@ -576,7 +576,7 @@ describe('write trip (modern leg, qva key — creates only what it deletes)', ()
 
     // Agents discover only valid destination-project users, with the
     // assignment-specific restriction stated separately.
-    // Northstar's eight people fit one page, so its cursor is null
+    // Northstar's nine people fit one page, so its cursor is null
     const projectPage = JSON.parse(
       await callTool('list_project_users', { project: 'SENS' }, 8),
     ) as {
@@ -600,6 +600,7 @@ describe('write trip (modern leg, qva key — creates only what it deletes)', ()
       'Daniel Park': false,
       'Sofia Andersson': true,
       'Ben Carter': false,
+      'Ingrid Holm': false,
       Atlas: true,
     })
     const creator = projectUsers.find((user) => user.name === 'Atlas')

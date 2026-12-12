@@ -66,6 +66,9 @@ export const SAMPLE_AVATARS = [
 ] as const
 export type SampleAvatar = (typeof SAMPLE_AVATARS)[number]
 
+export const isSampleAvatar = (key: string): key is SampleAvatar =>
+  (SAMPLE_AVATARS as readonly string[]).includes(key)
+
 /** The current UTC Monday, independent of the visitor's clock or timezone. */
 export function demoMonday(now: number): string {
   const day = new Date(now)
@@ -860,7 +863,7 @@ async function createPublicDemoOrg(
       kind: person.kind,
       active: true,
       created_at: now,
-      sample_avatar: person.key as SampleAvatar,
+      ...(isSampleAvatar(person.key) ? { sample_avatar: person.key } : {}),
       ...(person.kind === 'person'
         ? {
             email:

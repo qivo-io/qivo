@@ -65,12 +65,17 @@ function weeksOf(i: (typeof issues)[number]): { start?: number; end?: number } {
 }
 
 describe('the versioned Northstar marketing scenario', () => {
-  it('keeps the agreed organization, project mix and sole administrator', () => {
-    expect(MARKETING_DEMO_VERSION).toBe(11)
-    expect(people).toHaveLength(8)
+  it('keeps the agreed organization, project mix, sole administrator and one human Viewer', () => {
+    expect(MARKETING_DEMO_VERSION).toBe(12)
+    expect(people).toHaveLength(9)
     expect(people.filter((person) => person.role === 'admin').map((person) => person.key)).toEqual([
       'nora',
     ])
+    // the follower drive (scripts/follower-smoke.mjs) checks a Viewer's
+    // rights only when the fixture holds one who can sign in
+    expect(people.filter((person) => person.role === 'viewer').map((p) => [p.key, p.kind])).toEqual(
+      [['ingrid', 'person']],
+    )
     expect(people.filter((person) => person.kind === 'agent').map((person) => person.key)).toEqual([
       'atlas',
     ])
@@ -111,9 +116,10 @@ describe('the versioned Northstar marketing scenario', () => {
     expect(byName.at(-1)).toBe('Pilot & Launch')
   })
 
-  it('stamps most humans with a past Team sync and leaves the demo login and the agent without one', () => {
+  it('stamps most humans with a past Team sync and leaves the demo login, the Viewer and the agent without one', () => {
     expect(people.filter((person) => person.syncDay === undefined).map((p) => p.key)).toEqual([
       'nora',
+      'ingrid',
       'atlas',
     ])
     const days = people.flatMap((person) => (person.syncDay === undefined ? [] : [person.syncDay]))
@@ -156,6 +162,10 @@ describe('the versioned Northstar marketing scenario', () => {
   it('has two independently led teams with shared and exclusive members', () => {
     expect(teams).toHaveLength(2)
     expect(teams.map((team) => team.lead)).toEqual(['leo', 'daniel'])
+    // the seed writes the leads straight to the table, and the app never
+    // lets a Viewer lead a team
+    for (const team of teams)
+      expect(people.find((person) => person.key === team.lead)?.role, team.key).not.toBe('viewer')
     expect(teams.map((team) => team.name)).toEqual([
       'Northstar Hardware',
       'Northstar Cloud & Launch',
@@ -272,12 +282,14 @@ describe('the versioned Northstar marketing scenario', () => {
       people.map((person) => person.color),
     )
     const parents = new Set(issues.map((issue) => issue.parent).filter(Boolean))
-    // Edit access to the task's project: admin, the root's lead or its team.
+    // Edit access to the task's project: admin, the root's lead or its team,
+    // which a Viewer's role caps at Viewer.
     const canHoldWork = (personKey: string, issue: (typeof issues)[number]) => {
       const person = people.find((candidate) => candidate.key === personKey)!
       const project = projectByKey.get(issue.project)!
       const root = project.parent ? projectByKey.get(project.parent)! : project
       const team = root.team ? teams.find((candidate) => candidate.key === root.team) : undefined
+      if (person.role === 'viewer') return false
       return (
         person.role === 'admin' ||
         root.lead === person.key ||
@@ -289,6 +301,11 @@ describe('the versioned Northstar marketing scenario', () => {
     for (const project of projects) {
       expect(project.code).toMatch(/^[A-Z0-9]{1,5}$/)
       expect(peopleKeys.has(project.lead)).toBe(true)
+      // the seed writes the leads straight to the table, and the app never
+      // lets a Viewer lead a project (model/people.ts assertViewerLeadsNothing)
+      expect(people.find((person) => person.key === project.lead)?.role, project.key).not.toBe(
+        'viewer',
+      )
       if (project.parent) {
         expect(projectByKey.has(project.parent)).toBe(true)
         expect(projectByKey.get(project.parent)?.parent).toBeUndefined()

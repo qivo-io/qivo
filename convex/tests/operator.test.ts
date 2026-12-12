@@ -3,11 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { components, internal } from '../_generated/api'
 import authSchema from '../betterAuth/schema'
 import { INSPECT_READ } from '../internal/marketingDemo'
+import { MARKETING_DEMO } from '../internal/marketingDemoData'
 import { REMOVAL_BUDGET } from '../model/cascade'
 import { newT, type T, withOrg } from './helpers.setup'
 
 const SITE = 'https://preview.qivo.io'
 const HASH = `${'a'.repeat(32)}:${'b'.repeat(128)}`
+// a hash for each login the dataset provisions
+const HASHES = Object.fromEntries(
+  MARKETING_DEMO.people.filter((p) => p.kind === 'person').map((p) => [p.key, HASH]),
+)
 const EMAIL = 'private-operator@example.test'
 const newAuthT = () => {
   const t = newT()
@@ -89,9 +94,7 @@ describe('legacy fixture retirement', () => {
     const result = await t.mutation(internal.internal.marketingDemo.provision, {
       expected_site_url: SITE,
       credential_set_id: '00000000-0000-4000-8000-000000000000',
-      password_hashes: Object.fromEntries(
-        ['nora', 'leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben'].map((key) => [key, HASH]),
-      ),
+      password_hashes: HASHES,
     })
     return result
   }
@@ -111,7 +114,7 @@ describe('legacy fixture retirement', () => {
     }
     const tasks = await t.run((ctx) => ctx.db.query('issues').collect())
     expect(tasks.length).toBeGreaterThan(0)
-    expect(await retire(t)).toMatchObject({ dry_run: true, accounts: 7, profiles: 8 })
+    expect(await retire(t)).toMatchObject({ dry_run: true, accounts: 8, profiles: 9 })
     // a pending contract credential of a fixture seat stays retired
     const pending = await t.mutation(internal.machine.testing.mintCredential, {
       email: 'nora@demo.qivo.io',
@@ -134,6 +137,34 @@ describe('legacy fixture retirement', () => {
     ).toEqual({ activated: 0 })
     await retire(t, false)
     expect(await t.run((ctx) => ctx.db.query('issues').collect())).toEqual(tasks)
+  })
+
+  it('retires a legacy roster provisioned before a person joined the dataset', async () => {
+    const t = newAuthT()
+    await legacyRoster(t)
+    // the roster as a release before Ingrid provisioned it, with no seat,
+    // login or receipt entry of hers
+    const ingrid = await findUser(t, 'ingrid@demo.qivo.io')
+    await t.run(async (ctx) => {
+      const seat = await ctx.db
+        .query('profiles')
+        .withIndex('by_auth', (q) => q.eq('auth_user_id', ingrid._id))
+        .unique()
+      await ctx.db.delete(seat!._id)
+      await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+        input: { model: 'account', where: [{ field: 'userId', value: ingrid._id }] },
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+      await ctx.runMutation(components.betterAuth.adapter.deleteOne, {
+        input: { model: 'user', where: [{ field: '_id', value: ingrid._id }] },
+      })
+      const receipt = (await ctx.db.query('marketing_demo').unique())!
+      const { ingrid: _, ...auth_ids } = receipt.auth_ids
+      await ctx.db.patch(receipt._id, { auth_ids })
+    })
+    expect(await retire(t)).toMatchObject({ dry_run: true, accounts: 7, profiles: 8 })
+    await retire(t, false)
+    expect(await findUser(t, 'nora@demo.qivo.io')).toMatchObject({ banned: true })
   })
 
   it('refuses retirement when a fixture identity also owns a seat outside its fixture', async () => {
@@ -312,9 +343,7 @@ describe('Northstar wipe', () => {
     const { org_id } = await t.mutation(internal.internal.marketingDemo.provision, {
       expected_site_url: SITE,
       credential_set_id: '00000000-0000-4000-8000-000000000000',
-      password_hashes: Object.fromEntries(
-        ['nora', 'leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben'].map((key) => [key, HASH]),
-      ),
+      password_hashes: HASHES,
     })
     await seed(t)
     const seeded = await orgRows(t, org_id)

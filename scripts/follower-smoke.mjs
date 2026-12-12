@@ -189,7 +189,13 @@ try {
           search: person.name,
           cursor: null,
         })
-        if (batch?.state === 'ready' && batch.rows.some((row) => row.id === person.id))
+        const offered = batch?.state === 'ready' && batch.rows.some((row) => row.id === person.id)
+        // Northstar's Viewer reads every project through her team, so an Add
+        // list without her is at fault, where an ordinary account may lack
+        // access to the task
+        if (!offered && person.org_role === 'viewer')
+          throw new Error("The Add list does not offer Northstar's Viewer account")
+        if (offered)
           available.push({
             key: account.key,
             id: person.id,

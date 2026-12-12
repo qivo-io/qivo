@@ -520,7 +520,7 @@ async function setup(options) {
   // profiles has a session for every person in it, its agent aside
   const seeded = []
   const known = new Set(made.map((person) => person.key))
-  for (const key of ['leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben']) {
+  for (const key of ['leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben', 'ingrid']) {
     if (known.has(key)) continue
     const login = await component(admin, 'adapter:findOne', {
       model: 'user',

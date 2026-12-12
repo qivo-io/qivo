@@ -371,8 +371,8 @@ describe('private, persistent credentials', () => {
     const first = loadCredentials(cwd, DEV_TARGET, { create: true })
     const second = loadCredentials(cwd, DEV_TARGET, { create: true })
     expect(second).toEqual(first)
-    expect(first.value.accounts).toHaveLength(7)
-    expect(new Set(first.value.accounts.map((account) => account.password)).size).toBe(7)
+    expect(first.value.accounts).toHaveLength(8)
+    expect(new Set(first.value.accounts.map((account) => account.password)).size).toBe(8)
     expect(
       first.value.accounts.every(
         (account) => account.password.length >= 43 && account.email.endsWith('@demo.qivo.io'),
@@ -380,6 +380,19 @@ describe('private, persistent credentials', () => {
     ).toBe(true)
     expect(statSync(first.path).mode & 0o777).toBe(0o600)
     expect(statSync(dirname(first.path)).mode & 0o777).toBe(0o700)
+  })
+
+  it('loads a file written before Ingrid joined the dataset, but not one that lacks anyone else', () => {
+    const cwd = folder()
+    const credentials = loadCredentials(cwd, DEV_TARGET, { create: true })
+    const without = (key) => ({
+      ...credentials.value,
+      accounts: credentials.value.accounts.filter((account) => account.key !== key),
+    })
+    writeFileSync(credentials.path, JSON.stringify(without('ingrid')))
+    expect(loadCredentials(cwd, DEV_TARGET).value).toEqual(without('ingrid'))
+    writeFileSync(credentials.path, JSON.stringify(without('leo')))
+    expect(() => loadCredentials(cwd, DEV_TARGET)).toThrow(/invalid or belongs/)
   })
 
   it('never creates substitute passwords for an already provisioned demo', () => {
@@ -485,7 +498,7 @@ describe('resumable seed execution', () => {
         calls.push({ name, args })
         if (name === 'provision') {
           expect(existsSync(credentialsPath(cwd, DEV_TARGET))).toBe(true)
-          expect(Object.keys(args.password_hashes)).toHaveLength(7)
+          expect(Object.keys(args.password_hashes)).toHaveLength(8)
           expect(
             Object.values(args.password_hashes).every((hash) => hash.startsWith('hash:')),
           ).toBe(true)
@@ -562,6 +575,106 @@ describe('resumable seed execution', () => {
       client.mutation.mock.calls[0][1].credential_set_id,
     )
     expect(credentials.value.credential_set_id).not.toBe('another-clone-created-these-logins')
+  })
+
+  it("adds a newcomer's login on reset of a demo provisioned before them, saving the password first and before any wipe", async () => {
+    const cwd = folder()
+    const created = loadCredentials(cwd, DEV_TARGET, { create: true }).value
+    const old = {
+      ...created,
+      accounts: created.accounts.filter((account) => account.key !== 'ingrid'),
+    }
+    writeFileSync(credentialsPath(cwd, DEV_TARGET), JSON.stringify(old))
+    let provisioned = false
+    const calls = []
+    const client = {
+      setAdminAuth: vi.fn(),
+      query: vi.fn(async (reference) => {
+        calls.push(getFunctionName(reference))
+        return {
+          state: 'ready',
+          org_id: 'northstar-org',
+          credential_set_id: old.credential_set_id,
+          people: [
+            ...PERSON_KEYS.map((key) => ({
+              key,
+              avatar_storage_id: 'existing',
+              provisioned: true,
+            })),
+            { key: 'ingrid', name: 'Ingrid Holm', provisioned },
+          ],
+        }
+      }),
+      mutation: vi.fn(async (reference, args) => {
+        const name = getFunctionName(reference)
+        calls.push(name === 'internal/marketingDemo:apply' ? args.mode : name)
+        if (name === 'internal/marketingDemo:provision') {
+          const saved = loadCredentials(cwd, DEV_TARGET).value
+          expect(saved.accounts.filter((account) => account.key !== 'ingrid')).toEqual(old.accounts)
+          const ingrid = saved.accounts.find((account) => account.key === 'ingrid')
+          expect(args.password_hashes).toEqual({ ingrid: `hash:${ingrid.password}` })
+          provisioned = true
+          return { credential_set_id: old.credential_set_id }
+        }
+        return name === 'deletedItems:purgeOrg' ? { done: true } : null
+      }),
+    }
+    await runMarketingDemo(['reset', '--dev', '--confirm', 'northstar-labs'], {
+      cwd,
+      env: DEV_ENV,
+      now: NOW,
+      clientFactory: () => client,
+      hash: async (password) => `hash:${password}`,
+      log: vi.fn(),
+    })
+    expect(calls.filter((name) => name !== 'internal/marketingDemo:inspect')).toEqual([
+      'internal/marketingDemo:provision',
+      'internal/marketingDemo:checkReserved',
+      'deletedItems:purgeOrg',
+      'wipe',
+      'seed',
+    ])
+    expect(loadCredentials(cwd, DEV_TARGET).value.accounts.map((a) => a.key)).toEqual([
+      ...old.accounts.map((account) => account.key),
+      'ingrid',
+    ])
+    expect(statSync(credentialsPath(cwd, DEV_TARGET)).mode & 0o777).toBe(0o600)
+  })
+
+  it('provisions a demo that does not exist yet from a file saved before a newcomer, adding their account first', async () => {
+    const cwd = folder()
+    writeAvatars(cwd)
+    const created = loadCredentials(cwd, DEV_TARGET, { create: true }).value
+    const old = {
+      ...created,
+      accounts: created.accounts.filter((account) => account.key !== 'ingrid'),
+    }
+    writeFileSync(credentialsPath(cwd, DEV_TARGET), JSON.stringify(old))
+    let sent
+    const client = {
+      setAdminAuth: vi.fn(),
+      query: vi.fn(async () => ({ state: 'absent', counts: { users: 0 } })),
+      mutation: vi.fn(async (_reference, args) => {
+        sent = args.password_hashes
+        return { state: 'empty', credential_set_id: 'stops-the-run-here' }
+      }),
+    }
+    await expect(
+      runMarketingDemo(['seed', '--dev'], {
+        cwd,
+        env: DEV_ENV,
+        clientFactory: () => client,
+        hash: async (password) => `hash:${password}`,
+        log: vi.fn(),
+        upload: vi.fn(),
+      }),
+    ).rejects.toThrow(/does not match the demo login receipt/)
+    const saved = loadCredentials(cwd, DEV_TARGET).value
+    expect(saved.accounts.slice(0, -1)).toEqual(old.accounts)
+    expect(saved.accounts.at(-1).key).toBe('ingrid')
+    expect(sent).toEqual(
+      Object.fromEntries(saved.accounts.map(({ key, password }) => [key, `hash:${password}`])),
+    )
   })
 
   it('checks an existing credential stash against the server receipt before resetting work', async () => {
