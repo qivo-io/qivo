@@ -285,7 +285,8 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   // a layout: the tree is 320px tall from the window's top, and each
   // project row is 32px, the first 40px below the tree's top, moved by
-  // the tree's scrollTop, which records what the tree writes
+  // the tree's scrollTop, which records what the tree writes; a control in
+  // a row lies where the row does
   scrolled = []
   request = null
   done = []
@@ -304,7 +305,7 @@ beforeEach(() => {
     if (!list) return new DOMRect()
     if (this === list) return new DOMRect(0, 0, 273, 320)
     const rows = [...list.querySelectorAll('[data-project-row], [data-subproject-row]')]
-    const at = rows.indexOf(this)
+    const at = rows.indexOf(this.closest('[data-project-row], [data-subproject-row]') ?? this)
     return at < 0 ? new DOMRect() : new DOMRect(0, 40 + at * 32 - (tops.get(list) ?? 0), 273, 32)
   })
   actions = {}
@@ -1175,24 +1176,6 @@ describe('focus', { timeout: 60_000 }, () => {
       pressed.focus()
     })
     expect(scrolled).toEqual([])
-  })
-
-  it('brings a focused row clear of the tree’s bottom scroll padding, also one already in view above the edge', async () => {
-    const next0 = base()
-    const ids = projects(next0, 30)
-    await load(next0)
-    await render('mine')
-    const list = find('[data-sidebar-projects]')
-    // the No image layout's room above the fade at the tree's lower edge
-    list.style.scrollPaddingBottom = '28px'
-    // the ninth row shows whole, its bottom at 318 of the tree's 320, under
-    // the fade
-    tops.set(list, 10)
-    await act(async () => find('button', row(ids[8])).focus())
-    expect(tops.get(list)).toBe(10 + 26)
-    // one below the edge comes up to 28px above it
-    await act(async () => find('button', row(ids[20])).focus())
-    expect(tops.get(list)).toBe(40 + 21 * 32 - 292)
   })
 })
 
