@@ -285,8 +285,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   // a layout: the tree is 320px tall from the window's top, and each
   // project row is 32px, the first 40px below the tree's top, moved by
-  // the tree's scrollTop, which records what the tree writes; a control in
-  // a row lies where the row does
+  // the tree's scrollTop, which records what the tree writes
   scrolled = []
   request = null
   done = []
@@ -305,7 +304,7 @@ beforeEach(() => {
     if (!list) return new DOMRect()
     if (this === list) return new DOMRect(0, 0, 273, 320)
     const rows = [...list.querySelectorAll('[data-project-row], [data-subproject-row]')]
-    const at = rows.indexOf(this.closest('[data-project-row], [data-subproject-row]') ?? this)
+    const at = rows.indexOf(this)
     return at < 0 ? new DOMRect() : new DOMRect(0, 40 + at * 32 - (tops.get(list) ?? 0), 273, 32)
   })
   actions = {}
@@ -1176,6 +1175,29 @@ describe('focus', { timeout: 60_000 }, () => {
       pressed.focus()
     })
     expect(scrolled).toEqual([])
+  })
+
+  it('brings the whole row of a focused control into the tree’s view, also where the control shows whole in a row the tree’s top cuts', async () => {
+    const next0 = base()
+    const ids = projects(next0, 30)
+    await load(next0)
+    await render('mine')
+    const list = find('[data-sidebar-projects]')
+    // the tenth row wraps onto three lines, 96px, with its … button, 24px,
+    // in its middle, and the tree shows it from 20px below its top
+    const tall = row(ids[9])
+    const menu = find('[data-row-menu]', tall)
+    const at = 40 + 9 * 32
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      const scrolledBy = tops.get(list) ?? 0
+      if (this === list) return new DOMRect(0, 0, 273, 320)
+      if (this === tall) return new DOMRect(0, at - scrolledBy, 273, 96)
+      if (this === menu) return new DOMRect(240, at - scrolledBy + 36, 24, 24)
+      return new DOMRect()
+    })
+    tops.set(list, at + 20)
+    await act(async () => menu.focus())
+    expect(tops.get(list)).toBe(at)
   })
 })
 

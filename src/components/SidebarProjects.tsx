@@ -67,14 +67,14 @@
      Retry.
    - The tree scrolls without a visible scrollbar (styles/appearance.css).
      A control in it that takes focus by anything but a press inside the
-     tree scrolls into its view, and the rail's, above their bottom scroll
-     padding (MoreBelow): the No image layout fades the edge that cuts the
-     tree while more of it lies below (styles/flat.css), the tree's own or,
-     in a window short enough that the rail scrolls, the rail's. Load more
-     gives focus to the first new row only for the batch the person's press
-     asked for; the tree's own loads, as its end scrolls into view or the
-     scope rule reads on, never move focus, also after a pressed batch
-     landed.
+     tree scrolls into its view, and the rail's, with the whole row that
+     holds it, above their bottom scroll padding (MoreBelow): the No image
+     layout fades the edge that cuts the tree while more of it lies below
+     (styles/flat.css), the tree's own or, in a window short enough that
+     the rail scrolls, the rail's. Load more gives focus to the first new
+     row only for the batch the person's press asked for; the tree's own
+     loads, as its end scrolls into view or the scope rule reads on, never
+     move focus, also after a pressed batch landed.
    - App asks for focus on a row once the tree shows it (FocusRow), as
      after a create whose row comes with the server's answer, and holds
      the request itself (App.tsx focusRow), so a tree mounted again never
@@ -188,6 +188,8 @@ function passedTop(rows: readonly NavPageRow[], name: string, id: string) {
   const last = rows.at(-1)
   return last?.favorite === false && after(last, name, id)
 }
+
+const TREE_ROW = '[data-project-row], [data-subproject-row]'
 
 /** Scrolls the tree `list` so `row` shows in it, and then the rail around
     it where the rail scrolls too, as in a window too short for it
@@ -556,11 +558,11 @@ export function SidebarProjects({
           }}
           onAll={() => actions.openProjects()}
         />
-        <MoreBelow />
+        <MoreBelow row={TREE_ROW} />
       </div>
       {/* the rail's, which scrolls as a whole in a short window: it marks the
          rail while the rail's lower edge cuts the tree */}
-      <MoreBelow />
+      <MoreBelow row={TREE_ROW} />
     </>
   )
 }

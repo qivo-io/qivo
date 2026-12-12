@@ -1,6 +1,7 @@
+import { useCallback } from 'react'
 import { intoView } from '../lib/intoView'
 
-function watchEnd(end: HTMLElement | null) {
+function watchEnd(end: HTMLElement | null, row: string | undefined) {
   const scroller = end?.parentElement
   if (!scroller) return undefined
   /* A press moves focus as the default action of its mousedown, in the
@@ -14,8 +15,10 @@ function watchEnd(end: HTMLElement | null) {
     })
   }
   const focus = (event: FocusEvent) => {
-    if (!pressed && event.target instanceof Element && event.target !== scroller)
-      intoView(scroller, event.target)
+    const target = event.target
+    if (pressed || !(target instanceof Element) || target === scroller) return
+    const holder = row ? target.closest(row) : null
+    intoView(scroller, holder && scroller.contains(holder) ? holder : target)
   }
   scroller.addEventListener('mousedown', press, true)
   scroller.addEventListener('focusin', focus)
@@ -52,11 +55,16 @@ function watchEnd(end: HTMLElement | null) {
  *
  * A control that takes focus in the scroller, by anything but a press there,
  * scrolls whole into its view above its bottom scroll padding, which keeps
- * it clear of the fade. Firefox's own scroll on focus leaves a control it
- * counts as in view where it is, also inside that padding.
+ * it clear of the fade, or the row that holds it does, where `row`, a
+ * selector, matches one in the scroller. Firefox's own scroll on focus
+ * leaves a control it counts as in view where it is, also inside that
+ * padding.
  */
-export function MoreBelow() {
+export function MoreBelow({ row }: { row?: string }) {
+  // a new ref each render would make React drop the watch, and the mark
+  // with it, and start them again
+  const watch = useCallback((end: HTMLElement | null) => watchEnd(end, row), [row])
   // a span, so a list's rules for its last div, such as Settings' menu's
   // (settings-layout.css), still find that div
-  return <span ref={watchEnd} className="block" />
+  return <span ref={watch} className="block" />
 }
