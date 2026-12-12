@@ -63,11 +63,11 @@ function watchEnd(end: HTMLElement | null, row: string | undefined) {
  * its content changes length.
  *
  * A control that takes focus in the scroller, by anything but a press there,
- * scrolls whole into its view above its bottom scroll padding, which keeps
- * it clear of the fade, or the row that holds it does, where `row`, a
- * selector, matches one in the scroller. Firefox's own scroll on focus
- * leaves a control it counts as in view where it is, also inside that
- * padding.
+ * scrolls whole into its view between its top and bottom scroll padding,
+ * which keeps its focus ring whole and clear of the fade, or the row that
+ * holds it does, where `row`, a selector, matches one in the scroller.
+ * Firefox's own scroll on focus leaves a control it counts as in view where
+ * it is, also inside that padding.
  */
 export function MoreBelow({ row }: { row?: string }) {
   // a new ref each render would make React drop the watch, and the mark
