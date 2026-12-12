@@ -23,6 +23,7 @@ import {
 import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { canJoin, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
 import { MAX_DEPTH } from '../lib/md'
+import { isSingleLineParagraph } from './descPaste'
 import { toast } from './imgActions'
 
 const Details = Node.create({
@@ -406,16 +407,14 @@ function pasteListBlocks(tr: Transaction, content: Fragment) {
   const paragraph = $from.parent.type
   const atEnd = $to.pos === $to.end()
   if (!first?.isBlock) return false
-  if (
-    content.childCount === 1 &&
-    (first.type === paragraph || (first.type.isInGroup('list') && atEnd && $from.parentOffset))
-  )
+  if (content.childCount === 1 && first.type.isInGroup('list') && atEnd && $from.parentOffset)
     return false
   while (depth > 2 && $from.node(depth - 2).type.isInGroup('list')) depth -= 2
   const nested = depth < $from.depth - 2
   const standalone = !nested && $from.node(-1).childCount === 1
+  const canMerge = standalone && isSingleLineParagraph(first)
   closeHistory(tr)
-  if (standalone && !$from.parentOffset && atEnd && first.type !== paragraph) {
+  if (standalone && !$from.parentOffset && atEnd && !canMerge) {
     const range = $from.blockRange($to, (node) => node.type.isInGroup('list'))!
     unwrapItems(tr, range)
     const pos = tr.selection.$from.before()
@@ -426,10 +425,9 @@ function pasteListBlocks(tr: Transaction, content: Fragment) {
 
   // An item holds one paragraph. A continuation can follow the pasted
   // blocks only if it won't move past children or nested siblings.
-  const before = !nested && !$from.parentOffset && !atEnd
+  const before = !nested && !$from.parentOffset && !atEnd && (empty || standalone)
   const edge = before ? $from.before(depth + 1) : $from.after(depth + 1)
-  const merge =
-    first.type === paragraph && !before && (!empty || !$from.parentOffset || (standalone && !atEnd))
+  const merge = canMerge && !before && (!empty || !$from.parentOffset || !atEnd)
   const split = standalone && !before && !atEnd
   tr.replaceWith($from.pos, split ? $to.end() : $to.pos, merge ? first.content : Fragment.empty)
   let blocks = merge ? content.cut(first.nodeSize) : content

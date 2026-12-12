@@ -499,16 +499,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         addInputRules() {
           return [markInputRule({ find: boldStar, type: this.type })]
         },
-        addPasteRules() {
-          return []
-        },
       }),
       Italic.extend({
         addInputRules() {
           return [markInputRule({ find: italicStar, type: this.type })]
-        },
-        addPasteRules() {
-          return []
         },
       }),
       Strike,
@@ -593,6 +587,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const editor = useEditor(
     {
       extensions,
+      enablePasteRules: false,
       content: initialDoc,
       onBeforeCreate: ({ editor }) => {
         if (!restored) return

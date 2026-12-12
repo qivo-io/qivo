@@ -31,8 +31,9 @@ Choose **Add a description…** on an empty task or the pencil beside
 same formatting row. You can paste Markdown, use the buttons or type
 shortcuts for headings, lists, quotes and code. Formatting
 keys include Ctrl/Cmd+B/I/U/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
-Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph. Click
-a link while editing to open, edit or remove it.
+Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph. Include
+`https://` or `http://` when pasting a web address to make it a link.
+Click a link while editing to open, edit or remove it.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web
   page or Markdown. The first row contains the headings. Click a cell to
@@ -47,9 +48,11 @@ a link while editing to open, edit or remove it.
   with two spaces. Use `0.` to start at zero or start each line with
   `1.` for automatic numbering. A jump from `401.` to `403.` starts a
   new list at 403, so both numbers survive a save.
-- Paste one Markdown list at the end of an item's text to nest the list
-  under it. A heading, a table or several blocks pasted there go after
-  the top-level item and its children. The next item keeps its number.
+- When you paste one line of plain text into a list item, Qivo ignores
+  line breaks at either end. Paste a Markdown list at the end of the
+  item's text to nest it. A heading, table, paragraph with line breaks
+  or several blocks pasted there go after the top-level item and its
+  children. The next item keeps its number.
 - **Insert → Divider** adds a horizontal line (`---`).
 - Write a task ID such as `QN-123` to link to that task in the same
   organization. The link appears when reading. Use inline code to show a

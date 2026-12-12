@@ -1,4 +1,4 @@
-import { Fragment, type ResolvedPos, Slice } from '@tiptap/pm/model'
+import { Fragment, type Node as PMNode, type ResolvedPos, Slice } from '@tiptap/pm/model'
 import { MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
 import { astToDoc } from './descDoc'
 
@@ -30,11 +30,11 @@ export function clipboardText(text: string, context: ResolvedPos): Slice {
   const blocks = table ? [table] : parseMd(text)
   const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
   if (!blocks.length || paragraph?.children.every((node) => node.t === 'text')) {
-    const paragraphs = (inList ? text.replace(/[\r\n]+$/, '') : text)
-      .split(/(?:\r\n?|\n)+/)
-      .map((line) =>
-        schema.nodes.paragraph.create(null, line ? schema.text(line, context.marks()) : null),
-      )
+    const lines = text.split(/[\r\n]+/)
+    const plain = inList ? [lines.filter((line) => line.trim()).join(' ') || lines.join('')] : lines
+    const paragraphs = plain.map((line) =>
+      schema.nodes.paragraph.create(null, line ? schema.text(line, context.marks()) : null),
+    )
     return new Slice(Fragment.fromArray(paragraphs), 1, 1)
   }
   const doc = schema.nodeFromJSON(astToDoc(blocks))
@@ -44,17 +44,26 @@ export function clipboardText(text: string, context: ResolvedPos): Slice {
   return paragraph ? new Slice(doc.content, 1, 1) : new Slice(doc.content, 0, 0)
 }
 
+export function isSingleLineParagraph(node: PMNode) {
+  return (
+    node.type.name === 'paragraph' &&
+    node.children.every((child) => child.type.name !== 'hardBreak' && !child.text?.includes('\n'))
+  )
+}
+
 // ProseMirror reopens the edges after clipboardTextParser. In a list item,
 // the nearest place for a block may be outside the item's paragraph.
 export function keepMarkdownBlocks(slice: Slice, context: ResolvedPos): Slice {
   const { content, openStart, openEnd } = slice
-  if (content.firstChild?.type === context.doc.type)
-    return new Slice(content.firstChild.content, 0, 0)
+  const first = content.firstChild
+  if (first?.type === context.doc.type) return new Slice(first.content, 0, 0)
   if (!openStart && !openEnd) return slice
-  if (content.childCount === 1 && content.firstChild?.type.name === 'paragraph') return slice
   const inList = context.depth >= 2 && context.node(-2).type.isInGroup('list')
-  if (inList && content.firstChild?.isBlock && content.firstChild.type.name !== 'paragraph')
-    return new Slice(content, 0, 0)
+  if (inList && first?.isBlock)
+    return content.childCount === 1 && isSingleLineParagraph(first)
+      ? slice
+      : new Slice(content, 0, 0)
+  if (content.childCount === 1 && first?.type.name === 'paragraph') return slice
   if (context.depth) {
     const index = context.index(-1)
     if (!context.node(-1).canReplace(index, index, content)) return slice

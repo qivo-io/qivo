@@ -58,12 +58,17 @@ async function click(label: string) {
   await act(async () => control.click())
 }
 
+function paragraphStart(editor: Editor, text: string) {
+  const paragraph = [...container.querySelectorAll('p')].find((p) => p.textContent === text)!
+  return editor.view.posAtDOM(paragraph, 0)
+}
+
 async function select(editor: Editor, first: string, last = first) {
-  const paragraphs = [...container.querySelectorAll('p')]
-  const pos = (text: string) =>
-    editor.view.posAtDOM(paragraphs.find((p) => p.textContent === text)!, 0)
   await act(async () => {
-    editor.commands.setTextSelection({ from: pos(first), to: pos(last) + last.length })
+    editor.commands.setTextSelection({
+      from: paragraphStart(editor, first),
+      to: paragraphStart(editor, last) + last.length,
+    })
   })
 }
 
@@ -141,17 +146,40 @@ it.each([
   expect(editorRef.current!.getText()).toBe(before)
 })
 
-it('keeps a copied line ending in a newline in the current item without adding a bullet', async () => {
-  const editor = await open('7. Plan\n  - [x] Review\n8. Ship')
+it.each([' Deploy\r\n', '\r\n Deploy', '\n \n Deploy\n  \n'])(
+  'keeps one copied line %j in the current item with its children',
+  async (line) => {
+    const editor = await open('7. Plan\n  - [x] Review\n8. Ship')
+    await act(async () => {
+      editor.commands.setTextSelection(editor.view.posAtDOM(container.querySelector('li p')!, 1))
+      paste(line)
+    })
+    expect(editorRef.current!.getText()).toBe('7. Plan Deploy\n  - [x] Review\n8. Ship')
+  },
+)
+
+it('preserves the next numbered link when a pasted heading splits the list', async () => {
+  const link = '[example.com](https://example.com/docs)'
+  const editor = await open(`401. Payment\n402. ${link}`)
   await act(async () => {
-    editor.commands.setTextSelection(editor.view.posAtDOM(container.querySelector('li p')!, 1))
-    paste(' Deploy\r\n')
+    editor.commands.setTextSelection(paragraphStart(editor, 'Payment') + 3)
+    paste('# Notes')
   })
-  expect(editorRef.current!.getText()).toBe('7. Plan Deploy\n  - [x] Review\n8. Ship')
+  expect(editorRef.current!.getText()).toBe(`401. Pay\n\n# Notes\n\nment\n\n402. ${link}`)
+})
+
+it('keeps a pasted link destination even when its label is a domain', async () => {
+  const editor = await open('See')
+  await act(async () => {
+    editor.commands.focus('end')
+    paste(' [example.com](https://example.com/docs) today')
+  })
+  expect(editorRef.current!.getText()).toBe('See [example.com](https://example.com/docs) today')
 })
 
 it.each([
   ['Intro\n\nOther', 'PayIntro\n\nOtherment'],
+  ['Intro\nNext', 'Pay\n\nIntro\nNextment'],
   ['Intro\n\n# Notes', 'PayIntro\n\n# Notes\n\nment'],
   ['- [x] Review', 'Pay\n\n- [x] Review\n\nment'],
 ])(
@@ -180,6 +208,13 @@ it('replaces selected item text with pasted paragraphs without leaving an empty 
   expect(editorRef.current!.getText()).toBe('401. First\n402. Replacement\n\nMore\n\n403. Third')
 })
 
+it('keeps a multiline paragraph outside the list when replacing an item', async () => {
+  const editor = await open('401. First\n402. Second\n403. Third')
+  await select(editor, 'Second')
+  await act(async () => paste('Intro\nNext\n\nOther'))
+  expect(editorRef.current!.getText()).toBe('401. First\n\nIntro\nNext\n\nOther\n\n403. Third')
+})
+
 it('replaces a selected line with a heading while keeping the next number', async () => {
   const editor = await open('401. First\n402. Second\n403. Third')
   await select(editor, 'Second')
@@ -199,6 +234,31 @@ it('keeps the end of a nested item before its siblings on a block paste', async 
     '7. Plan\n  - [x] Review\n  - [ ] Test\n\n# Notes\n\n8. Ship',
   )
 })
+
+it.each([
+  ['Review', 0, 0, 'Plan', 'Review'],
+  ['Plan', 0, 2, 'an', 'Review'],
+  ['Plan', 1, 3, 'Pn', 'Review'],
+  ['Review', 3, 6, 'Plan', 'Rev'],
+])(
+  'keeps pasted paragraphs together after the children when replacing %s from %i to %i',
+  async (item, from, to, parent, child) => {
+    const before = '7. Plan\n  - [x] Review\n  - [ ] Test\n8. Ship'
+    const editor = await open(before)
+    const start = paragraphStart(editor, item)
+    await act(async () => {
+      editor.commands.setTextSelection({ from: start + from, to: start + to })
+      paste('Intro\n\nOther')
+    })
+    expect(editorRef.current!.getText()).toBe(
+      `7. ${parent}\n  - [x] ${child}\n  - [ ] Test\n\nIntro\n\nOther\n\n8. Ship`,
+    )
+    await act(async () => {
+      editor.commands.undo()
+    })
+    expect(editorRef.current!.getText()).toBe(before)
+  },
+)
 
 it('keeps divider markers in a table cell and inserts a divider below the table', async () => {
   const editor = await open('| Item | Cost |\n| --- | --- |\n|  | 5 |')
