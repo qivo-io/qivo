@@ -66,11 +66,19 @@ returns your user and organization role, the organization's calendar
 settings, its upload limit per file, whether you may create projects,
 whether billing has paused changes, and what this credential may do:
 
-- `credential.access` is `write` when the credential can make changes and
-  `read` when it can only read. Do not plan changes with a read-only
-  credential. A person chooses a personal token's access and optional expiry
-  when creating it, and neither can change. If the work needs changes, ask
-  for a new token created with **Allow changes**.
+- `credential.access` is `write` or `read`. A read-only credential can
+  still manage its own event subscriptions. If the credential is read-only
+  and the work requires write access, check `credential.kind` and tell the
+  person what you need.
+  - For `oauth`, have the client request `qivo:read` and `qivo:write`. If
+    authorization rejects `qivo:write` with `invalid_scope`, have the client
+    register again with both scopes and restart authorization. Ask the
+    person to approve a new connection with **Allow changes** on.
+  - For `personal_token`, ask the person to create a new token with
+    **Allow changes** on. A token's access and optional expiry are fixed
+    when the person creates it.
+  - For `agent_key`, ask an organization admin to make the agent an active
+    **Standard user**. The same key follows the agent's role.
 - `billing.read_only: true` means changes are refused until an
   organization admin restores billing, or while the organization waits for
   its deletion; `billing.reason` says which. An organization admin can still
@@ -749,10 +757,9 @@ OAuth approval gets HTTP 403 `insufficient_scope`. A personal token without
 change access gets `this credential can only read` on MCP and REST, and the
 key of an agent whose organization role is Viewer gets `this agent is a
 Viewer and can only read`. Reading and managing its own event subscriptions
-still work. If the
-user's task needs additional access, use the client's OAuth
-approval flow to request it; approval still cannot exceed the person's
-current project permissions.
+still work. If a read-only credential blocks the requested change, follow
+the steps for its kind in [Learn who you are](#learn-who-you-are). No
+credential grants more than its user's current project permissions.
 
 Task links use `https://qivo.io/app/<org-slug>/tasks/qn-<number>`; a project board
 uses `/app/<org-slug>/board/p/<project-number>`. Use the actual organization
