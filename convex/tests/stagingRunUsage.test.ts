@@ -220,6 +220,22 @@ describe('deleting staging check credentials', () => {
     expect(await total(t, f, SEPTEMBER)).toBe(4)
   })
 
+  it('clears only test calls when removing an agent with keys still attached', async () => {
+    const t = newT()
+    const f = await northstar(t)
+    const run = await f.agent(`${TAG} Standard agent`)
+    const ordinary = await f.agent('Release bot')
+    for (const agent of [run, ordinary]) {
+      const key = await createKey(t, f, f.nora, agent, 'Default key')
+      await call(t, 'agent_keys', key)
+      await as(t, f.nora).mutation(api.profiles.remove, { org_id: f.orgId, id: agent.id })
+      expect(await t.run((ctx) => byId(ctx, 'agent_keys', key))).toBeNull()
+    }
+    expect(await usage(t)).toEqual([[ordinary.id, 'Default key', SEPTEMBER, 1]])
+    expect(await accounts(t)).toEqual([[ordinary.id, SEPTEMBER, 1]])
+    expect(await total(t, f, SEPTEMBER)).toBe(1)
+  })
+
   it('removes live and revoked connections from usage and keeps earlier history', async () => {
     const t = newT()
     const f = await northstar(t)
