@@ -25,11 +25,12 @@ function spreadsheet(text: string): MdBlock | null {
 
 export function clipboardText(text: string, context: ResolvedPos): Slice {
   const schema = context.doc.type.schema
+  const inList = context.depth >= 2 && context.node(-2).type.isInGroup('list')
   const table = spreadsheet(text)
   const blocks = table ? [table] : parseMd(text)
   const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
   if (!blocks.length || paragraph?.children.every((node) => node.t === 'text')) {
-    const paragraphs = text
+    const paragraphs = (inList ? text.replace(/[\r\n]+$/, '') : text)
       .split(/(?:\r\n?|\n)+/)
       .map((line) =>
         schema.nodes.paragraph.create(null, line ? schema.text(line, context.marks()) : null),
@@ -39,8 +40,7 @@ export function clipboardText(text: string, context: ResolvedPos): Slice {
   const doc = schema.nodeFromJSON(astToDoc(blocks))
   // Keep the document wrapper until transformPasted. Otherwise ProseMirror
   // can fit a second paragraph into a list item by turning it into a bullet.
-  if (doc.childCount > 1 && context.depth >= 2 && context.node(-2).type.isInGroup('list'))
-    return new Slice(Fragment.from(doc), 1, 1)
+  if (doc.childCount > 1 && inList) return new Slice(Fragment.from(doc), 1, 1)
   return paragraph ? new Slice(doc.content, 1, 1) : new Slice(doc.content, 0, 0)
 }
 
@@ -53,7 +53,8 @@ export function keepMarkdownBlocks(slice: Slice, context: ResolvedPos): Slice {
   if (!openStart && !openEnd) return slice
   if (content.childCount === 1 && content.firstChild?.type.name === 'paragraph') return slice
   const inList = context.depth >= 2 && context.node(-2).type.isInGroup('list')
-  if (inList && content.firstChild?.isBlock) return new Slice(content, 0, 0)
+  if (inList && content.firstChild?.isBlock && content.firstChild.type.name !== 'paragraph')
+    return new Slice(content, 0, 0)
   if (context.depth) {
     const index = context.index(-1)
     if (!context.node(-1).canReplace(index, index, content)) return slice

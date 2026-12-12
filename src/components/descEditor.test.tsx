@@ -121,22 +121,84 @@ it.each([
   expect(editorRef.current!.getText()).toBe(expected)
 })
 
-it.each(['# Notes', 'Intro\n\n# Notes', 'Intro\n\n```sh\nnpm i\n```', 'Intro\n\nOther'])(
-  'keeps children and numbering when pasting %s after a list item',
-  async (block) => {
-    const before = '7. Plan\n  - [x] Review\n8. Ship'
+it.each([
+  '# Notes',
+  'Intro\n\n# Notes',
+  'Intro\n\n```sh\nnpm i\n```',
+  'Intro\n\nOther',
+  '401. Unauthorized\n\n403. Forbidden',
+])('keeps children and numbering when pasting %s after a list item', async (block) => {
+  const before = '7. Plan\n  - [x] Review\n8. Ship'
+  const editor = await open(before)
+  await act(async () => {
+    editor.commands.setTextSelection(editor.view.posAtDOM(container.querySelector('li p')!, 1))
+    paste(block)
+  })
+  expect(editorRef.current!.getText()).toBe(`7. Plan\n  - [x] Review\n\n${block}\n\n8. Ship`)
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('keeps a copied line ending in a newline in the current item without adding a bullet', async () => {
+  const editor = await open('7. Plan\n  - [x] Review\n8. Ship')
+  await act(async () => {
+    editor.commands.setTextSelection(editor.view.posAtDOM(container.querySelector('li p')!, 1))
+    paste(' Deploy\r\n')
+  })
+  expect(editorRef.current!.getText()).toBe('7. Plan Deploy\n  - [x] Review\n8. Ship')
+})
+
+it.each([
+  ['Intro\n\nOther', 'PayIntro\n\nOtherment'],
+  ['Intro\n\n# Notes', 'PayIntro\n\n# Notes\n\nment'],
+  ['- [x] Review', 'Pay\n\n- [x] Review\n\nment'],
+])(
+  'keeps both sides of the caret and later numbers when pasting %s inside an item',
+  async (block, result) => {
+    const before = '401. Unauthorized\n402. Payment\n403. Forbidden'
     const editor = await open(before)
     await act(async () => {
-      editor.commands.setTextSelection(editor.view.posAtDOM(container.querySelector('li p')!, 1))
+      editor.commands.setTextSelection(
+        editor.view.posAtDOM(container.querySelectorAll('li p')[1], 0) + 3,
+      )
       paste(block)
     })
-    expect(editorRef.current!.getText()).toBe(`7. Plan\n  - [x] Review\n\n${block}\n\n8. Ship`)
+    expect(editorRef.current!.getText()).toBe(`401. Unauthorized\n402. ${result}\n\n403. Forbidden`)
     await act(async () => {
       editor.commands.undo()
     })
     expect(editorRef.current!.getText()).toBe(before)
   },
 )
+
+it('replaces selected item text with pasted paragraphs without leaving an empty number', async () => {
+  const editor = await open('401. First\n402. Second\n403. Third')
+  await select(editor, 'Second')
+  await act(async () => paste('Replacement\n\nMore'))
+  expect(editorRef.current!.getText()).toBe('401. First\n402. Replacement\n\nMore\n\n403. Third')
+})
+
+it('replaces a selected line with a heading while keeping the next number', async () => {
+  const editor = await open('401. First\n402. Second\n403. Third')
+  await select(editor, 'Second')
+  await act(async () => paste('# Title'))
+  expect(editorRef.current!.getText()).toBe('401. First\n\n# Title\n\n403. Third')
+})
+
+it('keeps the end of a nested item before its siblings on a block paste', async () => {
+  const editor = await open('7. Plan\n  - [x] Review\n  - [ ] Test\n8. Ship')
+  await act(async () => {
+    editor.commands.setTextSelection(
+      editor.view.posAtDOM(container.querySelector('li li p')!, 0) + 3,
+    )
+    paste('# Notes')
+  })
+  expect(editorRef.current!.getText()).toBe(
+    '7. Plan\n  - [x] Review\n  - [ ] Test\n\n# Notes\n\n8. Ship',
+  )
+})
 
 it('keeps divider markers in a table cell and inserts a divider below the table', async () => {
   const editor = await open('| Item | Cost |\n| --- | --- |\n|  | 5 |')

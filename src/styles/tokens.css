@@ -1310,11 +1310,9 @@ textarea {
    paints a ground. In a capped field (.descfield-capped) the TEXT is the
    scroll box: it scrolls between the two rows and clips at their edges, so a
    line never passes behind a button and the rows carry no background at all,
-   in Canvas as in the solid themes. The row wraps, never nowrap: it is as
-   wide as the field, and an unwrapped overflow would buy a horizontal
-   scrollbar rather than a clean clip. Not chrome: no border and no rule under
-   it, since #65 took the rules out of this window, the .descfield outline is
-   already the box, and 8px of space is the parting. */
+   in Canvas as in the solid themes. In a capped field, wrapping the buttons
+   can leave no room for text. The field outline and 8px gap separate the
+   row from the text without another border. */
 .mdwrap {
   position: relative;
   display: flex;

@@ -47,6 +47,9 @@ a link while editing to open, edit or remove it.
   with two spaces. Use `0.` to start at zero or start each line with
   `1.` for automatic numbering. A jump from `401.` to `403.` starts a
   new list at 403, so both numbers survive a save.
+- Paste one Markdown list at the end of an item's text to nest the list
+  under it. A heading, a table or several blocks pasted there go after
+  the top-level item and its children. The next item keeps its number.
 - **Insert → Divider** adds a horizontal line (`---`).
 - Write a task ID such as `QN-123` to link to that task in the same
   organization. The link appears when reading. Use inline code to show a
