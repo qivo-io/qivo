@@ -500,8 +500,8 @@ describe('the projects figure', { timeout: 60_000 }, () => {
   it('loads 200 top-level projects 25 at a time on Load more and as the marker comes into view, one read a batch, and stops at a lowered bound', async () => {
     // IntersectionObserver reports the marker where the layout puts it,
     // out of view below 25 rows until a scroll. The marker's observer
-    // watches against the window; the tree's end (MoreBelow) is watched
-    // against the tree.
+    // watches against the window; MoreBelow's, at the tree's end and right
+    // after the tree, against the tree and the rail.
     const markers: ((seen: boolean) => void)[] = []
     vi.stubGlobal(
       'IntersectionObserver',
@@ -1193,5 +1193,46 @@ describe('focus', { timeout: 60_000 }, () => {
     // one below the edge comes up to 28px above it
     await act(async () => find('button', row(ids[20])).focus())
     expect(tops.get(list)).toBe(40 + 21 * 32 - 292)
+  })
+})
+
+describe('the rail', { timeout: 60_000 }, () => {
+  it('marks the rail that holds the tree while the rail’s lower edge cuts the tree', async () => {
+    // IntersectionObserver reports a watched element where the layout puts
+    // it: here the end of the tree, watched against the rail
+    const watched = new Map<Element, { root: unknown; report: (inView: boolean) => void }>()
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        root: unknown
+        receive: (entries: { isIntersecting: boolean }[]) => void
+        constructor(
+          receive: (entries: { isIntersecting: boolean }[]) => void,
+          options?: IntersectionObserverInit,
+        ) {
+          this.receive = receive
+          this.root = options?.root
+        }
+        observe(target: Element) {
+          watched.set(target, {
+            root: this.root,
+            report: (inView) => this.receive([{ isIntersecting: inView }]),
+          })
+        }
+        disconnect() {}
+      },
+    )
+    const next0 = base()
+    projects(next0, 12)
+    await load(next0)
+    await render('mine')
+    const list = find('[data-sidebar-projects]')
+    const rail = list.parentElement
+    const end = list.nextElementSibling && watched.get(list.nextElementSibling)
+    expect(end?.root).toBe(rail)
+    act(() => end?.report(false))
+    expect(rail?.hasAttribute('data-more-below')).toBe(true)
+    act(() => end?.report(true))
+    expect(rail?.hasAttribute('data-more-below')).toBe(false)
   })
 })

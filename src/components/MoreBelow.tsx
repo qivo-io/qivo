@@ -18,12 +18,14 @@ function watchEnd(end: HTMLElement | null) {
 }
 
 /**
- * An empty element for the end of a scroller's content, last in it. While
- * more than 1px of the scroller's content lies below its lower edge, the
- * scroller carries `data-more-below` (styles/flat.css fades that edge).
- * Nothing runs as the scroller scrolls: the browser reports only when the
- * end enters or leaves the view, also as the scroller resizes or its
- * content changes length.
+ * An empty element where a list in a scroller ends: last in the scroller's
+ * content, or right after a list the scroller holds among other rows,
+ * where what follows it is shorter than the scroller's view, so that out of
+ * view means below. While it lies more than 1px below the scroller's lower
+ * edge, the scroller carries `data-more-below` (styles/flat.css fades that
+ * edge). Nothing runs as the scroller scrolls: the browser reports only
+ * when the end enters or leaves the view, also as the scroller resizes or
+ * its content changes length.
  */
 export function MoreBelow() {
   // a span, so a list's rules for its last div, such as Settings' menu's

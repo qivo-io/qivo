@@ -68,11 +68,13 @@
    - The tree scrolls without a visible scrollbar (styles/appearance.css),
      and a row that takes focus by anything but a press inside the tree
      scrolls into its view, as a Tab focus does by itself, above its bottom
-     scroll padding: the No image layout fades the tree's lower edge while
-     more lies below it (MoreBelow, styles/flat.css). Load more gives
-     focus to the first new row only for the batch the person's press asked
-     for; the tree's own loads, as its end scrolls into view or the scope
-     rule reads on, never move focus, also after a pressed batch landed.
+     scroll padding: the No image layout fades the edge that cuts the tree
+     while more of it lies below (MoreBelow, styles/flat.css), the tree's
+     own or, in a window short enough that the rail scrolls, the rail's.
+     Load more gives focus to the first new row only for the batch the
+     person's press asked for; the tree's own loads, as its end scrolls into
+     view or the scope rule reads on, never move focus, also after a pressed
+     batch landed.
    - App asks for focus on a row once the tree shows it (FocusRow), as
      after a create whose row comes with the server's answer, and holds
      the request itself (App.tsx focusRow), so a tree mounted again never
@@ -585,6 +587,9 @@ export function SidebarProjects({
         />
         <MoreBelow />
       </div>
+      {/* the rail's, which scrolls as a whole in a short window: it marks the
+         rail while the rail's lower edge cuts the tree */}
+      <MoreBelow />
     </>
   )
 }
