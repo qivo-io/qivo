@@ -39,6 +39,7 @@ export type AppearanceSettings = {
   /** whether the Roadmap gives Done tasks no row (Hide Done in Roadmap) */
   roadmap_hide_done: boolean
   inbox_filters?: Doc<'account_appearance'>['inbox_filters']
+  collapse_code_blocks: boolean
   custom_image: null | {
     id: string
     name: string
@@ -71,6 +72,7 @@ export async function appearanceSettings(
     image_source: settings?.image_source ?? 'daily',
     roadmap_hide_done: settings?.roadmap_hide_done !== false,
     ...(settings?.inbox_filters && { inbox_filters: settings.inbox_filters }),
+    collapse_code_blocks: settings?.collapse_code_blocks ?? true,
     custom_image:
       image && image.auth_user_id === authId
         ? {

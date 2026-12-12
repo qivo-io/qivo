@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
+
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act } from 'react'
@@ -9,6 +9,7 @@ import { LIMITS } from '../../convex/lib/limits'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
 import type { Row } from '../store/rows'
+import { editorOf } from './taskEditor.setup'
 
 /* The comment composer and the thread's failed state in the task window, on
    the real store and the real editor. Comment writes and the threadComments
@@ -163,19 +164,6 @@ async function open() {
 
 /* The open edit-in-place editor, or null. */
 const editing = () => document.querySelector('[role="textbox"][aria-label="Edit comment"]')
-/* The editor labelled `label`, once its lazy module has loaded. The first
-   load can take seconds on a busy worker, past waitFor's 1 s default. */
-function editorOf(label: string) {
-  return vi.waitFor(
-    () => {
-      const selector = `[role="textbox"][aria-label="${label}"]`
-      const found = document.querySelector<TiptapEditorHTMLElement>(selector)?.editor
-      if (!found) throw new Error(`missing the ${label} editor`)
-      return found
-    },
-    { timeout: 10_000 },
-  )
-}
 function button(name: string) {
   const found = [...document.querySelectorAll('button')].find((b) => b.textContent === name)
   if (!(found instanceof HTMLButtonElement)) throw new Error(`missing ${name}`)

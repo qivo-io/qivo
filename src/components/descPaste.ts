@@ -1,0 +1,89 @@
+import { Fragment, type ResolvedPos, Slice } from '@tiptap/pm/model'
+import { MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
+import { astToDoc } from './descDoc'
+
+function spreadsheet(text: string): MdBlock | null {
+  if (!text.includes('\t') || text.length > MAX_PARSE) return null
+  const rows: MdInline[][][] = []
+  const input = text.replace(/\r\n?/g, '\n').replace(/\n$/, '')
+  const field = /"((?:[^"]|"")*)"(?=[\t\n]|$)|[^\t\n]*/y
+  let row: MdInline[][] = []
+  for (let i = 0; i <= input.length; ) {
+    field.lastIndex = i
+    const match = field.exec(input)
+    if (!match) return null
+    const value = match[1] === undefined ? match[0] : match[1].replaceAll('""', '"')
+    row.push(value ? [{ t: 'text', text: value.replaceAll('\n', ' ') }] : [])
+    i = field.lastIndex + 1
+    if (input[i - 1] === '\t') continue
+    if (row.length < 2 || (rows.length && row.length !== rows[0].length)) return null
+    rows.push(row)
+    row = []
+  }
+  return { t: 'table', rows, align: rows[0].map(() => null) }
+}
+
+export function clipboardText(text: string, context: ResolvedPos): Slice {
+  const schema = context.doc.type.schema
+  const table = spreadsheet(text)
+  const blocks = table ? [table] : parseMd(text)
+  const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
+  if (!blocks.length || paragraph?.children.every((node) => node.t === 'text')) {
+    const paragraphs = text
+      .split(/(?:\r\n?|\n)+/)
+      .map((line) =>
+        schema.nodes.paragraph.create(null, line ? schema.text(line, context.marks()) : null),
+      )
+    return new Slice(Fragment.fromArray(paragraphs), 1, 1)
+  }
+  const content = schema.nodeFromJSON(astToDoc(blocks)).content
+  return paragraph ? new Slice(content, 1, 1) : new Slice(content, 0, 0)
+}
+
+function expandCells(table: HTMLTableElement) {
+  const rows = [...table.rows]
+  const occupiedUntil: number[] = []
+  const blank = () => table.ownerDocument.createElement('td')
+  for (const [index, row] of rows.entries()) {
+    const cells: HTMLTableCellElement[] = []
+    for (const cell of row.cells) {
+      while (occupiedUntil[cells.length] > index) cells.push(blank())
+      if ((cells.length + cell.colSpan) * rows.length > MAX_PARSE) {
+        table.replaceWith(
+          ...rows.map((source) => {
+            const p = table.ownerDocument.createElement('p')
+            for (const original of source.cells) p.append(...original.childNodes, ' ')
+            return p
+          }),
+        )
+        return
+      }
+      for (let i = 0; i < cell.colSpan; i++) {
+        occupiedUntil[cells.length] = index + (cell.rowSpan || rows.length)
+        cells.push(i === 0 ? cell : blank())
+      }
+      cell.removeAttribute('colspan')
+      cell.removeAttribute('rowspan')
+    }
+    while (occupiedUntil[cells.length] > index) cells.push(blank())
+    row.replaceChildren(...cells)
+  }
+}
+
+export function clipboardHTML(html: string): string {
+  if (!/<(?:table|details)\b/i.test(html)) return html
+  const body = document.implementation.createHTMLDocument().body
+  body.innerHTML = html
+  for (const code of body.querySelectorAll('details.md-code')) {
+    const block = code.querySelector('pre')
+    if (block) code.replaceWith(block)
+  }
+  for (const table of body.querySelectorAll('table')) expandCells(table)
+  for (const cell of body.querySelectorAll('th,td')) {
+    cell.removeAttribute('colwidth')
+    for (const block of cell.querySelectorAll('p, div')) {
+      block.replaceWith(...block.childNodes, block.nextSibling ? ' ' : '')
+    }
+  }
+  return body.innerHTML
+}

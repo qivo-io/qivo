@@ -9,6 +9,12 @@ const ID = '0b7d6f4e-1c2a-4d3b-9e8f-7a6b5c4d3e2f'
 const image = { t: 'image', alt: 'shot', src: `att:${ID}` } as const
 
 describe('description image references', () => {
+  it('checks attachments in summaries, cells and nested items, skipping fenced examples', () => {
+    const text =
+      '<details><summary>![a](att:one)</summary>\n| ![b](att:two) |\n| --- |\n\n- top\n  - [x] ![c](att:three)\n\n```c++\n![d](att:four)\n```\n</details>'
+    expect(shownImages(text)).toEqual(new Set(['one', 'two', 'three']))
+  })
+
   it('reads the images the app shows, and keeps every image any att: names', () => {
     for (const text of [
       `![shot](att:${ID})`,

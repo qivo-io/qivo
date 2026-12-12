@@ -23,6 +23,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { hasTooltip } from '@/lib/passEscapeOn'
+import { useLatest } from '@/lib/useLatest'
 import { cn } from '@/lib/utils'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
 import { LIMITS, MIB } from '../../convex/lib/limits'
@@ -1434,6 +1435,7 @@ const CommentRow = memo(function CommentRow({
   locked = false,
   editing,
   onEdit,
+  onOpenTask,
   age,
 }: {
   c: CommentVM
@@ -1446,6 +1448,7 @@ const CommentRow = memo(function CommentRow({
   locked?: boolean
   editing: boolean
   onEdit: (id: string | null) => void
+  onOpenTask: (handle: string) => void
   context: StoreVersion
   /** the comment's age, P.fmtAgo of its time */
   age: string
@@ -1519,7 +1522,7 @@ const CommentRow = memo(function CommentRow({
         </div>
         {editing ? (
           <div className="descfield [margin-top:3px]">
-            <EditorSlot fallback={<Markdown text={c.body} />}>
+            <EditorSlot fallback={<Markdown text={c.body} orgId={org} onOpenTask={onOpenTask} />}>
               <DescEditor
                 issueKey={null}
                 org={org}
@@ -1537,7 +1540,14 @@ const CommentRow = memo(function CommentRow({
           </div>
         ) : (
           <div className="[margin-top:3px]">
-            <Markdown text={c.body} />
+            <Markdown
+              text={c.body}
+              orgId={org}
+              onOpenTask={onOpenTask}
+              onChecklistChange={
+                canEdit ? (body) => void P.updateComment(c.id, body, { seen: c.body }) : undefined
+              }
+            />
           </div>
         )}
       </div>
@@ -1715,6 +1725,9 @@ function IssueDetail({
   // the description discloses only in the embedded pane; the floating window
   // pins it open, which is what discussion-first means there
   const [descOpen, setDescOpen] = useStateID(!embedded)
+  const [editingDescription, setEditingDescription] = useStateID(false)
+  const editDescriptionButton = useRefID<HTMLButtonElement>(null)
+  const openTaskLink = useLatest(onOpen)
   // …and either half can be lifted out into a window of its own, for reading
   // (or writing) a lot of text without the rest of the task around it. Only
   // one at a time: they are two views of the same column, and stacking them
@@ -1728,7 +1741,11 @@ function IssueDetail({
   const focusWindow = useUnsentScope()
   const openFocus = (which: 'desc' | 'activity') =>
     closeOrAsk([which === 'desc' ? descColumn : activityColumn], () => setFocus(which))
-  const closeFocus = () => closeOrAsk([focusWindow], () => setFocus(null))
+  const closeFocus = () =>
+    closeOrAsk([focusWindow], () => {
+      if (focus === 'desc') setEditingDescription(false)
+      setFocus(null)
+    })
   // the window this one counts its unsent text in (App's task window)
   const windowScope = useContextID(UnsentScopeContext)
   /** Closes the window after its task was archived or deleted, without the
@@ -1836,6 +1853,7 @@ function IssueDetail({
     setCopiedReason(null)
     setActFilter('comments')
     setEditingComment(null)
+    setEditingDescription(false)
     setDescOpen(!embedded)
     setFocus(null)
     setMobileTab('activity')
@@ -3128,18 +3146,7 @@ function IssueDetail({
               : '32vh',
         }
       : { flex: 1, minHeight: 0 }
-    return answerEditorOn ? (
-      // always-mounted, editable in place; while the editor chunk loads the
-      // same content renders through Markdown, and both share the .md styles
-      // so the swap is seamless. The border (solid twin of the attachments
-      // drop zone) marks it as an input; drafts persist only through the
-      // editor's Save bar. The cap scrolls INSIDE that border — the text
-      // does, between the formatting row and the Save bar (.descfield-capped);
-      // the composer below has always capped itself that way, and this one
-      // didn't: on an outer wrapper the field's own bottom edge scrolled out
-      // of view, leaving its two side borders hanging cut off with nothing
-      // closing them. The Activity rule underneath used to hide that; since
-      // deviation #65 there is no rule, so the box has to close itself.
+    return answerEditorOn && (editingDescription || descriptionTooLong) ? (
       <div
         ref={descWrapRef}
         className="descfield descfield-capped"
@@ -3153,7 +3160,9 @@ function IssueDetail({
         <EditorSlot
           fallback={
             <div className="[min-height:104px]">
-              {it.description ? <Markdown text={it.description} /> : null}
+              {it.description ? (
+                <Markdown text={it.description} orgId={it.org} onOpenTask={openTaskLink} />
+              ) : null}
             </div>
           }
         >
@@ -3168,17 +3177,48 @@ function IssueDetail({
             org={it.org}
             task={it.uuid}
             value={it.description || ''}
+            autoFocus
+            onCloseDescription={() => {
+              setEditingDescription(false)
+              requestAnimationFrame(() => {
+                if (document.activeElement === document.body)
+                  restoreFocus(editDescriptionButton.current)
+              })
+            }}
           />
         </EditorSlot>
       </div>
     ) : it.description ? (
-      // a viewer's copy has no field border to close, so the cap stays on the
-      // wrapper here, and the text scrolls inside it, as in the field, rather
-      // than over Activity; descWrapRef rides whichever of the two is
-      // mounted, which is what the per-issue scroll reset resets
       <div ref={descWrapRef} style={box} className="overflow-y-auto overscroll-contain">
-        <Markdown text={it.description} />
+        <Markdown
+          key={it.uuid}
+          text={it.description}
+          orgId={it.org}
+          onOpenTask={openTaskLink}
+          onChecklistChange={
+            canEdit
+              ? (description) =>
+                  void P.updateIssue(
+                    it.id,
+                    { description },
+                    { seen: { description: it.description } },
+                  )
+              : undefined
+          }
+        />
       </div>
+    ) : answerEditorOn ? (
+      <Button
+        ref={editDescriptionButton}
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-ml-2 self-start text-text-3"
+        onClick={() => setEditingDescription(true)}
+        aria-label="Edit description"
+      >
+        Add a description…
+      </Button>
     ) : (
       <div className="[font-size:var(--fs-sm)] [color:var(--text-3)] [font-style:italic]">
         No description.
@@ -3232,6 +3272,7 @@ function IssueDetail({
                   locked={archived}
                   editing={editingComment === s.id}
                   onEdit={setEditingComment}
+                  onOpenTask={openTaskLink}
                   context={P.contextVersion}
                   age={P.fmtAgo(s.c.ts)}
                 />
@@ -3354,6 +3395,24 @@ function IssueDetail({
       <Icon name="externalLink" size={16} />
     </Button>
   )
+  const descriptionTooLong = (it?.description?.length ?? 0) > LIMITS.description.max
+  const editDescription = answerEditorOn &&
+    it.description &&
+    !descriptionTooLong &&
+    !editingDescription && (
+      <Button
+        ref={editDescriptionButton}
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="w-control-sm h-control-sm shrink-0"
+        onClick={() => setEditingDescription(true)}
+        aria-label="Edit description"
+        title="Edit description"
+      >
+        <Icon name="pen" size={16} />
+      </Button>
+    )
   const actSeg = (
     <Seg
       height={24}
@@ -4050,7 +4109,10 @@ function IssueDetail({
                           onClick={() =>
                             descOpen
                               ? // collapsing drops the editor and any draft in it
-                                closeOrAsk([descColumn], () => setDescOpen(false))
+                                closeOrAsk([descColumn], () => {
+                                  setEditingDescription(false)
+                                  setDescOpen(false)
+                                })
                               : setDescOpen(true)
                           }
                           className="flex h-8 items-center gap-2 text-left border-none bg-transparent px-2 py-0 -mx-2 rounded-sm cursor-pointer text-text-3"
@@ -4075,10 +4137,12 @@ function IssueDetail({
                             />
                           </span>
                         </Button>
+                        {descOpen && focus !== 'desc' && editDescription}
                         {focusBtn('desc', 'description', 'data-desc-popout')}
                       </div>
                     ) : (
                       <SectionHead icon="page" label="Description" inlineAction>
+                        {focus !== 'desc' && editDescription}
                         {focusBtn('desc', 'description', 'data-desc-popout')}
                       </SectionHead>
                     )}
@@ -4809,7 +4873,9 @@ function IssueDetail({
         <FocusWindow name="Description" onClose={closeFocus} scope={focusWindow}>
           {windowHead({ chrome: focusChrome, live: false, padBottom: 10 })}
           <div className="[flex:1] [min-height:0] [display:flex] [flex-direction:column] [padding:0_20px_20px]">
-            <SectionHead icon="page" label="Description" />
+            <SectionHead icon="page" label="Description" inlineAction>
+              {editDescription}
+            </SectionHead>
             {descBody(false)}
           </div>
         </FocusWindow>

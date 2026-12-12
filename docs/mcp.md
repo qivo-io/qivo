@@ -3657,6 +3657,14 @@ it comes. A project lead archives or restores a project with `update_project`
 (`archived: true` or `false`), as in the project's settings in the app, and
 REST does the same with `PATCH /v1/projects/{ref}`.
 
+Task descriptions and comments accept [Markdown](./guide/the-task-window.md#the-discussion-column).
+Use pipe tables with a header and separator row, two spaces per nested
+list level, `- [ ]` or `- [x]` for checklist items and `---` for a divider.
+Wrap a passage in `<details>` and `</details>` with a
+`<summary>Title</summary>` at the start. The app collapses these sections
+and, by default, fenced code blocks. A task ID such as `QN-123` in text
+links to that task in the same organization. It creates no dependency.
+
 Mentions (0074/0075/0114): description and comment markdown may carry the
 app's mention form — `@[Display Name](user:<profile uuid>)` (uuids from
 `list_users`; the label may not contain square brackets, and mention

@@ -13,23 +13,18 @@ import { hasTooltip } from '@/lib/passEscapeOn'
    once the person chooses Discard in the question (DiscardPrompt), reverts
    dirty content and clears undo history so redo cannot resurrect reaped
    attachments, and takes a comment out of edit mode. Save there commits,
-   as the editor's own Save does. A clean editor blurs;
-   from the controls the key then reaches the modal, from the text it waits
-   for the next press. Toolbar mousedown preserves selection. Remote edits replace
+   as the editor's own Save does. Toolbar mousedown preserves selection. Remote edits replace
    only unfocused clean documents; matching echoes advance committed refs to
    keep finishUpload's text and document patches atomic.
 
-   Dialect: headings 1–3, flat one-paragraph quotes/lists, inline att:/uploading:
-   images; no nesting, Tab binding, horizontal rules, underscore emphasis or
-   fence languages. Only completed HTTP(S) tokens autolink; pasted text goes
-   through parseMd. Comment mode shares Save/Discard and keys, but strips
+   Comment mode shares Save/Discard and keys, but strips
    attachment images and rejects file paste/drop because comments own no files.
    A comment commit keeps the draft until the server saves it, and after a
    refusal. comment.reset clears a saved composer; edits retain the committed
    baseline. */
 
 import type { Editor, EditorEvents, NodeViewProps } from '@tiptap/core'
-import { Extension, markInputRule } from '@tiptap/core'
+import { Extension, findParentNode, markInputRule } from '@tiptap/core'
 import Blockquote from '@tiptap/extension-blockquote'
 import Bold, { starInputRegex as boldStar } from '@tiptap/extension-bold'
 import Code from '@tiptap/extension-code'
@@ -39,7 +34,6 @@ import HardBreak from '@tiptap/extension-hard-break'
 import Heading from '@tiptap/extension-heading'
 import Italic, { starInputRegex as italicStar } from '@tiptap/extension-italic'
 import Link from '@tiptap/extension-link'
-import { BulletList, ListItem, OrderedList } from '@tiptap/extension-list'
 import Mention from '@tiptap/extension-mention'
 import Paragraph from '@tiptap/extension-paragraph'
 import Strike from '@tiptap/extension-strike'
@@ -48,6 +42,7 @@ import Underline from '@tiptap/extension-underline'
 import { Dropcursor, Gapcursor, Placeholder, UndoRedo } from '@tiptap/extensions'
 import type { Node as PMDocNode } from '@tiptap/pm/model'
 import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
+import { isInTable } from '@tiptap/pm/tables'
 import {
   EditorContent,
   NodeViewWrapper,
@@ -55,6 +50,7 @@ import {
   useEditor,
   useEditorState,
 } from '@tiptap/react'
+import { ListChecks, ListIndentDecrease, ListIndentIncrease } from 'lucide-react'
 import type React from 'react'
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -67,64 +63,29 @@ import { cn } from '@/lib/utils'
 import { grouped, LIMITS, TEXT_MAX, trimMarkdown } from '../../convex/lib/limits'
 import { compressImage } from '../lib/images'
 import { useUnsaved, useUnsentScope } from '../lib/leaveGuard'
-import type { MdBlock, MdInline } from '../lib/md'
 import { MAX_PARSE, parseMd, sanitizeHref } from '../lib/md'
 import { astToMd } from '../lib/mdSerialize'
 import { beginUpdateBlock, useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
 import { P, textRefusal } from '../store/planner'
+import { DescBlockMenu } from './descBlockMenu'
+import { descBlocks, outdent } from './descBlocks'
 import type { PMNode } from './descDoc'
 import { astToDoc, docToAst } from './descDoc'
-import { descImage, filterPastedImages, normalizeImgSrc, srcForeign } from './descImage'
+import { descImage, filterPastedImages } from './descImage'
+import { clipboardHTML, clipboardText } from './descPaste'
 import { toast } from './imgActions'
 import { InlineImageBody } from './inlineImage'
 import { Markdown } from './markdown'
 import { mentionSuggestion } from './mentionSuggestion'
 import { Icon } from './qivo'
+import './descEditor.css'
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform)
 const MOD = IS_MAC ? '⌘' : 'Ctrl+'
 
 /* The loader's attachment for a blob: URL it made, for a pasted copy. */
 const shownAttachment = (url: string) => P.inlineImages.attachmentOf(url)
-
-/* Same ownership rules for the plain-text markdown paste path, which goes
-   through parseMd → insertContent and never reaches transformPasted. */
-function filterForeignInline(
-  nodes: MdInline[],
-  committed: string,
-  session: string[],
-  flag: { stripped: boolean },
-): MdInline[] {
-  return nodes.map((n): MdInline => {
-    if (n.t === 'image') {
-      const src = normalizeImgSrc(n.src, shownAttachment)
-      if (srcForeign(src, committed, session)) {
-        flag.stripped = true
-        return { t: 'text', text: ' ' }
-      }
-      return src === n.src ? n : { ...n, src }
-    }
-    if ('children' in n)
-      return { ...n, children: filterForeignInline(n.children, committed, session, flag) }
-    return n
-  })
-}
-function stripForeignImages(
-  blocks: MdBlock[],
-  committed: string,
-  session: string[],
-): { blocks: MdBlock[]; stripped: boolean } {
-  const flag = { stripped: false }
-  const out = blocks.map((b): MdBlock => {
-    if (b.t === 'p' || b.t === 'h' || b.t === 'quote')
-      return { ...b, children: filterForeignInline(b.children, committed, session, flag) }
-    if (b.t === 'ul' || b.t === 'ol')
-      return { ...b, items: b.items.map((it) => filterForeignInline(it, committed, session, flag)) }
-    return b
-  })
-  return { blocks: out, stripped: flag.stripped }
-}
 
 const canonical = (text: string) => astToMd(parseMd(text))
 
@@ -141,10 +102,9 @@ const serialize = (editor: Editor) => {
   return md.length > MAX_PARSE ? md : canonical(md)
 }
 
-/* An upload can outlive the editor that started it (commit-on-blur
-   mid-flight), and the user may have re-opened the issue — completions
-   route through whichever live editor owns the issue now, falling back to
-   patching the committed text. Keyed by the task's uuid: a new task's
+/* An upload can outlive the editor that started it. Route completions
+   through whichever live editor owns the task now, falling back to
+   patching the committed text. Key by the task's uuid because a new task's
    handle can move to another task while an upload runs (P.watchHandles). */
 const liveEditors = new Map<
   string,
@@ -304,11 +264,12 @@ type DescEditorProps = {
   placeholder?: string
   ariaLabel?: string
   autoFocus?: boolean
+  onCloseDescription?: () => void
   comment?: CommentMode
 }
 
 const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function DescEditorInner(
-  { issueKey, org, task, value, placeholder, ariaLabel, autoFocus, comment },
+  { issueKey, org, task, value, placeholder, ariaLabel, autoFocus, comment, onCloseDescription },
   refHandle,
 ) {
   // mode never flips on a live instance (the composer/edit editors always
@@ -463,15 +424,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           }
         },
       }),
-      BulletList,
-      OrderedList,
-      ListItem.extend({
-        content: 'paragraph', // single-paragraph items, and no Tab: no nesting
-        addKeyboardShortcuts() {
-          return { Enter: () => this.editor.commands.splitListItem(this.name) }
-        },
-      }),
-      CodeBlock, // the dialect fence keeps no language; docToAst drops the attr
+      ...descBlocks,
+      CodeBlock,
       HardBreak.extend({
         addKeyboardShortcuts() {
           const guarded = () => {
@@ -480,7 +434,17 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               const name = $from.node(d).type.name
               // per-line parse contexts: a break here would split the block on
               // reload, so it is a no-op
-              if (name === 'heading' || name === 'listItem') return true
+              if (
+                [
+                  'heading',
+                  'listItem',
+                  'taskItem',
+                  'detailsSummary',
+                  'tableCell',
+                  'tableHeader',
+                ].includes(name)
+              )
+                return true
             }
             return this.editor.commands.setHardBreak()
           }
@@ -601,7 +565,12 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           view.dispatch(state.tr.addMark(urlFrom, from, linkType.create({ href: m[1] })))
           return false
         },
-        handlePaste: (view, event) => {
+        clipboardTextParser: clipboardText,
+        transformPastedHTML: clipboardHTML,
+        handlePaste: (view, event, slice) => {
+          if (slice.content.firstChild?.type.name === 'table') return false
+          const text = event.clipboardData?.getData('text/plain') || ''
+          if (text && view.state.selection.$from.parent.type.spec.code) return false
           const files = Array.from(event.clipboardData?.files || []).filter((f) =>
             f.type.startsWith('image/'),
           )
@@ -610,7 +579,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             addImagesRef.current(files)
             return true
           }
-          const text = event.clipboardData?.getData('text/plain') || ''
           const hasHtml = !!event.clipboardData?.getData('text/html')
           if (!text || hasHtml) return false // rich HTML paste → parseDOM rules
           const url = text.trim()
@@ -618,36 +586,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             editorRef.current?.chain().focus().setLink({ href: url }).run()
             return true
           }
-          const parsed = parseMd(text)
-          const plain =
-            parsed.length === 1 &&
-            parsed[0].t === 'p' &&
-            parsed[0].children.every((n) => n.t === 'text')
-          if (plain) return false // nothing markdown about it — default insert
-          // comments are text-only: the ownership baseline is empty, so EVERY
-          // att:/uploading: image strips (a comment body that happens to
-          // contain an attachment uuid as text must not launder a reference in)
-          const { blocks, stripped } = stripForeignImages(
-            parsed,
-            isComment ? '' : rawRef.current,
-            isComment ? [] : sessionUploadsRef.current,
-          )
-          if (stripped)
-            setTimeout(
-              () =>
-                toast(
-                  isComment
-                    ? 'Attach images to the task instead of the comment.'
-                    : 'Upload the image to this task before adding it here.',
-                ),
-              0,
-            )
-          editorRef.current
-            ?.chain()
-            .focus()
-            .insertContent(astToDoc(blocks).content || [])
-            .run()
-          return true
+          return false
         },
         handleDrop: (_view, event) => {
           const files = Array.from(event.dataTransfer?.files || []).filter((f) =>
@@ -907,6 +846,13 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   const commitRef = useRef(commit)
   commitRef.current = commit
+  const saveAndClose = useLatest(async () => {
+    const ed = editorRef.current
+    const doc = ed?.state.doc
+    if (await commit()) {
+      if (ed && !ed.isDestroyed && ed.state.doc === doc && !dirtyRef.current) onCloseDescription?.()
+    }
+  })
   // the description or comment typed here and not sent yet. One on its way
   // is the store's to keep or report, so closing does not ask about it. It
   // counts in the window's question and in this editor's own, which Escape
@@ -1135,7 +1081,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       // a save that waited for its images goes once the last one finished
       if (saveAfterUploadRef.current && !holdsUpload(serialize(ed))) {
         saveAfterUploadRef.current = false
-        commitRef.current()
+        void saveAndClose()
       }
       return true
     }
@@ -1289,6 +1235,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       revert()
       return true
     }
+    if (onCloseDescription) {
+      onCloseDescription()
+      return true
+    }
     return false
   }
 
@@ -1328,6 +1278,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     selector: (ctx) => {
       const ed = ctx.editor
       if (!ed) return null
+      const list = findParentNode((node) => node.type.isInGroup('list'))(ed.state.selection)
+      const item = list?.node.firstChild?.type.name
       return {
         bold: ed.isActive('bold'),
         italic: ed.isActive('italic'),
@@ -1336,8 +1288,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         code: ed.isActive('code'),
         link: ed.isActive('link'),
         quote: ed.isActive('blockquote'),
-        ul: ed.isActive('bulletList'),
-        ol: ed.isActive('orderedList'),
+        list: list?.node.type.name,
+        item,
+        canIndent: !!item && ed.can().sinkListItem(item),
+        table: isInTable(ed.state),
+        summary: ed.isActive('detailsSummary'),
         codeBlock: ed.isActive('codeBlock'),
         h1: ed.isActive('heading', { level: 1 }),
         h2: ed.isActive('heading', { level: 2 }),
@@ -1347,21 +1302,14 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   })
 
   const swallow = (e: React.MouseEvent) => e.preventDefault() // keep focus + selection in the editor
-  // tabIndex -1: the row is permanent now, and the task window mounts up to
-  // three editors — focusable buttons would put ~30 tab stops ahead of the
-  // text. Every command already has a keyboard path (Mod-B/I/U/E/K,
-  // Mod-Shift-X, and the input rules for headings, quotes, lists, fences), and
-  // a button that cannot HOLD focus also cannot strand Escape outside the
-  // editor, where ModalShell's capture listener would close the whole draft.
-  // The pressed fill moved to CSS keyed on aria-pressed — the same fact the
-  // drive asserts — because --surface-3 on a near-black page is exactly the
-  // lit-tile look deviation #64 removed.
+  const inlineOnly = active?.table || active?.summary
   const btn = (
     title: string,
     on: boolean | undefined,
     onClick: () => void,
     child: React.ReactNode,
     className = '',
+    disabled = false,
   ) => (
     <Button
       type="button"
@@ -1370,9 +1318,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       className={`text-text-1 aria-pressed:bg-primary-soft ${className}`}
       title={title}
       aria-label={title}
-      aria-pressed={!!on}
-      tabIndex={-1}
-      disabled={sending}
+      aria-pressed={on}
+      disabled={sending || disabled}
       onMouseDown={swallow}
       onClick={onClick}
     >
@@ -1391,7 +1338,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // the enclosing window's Escape listener, closing the whole draft.
   const focusEditor = () => editorRef.current?.view.focus()
   const toggleHeadMenu = () => {
-    focusEditor()
+    if (!wrapRef.current?.contains(document.activeElement)) focusEditor()
     setHeadMenu((v) => !v)
   }
   const openLinkFromToolbar = () => {
@@ -1407,8 +1354,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     !active.h3 &&
     !active.codeBlock &&
     !active.quote &&
-    !active.ul &&
-    !active.ol
+    !active.list &&
+    !inlineOnly
 
   const applyLink = () => {
     const ed = editorRef.current
@@ -1470,7 +1417,16 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                 <DropdownChevron />
               </>,
               'w-auto gap-1 px-1.5',
+              inlineOnly,
             )}
+            <DescBlockMenu
+              editor={editor}
+              disabled={sending}
+              onOpen={() => {
+                setHeadMenu(false)
+                setLinkPop(null)
+              }}
+            />
           </span>
           <span className="mdgroup">
             {btn(`Bold (${MOD}B)`, active?.bold, () => chain().toggleBold().run(), <b>B</b>)}
@@ -1502,6 +1458,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               <span className="[font-size:var(--fs-md)] [font-weight:700] [line-height:10px] [height:10px]">
                 ”
               </span>,
+              '',
+              inlineOnly,
             )}
             {btn(
               `Inline code (${MOD}E)`,
@@ -1513,23 +1471,53 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           <span className="mdgroup">
             {btn(
               'Bulleted list',
-              active?.ul,
+              active?.list === 'bulletList',
               () => chain().toggleBulletList().run(),
               <Icon name="list" size={16} />,
+              '',
+              inlineOnly,
             )}
             {btn(
               'Numbered list',
-              active?.ol,
+              active?.list === 'orderedList',
               () => chain().toggleOrderedList().run(),
               <span className="!font-mono [font-size:var(--fs-xs)]">1.</span>,
+              '',
+              inlineOnly,
+            )}
+            {btn(
+              'Checklist',
+              active?.list === 'taskList',
+              () => chain().toggleTaskList().run(),
+              <ListChecks />,
+              '',
+              inlineOnly,
             )}
           </span>
+          {active?.item && (
+            <span className="mdgroup">
+              {btn(
+                'Outdent',
+                undefined,
+                () => chain().command(outdent).run(),
+                <ListIndentDecrease />,
+              )}
+              {btn(
+                'Indent',
+                undefined,
+                () => chain().sinkListItem(active.item).run(),
+                <ListIndentIncrease />,
+                '',
+                !active.canIndent,
+              )}
+            </span>
+          )}
           {/* the block types open as the row's SECOND LINE, not as a menu:
               flexBasis 100% forces the break, and in flow nothing can clip
               them — an absolutely positioned menu inside a 26vh field is cut
               off in the DEFAULT state, and escaping that would take a portal
               with measured coordinates, a backdrop and a second Escape gate */}
-          {headMenu && (
+          {headMenu && !inlineOnly && (
             <span className="mdgroup [flex-basis:100%]">
               {btn(
                 'Text',
@@ -1581,9 +1569,13 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         </div>
       )}
       <EditorContent editor={editor} className="mdscroll" />
-      {/* description + composer: the bar appears when dirty; edit-in-place
-          (comment without reset) shows it from the start — Discard is the
-          visible way out of edit mode, like the mockup */}
+      {onCloseDescription && !dirty && (
+        <div className="mdactions">
+          <Button type="button" variant="ghost" size="sm" onClick={onCloseDescription}>
+            Done
+          </Button>
+        </div>
+      )}
       {(comment && !comment.reset ? true : (isComment || issueKey !== null) && dirty) && (
         <div className="mdactions animate-in fade-in zoom-in-95" data-mdactions>
           {nearLimit(limit, count) && (
@@ -1604,7 +1596,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             className="h-control-sm [font-size:var(--fs-sm)]"
             title="Discard changes (Esc)"
             disabled={sending}
-            onClick={revert}
+            onClick={() => {
+              revert()
+              onCloseDescription?.()
+            }}
           >
             Discard changes
           </Button>
@@ -1615,7 +1610,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             // off while the counted text is over the cap; commit refuses a
             // save of a text counted before the last keystrokes
             disabled={sending || count > limit.max}
-            onClick={commit}
+            onClick={saveAndClose}
           >
             Save
           </Button>
@@ -1732,7 +1727,7 @@ const DescEditor = forwardRef<DescEditorHandle, DescEditorProps>(function DescEd
     const onClose = props.comment?.onClose
     return (
       <div>
-        <Markdown text={props.value} />
+        <Markdown text={props.value} orgId={props.org} />
         <div className="[font-size:var(--fs-sm)] [color:var(--text-3)] [margin-top:6px] [font-style:italic]">
           This {props.comment ? 'comment' : 'description'} is too long to edit.
         </div>

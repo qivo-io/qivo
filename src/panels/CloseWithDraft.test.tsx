@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
+
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act } from 'react'
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { pastCloseTicks } from '../lib/discardQuestion.setup'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
+import { editorOf } from './taskEditor.setup'
 
 /* Closing the task window while it holds text the person typed and has not
    sent, on the real store and the real editors. The window closes the way
@@ -145,18 +146,6 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-/** The editor labelled `label`, once its lazy module has loaded. */
-function editorOf(label: string) {
-  return vi.waitFor(
-    () => {
-      const selector = `[role="textbox"][aria-label="${label}"]`
-      const found = document.querySelector<TiptapEditorHTMLElement>(selector)?.editor
-      if (!found) throw new Error(`missing the ${label} editor`)
-      return found
-    },
-    { timeout: 10_000 },
-  )
-}
 const question = () => document.querySelector('[data-discard-prompt] h2')?.textContent ?? null
 /** Waits for the discard question, which a busy worker renders later. */
 const asked = (text: string) =>
@@ -243,6 +232,32 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     await close()
     await press('[data-discard-confirm]')
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps new typing when the previous description save finishes, then returns to reading after Save', async () => {
+    await open()
+    let accept: () => void = () => {}
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise<null>((resolve) => {
+          accept = () => resolve(null)
+        }),
+    )
+    const description = await editDescription()
+    const save = '[data-task-description] [data-mdactions] button:last-child'
+    await press(save)
+    expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+    await act(async () => description.commands.insertContent(' Then report.'))
+    await act(async () => accept())
+    expect(document.querySelector('[aria-label="Task description"]')?.textContent).toContain(
+      'Then report.',
+    )
+    await press(save)
+    expect(descriptions().at(-1)).toBe('Measure the drift. Twice. Then report.')
+    expect(document.querySelector('[data-task-description] .md')?.textContent).toContain(
+      'Then report.',
+    )
+    expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
   })
 
   it('saves a description edit from the question, then goes on with the close', async () => {
@@ -420,16 +435,13 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     await asked('Save your description?')
     await press('[data-discard-confirm]')
     expect(description.getText()).toBe('Measure the drift.')
-    // a clean editor lets go of the text, and the window stays for the next
-    // Escape. The discard's own blur waits a frame, so focus comes after it.
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)))
     await act(async () => description.view.focus())
     expect(description.view.hasFocus()).toBe(true)
     await escapeIn('Task description')
     expect(question()).toBeNull()
-    await act(() =>
-      vi.waitFor(() => expect(description.view.hasFocus()).toBe(false), { timeout: 5_000 }),
-    )
+    expect(document.querySelector('[aria-label="Task description"]')).toBeNull()
+    expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
     expect(onClose).not.toHaveBeenCalled()
   })
 

@@ -82,8 +82,9 @@ export type DemoIssue = {
 
 const ACCEPTANCE_SECTION = '\n\n**Acceptance criteria**\n\n'
 
-function descriptionMarkdown(summary: string, criteria: string[]): string {
-  return `${summary}${ACCEPTANCE_SECTION}${criteria.map((item) => `- ${item}`).join('\n')}`
+function descriptionMarkdown(summary: string, criteria: string[], status: IssueStatus): string {
+  const marker = status === 'done' ? '[x]' : '[ ]'
+  return `${summary}${ACCEPTANCE_SECTION}${criteria.map((item) => `- ${marker} ${item}`).join('\n')}`
 }
 
 type IssueInput = Omit<DemoIssue, 'project' | 'description' | 'priority' | 'labels'> & {
@@ -99,7 +100,7 @@ function inProject(project: string, rows: IssueInput[]): DemoIssue[] {
     project,
     priority,
     labels,
-    description: descriptionMarkdown(summary, accept),
+    description: descriptionMarkdown(summary, accept, row.status),
   }))
 }
 
@@ -2146,7 +2147,24 @@ export const MARKETING_DEMO = {
       issue: 'standby-power',
       author: 'leo',
       day: -2,
-      body: 'I reproduced the transition on the bench. Next step is to compare both sequences using the same sampling interval and save the traces with the review.',
+      body: [
+        'I reproduced the transition on the bench. Next step is to compare both sequences using the same sampling interval and save the traces with the review.',
+        '',
+        '<details>',
+        '<summary>Bench setup and sample trace</summary>',
+        '',
+        '| Setting | Value |',
+        '| --- | --- |',
+        '| Supply | 3.3 V |',
+        '| Sample interval | 10 ms |',
+        '',
+        '```text',
+        '00.000  Radio entered sleep',
+        '00.010  Sensor rail still enabled',
+        '```',
+        '',
+        '</details>',
+      ].join('\n'),
     },
     {
       key: 'finish-review',

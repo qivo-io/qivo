@@ -285,7 +285,10 @@ Useful field rules:
   nonblank and at most 255 characters, and project, milestone and team
   names nonblank and at most 80.
 - Descriptions and comments use Markdown, up to 20,000 characters each,
-  formatting included. A task holds at most 1,000 comments, and you can post
+  formatting included. They support pipe tables, nested lists, checklists,
+  dividers, fenced code and [collapsible sections](https://qivo.io/docs/the-task-window/#the-discussion-column).
+  Code starts collapsed by default, so put the main point outside it.
+  A task holds at most 1,000 comments, and you can post
   at most 60 on one task in any 60 seconds. Past the rate, wait the seconds
   the refusal names (REST `429` with `Retry-After`) before posting there
   again; deleting a comment gives no post back. A task at 1,000 takes no

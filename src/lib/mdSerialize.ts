@@ -19,7 +19,7 @@
    shapes the parser's greedy left-to-right scan reads back correctly.
    ========================================================================= */
 
-import type { MdBlock, MdInline } from './md'
+import type { MdBlock, MdInline, MdList } from './md'
 
 const BOLD = 1,
   ITALIC = 2,
@@ -259,6 +259,7 @@ function escapeText(s: string, blockEsc: boolean, inLabel: boolean): string {
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
     if (c === '\\' || c === '`' || c === '*' || c === '[') out += `\\${c}`
+    else if (c === '<' && /^<\/?(?:details|summary)>/i.test(s.slice(i, i + 10))) out += '\\<'
     // ~ and + only pair up: escape every char of a run except the last, and
     // any at the end of the atom — the next emitted char can be a ~~/++
     // delimiter it would otherwise fuse with (`~~a\~~~` closing strike on
@@ -270,8 +271,10 @@ function escapeText(s: string, blockEsc: boolean, inLabel: boolean): string {
   }
   if (blockEsc) {
     // this text opens a physical line of a paragraph: defuse block syntax
-    if (/^#{1,3}\s/.test(out) || out[0] === '>' || /^-\s/.test(out)) return `\\${out}`
-    const o = /^(\d{1,3})([.)])\s/.exec(out)
+    if (/^#{1,3}\s/.test(out) || out[0] === '>') return `\\${out}`
+    if (/^[ \t]{0,3}(?:[-+]\s|---)/.test(out)) return out.replace(/^([ \t]*)/, '$1\\')
+    if (/^[ \t:|-]+$/.test(out)) return out.replace('-', '\\-')
+    const o = /^([ \t]{0,3}\d{1,3})([.)])\s/.exec(out)
     if (o) return `${o[1]}\\${o[2]}${out.slice(o[1].length + 1)}`
   }
   return out
@@ -351,7 +354,33 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
   return out
 }
 
-/* ---- blocks --------------------------------------------------------------- */
+function oneLine(nodes: MdInline[], trimEnd = false): string {
+  const atoms = stripLead(canonicalAtoms(nodes, 'line'))
+  const last = atoms.at(-1)
+  if (trimEnd && last?.k === 'text' && last.link === null) {
+    last.text = last.text.trimEnd()
+    if (!last.text) atoms.pop()
+  }
+  return emitAtoms(atoms, false)
+}
+
+function writeList(list: MdList, indent: string, lines: string[]) {
+  const start = list.t === 'ol' ? Math.min(999, Math.max(1, Math.floor(list.start) || 1)) : 1
+  list.items.forEach((item, index) => {
+    const marker =
+      list.t === 'ol'
+        ? `${Math.min(999, start + index)}.`
+        : list.t === 'checklist'
+          ? `- [${item.checked ? 'x' : ' '}]`
+          : '-'
+    lines.push(`${indent}${marker} ${oneLine(item.children)}`)
+    for (const nested of item.nested) writeList(nested, `${indent}  `, lines)
+  })
+}
+
+function tableCell(nodes: MdInline[]): string {
+  return oneLine(nodes, true).replaceAll('|', '\\|')
+}
 
 export function astToMd(blocks: MdBlock[]): string {
   const out: string[] = []
@@ -364,10 +393,7 @@ export function astToMd(blocks: MdBlock[]): string {
       }
       case 'h': {
         const level = Math.min(3, Math.max(1, b.level | 0))
-        // HEADING strips all whitespace after the #s, so none can lead
-        out.push(
-          `${'#'.repeat(level)} ${emitAtoms(stripLead(canonicalAtoms(b.children, 'line')), false)}`,
-        )
+        out.push(`${'#'.repeat(level)} ${oneLine(b.children)}`)
         break
       }
       case 'quote': {
@@ -380,29 +406,37 @@ export function astToMd(blocks: MdBlock[]): string {
         )
         break
       }
-      case 'ul': {
-        if (!b.items.length) break
-        out.push(
-          b.items
-            .map((it) => `- ${emitAtoms(stripLead(canonicalAtoms(it, 'line')), false)}`)
-            .join('\n'),
-        )
+      case 'ul':
+      case 'ol':
+      case 'checklist': {
+        const lines: string[] = []
+        writeList(b, '', lines)
+        if (lines.length) out.push(lines.join('\n'))
         break
       }
-      case 'ol': {
-        if (!b.items.length) break
-        const start = Math.min(999, Math.max(1, Math.floor(b.start) || 1))
-        out.push(
-          b.items
-            // numbers past the parser's 3-digit cap saturate; only `start` is
-            // meaningful on reparse anyway
-            .map(
-              (it, idx) =>
-                `${Math.min(999, start + idx)}. ` +
-                emitAtoms(stripLead(canonicalAtoms(it, 'line')), false),
-            )
-            .join('\n'),
+      case 'hr':
+        out.push('---')
+        break
+      case 'table': {
+        if (!b.rows.length) break
+        const rows = b.rows.map((row) => row.map(tableCell))
+        rows.splice(
+          1,
+          0,
+          b.align.map((a) => {
+            if (a === 'center') return ':---:'
+            if (a === 'left') return ':---'
+            if (a === 'right') return '---:'
+            return '---'
+          }),
         )
+        out.push(rows.map((row) => `| ${row.join(' | ')} |`).join('\n'))
+        break
+      }
+      case 'details': {
+        const body = astToMd(b.blocks)
+        const header = `<details>\n<summary>${oneLine(b.summary, true)}</summary>`
+        out.push([header, body, '</details>'].filter(Boolean).join('\n\n'))
         break
       }
       case 'codeblock': {
@@ -410,7 +444,8 @@ export function astToMd(blocks: MdBlock[]): string {
         let run = 0
         for (const m of text.matchAll(/`+/g)) run = Math.max(run, m[0].length)
         const fence = '`'.repeat(Math.max(3, run + 1))
-        out.push(text ? `${fence}\n${text}\n${fence}` : `${fence}\n${fence}`)
+        const language = b.language && /^[\w.+#-]+$/.test(b.language) ? b.language : ''
+        out.push(`${fence}${language}\n${text ? `${text}\n` : ''}${fence}`)
         break
       }
     }

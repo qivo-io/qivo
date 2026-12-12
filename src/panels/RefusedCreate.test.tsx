@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
+
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act } from 'react'
@@ -14,6 +14,7 @@ import {
   isProjectNavRead,
   projectNavStandIn,
 } from '../store/projectNavStandIn.setup'
+import { editorOf } from './taskEditor.setup'
 
 /* A new task's window when the server refuses the create, on the real
    store, the real editors and App's own create and refusal wiring: the task
@@ -90,15 +91,6 @@ function waitFor<T>(find: () => T | null | undefined, what: string) {
     { timeout: 10_000 },
   )
 }
-
-/** The editor labelled `label`, once its lazy module has loaded. */
-const editorOf = (label: string) =>
-  waitFor(
-    () =>
-      document.querySelector<TiptapEditorHTMLElement>(`[role="textbox"][aria-label="${label}"]`)
-        ?.editor,
-    `the ${label} editor`,
-  )
 
 /** Renders App on the fixture, at `path` when given and else at Plan's
     Overview, creates a task from the project's New task button and answers

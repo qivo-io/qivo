@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { astToDoc, docToAst } from '../../src/components/descDoc'
 import { TODAY_WEEK } from '../../src/lib/dates'
 import { delayOf } from '../../src/lib/delay'
 import { parseMd } from '../../src/lib/md'
@@ -315,8 +316,9 @@ describe('the versioned Northstar marketing scenario', () => {
     for (const issue of issues) {
       expect(projectByKey.get(issue.project)?.parent).toBeTruthy()
       expect(issue.description).toContain('Acceptance criteria')
-      const criteria = parseMd(issue.description).find((block) => block.t === 'ul')
+      const criteria = parseMd(issue.description).find((block) => block.t === 'checklist')
       expect(criteria?.items.length).toBeGreaterThanOrEqual(2)
+      expect(criteria?.items.every((item) => item.checked === (issue.status === 'done'))).toBe(true)
       if (issue.assignee) {
         expect(peopleKeys.has(issue.assignee)).toBe(true)
         expect(
@@ -683,7 +685,7 @@ describe('the Northstar change history', () => {
 })
 
 describe('marketing text uses the application Markdown dialect', () => {
-  it('renders the reported task as paragraphs, bold criteria and a bullet list', () => {
+  it('renders the standby power task with two open acceptance criteria', () => {
     const description = issues.find((issue) => issue.key === 'standby-power')!.description
     expect(parseMd(description)).toEqual([
       {
@@ -700,15 +702,25 @@ describe('marketing text uses the application Markdown dialect', () => {
         children: [{ t: 'bold', children: [{ t: 'text', text: 'Acceptance criteria' }] }],
       },
       {
-        t: 'ul',
+        t: 'checklist',
         items: [
-          [{ t: 'text', text: 'Measure the same firmware build before and after the change.' }],
-          [
-            {
-              t: 'text',
-              text: 'Meet the agreed standby budget without losing stored samples.',
-            },
-          ],
+          {
+            checked: false,
+            children: [
+              { t: 'text', text: 'Measure the same firmware build before and after the change.' },
+            ],
+            nested: [],
+          },
+          {
+            checked: false,
+            children: [
+              {
+                t: 'text',
+                text: 'Meet the agreed standby budget without losing stored samples.',
+              },
+            ],
+            nested: [],
+          },
         ],
       },
     ])
@@ -722,18 +734,27 @@ describe('marketing text uses the application Markdown dialect', () => {
       expect(
         blocks.map((block) => block.t),
         issue.key,
-      ).toEqual(['p', 'p', 'ul'])
+      ).toEqual(['p', 'p', 'checklist'])
       expect(blocks[1], issue.key).toEqual({
         t: 'p',
         children: [{ t: 'bold', children: [{ t: 'text', text: 'Acceptance criteria' }] }],
       })
-      expect(astToMd(blocks), issue.key).toBe(description)
+      expect(astToMd(docToAst(astToDoc(blocks))), issue.key).toBe(description)
       expect(description, issue.key).not.toMatch(/<\/?(?:p|strong|ul|li)>|&(?:amp|lt|gt);/)
     }
-    for (const text of [
-      ...projects.map((project) => project.description),
-      ...comments.map((comment) => comment.body),
-    ]) {
+    for (const { key, body } of comments) {
+      const blocks = parseMd(body)
+      expect(astToMd(docToAst(astToDoc(blocks))), key).toBe(body)
+      if (key === 'power-measurement') {
+        expect(blocks).toMatchObject([
+          { t: 'p' },
+          { t: 'details', blocks: [{ t: 'table' }, { t: 'codeblock' }] },
+        ])
+      } else {
+        expect(blocks, key).toEqual([{ t: 'p', children: [{ t: 'text', text: body }] }])
+      }
+    }
+    for (const { description: text } of projects) {
       const blocks = parseMd(text)
       expect(blocks).toEqual([{ t: 'p', children: [{ t: 'text', text }] }])
       expect(astToMd(blocks)).toBe(text)

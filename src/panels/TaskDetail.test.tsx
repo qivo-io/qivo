@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
+
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act, useEffect, useState } from 'react'
@@ -15,6 +15,7 @@ import {
 } from '../store/labelPagesStandIn.setup'
 import { peopleSettingsStandIn } from '../store/peopleSettingsStandIn.setup'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
+import { editorOf } from './taskEditor.setup'
 
 /* The task window on a task the workspace does not hold, on the real store:
    from the window's own read of the task (convex/taskWindow.ts task,
@@ -404,18 +405,6 @@ async function taskActions() {
       b.textContent?.includes(text),
     )
 }
-function editorOf(label: string) {
-  return vi.waitFor(
-    () => {
-      const found = document.querySelector<TiptapEditorHTMLElement>(
-        `[role="textbox"][aria-label="${label}"]`,
-      )?.editor
-      if (!found) throw new Error(`missing the ${label} editor`)
-      return found
-    },
-    { timeout: 10_000 },
-  )
-}
 const delayChip = () => document.querySelector<HTMLElement>('[data-delay-chip]')
 /* The writes of mutation `name` the store sent, their arguments in order. */
 const sentArgs = (name: string) =>
@@ -562,6 +551,32 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     )
     expect(document.querySelector('[role="textbox"][aria-label="Leave a comment"]')).toBeNull()
     expect(stale()).toBeNull()
+  })
+
+  it('ticks the requested item against the text on screen without rewriting the rest of the task or comment', async () => {
+    await load()
+    const description = 'Steps\n\n- [ ] **Try**\n  - [ ] Repeat'
+    const body = ' # Trace\n\n```\n- [ ] sample\n```\n\n- [x] Log'
+    const task = { ...far(), description }
+    await openWindow(await noteTask(task))
+    await answer('taskWindow:task', okAnswer(task))
+    await answer('snapshot:threadComments', {
+      comments: [comment('c-1', FAR, 'mira', body)],
+      earlier: false,
+    })
+    const boxes = document.querySelectorAll('[data-task-description] input[type=checkbox]')
+    expect(boxes).toHaveLength(2)
+    await click(boxes[1])
+    expect(sentArgs('issues:update').at(-1)).toMatchObject({
+      id: FAR,
+      patch: { description: 'Steps\n\n- [ ] **Try**\n  - [x] Repeat' },
+      expected: { description: printOf(descriptionForm(description)) },
+    })
+    await click(document.querySelector('[data-comment="c-1"] input[type=checkbox]'))
+    expect(sentArgs('comments:update').at(-1)).toMatchObject({
+      id: 'c-1',
+      body: body.replace('[x]', '[ ]'),
+    })
   })
 
   it('edits a task from its answer, each write sending the values the window showed', async () => {

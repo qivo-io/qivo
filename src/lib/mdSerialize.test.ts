@@ -152,6 +152,11 @@ function stripLeadE(entries: Entry[]): Entry[] {
   return out
 }
 
+function trimmedLine(nodes: MdInline[]) {
+  const entries = stripLeadE(normInline(nodes, 'line'))
+  return stripLeadE(entries.reverse()).reverse()
+}
+
 function normalize(blocks: MdBlock[]): unknown[] {
   const out: unknown[] = []
   for (const bl of blocks) {
@@ -172,19 +177,31 @@ function normalize(blocks: MdBlock[]): unknown[] {
         out.push({ t: 'quote', lines: splitLines(normInline(bl.children, 'quote')) })
         break
       case 'ul':
-        if (bl.items.length)
-          out.push({ t: 'ul', items: bl.items.map((it) => stripLeadE(normInline(it, 'line'))) })
-        break
+      case 'checklist':
       case 'ol':
         if (bl.items.length)
           out.push({
-            t: 'ol',
-            start: Math.min(999, Math.max(1, Math.floor(bl.start) || 1)),
-            items: bl.items.map((it) => stripLeadE(normInline(it, 'line'))),
+            t: bl.t,
+            start:
+              bl.t === 'ol' ? Math.min(999, Math.max(1, Math.floor(bl.start) || 1)) : undefined,
+            items: bl.items.map((it) => ({
+              line: stripLeadE(normInline(it.children, 'line')),
+              checked: it.checked,
+              nested: normalize(it.nested),
+            })),
           })
         break
+      case 'hr':
+        out.push(bl)
+        break
+      case 'details':
+        out.push({ t: bl.t, summary: trimmedLine(bl.summary), blocks: normalize(bl.blocks) })
+        break
+      case 'table':
+        out.push({ t: bl.t, align: bl.align, rows: bl.rows.map((row) => row.map(trimmedLine)) })
+        break
       case 'codeblock':
-        out.push({ t: 'codeblock', text: bl.text.replace(/\r/g, '') })
+        out.push({ t: 'codeblock', text: bl.text.replace(/\r/g, ''), language: bl.language })
         break
     }
   }
@@ -196,6 +213,30 @@ function normalize(blocks: MdBlock[]): unknown[] {
 const roundTrip = (s: string) => astToMd(parseMd(s))
 
 describe('astToMd goldens', () => {
+  it('saves pipes across text, code, labels and destinations without adding columns', () => {
+    const table: MdBlock = {
+      t: 'table',
+      align: [null, 'center'],
+      rows: [
+        [[{ t: 'text', text: 'a | b' }], [{ t: 'code', text: 'a\\|b' }]],
+        [
+          [{ t: 'link', href: 'https://a.io/x|y', children: [{ t: 'text', text: 'x|y' }] }],
+          [{ t: 'image', alt: 'p|q', src: `att:${UUID}` }],
+        ],
+      ],
+    }
+    expect(parseMd(astToMd([table]))).toEqual([table])
+  })
+
+  it('preserves a backslash beside an escaped pipe without quoting ordinary prose', () => {
+    const md = '| a\\\\\\|b |\n| --- |'
+    expect(parseMd(md)).toEqual([
+      { t: 'table', align: [null], rows: [[[{ t: 'text', text: 'a\\|b' }]]] },
+    ])
+    expect(roundTrip(md)).toBe(md)
+    expect(roundTrip('a | b')).toBe('a | b')
+  })
+
   it('emits the upload flow tokens byte-identically (store GC matches on them)', () => {
     const att = `![shot](att:${UUID})`
     expect(roundTrip(att)).toBe(att)

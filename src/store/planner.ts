@@ -14729,7 +14729,7 @@ export const PLANNER = {
   addComment: (issueUuid: string, body: string): Promise<boolean> => {
     const org = orgOfTask(issueUuid)
     if (!org) return Promise.resolve(false)
-    const text = (body || '').trim()
+    const text = trimMarkdown(body || '')
     if (!text || refuseText(LIMITS.comment, text) || refusePausedEdit())
       return Promise.resolve(false)
     const rec: Row<'comments'> = {
@@ -14765,7 +14765,7 @@ export const PLANNER = {
     opts: { seen?: string; keepDraft?: (shown: unknown) => boolean } = {},
   ): Promise<boolean> => {
     const rec = rows.comments.get(id)
-    const text = (body || '').trim()
+    const text = trimMarkdown(body || '')
     if (!rec || !text || refuseText(LIMITS.comment, text)) return Promise.resolve(false)
     if (rec.body === text) return Promise.resolve(true)
     if (refusePausedEdit()) return Promise.resolve(false)
@@ -15312,6 +15312,10 @@ export const PLANNER = {
       this answer, owns what Settings and the Roadmap show. */
   setRoadmapHideDone: (hide: boolean) =>
     sendAwaited(api.appearance.setRoadmapHideDone, { roadmap_hide_done: hide }, 'none', {
+      onError: (e) => toastWriteError(e, false),
+    }),
+  setCollapseCodeBlocks: (collapse: boolean) =>
+    sendAwaited(api.appearance.setCollapseCodeBlocks, { collapse_code_blocks: collapse }, 'none', {
       onError: (e) => toastWriteError(e, false),
     }),
   /** Saves where the account's desktop alerts appear

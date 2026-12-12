@@ -195,6 +195,7 @@ describe('public demo ownership and authentication', () => {
       mode: 'dark',
       image_source: 'daily',
       roadmap_hide_done: true,
+      collapse_code_blocks: true,
       custom_image: null,
     })
     vi.stubEnv('DEMO_ADMISSION_OPEN', 'false')

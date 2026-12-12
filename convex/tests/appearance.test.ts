@@ -43,7 +43,13 @@ const USER_CONFLICT =
   'Documents read from or written to the "custom_backgrounds" table changed while this ' +
   'mutation was being run and on every subsequent retry. See https://docs.convex.dev/error#1'
 
-const DEFAULT = { mode: 'dark', image_source: 'daily', roadmap_hide_done: true, custom_image: null }
+const DEFAULT = {
+  mode: 'dark',
+  image_source: 'daily',
+  roadmap_hide_done: true,
+  collapse_code_blocks: true,
+  custom_image: null,
+}
 const headers = { 'Content-Type': 'image/jpeg', Origin: 'http://localhost:5199' }
 /* The size an upload ticket declares where a case sends no file of its own.
    Outside the demo only its shape is checked, and the receiver reads at
@@ -287,6 +293,28 @@ describe('account appearance preferences', () => {
       t.mutation(api.appearance.setRoadmapHideDone, { roadmap_hide_done: false }),
       'forbidden',
     )
+    await expectRefusal(
+      t.mutation(api.appearance.setCollapseCodeBlocks, { collapse_code_blocks: false }),
+      'forbidden',
+    )
+  })
+
+  it('keeps Collapse code blocks personal and independent of other appearance changes', async () => {
+    const { owner, other } = await setup()
+    await owner.caller.mutation(api.appearance.setRoadmapHideDone, { roadmap_hide_done: false })
+    expect(await settings(owner.caller)).toMatchObject({ collapse_code_blocks: true })
+    await owner.caller.mutation(api.appearance.setCollapseCodeBlocks, {
+      collapse_code_blocks: false,
+    })
+    await owner.caller.mutation(api.appearance.save, { mode: 'light', image_source: 'none' })
+    expect(await settings(owner.caller)).toEqual({
+      mode: 'light',
+      image_source: 'none',
+      roadmap_hide_done: false,
+      collapse_code_blocks: false,
+      custom_image: null,
+    })
+    expect(await settings(other.caller)).toEqual(DEFAULT)
   })
 
   it('keeps Hide Done in Roadmap for the login across its seats, apart from its theme and Canvas', async () => {

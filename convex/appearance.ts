@@ -133,6 +133,16 @@ export const setInboxFilters = authedMutation({
   },
 })
 
+export const setCollapseCodeBlocks = authedMutation({
+  args: { collapse_code_blocks: v.boolean() },
+  handler: async (ctx, { collapse_code_blocks }): Promise<AppearanceSettings> => {
+    await requireAppearanceAccount(ctx, ctx.authUserId)
+    const settings = await ensureSettings(ctx, ctx.authUserId)
+    await ctx.db.patch(settings._id, { collapse_code_blocks, updated_at: new Date().toISOString() })
+    return appearanceSettings(ctx, ctx.authUserId)
+  },
+})
+
 export const createUpload = authedMutation({
   // the image's size in bytes. Only the demo reserves it; elsewhere
   // background_uploads keeps a person to five tickets and the receiver

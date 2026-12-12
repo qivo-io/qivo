@@ -2422,6 +2422,14 @@ changed since you read
 it](#refusing-a-change-when-a-field-changed-since-you-read-it)). A `DELETE`
 without a body deletes without a check, as before.
 
+Task descriptions and comments accept [Markdown](./guide/the-task-window.md#the-discussion-column).
+Use pipe tables with a header and separator row, two spaces per nested
+list level, `- [ ]` or `- [x]` for checklist items and `---` for a divider.
+Wrap a passage in `<details>` and `</details>` with a
+`<summary>Title</summary>` at the start. The app collapses these sections
+and, by default, fenced code blocks. A task ID such as `QN-123` in text
+links to that task in the same organization. It creates no dependency.
+
 **Mentions and inbox messages (0074/0075/0114).** Description and comment
 markdown may carry the app's mention form — `@[Display Name](user:<profile
 uuid>)` (the label may not contain square brackets; mention syntax inside code

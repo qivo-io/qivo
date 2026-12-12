@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act, useEffect, useState } from 'react'
@@ -12,6 +11,7 @@ import { MOBILE_QUERY } from '../lib/useMobile'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
 import { answerProjectNav, isProjectNavRead } from '../store/projectNavStandIn.setup'
 import { Appearance } from '../views/appearanceStandIn.setup'
+import { editorOf } from './taskEditor.setup'
 
 /* An Inbox item whose task the workspace does not hold, while every task
    loads (store/liveParts.ts) or in a session that never asked for them:
@@ -237,15 +237,6 @@ const answerOf = (snap: Snapshot, subtasks: unknown[] = []) => {
 }
 /* The pane's window. */
 const paneWindow = () => container.querySelector<HTMLElement>('.inbox-detail-frame [role="region"]')
-/* The editor labelled `label`, once it shows. */
-const editorOf = (label: string) =>
-  vi.waitFor(() => {
-    const found = document.querySelector<TiptapEditorHTMLElement>(
-      `[role="textbox"][aria-label="${label}"]`,
-    )?.editor
-    if (!found) throw new Error(`missing the ${label} editor`)
-    return found
-  })
 /* The writes of mutation `name` the store sent, their arguments in order. */
 const sentArgs = (name: string) =>
   network.mutation.mock.calls

@@ -1,19 +1,19 @@
 /* Shared fast-check generators for the markdown dialect's AST — used by the
    serializer and editor-adapter test suites (never imported by app code). */
 import * as fc from 'fast-check'
-import type { MdBlock, MdInline } from './md'
+import type { MdBlock, MdInline, MdList } from './md'
 
 export const UUID = '123e4567-e89b-12d3-a456-426614174000'
 
 // no ':' in generated text — a bare "https://…" in a text node autolinks on
 // reparse (same normalization Linear/Jira apply); URL-bearing text is
 // covered by the idempotence property instead
-const TEXT_CHARS = [...'ab c*_~+`\\[]()!@#>-.\n\t"3…é']
+const TEXT_CHARS = [...'ab c*_~+`\\[]()!@#<>|-.\n\t"3…é']
 const textArb = fc
   .string({ unit: fc.constantFrom(...TEXT_CHARS), minLength: 1, maxLength: 14 })
   .map((text): MdInline => ({ t: 'text', text }))
 const codeArb = fc
-  .string({ unit: fc.constantFrom(...'ab` *\n\\~'), maxLength: 10 })
+  .string({ unit: fc.constantFrom(...'ab` *\n\\~|'), maxLength: 10 })
   .map((text): MdInline => ({ t: 'code', text }))
 const HREFS = [
   'https://a.io/x',
@@ -64,22 +64,48 @@ const { inline } = fc.letrec<{ inline: MdInline }>((tie) => ({
 }))
 
 const inlinesArb = fc.array(inline, { maxLength: 6 })
-export const blockArb = fc.oneof(
+const childList = fc.record({ children: inlinesArb, checked: fc.boolean() }).map(
+  ({ children, checked }): MdList => ({
+    t: 'checklist',
+    items: [{ children, checked, nested: [] }],
+  }),
+)
+const itemArb = fc.record({ children: inlinesArb, nested: fc.array(childList, { maxLength: 1 }) })
+const bodyBlock = fc.oneof(
   inlinesArb.map((children): MdBlock => ({ t: 'p', children })),
   fc
     .record({ level: fc.constantFrom(1 as const, 2 as const, 3 as const), children: inlinesArb })
     .map(({ level, children }): MdBlock => ({ t: 'h', level, children })),
   inlinesArb.map((children): MdBlock => ({ t: 'quote', children })),
-  fc.array(inlinesArb, { maxLength: 4 }).map((items): MdBlock => ({ t: 'ul', items })),
+  fc.array(itemArb, { maxLength: 4 }).map((items): MdBlock => ({ t: 'ul', items })),
   fc
     .record({
       start: fc.integer({ min: -5, max: 1200 }),
-      items: fc.array(inlinesArb, { maxLength: 4 }),
+      items: fc.array(itemArb, { maxLength: 4 }),
     })
     .map(({ start, items }): MdBlock => ({ t: 'ol', start, items })),
   fc
-    .string({ unit: fc.constantFrom(...'ab`\n *#>-'), maxLength: 20 })
-    .map((text): MdBlock => ({ t: 'codeblock', text })),
+    .record({
+      text: fc.string({ unit: fc.constantFrom(...'ab`\n *#>-'), maxLength: 20 }),
+      language: fc.constantFrom(undefined, 'ts', 'c++'),
+    })
+    .map(({ text, language }): MdBlock => ({ t: 'codeblock', text, language })),
+  fc.constant<MdBlock>({ t: 'hr' }),
+  fc.tuple(inlinesArb, inlinesArb).map(
+    (cells): MdBlock => ({
+      t: 'table',
+      align: [null, 'left'],
+      rows: [cells],
+    }),
+  ),
+)
+export const blockArb = fc.oneof(
+  bodyBlock,
+  bodyBlock,
+  bodyBlock,
+  fc
+    .record({ summary: inlinesArb, blocks: fc.array(bodyBlock, { maxLength: 2 }) })
+    .map(({ summary, blocks }): MdBlock => ({ t: 'details', summary, blocks })),
 )
 export const docArb = fc.array(blockArb, { maxLength: 5 })
 

@@ -1,18 +1,70 @@
-/* Markdown renderer for issue descriptions — walks the AST from lib/md and
-   builds React elements (raw HTML is never interpreted; hrefs are whitelisted
-   by sanitizeHref). Images load near view through the store's inline image
-   loader, "att:<id>" sources as bytes from the access-checked file gateway
-   (components/inlineImage.tsx), and reveal copy/download buttons in their
-   top-right corner on hover. Each image's wrapper names its source and alt
-   text (data-qivo-src, data-qivo-alt) whatever its body shows, so a copy
-   of the rendered text pastes back into an editor as the image itself
-   (descImage.ts). */
-import React, { useMemo } from 'react'
-import type { MdBlock, MdInline } from '../lib/md'
-import { parseMd, sanitizeHref } from '../lib/md'
+import React, { useId, useMemo } from 'react'
+import { Input } from '@/components/ui/input'
+import { ISSUE_PREFIX, parseIssueRef } from '../../convex/lib/taskRefs'
+import { useAppearance } from '../lib/appearanceContext'
+import type { MdBlock, MdInline, MdList } from '../lib/md'
+import { checklistOffsets, parseMd, sanitizeHref } from '../lib/md'
+import { addressedTask, issueLink } from '../lib/router'
+import { taskRef } from '../lib/taskReference'
 import { InlineImageBody } from './inlineImage'
 import { Icon } from './qivo'
 
+type MarkdownProps = {
+  text: string
+  orgId?: string
+  onChecklistChange?: (text: string) => void
+  onOpenTask?: (handle: string) => void
+}
+
+type TaskLinks = Pick<MarkdownProps, 'orgId' | 'onOpenTask'>
+const MARKS = { bold: 'strong', italic: 'em', strike: 's', underline: 'u' } as const
+const TASK_KEY = new RegExp(
+  `(?<![\\p{L}\\p{M}\\p{N}_])${ISSUE_PREFIX}-\\d+(?![\\p{L}\\p{M}\\p{N}_])`,
+  'giu',
+)
+
+function linkedText(text: string, links?: TaskLinks) {
+  if (!links?.orgId) return text
+  const { orgId, onOpenTask } = links
+  const parts: React.ReactNode[] = []
+  let rest = 0
+  for (const match of text.matchAll(TASK_KEY)) {
+    const ref = parseIssueRef(match[0])
+    if (!ref || !('num' in ref)) continue
+    const handle = taskRef({ org: orgId, num: ref.num })
+    const href = issueLink(handle)
+    if (!addressedTask(href, '')) continue
+    parts.push(
+      text.slice(rest, match.index),
+      <a
+        key={match.index}
+        href={href}
+        onClick={(event) => {
+          if (
+            !onOpenTask ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return
+          event.preventDefault()
+          onOpenTask(handle)
+        }}
+      >
+        {match[0]}
+      </a>,
+    )
+    rest = match.index + match[0].length
+  }
+  if (!rest) return text
+  parts.push(text.slice(rest))
+  return parts
+}
+
+/* Preserve the source and alt text on the wrapper so a copied image pastes
+   into an editor even while the viewer is showing a placeholder. */
 function MdImage({ alt, src }: { alt: string; src: string }) {
   const attId = src.startsWith('att:') ? src.slice(4) : null
   if (src.startsWith('uploading:')) {
@@ -43,7 +95,7 @@ function MdImage({ alt, src }: { alt: string; src: string }) {
   )
 }
 
-function Inlines({ nodes }: { nodes: MdInline[] }) {
+function Inlines({ nodes, links }: { nodes: MdInline[]; links?: TaskLinks }) {
   return (
     <>
       {/* biome-ignore lint/suspicious/useIterableCallbackReturn: the switch is exhaustive over the MdInline union, which Biome cannot see */}
@@ -51,7 +103,7 @@ function Inlines({ nodes }: { nodes: MdInline[] }) {
         switch (n.t) {
           case 'text':
             // biome-ignore lint/suspicious/noArrayIndexKey: parseMd re-derives the whole run on every edit; position is a text fragment's only identity
-            return <React.Fragment key={i}>{n.text}</React.Fragment>
+            return <React.Fragment key={i}>{linkedText(n.text, links)}</React.Fragment>
           case 'br':
             // biome-ignore lint/suspicious/noArrayIndexKey: a break has no identity beyond its position in the re-derived run
             return <br key={i} />
@@ -59,33 +111,17 @@ function Inlines({ nodes }: { nodes: MdInline[] }) {
             // biome-ignore lint/suspicious/noArrayIndexKey: identical code spans may repeat; position is the only collision-free identity
             return <code key={i}>{n.text}</code>
           case 'bold':
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: emphasis wraps re-derived children with no identity of their own
-              <strong key={i}>
-                <Inlines nodes={n.children} />
-              </strong>
-            )
           case 'italic':
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: emphasis wraps re-derived children with no identity of their own
-              <em key={i}>
-                <Inlines nodes={n.children} />
-              </em>
-            )
           case 'strike':
+          case 'underline': {
+            const Mark = MARKS[n.t]
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: emphasis wraps re-derived children with no identity of their own
-              <s key={i}>
-                <Inlines nodes={n.children} />
-              </s>
+              <Mark key={i}>
+                <Inlines nodes={n.children} links={links} />
+              </Mark>
             )
-          case 'underline':
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: emphasis wraps re-derived children with no identity of their own
-              <u key={i}>
-                <Inlines nodes={n.children} />
-              </u>
-            )
+          }
           case 'link': {
             const href = sanitizeHref(n.href)
             const kids = <Inlines nodes={n.children} />
@@ -131,63 +167,146 @@ function Inlines({ nodes }: { nodes: MdInline[] }) {
   )
 }
 
-function BlockView({ b }: { b: MdBlock }) {
-  switch (b.t) {
-    case 'p':
-      return (
-        <p>
-          <Inlines nodes={b.children} />
-        </p>
-      )
-    case 'h':
-      return React.createElement(`h${b.level}`, null, <Inlines nodes={b.children} />)
-    case 'quote':
-      return (
-        <blockquote>
-          <Inlines nodes={b.children} />
-        </blockquote>
-      )
-    case 'ul':
-      return (
-        <ul>
-          {b.items.map((it, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: items re-derive wholesale from the text; position is the identity
-            <li key={i}>
-              <Inlines nodes={it} />
-            </li>
-          ))}
-        </ul>
-      )
-    case 'ol':
-      return (
-        <ol start={b.start}>
-          {b.items.map((it, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: items re-derive wholesale from the text; position is the identity
-            <li key={i}>
-              <Inlines nodes={it} />
-            </li>
-          ))}
-        </ol>
-      )
-    case 'codeblock':
-      return (
-        <pre>
-          <code>{b.text}</code>
-        </pre>
-      )
-  }
+function CodeBlock({ text, language }: Extract<MdBlock, { t: 'codeblock' }>) {
+  const { preferences } = useAppearance()
+  const lines = text.split('\n').length
+  return (
+    <details className="md-code" open={preferences?.collapse_code_blocks === false}>
+      <summary>
+        Code{language && ` (${language})`}
+        <span className="ml-2 text-text-2">{lines === 1 ? '1 line' : `${lines} lines`}</span>
+      </summary>
+      <pre>
+        <code className={language ? `language-${language}` : undefined}>{text}</code>
+      </pre>
+    </details>
+  )
 }
 
-function Markdown({ text }: { text: string }) {
-  const blocks = useMemo(() => parseMd(text), [text])
+function Table({ block, links }: { block: Extract<MdBlock, { t: 'table' }>; links: TaskLinks }) {
+  const [header, ...body] = block.rows
+  const cells = (row: MdInline[][], Cell: 'th' | 'td') =>
+    row.map((nodes, col) => (
+      <Cell
+        // biome-ignore lint/suspicious/noArrayIndexKey: cells have no identity beyond their column
+        key={col}
+        scope={Cell === 'th' ? 'col' : undefined}
+        align={block.align[col] ?? undefined}
+      >
+        <Inlines nodes={nodes} links={links} />
+      </Cell>
+    ))
   return (
-    <div className="md">
-      {blocks.map((b, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: blocks re-derive wholesale from the text; position is the identity
-        <BlockView key={i} b={b} />
-      ))}
-    </div>
+    <section
+      className="tableWrapper"
+      aria-label="Table"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a wide table must scroll by keyboard
+      tabIndex={0}
+    >
+      <table>
+        <thead>
+          <tr>{cells(header, 'th')}</tr>
+        </thead>
+        <tbody>
+          {body.map((row, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a row is identified by its position, including repeated rows
+            <tr key={i}>{cells(row, 'td')}</tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   )
+}
+
+function Markdown({ text, onChecklistChange, ...links }: MarkdownProps) {
+  const id = useId()
+  const blocks = useMemo(() => parseMd(text), [text])
+  const inline = (nodes: MdInline[]) => <Inlines nodes={nodes} links={links} />
+  let nextCheck = 0
+
+  function toggle(index: number, checked: boolean) {
+    if (!onChecklistChange) return
+    const offset = checklistOffsets(text)[index]
+    if (offset === undefined) return
+    onChecklistChange(text.slice(0, offset) + (checked ? 'x' : ' ') + text.slice(offset + 1))
+  }
+
+  function list(block: MdList): React.ReactNode {
+    const items = block.items.map((item, i) => {
+      const index = item.checked === undefined ? undefined : nextCheck++
+      const children = item.nested.map((child, j) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: nested lists have no identity beyond their position
+        <React.Fragment key={j}>{list(child)}</React.Fragment>
+      ))
+      if (index === undefined)
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: identical list items can repeat
+          <li key={i}>
+            {inline(item.children)}
+            {children}
+          </li>
+        )
+      const label = `${id}-item-${index}`
+      return (
+        <li key={label} data-type="taskItem" data-checked={item.checked}>
+          <Input
+            type="checkbox"
+            checked={item.checked}
+            aria-labelledby={item.children.length ? label : undefined}
+            aria-label={item.children.length ? undefined : `Checklist item ${index + 1}`}
+            disabled={!onChecklistChange}
+            onChange={(event) => toggle(index, event.currentTarget.checked)}
+          />
+          <div>
+            <p id={label}>{inline(item.children)}</p>
+            {children}
+          </div>
+        </li>
+      )
+    })
+    return block.t === 'ol' ? (
+      <ol start={block.start}>{items}</ol>
+    ) : (
+      <ul data-type={block.t === 'checklist' ? 'taskList' : undefined}>{items}</ul>
+    )
+  }
+
+  function blockView(b: MdBlock): React.ReactNode {
+    switch (b.t) {
+      case 'p':
+        return <p>{inline(b.children)}</p>
+      case 'h':
+        return React.createElement(`h${b.level}`, null, inline(b.children))
+      case 'quote':
+        return <blockquote>{inline(b.children)}</blockquote>
+      case 'ul':
+      case 'ol':
+      case 'checklist':
+        return list(b)
+      case 'hr':
+        return <hr />
+      case 'table':
+        return <Table block={b} links={links} />
+      case 'details':
+        return (
+          <details>
+            <summary>{b.summary.length ? inline(b.summary) : 'Details'}</summary>
+            <div data-type="detailsContent">{renderBlocks(b.blocks)}</div>
+          </details>
+        )
+      case 'codeblock':
+        return <CodeBlock {...b} />
+    }
+  }
+
+  function renderBlocks(content: MdBlock[]) {
+    return content.map((b, i) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: blocks re-derive wholesale from the text and may repeat
+      <React.Fragment key={i}>{blockView(b)}</React.Fragment>
+    ))
+  }
+
+  return <div className="md">{renderBlocks(blocks)}</div>
 }
 
 export { Markdown }

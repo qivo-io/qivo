@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
+
 import { getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
+import { editorOf } from './taskEditor.setup'
 
 /* The keys of the task window, on the real store and the real editor. The
    app has no shortcuts of its own there: L opens no label picker and
@@ -116,19 +117,6 @@ async function open(onClose = vi.fn()) {
   )
 }
 
-/* The editor labelled `label`, once its lazy module has loaded. The first
-   load can take seconds on a busy worker, past waitFor's 1 s default. */
-function editorOf(label: string) {
-  return vi.waitFor(
-    () => {
-      const selector = `[role="textbox"][aria-label="${label}"]`
-      const found = document.querySelector<TiptapEditorHTMLElement>(selector)?.editor
-      if (!found) throw new Error(`missing the ${label} editor`)
-      return found
-    },
-    { timeout: 10_000 },
-  )
-}
 function button(name: string) {
   const found = [...document.querySelectorAll('button')].find(
     (b) => b.textContent === name || b.getAttribute('aria-label') === name,

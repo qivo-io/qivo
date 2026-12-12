@@ -80,6 +80,7 @@ const custom = (
   mode: 'dark',
   image_source: 'custom',
   roadmap_hide_done: true,
+  collapse_code_blocks: true,
   custom_image: {
     id: 'image-1',
     name: 'Lake.jpg',
@@ -269,6 +270,7 @@ describe('Settings › Appearance', () => {
       mode: 'dark',
       image_source: 'custom',
       roadmap_hide_done: true,
+      collapse_code_blocks: true,
       custom_image: null,
     })
     expect(uploadButton()?.textContent).toBe('Choose your image')
@@ -403,6 +405,7 @@ describe('Settings › Appearance', () => {
       mode: 'dark',
       image_source: 'daily',
       roadmap_hide_done: true,
+      collapse_code_blocks: true,
       custom_image: null,
     })
     expect(previewText()).toBe('Loading preview…')
@@ -437,6 +440,7 @@ describe('Settings › Appearance', () => {
       mode: 'dark',
       image_source: 'daily',
       roadmap_hide_done: true,
+      collapse_code_blocks: true,
       custom_image: null,
     })
     expect(previewText()).toBe('Preview unavailable.')

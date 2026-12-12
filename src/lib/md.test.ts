@@ -1,7 +1,15 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { grouped, TEXT_MAX } from '../../convex/lib/limits'
-import { MAX_PARSE, type MdBlock, parseInline, parseMd, Scan, sanitizeHref } from './md'
+import {
+  checklistOffsets,
+  MAX_PARSE,
+  parseInline,
+  parseMd,
+  readableText,
+  Scan,
+  sanitizeHref,
+} from './md'
 
 describe('the parse limit', () => {
   it('equals the server text cap, so every saved text stays editable', () => {
@@ -156,8 +164,15 @@ describe('parseMd', () => {
 
   it('collects list items; ordered lists keep their start number', () => {
     const ul = parseMd('- a\n- b')
-    expect(ul[0]).toMatchObject({ t: 'ul' })
-    expect((ul[0] as Extract<MdBlock, { t: 'ul' }>).items).toHaveLength(2)
+    expect(ul).toEqual([
+      {
+        t: 'ul',
+        items: [
+          { children: [{ t: 'text', text: 'a' }], nested: [] },
+          { children: [{ t: 'text', text: 'b' }], nested: [] },
+        ],
+      },
+    ])
     const ol = parseMd('3. a\n4. b')
     expect(ol[0]).toMatchObject({ t: 'ol', start: 3 })
   })
@@ -177,6 +192,124 @@ describe('parseMd', () => {
     expect(parseMd('````\na\n```\nb\n````')).toEqual([{ t: 'codeblock', text: 'a\n```\nb' }])
   })
 
+  it('reads aligned tables, pads missing cells and keeps surplus text', () => {
+    const md = 'a | b | c\n:- | :-: | -:\n| **d\\|e** | `f\\|g` |\nh | i | j | k'
+    expect(parseMd(md)).toEqual([
+      {
+        t: 'table',
+        align: ['left', 'center', 'right'],
+        rows: [
+          [[{ t: 'text', text: 'a' }], [{ t: 'text', text: 'b' }], [{ t: 'text', text: 'c' }]],
+          [
+            [{ t: 'bold', children: [{ t: 'text', text: 'd|e' }] }],
+            [{ t: 'code', text: 'f|g' }],
+            [],
+          ],
+        ],
+      },
+      { t: 'p', children: [{ t: 'text', text: 'h | i | j | k' }] },
+    ])
+    expect(parseMd('a | b\n| --- |')).toEqual([
+      {
+        t: 'p',
+        children: [{ t: 'text', text: 'a | b' }, { t: 'br' }, { t: 'text', text: '| --- |' }],
+      },
+    ])
+  })
+
+  it('accepts a short row with no trailing pipe and stops at another block', () => {
+    expect(parseMd('a | b\n---|---\nshort\n---')).toEqual([
+      {
+        t: 'table',
+        align: [null, null],
+        rows: [
+          [[{ t: 'text', text: 'a' }], [{ t: 'text', text: 'b' }]],
+          [[{ t: 'text', text: 'short' }], []],
+        ],
+      },
+      { t: 'hr' },
+    ])
+  })
+
+  it('keeps fenced examples inside details and reads same-line and multiline tags', () => {
+    const md =
+      '<details>\n<summary>**notes**</summary>\n```c++\n</details>\n```js\n```\n---\n<details><summary>more</summary>body</details>\n</details>'
+    expect(parseMd(md)).toEqual([
+      {
+        t: 'details',
+        summary: [{ t: 'bold', children: [{ t: 'text', text: 'notes' }] }],
+        blocks: [
+          { t: 'codeblock', language: 'c++', text: '</details>\n```js' },
+          { t: 'hr' },
+          {
+            t: 'details',
+            summary: [{ t: 'text', text: 'more' }],
+            blocks: [{ t: 'p', children: [{ t: 'text', text: 'body' }] }],
+          },
+        ],
+      },
+    ])
+    expect(readableText('<details><summary>unfinished</summary>\nbody')).toBe(
+      '<details><summary>unfinished</summary>\nbody',
+    )
+  })
+
+  it('ignores a closing tag inside inline code in a section title', () => {
+    expect(parseMd('<details><summary>`</summary>`</summary>\nexample\n</details>')).toEqual([
+      {
+        t: 'details',
+        summary: [{ t: 'code', text: '</summary>' }],
+        blocks: [{ t: 'p', children: [{ t: 'text', text: 'example' }] }],
+      },
+    ])
+  })
+
+  it('targets the original checkboxes in display order, skipping code and literal markers', () => {
+    const md =
+      '🍇\r\n- [x] first\r\n  3. sub\r\n    * [ ] next\r\n- \\[x] literal\r\n<details><summary>more</summary>\r\n```md\r\n- [ ] example\r\n```\r\n- [X] last\r\n</details>'
+    expect(checklistOffsets(md)).toEqual([
+      md.indexOf('x] first'),
+      md.indexOf(' ] next'),
+      md.indexOf('X] last'),
+    ])
+    expect(checklistOffsets(md + 'a'.repeat(MAX_PARSE))).toEqual([])
+  })
+
+  it('searches nested content without the tags, check marks or list numbers', () => {
+    const md =
+      '<details><summary>notes</summary>\n- [x] item\n  3. steps\n\n| a | b |\n| - | - |\n| c | d |\n</details>'
+    expect(readableText(md).trim().split(/\s+/)).toEqual([
+      'notes',
+      'item',
+      'steps',
+      'a',
+      'b',
+      'c',
+      'd',
+    ])
+    expect(readableText('- [x] done\n  2. after')).toBe('done\nafter')
+  })
+
+  it('keeps text visible at excessive depths', () => {
+    const deep = `${'<details><summary>x</summary>\n'.repeat(350)}middle\n${'</details>\n'.repeat(350)}`
+    const text = readableText(deep)
+    expect(text).toContain('middle')
+    expect(text).toContain('<details>')
+    expect(text.match(/x/g)).toHaveLength(350)
+    expect(parseMd(deep)[0].t).toBe('details')
+  })
+
+  it('bounds padding of sparse rows while keeping the remaining text', () => {
+    const sparse = `${'h|'.repeat(500)}\n${'-|'.repeat(500)}\n${'x|\n'.repeat(400)}`
+    const blocks = parseMd(sparse)
+    expect(blocks[0].t).toBe('table')
+    const cells = blocks.flatMap((b) => (b.t === 'table' ? b.rows.flat() : []))
+    expect(cells.length).toBeLessThanOrEqual(MAX_PARSE)
+    expect(blocks.at(-1)?.t).toBe('p')
+    const tail = blocks.at(-1)
+    expect(tail?.t === 'p' && tail.children.at(-1)).toEqual({ t: 'text', text: 'x|' })
+  })
+
   it('falls back to plain paragraphs for pathologically long input', () => {
     const start = Date.now()
     const blocks = parseMd('*'.repeat(100_000))
@@ -187,7 +320,7 @@ describe('parseMd', () => {
 
 /* The scans ahead the parser made before its tables (convex/lib/md.ts
    Scan), one index at a time, kept as the definition the tables must meet. */
-const ESCAPABLE = '\\`*_~+[]()!#>-.@'
+const ESCAPABLE = '\\`*_~+[]()!#<>-.@'
 
 function naiveLink(src: string, at: number) {
   let j = at + 1

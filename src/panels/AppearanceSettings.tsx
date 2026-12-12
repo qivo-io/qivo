@@ -5,9 +5,8 @@
    socket is down, the page says so in its state attribute and keeps the
    theme and image choices disabled, since appearance.save takes both with
    no base to check, and a change made from a stale copy could put back
-   another device's earlier choice. Hide Done in Roadmap saves alone
-   (appearance.setRoadmapHideDone) and is disabled with them, so every
-   choice on the page waits for the same current copy. */
+   another device's earlier choice. Each switch saves independently and
+   waits for the same current copy. */
 import { ConvexError } from 'convex/values'
 import { ImageIcon } from 'lucide-react'
 import { type DragEvent as ReactDragEvent, useEffect, useId, useRef, useState } from 'react'
@@ -233,6 +232,8 @@ function PrivatePreview({ image }: { image: NonNullable<AppearancePreferences['c
   )
 }
 
+type AppearanceSwitches = Pick<AppearancePreferences, 'roadmap_hide_done' | 'collapse_code_blocks'>
+
 export function AppearanceSettings() {
   const id = useId()
   const appearance = useAppearance()
@@ -244,8 +245,7 @@ export function AppearanceSettings() {
   // a value held from before a reconnect or an outage, until it arrives again
   const stale = preferences !== null && !appearance.preferencesCurrent
   const [busy, setBusy] = useState(false)
-  // Hide Done in Roadmap's new value while it saves, which the switch shows
-  const [hideChosen, setHideChosen] = useState<boolean | null>(null)
+  const [pending, setPending] = useState<Partial<AppearanceSwitches>>({})
   const [uploading, setUploading] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const [dragOver, setDragOver] = useState(false)
@@ -310,22 +310,52 @@ export function AppearanceSettings() {
       if (alive.current) setBusy(false)
     }
   }
-  const hideDone = hideChosen ?? hidesDone(preferences)
-  const toggleHideDone = async () => {
+  const toggle = async (choice: keyof AppearanceSwitches, value: boolean) => {
     if (!preferences || busy || loadError || stale) return
     setBusy(true)
-    setHideChosen(!hideDone)
+    setPending({ [choice]: value })
     try {
-      await P.setRoadmapHideDone(!hideDone)
+      if (choice === 'roadmap_hide_done') await P.setRoadmapHideDone(value)
+      else await P.setCollapseCodeBlocks(value)
       window.showToast?.('Appearance saved.')
     } catch {
       // toasted by the store
     } finally {
       if (alive.current) {
         setBusy(false)
-        setHideChosen(null)
+        setPending({})
       }
     }
+  }
+  const preferenceSwitch = (choice: keyof AppearanceSwitches, label: string, hint: string) => {
+    const roadmap = choice === 'roadmap_hide_done'
+    const on =
+      pending[choice] ??
+      (roadmap ? hidesDone(preferences) : (preferences?.collapse_code_blocks ?? true))
+    const controlId = `${id}-${choice}`
+    return (
+      <div
+        data-appearance-hide-done={roadmap ? (on ? 'on' : 'off') : undefined}
+        className="flex items-center justify-between gap-6"
+      >
+        <div className="min-w-0">
+          <Label htmlFor={controlId} className="text-base text-text-1">
+            {label}
+          </Label>
+          <p id={`${controlId}-hint`} className="mt-1.5 text-sm leading-normal text-text-2">
+            {hint}
+          </p>
+        </div>
+        <Toggle
+          id={controlId}
+          aria-label={label}
+          aria-describedby={`${controlId}-hint`}
+          on={on}
+          disabled={busy || stale}
+          onClick={() => void toggle(choice, !on)}
+        />
+      </div>
+    )
   }
   const upload = async (file?: File) => {
     if (!file || busy || loadError || stale || preferences?.image_source !== 'custom') return
@@ -502,30 +532,18 @@ export function AppearanceSettings() {
             </div>
           </SettingsGroup>
           <SettingsGroup legend="Roadmap">
-            <div
-              data-appearance-hide-done={hideDone ? 'on' : 'off'}
-              className="flex items-center justify-between gap-6"
-            >
-              <div className="min-w-0">
-                <Label htmlFor={`${id}-hide-done`} className="text-base text-text-1">
-                  Hide Done in Roadmap
-                </Label>
-                <p
-                  id={`${id}-hide-done-hint`}
-                  className="mt-1.5 text-sm leading-normal text-text-2"
-                >
-                  Done tasks take no row on the Roadmap.
-                </p>
-              </div>
-              <Toggle
-                id={`${id}-hide-done`}
-                aria-label="Hide Done in Roadmap"
-                aria-describedby={`${id}-hide-done-hint`}
-                on={hideDone}
-                disabled={busy || stale}
-                onClick={() => void toggleHideDone()}
-              />
-            </div>
+            {preferenceSwitch(
+              'roadmap_hide_done',
+              'Hide Done in Roadmap',
+              'Done tasks take no row on the Roadmap.',
+            )}
+          </SettingsGroup>
+          <SettingsGroup legend="Descriptions and comments">
+            {preferenceSwitch(
+              'collapse_code_blocks',
+              'Collapse code blocks',
+              'Start with code hidden when reading. Code always stays open while editing.',
+            )}
           </SettingsGroup>
         </>
       )}
