@@ -324,7 +324,9 @@
  * deletes go to Deleted items, where it deletes them for good as Nora, an
  * organization admin, and checks that Deleted items lists nothing with its
  * tag (cleanup/app/purge-deleted). The sweep does the same, except after a
- * run that completed with that check passed.
+ * run that completed with that check passed. On staging the sweep's token
+ * also makes API calls. Only after removing it can the check confirm under
+ * All in API access that none of the run's credentials left any usage.
  *
  * The steps between the setup and the archive of the run's project run in
  * parts side by side, PARTS of them unless --parts names another count from
@@ -3324,6 +3326,39 @@ export async function appBatches(what, read) {
   return fail(`the app listed more than ${APP_BATCHES_MAX} batches of ${what}`)
 }
 
+// A lost create response can leave the sweep without the id of a token
+// that the server saved. The sweep already cleared its tag before minting.
+export const ownCleanupTokens = (tokens, { id, name }) =>
+  tokens.filter((t) => (id ? t.id === id : t.name === name))
+
+export function usageBatchOf(answer) {
+  switch (answer?.state) {
+    case 'ready':
+      return { rows: answer.rows, next: answer.next }
+    case 'unknown_person':
+    case 'period_unavailable':
+      return { rows: [], next: null }
+    case 'not_ready':
+      return fail('API access is not ready, so it cannot show what usage is left')
+    default:
+      return null
+  }
+}
+
+export const usageKey = (row) => `${row.table}:${row.id}`
+
+// Default keys carry no tag. After the agents are gone only their profile
+// ids distinguish their keys from those of other removed accounts.
+export function runUsageOf(rows, { tag, agents = [], before = new Set() }) {
+  const found = new Map()
+  for (const row of rows) {
+    const key = usageKey(row)
+    if (before.has(key) || found.has(key)) continue
+    if (hasTag(tag, row.name) || agents.includes(row.profile_id)) found.set(key, row)
+  }
+  return [...found.values()]
+}
+
 /** How long one deletion of Deleted items for good (purgeDeleted) and one
  *  look for what is left there (deletedLeft) may take, from opening the
  *  page to its last call. A sweep of every run's leftovers that meets
@@ -3715,7 +3750,9 @@ async function deletedLeft(tag) {
  *     a mention search that no longer lists it;
  *  4. the temporary token, then a fresh read of every list, Settings'
  *     project lists and Deleted items included (deletedLeft), to prove
- *     that nothing with the tag is left.
+ *     that nothing with the tag is left. A failed request to create or
+ *     remove the temporary token still fails the sweep even if the last
+ *     check finds and removes that token.
  *
  *  Given `purged`, which a completed run passes once its own check deleted
  *  its Deleted items for good and found none left (purgeDeletedCheck), it
@@ -3876,6 +3913,7 @@ async function sweep(tag, label, { purged = false } = {}) {
   const tokenName = `${typeof tag === 'string' ? tag : `${TAG_PREFIX}000000`} cleanup token`
   let minted = null
   let cleaner = null
+  let cleanupTokenRemoved = false
   await step('creating the temporary cleanup token', async () => {
     minted = await evaluate(
       app,
@@ -4053,16 +4091,26 @@ async function sweep(tag, label, { purged = false } = {}) {
     if (minted?.id)
       await step('removing the temporary cleanup token', async () => {
         expect(await removeTokenInApp(minted.id, false), 'the app could not revoke and delete it')
+        cleanupTokenRemoved = true
       })
   }
   await step('the check for leftovers in the app', async () => {
     // a cold reload, so no list comes from what this page painted
     await openUsers()
-    const tokens = (
-      await appList('personal tokens', ([search, cursor]) =>
-        window.PLANNER.personalTokens(search, cursor),
-      )
-    ).filter((t) => matches(t.name))
+    const readTokens = async () =>
+      (
+        await appList('personal tokens', ([search, cursor]) =>
+          window.PLANNER.personalTokens(search, cursor),
+        )
+      ).filter((t) => matches(t.name))
+    let tokens = await readTokens()
+    if (!cleanupTokenRemoved) {
+      const own = ownCleanupTokens(tokens, { id: minted?.id, name: tokenName })
+      for (const t of own)
+        if (await removeTokenInApp(t.id, !!t.revokedAt))
+          note(`personal token ${t.name}, on the last look`)
+      tokens = await readTokens()
+    }
     const connections = (
       await appList('OAuth connections', ([search, cursor]) =>
         window.PLANNER.connectedApps(search, cursor),
@@ -14585,6 +14633,7 @@ async function factChecks() {
 /** Creates the credentials, the project and the OAuth connections. */
 async function setup() {
   const tag = run.tag
+  if (cfg.target.target === 'staging') await usageBaseline()
   // personal tokens in the app
   const writeSecret = await must('setup/ui/personal-token-write', () =>
     createTokenInUi(`${tag} write token`, true),
@@ -14960,6 +15009,62 @@ async function purgeDeletedCheck() {
     expect(!seen.absent, `the second look found ${seen.absent}`)
     expect(!seen.left.length, `still in Deleted items: ${seen.left.join(', ')}`)
     return `deleted ${removed.length} item(s) for good, and Deleted items lists nothing with ${run.tag}`
+  })
+}
+
+async function usageRows(what, ask, period) {
+  let read = period
+  const rows = await appBatches(what, async (cursor) => {
+    const args = { kind: 'all', state: 'all', ...ask }
+    if (read) args.period = read
+    if (cursor) args.cursor = cursor
+    const answer = await inApp((args) => window.PLANNER.apiAccessPage(args), args)
+    if (answer?.state === 'ready') read = answer.period
+    return usageBatchOf(answer)
+  })
+  return { rows, period: read }
+}
+
+// Earlier usage survives deletion. A new run can draw the same six hex
+// digits, so compare credential ids with what was there before setup.
+async function usageBaseline() {
+  await check('setup/app/api-usage-before', async () => {
+    const { rows, period } = await usageRows(`API usage with ${run.tag}`, { search: run.tag }, null)
+    const before = runUsageOf(rows, { tag: run.tag })
+    run.usage = { period, before: new Set(before.map(usageKey)) }
+    return before.length
+      ? `${before.length} credential(s) of an earlier run with ${run.tag} are left out of the check at the end`
+      : ''
+  })
+}
+
+async function usageCleanupCheck() {
+  const tag = run.tag
+  const agents = Object.values(run.agents ?? {})
+  await check('cleanup/app/api-usage', async () => {
+    const rows = []
+    const readPeriod = async (period) => {
+      const tagged = await usageRows(`API usage with ${tag}`, { search: tag }, period)
+      rows.push(...tagged.rows)
+      for (const agent of agents) {
+        const own = await usageRows(`API usage of ${agent.name}`, { person: agent.id }, period)
+        rows.push(...own.rows)
+      }
+      return tagged.period
+    }
+    const current = await readPeriod(null)
+    const began = run.usage?.period
+    if (began && began !== current) await readPeriod(began)
+    const left = runUsageOf(rows, {
+      tag,
+      agents: agents.map((a) => a.id),
+      before: run.usage?.before,
+    })
+    expect(
+      !left.length,
+      `API access still lists usage of ${left.map((row) => `${row.name} (${row.person})`).join(', ')}`,
+    )
+    return `API access lists no usage of the run's credentials or its agents`
   })
 }
 
@@ -15692,6 +15797,10 @@ async function start() {
           'oauth-remains',
           `${name}: its client registration and its deleted connection's revoked row stay, so an old consent or token cannot revive it`,
         )
+      if (cfg.target.target === 'staging' && !interrupted) {
+        times.stretch('api-usage')
+        await usageCleanupCheck()
+      }
     }
     times.stretch('close')
     try {
