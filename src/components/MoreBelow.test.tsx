@@ -137,6 +137,10 @@ it('brings a control that takes focus whole into view above the scroller’s bot
     controls[3].focus()
   })
   expect(top).toBe(24)
+  // focus that code then moves, as the answer to a quick click can before
+  // the press's task has ended, comes into view
+  act(() => controls[0].focus())
+  expect(top).toBe(0)
   await later()
   // a tap focuses the fifth with the mousedown it sends once the finger is
   // up, before its click
@@ -148,8 +152,14 @@ it('brings a control that takes focus whole into view above the scroller’s bot
     send(controls[4], 'mousedown')
     controls[4].focus()
   })
-  expect(top).toBe(24)
+  expect(top).toBe(0)
   await later()
+  // a press in the list that focuses nothing leaves the next focus to come
+  // into view
+  send(scroller, 'mousedown')
+  await later()
+  act(() => controls[3].focus())
+  expect(top).toBe(56)
   // a press elsewhere, as on a menu item portaled out of the list, that
   // gives focus back to a control in it, above the view
   act(() => {
