@@ -48,7 +48,8 @@ export function FieldHint({ children }: { children: React.ReactNode }) {
 }
 
 /* One setting: label over control over hint, 24px below the previous field.
-   `width` caps the control; the section it sits in is 640px wide. */
+   `width` caps the control; the section it sits in is 640px wide, and as
+   wide as the page in the flat layout (flat.css). */
 export function SettingsField({
   label,
   hint,

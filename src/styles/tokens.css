@@ -15,6 +15,7 @@
   --sidebar-w: 297.6px;
   --workspace-content-max: 1200px;
   --workspace-max: calc(var(--sidebar-w) + var(--workspace-content-max));
+  --scrollbar-size: 20px;
   /* The space between neighbouring desktop panels. It separates a filter row
      from the panel below it, the Board's status columns, lanes and
      side-by-side boards, the Overview sections, Roadmap's timeline and Team,
@@ -833,8 +834,8 @@ textarea {
   }
 }
 ::-webkit-scrollbar {
-  width: 20px;
-  height: 20px;
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
 }
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
