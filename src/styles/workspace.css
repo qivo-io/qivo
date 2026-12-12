@@ -47,12 +47,9 @@
   width: calc(100% - 40px);
   margin: 0 20px 24px;
 }
-/* The toolbar's 12px top inset and its empty height match the sidebar's
-   padding, so wrapping filters move only the view below them. */
 .workspace-shell > .planner-sidebar {
-  grid-row: 2 / -1;
   height: 100%;
-  padding: 12px;
+  padding: 0 12px 12px;
 }
 .planner-view-row {
   display: grid;
@@ -97,7 +94,38 @@
   font-size: var(--fs-sm);
   font-weight: 600;
 }
-@media (min-width: 960px) {
+@media (min-width: 1400px) {
+  .planner-shell > .workspace-toolbar {
+    --toolbar-height: calc(12px + 44px + var(--panel-gap));
+    height: var(--toolbar-height);
+  }
+  .workspace-toolbar > * {
+    display: flex;
+    align-items: flex-start;
+    justify-content: safe center;
+    height: var(--toolbar-height);
+    padding: 12px 20px 0;
+    overflow: auto hidden;
+  }
+  .workspace-toolbar > *::-webkit-scrollbar {
+    height: var(--panel-gap);
+  }
+  .workspace-toolbar > *::-webkit-scrollbar-thumb {
+    border-width: 2px;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .workspace-toolbar > * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+  }
+  .workspace-toolbar :is([data-filter-well], [data-filter-group]) {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .workspace-toolbar [data-slot="toggle"] {
+    flex-shrink: 0;
+  }
   /* Match the scrollbar space the populated Board reserves on its header and lanes. */
   .planner-shell
     :is(
@@ -137,7 +165,7 @@
     padding-bottom: var(--workspace-bottom-gap);
   }
 }
-@media not all and (min-width: 960px) {
+@media not all and (min-width: 1400px) {
   /* A non-overlay scrollbar fits inside the right inset of a full-width phone page. */
   .planner-shell
     :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory], .overview-view) {

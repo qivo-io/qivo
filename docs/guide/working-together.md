@@ -145,10 +145,11 @@ independently of the theme:
 
 With an image, the workspace sits centered in the window, and its panels,
 cards, windows and menus are tinted glass that lets the image show through.
-In the main views, the sidebar starts level with the first row of content
-below the view selector or page title. This can be a row of filters, a
-message or a panel. The gaps above and below the top menu stay the same
-as you switch views, even when filters wrap onto another line.
+The sidebar starts level with the Board's column headings or the first
+row of content in another main view. The view selector or page title and
+the space for filters stay above both. Switching views or projects keeps
+the sidebar and the gaps around the top menu in place. Desktop filters
+stay on one line. If they need more room, scroll the filter bar sideways.
 
 With **No image** the workspace fills the window. The sidebar runs down the
 window's left edge and the view selector sits at the left of a plain top bar.
@@ -162,7 +163,7 @@ at its own lower edge or at the window's, until its end is in view.
 
 The main views share the same width, even when a project has no sub-projects
 or a sub-project has no tasks. Settings keeps its own width across all its
-pages. In windows narrower than 960 pixels, all Canvas choices use the
+pages. In windows narrower than 1,400 pixels, all Canvas choices use the
 [phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone).
 
 The settings page shows a preview of the chosen image, the small copy Qivo

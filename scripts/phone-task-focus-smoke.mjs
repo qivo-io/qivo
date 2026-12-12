@@ -3,8 +3,8 @@
  * Usage: node scripts/phone-task-focus-smoke.mjs [baseURL]
  * Requires a running dev server. Never seeds, resets, edits tasks or saves
  * settings: view preferences stay in memory, opening a task reads no Inbox
- * item, and typed text is discarded. In the mobile layout (below 960 px) the
- * task window is modal: it makes the page behind inert and gives Back focus.
+ * item, and typed text is discarded. In the mobile layout the task window
+ * makes the page behind it inert and gives Back focus.
  * Each case starts on a fresh page and checks where focus goes and what
  * stays usable when a task opens or the window switches to another task,
  * and when the screen's width crosses the phone's in either direction with
@@ -19,7 +19,6 @@ import { inspectBrowserDemo, loadBrowserDemo, signInDemo } from './browser-demo.
 const demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199')
 const before = await inspectBrowserDemo(demo)
 const PHONE = { width: 390, height: 844 }
-const LANDSCAPE = { width: 1000, height: 700 }
 const DESKTOP = { width: 1500, height: 1000 }
 const FAMILY = {
   parent: 'Release PCB revision B',
@@ -244,28 +243,26 @@ try {
     await backTakesFocus('Back has no focus once the parent shows')
   })
 
-  const turn = async () => {
-    await page.setViewportSize(LANDSCAPE)
-    await back.waitFor({ state: 'detached' })
+  const widenAndNarrow = async () => {
+    await widen()
     await settled()
-    await page.setViewportSize(PHONE)
-    await back.waitFor()
+    await narrow()
   }
 
-  await check('The phone turns to landscape and back, and Back has focus again', async () => {
+  await check('Back regains focus after the task window widens and narrows', async () => {
     await openTask(PHONE, 'subtask')
     await backTakesFocus('Back has no focus once the task shows')
-    await turn()
-    await backTakesFocus('Back lost focus after the turn')
+    await widenAndNarrow()
+    await backTakesFocus('Back lost focus after the window narrowed')
   })
 
-  await check('The phone turns with focus on nothing, and Back takes it', async () => {
+  await check('Back takes focus after resizing when nothing had focus', async () => {
     await openTask(PHONE, 'subtask')
     await backTakesFocus('Back has no focus once the task shows')
     await page.evaluate(() => document.activeElement?.blur())
     assert.equal(await focus(), 'nothing', 'The drive could not take focus off Back')
-    await turn()
-    await backTakesFocus('Back took no focus after the turn')
+    await widenAndNarrow()
+    await backTakesFocus('Back took no focus after the window narrowed')
   })
 
   await check(

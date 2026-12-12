@@ -211,7 +211,7 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
    above its first row, so the 3px focus ring shows whole at that edge.
    The scroll into view (lib/intoView.ts) and the browser's own focus
    scroll both keep the scroll padding. */
-@media (min-width: 960px) {
+@media (min-width: 1400px) {
   :is(.planner-project-list, .settings-nav-scroll, .planner-navigation) {
     scroll-padding-top: 4px;
   }
@@ -236,7 +236,7 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
   }
   html[data-appearance] .planner-project-list {
     flex-shrink: 0;
-    max-height: 172px;
+    max-height: 120px;
     overscroll-behavior: auto;
   }
 }
@@ -373,7 +373,7 @@ html[data-appearance] .overview-section {
   padding: 20px;
   max-width: none;
 }
-@media not all and (min-width: 960px) {
+@media not all and (min-width: 1400px) {
   .planner-shell [data-view-switch] > [data-slot="toggle-group"] {
     flex-wrap: nowrap;
   }

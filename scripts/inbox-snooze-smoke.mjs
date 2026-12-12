@@ -263,7 +263,6 @@ try {
     colorScheme: 'dark',
   })
   const M = await ctxPhone.newPage()
-  // signInDemo waits for the desktop sidebar, which a phone never renders
   await M.goto(`${BASE}/app/~/inbox`, { waitUntil: 'domcontentloaded' })
   await signInBrowser(M, demo.account('nora'))
   await M.waitForSelector('[data-message]', { timeout: 30000 })

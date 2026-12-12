@@ -2191,7 +2191,7 @@ const app = new Proxy(
 )
 
 /** The size of every part's page. */
-const VIEWPORT = { width: 1360, height: 900 }
+const VIEWPORT = { width: 1440, height: 900 }
 
 /** A new page in part `p`'s context, with the run's timeouts, whose open
  *  WebSockets `p.open` keeps for recordFrames, which marks the part lost
@@ -8031,7 +8031,7 @@ async function descriptionImagesCheck() {
       app.off('requestfinished', ended)
       app.off('requestfailed', ended)
       await app.unroute('**/files/**', hold)
-      await app.setViewportSize({ width: 1360, height: 900 })
+      await app.setViewportSize(VIEWPORT)
     }
   })
 }
@@ -8143,7 +8143,7 @@ async function phoneSelectsCheck() {
       expect(problems.length === 0, problems.join('; '))
       return `${read} closed dropdowns on ${phoneSelectPages(M.num).length} pages show their chosen text at phone size`
     } finally {
-      await app.setViewportSize({ width: 1360, height: 900 })
+      await app.setViewportSize(VIEWPORT)
     }
   })
 }
@@ -9293,7 +9293,7 @@ async function notificationDeliveryCheck() {
   if (!(await alertsCan(NOTIFICATION_DELIVERY_STEP))) return
   await check(NOTIFICATION_DELIVERY_STEP, async () => {
     const origin = cfg.appOrigin
-    const own = await browser.newContext({ viewport: { width: 1360, height: 900 } })
+    const own = await browser.newContext({ viewport: VIEWPORT })
     await routeBypass(own)
     await own.grantPermissions(['notifications'], { origin })
     let noted = null

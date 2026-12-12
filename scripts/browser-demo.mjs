@@ -178,7 +178,7 @@ export async function signInDemo(page, demo, key = 'nora') {
   // the All projects directory, which reads no task and needs no project
   await page.goto(`${demo.base}/app/~/projects`, { waitUntil: 'domcontentloaded' })
   await signInBrowser(page, demo.account(key))
-  await page.waitForSelector('[data-all-nav]', { timeout: 30000 })
+  await page.waitForSelector('[data-project-directory]', { timeout: 30000 })
   const slug = await page.evaluate(() => window.PLANNER.org?.slug)
   if (slug !== demo.orgSlug) throw new Error('Browser did not sign in to Northstar Labs.')
 }

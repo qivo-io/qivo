@@ -5,7 +5,7 @@
    frame of their own: hairlines divide neighbours where a frame used to.
    AppearanceProvider and app.html's inline script set data-layout="flat".
    Phones keep their own layout. */
-@media (min-width: 960px) {
+@media (min-width: 1400px) {
   /* :root, to beat Light's own panel shadow (tokens.css) and the Board's
      frames (appearance.css). */
   :root[data-layout="flat"] {
@@ -205,6 +205,8 @@
      sheet's line instead of vanishing 12px under it. A kept view's hidden
      row takes no room. */
   html[data-layout="flat"] .workspace-toolbar {
+    --toolbar-height: calc(12px + var(--ctl-md) + var(--panel-gap));
+    height: auto;
     min-height: 0;
     margin-top: var(--flat-sheet-line);
   }
@@ -361,9 +363,7 @@
   /* The pane beside the Inbox's list runs its full height, also while it
      only says that no message is open, so the hairline does. It drops its
      top and bottom borders, whose corners would dim the hairline's ends
-     where they meet the sheet's line, and its padding keeps their 1px.
-     Stacked under a narrow list, the hairline is its top edge, and the 12px
-     go back above the list, which stays as tall as before. */
+     where they meet the sheet's line, and its padding keeps their 1px. */
   html[data-layout="flat"] .workspace-shell > main .inbox-detail-frame {
     align-self: stretch;
     padding-top: calc(var(--flat-view-top) + 1px);
@@ -372,20 +372,6 @@
   }
   html[data-layout="flat"] .workspace-shell > main .inbox-note {
     align-self: flex-start;
-  }
-  @media (max-width: 1100px) {
-    html[data-layout="flat"] .workspace-shell > main .inbox-layout {
-      padding-top: var(--flat-view-top);
-    }
-    html[data-layout="flat"] .workspace-shell > main [data-inbox-list] {
-      padding-top: 0;
-    }
-    html[data-layout="flat"] .workspace-shell > main .inbox-detail-frame {
-      padding-top: 0;
-      border-block-width: 1px;
-      border-left-color: var(--border-hidden);
-      border-top-color: var(--border);
-    }
   }
 
   /* A Board's sub-project heading is a band across its columns, in the fill

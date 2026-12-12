@@ -467,18 +467,10 @@ function TopBar({
           Centred as one cluster under the switcher rather than pushed to an
           edge: the row belongs to the board below it, not to the hidden title
           on its left. The flat layout of No image starts both at the left
-          edge of the content (styles/flat.css). `flexWrap` is the honest
-          cost of keeping every control visible at a narrow window — it wraps
-          rather than clipping, the same bargain the roadmap's row makes.
-          The shared alignment rhythm leaves 24px between this row and the
-          view switcher (12px from each band), then one panel gap before the
-          board, the Roadmap toolbar's gap above its timeline. */}
+          edge of the content (styles/flat.css). */}
       {showFilters && (
         <WorkspaceToolbar>
-          <div
-            data-filter-row
-            className="[display:flex] [align-items:center] [justify-content:center] [gap:8px] [padding:12px_20px_var(--panel-gap)] [flex-wrap:wrap]"
-          >
+          <div data-filter-row>
             {/* one well of quiet controls — the view switcher's own panel, so
                 the two rows read as one instrument (deviation #232) */}
             <div
