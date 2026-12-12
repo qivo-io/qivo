@@ -5,6 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from './components/ui/tooltip'
+import { MOBILE_QUERY } from './lib/useMobile'
 import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
 import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, type Snapshot } from './store/plannerFixture.setup'
@@ -125,10 +126,19 @@ async function type(input: HTMLInputElement, text: string) {
     when `second`. Answers a function that publishes the workspace without
     the tasks. */
 async function boot(address: string, phone: boolean, second = false) {
+  const layout = Object.assign(new EventTarget(), { matches: phone, media: MOBILE_QUERY })
   vi.stubGlobal(
     'matchMedia',
-    vi.fn(() => ({ matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    vi.fn((query: string) =>
+      query === MOBILE_QUERY
+        ? layout
+        : { matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() },
+    ),
   )
+  const resize = (narrow: boolean) => {
+    layout.matches = narrow
+    return act(async () => layout.dispatchEvent(new Event('change')))
+  }
   vi.resetModules()
   const snap: Snapshot = plannerFixture()
   snap.orgs[0].next_issue_num = 1
@@ -324,7 +334,7 @@ async function boot(address: string, phone: boolean, second = false) {
     next.delivered_at = '2026-09-15T09:00:00.000Z'
     return act(async () => publish(next))
   }
-  return Object.assign(drop, { dropWork, change })
+  return Object.assign(drop, { dropWork, change, resize })
 }
 
 describe('a phone layer that closes with the move it started', { timeout: 30_000 }, () => {
@@ -430,6 +440,31 @@ describe('a task someone else removes while the Inbox shows it', { timeout: 30_0
     expect(location.pathname).toBe('/app/testbed/inbox/tasks/qn-1')
     expect(history.length).toBe(entries)
   })
+})
+
+it('keeps an unsaved profile name and asks before leaving after resizing', async () => {
+  const live = await boot('/app/~/settings/account', false)
+  const name = () => document.querySelector<HTMLInputElement>('[data-account-name]')
+  const field = await waitFor(name, 'Your name')
+  field.focus()
+  await type(field, 'Planner Prime')
+  await live.resize(true)
+  expect(name()?.value).toBe('Planner Prime')
+  expect(document.activeElement).toBe(name())
+  await live.change((snap) => {
+    snap.profiles[0].name = 'Planner Two'
+  })
+  await live.resize(false)
+  expect(name()?.value).toBe('Planner Prime')
+  expect(document.querySelector('[data-draft-conflict]')?.textContent).toContain('Planner Two')
+  await press('Keep mine')
+  await live.resize(true)
+  await press('Back to preferences')
+  await press('Discard')
+  await waitFor(
+    () => document.querySelector('[data-settings-account-section="profile"]'),
+    'the preferences menu',
+  )
 })
 
 describe('a project page whose project leaves while its delete waits', { timeout: 30_000 }, () => {

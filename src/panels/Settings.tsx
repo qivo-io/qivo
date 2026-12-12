@@ -7,6 +7,7 @@ import { Icon } from '../components/qivo'
 import { WorkspacePageHeader, WorkspaceShell } from '../components/WorkspaceShell'
 import type { ApiAccessEntry } from '../lib/apiAccess'
 import { restoreFocus } from '../lib/focusVisibility'
+import { useUnsentScope } from '../lib/leaveGuard'
 import { projectPageRef } from '../lib/router'
 import { useMobile } from '../lib/useMobile'
 import { websitePageHref } from '../lib/websitePages'
@@ -30,7 +31,7 @@ import { useProjectSettings } from './settings/useProjectSettings'
 import { useTeamSettings } from './settings/useTeamSettings'
 
 function SettingsScreen({
-  page,
+  page: requestedPage,
   setPage,
   resetPage = setPage,
   onBackPage = setPage,
@@ -47,7 +48,7 @@ function SettingsScreen({
   /** the person's move to another page, which asks first while the page
       holds unsent text */
   setPage: (page: string) => void
-  /** moves off a page that is no longer valid here, without asking */
+  /** adjusts the address for an access or layout change, without asking */
   resetPage?: (page: string) => void
   onBackPage?: (page: string) => void
   onExit: () => void
@@ -77,6 +78,10 @@ function SettingsScreen({
   onProjectGone?: (id: string, parent: string | null) => void
 }) {
   const narrow = useMobile()
+  const account = requestedPage === 'account' || requestedPage.startsWith('account-')
+  const profileScope = useUnsentScope()
+  const page =
+    narrow && account && profileScope.held().length > 0 ? 'account-profile' : requestedPage
   const admin = P.isAdmin()
   const desktopSettings = window.qivoDesktop?.isElectron ? window.qivoDesktop.settings : undefined
   // Only home-organization team leaders and admins can open team settings.
@@ -108,12 +113,13 @@ function SettingsScreen({
     return () => window.removeEventListener('keydown', h)
   }, [onExit, taskOpen])
 
-  // The phone menu is an entry point, not a new desktop settings page.
   useEffectS(() => {
     if (!narrow && page === 'menu') resetPage('account')
-  }, [narrow, page, resetPage])
+    else if (page !== requestedPage) resetPage(page)
+  }, [narrow, page, requestedPage, resetPage])
 
-  // Each page mounts fresh (the content is keyed by page), so a control inside
+  // Desktop preferences share Profile's key so a resize keeps the name
+  // field and its draft mounted. Other pages mount fresh, so a control inside
   // a page that opens another one, such as the Users link under "Who can
   // create new projects?", a user row or a phone menu row, leaves with its
   // page and focus falls to <body>. Hand focus to the new page's title so
@@ -228,11 +234,12 @@ function SettingsScreen({
     ],
   })
   let content = null
-  if (page === 'account' || page.startsWith('account-'))
+  if (account)
     content = (
       <AccountPage
         narrow={narrow}
         section={page.slice(8)}
+        profileScope={profileScope}
         setPage={setPage}
         onBackPage={onBackPage}
       />
@@ -423,7 +430,7 @@ function SettingsScreen({
       <main data-screen-label="Settings" className="settings-main">
         <div className="settings-content-frame">
           <div
-            key={page}
+            key={account && !narrow ? 'account-profile' : page}
             ref={contentRef}
             data-settings-page={page}
             className="settings-content-scroll"
