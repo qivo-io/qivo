@@ -2,10 +2,10 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { grouped, TEXT_MAX } from '../../convex/lib/limits'
 import {
-  checklistOffsets,
   MAX_PARSE,
   parseInline,
   parseMd,
+  parseMdWithChecks,
   readableText,
   Scan,
   sanitizeHref,
@@ -267,12 +267,12 @@ describe('parseMd', () => {
   it('targets the original checkboxes in display order, skipping code and literal markers', () => {
     const md =
       '🍇\r\n- [x] first\r\n  3. sub\r\n    * [ ] next\r\n- \\[x] literal\r\n<details><summary>more</summary>\r\n```md\r\n- [ ] example\r\n```\r\n- [X] last\r\n</details>'
-    expect(checklistOffsets(md)).toEqual([
+    expect([...parseMdWithChecks(md).offsets.values()]).toEqual([
       md.indexOf('x] first'),
       md.indexOf(' ] next'),
       md.indexOf('X] last'),
     ])
-    expect(checklistOffsets(md + 'a'.repeat(MAX_PARSE))).toEqual([])
+    expect(parseMdWithChecks(md + 'a'.repeat(MAX_PARSE)).offsets.size).toBe(0)
   })
 
   it('searches nested content without the tags, check marks or list numbers', () => {

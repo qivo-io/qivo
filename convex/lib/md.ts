@@ -451,7 +451,7 @@ function tableCells(line: string): string[] {
   return cells.map((cell) => cell.trim().replaceAll('\\|', '|'))
 }
 
-type ParseState = { cellsLeft: number; offsets?: number[] }
+type ParseState = { cellsLeft: number; offsets?: Map<MdListItem, number> }
 
 function readTable(lines: Line[], at: number, end: number, state: ParseState) {
   if (at + 1 >= end || !COLUMN.test(lines[at].text)) return
@@ -519,12 +519,13 @@ function readLists(lines: Line[], at: number, end: number, state: ParseState) {
       else lists.push(list)
       levels.push({ indent, list })
     }
-    if (check) state.offsets?.push(offset + marker[0].length + 1)
-    levels[levels.length - 1].list.items.push({
+    const item: MdListItem = {
       children: parseInline(check ? body.slice(check[0].length) : body),
       nested: [],
       ...(check && { checked: check[1] !== ' ' }),
-    })
+    }
+    if (check) state.offsets?.set(item, offset + marker[0].length + 1)
+    levels[levels.length - 1].list.items.push(item)
     next++
   }
   return { lists, next }
@@ -603,7 +604,7 @@ function parseBlocks(lines: Line[], at: number, end: number, state: ParseState):
   return blocks
 }
 
-function parse(src: string, offsets?: number[]): MdBlock[] {
+function parse(src: string, offsets?: Map<MdListItem, number>): MdBlock[] {
   if (src.length > MAX_PARSE) {
     return src.split(/\n{2,}/).map((chunk) => ({
       t: 'p' as const,
@@ -622,10 +623,9 @@ export function parseMd(src: string): MdBlock[] {
   return parse(src)
 }
 
-export function checklistOffsets(markdown: string): number[] {
-  const offsets: number[] = []
-  parse(markdown, offsets)
-  return offsets
+export function parseMdWithChecks(markdown: string) {
+  const offsets = new Map<MdListItem, number>()
+  return { blocks: parse(markdown, offsets), offsets }
 }
 
 export function* inlineGroups(blocks: readonly MdBlock[]): Generator<MdInline[]> {

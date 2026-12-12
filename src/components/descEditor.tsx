@@ -981,7 +981,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     }
     if (!n) return
     const over = box.getBoundingClientRect().bottom - n.getBoundingClientRect().bottom
-    if (over > 0) n.scrollTop += over + 8
+    if (over > 0) n.scrollBy(0, over + 8)
   }
   const keepFloorRef = useRef(keepFloorInView)
   keepFloorRef.current = keepFloorInView

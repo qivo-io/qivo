@@ -3,7 +3,7 @@ import { Input } from '@/components/ui/input'
 import { ISSUE_PREFIX, parseIssueRef } from '../../convex/lib/taskRefs'
 import { useAppearance } from '../lib/appearanceContext'
 import type { MdBlock, MdInline, MdList } from '../lib/md'
-import { checklistOffsets, parseMd, sanitizeHref } from '../lib/md'
+import { parseMdWithChecks, sanitizeHref } from '../lib/md'
 import { addressedTask, issueLink } from '../lib/router'
 import { taskRef } from '../lib/taskReference'
 import { InlineImageBody } from './inlineImage'
@@ -220,25 +220,22 @@ function Table({ block, links }: { block: Extract<MdBlock, { t: 'table' }>; link
 
 function Markdown({ text, onChecklistChange, ...links }: MarkdownProps) {
   const id = useId()
-  const blocks = useMemo(() => parseMd(text), [text])
+  const { blocks, offsets } = useMemo(() => parseMdWithChecks(text), [text])
   const inline = (nodes: MdInline[]) => <Inlines nodes={nodes} links={links} />
-  let nextCheck = 0
 
-  function toggle(index: number, checked: boolean) {
+  function toggle(offset: number, checked: boolean) {
     if (!onChecklistChange) return
-    const offset = checklistOffsets(text)[index]
-    if (offset === undefined) return
     onChecklistChange(text.slice(0, offset) + (checked ? 'x' : ' ') + text.slice(offset + 1))
   }
 
   function list(block: MdList): React.ReactNode {
     const items = block.items.map((item, i) => {
-      const index = item.checked === undefined ? undefined : nextCheck++
+      const offset = offsets.get(item)
       const children = item.nested.map((child, j) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: nested lists have no identity beyond their position
         <React.Fragment key={j}>{list(child)}</React.Fragment>
       ))
-      if (index === undefined)
+      if (offset === undefined)
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: identical list items can repeat
           <li key={i}>
@@ -246,16 +243,16 @@ function Markdown({ text, onChecklistChange, ...links }: MarkdownProps) {
             {children}
           </li>
         )
-      const label = `${id}-item-${index}`
+      const label = `${id}-item-${offset}`
       return (
         <li key={label} data-type="taskItem" data-checked={item.checked}>
           <Input
             type="checkbox"
             checked={item.checked}
             aria-labelledby={item.children.length ? label : undefined}
-            aria-label={item.children.length ? undefined : `Checklist item ${index + 1}`}
+            aria-label={item.children.length ? undefined : `Checklist item ${i + 1}`}
             disabled={!onChecklistChange}
-            onChange={(event) => toggle(index, event.currentTarget.checked)}
+            onChange={(event) => toggle(offset, event.currentTarget.checked)}
           />
           <div>
             <p id={label}>{inline(item.children)}</p>
