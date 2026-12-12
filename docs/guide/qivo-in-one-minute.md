@@ -284,7 +284,9 @@ stays upright. Planning, dependencies, date-window controls and team
 utilization remain available.
 
 **Back to agenda** or browser Back returns to the same agenda section and
-planned/unplanned filter. Back cancels an active **Plan on roadmap** session
+planned/unplanned filter, even if you have widened the window. To see the
+desktop timeline at 960 pixels or wider, leave Roadmap and open it again.
+Back cancels an active **Plan on roadmap** session
 and restores the dates from before your changes. Confirm the plan first to
 keep your changes.
 

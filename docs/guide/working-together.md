@@ -145,6 +145,11 @@ independently of the theme:
 
 With an image, the workspace sits centered in the window, and its panels,
 cards, windows and menus are tinted glass that lets the image show through.
+The sidebar starts level with the filters or, on a page without filters,
+the first panel below the view selector or page title. The space above
+and below the top menu stays the same as you switch views. Wrapping
+filters leave the sidebar in place.
+
 With **No image** the workspace fills the window. The sidebar runs down the
 window's left edge and the view selector sits at the left of a plain top bar.
 Below the top bar the view lies on one solid sheet, and its panels have no
@@ -157,7 +162,8 @@ at its own lower edge or at the window's, until its end is in view.
 
 The main views share the same width, even when a project has no sub-projects
 or a sub-project has no tasks. Settings keeps its own width across all its
-pages. On a phone the layout is the same for every Canvas choice.
+pages. In windows narrower than 960 pixels, all Canvas choices use the
+[phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone).
 
 The settings page shows a preview of the chosen image, the small copy Qivo
 made of it. For a weekly image without one it shows the background itself.

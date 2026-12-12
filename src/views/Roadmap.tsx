@@ -2975,7 +2975,7 @@ function Roadmap({
               scope with nothing to schedule says that instead (emptyNote). */}
                 {emptyNote || allHidden ? (
                   <div
-                    className="[position:sticky] [left:0] [display:flex]"
+                    className="[position:sticky] [left:0] [display:flex] [&>.qivo-empty-state]:slide-in-from-bottom-1"
                     data-roadmap-empty={emptyNote ? '' : undefined}
                     data-roadmap-done-hidden={emptyNote ? undefined : ''}
                     style={{ width: paneW || GRID_X + timelineW + GUTTER_W }}

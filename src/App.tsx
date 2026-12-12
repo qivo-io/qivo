@@ -355,12 +355,8 @@ function Sidebar({
 }
 
 /* ---------- top bar ---------- */
-/** A workspace view's container, which enters with a short rise. */
-const VIEW_CLASS =
-  'animate-in fade-in slide-in-from-bottom-1 [flex:1] [display:flex] [flex-direction:column] [overflow:hidden]'
-/** The container of a kept page that brings its own entrance (the Inbox
-    and Projects). */
 const PAGE_CLASS = '[flex:1] [display:flex] [flex-direction:column] [overflow:hidden]'
+const VIEW_CLASS = `${PAGE_CLASS} animate-in fade-in`
 
 const VIEWS = [
   { id: 'overview', label: 'Overview', icon: 'chart' },
@@ -3138,21 +3134,18 @@ function App() {
           ) : projectsOpen ? (
             <WorkspacePageHeader label="All projects" icon="layers" />
           ) : (
-            // up over the chooser too, for the Inbox tab and the view pills
-            (inboxOpen || sync || viewInfo || chooserShown) && (
-              <TopBar
-                info={viewInfo}
-                view={view}
-                inboxOpen={inboxOpen}
-                syncOpen={!!sync}
-                setView={navView}
-                filters={filters}
-                setFilters={setFilters}
-                tweaks={tweaks}
-                setTweak={setTweak}
-                actions={actions}
-              />
-            )
+            <TopBar
+              info={viewInfo}
+              view={view}
+              inboxOpen={inboxOpen}
+              syncOpen={!!sync}
+              setView={navView}
+              filters={filters}
+              setFilters={setFilters}
+              tweaks={tweaks}
+              setTweak={setTweak}
+              actions={actions}
+            />
           )
         }
         navigation={

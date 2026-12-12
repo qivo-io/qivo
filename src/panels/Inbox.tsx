@@ -889,7 +889,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     <div
       data-inbox
       data-inbox-mobile-detail={mobile && paneId ? '' : undefined}
-      className="inbox-layout animate-in fade-in slide-in-from-bottom-1"
+      className="inbox-layout animate-in fade-in"
     >
       {/* left: the message list */}
       {/* The frame fits a short queue; only the rows scroll when it reaches

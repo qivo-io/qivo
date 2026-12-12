@@ -110,7 +110,7 @@ export function ProjectChooser({
       data-project-chooser=""
       data-project-chooser-state={state}
       className={cn(
-        'animate-in fade-in slide-in-from-bottom-1 flex min-h-0 flex-1 flex-col overflow-hidden',
+        'animate-in fade-in flex min-h-0 flex-1 flex-col overflow-hidden',
         mobile ? 'px-4 pb-6' : 'px-5 pb-5',
       )}
     >

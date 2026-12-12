@@ -1,5 +1,3 @@
-/* Header, wrapping tools, then two aligned panels. The toolbar host lets a
-   view keep its own controls without estimating their height in JavaScript. */
 .workspace-shell {
   position: relative;
   display: grid;
@@ -20,6 +18,9 @@
   grid-column: 2;
   grid-row: 2;
   min-width: 0;
+  min-height: 12px;
+}
+.settings-shell > .workspace-toolbar {
   min-height: 24px;
 }
 .workspace-shell > aside {
@@ -46,11 +47,12 @@
   width: calc(100% - 40px);
   margin: 0 20px 24px;
 }
-.workspace-shell > .planner-sidebar,
-html[data-appearance] .workspace-shell > .planner-sidebar {
+/* The toolbar's 12px top inset and its empty height match the sidebar's
+   padding, so wrapping filters move only the view below them. */
+.workspace-shell > .planner-sidebar {
+  grid-row: 2 / -1;
   height: 100%;
-  min-height: 0;
-  padding: 0 12px 12px;
+  padding: 12px;
 }
 .planner-view-row {
   display: grid;
@@ -101,6 +103,7 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
     :is(
       .overview-view,
       .inbox-layout,
+      .mobile-roadmap-agenda,
       [data-project-directory],
       [data-project-chooser],
       [data-roadmap-root] > .roadmap-view,
@@ -108,6 +111,10 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
       [data-workspace-view]:has(> [data-kept-content] > .qivo-empty-state)
     ) {
     scrollbar-gutter: stable;
+  }
+  /* Back to agenda keeps the agenda open even after the window widens. */
+  .planner-shell .mobile-roadmap-agenda {
+    padding: var(--flat-view-top, 0px) 20px 24px;
   }
   /* Match Roadmap's 24px space below Team. Keep this outside the scrolling
      content so tall panels and Board's pinned feet stop above the window. */

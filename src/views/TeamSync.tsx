@@ -783,7 +783,7 @@ export function TeamSync({
     >
       <div className="[padding:0_20px_40px] [display:flex] [flex-direction:column]">
         <section className="overview-section">
-          <div className="overview-section-body">
+          <div className="overview-section-body [&>.qivo-empty-state]:slide-in-from-bottom-1">
             <div className="mb-6 flex flex-wrap items-center gap-3">
               <SyncScopeMenu scope={scope} named={named} onPick={pickScope} />
               <span data-sync-today className="whitespace-nowrap text-sm text-text-3">

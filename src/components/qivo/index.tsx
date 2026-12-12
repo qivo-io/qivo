@@ -1504,7 +1504,7 @@ function EmptyState({
     // left the view (lib/taskFocus.ts)
     <div
       data-empty-state
-      className="qivo-empty-state animate-in fade-in slide-in-from-bottom-1 [flex:1] [display:flex] [flex-direction:column] [align-items:center] [justify-content:center] [gap:6px] [padding:40px] [min-height:260px]"
+      className="qivo-empty-state animate-in fade-in [flex:1] [display:flex] [flex-direction:column] [align-items:center] [justify-content:center] [gap:6px] [padding:40px] [min-height:260px]"
     >
       <div className="[width:52px] [height:52px] [border-radius:var(--r-xl)] [background:var(--surface-2)] [border:1px_solid_var(--border)] [display:grid] [place-items:center] [margin-bottom:8px] [box-shadow:var(--qivo-shadow-card)]">
         <Icon name={icon} size={22} color="var(--text-3)" />
