@@ -533,7 +533,7 @@ describe('the API access page', () => {
     // a person with no credentials in a period stays chosen and named
     await choose(find<HTMLSelectElement>('[data-api-access-period]'), PREVIOUS)
     expect(find('[data-api-access-person]').textContent).toBe('Release bot')
-    expect(note()).toBe('No active credentials for Release bot in this period.')
+    expect(note()).toBe('Release bot has no credentials from this period that are still active.')
   })
 
   it('clears the people search on Escape before Escape closes the list', async () => {
@@ -812,7 +812,7 @@ describe('the explicit states', () => {
     server.rows[CURRENT] = []
     server.figures[CURRENT].calls = 0
     await render(<ui.OrgApiAccessPage />)
-    expect(note()).toBe('No active API credentials in this period.')
+    expect(note()).toBe('No API credentials from this period are active now.')
     await chooseState('All')
     expect(note()).toBe('No API credentials yet.')
     await click(buttonIn(find('[aria-label="Kind"]'), 'Agent keys'))
@@ -824,7 +824,7 @@ describe('the explicit states', () => {
     server.figures[CURRENT].calls = 7
     await render(<ui.OrgApiAccessPage />)
     expect(note()).toBe(
-      'No active API credentials in this period. Choose All to see which credentials made these calls.',
+      'No API credentials from this period are active now. Choose All to see which credentials made these calls.',
     )
     await chooseState('All')
     expect(listed()).toEqual(['Old token'])
@@ -856,7 +856,9 @@ describe('the explicit states', () => {
     expect(find<HTMLButtonElement>('[data-api-access-previous]').disabled).toBe(false)
     moved = true
     await click(find('[data-api-access-refresh]'))
-    expect(note()).toBe('No more credentials match.')
+    expect(note()).toBe(
+      'No more credentials match. Choose All to see which credentials made these calls.',
+    )
     await click(find('[data-api-access-previous]'))
     expect(listed()).toEqual(['Cursor'])
   })

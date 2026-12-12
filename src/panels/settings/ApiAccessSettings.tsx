@@ -348,9 +348,19 @@ function ApiAccessPage({
   else if (shown && page?.state === 'ready' && rows.length === 0 && !page.stopped) {
     const name = page.person?.name ?? personName
     const { kind, state, person, search } = shown.ask
+    const showAllHint =
+      start.first === 0 &&
+      state === 'active' &&
+      kind === 'all' &&
+      !person &&
+      search === '' &&
+      figures?.state === 'ready' &&
+      (figures.summary.calls ?? 0) > 0
+        ? ' Choose All to see which credentials made these calls.'
+        : null
     body = hasPrevious ? (
       <Note data="none" focusable>
-        No more credentials match.
+        No more credentials match.{showAllHint}
       </Note>
     ) : kind !== 'all' || search !== '' ? (
       <Note data="none" focusable>
@@ -359,11 +369,9 @@ function ApiAccessPage({
     ) : state === 'active' ? (
       <Note data={person ? 'none' : 'empty'} focusable>
         {person
-          ? `No active credentials for ${name} in this period.`
-          : 'No active API credentials in this period.'}
-        {!person && figures?.state === 'ready' && (figures.summary.calls ?? 0) > 0
-          ? ' Choose All to see which credentials made these calls.'
-          : null}
+          ? `${name} has no credentials from this period that are still active.`
+          : 'No API credentials from this period are active now.'}
+        {showAllHint}
       </Note>
     ) : person ? (
       <Note data="none" focusable>

@@ -131,6 +131,8 @@ which can never act again.
 From the Settings menu, the page opens on **Active** and **Everyone**. Choose
 **All** to include revoked, expired and deleted credentials and those of
 inactive accounts. Their calls still count toward the period total.
+For an earlier period, **Active** shows credentials from that period
+that still work today.
 
 You can filter by kind and person and search by name, prefix or person.
 Qivo applies the filters and search to the whole list. Every filter change
