@@ -226,17 +226,18 @@ function selectedBlocks({ doc, selection: { from, to } }: Transaction, listType:
   return hasList || beforeNumbers ? { blocks, matching } : null
 }
 
+function listAttrsAt(list: PMNode, index: number) {
+  return list.type.name === 'orderedList'
+    ? { ...list.attrs, start: list.attrs.start + index }
+    : list.attrs
+}
+
 function splitListAt(tr: Transaction, pos: number) {
   const $pos = tr.doc.resolve(pos)
   const { parent } = $pos
   const next = $pos.index()
-  if (next < parent.childCount) {
-    const attrs =
-      parent.type.name === 'orderedList'
-        ? { ...parent.attrs, start: parent.attrs.start + next }
-        : parent.attrs
-    tr.split(pos, 1, [{ type: parent.type, attrs }])
-  }
+  if (next < parent.childCount)
+    tr.split(pos, 1, [{ type: parent.type, attrs: listAttrsAt(parent, next) }])
 }
 
 function unwrapItems(tr: Transaction, range: NodeRange) {
@@ -250,25 +251,28 @@ function unwrapItems(tr: Transaction, range: NodeRange) {
   }
 }
 
-function joinLists(tr: Transaction, pos: number, listType: NodeType) {
+function joinLists(tr: Transaction, pos: number, listType: NodeType, created: PMNode | undefined) {
   const { nodeBefore, nodeAfter } = tr.doc.resolve(pos)
+  let newList = true
   if (
     nodeBefore?.type === listType &&
     nodeBefore.attrs.type === nodeAfter?.attrs.type &&
     canJoin(tr.doc, pos)
   ) {
+    newList = nodeBefore === created
     tr.join(pos)
     pos -= nodeBefore.nodeSize
   }
   const list = tr.doc.nodeAt(pos)!
   const end = pos + list.nodeSize
   const next = tr.doc.resolve(end).nodeAfter
-  if (next?.type !== listType || list.attrs.type !== next.attrs.type) return
-  if (listType.name === 'orderedList') {
-    const bothStartAtOne = list.attrs.start === 1 && next.attrs.start === 1
-    if (!bothStartAtOne && next.attrs.start !== list.attrs.start + list.childCount) return
+  if (next?.type === listType && list.attrs.type === next.attrs.type) {
+    const prepend = newList && list.attrs.start === 1 && next.attrs.start === 1
+    const sequential = next.attrs.start === list.attrs.start + list.childCount
+    if ((listType.name !== 'orderedList' || prepend || sequential) && canJoin(tr.doc, end))
+      tr.join(end)
   }
-  if (canJoin(tr.doc, end)) tr.join(end)
+  return newList ? list : undefined
 }
 
 const toggleList: RawCommands['toggleList'] =
@@ -284,19 +288,13 @@ const toggleList: RawCommands['toggleList'] =
     if (!blocks.length) {
       const first = tr.doc.resolve(matching[0].start)
       const nested = first.depth >= 3 && first.node(-2).type.isInGroup('list')
-      if (nested) {
-        if (tr.selection.to <= first.after()) return coreCommands.toggleList(...args)(props)
-        // A parent item cannot contain a second paragraph. Lift only trailing
-        // groups that the outer list can accept without changing their type.
-        if (first.node(-1).type !== itemType || matching.at(-1)!.end + 1 !== first.end(-1))
-          return false
-      }
+      if (nested && (tr.selection.to > first.end(-1) || first.node(-1).type !== itemType))
+        return false
       if (!props.dispatch) return true
       closeHistory(tr)
       for (const { start, end } of matching.reverse()) {
         const range = tr.doc.resolve(start).blockRange(tr.doc.resolve(end))!
-        if (nested) tr.lift(range, range.depth - 2)
-        else unwrapItems(tr, range)
+        liftItems(tr, range)
       }
       tr.scrollIntoView()
       return true
@@ -305,6 +303,7 @@ const toggleList: RawCommands['toggleList'] =
     if (!props.dispatch) return true
     closeHistory(tr)
     const originalSize = tr.doc.content.size
+    let created: PMNode | undefined
     for (const block of blocks) {
       const shift = tr.doc.content.size - originalSize
       const start = block.start + shift
@@ -333,46 +332,63 @@ const toggleList: RawCommands['toggleList'] =
         const paragraph = tr.doc.resolve(start + 1).blockRange()!
         tr.wrap(paragraph, [{ type: listType, attrs: attributes }, { type: itemType }])
       }
-      joinLists(tr, pos, listType)
+      created = joinLists(tr, pos, listType, created)
     }
     return true
   }
 
-export const outdent: Command = ({ tr, commands }) => {
-  const { $from, $to } = tr.selection
-  const range = $from.blockRange($to, (node) => node.type.isInGroup('list'))
-  if (!range) return false
-  const { depth, parent: list, startIndex, endIndex } = range
+function liftItems(tr: Transaction, range: NodeRange) {
+  const { $from, depth, parent: list, startIndex, endIndex } = range
   const outer = depth >= 3 ? $from.node(depth - 2) : null
-  if (!outer?.type.isInGroup('list') || outer.child(0).type === list.child(0).type)
-    return commands.liftListItem(list.child(0).type)
+  if (!outer?.type.isInGroup('list')) return unwrapItems(tr, range)
 
-  // A checklist and an ordinary list cannot share an item type. Lift
-  // the selection as its own list so a checked item stays checked.
+  // Later siblings follow the lifted item as children. A copy of the
+  // original list would restart them at its first number.
   const parent = $from.node(depth - 1)
   const remaining = parent.children.slice($from.index(depth - 1) + 1)
   if (endIndex < list.childCount)
-    remaining.unshift(list.copy(Fragment.from(list.children.slice(endIndex))))
+    remaining.unshift(list.type.create(listAttrsAt(list, endIndex), list.children.slice(endIndex)))
+  if (outer.child(0).type === list.child(0).type) {
+    const { start, end } = range
+    if (remaining.length) {
+      const tail = Fragment.from(remaining)
+      tr.delete($from.after(depth), $from.end(depth - 1))
+      tr.delete(end, $from.end(depth))
+      tr.insert(end - 1, tail)
+      range = new NodeRange(tr.doc.resolve(start), tr.doc.resolve(end + tail.size), depth)
+    }
+    tr.lift(range, depth - 2)
+    return
+  }
+
+  // A checklist and an ordinary list cannot share an item type. Lift
+  // the selection as its own list so a checked item stays checked.
+  const selection = tr.selection
   const items = list.children.slice(startIndex, endIndex)
   const last = items[items.length - 1]
   items[items.length - 1] = last.copy(last.content.append(Fragment.from(remaining)))
   const earlier = startIndex ? [list.copy(Fragment.from(list.children.slice(0, startIndex)))] : []
   tr.replaceWith($from.before(depth), $from.end(depth - 1), earlier)
-  let pos = tr.mapping.map($from.after(depth - 1))
-  const next = $from.index(depth - 2) + 1
-  if (next < outer.childCount) {
-    const attrs =
-      outer.type.name === 'orderedList'
-        ? { ...outer.attrs, start: outer.attrs.start + next }
-        : outer.attrs
-    tr.split(pos, 1, [{ type: outer.type, attrs }])
-    pos++
-  }
-  tr.insert(pos, list.copy(Fragment.from(items)))
+  const edge = tr.mapping.map($from.after(depth - 1))
+  splitListAt(tr, edge)
+  const pos = edge + 1
+  tr.insert(pos, list.type.create(listAttrsAt(list, startIndex), items))
   const shift = pos + 1 - range.start
   tr.setSelection(
-    TextSelection.between(tr.doc.resolve($from.pos + shift), tr.doc.resolve($to.pos + shift)),
-  ).scrollIntoView()
+    TextSelection.between(
+      tr.doc.resolve(selection.anchor + shift),
+      tr.doc.resolve(selection.head + shift),
+    ),
+  )
+}
+
+export const outdent: Command = ({ tr }) => {
+  const { $from, $to } = tr.selection
+  const range = $from.blockRange($to, (node) => node.type.isInGroup('list'))
+  if (!range) return false
+  closeHistory(tr)
+  liftItems(tr, range)
+  tr.scrollIntoView()
   return true
 }
 

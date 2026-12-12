@@ -121,19 +121,22 @@ it.each([
   expect(editorRef.current!.getText()).toBe(expected)
 })
 
-it('keeps children with their parent and resumes numbering after a pasted heading', async () => {
-  const before = '7. Plan\n  - [x] Review\n8. Ship'
-  const editor = await open(before)
-  await act(async () => {
-    editor.commands.setTextSelection(editor.view.posAtDOM(container.querySelector('li p')!, 1))
-    paste('# Notes')
-  })
-  expect(editorRef.current!.getText()).toBe('7. Plan\n  - [x] Review\n\n# Notes\n\n8. Ship')
-  await act(async () => {
-    editor.commands.undo()
-  })
-  expect(editorRef.current!.getText()).toBe(before)
-})
+it.each(['# Notes', 'Intro\n\n# Notes', 'Intro\n\n```sh\nnpm i\n```', 'Intro\n\nOther'])(
+  'keeps children and numbering when pasting %s after a list item',
+  async (block) => {
+    const before = '7. Plan\n  - [x] Review\n8. Ship'
+    const editor = await open(before)
+    await act(async () => {
+      editor.commands.setTextSelection(editor.view.posAtDOM(container.querySelector('li p')!, 1))
+      paste(block)
+    })
+    expect(editorRef.current!.getText()).toBe(`7. Plan\n  - [x] Review\n\n${block}\n\n8. Ship`)
+    await act(async () => {
+      editor.commands.undo()
+    })
+    expect(editorRef.current!.getText()).toBe(before)
+  },
+)
 
 it('keeps divider markers in a table cell and inserts a divider below the table', async () => {
   const editor = await open('| Item | Cost |\n| --- | --- |\n|  | 5 |')
@@ -349,6 +352,37 @@ it('lifts selected child numbers across a jump without removing their parent', a
   )
 })
 
+it('keeps the outer numbers when a checklist cannot accept the selected child lists', async () => {
+  const before =
+    '1. Top\n  - [x] Errors\n    401. Unauthorized\n    403. Forbidden\n  - [x] Last\n2. End'
+  const editor = await open(before)
+  await select(editor, 'Unauthorized', 'Forbidden')
+  await click('Numbered list')
+  expect(editorRef.current!.getText()).toBe(before)
+  const { from, to } = editor.state.selection
+  expect(editor.state.doc.textBetween(from, to, '\n')).toBe('Unauthorized\nForbidden')
+})
+
+it.each([
+  ['Numbered list', '-', '- Payment'],
+  ['Outdent', '-', '- Payment'],
+  ['Outdent', '- [x]', '\n402. Payment'],
+])('keeps later child reference numbers after %s under %s', async (command, parent, lifted) => {
+  const before = `${parent} Errors\n  401. Unauthorized\n  402. Payment\n  403. Forbidden`
+  const editor = await open(before)
+  await select(editor, 'Payment')
+  await click(command)
+  expect(editorRef.current!.getText()).toBe(
+    `${parent} Errors\n  401. Unauthorized\n${lifted}\n  403. Forbidden`,
+  )
+  const { from, to } = editor.state.selection
+  expect(editor.state.doc.textBetween(from, to)).toBe('Payment')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
 it.each([
   ['- Plan', 'Plan', '1. Plan\n2. Ship'],
   ['Plan\n\nReview', 'Review', '1. Plan\n2. Review\n3. Ship'],
@@ -364,6 +398,15 @@ it('keeps an ordinary list separate when adding a number after a reference', asy
   await select(editor, 'Payment required')
   await click('Numbered list')
   expect(editorRef.current!.getText()).toBe('401. Unauthorized\n402. Payment required\n\n1. Ship')
+})
+
+it('keeps the second list separate when extending the first with selected paragraphs', async () => {
+  const editor = await open('1. Install\n2. Run\n\nTroubleshooting\n\nRetry\n\n1. Check')
+  await select(editor, 'Troubleshooting', 'Retry')
+  await click('Numbered list')
+  expect(editorRef.current!.getText()).toBe(
+    '1. Install\n2. Run\n3. Troubleshooting\n4. Retry\n\n1. Check',
+  )
 })
 
 it.each(['- Ship', 'Ship'])(

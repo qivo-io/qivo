@@ -36,19 +36,24 @@ export function clipboardText(text: string, context: ResolvedPos): Slice {
       )
     return new Slice(Fragment.fromArray(paragraphs), 1, 1)
   }
-  const content = schema.nodeFromJSON(astToDoc(blocks)).content
-  return paragraph ? new Slice(content, 1, 1) : new Slice(content, 0, 0)
+  const doc = schema.nodeFromJSON(astToDoc(blocks))
+  // Keep the document wrapper until transformPasted. Otherwise ProseMirror
+  // can fit a second paragraph into a list item by turning it into a bullet.
+  if (doc.childCount > 1 && context.depth >= 2 && context.node(-2).type.isInGroup('list'))
+    return new Slice(Fragment.from(doc), 1, 1)
+  return paragraph ? new Slice(doc.content, 1, 1) : new Slice(doc.content, 0, 0)
 }
 
 // ProseMirror reopens the edges after clipboardTextParser. In a list item,
 // the nearest place for a block may be outside the item's paragraph.
 export function keepMarkdownBlocks(slice: Slice, context: ResolvedPos): Slice {
   const { content, openStart, openEnd } = slice
+  if (content.firstChild?.type === context.doc.type)
+    return new Slice(content.firstChild.content, 0, 0)
   if (!openStart && !openEnd) return slice
   if (content.childCount === 1 && content.firstChild?.type.name === 'paragraph') return slice
   const inList = context.depth >= 2 && context.node(-2).type.isInGroup('list')
-  if (inList && content.firstChild?.isBlock && content.firstChild.type.name !== 'paragraph')
-    return new Slice(content, 0, 0)
+  if (inList && content.firstChild?.isBlock) return new Slice(content, 0, 0)
   if (context.depth) {
     const index = context.index(-1)
     if (!context.node(-1).canReplace(index, index, content)) return slice
