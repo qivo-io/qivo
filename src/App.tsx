@@ -1209,19 +1209,19 @@ function App() {
   const [unsent] = useState(() => ({ task: createUnsentScope(), page: createUnsentScope() }))
   // a refused Back or Forward (lib/popRefusal), for the popstate handler
   const [refusal] = useState(() => createPopRefusal(closeOrAsk))
-  /** `scopes` with the task window over Settings › Archived tasks when a
-      move from `from` to `to` leaves that page, which closes the window. */
-  const withSettingsTask = (from: UiState, to: UiState, scopes: UnsentScope[]) =>
-    settingsTaskRef.current !== null && to.settingsPage !== from.settingsPage
+  const closingScopes = (from: UiState, to: UiState) => {
+    const scopes = closedBy(from, to, unsent, mobileRef.current)
+    return settingsTaskRef.current !== null && to.settingsPage !== from.settingsPage
       ? [...scopes, unsent.task]
       : scopes
+  }
   /** Runs `go`, a user's move to the place `next` patches in, once the
       windows it closes hold no unsent text, or after the person chose
       Discard. Raw setters remain for moves the person did not ask for.
       The accepted move drops startup's check (navMoved). */
   const move = (next: UiState, go: () => void) => {
     const to = { ...hereRef.current, ...next }
-    closeOrAsk(withSettingsTask(hereRef.current, to, closedBy(hereRef.current, to, unsent)), () => {
+    closeOrAsk(closingScopes(hereRef.current, to), () => {
       // a scope the person moves to is theirs to remember, also the one a
       // task's address chose, which the save effect would not see change
       if (next.scope !== undefined) {
@@ -1785,7 +1785,7 @@ function App() {
          returns to the entry it left, so nothing moves, and asks there
          (lib/popRefusal). When it has no entry to return to, the address it
          left is pushed on top instead. */
-      const closing = withSettingsTask(was, next, closedBy(was, next, unsent))
+      const closing = closingScopes(was, next)
       if (closing.some((held) => held.held().length)) {
         if (!refusal.refuse(event, closing)) {
           event.stopImmediatePropagation()
@@ -2862,7 +2862,10 @@ function App() {
                 <SettingsScreen
                   page={settingsPage}
                   setPage={(page) => move({ settingsPage: page }, () => setSettingsPage(page))}
-                  resetPage={setSettingsPage}
+                  resetPage={(page, mode) => {
+                    if (mode === 'replace') replaceNextHistory.current = true
+                    setSettingsPage(page)
+                  }}
                   onBackPage={(page) =>
                     move({ settingsPage: page }, () =>
                       backOrSet({ settingsPage: page }, () => setSettingsPage(page)),

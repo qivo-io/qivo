@@ -5,6 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from './components/ui/tooltip'
+import { pastCloseTicks } from './lib/discardQuestion.setup'
 import { MOBILE_QUERY } from './lib/useMobile'
 import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
 import { answerOverview } from './store/overviewStandIn.setup'
@@ -442,6 +443,50 @@ describe('a task someone else removes while the Inbox shows it', { timeout: 30_0
   })
 })
 
+it('keeps Forward to All projects when resizing opens Profile for an unsaved name', async () => {
+  const live = await boot('/app/~/settings/account', false)
+  await press('All projects')
+  expect(location.pathname).toBe('/app/testbed/settings/projects')
+  await act(async () => history.back())
+  await settle()
+  const field = await waitFor(
+    () => document.querySelector<HTMLInputElement>('[data-account-name]'),
+    'Your name',
+  )
+  const saved = field.value
+  await type(field, 'Planner Prime')
+  await live.resize(true)
+  expect(location.pathname).toBe('/app/~/settings/account-profile')
+  await type(field, saved)
+  await act(async () => history.forward())
+  await settle()
+  expect(location.pathname).toBe('/app/testbed/settings/projects')
+  expect(document.querySelector('[data-settings-page]')?.getAttribute('data-settings-page')).toBe(
+    'projects',
+  )
+})
+
+it('keeps an unsaved profile name through Back and Forward within desktop preferences', async () => {
+  const live = await boot('/app/~/settings/account', true)
+  const profile = await waitFor(
+    () => document.querySelector<HTMLElement>('[data-settings-account-section="profile"]'),
+    'Profile',
+  )
+  await act(async () => profile.click())
+  const name = () => document.querySelector<HTMLInputElement>('[data-account-name]')
+  await type(await waitFor(name, 'Your name'), 'Planner Prime')
+  await live.resize(false)
+  await act(async () => history.back())
+  await settle()
+  expect(location.pathname).toBe('/app/~/settings/account')
+  expect(name()?.value).toBe('Planner Prime')
+  await act(async () => history.forward())
+  await settle()
+  expect(location.pathname).toBe('/app/~/settings/account-profile')
+  expect(name()?.value).toBe('Planner Prime')
+  expect(document.querySelector('[data-discard-prompt]')).toBeNull()
+})
+
 it('keeps an unsaved profile name and asks before leaving after resizing', async () => {
   const live = await boot('/app/~/settings/account', false)
   const name = () => document.querySelector<HTMLInputElement>('[data-account-name]')
@@ -455,6 +500,9 @@ it('keeps an unsaved profile name and asks before leaving after resizing', async
     snap.profiles[0].name = 'Planner Two'
   })
   await live.resize(false)
+  await press('Your preferences')
+  await act(pastCloseTicks)
+  expect(document.querySelector('[data-discard-prompt]')).toBeNull()
   expect(name()?.value).toBe('Planner Prime')
   expect(document.querySelector('[data-draft-conflict]')?.textContent).toContain('Planner Two')
   await press('Keep mine')

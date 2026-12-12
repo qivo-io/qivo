@@ -6,6 +6,7 @@ import { MoreBelow } from '../components/MoreBelow'
 import { Icon } from '../components/qivo'
 import { WorkspacePageHeader, WorkspaceShell } from '../components/WorkspaceShell'
 import type { ApiAccessEntry } from '../lib/apiAccess'
+import { isPreferencesPage, settingsPageKey } from '../lib/closingMoves'
 import { restoreFocus } from '../lib/focusVisibility'
 import { useUnsentScope } from '../lib/leaveGuard'
 import { projectPageRef } from '../lib/router'
@@ -49,7 +50,7 @@ function SettingsScreen({
       holds unsent text */
   setPage: (page: string) => void
   /** adjusts the address for an access or layout change, without asking */
-  resetPage?: (page: string) => void
+  resetPage?: (page: string, mode?: 'replace') => void
   onBackPage?: (page: string) => void
   onExit: () => void
   onNewProject: () => void
@@ -78,7 +79,7 @@ function SettingsScreen({
   onProjectGone?: (id: string, parent: string | null) => void
 }) {
   const narrow = useMobile()
-  const account = requestedPage === 'account' || requestedPage.startsWith('account-')
+  const account = isPreferencesPage(requestedPage)
   const profileScope = useUnsentScope()
   const page =
     narrow && account && profileScope.held().length > 0 ? 'account-profile' : requestedPage
@@ -114,8 +115,8 @@ function SettingsScreen({
   }, [onExit, taskOpen])
 
   useEffectS(() => {
-    if (!narrow && page === 'menu') resetPage('account')
-    else if (page !== requestedPage) resetPage(page)
+    if (!narrow && page === 'menu') resetPage('account', 'replace')
+    else if (page !== requestedPage) resetPage(page, 'replace')
   }, [narrow, page, requestedPage, resetPage])
 
   // Desktop preferences share Profile's key so a resize keeps the name
@@ -333,7 +334,7 @@ function SettingsScreen({
                 // Detail pages keep their parent list selected.
                 const active =
                   page === item.id ||
-                  (item.id === 'account' && page.startsWith('account-')) ||
+                  (item.id === 'account' && account) ||
                   (item.id === 'org-users' && page.startsWith('user:')) ||
                   (item.id === 'org-teams' && page.indexOf('team:') === 0) ||
                   (item.id === 'projects' && page.indexOf('project:') === 0)
@@ -344,7 +345,10 @@ function SettingsScreen({
                     data-settings-item={item.id}
                     data-on={active ? '' : undefined}
                     aria-current={active ? 'page' : undefined}
-                    onClick={() => setPage(item.id)}
+                    onClick={() => {
+                      if (item.id === 'account' && account) return
+                      setPage(item.id)
+                    }}
                     // a quiet row lit by `data-on`, like every other "you are
                     // here" control (deviation #232)
                     variant="quiet"
@@ -430,7 +434,7 @@ function SettingsScreen({
       <main data-screen-label="Settings" className="settings-main">
         <div className="settings-content-frame">
           <div
-            key={account && !narrow ? 'account-profile' : page}
+            key={settingsPageKey(page, narrow)}
             ref={contentRef}
             data-settings-page={page}
             className="settings-content-scroll"
