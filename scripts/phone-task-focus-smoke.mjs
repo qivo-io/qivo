@@ -66,6 +66,7 @@ await page.addInitScript(() => {
 })
 
 const back = page.locator('[data-mobile-task-back]')
+const comment = page.locator('[data-mobile-task] [role="textbox"][aria-label="Leave a comment"]')
 const taskActions = page.locator('[aria-label="Task actions"]').first()
 const copyLink = page.locator('[data-slot="popover-content"] button:has-text("Copy link")').first()
 const newProject = page.locator('[data-modal-shell]')
@@ -202,6 +203,21 @@ try {
   await check('A phone opens a task, and Back has focus', async () => {
     await openTask(PHONE, 'subtask')
     await backTakesFocus('Back has no focus once the task shows')
+  })
+
+  await check('A sideways phone keeps the comment box usable above the keyboard', async () => {
+    await openTask({ width: 568, height: 320 }, 'parent')
+    await comment.click()
+    await page.evaluate(() => {
+      const viewport = window.visualViewport
+      Object.defineProperty(viewport, 'height', { configurable: true, value: 160 })
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    await focusedOn(comment, 'The comment box lost focus when the keyboard opened')
+    await comment.click()
+    await page.keyboard.type('Keyboard check')
+    assert.equal(await comment.textContent(), 'Keyboard check')
+    await page.locator('[data-composer]').getByRole('button', { name: 'Discard changes' }).click()
   })
 
   await check('The window switches to the parent from Details, and Back has focus', async () => {
@@ -342,9 +358,6 @@ try {
 
   await check("The phone's Inbox window widens with focus in the comment box", async () => {
     await inboxWindow()
-    const comment = page.locator(
-      '[data-mobile-task] [role="textbox"][aria-label="Leave a comment"]',
-    )
     await comment.click()
     // the box itself, as the locator's phone-only mark goes with the widening
     const box = await comment.elementHandle()

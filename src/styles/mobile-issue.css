@@ -307,6 +307,30 @@
     display: contents;
   }
 
+  [data-mobile-task-compact="scroll"] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  [data-mobile-task-compact="scroll"] .task-body {
+    flex: none;
+    overscroll-behavior-y: auto;
+  }
+
+  [data-mobile-task-compact="scroll"] [data-discussion-card] {
+    display: contents;
+  }
+
+  [data-mobile-task-compact="scroll"] [data-spine-feed] {
+    max-height: 96px;
+  }
+
+  [data-mobile-task-compact="scroll"] [data-issue-header],
+  [data-mobile-task-compact="scroll"] .mdscroll,
+  [data-mobile-task-compact="scroll"] [data-task-description] > div {
+    overscroll-behavior-y: auto;
+  }
+
   [data-focus-window] {
     padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   }

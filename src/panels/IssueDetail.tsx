@@ -1549,6 +1549,8 @@ function IssueDetail({
     height: window.visualViewport?.height || window.innerHeight,
     top: window.visualViewport?.offsetTop || 0,
   }))
+  // The two-row header, title and tabs can take 192px above the 96px feed.
+  const compactLayout = mobileViewport.height <= 288 ? 'scroll' : ''
   useEffectID(() => {
     if (!mobile) return
     const viewport = window.visualViewport
@@ -3586,7 +3588,9 @@ function IssueDetail({
             mobile ? 'mobile' : embedded ? 'embedded' : narrow ? 'stacked' : 'columns'
           }
           data-mobile-task={mobile ? '' : undefined}
-          data-mobile-task-compact={mobile && mobileViewport.height < 600 ? '' : undefined}
+          data-mobile-task-compact={
+            mobile && mobileViewport.height < 600 ? compactLayout : undefined
+          }
           data-mobile-tab={mobile ? mobileTab : undefined}
           // for the drives: whether the task is archived
           data-task-archived={archived ? '' : undefined}
