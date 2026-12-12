@@ -1,10 +1,7 @@
 /* The /mcp surface (phase 8): byte-pinned transport conformance plus the
  * per-tool behavior suite over the internal fns. Transport tests drive the
  * REAL route via convex-test
- * t.fetch — auth, per-call stamp, both protocol legs, tools included.
- *
- * The two big tools/list payloads are pinned by sha256 of the expected bytes
- * rather than 8KB embeds; everything else is exact string equality. */
+ * t.fetch — auth, per-call stamp, both protocol legs, tools included. */
 /// <reference types="vite/client" />
 
 import type { WithoutSystemFields } from 'convex/server'
@@ -137,22 +134,31 @@ const INSTRUCTIONS = [
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
 ].join('\n')
 
+const SERVER_INFO = { name: 'qivo', version: '1.0.0' }
+const SERVER_META = { 'io.modelcontextprotocol/serverInfo': SERVER_INFO }
+const SHA_QIVO_ICON = '6c78e74af42721d488f5b49a486cfdd5f3aaf6336df69a64da891aaaa11cfcf9'
+
+async function serverInfoWithIcon(body: string) {
+  const base64 = /"src":"data:image\/png;base64,([^"]+)"/.exec(body)?.[1] ?? ''
+  expect(await sha256hex(base64), 'Qivo icon in serverInfo').toBe(SHA_QIVO_ICON)
+  return {
+    ...SERVER_INFO,
+    icons: [{ src: `data:image/png;base64,${base64}`, mimeType: 'image/png', sizes: ['64x64'] }],
+  }
+}
+
 const frame = (dataJson: string): string => `event: message\ndata: ${dataJson}\n\n`
-const initFrame = (pv: string, id: number): string =>
+const initFrame = (pv: string, id: number, serverInfo: typeof SERVER_INFO): string =>
   frame(
-    `{"result":{"protocolVersion":"${pv}","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"qivo","version":"1.0.0"},"instructions":${JSON.stringify(INSTRUCTIONS)}},"jsonrpc":"2.0","id":${id}}`,
+    `{"result":{"protocolVersion":"${pv}","capabilities":{"tools":{"listChanged":true}},"serverInfo":${JSON.stringify(serverInfo)},"instructions":${JSON.stringify(INSTRUCTIONS)}},"jsonrpc":"2.0","id":${id}}`,
   )
 
 /* Capture 40: the -32603 message is a pretty-printed zod issue array. */
 const ZOD_NO_PARAMS =
   '[\n  {\n    "expected": "object",\n    "code": "invalid_type",\n    "path": [\n      "params"\n    ],\n    "message": "Invalid input: expected object, received undefined"\n  }\n]'
 
-const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', version: '1.0.0' } }
-
-/* sha256 of the current tools/list bytes (legacy data line, id 2; modern
- * whole body, id 3). */
 const SHA_TOOLS_LEGACY = '65fac8554f92611813519c4b84b7ca40be5b9f7ed4a9297c08e0e0946040fe9b'
-const SHA_TOOLS_MODERN = '05c9645cddf099ecffd9c67ac0e026cd0ffa1974c1b2c6109344bb46dc497b4f'
+const SHA_TOOLS_MODERN = 'db3a8e115939e51474aa8c0e6ac57d1c78c2017b9759ddaa7b9b341549e61719'
 
 /* ----------------------------------------------------------------- fixture */
 
@@ -369,7 +375,7 @@ describe('body shape and leg selection', () => {
     expect(modern.status).toBe(200)
   })
 
-  test('legacy initialize: version echo, fallback, params-less -32603 — exact frames', async () => {
+  test('legacy initialize includes the icon only when it negotiates 2025-11-25', async () => {
     const fx = await machineOrg()
     await mintToken(fx.t, fx.admin, QVT)
     const init = (pv: string): string =>
@@ -387,6 +393,7 @@ describe('body shape and leg selection', () => {
       ['2024-11-05', '2024-11-05'],
       ['2025-06-18', '2025-06-18'],
       ['2025-03-26', '2025-03-26'], // uncaptured member of the SDK list
+      ['2025-11-25', '2025-11-25'],
       ['2026-07-28', '2025-11-25'], // the modern revision sent RAW is not a legacy version
       ['1999-01-01', '2025-11-25'],
     ]
@@ -395,7 +402,9 @@ describe('body shape and leg selection', () => {
       expect(res.status).toBe(200)
       expect(res.headers.get('Content-Type')).toBe('text/event-stream')
       expect(res.headers.get('Cache-Control')).toBe('no-cache, no-transform')
-      expect(await bodyOf(res)).toBe(initFrame(negotiated, 1))
+      const body = await bodyOf(res)
+      const info = negotiated === '2025-11-25' ? await serverInfoWithIcon(body) : SERVER_INFO
+      expect(body).toBe(initFrame(negotiated, 1, info))
     }
     // params-less initialize → -32603 with the pretty zod issue array (capture 40)
     const bare = await post(fx.t, QVT, '{"jsonrpc":"2.0","method":"initialize","id":1}')
@@ -587,7 +596,7 @@ describe('body shape and leg selection', () => {
     }
   })
 
-  test('modern server/discover — exact captured body', async () => {
+  test('modern server/discover includes the Qivo icon in serverInfo', async () => {
     const fx = await machineOrg()
     await mintToken(fx.t, fx.admin, QVT)
     const res = await post(
@@ -602,7 +611,8 @@ describe('body shape and leg selection', () => {
       { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'server/discover' },
     )
     expect(res.status).toBe(200)
-    expect(await bodyOf(res)).toBe(
+    const body = await bodyOf(res)
+    expect(body).toBe(
       JSON.stringify({
         result: {
           supportedVersions: ['2026-07-28'],
@@ -611,7 +621,7 @@ describe('body shape and leg selection', () => {
           resultType: 'complete',
           ttlMs: 3600000,
           cacheScope: 'private',
-          _meta: SERVER_META,
+          _meta: { 'io.modelcontextprotocol/serverInfo': await serverInfoWithIcon(body) },
         },
         jsonrpc: '2.0',
         id: 1,

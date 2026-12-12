@@ -164,6 +164,7 @@ import { assertRemainingShape } from '../model/taskValues'
 import { memberPage, teamPage } from '../model/teams'
 import { authenticateSecret, goneWithDeletion, MCP_AUTH_401, mcpAuth401, sha256hex } from './auth'
 import { DISCUSSION_TOOLS } from './discussion'
+import { SERVER_ICON } from './mcp.icon'
 import { orgTeam, PROJECT_TOOLS, projectPage } from './projects'
 import { RECORD_TOOLS, TASK_RELATED_TOOL } from './records'
 import {
@@ -1199,7 +1200,10 @@ const CORS = {
 }
 
 const SERVER_INFO = { name: 'qivo', version: '1.0.0' }
-const SERVER_META = { 'io.modelcontextprotocol/serverInfo': SERVER_INFO }
+const SERVER_INFO_WITH_ICON = { ...SERVER_INFO, icons: [SERVER_ICON] }
+const META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo'
+const SERVER_META = { [META_SERVER_INFO]: SERVER_INFO }
+const DISCOVERY_META = { [META_SERVER_INFO]: SERVER_INFO_WITH_ICON }
 const META_PV = 'io.modelcontextprotocol/protocolVersion'
 const META_CAPS = 'io.modelcontextprotocol/clientCapabilities'
 const MODERN_VERSION = '2026-07-28'
@@ -1696,7 +1700,7 @@ async function legacyLeg(a: {
       result: {
         protocolVersion: negotiated,
         capabilities: { tools: { listChanged: true } },
-        serverInfo: SERVER_INFO,
+        serverInfo: negotiated === '2025-11-25' ? SERVER_INFO_WITH_ICON : SERVER_INFO,
         instructions: INSTRUCTIONS,
       },
       jsonrpc: '2.0',
@@ -1802,7 +1806,7 @@ async function modernLeg(a: {
         instructions: INSTRUCTIONS,
         resultType: 'complete',
         ...CACHE_HINTS,
-        _meta: SERVER_META,
+        _meta: DISCOVERY_META,
       },
       jsonrpc: '2.0',
       id,
@@ -1810,7 +1814,7 @@ async function modernLeg(a: {
   }
   if (method === 'tools/list') {
     return jsonRes(200, {
-      result: { tools: TOOL_DEFS, resultType: 'complete', ...CACHE_HINTS, _meta: SERVER_META },
+      result: { tools: TOOL_DEFS, resultType: 'complete', ...CACHE_HINTS, _meta: DISCOVERY_META },
       jsonrpc: '2.0',
       id,
     })
