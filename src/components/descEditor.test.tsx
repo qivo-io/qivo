@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
+import type { Editor, TiptapEditorHTMLElement } from '@tiptap/core'
 import { act, createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -69,6 +69,42 @@ function paste(text: string, html = '') {
   container.querySelector('[role="textbox"]')!.dispatchEvent(event)
 }
 
+function typeText({ view }: Editor, text: string) {
+  for (const char of text) {
+    const { from, to } = view.state.selection
+    const insert = () => view.state.tr.insertText(char)
+    if (!view.someProp('handleTextInput', (handle) => handle(view, from, to, char, insert)))
+      view.dispatch(insert())
+  }
+}
+
+it.each(['- [x] Review', '```js\nrun()\n```'])(
+  'pastes %s as a separate block after existing text',
+  async (block) => {
+    const editor = await open('Plan')
+    await act(async () => {
+      editor.commands.focus('end')
+      paste(' ')
+      paste(block)
+    })
+    expect(editorRef.current!.getText()).toBe(`Plan \n\n${block}`)
+  },
+)
+
+it('keeps divider markers in a table cell and inserts a divider below the table', async () => {
+  const editor = await open('| Item | Cost |\n| --- | --- |\n|  | 5 |')
+  await act(async () => {
+    editor.commands.setTextSelection(editor.view.posAtDOM(container.querySelector('td p')!, 0))
+    typeText(editor, '---')
+  })
+  const table = '|Item|Cost|\n|-|-|\n|---|5|'
+  expect(editorRef.current!.getText()).toBe(table)
+  await click('Table')
+  await click('Text after table')
+  await act(async () => typeText(editor, '---'))
+  expect(editorRef.current!.getText()).toBe(`${table}\n\n---`)
+})
+
 it('keeps the first spreadsheet row as headings, including after deleting a row and reopening the draft', async () => {
   const editor = await open()
   await act(async () => {
@@ -102,7 +138,7 @@ it('keeps Markdown column alignment when adding a row above the headings', async
   await click('Table')
   await click('Add row above')
   expect(container.querySelectorAll('th')).toHaveLength(2)
-  expect(editorRef.current!.getText()).toContain('| --- | ---: |\n| Item | Cost |\n| Tea | 5 |')
+  expect(editorRef.current!.getText()).toContain('|-|-:|\n|Item|Cost|\n|Tea|5|')
 })
 
 it('pastes quoted tab-separated cells into the current table without splitting fields or replacing unaffected cells', async () => {
@@ -165,6 +201,25 @@ it('keeps pasted nested checklists and mentions while removing images from anoth
   const saved = editorRef.current!.getText()
   expect(saved).toContain(`- [ ] Ask @[Sam](user:${person})`)
   expect(saved).not.toContain('att:')
+})
+
+it.each([
+  ['Checklist', '- Release', '- [ ] Release'],
+  ['Numbered list', '- [x] Release', '1. Release'],
+  ['Bulleted list', '- [x] Release', '- Release'],
+])('changes the parent to %s without changing nested lists', async (label, before, after) => {
+  const nested = '\n  - [x] Review\n  7. Publish'
+  const editor = await open()
+  await act(async () => {
+    paste(before + nested)
+    editor.commands.focus('start')
+  })
+  await click(label)
+  expect(editorRef.current!.getText()).toBe(after + nested)
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before + nested)
 })
 
 it('outdents a checked item from a bulleted list without losing its check or moving its siblings', async () => {

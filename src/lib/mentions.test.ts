@@ -43,6 +43,7 @@ describe('mentionIds', () => {
     // as the editor writes code that holds a backtick: two backticks
     expect(mentionIds(`\`\` ${ann} said \`ok\` \`\` and ${bo}`)).toEqual([BO])
     expect(mentionIds(`\`\`\`\`\n\`\`\`\n${ann}\n\`\`\`\`\n${bo}`)).toEqual([BO])
+    expect(mentionIds(`\`\`\`js\u00a0\n${ann}\n\u00a0\`\`\`\`\u00a0\n${bo}`)).toEqual([BO])
   })
 
   it('reads exactly the mentions the app shows, in any text', () => {

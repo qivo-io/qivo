@@ -1340,6 +1340,14 @@ textarea {
 .descfield-capped > .mdwrap {
   flex: 1;
 }
+.descfield-capped:has(.mdactions) {
+  min-height: 148px;
+}
+.descfield-capped .mdtoolbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
 .descfield-capped .mdscroll {
   flex: 1;
   min-height: 0;
@@ -1358,6 +1366,7 @@ textarea {
 }
 .mdgroup {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 1px;
 }
@@ -1453,9 +1462,8 @@ textarea {
     transform: translateX(250%);
   }
 }
-/* Description field: solid twin of the attachments drop zone, so the
-   always-editable description reads as an input. --mdpad-x is the side
-   padding a capped field's scrolling text reaches across (.mdscroll).
+/* --mdpad-x is the side padding a capped field's scrolling text reaches
+   across (.mdscroll).
    .mdeditfield is the SAME field with a taller floor — the create dialog,
    where a description is written from nothing rather than merely held. Create
    dialogs and task windows share --background, so there is one

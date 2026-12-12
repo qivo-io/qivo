@@ -27,7 +27,7 @@ import { useLatest } from '@/lib/useLatest'
 import { cn } from '@/lib/utils'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
 import { LIMITS, MIB } from '../../convex/lib/limits'
-import type { DescEditorHandle } from '../components/descEditor'
+import type { DescEditorHandle, DescriptionHistory } from '../components/descEditor'
 import { IssueSubscribers } from '../components/IssueSubscribers'
 import { LimitedTextarea } from '../components/LimitedField'
 import { Markdown } from '../components/markdown'
@@ -328,7 +328,7 @@ function keepTabInWindow(event: KeyboardEvent) {
       el.tabIndex >= 0 &&
       !el.matches(':disabled') &&
       !el.closest('[inert]') &&
-      el.getClientRects().length > 0,
+      (el.checkVisibility?.() ?? el.getClientRects().length > 0),
   )
   const first = controls[0]
   const last = controls[controls.length - 1]
@@ -402,7 +402,7 @@ function FocusWindow({
         return
       // the description editor owns Escape while focus is inside it
       const t = e.target
-      if (t instanceof Element && t.closest('.ProseMirror, [data-mdpop], [data-mdtoolbar]')) return
+      if (t instanceof Element && t.closest('.mdwrap, [data-mdpop]')) return
       if (document.querySelector('[data-anchoredpop-backdrop]')) return
       e.stopImmediatePropagation()
       onClose()
@@ -1566,6 +1566,7 @@ const CommentRow = memo(function CommentRow({
                 value={c.body}
                 placeholder="Comment…"
                 ariaLabel="Edit comment"
+                onOpenTask={onOpenTask}
                 autoFocus
                 comment={{
                   onCommit: (text, keep) => P.updateComment(c.id, text, keep),
@@ -1749,6 +1750,7 @@ function IssueDetail({
     leaving.current = null
     setLeaveEnded((n) => n + 1)
   }
+  const [descriptionHistory, setDescriptionHistory] = useStateID<DescriptionHistory>()
   const [actFilter, setActFilter] = useStateID('comments') // comments ⇄ all
   // Another task opens under Comments from its first render, not only once
   // resetWindow's effect has run, so a window on All never asks for the
@@ -1757,6 +1759,7 @@ function IssueDetail({
   if (filterTask !== taskKey) {
     setFilterTask(taskKey)
     setActFilter('comments')
+    setDescriptionHistory(undefined)
   }
   // the description discloses only in the embedded pane; the floating window
   // pins it open, which is what discussion-first means there
@@ -2109,6 +2112,8 @@ function IssueDetail({
   // title, description and hours editors stay mounted with their drafts,
   // and a save waits while the read failed or runs again (P.refuseStaleEdit)
   const answerEditorOn = !!it && !archived && answerEditor && storeWrites(it.project)
+  if (descriptionHistory && (!answerEditorOn || descriptionHistory.text !== (it.description || '')))
+    setDescriptionHistory(undefined)
   // a title is typed for a task shown from its answer for its editor
   useUpdateBlocker(editTitle && !!it && titleDraft !== it.title)
   useUnsaved(editTitle && !!it && titleDraft !== it.title, 'title')
@@ -3175,14 +3180,18 @@ function IssueDetail({
               per-issue state, but a new task's handle may move while the
               person types (P.watchHandles) */}
           <DescEditor
-            key={it.uuid}
+            key={taskKey}
             ref={descRef}
             issueKey={it.id}
             org={it.org}
             task={it.uuid}
             value={it.description || ''}
+            onOpenTask={openTaskLink}
             autoFocus
-            onCloseDescription={() => {
+            descriptionHistory={descriptionHistory}
+            onCloseDescription={(history) => {
+              if (shownIssue.current !== taskKey) return
+              setDescriptionHistory(history)
               setEditingDescription(false)
               requestAnimationFrame(() => {
                 if (document.activeElement === document.body)

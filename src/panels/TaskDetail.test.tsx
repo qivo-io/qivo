@@ -1300,7 +1300,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
   const holdsImage = (text: string | undefined, attId: string) =>
     !!text?.includes(`(att:${attId})`) && text.includes('Twice.') && !text.includes('uploading:')
 
-  it('waits to save until the image has uploaded, then saves it once with the image', async () => {
+  it('waits to save the image once and lets Undo remove later typing without undoing the upload', async () => {
     await load()
     await openWindow(await noteTask(far()))
     await answer('taskWindow:task', okAnswer(far()))
@@ -1309,12 +1309,19 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
     await paste(description, image())
     await upload.asked()
+    await act(async () => description.commands.insertContentAt(1, 'First, '))
     await click(buttonNamed('Save'))
     expect(window.showToast).toHaveBeenCalledWith(STILL_UPLOADING, 'error')
     expect(descriptions()).toEqual([])
     const attId = await upload.finish()
     expect(descriptions()).toHaveLength(1)
     expect(holdsImage(descriptions()[0], attId)).toBe(true)
+    expect(descriptions()[0]).toMatch(/^First, Measure/)
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.undo())
+    await click(buttonNamed('Save'))
+    expect(descriptions()[1]).toMatch(/^Measure/)
+    expect(holdsImage(descriptions()[1], attId)).toBe(true)
   })
 
   it('removes an image whose draft was discarded, in the task’s organization, though the window closed before it uploaded', async () => {

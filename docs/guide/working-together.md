@@ -134,10 +134,11 @@ Choose **Dark** or **Light** under
 Your choice saves automatically and follows your account across organizations
 and devices. If you had chosen the former Blue theme, Qivo shows Dark.
 
-**Collapse code blocks** starts on. Turn it off to see code expanded when
-you open a task. You can always expand or collapse an individual code
-block while reading. Code stays visible while you edit a description or
-comment. Sections with their own title start collapsed with either setting.
+Under **Descriptions and comments**, **Collapse code blocks** starts on.
+Turn it off to see code expanded when you open a task. You can always
+expand or collapse an individual code block while reading. Code stays
+visible while you edit a description or comment. Collapsible sections
+start closed with either setting.
 
 **Canvas** controls the workspace background, and with it the layout,
 independently of the theme:

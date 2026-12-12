@@ -165,6 +165,24 @@ describe('keys in the task window', { timeout: 20_000 }, () => {
     expect(lifted.isConnected).toBe(false)
   })
 
+  it('returns to reading in the separate description window on Escape from Done', async () => {
+    await load('Soak for 48 hours')
+    await open()
+    await act(async () => button('Open description in a window').click())
+    await vi.waitFor(() => expect(document.querySelector('[data-focus-window]')).not.toBeNull())
+    await editorOf('Task description')
+    const done = document.querySelector<HTMLButtonElement>('[data-focus-window] .mdactions button')
+    if (done?.textContent !== 'Done') throw new Error('missing Done in the description window')
+    await act(async () => done.focus())
+    await press(done, 'Escape')
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector('[data-focus-window] [aria-label="Edit description"]'),
+      ).not.toBeNull(),
+    )
+    expect(document.querySelector('[aria-label="Task description"]')).toBeNull()
+  })
+
   it('opens no label picker on L, and Add label opens it', async () => {
     await load()
     await open()

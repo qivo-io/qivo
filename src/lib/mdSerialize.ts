@@ -274,7 +274,7 @@ function escapeText(s: string, blockEsc: boolean, inLabel: boolean): string {
     if (/^#{1,3}\s/.test(out) || out[0] === '>') return `\\${out}`
     if (/^[ \t]{0,3}(?:[-+]\s|---)/.test(out)) return out.replace(/^([ \t]*)/, '$1\\')
     if (/^[ \t:|-]+$/.test(out)) return out.replace('-', '\\-')
-    const o = /^([ \t]{0,3}\d{1,3})([.)])\s/.exec(out)
+    const o = /^(\d{1,3})([.)])\s/.exec(out)
     if (o) return `${o[1]}\\${o[2]}${out.slice(o[1].length + 1)}`
   }
   return out
@@ -379,7 +379,8 @@ function writeList(list: MdList, indent: string, lines: string[]) {
 }
 
 function tableCell(nodes: MdInline[]): string {
-  return oneLine(nodes, true).replaceAll('|', '\\|')
+  const cell = oneLine(nodes, true).replaceAll('|', '\\|')
+  return cell.endsWith('\\') ? `${cell} ` : cell
 }
 
 export function astToMd(blocks: MdBlock[]): string {
@@ -424,13 +425,13 @@ export function astToMd(blocks: MdBlock[]): string {
           1,
           0,
           b.align.map((a) => {
-            if (a === 'center') return ':---:'
-            if (a === 'left') return ':---'
-            if (a === 'right') return '---:'
-            return '---'
+            if (a === 'center') return ':-:'
+            if (a === 'left') return ':-'
+            if (a === 'right') return '-:'
+            return '-'
           }),
         )
-        out.push(rows.map((row) => `| ${row.join(' | ')} |`).join('\n'))
+        out.push(rows.map((row) => `|${row.join('|')}|`).join('\n'))
         break
       }
       case 'details': {

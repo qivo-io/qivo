@@ -1,9 +1,21 @@
-import { type Command, type Editor, findParentNodeClosestToPos, Node } from '@tiptap/core'
+import {
+  type Command,
+  commands as coreCommands,
+  type Editor,
+  Extension,
+  findParentNodeClosestToPos,
+  getNodeType,
+  InputRule,
+  Node,
+  type RawCommands,
+} from '@tiptap/core'
 import HorizontalRule from '@tiptap/extension-horizontal-rule'
 import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from '@tiptap/extension-list'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import { closeHistory } from '@tiptap/pm/history'
 import { Fragment } from '@tiptap/pm/model'
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state'
+import { canJoin } from '@tiptap/pm/transform'
 
 const Details = Node.create({
   name: 'details',
@@ -141,6 +153,44 @@ const EditorTable = Table.extend({
   },
 })
 
+const toggleList: RawCommands['toggleList'] =
+  (...args) =>
+  (props) => {
+    const { tr, state } = props
+    const [targetList, targetItem, , attributes] = args
+    const { $from, from, to } = tr.selection
+    const selected = $from.nodeAfter
+    const list =
+      selected?.type.isInGroup('list') && selected.nodeSize === to - from
+        ? { node: selected, pos: from }
+        : findParentNodeClosestToPos($from, (node) => node.type.isInGroup('list'))
+    const listType = getNodeType(targetList, state.schema)
+    const itemType = getNodeType(targetItem, state.schema)
+    if (list && list.node.type !== listType) closeHistory(tr)
+    if (!list || list.node.firstChild?.type === itemType)
+      return coreCommands.toggleList(...args)(props)
+
+    // Tiptap converts nested lists recursively when the item type changes.
+    // Both item types here accept the same paragraph and nested lists.
+    const { node, pos } = list
+    const items = node.children.map((child) => itemType.createChecked(null, child.content))
+    const bookmark = tr.selection.getBookmark()
+    const end = pos + node.nodeSize
+    tr.replaceWith(pos, end, listType.createChecked(attributes, items))
+    tr.setSelection(bookmark.resolve(tr.doc))
+    for (const edge of [end, pos]) {
+      const { nodeBefore, nodeAfter } = tr.doc.resolve(edge)
+      if (
+        nodeBefore?.type === listType &&
+        nodeAfter?.type === listType &&
+        nodeBefore.attrs.type === nodeAfter.attrs.type &&
+        canJoin(tr.doc, edge)
+      )
+        tr.join(edge)
+    }
+    return true
+  }
+
 export const outdent: Command = ({ tr, commands }) => {
   const { $from, $to } = tr.selection
   const range = $from.blockRange($to, (node) => node.type.isInGroup('list'))
@@ -187,6 +237,7 @@ const item = {
 }
 
 export const descBlocks = [
+  Extension.create({ name: 'listConversion', addCommands: () => ({ toggleList }) }),
   BulletList,
   OrderedList,
   ListItem.extend(item),
@@ -196,7 +247,23 @@ export const descBlocks = [
     HTMLAttributes: { 'data-type': 'taskItem' },
     a11y: { checkboxLabel: (node) => node.firstChild?.textContent || 'Checklist item' },
   }),
-  HorizontalRule,
+  HorizontalRule.extend({
+    addInputRules() {
+      return (this.parent?.() ?? []).map(
+        (rule) =>
+          new InputRule({
+            ...rule,
+            handler: (props) => {
+              const { state, range } = props
+              const start = state.doc.resolve(range.from)
+              const index = start.index(-1)
+              if (!start.node(-1).canReplaceWith(index, index, this.type)) return null
+              return rule.handler(props)
+            },
+          }),
+      )
+    },
+  }),
   EditorTable,
   TableRow,
   TableHeader.extend({ content: 'paragraph' }),

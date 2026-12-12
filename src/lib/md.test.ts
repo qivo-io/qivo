@@ -254,6 +254,13 @@ describe('parseMd', () => {
     )
   })
 
+  it('keeps an unmatched section on its original line without creating a checkbox', () => {
+    const md = '<details><summary>Release</summary>- [x] example'
+    const { blocks, offsets } = parseMdWithChecks(md)
+    expect(blocks).toEqual([{ t: 'p', children: [{ t: 'text', text: md }] }])
+    expect(offsets.size).toBe(0)
+  })
+
   it('ignores a closing tag inside inline code in a section title', () => {
     expect(parseMd('<details><summary>`</summary>`</summary>\nexample\n</details>')).toEqual([
       {

@@ -38,6 +38,7 @@ function linkedText(text: string, links?: TaskLinks) {
       text.slice(rest, match.index),
       <a
         key={match.index}
+        data-qivo-task-ref=""
         href={href}
         onClick={(event) => {
           if (

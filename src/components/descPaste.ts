@@ -40,6 +40,19 @@ export function clipboardText(text: string, context: ResolvedPos): Slice {
   return paragraph ? new Slice(content, 1, 1) : new Slice(content, 0, 0)
 }
 
+// ProseMirror reopens the edges after clipboardTextParser. Only a single
+// paragraph should merge with the surrounding text where blocks fit.
+export function keepMarkdownBlocks(slice: Slice, context: ResolvedPos): Slice {
+  const { content, openStart, openEnd } = slice
+  if (!openStart && !openEnd) return slice
+  if (content.childCount === 1 && content.firstChild?.type.name === 'paragraph') return slice
+  if (context.depth) {
+    const index = context.index(-1)
+    if (!context.node(-1).canReplace(index, index, content)) return slice
+  }
+  return new Slice(content, 0, 0)
+}
+
 function expandCells(table: HTMLTableElement) {
   const rows = [...table.rows]
   const occupiedUntil: number[] = []
@@ -71,9 +84,11 @@ function expandCells(table: HTMLTableElement) {
 }
 
 export function clipboardHTML(html: string): string {
-  if (!/<(?:table|details)\b/i.test(html)) return html
+  if (!/<(?:table|details)\b|\bdata-qivo-task-ref\b/i.test(html)) return html
   const body = document.implementation.createHTMLDocument().body
   body.innerHTML = html
+  for (const link of body.querySelectorAll('a[data-qivo-task-ref]'))
+    link.replaceWith(link.textContent)
   for (const code of body.querySelectorAll('details.md-code')) {
     const block = code.querySelector('pre')
     if (block) code.replaceWith(block)

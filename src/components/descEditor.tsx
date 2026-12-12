@@ -40,6 +40,7 @@ import Strike from '@tiptap/extension-strike'
 import Text from '@tiptap/extension-text'
 import Underline from '@tiptap/extension-underline'
 import { Dropcursor, Gapcursor, Placeholder, UndoRedo } from '@tiptap/extensions'
+import { closeHistory, history } from '@tiptap/pm/history'
 import type { Node as PMDocNode } from '@tiptap/pm/model'
 import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
 import { isInTable } from '@tiptap/pm/tables'
@@ -73,7 +74,7 @@ import { descBlocks, outdent } from './descBlocks'
 import type { PMNode } from './descDoc'
 import { astToDoc, docToAst } from './descDoc'
 import { descImage, filterPastedImages } from './descImage'
-import { clipboardHTML, clipboardText } from './descPaste'
+import { clipboardHTML, clipboardText, keepMarkdownBlocks } from './descPaste'
 import { toast } from './imgActions'
 import { InlineImageBody } from './inlineImage'
 import { Markdown } from './markdown'
@@ -222,6 +223,11 @@ export type DescEditorHandle = {
   focus: () => void
 }
 
+export type DescriptionHistory = {
+  text: string
+  state: EditorState
+}
+
 /** What an editor gives the store with a save: `seen`, the text the person
     began from, and `keepDraft`, which the store runs when the server refuses
     the save because someone changed the text first. The draft then stays,
@@ -264,12 +270,25 @@ type DescEditorProps = {
   placeholder?: string
   ariaLabel?: string
   autoFocus?: boolean
-  onCloseDescription?: () => void
+  onOpenTask?: (handle: string) => void
+  descriptionHistory?: DescriptionHistory
+  onCloseDescription?: (history?: DescriptionHistory) => void
   comment?: CommentMode
 }
 
 const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function DescEditorInner(
-  { issueKey, org, task, value, placeholder, ariaLabel, autoFocus, comment, onCloseDescription },
+  {
+    issueKey,
+    org,
+    task,
+    value,
+    placeholder,
+    ariaLabel,
+    autoFocus,
+    comment,
+    descriptionHistory,
+    onCloseDescription,
+  },
   refHandle,
 ) {
   // mode never flips on a live instance (the composer/edit editors always
@@ -289,6 +308,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // a save of text with an image still uploading, on a task the window
   // shows from its own answer, which waits for the upload (commit)
   const saveAfterUploadRef = useRef(false)
+  const uploadPlaceholders = useRef(new Set<string>())
   const sessionUploadsRef = useRef<string[]>([])
   // the organization of each of them by its id, which their removal
   // still reaches once the store no longer holds or watches the task, as
@@ -306,13 +326,12 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const [blank, setBlank] = useState(false)
   useUpdateBlocker(dirty || linkPop?.mode === 'create')
   const dirtyRef = useRef(false)
-  // comment mode: a commit the server has not answered yet (see commit)
   const [sending, setSending] = useState(false)
+  const commentLocked = isComment && sending
   // this editor's own scope of unsent text, which Escape asks about
   const draft = useUnsentScope()
   const sendingRef = useRef(false)
-  // comment mode: whether this editor has unmounted, which Tiptap's own
-  // isDestroyed reports only a tick later
+  // Tiptap's isDestroyed reports unmount only a tick later.
   const closedRef = useRef(false)
   const linkUrlRef = useRef<HTMLInputElement | null>(null)
   const linkTextRef = useRef<HTMLInputElement | null>(null)
@@ -504,6 +523,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         // commit). setEditable stops typing and paste, not commands, so this
         // refuses every change meanwhile: toolbar, link and mention picks.
         addProseMirrorPlugins() {
+          if (!isComment) return []
           return [new Plugin({ filterTransaction: (tr) => !tr.docChanged || !sendingRef.current })]
         },
       }),
@@ -530,11 +550,23 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   )
 
   const initialDoc = useMemo(() => astToDoc(parseMd(rawRef.current)), []) // eslint-disable-line
+  const restored = descriptionHistory?.text === value ? descriptionHistory.state : undefined
 
   const editor = useEditor(
     {
       extensions,
       content: initialDoc,
+      onBeforeCreate: ({ editor }) => {
+        if (!restored) return
+        // Undo steps refer to node and mark types by identity. Commands and
+        // the new view must use the same schema as those steps.
+        editor.schema = restored.schema
+        editor.extensionManager.schema = restored.schema
+      },
+      onMount: ({ editor }) => {
+        if (restored)
+          editor.view.updateState(restored.reconfigure({ plugins: editor.state.plugins }))
+      },
       // edit-in-place opens with the caret at the end (mockup contract);
       // TipTap sequences this against its own deferred view mount
       autofocus: autoFocus ? 'end' : false,
@@ -610,7 +642,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           window.open(href, '_blank', 'noopener')
           return true
         },
-        transformPasted: (slice) => {
+        transformPasted: (slice, view, plain) => {
           // an att: image pasted from another issue would die with that
           // issue's image, and the server refuses it, so strip it and say so
           // (uploading: placeholders are meaningless outside their source
@@ -619,7 +651,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           // att: first (descImage.ts). Comment mode owns nothing: empty
           // baseline, so every image reference strips.
           const filtered = filterPastedImages(
-            slice,
+            plain ? keepMarkdownBlocks(slice, view.state.selection.$from) : slice,
             isComment ? '' : rawRef.current,
             isComment ? [] : sessionUploadsRef.current,
             shownAttachment,
@@ -674,6 +706,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // redo can't resurrect nodes whose attachments a revert just reaped
     const doc = ed.schema.nodeFromJSON(astToDoc(parseMd(text)))
     ed.view.updateState(EditorState.create({ doc, plugins: ed.state.plugins }))
+    uploadPlaceholders.current.clear()
     committedDocRef.current = ed.state.doc
     setCount(trimMarkdown(text).length)
   }
@@ -716,10 +749,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   /* Saves the draft and answers whether the server saved it. */
   const commit = (): boolean | Promise<boolean> => {
     const ed = editorRef.current
-    if (!ed) return false
+    if (!ed || sendingRef.current) return false
     const cm = commentRef.current
     if (cm) {
-      if (sendingRef.current) return false // one commit at a time
       const text = serialize(ed)
       if (!text.trim()) return false // an empty comment isn't a thing, Discard is the way out
       // the server's caps, on the trimmed text the store sends; refusing
@@ -819,6 +851,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       // description saves decide their lifetime, never this editor's reap
       const entering = sessionUploadsRef.current.filter((id) => text.includes(id))
       sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => !text.includes(id))
+      sendingRef.current = true
+      setSending(true)
       saved = P.updateIssue(
         issueKey,
         { description: text || null },
@@ -832,7 +866,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             keep.keepUnsaved()
           },
         },
-      )
+      ).finally(() => {
+        sendingRef.current = false
+        setSending(false)
+      })
     }
     // the save is the new baseline; undo may cross it freely — an image the
     // save took out stays, uncounted, for a day, and a save that shows it
@@ -848,10 +885,18 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   commitRef.current = commit
   const saveAndClose = useLatest(async () => {
     const ed = editorRef.current
-    const doc = ed?.state.doc
-    if (await commit()) {
-      if (ed && !ed.isDestroyed && ed.state.doc === doc && !dirtyRef.current) onCloseDescription?.()
-    }
+    if (!ed) return
+    const doc = ed.state.doc
+    if (!(await commit()) || !onCloseDescription) return
+    if (closedRef.current || ed.isDestroyed || ed.state.doc !== doc || dirtyRef.current) return
+    // Drop plugins bound to this view and never restore attachments that
+    // unmount is about to remove. A new edit starts its own undo group.
+    const saved = ed.state.reconfigure({ plugins: [history()] })
+    onCloseDescription(
+      sessionUploadsRef.current.length || uploadPlaceholders.current.size
+        ? undefined
+        : { text: rawRef.current, state: saved.apply(closeHistory(saved.tr)) },
+    )
   })
   // the description or comment typed here and not sent yet. One on its way
   // is the store's to keep or report, so closing does not ask about it. It
@@ -859,7 +904,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // asks before it throws the draft away.
   const save = useLatest(() => commitRef.current())
   useUnsaved(
-    dirty && !sending,
+    dirty && !commentLocked,
     isComment ? 'comment' : 'description',
     draft,
     undefined,
@@ -868,7 +913,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   const revert = () => {
     const ed = editorRef.current
-    if (!ed || sendingRef.current) return // the draft is the commit in flight
+    if (!ed || sendingRef.current) return
     // the echo effect may have held (focused + dirty) while finishUpload
     // advanced the committed row — revert to the store's truth, not the refs
     if (commentRef.current) {
@@ -1072,8 +1117,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         return true
       })
       if (!found) return false
+      uploadPlaceholders.current.delete(src)
       const f = found as { pos: number; attrs: Record<string, unknown>; size: number }
-      const tr = ed.state.tr
+      // Undoing upload completion would leave a placeholder with no upload.
+      const tr = ed.state.tr.setMeta('addToHistory', false)
       if (repl)
         tr.setNodeMarkup(f.pos, undefined, { ...f.attrs, src: `att:${repl.attId}`, alt: repl.alt })
       else tr.delete(f.pos, f.pos + f.size)
@@ -1103,11 +1150,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // chose Discard in the close's question. A draft still being sent may yet
   // be saved, so commit says so only after a refusal.
   useEffect(() => {
-    if (!isComment) return
     closedRef.current = false
     return () => {
       closedRef.current = true
-      if (dirtyRef.current && !sendingRef.current && !draft.chosen())
+      if (isComment && dirtyRef.current && !sendingRef.current && !draft.chosen())
         toast('Unsaved comment discarded')
     }
   }, [isComment])
@@ -1148,6 +1194,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     let queue: Promise<unknown> = Promise.resolve()
     for (const f of files) {
       const src = `uploading:${crypto.randomUUID().slice(0, 8)}`
+      uploadPlaceholders.current.add(src)
       ed.chain()
         .focus()
         .insertContent({ type: 'image', attrs: { src, alt: 'Uploading image…' } })
@@ -1223,6 +1270,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       setHeadMenu(false)
       return true
     }
+    if (sendingRef.current) return true
     if (ed && dirtyRef.current) {
       // a stray Escape must not throw a draft away unasked; the Discard
       // changes button stays the one-press way
@@ -1236,7 +1284,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       return true
     }
     if (onCloseDescription) {
-      onCloseDescription()
+      onCloseDescription(descriptionHistory)
       return true
     }
     return false
@@ -1319,7 +1367,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       title={title}
       aria-label={title}
       aria-pressed={on}
-      disabled={sending || disabled}
+      disabled={commentLocked || disabled}
       onMouseDown={swallow}
       onClick={onClick}
     >
@@ -1421,7 +1469,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             )}
             <DescBlockMenu
               editor={editor}
-              disabled={sending}
+              disabled={commentLocked}
               onOpen={() => {
                 setHeadMenu(false)
                 setLinkPop(null)
@@ -1569,14 +1617,21 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         </div>
       )}
       <EditorContent editor={editor} className="mdscroll" />
-      {onCloseDescription && !dirty && (
+      {onCloseDescription && !dirty && !sending && (
         <div className="mdactions">
-          <Button type="button" variant="ghost" size="sm" onClick={onCloseDescription}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onCloseDescription(descriptionHistory)}
+          >
             Done
           </Button>
         </div>
       )}
-      {(comment && !comment.reset ? true : (isComment || issueKey !== null) && dirty) && (
+      {(comment && !comment.reset
+        ? true
+        : (isComment || issueKey !== null) && (dirty || sending)) && (
         <div className="mdactions animate-in fade-in zoom-in-95" data-mdactions>
           {nearLimit(limit, count) && (
             <span
@@ -1610,9 +1665,12 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             // off while the counted text is over the cap; commit refuses a
             // save of a text counted before the last keystrokes
             disabled={sending || count > limit.max}
-            onClick={saveAndClose}
+            onClick={() => {
+              if (onCloseDescription) focusEditor()
+              void saveAndClose()
+            }}
           >
-            Save
+            {sending && !isComment ? 'Saving…' : 'Save'}
           </Button>
         </div>
       )}
@@ -1727,7 +1785,7 @@ const DescEditor = forwardRef<DescEditorHandle, DescEditorProps>(function DescEd
     const onClose = props.comment?.onClose
     return (
       <div>
-        <Markdown text={props.value} orgId={props.org} />
+        <Markdown text={props.value} orgId={props.org} onOpenTask={props.onOpenTask} />
         <div className="[font-size:var(--fs-sm)] [color:var(--text-3)] [margin-top:6px] [font-style:italic]">
           This {props.comment ? 'comment' : 'description'} is too long to edit.
         </div>

@@ -20,7 +20,7 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { MdBlock, MdInline } from './md'
-import { parseMd } from './md'
+import { MAX_PARSE, parseMd } from './md'
 import { docArb, hostileString, RUNS, UUID } from './md.arb'
 import { astToMd } from './mdSerialize'
 
@@ -228,13 +228,37 @@ describe('astToMd goldens', () => {
     expect(parseMd(astToMd([table]))).toEqual([table])
   })
 
-  it('preserves a backslash beside an escaped pipe without quoting ordinary prose', () => {
-    const md = '| a\\\\\\|b |\n| --- |'
+  it('preserves backslashes beside pipes and column separators without quoting ordinary prose', () => {
+    const md = '|a\\\\\\|b|\\\\start\\\\ |end\\\\ |\n|-|-|-|'
     expect(parseMd(md)).toEqual([
-      { t: 'table', align: [null], rows: [[[{ t: 'text', text: 'a\\|b' }]]] },
+      {
+        t: 'table',
+        align: [null, null, null],
+        rows: [
+          [
+            [{ t: 'text', text: 'a\\|b' }],
+            [{ t: 'text', text: '\\start\\' }],
+            [{ t: 'text', text: 'end\\' }],
+          ],
+        ],
+      },
     ])
     expect(roundTrip(md)).toBe(md)
     expect(roundTrip('a | b')).toBe('a | b')
+  })
+
+  it('keeps a compact table at the save limit editable', () => {
+    const md = `|h|n|\n|:-:|-:|${'\n|1|2|'.repeat(3331)}`
+    const saved = roundTrip(md)
+    expect(saved).toHaveLength(MAX_PARSE)
+    expect(saved).toBe(md)
+  })
+
+  it('keeps standalone indented numbers as text and renumbers ordered lists', () => {
+    const codes = '  401. Unauthorized\n  403. Forbidden\n  404. Not found'
+    expect(roundTrip(codes)).toBe(codes)
+    expect(roundTrip('3. first\n8. second')).toBe('3. first\n4. second')
+    expect(roundTrip('- parent\n  3. first\n  8. second')).toBe('- parent\n  3. first\n  4. second')
   })
 
   it('emits the upload flow tokens byte-identically (store GC matches on them)', () => {

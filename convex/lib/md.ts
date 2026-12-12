@@ -351,7 +351,7 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
   return out
 }
 
-const FENCE = /^[ \t]{0,3}(`{3,})(?:[ \t]*([\w.+#-]+))?[ \t]*$/
+const FENCE = /^\s{0,3}(`{3,})(?:\s*([\w.+#-]+))?\s*$/
 const HEADING = /^(#{1,3})\s+(.*)$/
 const QUOTE = /^>\s?/
 const ITEM = /^([ \t]*)(?:[-*+]|(\d{1,3})[.)])\s+/
@@ -367,10 +367,9 @@ type Line = {
   details?: { summary: string; end: number }
 }
 
-/* Pair the tags in one pass so that a run of unmatched openings cannot
-   rescan the document. Offsets refer to the unmodified source, even at
-   CRLF line breaks and after a summary on the same line. */
-function sourceLines(src: string): Line[] {
+/* Offsets refer to the unmodified source, even at CRLF line breaks and
+   after a summary on the same line. */
+function sourceLines(src: string, paired?: Set<number>): Line[] {
   const lines: Line[] = []
   const open: { index: number; summary: string }[] = []
   const header = /[ \t]*<details>\s*<summary>/iy
@@ -383,7 +382,7 @@ function sourceLines(src: string): Line[] {
   }
   while (row.lastIndex < src.length) {
     header.lastIndex = row.lastIndex
-    if (header.test(src)) {
+    if ((!paired || paired.has(row.lastIndex)) && header.test(src)) {
       scan ??= new Scan(src)
       const end = scan.close(header.lastIndex, '</summary>')
       if (end >= 0) {
@@ -438,6 +437,11 @@ function sourceLines(src: string): Line[] {
       }
       lines.push(close)
     }
+  }
+  if (open.length && !paired) {
+    // Rebuild once so no unmatched header makes its same-line suffix a new block.
+    const matched = lines.filter((line) => line.details).map((line) => line.offset)
+    return sourceLines(src, new Set(matched))
   }
   return lines
 }
@@ -502,13 +506,13 @@ function readLists(lines: Line[], at: number, end: number, state: ParseState) {
     if (!marker) break
     const indent = marker[1].replace(/\t/g, '    ').length
     while (levels.length && levels[levels.length - 1].indent > indent) levels.pop()
-    if (!levels.length && indent > 3) break
     const body = text.slice(marker[0].length)
     const check = !marker[2] && CHECK.exec(body)
     const kind = marker[2] ? 'ol' : check ? 'checklist' : 'ul'
     const last = levels.at(-1)
     if (last?.indent === indent && last.list.t !== kind) levels.pop()
     if (levels.at(-1)?.indent !== indent) {
+      if (!levels.length && indent > (kind === 'ol' ? 0 : 3)) break
       if (levels.length >= MAX_DEPTH) break
       const list: MdList =
         kind === 'ol'
@@ -680,7 +684,7 @@ function inlineText(nodes: readonly MdInline[]): string {
     .join(' ')
 }
 
-const HIDES = /\]\(|<details>|^[ \t]*(?:```|\d{1,3}[.)]\s|[-*+]\s+\[[x ]\](?:\s|$))/im
+const HIDES = /\]\(|<\/details>|^\s{0,3}```|^[ \t]*(?:\d{1,3}[.)]\s|[-*+]\s+\[[x ]\](?:\s|$))/im
 
 /** Whether `markdown` can hold words it does not show (readableText). A
     text without any is shown word for word, so it needs no parse. */
