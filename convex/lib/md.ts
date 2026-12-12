@@ -43,12 +43,13 @@ export type MdBlock =
 const ESCAPABLE = '\\`*_~+[]()!#<>-.@'
 
 /* paired inline marks, longest first so ** wins over * */
-const MARKS: Array<['**' | '~~' | '++' | '*', 'bold' | 'strike' | 'underline' | 'italic']> = [
+const MARKS = [
+  ['***', 'boldItalic'],
   ['**', 'bold'],
   ['~~', 'strike'],
   ['++', 'underline'],
   ['*', 'italic'],
-]
+] as const
 
 /** A `[label](dest)` construct: its label, its trimmed destination and the
     index after its closing parenthesis. */
@@ -225,27 +226,54 @@ export class Scan {
   }
 }
 
-/* Whether a mark's inner text is empty or starts or ends with whitespace,
-   which keeps "a * b * c" literal. Reads only the two ends, unlike a trim
-   or a regular expression over the whole inner text. */
-const hugsSpace = (inner: string) =>
-  inner.length === 0 || /\s/.test(inner[0]) || /\s/.test(inner[inner.length - 1])
+function markAt(tables: Scan, at: number) {
+  const { src } = tables
+  for (const [marker, t] of MARKS) {
+    if (!src.startsWith(marker, at)) continue
+    const from = at + marker.length
+    if (marker === '***' && src[from] === '*') continue
+    const end = tables.close(from, marker)
+    if (end <= from || /\s/.test(src[from]) || /\s/.test(src[end - 1])) continue
+    return { t, inner: src.slice(from, end), end: end + marker.length }
+  }
+  return null
+}
 
-export function autoLinkAt(src: string, start: number): string | null {
+const QUERY_BRACKETS = /\\?\[[^\s<>"'[\]()]*\]/y
+
+export function autoLinkAt(src: string, start: number, tables?: Scan): string | null {
   if (!src.startsWith('http://', start) && !src.startsWith('https://', start)) return null
   if (start > 0 && /\w/.test(src[start - 1])) return null
+  const scan = tables ?? new Scan(src)
   let end = start
   let depth = 0
-  while (end < src.length && !/[\s<>"'[\]]/.test(src[end])) {
-    if (src.startsWith('@[', end)) break
-    if (src[end] === '(') depth++
-    if (src[end] === ')') {
+  let query = false
+  for (let i = start; i < src.length; i++) {
+    const c = src[i]
+    if (/[\s<>"'\]]/.test(c) || src.startsWith('@[', i)) break
+    if (c === '?') query = true
+    if (c === '[' || src.startsWith('\\[', i)) {
+      if (!query || (c === '[' && scan.link(i))) break
+      QUERY_BRACKETS.lastIndex = i
+      if (!QUERY_BRACKETS.test(src)) break
+      end = QUERY_BRACKETS.lastIndex
+      i = end - 1
+      continue
+    }
+    if (c === '\\' && ESCAPABLE.includes(src[i + 1])) {
+      i++
+      end = i + 1
+      continue
+    }
+    if (c === '`' && scan.code(i)[0] !== null) break
+    if ('*~+'.includes(c) && markAt(scan, i)) break
+    if (c === '(') depth++
+    if (c === ')') {
       if (depth === 0) break
       depth--
     }
-    end++
+    if (!/[.,;:!?(]/.test(c)) end = i + 1
   }
-  while (end > start && /[.,;:!?(]/.test(src[end - 1])) end--
   return end - start > 'https://'.length ? src.slice(start, end) : null
 }
 
@@ -264,7 +292,7 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
     }
   }
   let i = 0
-  scan: while (i < src.length) {
+  while (i < src.length) {
     const ch = src[i]
     if (ch === '\\' && i + 1 < src.length && ESCAPABLE.includes(src[i + 1])) {
       text += src[i + 1]
@@ -316,41 +344,26 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
         continue
       }
     }
-    // ***both*** — the serializer emits this when bold and italic stack
-    if (src.startsWith('***', i) && src[i + 3] !== '*') {
-      const end = tables.close(i + 3, '***')
-      if (end > i + 3) {
-        const inner = src.slice(i + 3, end)
-        if (!hugsSpace(inner)) {
-          flush()
-          out.push({
-            t: 'bold',
-            children: [{ t: 'italic', children: parseInline(inner, depth + 1, inLabel) }],
-          })
-          i = end + 3
-          continue
-        }
-      }
-    }
-    for (const [marker, t] of MARKS) {
-      if (!src.startsWith(marker, i)) continue
-      const end = tables.close(i + marker.length, marker)
-      if (end <= i + marker.length) continue
-      const inner = src.slice(i + marker.length, end)
-      // "a * b * c" must stay literal: no space hugging the delimiters
-      if (hugsSpace(inner)) continue
+    const mark = markAt(tables, i)
+    if (mark) {
       flush()
-      out.push({ t, children: parseInline(inner, depth + 1, inLabel) })
-      i = end + marker.length
-      continue scan
+      const children = parseInline(mark.inner, depth + 1, inLabel)
+      out.push(
+        mark.t === 'boldItalic'
+          ? { t: 'bold', children: [{ t: 'italic', children }] }
+          : { t: mark.t, children },
+      )
+      i = mark.end
+      continue
     }
     // no autolinks inside a link label: links can't nest (the span model is
     // flat), and a label like "[https://a.io](https://b.io)" must keep b.io
-    const url = !inLabel && autoLinkAt(src, i)
-    if (url) {
+    const raw = !inLabel && autoLinkAt(src, i, tables)
+    if (raw) {
       flush()
+      const url = raw.replace(/\\(.)/g, (pair, c: string) => (ESCAPABLE.includes(c) ? c : pair))
       out.push({ t: 'link', href: url, children: [{ t: 'text', text: url }] })
-      i += url.length
+      i += raw.length
       continue
     }
     text += ch

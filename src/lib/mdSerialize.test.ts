@@ -331,14 +331,37 @@ describe('astToMd goldens', () => {
     )
   })
 
-  it.each(['[report](https://other.example/path)', `@[Ann](user:${UUID})`])(
-    'keeps %s intact immediately after a bare URL',
-    (next) => {
-      expect(roundTrip(`https://a.io/(plan)${next}`)).toBe(
-        `[https://a.io/(plan)](https://a.io/%28plan%29)${next}`,
-      )
-    },
-  )
+  it.each([
+    '[report](https://other.example/path)',
+    `@[Ann](user:${UUID})`,
+    '**note**',
+    '*note*',
+    '~~note~~',
+    '++note++',
+    '`a b`',
+  ])('keeps %s intact immediately after a bare URL', (next) => {
+    expect(roundTrip(`https://a.io/(plan)${next}`)).toBe(
+      `[https://a.io/(plan)](https://a.io/%28plan%29)${next}`,
+    )
+  })
+
+  it('keeps bracketed parameters in a pasted URL and a following link separate', () => {
+    const url = 'https://a.io/items?filter[status]=open&name=*'
+    const next = '[report](https://other.example/path)'
+    expect(roundTrip(url + next)).toBe(
+      `[https://a.io/items?filter\\[status\\]=open&name=\\*](${url})${next}`,
+    )
+  })
+
+  it.each([
+    ['https://a.io/items?filter[status]=open', 'https://a.io/items?filter[status]=open'],
+    ['https://a.io/Plan_(2026)/items?q=*', 'https://a.io/Plan_%282026%29/items?q=*'],
+  ])('saves %s typed without a trailing space without adding backslashes', (text, href) => {
+    const typed = astToMd([{ t: 'p', children: [{ t: 'text', text }] }])
+    expect(parseMd(roundTrip(typed))).toEqual([
+      { t: 'p', children: [{ t: 'link', href, children: [{ t: 'text', text }] }] },
+    ])
+  })
 
   it('keeps a URL-looking label owned by its own link', () => {
     expect(roundTrip('[https://a.io](https://b.io)')).toBe('[https://a.io](https://b.io)')

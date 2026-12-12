@@ -33,7 +33,9 @@ shortcuts for headings, lists, quotes and code. Formatting
 keys include Ctrl/Cmd+B/I/U/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
 Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph.
 Include `https://` or `http://` to make a web address a link. Qivo keeps
-paired parentheses in an address such as `https://example.com/Plan_(2026)/report`.
+paired parentheses and query parameters such as `?filter[status]=open`
+in the link. Bold text or inline code immediately after the address
+stays outside the link.
 Click a link while editing to open, edit or remove it.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web
