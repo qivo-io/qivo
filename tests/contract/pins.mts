@@ -1,14 +1,7 @@
-/* Byte pins shared by the contract suites.
- *
- * The two tools/list sha256 hashes and INSTRUCTIONS are copied VERBATIM from
- * convex/tests/mcp.test.ts (SHA_TOOLS_LEGACY / SHA_TOOLS_MODERN): the hash of
- * the legacy SSE `data:` payload (id 2) and of the whole modern JSON body (id 3),
- * and the instructions of the initialize and server/discover answers.
- * If a tool's wire bytes ever change deliberately, regenerate BOTH pins there
- * first — this file only mirrors them. */
+import { expect } from 'vitest'
 
 export const SHA_TOOLS_LEGACY = '65fac8554f92611813519c4b84b7ca40be5b9f7ed4a9297c08e0e0946040fe9b'
-export const SHA_TOOLS_MODERN = '05c9645cddf099ecffd9c67ac0e026cd0ffa1974c1b2c6109344bb46dc497b4f'
+export const SHA_TOOLS_MODERN = 'db3a8e115939e51474aa8c0e6ac57d1c78c2017b9759ddaa7b9b341549e61719'
 
 export const INSTRUCTIONS = [
   'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',
@@ -22,3 +15,25 @@ export const INSTRUCTIONS = [
   '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An agent key can make changes once an organization admin makes its agent an active Standard user.',
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
 ].join('\n')
+
+export const SERVER_INFO = { name: 'qivo', version: '1.0.0' }
+export const SERVER_META = { 'io.modelcontextprotocol/serverInfo': SERVER_INFO }
+const SHA_QIVO_ICON = '6c78e74af42721d488f5b49a486cfdd5f3aaf6336df69a64da891aaaa11cfcf9'
+
+export async function serverInfoWithIcon(
+  body: string,
+  digest: (text: string) => string | Promise<string>,
+) {
+  const base64 = /"src":"data:image\/png;base64,([^"]+)"/.exec(body)?.[1] ?? ''
+  expect(await digest(base64), 'Qivo icon in serverInfo').toBe(SHA_QIVO_ICON)
+  return {
+    ...SERVER_INFO,
+    icons: [{ src: `data:image/png;base64,${base64}`, mimeType: 'image/png', sizes: ['64x64'] }],
+  }
+}
+
+export const frame = (dataJson: string): string => `event: message\ndata: ${dataJson}\n\n`
+export const initFrame = (pv: string, id: number, serverInfo: typeof SERVER_INFO): string =>
+  frame(
+    `{"result":{"protocolVersion":"${pv}","capabilities":{"tools":{"listChanged":true}},"serverInfo":${JSON.stringify(serverInfo)},"instructions":${JSON.stringify(INSTRUCTIONS)}},"jsonrpc":"2.0","id":${id}}`,
+  )

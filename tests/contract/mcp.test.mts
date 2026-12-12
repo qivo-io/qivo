@@ -24,7 +24,16 @@ import { createHash } from 'node:crypto'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, test } from 'vitest'
-import { INSTRUCTIONS, SHA_TOOLS_LEGACY, SHA_TOOLS_MODERN } from './pins.mts'
+import {
+  frame,
+  INSTRUCTIONS,
+  initFrame,
+  SERVER_INFO,
+  SERVER_META,
+  SHA_TOOLS_LEGACY,
+  SHA_TOOLS_MODERN,
+  serverInfoWithIcon,
+} from './pins.mts'
 import { readStash } from './stash.mts'
 
 const stash = readStash()
@@ -93,17 +102,9 @@ const E32600_EMPTY =
 const E406 =
   '{"jsonrpc":"2.0","error":{"code":-32000,"message":"Not Acceptable: Client must accept both application/json and text/event-stream"},"id":null}'
 
-const frame = (dataJson: string): string => `${SSE_PREFIX}${dataJson}\n\n`
-const initFrame = (pv: string, id: number): string =>
-  frame(
-    `{"result":{"protocolVersion":"${pv}","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"qivo","version":"1.0.0"},"instructions":${JSON.stringify(INSTRUCTIONS)}},"jsonrpc":"2.0","id":${id}}`,
-  )
-
 /* Capture 40: the -32603 message is a pretty-printed zod issue array. */
 const ZOD_NO_PARAMS =
   '[\n  {\n    "expected": "object",\n    "code": "invalid_type",\n    "path": [\n      "params"\n    ],\n    "message": "Invalid input: expected object, received undefined"\n  }\n]'
-
-const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', version: '1.0.0' } }
 
 /* Backstop: an issue the write trip left behind dies over REST (same key). */
 const leftovers = new Set<string>()
@@ -211,7 +212,7 @@ describe('legacy leg', () => {
       expect(res.status).toBe(200)
       expect(res.headers.get('content-type')).toBe('text/event-stream')
       expect(res.headers.get('cache-control')).toBe('no-cache, no-transform')
-      expect(await res.text()).toBe(initFrame(pv, 1))
+      expect(await res.text()).toBe(initFrame(pv, 1, SERVER_INFO))
     }
   })
 
@@ -221,7 +222,8 @@ describe('legacy leg', () => {
     for (const pv of ['2026-07-28', '1999-01-01']) {
       const res = await post(stash.qvt, init(pv))
       expect(res.status).toBe(200)
-      expect(await res.text()).toBe(initFrame('2025-11-25', 1))
+      const body = await res.text()
+      expect(body).toBe(initFrame('2025-11-25', 1, await serverInfoWithIcon(body, sha256)))
     }
   })
 
@@ -342,7 +344,7 @@ describe('legacy leg', () => {
 /* ------------------------------------------------------- modern leg bodies */
 
 describe('modern leg', () => {
-  test('22: server/discover — exact captured body', async () => {
+  test('22: server/discover includes the Qivo icon in serverInfo', async () => {
     const res = await post(
       stash.qvt,
       JSON.stringify({
@@ -354,7 +356,8 @@ describe('modern leg', () => {
       modernHeaders('server/discover'),
     )
     expect(res.status).toBe(200)
-    expect(await res.text()).toBe(
+    const body = await res.text()
+    expect(body).toBe(
       JSON.stringify({
         result: {
           supportedVersions: ['2026-07-28'],
@@ -363,7 +366,7 @@ describe('modern leg', () => {
           resultType: 'complete',
           ttlMs: 3600000,
           cacheScope: 'private',
-          _meta: SERVER_META,
+          _meta: { 'io.modelcontextprotocol/serverInfo': await serverInfoWithIcon(body, sha256) },
         },
         jsonrpc: '2.0',
         id: 1,

@@ -618,6 +618,11 @@ The tools take the same arguments and refuse the same calls, so a client
 needs no change unless it matched on the old text, and its model reads the
 old descriptions until the client refreshes its tool list.
 
+Clients need no changes for the optional [server icon](#protocol-revision).
+They receive it at the next `initialize` on `2025-11-25` or when they
+refresh `server/discover` or `tools/list` on `2026-07-28`. A client can
+cache either of those responses for an hour.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -1375,10 +1380,9 @@ revisiting these checks.
 
 ## Protocol revision
 
-This server speaks **2026-07-28**, the revision that made statelessness the
-protocol's own rule rather than one deployment's choice. **If you connect with
-a current client there is nothing to do** — the paragraph after next explains
-why. What changed, for anyone writing against the endpoint directly:
+Qivo supports **2026-07-28**, which makes each request independent.
+Existing clients can keep using `initialize`. If you call the endpoint
+directly with the newer revision, the following rules apply.
 
 - **No handshake.** `initialize` and `notifications/initialized` are gone.
   Every request carries its own context in `params._meta`:
