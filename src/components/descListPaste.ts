@@ -59,6 +59,34 @@ function remainingList(
   return result
 }
 
+function replaceNumberedItems(tr: Transaction, list: PMNode) {
+  const { $from, $to, empty } = tr.selection
+  if (
+    list.type.name !== 'orderedList' ||
+    !list.lastChild ||
+    !inList($from) ||
+    !inList($to) ||
+    $from.before(-2) !== $to.before(-2)
+  )
+    return false
+  const target = $from.node(-2)
+  const start = $from.index(-2)
+  if (target.type !== list.type || list.attrs.start !== target.attrs.start + start) return false
+  if (list.childCount !== $to.index(-2) - start + 1 && !(empty && target.attrs.start === 1))
+    return false
+
+  const last = list.lastChild
+  const children = $to.node(-1).content.cut($to.parent.nodeSize)
+  const items = list.content.replaceChild(
+    list.childCount - 1,
+    last.copy(last.content.append(children)),
+  )
+  const pos = $from.before(-1)
+  tr.replaceWith(pos, $to.after(-1), items)
+  tr.setSelection(Selection.near(tr.doc.resolve(pos + list.content.size - 1), -1))
+  return true
+}
+
 export function pasteListBlocks(tr: Transaction, content: Fragment) {
   const { $from, $to, empty } = tr.selection
   const first = content.firstChild
@@ -83,6 +111,7 @@ export function pasteListBlocks(tr: Transaction, content: Fragment) {
   const same = $from.sameParent($to)
   const atStart = $from.parentOffset === 0
   const atEnd = $to.pos === $to.end()
+  if (atStart && atEnd && content.childCount === 1 && replaceNumberedItems(tr, first)) return true
   if (same && !atStart && atEnd && content.childCount === 1 && first.type.isInGroup('list')) {
     tr.delete($from.pos, $to.pos)
     const pos = tr.selection.$from.after()

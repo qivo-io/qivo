@@ -83,6 +83,11 @@ function paste(text: string, html = '') {
   container.querySelector('[role="textbox"]')!.dispatchEvent(event)
 }
 
+function copy(editor: Editor) {
+  const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content())
+  return () => paste(text, dom.innerHTML)
+}
+
 function typeText({ view }: Editor, text: string) {
   for (const char of text) {
     const { from, to } = view.state.selection
@@ -191,6 +196,118 @@ it('nests just the copied checklist without an empty copy of its parent', async 
   expect(editorRef.current!.getText()).toBe(
     '7. Plan\n  - [x] **Review**\n  - [ ] Test\n8. Ship\n  - [x] **Review**\n  - [ ] Test',
   )
+})
+
+it('keeps reference numbers when copying items back over themselves', async () => {
+  const before = '401. Alpha\n402. Beta\n  - [x] Check\n403. Gamma\n  - Child\n404. Delta'
+  const editor = await open(before)
+  await select(editor, 'Beta', 'Gamma')
+  const pasteCopy = copy(editor)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('copies the selected numbers from a nested list starting at zero', async () => {
+  const before = '- Codes\n  0. Zero\n  1. One\n  2. Two\n\n1. Target'
+  const editor = await open(before)
+  await select(editor, 'One', 'Two')
+  const pasteCopy = copy(editor)
+  await act(async () => {
+    editor.commands.focus('end')
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    pasteCopy()
+  })
+  expect(editorRef.current!.getText()).toBe(`${before}\n\n1. One\n2. Two`)
+})
+
+it('continues ordinary steps in an empty step without absorbing later references', async () => {
+  const steps = '1. Alpha\n2. Beta\n  - [x] Check\n3. Gamma'
+  const editor = await open(`${steps}\n\n401. Keep`)
+  await select(editor, 'Beta', 'Gamma')
+  const pasteCopy = copy(editor)
+  await act(async () => {
+    editor.commands.setTextSelection(paragraphStart(editor, 'Gamma') + 5)
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    pasteCopy()
+  })
+  expect(editorRef.current!.getText()).toBe(
+    `${steps}\n4. Beta\n  - [x] Check\n5. Gamma\n\n401. Keep`,
+  )
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(`${steps}\n4. \n\n401. Keep`)
+})
+
+it('ignores a blank leading paragraph when replacing a checked label with copied text', async () => {
+  const source = 'Start\n\n**Intro**\n\nOther'
+  const editor = await open(`${source}\n\n- [x] Plan\n  - Review`)
+  await act(async () => {
+    editor.commands.setTextSelection({
+      from: paragraphStart(editor, 'Start') + 5,
+      to: paragraphStart(editor, 'Other') + 5,
+    })
+  })
+  const pasteCopy = copy(editor)
+  await select(editor, 'Plan')
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(`${source}\n\n- [x] **Intro**\n  - Review\n\nOther`)
+})
+
+it.each([
+  ['- [x] Review', ''],
+  ['> Review', ''],
+  ['> Review', '<blockquote><p>Review</p></blockquote>'],
+])('keeps %s from %j when replacing a paragraph and a bullet', async (block, html) => {
+  const editor = await open('Details\n\n- Plan\n- Keep')
+  await act(async () => {
+    const start = paragraphStart(editor, 'Details')
+    const end = paragraphStart(editor, 'Plan') + 4
+    editor.commands.setTextSelection(html ? { from: end, to: start } : { from: start, to: end })
+    paste(block, html)
+  })
+  expect(editorRef.current!.getText()).toBe(`${block}\n\n- Keep`)
+})
+
+it.each([
+  ['- Before\n- Alpha\n- \n- **Beta**\n- Gamma', '- Alpha\n- \n- **Beta**'],
+  ['- [x] Before\n  - Alpha\n  - Beta\n- [ ] Gamma', '- Alpha\n- Beta'],
+])('keeps only the selected bullets between the edges of %s', async (before, bullets) => {
+  const editor = await open(`${before}\n\n- Target`)
+  await act(async () => {
+    editor.commands.setTextSelection({
+      from: paragraphStart(editor, 'Before') + 6,
+      to: paragraphStart(editor, 'Gamma'),
+    })
+    const pasteCopy = copy(editor)
+    editor.commands.setTextSelection(paragraphStart(editor, 'Target') + 3)
+    pasteCopy()
+  })
+  expect(editorRef.current!.getText()).toBe(`${before}\n\n- Tar\n\n${bullets}\n\nget`)
+})
+
+it('drops dragged text from two bullets at the chosen point in a paragraph', async () => {
+  const editor = await open('- Alpha\n- Beta\n\nTarget')
+  const { view } = editor
+  const start = paragraphStart(editor, 'Alpha') + 2
+  const target = paragraphStart(editor, 'Target') + 3
+  const dataTransfer = { files: [], clearData() {}, setData() {} }
+  const drag = (type: string, pos: number) => {
+    vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos, inside: -1 })
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+    view.dom.dispatchEvent(event)
+  }
+  await act(async () => {
+    editor.commands.setTextSelection({ from: start, to: paragraphStart(editor, 'Beta') + 2 })
+    drag('dragstart', start)
+    drag('drop', target)
+  })
+  expect(Array.from(view.dom.querySelectorAll('p'), (p) => p.textContent)).toEqual([
+    'Alta',
+    'Tarpha',
+    'Beget',
+  ])
 })
 
 it('keeps a pasted link destination even when its label is a domain', async () => {

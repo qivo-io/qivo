@@ -688,7 +688,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           // att: first (descImage.ts). Comment mode owns nothing: empty
           // baseline, so every image reference strips.
           const filtered = filterPastedImages(
-            pastedContent(slice, view.state.selection, plain),
+            pastedContent(slice, view, plain),
             isComment ? '' : rawRef.current,
             isComment ? [] : sessionUploadsRef.current,
             shownAttachment,

@@ -18,7 +18,7 @@ import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/s
 import { canJoin, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
 import { MAX_DEPTH } from '../lib/md'
 import { pasteListBlocks } from './descListPaste'
-import { clipboardParser, listAttrsAt } from './descPaste'
+import { ClipboardParser, copiedContent, listAttrsAt } from './descPaste'
 import { toast } from './imgActions'
 
 const Details = Node.create({
@@ -403,7 +403,8 @@ export const descBlocks = [
       return [
         new Plugin({
           props: {
-            clipboardParser: clipboardParser(this.editor.schema),
+            clipboardParser: new ClipboardParser(this.editor),
+            transformCopied: copiedContent,
             handlePaste(view, _event, slice) {
               const tr = view.state.tr
               if (!pasteListBlocks(tr, slice.content)) return false
@@ -432,7 +433,12 @@ export const descBlocks = [
   }),
   BulletList,
   // Tiptap's plain-text paste plugin reparses numbered lines without their inline marks.
-  OrderedList.extend({ addProseMirrorPlugins: () => [] }),
+  OrderedList.extend({
+    addProseMirrorPlugins: () => [],
+    addAttributes() {
+      return { ...this.parent?.(), 'data-qivo-steps': { default: null, parseHTML: () => null } }
+    },
+  }),
   ListItem.extend(item),
   TaskList,
   TaskItem.extend(item).configure({

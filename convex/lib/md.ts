@@ -376,7 +376,7 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
 const FENCE = /^\s{0,3}(`{3,})(?:\s*([\w.+#-]+))?\s*$/
 const HEADING = /^(#{1,3})\s+(.*)$/
 const QUOTE = /^>\s?/
-const ITEM = /^([ \t]*)(?:[-*+]|(\d{1,3})[.)])\s+/
+const ITEM = /^([ \t]*)(?:[-*+]|(\d{1,3})([.)]))\s+/
 const CHECK = /^\[([ xX])\](?:\s+|$)/
 const DIVIDER = /^[ \t]{0,3}-{3,}[ \t]*$/
 
@@ -520,7 +520,7 @@ function readTable(lines: Line[], at: number, end: number, state: ParseState) {
 
 function readLists(lines: Line[], at: number, end: number, state: ParseState) {
   const lists: MdList[] = []
-  const levels: { indent: number; list: MdList; number?: number }[] = []
+  const levels: { indent: number; list: MdList; number?: number; delimiter?: string }[] = []
   let next = at
   while (next < end) {
     const { text, offset } = lines[next]
@@ -534,12 +534,14 @@ function readLists(lines: Line[], at: number, end: number, state: ParseState) {
     const number = marker[2] ? Number(marker[2]) : undefined
     const last = levels.at(-1)
     if (last?.indent === indent) {
-      // Repeated "1." is Markdown shorthand. Other jumps start a new
-      // sequence so saving a list of reference numbers keeps each number.
+      // A blank line would detach a nested list from its parent, so the
+      // writer switches between "1." and "1)" for independent starts.
+      const shorthand =
+        number === 1 && last.number === 1 && (levels.length === 1 || marker[3] === last.delimiter)
       const restart =
         last.list.t === 'ol' &&
         number !== Math.min(999, last.list.start + last.list.items.length) &&
-        !(number === 1 && last.number === 1)
+        !shorthand
       if (last.list.t !== kind || restart) levels.pop()
     }
     if (levels.at(-1)?.indent !== indent) {
@@ -560,6 +562,7 @@ function readLists(lines: Line[], at: number, end: number, state: ParseState) {
     if (check) state.offsets?.set(item, offset + marker[0].length + 1)
     const level = levels[levels.length - 1]
     level.number = number
+    level.delimiter = marker[3]
     level.list.items.push(item)
     next++
   }

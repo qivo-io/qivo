@@ -364,18 +364,22 @@ function oneLine(nodes: MdInline[], trimEnd = false): string {
   return emitAtoms(atoms, false)
 }
 
-function writeList(list: MdList, indent: string, lines: string[]) {
-  const start = list.t === 'ol' ? orderedListStart(list.start) : 1
-  list.items.forEach((item, index) => {
-    const marker =
-      list.t === 'ol'
-        ? `${Math.min(999, start + index)}.`
-        : list.t === 'checklist'
-          ? `- [${item.checked ? 'x' : ' '}]`
-          : '-'
-    lines.push(`${indent}${marker} ${oneLine(item.children)}`)
-    for (const nested of item.nested) writeList(nested, `${indent}  `, lines)
-  })
+function writeLists(lists: MdList[], indent: string, lines: string[]) {
+  let marker = ''
+  for (const list of lists) {
+    const start = list.t === 'ol' ? orderedListStart(list.start) : 1
+    const delimiter = start === 1 && marker === '1.' ? ')' : '.'
+    for (const [index, item] of list.items.entries()) {
+      marker =
+        list.t === 'ol'
+          ? `${Math.min(999, start + index)}${delimiter}`
+          : list.t === 'checklist'
+            ? `- [${item.checked ? 'x' : ' '}]`
+            : '-'
+      lines.push(`${indent}${marker} ${oneLine(item.children)}`)
+      if (item.nested.length) writeLists(item.nested, `${indent}  `, lines)
+    }
+  }
 }
 
 function tableCell(nodes: MdInline[]): string {
@@ -411,7 +415,7 @@ export function astToMd(blocks: MdBlock[]): string {
       case 'ol':
       case 'checklist': {
         const lines: string[] = []
-        writeList(b, '', lines)
+        writeLists([b], '', lines)
         if (lines.length) out.push(lines.join('\n'))
         break
       }

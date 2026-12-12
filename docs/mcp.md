@@ -3665,7 +3665,8 @@ Use pipe tables with a header and separator row, two spaces per nested
 list level, `- [ ]` or `- [x]` for checklist items and `---` for a divider.
 Top-level lists can start with up to three spaces. Use `0.` to start at
 zero or repeat `1.` for automatic numbering. A jump in numbering starts
-a new list at that number.
+a new list at that number. To restart at 1 under the same parent, switch
+from `1.` to `1)` or back. Repeating the same marker continues the list.
 Lists and collapsible sections each support 12 levels of nesting.
 Wrap a passage in `<details>` and `</details>` with a
 `<summary>Title</summary>` at the start. The app collapses these sections

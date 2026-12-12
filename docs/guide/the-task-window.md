@@ -50,18 +50,27 @@ Click a link while editing to open, edit or remove it.
   numbered list or checklist. When pasting Markdown, indent a nested list
   with two spaces. Use `0.` to start at zero or start each line with
   `1.` for automatic numbering. A jump from `401.` to `403.` starts a
-  new list at 403, so both numbers survive a save.
+  new list at 403, so both numbers survive a save. To start over at 1
+  under the same parent, switch from `1.` to `1)` or back.
+- To continue a list that starts at 1, copy several steps from a Qivo
+  list that starts at 1. Press Enter after the last step in the destination
+  list and paste into the empty step. After step 3, the pasted steps
+  start at 4. If the source list starts at 401, the copied steps keep
+  their original numbers.
 - When you paste a single line of plain text into a list item, Qivo
-  ignores blank lines around it. Paste a list at the end of an item's
-  text to nest it. A heading, table, paragraph with line breaks or
+  ignores blank lines around it. Paste a list after the last word of
+  an item to nest it. A heading, table, paragraph with line breaks or
   several blocks pasted there go after the top-level item and its
   children. The next item keeps its number.
 - To replace an item's text, select all of it. If you paste several
-  paragraphs and the first has no line breaks, it replaces the text and
-  keeps the item's checkbox and children. The remaining paragraphs go
-  after the top-level item and its children. If you replace the whole
-  text with a heading or a paragraph with line breaks, it replaces the
-  item itself. Its children move up one level.
+  paragraphs, Qivo skips blank paragraphs at the edges. If the first
+  paragraph has no line breaks, it replaces the text and keeps the
+  item's checkbox and children. The remaining paragraphs go after the
+  top-level item and its children.
+- Pasting a heading or a paragraph with line breaks over all the text
+  of an item removes that item. Its children move up one level. The
+  pasted block takes the place of a top-level item. For a nested item,
+  the block goes after the top-level item and all its children.
 - **Insert → Divider** adds a horizontal line (`---`).
 - Write a task ID such as `QN-123` to link to that task in the same
   organization. The link appears when reading. Use inline code to show a

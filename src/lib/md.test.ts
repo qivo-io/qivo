@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { grouped, TEXT_MAX } from '../../convex/lib/limits'
 import {
   MAX_PARSE,
+  type MdList,
   parseInline,
   parseMd,
   parseMdWithChecks,
@@ -10,6 +11,7 @@ import {
   Scan,
   sanitizeHref,
 } from './md'
+import { astToMd } from './mdSerialize'
 
 describe('the parse limit', () => {
   it('equals the server text cap, so every saved text stays editable', () => {
@@ -175,6 +177,24 @@ describe('parseMd', () => {
     ])
     const ol = parseMd('3. a\n4. b')
     expect(ol[0]).toMatchObject({ t: 'ol', start: 3 })
+  })
+
+  it('keeps adjacent nested lists starting at 1 distinct after saving', () => {
+    const item = (text: string, nested: MdList[] = []) => ({
+      children: [{ t: 'text' as const, text }],
+      nested,
+    })
+    const checks: MdList = { t: 'checklist', items: [{ ...item('Review'), checked: true }] }
+    const steps: MdList[] = [
+      { t: 'ol', start: 1, items: [item('Keep')] },
+      { t: 'ol', start: 1, items: [item('Step', [checks])] },
+      { t: 'ol', start: 1, items: [item('Again'), item('Next')] },
+    ]
+    const draft: MdList[] = [{ t: 'ul', items: [item('Parent', steps)] }]
+    expect(parseMd(astToMd(draft))).toEqual(draft)
+    expect(astToMd(parseMd('- Parent\n  1. Keep\n  1. Step'))).toBe(
+      '- Parent\n  1. Keep\n  2. Step',
+    )
   })
 
   it('keeps a bullet a bullet but a lone *italic* line a paragraph', () => {

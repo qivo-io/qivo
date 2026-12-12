@@ -1,3 +1,4 @@
+import type { Editor } from '@tiptap/core'
 import {
   DOMParser,
   Fragment,
@@ -8,6 +9,7 @@ import {
   Slice,
 } from '@tiptap/pm/model'
 import type { Selection } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
 import { MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
 import { astToDoc } from './descDoc'
 
@@ -36,42 +38,62 @@ export function inList(context: ResolvedPos) {
   return context.depth >= 3 && context.node(-2).type.isInGroup('list')
 }
 
+function listDestination(context: ResolvedPos, { $from, $to }: Selection) {
+  return inList(context) || (context === $from && inList($to))
+}
+
 // ProseMirror fits clipboard siblings to the destination before handlePaste.
 // In a list it can turn a second paragraph into a bullet. Keep the document
 // wrapper until transformPasted, except for copies with their own slice data.
-class ClipboardParser extends DOMParser {
+export class ClipboardParser extends DOMParser {
+  readonly editor: Editor
+
+  constructor(editor: Editor) {
+    super(editor.schema, DOMParser.fromSchema(editor.schema).rules)
+    this.editor = editor
+  }
+
   override parseSlice(dom: Node, options: ParseOptions = {}) {
-    if (
-      !options.context ||
-      !inList(options.context) ||
-      (dom instanceof Element && dom.querySelector('[data-pm-slice]'))
-    )
+    const { context } = options
+    const { selection } = this.editor.state
+    if (!context || !listDestination(context, selection)) return super.parseSlice(dom, options)
+    if (dom instanceof Element && dom.querySelector('[data-pm-slice]')) {
+      if (
+        selection.empty &&
+        inList(context) &&
+        !context.parent.content.size &&
+        context.node(-2).attrs.start === 1
+      )
+        dom
+          .querySelector(':scope > ol[data-qivo-steps]:only-child')
+          ?.setAttribute('start', String(context.index(-2) + 1))
       return super.parseSlice(dom, options)
+    }
     return new Slice(Fragment.from(this.parse(dom, options)), 1, 1)
   }
 }
 
-export function clipboardParser(schema: Schema) {
-  return new ClipboardParser(schema, DOMParser.fromSchema(schema).rules)
-}
-
-export function clipboardText(text: string, context: ResolvedPos): Slice {
+export function clipboardText(
+  text: string,
+  context: ResolvedPos,
+  _plain: boolean,
+  view: EditorView,
+): Slice {
   const schema = context.doc.type.schema
+  const list = listDestination(context, view.state.selection)
   const table = spreadsheet(text)
   const blocks = table ? [table] : parseMd(text)
   const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
   if (!blocks.length || paragraph?.children.every((node) => node.t === 'text')) {
     const lines = text.split(/[\r\n]+/)
-    const plain = inList(context)
-      ? [lines.filter((line) => line.trim()).join(' ') || lines.join('')]
-      : lines
+    const plain = list ? [lines.filter((line) => line.trim()).join(' ') || lines.join('')] : lines
     const paragraphs = plain.map((line) =>
       schema.nodes.paragraph.create(null, line ? schema.text(line, context.marks()) : null),
     )
     return new Slice(Fragment.fromArray(paragraphs), 1, 1)
   }
   const doc = schema.nodeFromJSON(astToDoc(blocks))
-  if (inList(context)) return new Slice(Fragment.from(doc), 1, 1)
+  if (list) return new Slice(Fragment.from(doc), 1, 1)
   return paragraph ? new Slice(doc.content, 1, 1) : new Slice(doc.content, 0, 0)
 }
 
@@ -86,6 +108,52 @@ export function listAttrsAt(list: PMNode, index: number) {
   return list.type.name === 'orderedList'
     ? { ...list.attrs, start: list.attrs.start + index }
     : list.attrs
+}
+
+function copyBoundary(pos: ResolvedPos, start: boolean) {
+  if (!inList(pos) || !pos.parent.content.size || pos.pos !== (start ? pos.end() : pos.start()))
+    return pos.pos
+  let depth = pos.depth
+  while (depth > 1) {
+    const parent = pos.node(depth - 1)
+    if (!parent.type.isInGroup('list') && !pos.node(depth - 2).type.isInGroup('list')) break
+    if (pos.index(depth - 1) !== (start ? parent.childCount - 1 : 0)) break
+    depth--
+  }
+  return start ? pos.after(depth) : pos.before(depth)
+}
+
+// ProseMirror also serializes a drag for the clipboard. An internal drop
+// needs the original open edges to join text at the drop position.
+const dragSources = new WeakMap<Slice, Slice>()
+
+export function copiedContent(source: Slice, view: EditorView) {
+  const { $from, $to } = view.state.selection
+  if (source.openStart !== $from.depth || source.openEnd !== $to.depth) return source
+  const from = copyBoundary($from, true)
+  const to = copyBoundary($to, false)
+  if (from >= to) return source
+  const trimmed = from !== $from.pos || to !== $to.pos
+  const slice = trimmed ? $from.doc.slice(from, to, true) : source
+  const start = $from.doc.resolve(from)
+  function numberLists(content: Fragment, depth: number): Fragment {
+    const node = content.firstChild
+    if (!node || depth > slice.openStart) return content
+    const inner = numberLists(node.content, depth + 1)
+    if (node.type.name !== 'orderedList') return content.replaceChild(0, node.copy(inner))
+    // An excerpt starting at 1 can also come from a list that started at 0.
+    const attrs = {
+      ...listAttrsAt(node, start.index(depth)),
+      'data-qivo-steps': node.attrs.start === 1 && node.childCount > 1 ? 'true' : null,
+    }
+    return content.replaceChild(0, node.type.create(attrs, inner))
+  }
+  const content = numberLists(slice.content, 1)
+  if (!trimmed && content === source.content) return source
+  const numbered = new Slice(content, slice.openStart, slice.openEnd)
+  const copy = trimmed ? new Slice(copiedBlocks(numbered, view.state.schema), 0, 0) : numbered
+  dragSources.set(copy, source)
+  return copy
 }
 
 // A selection can start below a parent or end in a section title. Keep
@@ -140,9 +208,22 @@ function copiedBlocks(slice: Slice, schema: Schema) {
   return Fragment.from(completeBlocks(blocks, schema))
 }
 
-export function pastedContent(slice: Slice, { $from, $to }: Selection, plain: boolean): Slice {
+function trimBlankParagraphs(blocks: Fragment) {
+  const blank = (node: PMNode) =>
+    node.type.name === 'paragraph' &&
+    node.children.every((child) => child.isText && !child.text?.trim())
+  let start = 0
+  let end = blocks.childCount
+  while (start < end && blank(blocks.child(start))) start++
+  while (end > start && blank(blocks.child(end - 1))) end--
+  return start < end ? Fragment.from(blocks.content.slice(start, end)) : blocks
+}
+
+export function pastedContent(slice: Slice, view: EditorView, plain: boolean): Slice {
+  if (view.dragging?.slice === slice) return dragSources.get(slice) ?? slice
+  const { $from, $to } = view.state.selection
   if (inList($from) || inList($to)) {
-    const blocks = copiedBlocks(slice, $from.doc.type.schema)
+    const blocks = trimBlankParagraphs(copiedBlocks(slice, $from.doc.type.schema))
     const first = blocks.firstChild
     if (first?.isInline) return slice
     return blocks.childCount === 1 && first && isSingleLineParagraph(first)
