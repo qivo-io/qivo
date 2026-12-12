@@ -1300,6 +1300,64 @@ describe('an image pasted into a description shown from its answer', { timeout: 
   const holdsImage = (text: string | undefined, attId: string) =>
     !!text?.includes(`(att:${attId})`) && text.includes('Twice.') && !text.includes('uploading:')
 
+  async function pasteIntoList() {
+    await load()
+    const task = { ...far(), description: '- Log' }
+    await openWindow(await noteTask(task))
+    await answer('taskWindow:task', okAnswer(task))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => description.commands.focus('end'))
+    await paste(description, image())
+    await upload.asked()
+    return { description, upload }
+  }
+
+  it('keeps the uploaded image when undoing a list conversion after saving and reopening', async () => {
+    const { description, upload } = await pasteIntoList()
+    await act(async () => description.commands.toggleTaskList())
+    const id = await upload.finish()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([`- [ ] Log![photo.png](att:${id})`])
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.undo())
+    await act(async () => reopened.commands.redo())
+    expect(document.querySelector('[data-task-description] .mdactions')?.textContent).toBe('Done')
+    await act(async () => reopened.commands.undo())
+    await click(buttonNamed('Save'))
+    expect(descriptions()[1]).toBe(`- Log![photo.png](att:${id})`)
+  })
+
+  it('undoes a list conversion without reviving an upload that failed', async () => {
+    const { description, upload } = await pasteIntoList()
+    await act(async () => description.commands.toggleTaskList())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await act(async () => description.commands.undo())
+    expect(description.view.dom.querySelector('ul li')?.textContent).toBe('Log')
+    expect(document.querySelector('[data-task-description] .mdactions')?.textContent).toBe('Done')
+  })
+
+  it.each(['before replacement', 'after replacement', 'after reopening'])(
+    'restores replaced text without a deleted image that finished uploading %s',
+    async (when) => {
+      const { description, upload } = await pasteIntoList()
+      if (when === 'before replacement') await upload.finish()
+      await act(async () => description.chain().toggleTaskList().setContent('Summary').run())
+      if (when === 'after replacement') await upload.finish()
+      await click(buttonNamed('Save'))
+      expect(descriptions()).toEqual(['Summary'])
+      const reopened = await editorOf('Task description')
+      if (when === 'after reopening') await upload.finish()
+      expect(sentArgs('files:removeAttachment')).toEqual([
+        { org_id: snap.orgs[0].id, id: sentArgs('files:attach')[0].id },
+      ])
+      await act(async () => reopened.commands.undo())
+      await click(buttonNamed('Save'))
+      expect(descriptions()[1]).toBe('- Log')
+    },
+  )
+
   it('waits to save the image once and lets Undo remove later typing without undoing the upload', async () => {
     await load()
     await openWindow(await noteTask(far()))

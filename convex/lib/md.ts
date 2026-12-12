@@ -232,7 +232,7 @@ const hugsSpace = (inner: string) =>
   inner.length === 0 || /\s/.test(inner[0]) || /\s/.test(inner[inner.length - 1])
 
 /* The renderer and editor also recurse through this tree. */
-const MAX_DEPTH = 12
+export const MAX_DEPTH = 12
 
 export function parseInline(src: string, depth = 0, inLabel = false): MdInline[] {
   if (depth > MAX_DEPTH) return src ? [{ t: 'text', text: src }] : []
@@ -521,7 +521,7 @@ function readLists(lines: Line[], at: number, end: number, state: ParseState) {
       if (last.list.t !== kind || restart) levels.pop()
     }
     if (levels.at(-1)?.indent !== indent) {
-      if (!levels.length && indent > (kind === 'ol' ? 0 : 3)) break
+      if (!levels.length && indent > 3) break
       if (levels.length >= MAX_DEPTH) break
       const list: MdList =
         kind === 'ol' ? { t: kind, start: number ?? 1, items: [] } : { t: kind, items: [] }

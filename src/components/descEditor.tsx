@@ -40,7 +40,7 @@ import Strike from '@tiptap/extension-strike'
 import Text from '@tiptap/extension-text'
 import Underline from '@tiptap/extension-underline'
 import { Dropcursor, Gapcursor, Placeholder, UndoRedo } from '@tiptap/extensions'
-import { closeHistory, history } from '@tiptap/pm/history'
+import { closeHistory, history, isHistoryTransaction } from '@tiptap/pm/history'
 import type { Node as PMDocNode } from '@tiptap/pm/model'
 import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
 import { isInTable } from '@tiptap/pm/tables'
@@ -56,8 +56,9 @@ import type React from 'react'
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownChevron } from '@/components/ui/select'
-import { closeOrAsk } from '@/lib/discardQuestion'
+import { closeOrAsk, currentQuestion } from '@/lib/discardQuestion'
 import { countText, limitSentence, nearLimit } from '@/lib/fieldLimits'
 import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { cn } from '@/lib/utils'
@@ -103,13 +104,32 @@ const serialize = (editor: Editor) => {
   return md.length > MAX_PARSE ? md : canonical(md)
 }
 
+type UploadedImage = { attId: string; alt: string }
+type ImageChanges = Map<string, UploadedImage | null>
+
+// Undo can restore a whole block copied while an image was uploading.
+// Apply the same result to every copy, before the editor displays it.
+function settleImages(state: EditorState, changes: ImageChanges) {
+  const tr = state.tr
+  state.doc.descendants((node, pos) => {
+    if (node.type !== state.schema.nodes.image) return
+    const image = changes.get(node.attrs.src)
+    if (image === undefined) return
+    const at = tr.mapping.map(pos)
+    if (image && changes.get(`att:${image.attId}`) !== null) {
+      tr.setNodeMarkup(at, undefined, { ...node.attrs, src: `att:${image.attId}`, alt: image.alt })
+    } else tr.delete(at, at + node.nodeSize)
+  })
+  return tr.docChanged ? tr : undefined
+}
+
 /* An upload can outlive the editor that started it. Route completions
    through whichever live editor owns the task now, falling back to
    patching the committed text. Key by the task's uuid because a new task's
    handle can move to another task while an upload runs (P.watchHandles). */
 const liveEditors = new Map<
   string,
-  (src: string, repl: { attId: string; alt: string } | null) => boolean
+  (src: string, repl: UploadedImage | null, org?: string) => boolean
 >()
 
 /** Settles one inline image upload for task `uuid`. The placeholder `src`
@@ -148,7 +168,7 @@ function finishUpload(
   // good, and the draft would keep an image it cannot save
   const overflow = before.holds && patched(before.text, ref).length > TEXT_MAX
   const live = liveEditors.get(uuid)
-  const inDraft = live ? live(src, attId && !overflow ? { attId, alt } : null) : false
+  const inDraft = live?.(src, attId && !overflow ? { attId, alt } : null, org)
   // Read again. The live editor may have saved a draft that waited for
   // this upload, whose paint shows at once and holds the image already,
   // and patching the text read before would overwrite that save.
@@ -226,6 +246,7 @@ export type DescEditorHandle = {
 export type DescriptionHistory = {
   text: string
   state: EditorState
+  images: ImageChanges
 }
 
 /** What an editor gives the store with a save: `seen`, the text the person
@@ -309,6 +330,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // shows from its own answer, which waits for the upload (commit)
   const saveAfterUploadRef = useRef(false)
   const uploadPlaceholders = useRef(new Set<string>())
+  const imageChanges = useRef<ImageChanges>(new Map())
   const sessionUploadsRef = useRef<string[]>([])
   // the organization of each of them by its id, which their removal
   // still reaches once the store no longer holds or watches the task, as
@@ -321,6 +343,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const [count, setCount] = useState(() => trimMarkdown(value).length)
   const [linkPop, setLinkPop] = useState<LinkPop | null>(null)
   const [headMenu, setHeadMenu] = useState(false)
+  const applyingStyle = useRef(false)
   const [dirty, setDirty] = useState(false)
   // comment mode: the draft holds no text, which commit refuses unsaid
   const [blank, setBlank] = useState(false)
@@ -331,6 +354,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // this editor's own scope of unsent text, which Escape asks about
   const draft = useUnsentScope()
   const sendingRef = useRef(false)
+  const pendingDescription = useRef<Promise<boolean> | null>(null)
   // Tiptap's isDestroyed reports unmount only a tick later.
   const closedRef = useRef(false)
   const linkUrlRef = useRef<HTMLInputElement | null>(null)
@@ -518,6 +542,20 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         suggestion: mentionSuggestion,
       }),
       Extension.create({
+        name: 'uploadHistory',
+        addProseMirrorPlugins() {
+          if (isComment) return []
+          return [
+            new Plugin({
+              appendTransaction(transactions, _before, state) {
+                if (!imageChanges.current.size || !transactions.some(isHistoryTransaction)) return
+                return settleImages(state, imageChanges.current)
+              },
+            }),
+          ]
+        },
+      }),
+      Extension.create({
         name: 'commentLock',
         // A comment commit waits for the server with the draft locked (see
         // commit). setEditable stops typing and paste, not commands, so this
@@ -550,7 +588,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   )
 
   const initialDoc = useMemo(() => astToDoc(parseMd(rawRef.current)), []) // eslint-disable-line
-  const restored = descriptionHistory?.text === value ? descriptionHistory.state : undefined
+  const restored = descriptionHistory?.text === value ? descriptionHistory : undefined
 
   const editor = useEditor(
     {
@@ -560,12 +598,13 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         if (!restored) return
         // Undo steps refer to node and mark types by identity. Commands and
         // the new view must use the same schema as those steps.
-        editor.schema = restored.schema
-        editor.extensionManager.schema = restored.schema
+        editor.schema = restored.state.schema
+        editor.extensionManager.schema = restored.state.schema
       },
       onMount: ({ editor }) => {
-        if (restored)
-          editor.view.updateState(restored.reconfigure({ plugins: editor.state.plugins }))
+        if (!restored) return
+        imageChanges.current = new Map(restored.images)
+        editor.view.updateState(restored.state.reconfigure({ plugins: editor.state.plugins }))
       },
       // edit-in-place opens with the caret at the end (mockup contract);
       // TipTap sequences this against its own deferred view mount
@@ -674,6 +713,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     [taskUuid],
   )
   editorRef.current = editor
+  // Tiptap mounts synchronously in the browser, so this includes any restored
+  // empty paragraphs that have no equivalent in the saved Markdown.
   if (editor && !committedDocRef.current) committedDocRef.current = editor.state.doc
 
   /* ---- committed-text plumbing ------------------------------------------- */
@@ -707,6 +748,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     const doc = ed.schema.nodeFromJSON(astToDoc(parseMd(text)))
     ed.view.updateState(EditorState.create({ doc, plugins: ed.state.plugins }))
     uploadPlaceholders.current.clear()
+    imageChanges.current.clear()
     committedDocRef.current = ed.state.doc
     setCount(trimMarkdown(text).length)
   }
@@ -747,7 +789,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   })
 
   /* Saves the draft and answers whether the server saved it. */
-  const commit = (): boolean | Promise<boolean> => {
+  const commit = useLatest((): boolean | Promise<boolean> => {
     const ed = editorRef.current
     if (!ed || sendingRef.current) return false
     const cm = commentRef.current
@@ -818,7 +860,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       })
     }
     if (issueKey === null) return false
-    const text = serialize(ed)
+    const text = trimMarkdown(serialize(ed))
     let saved: boolean | Promise<boolean> = true
     if (text !== canonRef.current) {
       // no-op otherwise (undo-back-to-original too)
@@ -867,9 +909,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           },
         },
       ).finally(() => {
+        pendingDescription.current = null
         sendingRef.current = false
         setSending(false)
       })
+      pendingDescription.current = saved
     }
     // the save is the new baseline; undo may cross it freely — an image the
     // save took out stays, uncounted, for a day, and a save that shows it
@@ -879,10 +923,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     committedDocRef.current = ed.state.doc
     refreshDirty()
     return saved
-  }
+  })
 
-  const commitRef = useRef(commit)
-  commitRef.current = commit
   const saveAndClose = useLatest(async () => {
     const ed = editorRef.current
     if (!ed) return
@@ -892,17 +934,28 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // Drop plugins bound to this view and never restore attachments that
     // unmount is about to remove. A new edit starts its own undo group.
     const saved = ed.state.reconfigure({ plugins: [history()] })
-    onCloseDescription(
-      sessionUploadsRef.current.length || uploadPlaceholders.current.size
-        ? undefined
-        : { text: rawRef.current, state: saved.apply(closeHistory(saved.tr)) },
-    )
+    const images = new Map(imageChanges.current)
+    for (const src of uploadPlaceholders.current) images.set(src, null)
+    for (const id of sessionUploadsRef.current) images.set(`att:${id}`, null)
+    onCloseDescription({ text: rawRef.current, state: saved.apply(closeHistory(saved.tr)), images })
   })
   // the description or comment typed here and not sent yet. One on its way
   // is the store's to keep or report, so closing does not ask about it. It
   // counts in the window's question and in this editor's own, which Escape
   // asks before it throws the draft away.
-  const save = useLatest(() => commitRef.current())
+  const save = useLatest(async () => {
+    const pending = pendingDescription.current
+    if (pending) {
+      const question = currentQuestion()
+      const ed = editorRef.current
+      if (!question || !ed) return false
+      const doc = ed.state.doc
+      if (!(await pending) || question !== currentQuestion()) return false
+      if (closedRef.current || ed.isDestroyed || ed !== editorRef.current || doc !== ed.state.doc)
+        return false
+    }
+    return commit()
+  })
   useUnsaved(
     dirty && !commentLocked,
     isComment ? 'comment' : 'description',
@@ -1106,31 +1159,21 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     const ed = editor
     const uuid = taskUuid
     if (!ed || !uuid) return
-    const entry = (src: string, repl: { attId: string; alt: string } | null): boolean => {
-      let found: { pos: number; attrs: Record<string, unknown>; size: number } | null = null
-      ed.state.doc.descendants((node, pos) => {
-        if (found) return false
-        if (node.type.name === 'image' && node.attrs.src === src) {
-          found = { pos, attrs: node.attrs, size: node.nodeSize }
-          return false
-        }
-        return true
-      })
-      if (!found) return false
-      uploadPlaceholders.current.delete(src)
-      const f = found as { pos: number; attrs: Record<string, unknown>; size: number }
-      // Undoing upload completion would leave a placeholder with no upload.
-      const tr = ed.state.tr.setMeta('addToHistory', false)
-      if (repl)
-        tr.setNodeMarkup(f.pos, undefined, { ...f.attrs, src: `att:${repl.attId}`, alt: repl.alt })
-      else tr.delete(f.pos, f.pos + f.size)
-      ed.view.dispatch(tr)
+    const entry = (src: string, repl: UploadedImage | null, org?: string): boolean => {
+      if (!uploadPlaceholders.current.delete(src)) return false
+      const tr = settleImages(ed.state, new Map([[src, repl]]))
+      imageChanges.current.set(src, tr ? repl : null)
+      if (tr && repl) {
+        sessionUploadsRef.current.push(repl.attId)
+        if (org) uploadOrgsRef.current.set(repl.attId, org)
+      }
+      if (tr) ed.view.dispatch(tr.setMeta('addToHistory', false))
       // a save that waited for its images goes once the last one finished
       if (saveAfterUploadRef.current && !holdsUpload(serialize(ed))) {
         saveAfterUploadRef.current = false
         void saveAndClose()
       }
-      return true
+      return !!tr
     }
     liveEditors.set(uuid, entry)
     return () => {
@@ -1219,15 +1262,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           const key = P.shownHandleOf(uuid, org)
           if (!key) return finishUpload(uuid, org, src, null, alt)
           return P.addAttachment(key, file, { inline: true, org }).then(
-            (attId: string | null) => {
-              if (attId) {
-                sessionUploadsRef.current.push(attId)
-                if (org) uploadOrgsRef.current.set(attId, org)
-              }
-              finishUpload(uuid, org, src, attId, alt)
-              // finishUpload(null) is the existing "this one didn't make it" path;
-              // reaching it matters more than the reason
-            },
+            (attId: string | null) => finishUpload(uuid, org, src, attId, alt),
             () => finishUpload(uuid, org, src, null, alt),
           )
           // and one image failing must never strand the rest of the queue
@@ -1375,20 +1410,37 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     </Button>
   )
   const chain = () => editorRef.current!.chain().focus()
-  // Focus FIRST, and through the VIEW rather than the focus command: TipTap's
-  // command short-circuits on its own isFocused flag, which reads true while
-  // document.activeElement is still <body> — measured, not assumed — so it
-  // moves no DOM focus at all. That matters here and nowhere else: with a
-  // permanent row the editor may never have been focused, and Escape only
-  // reaches this component's ladder when the event TARGET is inside it. Click
-  // Aa while the caret is in another task field (mousedown is
-  // swallowed, so focus never moves on its own) and Escape would otherwise hit
-  // the enclosing window's Escape listener, closing the whole draft.
+  // Tiptap's focus command can short-circuit while the DOM still has focus on
+  // the body. The editor must own Escape after a toolbar action.
   const focusEditor = () => editorRef.current?.view.focus()
-  const toggleHeadMenu = () => {
-    if (!wrapRef.current?.contains(document.activeElement)) focusEditor()
-    setHeadMenu((v) => !v)
-  }
+  const styleOption = (
+    label: string,
+    symbol: string,
+    selected: boolean | undefined,
+    apply: (ed: Editor) => boolean,
+  ) => (
+    <Button
+      key={label}
+      type="button"
+      noTooltip
+      variant="ghost"
+      size="sm"
+      className="w-full justify-start aria-pressed:bg-primary-soft"
+      aria-pressed={selected}
+      onClick={() => {
+        if (!editor) return
+        applyingStyle.current = true
+        setHeadMenu(false)
+        apply(editor)
+        focusEditor()
+      }}
+    >
+      <span aria-hidden className="w-5 text-center font-mono text-xs">
+        {symbol}
+      </span>
+      {label}
+    </Button>
+  )
   const openLinkFromToolbar = () => {
     focusEditor() // the view-mode popover has no input to take focus for us
     openLinkPopover()
@@ -1456,17 +1508,50 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           onMouseDown={swallow}
         >
           <span className="mdgroup">
-            {btn(
-              'Text style',
-              headMenu || active?.h1 || active?.h2 || active?.h3 || active?.codeBlock,
-              toggleHeadMenu,
-              <>
-                <span className="[font-size:var(--fs-sm)]">Aa</span>
-                <DropdownChevron />
-              </>,
-              'w-auto gap-1 px-1.5',
-              inlineOnly,
-            )}
+            <Popover
+              open={headMenu && !inlineOnly}
+              onOpenChange={(open) => {
+                if (open) setLinkPop(null)
+                setHeadMenu(open)
+              }}
+            >
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="w-auto gap-1 px-1.5 text-text-1 aria-expanded:bg-primary-soft aria-pressed:bg-primary-soft"
+                  title="Text style"
+                  aria-label="Text style"
+                  aria-pressed={active?.h1 || active?.h2 || active?.h3 || active?.codeBlock}
+                  disabled={commentLocked || inlineOnly}
+                >
+                  <span className="[font-size:var(--fs-sm)]">Aa</span>
+                  <DropdownChevron />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                data-mdpop
+                aria-label="Text style"
+                align="start"
+                collisionPadding={8}
+                className="z-[120] flex max-h-[var(--radix-popover-content-available-height)] w-max flex-col overflow-y-auto p-1"
+                onCloseAutoFocus={(event) => {
+                  if (applyingStyle.current) event.preventDefault()
+                  applyingStyle.current = false
+                }}
+              >
+                {styleOption('Text', '¶', plainBlock, (ed) => ed.commands.setParagraph())}
+                {([1, 2, 3] as const).map((level) =>
+                  styleOption(`Heading ${level}`, `H${level}`, active?.[`h${level}`], (ed) =>
+                    ed.commands.toggleHeading({ level }),
+                  ),
+                )}
+                {styleOption('Code block', '```', active?.codeBlock, (ed) =>
+                  ed.commands.toggleCodeBlock(),
+                )}
+              </PopoverContent>
+            </Popover>
             <DescBlockMenu
               editor={editor}
               disabled={commentLocked}
@@ -1557,60 +1642,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                 <ListIndentIncrease />,
                 '',
                 !active.canIndent,
-              )}
-            </span>
-          )}
-          {/* the block types open as the row's SECOND LINE, not as a menu:
-              flexBasis 100% forces the break, and in flow nothing can clip
-              them — an absolutely positioned menu inside a 26vh field is cut
-              off in the DEFAULT state, and escaping that would take a portal
-              with measured coordinates, a backdrop and a second Escape gate */}
-          {headMenu && !inlineOnly && (
-            <span className="mdgroup [flex-basis:100%]">
-              {btn(
-                'Text',
-                plainBlock,
-                () => {
-                  setHeadMenu(false)
-                  chain().setParagraph().run()
-                },
-                <span className="!font-mono [font-size:var(--fs-xs)]">¶</span>,
-              )}
-              {btn(
-                'Heading 1',
-                active?.h1,
-                () => {
-                  setHeadMenu(false)
-                  chain().toggleHeading({ level: 1 }).run()
-                },
-                <span className="[font-size:var(--fs-sm)] [font-weight:600]">H1</span>,
-              )}
-              {btn(
-                'Heading 2',
-                active?.h2,
-                () => {
-                  setHeadMenu(false)
-                  chain().toggleHeading({ level: 2 }).run()
-                },
-                <span className="[font-size:var(--fs-sm)] [font-weight:600]">H2</span>,
-              )}
-              {btn(
-                'Heading 3',
-                active?.h3,
-                () => {
-                  setHeadMenu(false)
-                  chain().toggleHeading({ level: 3 }).run()
-                },
-                <span className="[font-size:var(--fs-sm)] [font-weight:600]">H3</span>,
-              )}
-              {btn(
-                'Code block',
-                active?.codeBlock,
-                () => {
-                  setHeadMenu(false)
-                  chain().toggleCodeBlock().run()
-                },
-                <span className="!font-mono [font-size:var(--fs-xs)]">{'```'}</span>,
               )}
             </span>
           )}

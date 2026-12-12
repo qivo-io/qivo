@@ -13,9 +13,11 @@ import HorizontalRule from '@tiptap/extension-horizontal-rule'
 import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from '@tiptap/extension-list'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { closeHistory } from '@tiptap/pm/history'
-import { Fragment } from '@tiptap/pm/model'
-import { Plugin, Selection, TextSelection } from '@tiptap/pm/state'
-import { canJoin } from '@tiptap/pm/transform'
+import { Fragment, NodeRange, type NodeType, type Node as PMNode } from '@tiptap/pm/model'
+import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { canJoin, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
+import { MAX_DEPTH } from '../lib/md'
+import { toast } from './imgActions'
 
 const Details = Node.create({
   name: 'details',
@@ -54,13 +56,57 @@ const DetailsContent = Node.create({
   renderHTML: () => ['div', { 'data-type': 'detailsContent' }, 0],
 })
 
-export const insertSection: Command = ({ tr, state: { schema } }) => {
+type Depth = { lists: number; sections: number }
+const depths = new WeakMap<PMNode, Depth>()
+
+function nesting(node: PMNode): Depth {
+  const cached = depths.get(node)
+  if (cached) return cached
+  let lists = 0
+  let sections = 0
+  if (!node.isTextblock && node.type.name !== 'table') {
+    for (const child of node.children) {
+      const depth = nesting(child)
+      lists = Math.max(lists, depth.lists)
+      sections = Math.max(sections, depth.sections)
+    }
+  }
+  if (node.type.isInGroup('list')) lists++
+  if (node.type.name === 'details') sections++
+  const depth = { lists, sections }
+  depths.set(node, depth)
+  return depth
+}
+
+function canNest(range: NodeRange, kind: keyof Depth, includeChildren = true) {
+  let depth = 1
+  for (let i = 1; i <= range.depth; i++) {
+    const { type } = range.$from.node(i)
+    if (kind === 'lists' ? type.isInGroup('list') : type.name === 'details') depth++
+  }
+  if (depth > MAX_DEPTH) return false
+  if (includeChildren)
+    for (let i = range.startIndex; i < range.endIndex; i++)
+      if (depth + nesting(range.parent.child(i))[kind] > MAX_DEPTH) return false
+  return true
+}
+
+const sinkListItem: RawCommands['sinkListItem'] = (item) => (props) => {
+  const { $from, $to } = props.tr.selection
+  const type = getNodeType(item, props.state.schema)
+  const range = $from.blockRange($to, (node) => node.firstChild?.type === type)
+  if (!range?.startIndex || !canNest(range, 'lists')) return false
+  return coreCommands.sinkListItem(type)(props)
+}
+
+export const insertSection: Command = ({ tr, state: { schema }, dispatch }) => {
   const { $from, $to, empty } = tr.selection
   const range = $from.blockRange(
     $to,
     (node) => node.type === schema.topNodeType || node.type === schema.nodes.detailsContent,
   )
-  if (!range) return false
+  if (!range || !canNest(range, 'sections', !empty)) return false
+  if (!dispatch) return true
   const { details, detailsContent, detailsSummary, paragraph } = schema.nodes
   const replace =
     !empty ||
@@ -153,6 +199,64 @@ const EditorTable = Table.extend({
   },
 })
 
+function selectedBlocks({ doc, selection: { from, to } }: Transaction, listType: NodeType) {
+  const blocks: { start: number; end: number }[] = []
+  let hasList = false
+  doc.nodesBetween(from, to, (node, pos, parent) => {
+    if (node.type.name === 'table' || node.type.name === 'detailsSummary') return false
+    if (parent?.type.isInGroup('list')) {
+      // When the selection starts in a child list, leave its parent alone.
+      if (from >= pos + 1 + node.child(0).nodeSize) return true
+      hasList = true
+      if (parent.type === listType) return false
+      const previous = blocks.at(-1)
+      if (previous?.end === pos) {
+        previous.end += node.nodeSize
+        return false
+      }
+    } else if (!node.isTextblock && node.type.name !== 'blockquote') return true
+    blocks.push({ start: pos, end: pos + node.nodeSize })
+    return false
+  })
+  const last = blocks.at(-1)
+  const beforeNumbers =
+    listType.name === 'orderedList' && last && doc.resolve(last.end).nodeAfter?.type === listType
+  return hasList || beforeNumbers ? blocks : null
+}
+
+function splitList(tr: Transaction, range: NodeRange) {
+  const { parent, start, end, startIndex, endIndex } = range
+  if (endIndex < parent.childCount) {
+    const attrs =
+      parent.type.name === 'orderedList'
+        ? { ...parent.attrs, start: parent.attrs.start + endIndex }
+        : parent.attrs
+    tr.split(end, 1, [{ type: parent.type, attrs }])
+  }
+  if (!startIndex) return start - 1
+  tr.split(start)
+  return start + 1
+}
+
+function joinLists(tr: Transaction, pos: number, listType: NodeType) {
+  const { nodeBefore, nodeAfter } = tr.doc.resolve(pos)
+  if (
+    nodeBefore?.type === listType &&
+    nodeBefore.attrs.type === nodeAfter?.attrs.type &&
+    canJoin(tr.doc, pos)
+  ) {
+    tr.join(pos)
+    pos -= nodeBefore.nodeSize
+  }
+  const list = tr.doc.nodeAt(pos)!
+  const end = pos + list.nodeSize
+  const next = tr.doc.resolve(end).nodeAfter
+  if (next?.type !== listType || list.attrs.type !== next.attrs.type) return
+  if (listType.name === 'orderedList' && next.attrs.start !== list.attrs.start + list.childCount)
+    return
+  if (canJoin(tr.doc, end)) tr.join(end)
+}
+
 const toggleList: RawCommands['toggleList'] =
   (...args) =>
   (props) => {
@@ -166,27 +270,42 @@ const toggleList: RawCommands['toggleList'] =
         : findParentNodeClosestToPos($from, (node) => node.type.isInGroup('list'))
     const listType = getNodeType(targetList, state.schema)
     const itemType = getNodeType(targetItem, state.schema)
-    if (list && list.node.type !== listType) closeHistory(tr)
-    if (!list || list.node.firstChild?.type === itemType)
+    if (list?.node.type === listType && to <= list.pos + list.node.nodeSize)
       return coreCommands.toggleList(...args)(props)
 
-    // Tiptap converts nested lists recursively when the item type changes.
-    // Both item types here accept the same paragraph and nested lists.
-    const { node, pos } = list
-    const items = node.children.map((child) => itemType.createChecked(null, child.content))
-    const bookmark = tr.selection.getBookmark()
-    const end = pos + node.nodeSize
-    tr.replaceWith(pos, end, listType.createChecked(attributes, items))
-    tr.setSelection(bookmark.resolve(tr.doc))
-    for (const edge of [end, pos]) {
-      const { nodeBefore, nodeAfter } = tr.doc.resolve(edge)
-      if (
-        nodeBefore?.type === listType &&
-        nodeAfter?.type === listType &&
-        nodeBefore.attrs.type === nodeAfter.attrs.type &&
-        canJoin(tr.doc, edge)
-      )
-        tr.join(edge)
+    const blocks = selectedBlocks(tr, listType)
+    if (!blocks) return coreCommands.toggleList(...args)(props)
+    if (!blocks.length) return false
+    if (!props.dispatch) return true
+    closeHistory(tr)
+    const originalSize = tr.doc.content.size
+    for (const block of blocks) {
+      const shift = tr.doc.content.size - originalSize
+      const start = block.start + shift
+      const end = block.end + shift
+      const $start = tr.doc.resolve(start)
+      const range = new NodeRange($start, tr.doc.resolve(end), $start.depth)
+      let pos = start
+      if (range.parent.type.isInGroup('list')) {
+        pos = splitList(tr, range)
+        // Only the item wrappers change. Nested lists and text positions stay intact.
+        const items = range.parent.children
+          .slice(range.startIndex, range.endIndex)
+          .map((child) => itemType.createChecked(null, child.content))
+        const bookmark = tr.selection.getBookmark()
+        tr.replaceWith(pos, pos + end - start + 2, listType.createChecked(attributes, items))
+        tr.setSelection(bookmark.resolve(tr.doc))
+      } else {
+        const type = $start.nodeAfter!.type
+        if (type.name === 'blockquote') {
+          tr.lift(tr.doc.resolve(start + 1).blockRange(tr.doc.resolve(end - 1))!, range.depth)
+        } else if (type.name !== 'paragraph') {
+          tr.setBlockType(start, end, state.schema.nodes.paragraph)
+        }
+        const paragraph = tr.doc.resolve(start + 1).blockRange()!
+        tr.wrap(paragraph, [{ type: listType, attrs: attributes }, { type: itemType }])
+      }
+      joinLists(tr, pos, listType)
     }
     return true
   }
@@ -237,7 +356,31 @@ const item = {
 }
 
 export const descBlocks = [
-  Extension.create({ name: 'listConversion', addCommands: () => ({ toggleList }) }),
+  Extension.create({
+    name: 'listConversion',
+    addCommands: () => ({ toggleList, sinkListItem }),
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          filterTransaction(tr) {
+            if (
+              !tr.steps.some(
+                (step) =>
+                  step instanceof ReplaceAroundStep ||
+                  (step instanceof ReplaceStep && step.slice.content.firstChild?.isBlock),
+              )
+            )
+              return true
+            const { lists, sections } = nesting(tr.doc)
+            if (lists <= MAX_DEPTH && sections <= MAX_DEPTH) return true
+            const kind = lists > MAX_DEPTH ? 'Lists' : 'Collapsible sections'
+            toast(`${kind} can have up to ${MAX_DEPTH} levels. Try a shallower level.`)
+            return false
+          },
+        }),
+      ]
+    },
+  }),
   BulletList,
   OrderedList,
   ListItem.extend(item),

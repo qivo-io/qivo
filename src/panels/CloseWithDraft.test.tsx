@@ -265,18 +265,68 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
   })
 
-  it('can undo a saved image removal after reopening the description and save the image again', async () => {
-    const withImage = '![Drift](att:9d0b7c3e-1111-4222-8333-444455556601)Measure the drift.'
+  async function saveWhilePending() {
+    await open()
+    let accept: () => void = () => {}
+    let refuse: () => void = () => {}
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise<null>((resolve, reject) => {
+          accept = () => resolve(null)
+          refuse = () => reject(new ConvexError({ code: 'rule', message: 'A sample rule.' }))
+        }),
+    )
+    const description = await editDescription()
+    await press(saveDescription)
+    await act(async () => description.commands.insertContent(' Then report.'))
+    await close()
+    await press('[data-discard-save]')
+    expect(document.querySelector('[data-discard-save]')?.textContent).toBe('Saving…')
+    expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+    return { description, accept, refuse }
+  }
+
+  it('waits for the first Save, saves the newer description and then closes', async () => {
+    const { accept } = await saveWhilePending()
+    await act(async () => accept())
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(descriptions()).toEqual([
+      'Measure the drift. Twice.',
+      'Measure the drift. Twice. Then report.',
+    ])
+  })
+
+  it.each(['Keep editing', 'more typing', 'a refusal'])(
+    'leaves the newer description unsent after %s while the question waits',
+    async (action) => {
+      const { description, accept, refuse } = await saveWhilePending()
+      if (action === 'Keep editing') await press('[data-discard-keep]')
+      if (action === 'more typing')
+        await act(async () => description.commands.insertContent(' Now.'))
+      await act(async () => (action === 'a refusal' ? refuse() : accept()))
+      await vi.waitFor(() => expect(question()).toBeNull())
+      expect(onClose).not.toHaveBeenCalled()
+      expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+      expect(description.getText()).toBe(
+        `Measure the drift. Twice. Then report.${action === 'more typing' ? ' Now.' : ''}`,
+      )
+      await close()
+      expect(question()).toBe('Save your description?')
+    },
+  )
+
+  it('can undo removing a final image after Save trimmed the space before it', async () => {
+    const withImage = 'Log ![Drift](att:9d0b7c3e-1111-4222-8333-444455556601)'
     await open({ description: withImage })
     const description = await editorOf('Task description')
-    await act(async () => description.commands.deleteRange({ from: 1, to: 2 }))
+    await act(async () => description.commands.deleteRange({ from: 5, to: 6 }))
     await press(saveDescription)
-    expect(descriptions()).toEqual(['Measure the drift.'])
+    expect(descriptions()).toEqual(['Log'])
     expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
     const reopened = await editorOf('Task description')
     await act(async () => reopened.commands.undo())
     await press(saveDescription)
-    expect(descriptions()).toEqual(['Measure the drift.', withImage])
+    expect(descriptions()).toEqual(['Log', withImage])
   })
 
   it('drops the old undo history when a checklist changes while reading, even if changed back', async () => {

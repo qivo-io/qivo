@@ -262,9 +262,13 @@ describe('astToMd goldens', () => {
     expect(roundTrip(nested)).toBe(nested)
   })
 
-  it('keeps standalone indented numbers as text', () => {
+  it('recognizes indented numbered lists without changing their reference numbers', () => {
     const codes = '  401. Unauthorized\n  403. Forbidden\n  404. Not found'
-    expect(roundTrip(codes)).toBe(codes)
+    expect(roundTrip(codes)).toBe('401. Unauthorized\n\n403. Forbidden\n404. Not found')
+    const steps = '<details>\n<summary>Steps</summary>\n\n   1. Install\n   2. Run\n\n</details>'
+    expect(roundTrip(steps)).toBe(
+      '<details>\n<summary>Steps</summary>\n\n1. Install\n2. Run\n\n</details>',
+    )
   })
 
   it('emits the upload flow tokens byte-identically (store GC matches on them)', () => {

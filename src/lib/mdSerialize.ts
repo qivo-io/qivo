@@ -274,7 +274,7 @@ function escapeText(s: string, blockEsc: boolean, inLabel: boolean): string {
     if (/^#{1,3}\s/.test(out) || out[0] === '>') return `\\${out}`
     if (/^[ \t]{0,3}(?:[-+]\s|---)/.test(out)) return out.replace(/^([ \t]*)/, '$1\\')
     if (/^[ \t:|-]+$/.test(out)) return out.replace('-', '\\-')
-    const o = /^(\d{1,3})([.)])\s/.exec(out)
+    const o = /^([ \t]{0,3}\d{1,3})([.)])\s/.exec(out)
     if (o) return `${o[1]}\\${o[2]}${out.slice(o[1].length + 1)}`
   }
   return out

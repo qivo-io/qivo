@@ -61,6 +61,9 @@ a link while editing to open, edit or remove it.
   Appearance** to start with code visible. The editor always shows the
   contents of code blocks and collapsible sections.
 
+Lists and collapsible sections each support 12 levels of nesting. A list
+inside a section starts at its own first level.
+
 Type **@** to mention someone who has access to the task's project. The
 list offers nobody else, and it shows names only, never an email address,
 whoever you are. Qivo searches those people on the server by partial name

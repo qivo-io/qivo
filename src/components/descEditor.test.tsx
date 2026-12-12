@@ -58,6 +58,15 @@ async function click(label: string) {
   await act(async () => control.click())
 }
 
+async function select(editor: Editor, first: string, last = first) {
+  const paragraphs = [...container.querySelectorAll('p')]
+  const pos = (text: string) =>
+    editor.view.posAtDOM(paragraphs.find((p) => p.textContent === text)!, 0)
+  await act(async () => {
+    editor.commands.setTextSelection({ from: pos(first), to: pos(last) + last.length })
+  })
+}
+
 function paste(text: string, html = '') {
   const event = new Event('paste', { bubbles: true, cancelable: true })
   Object.defineProperty(event, 'clipboardData', {
@@ -90,6 +99,19 @@ it.each(['- [x] Review', '```js\nrun()\n```'])(
     expect(editorRef.current!.getText()).toBe(`Plan \n\n${block}`)
   },
 )
+
+it.each([
+  ['- [x] Review', '- Plan\n  - [x] Review'],
+  ['# Review', '- Plan\n\n# Review'],
+  ['```js\nrun()\n```', '- Plan\n\n```js\nrun()\n```'],
+])('keeps %s as a block when pasted after the text of a bullet', async (block, expected) => {
+  const editor = await open('- Plan')
+  await act(async () => {
+    editor.commands.focus('end')
+    paste(block)
+  })
+  expect(editorRef.current!.getText()).toBe(expected)
+})
 
 it('keeps divider markers in a table cell and inserts a divider below the table', async () => {
   const editor = await open('| Item | Cost |\n| --- | --- |\n|  | 5 |')
@@ -232,6 +254,110 @@ it('outdents a checked item from a bulleted list without losing its check or mov
   expect(editorRef.current!.getText()).toBe(
     '- Prepare\n  - [ ] Review\n\n- [x] Publish\n\n- Celebrate',
   )
+})
+
+it('converts only the selected items and following paragraph, keeping nested lists and undo', async () => {
+  const nested = '\n  - [x] Check\n  7. Approve'
+  const before = `- [x] Publish\n- [ ] Ship${nested}\n\nNotify`
+  const editor = await open(before)
+  await select(editor, 'Ship', 'Notify')
+  await click('Bulleted list')
+  expect(editorRef.current!.getText()).toBe(`- [x] Publish\n\n- Ship${nested}\n- Notify`)
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('keeps the numbering of items after a selection that starts outside the list', async () => {
+  const editor = await open('Plan\n\n7. Review\n8. Publish')
+  await select(editor, 'Plan', 'Review')
+  await click('Checklist')
+  expect(editorRef.current!.getText()).toBe('- [ ] Plan\n- [ ] Review\n\n8. Publish')
+})
+
+it.each(['- Ship', 'Ship'])(
+  'numbers %s at the cursor without renumbering later references',
+  async (first) => {
+    const editor = await open(`${first}\n\n401. Unauthorized`)
+    await act(async () => {
+      editor.commands.focus('start')
+    })
+    await click('Numbered list')
+    expect(editorRef.current!.getText()).toBe('1. Ship\n\n401. Unauthorized')
+  },
+)
+
+it('continues a numbered list across selected blocks without absorbing a new sequence', async () => {
+  const editor = await open('7. Draft\n\n- Review\n\nShip\n\n2. Reference')
+  await select(editor, 'Review', 'Ship')
+  await click('Numbered list')
+  expect(editorRef.current!.getText()).toBe('7. Draft\n8. Review\n9. Ship\n\n2. Reference')
+})
+
+it('changes just the selected nested item, keeping sibling checks', async () => {
+  const editor = await open('- Plan\n  - [x] Review\n  - [ ] Approve\n  - [x] Publish')
+  await select(editor, 'Approve')
+  await click('Numbered list')
+  expect(editorRef.current!.getText()).toBe('- Plan\n  - [x] Review\n  1. Approve\n  - [x] Publish')
+})
+
+function sections(depth: number, body: string) {
+  return (
+    '<details>\n<summary>Title</summary>\n\n'.repeat(depth) + body + '\n\n</details>'.repeat(depth)
+  )
+}
+
+it('lets a section reach twelve levels but disables wrapping it another time', async () => {
+  const editor = await open(sections(11, 'Plan'))
+  await act(async () => {
+    editor.commands.selectAll()
+  })
+  await click('Insert')
+  await click('Collapsible section')
+  expect(container.querySelectorAll('[data-type="details"]')).toHaveLength(12)
+  await act(async () => {
+    editor.commands.selectAll()
+  })
+  await click('Insert')
+  expect(
+    document.querySelector<HTMLButtonElement>('button[aria-label="Collapsible section"]')?.disabled,
+  ).toBe(true)
+})
+
+it('counts nested children when indenting lists independently of section depth', async () => {
+  const children = Array.from({ length: 10 }, (_, i) => `${'  '.repeat(i + 1)}- Step`).join('\n')
+  const editor = await open(sections(12, `- Start\n- Plan\n- Review\n${children}`))
+  await select(editor, 'Plan', 'Review')
+  await click('Indent')
+  expect(container.querySelectorAll('ul')).toHaveLength(12)
+  await select(editor, 'Review')
+  expect(container.querySelector<HTMLButtonElement>('button[aria-label="Indent"]')?.disabled).toBe(
+    true,
+  )
+})
+
+it('refuses a paste that would nest sections too deeply and retains the selection', async () => {
+  const before = sections(11, 'Plan')
+  const editor = await open(before)
+  const toast = vi.fn()
+  vi.stubGlobal('showToast', toast)
+  await select(editor, 'Plan')
+  await act(async () => paste(sections(2, 'Review')))
+  expect(editorRef.current!.getText()).toBe(before)
+  expect(toast).toHaveBeenCalledWith(expect.stringContaining('12'), 'error')
+  await act(async () => paste(sections(1, 'Review')))
+  expect(editorRef.current!.getText()).toBe(sections(12, 'Review'))
+})
+
+it('rejects pasted HTML with more list levels than Markdown can save', async () => {
+  const editor = await open('Plan')
+  const toast = vi.fn()
+  vi.stubGlobal('showToast', toast)
+  await select(editor, 'Plan')
+  await act(async () => paste('Step', '<ul><li>Step'.repeat(13) + '</li></ul>'.repeat(13)))
+  expect(editorRef.current!.getText()).toBe('Plan')
+  expect(toast).toHaveBeenCalledWith(expect.stringContaining('12'), 'error')
 })
 
 it('keeps spreadsheet values in their columns when cells span rows and columns', async () => {

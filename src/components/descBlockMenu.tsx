@@ -88,7 +88,7 @@ export function DescBlockMenu({
         aria-label={label}
         align="end"
         collisionPadding={8}
-        className="z-[120] max-h-[var(--radix-popover-content-available-height)] w-auto overflow-y-auto p-1"
+        className="z-[120] flex max-h-[var(--radix-popover-content-available-height)] w-max flex-col overflow-y-auto p-1"
         onCloseAutoFocus={(event) => {
           if (editing.current) event.preventDefault()
           editing.current = false
@@ -100,7 +100,7 @@ export function DescBlockMenu({
             {action('Add row below', Rows2PlusBottom, (c) => c.addRowAfter())}
             {action('Add column left', Columns2PlusLeft, (c) => c.addColumnBefore())}
             {action('Add column right', Columns2PlusRight, (c) => c.addColumnAfter())}
-            <div className="my-1 border-y py-1">
+            <div className="my-1 flex flex-col border-y py-1">
               {action('Text before table', ArrowUpToLine, (c) =>
                 c.command(textBeside('table', 'before')),
               )}
@@ -128,7 +128,12 @@ export function DescBlockMenu({
               <>
                 {action('Insert table', Table2, (c) => c.insertTable())}
                 {action('Divider', Minus, (c) => c.setHorizontalRule())}
-                {action('Collapsible section', FoldVertical, (c) => c.command(insertSection))}
+                {action(
+                  'Collapsible section',
+                  FoldVertical,
+                  (c) => c.command(insertSection),
+                  open && !editor.can().command(insertSection),
+                )}
               </>
             )}
             {editor.isActive('details') && (

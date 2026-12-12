@@ -40,12 +40,15 @@ export function clipboardText(text: string, context: ResolvedPos): Slice {
   return paragraph ? new Slice(content, 1, 1) : new Slice(content, 0, 0)
 }
 
-// ProseMirror reopens the edges after clipboardTextParser. Only a single
-// paragraph should merge with the surrounding text where blocks fit.
+// ProseMirror reopens the edges after clipboardTextParser. In a list item,
+// the nearest place for a block may be outside the item's paragraph.
 export function keepMarkdownBlocks(slice: Slice, context: ResolvedPos): Slice {
   const { content, openStart, openEnd } = slice
   if (!openStart && !openEnd) return slice
   if (content.childCount === 1 && content.firstChild?.type.name === 'paragraph') return slice
+  const inList = context.depth >= 2 && context.node(-2).type.isInGroup('list')
+  if (inList && content.content.some((node) => node.isBlock && node.type.name !== 'paragraph'))
+    return new Slice(content, 0, 0)
   if (context.depth) {
     const index = context.index(-1)
     if (!context.node(-1).canReplace(index, index, content)) return slice

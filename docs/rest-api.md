@@ -2425,6 +2425,9 @@ without a body deletes without a check, as before.
 Task descriptions and comments accept [Markdown](./guide/the-task-window.md#the-discussion-column).
 Use pipe tables with a header and separator row, two spaces per nested
 list level, `- [ ]` or `- [x]` for checklist items and `---` for a divider.
+Top-level lists can start with up to three spaces. Repeating `1.` numbers
+the items in order. A jump in numbering starts a new list at that number.
+Lists and collapsible sections each support 12 levels of nesting.
 Wrap a passage in `<details>` and `</details>` with a
 `<summary>Title</summary>` at the start. The app collapses these sections
 and, by default, fenced code blocks. A task ID such as `QN-123` in text
@@ -3185,9 +3188,10 @@ Send each field as the read showed it:
   team grants.
 
 Qivo trims titles and names before comparison. A task's or project's
-description treats `""` as `null`. For task descriptions and comments,
-Qivo ignores leading blank lines and trailing whitespace but keeps spaces
-on the first line because they can change the Markdown. Qivo rounds
+description treats `""` as `null`. For task and project descriptions and
+comments, Qivo ignores leading blank lines and trailing whitespace but
+keeps spaces on the first line. Project descriptions are plain text and
+Qivo trims them on save, so send the value you read. Qivo rounds
 `remaining_hours` and `review_hours` to 0.1. Ids and label colors compare
 in any case.
 
