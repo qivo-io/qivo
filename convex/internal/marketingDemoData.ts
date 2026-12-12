@@ -3,6 +3,7 @@
  * array position or dates. No registered functions, deployment access, credentials,
  * auth identities or storage URLs belong in this module. */
 
+import type { Doc } from '../_generated/dataModel'
 import type { IssuePriority, IssueStatus, LinkType } from '../lib/enums'
 
 export { marketingId } from '../lib/marketingId'
@@ -10,7 +11,7 @@ export { marketingId } from '../lib/marketingId'
 export const MARKETING_DEMO_VERSION = 12
 
 export type DemoPerson = {
-  key: string
+  key: NonNullable<Doc<'profiles'>['sample_avatar']>
   name: string
   initials: string
   color: string

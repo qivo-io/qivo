@@ -621,7 +621,7 @@ describe('Northstar', () => {
     // the seed writes each text to its row alone, the one the seed data
     // holds for the task of that number, with each mention naming its
     // person's profile
-    const personIds = new Map(
+    const personIds = new Map<string, string>(
       await Promise.all(
         MARKETING_DEMO.people.map(
           async (p) => [p.key, await northstarId(`person:${p.key}`)] as const,

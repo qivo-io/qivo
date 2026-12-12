@@ -46,8 +46,6 @@ const PEOPLE = [
 // both (addNewcomers).
 const NEWCOMERS = new Set(['ingrid'])
 const KNOWN_PEOPLE = [...PEOPLE.map(([key]) => key), 'atlas']
-// Ingrid has no checked-in portrait, so the app shows her initials.
-const AVATARS = KNOWN_PEOPLE.filter((key) => key !== 'ingrid')
 const COMMANDS = new Set(['plan', 'seed', 'reset', 'wipe'])
 // Only exact known refusals are safe to repeat. Other backend errors may
 // contain serialized arguments (including password hashes).
@@ -584,33 +582,31 @@ function assertCredentialSet(credentials, state) {
 }
 
 function readAvatars(cwd, people) {
-  if (people.some((person) => !KNOWN_PEOPLE.includes(person.key)))
-    throw new DemoCliError(
-      'The server returned an unknown demo person. Check that client and backend versions agree.',
-    )
-  return people
-    .filter((person) => AVATARS.includes(person.key))
-    .map((person) => {
-      const candidates = ['png', 'jpg', 'jpeg', 'webp'].map((ext) =>
-        join(cwd, 'scripts', 'demo', 'assets', `${person.key}.${ext}`),
+  return people.map((person) => {
+    if (!KNOWN_PEOPLE.includes(person.key))
+      throw new DemoCliError(
+        'The server returned an unknown demo person. Check that client and backend versions agree.',
       )
-      const paths = candidates.filter(existsSync)
-      if (paths.length !== 1)
-        throw new DemoCliError(
-          `Exactly one checked-in portrait is required for ${person.key} in scripts/demo/assets (PNG, JPEG, or WebP).`,
-        )
-      const bytes = readFileSync(paths[0])
-      if (!bytes.length || bytes.length > LIMITS.avatarSize.max * MIB)
-        throw new DemoCliError(
-          `The ${person.key} portrait must be a nonempty image no larger than ${LIMITS.avatarSize.max} MiB.`,
-        )
-      const ext = paths[0].split('.').at(-1)
-      return {
-        person: person.key,
-        bytes,
-        mime: ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`,
-      }
-    })
+    const candidates = ['png', 'jpg', 'jpeg', 'webp'].map((ext) =>
+      join(cwd, 'scripts', 'demo', 'assets', `${person.key}.${ext}`),
+    )
+    const paths = candidates.filter(existsSync)
+    if (paths.length !== 1)
+      throw new DemoCliError(
+        `Exactly one checked-in portrait is required for ${person.key} in scripts/demo/assets (PNG, JPEG, or WebP).`,
+      )
+    const bytes = readFileSync(paths[0])
+    if (!bytes.length || bytes.length > LIMITS.avatarSize.max * MIB)
+      throw new DemoCliError(
+        `The ${person.key} portrait must be a nonempty image no larger than ${LIMITS.avatarSize.max} MiB.`,
+      )
+    const ext = paths[0].split('.').at(-1)
+    return {
+      person: person.key,
+      bytes,
+      mime: ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`,
+    }
+  })
 }
 
 async function remote(stage, operation) {
@@ -665,7 +661,7 @@ function printPlan(options, target, log) {
   )
   log(`Anchor Monday: ${options.anchor} (UTC calendar dates)`)
   log(
-    'Scope: Luma Sensor (5 subprojects), Luma Cloud (4), Pilot & Launch (3); eight humans and Atlas, all with portraits but Ingrid.',
+    'Scope: Luma Sensor (5 subprojects), Luma Cloud (4), Pilot & Launch (3). Eight humans and Atlas, all with portraits.',
   )
   log(
     'Human logins: name@demo.qivo.io; Nora is the sole org admin and Ingrid a Viewer. Passwords are stored in a private deployment-bound local file.',
@@ -674,7 +670,7 @@ function printPlan(options, target, log) {
     'A reset, or a seed of a demo that is not ready, adds a login for each person the dataset gained since the demo was provisioned, saving the password first.',
   )
   log(
-    'Seed creates an absent/empty demo and preserves an unchanged ready demo. Use reset to replace existing work, refresh dates, or update the dataset version.',
+    'Seed creates an absent or empty demo. With the same anchor and dataset version, it fills in missing portraits and preserves existing work. Use reset to replace work, refresh dates, or update the dataset version.',
   )
   log(
     'Reset and wipe remove work only inside the marked Northstar demo organization. Logins, profile images, and its ownership marker are preserved.',
@@ -758,7 +754,7 @@ Reset is a wipe followed by a seed; if the seed fails, re-run the same reset.`)
     // organization behind. Existing portraits do not need another upload.
     const missingPeople =
       state.state === 'absent'
-        ? AVATARS.map((key) => ({ key }))
+        ? KNOWN_PEOPLE.map((key) => ({ key }))
         : state.people.filter((person) => !person.avatar_storage_id)
     const avatars = readAvatars(cwd, missingPeople)
     credentials = loadCredentials(credentialsDirectory, target, {
@@ -766,8 +762,6 @@ Reset is a wipe followed by a seed; if the seed fails, re-run the same reset.`)
     })
     if (state.state !== 'absent') {
       assertCredentialSet(credentials, state)
-      // A seed leaves a ready demo as it is, so only a reset gives one the
-      // people the dataset gained since it was provisioned.
       if (options.command === 'reset' || state.state !== 'ready')
         ({ state, credentials } = await addNewcomers(state, credentials, { client, guard, hash }))
     }
