@@ -1052,7 +1052,7 @@ export const recipes: Recipe[] = [
   },
   {
     mutation: 'messages:actOnDisplayed',
-    mutator: 'actOnDisplayed',
+    mutator: 'send',
     what: 'a displayed notification read',
     pause: 'U',
     act: (P) => {

@@ -8826,7 +8826,6 @@ async function inboxListCheck() {
       /** Opens t0's row menu and presses `item`, answering what it sent. */
       const fromMenu = async (item, udfPath, target = row) => {
         const from = sent.length
-        // a desktop row's menu opens on a right-click; its actions button is the phone's
         await target.click({ button: 'right' })
         await item(app.locator(`[${m.menu}]`)).click()
         return wrote(udfPath, from, udfPath)
