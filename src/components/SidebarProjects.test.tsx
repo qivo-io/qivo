@@ -499,17 +499,24 @@ describe('the order', { timeout: 60_000 }, () => {
 describe('the projects figure', { timeout: 60_000 }, () => {
   it('loads 200 top-level projects 25 at a time on Load more and as the marker comes into view, one read a batch, and stops at a lowered bound', async () => {
     // IntersectionObserver reports the marker where the layout puts it,
-    // out of view below 25 rows until a scroll
+    // out of view below 25 rows until a scroll. The marker's observer
+    // watches against the window; MoreBelow's, at the tree's end and right
+    // after the tree, against the tree and the rail.
     const markers: ((seen: boolean) => void)[] = []
     vi.stubGlobal(
       'IntersectionObserver',
       class {
         report: (seen: boolean) => void
-        constructor(receive: (entries: { isIntersecting: boolean }[]) => void) {
+        inTree: boolean
+        constructor(
+          receive: (entries: { isIntersecting: boolean }[]) => void,
+          options?: IntersectionObserverInit,
+        ) {
           this.report = (seen) => receive([{ isIntersecting: seen }])
+          this.inTree = !!options?.root
         }
         observe() {
-          markers.push(this.report)
+          if (!this.inTree) markers.push(this.report)
           this.report(false)
         }
         disconnect() {}
@@ -1164,9 +1171,73 @@ describe('focus', { timeout: 60_000 }, () => {
     const pressed = find('button', row(ids[29]))
     scrolled.length = 0
     await act(async () => {
-      pressed.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      pressed.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
       pressed.focus()
     })
     expect(scrolled).toEqual([])
+  })
+
+  it('brings the whole row of a focused control into the tree’s view, also where the control shows whole in a row the tree’s top cuts', async () => {
+    const next0 = base()
+    const ids = projects(next0, 30)
+    await load(next0)
+    await render('mine')
+    const list = find('[data-sidebar-projects]')
+    // the tenth row wraps onto three lines, 96px, with its … button, 24px,
+    // in its middle, and the tree shows it from 20px below its top
+    const tall = row(ids[9])
+    const menu = find('[data-row-menu]', tall)
+    const at = 40 + 9 * 32
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      const scrolledBy = tops.get(list) ?? 0
+      if (this === list) return new DOMRect(0, 0, 273, 320)
+      if (this === tall) return new DOMRect(0, at - scrolledBy, 273, 96)
+      if (this === menu) return new DOMRect(240, at - scrolledBy + 36, 24, 24)
+      return new DOMRect()
+    })
+    tops.set(list, at + 20)
+    await act(async () => menu.focus())
+    expect(tops.get(list)).toBe(at)
+  })
+})
+
+describe('the rail', { timeout: 60_000 }, () => {
+  it('marks the rail that holds the tree while the rail’s lower edge cuts the tree', async () => {
+    // IntersectionObserver reports a watched element where the layout puts
+    // it: here the end of the tree, watched against the rail
+    const watched = new Map<Element, { root: unknown; report: (inView: boolean) => void }>()
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        root: unknown
+        receive: (entries: { isIntersecting: boolean }[]) => void
+        constructor(
+          receive: (entries: { isIntersecting: boolean }[]) => void,
+          options?: IntersectionObserverInit,
+        ) {
+          this.receive = receive
+          this.root = options?.root
+        }
+        observe(target: Element) {
+          watched.set(target, {
+            root: this.root,
+            report: (inView) => this.receive([{ isIntersecting: inView }]),
+          })
+        }
+        disconnect() {}
+      },
+    )
+    const next0 = base()
+    projects(next0, 12)
+    await load(next0)
+    await render('mine')
+    const list = find('[data-sidebar-projects]')
+    const rail = list.parentElement
+    const end = list.nextElementSibling && watched.get(list.nextElementSibling)
+    expect(end?.root).toBe(rail)
+    act(() => end?.report(false))
+    expect(rail?.hasAttribute('data-more-below')).toBe(true)
+    act(() => end?.report(true))
+    expect(rail?.hasAttribute('data-more-below')).toBe(false)
   })
 })

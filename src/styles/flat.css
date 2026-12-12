@@ -98,6 +98,48 @@
       max-height: 272px;
     }
   }
+  /* A rail list that goes on below the edge that cuts it fades out over
+     the last 24px above that edge into the rail's fill. MoreBelow
+     (components/MoreBelow.tsx) marks the scroller whose edge it is. The
+     fade takes no room, so the list keeps its length and where its
+     scrolling ends. A sticky box stops at its scroller's padding, so the
+     fade reaches past the bottom padding Settings' menu names
+     (settings-layout.css) to the edge. In a short window the rail scrolls
+     as a whole (appearance.css): while its lower edge cuts the tree, the
+     rail fades that edge, and the tree's own fade, below that edge or level
+     with it, gives way. A row that takes focus stops 28px above either
+     edge, clear of the fade with its 3px focus ring. */
+  html[data-layout="flat"] :is(.planner-project-list, .settings-nav-scroll, .planner-navigation) {
+    scroll-padding-bottom: 28px;
+  }
+  html[data-layout="flat"]
+    :is(.planner-project-list, .settings-nav-scroll, .planner-navigation)[data-more-below]::after {
+    content: "";
+    position: sticky;
+    bottom: calc(-1 * var(--scroll-end-padding, 0px));
+    display: block;
+    /* the rail is a flex column, which would shrink it away where it
+       overflows */
+    flex-shrink: 0;
+    height: 24px;
+    margin-top: -24px;
+    background: linear-gradient(to bottom, transparent, var(--bg));
+    pointer-events: none;
+  }
+  html[data-layout="flat"] .planner-navigation[data-more-below] .planner-project-list::after {
+    content: none;
+  }
+  /* A forced-colors theme would show the fade as a band. */
+  @media (forced-colors: active) {
+    html[data-layout="flat"]
+      :is(
+        .planner-project-list,
+        .settings-nav-scroll,
+        .planner-navigation
+      )[data-more-below]::after {
+      content: none;
+    }
+  }
   /* The wordmark and Settings' Back sit on the top bar's centre line. */
   html[data-layout="flat"] .planner-brand > span {
     min-height: 52px;

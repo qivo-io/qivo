@@ -65,12 +65,16 @@
      ready, the access_unchecked refusal, a stopped batch, a failure and
      the bound each show as themselves, the refusal and a failure with
      Retry.
-   - The tree scrolls without a visible scrollbar (styles/appearance.css),
-     and a row that takes focus by anything but a press inside the tree
-     scrolls into its view, as a Tab focus does by itself. Load more gives
-     focus to the first new row only for the batch the person's press asked
-     for; the tree's own loads, as its end scrolls into view or the scope
-     rule reads on, never move focus, also after a pressed batch landed.
+   - The tree scrolls without a visible scrollbar (styles/appearance.css).
+     A control in it that takes focus by anything but a press inside the
+     tree scrolls into its view, and the rail's, with the whole row that
+     holds it, above their bottom scroll padding (MoreBelow): the No image
+     layout fades the edge that cuts the tree while more of it lies below
+     (styles/flat.css), the tree's own or, in a window short enough that
+     the rail scrolls, the rail's. Load more gives focus to the first new
+     row only for the batch the person's press asked for; the tree's own
+     loads, as its end scrolls into view or the scope rule reads on, never
+     move focus, also after a pressed batch landed.
    - App asks for focus on a row once the tree shows it (FocusRow), as
      after a create whose row comes with the server's answer, and holds
      the request itself (App.tsx focusRow), so a tree mounted again never
@@ -99,6 +103,7 @@ import type {
 } from '../../convex/model/projectNavReads'
 import { restoreFocus } from '../lib/focusVisibility'
 import { menuTrigger } from '../lib/focusWhenGone'
+import { intoView } from '../lib/intoView'
 import { useLoadMore } from '../lib/loadMore'
 import { type ListEnd, listEnd, type PagedList, usePagedList } from '../lib/pagedList'
 import { SIDEBAR_MOST } from '../lib/projectPick'
@@ -106,6 +111,7 @@ import { cn } from '../lib/utils'
 import { OUT_OF_USE } from '../lib/viewHidden'
 import { useViewVisibility } from '../lib/viewVisibility'
 import { P } from '../store/planner'
+import { MoreBelow } from './MoreBelow'
 import { navRowDiv } from './navRow'
 import {
   CHILDREN_WORDS,
@@ -183,15 +189,7 @@ function passedTop(rows: readonly NavPageRow[], name: string, id: string) {
   return last?.favorite === false && after(last, name, id)
 }
 
-/** Scrolls `scroller` by its own scrollTop so `row` shows whole in it, or
-    from its top where it is taller. */
-function intoView(scroller: HTMLElement, row: Element) {
-  const box = row.getBoundingClientRect()
-  const view = scroller.getBoundingClientRect()
-  if (box.top < view.top) scroller.scrollTop -= view.top - box.top
-  else if (box.bottom > view.bottom)
-    scroller.scrollTop += Math.min(box.bottom - view.bottom, box.top - view.top)
-}
+const TREE_ROW = '[data-project-row], [data-subproject-row]'
 
 /** Scrolls the tree `list` so `row` shows in it, and then the rail around
     it where the rail scrolls too, as in a window too short for it
@@ -349,10 +347,6 @@ export function SidebarProjects({
     }
   }
   useLayoutEffect(() => settle.current())
-
-  // a row focused by anything but a press inside the tree scrolls into its
-  // view, as a Tab focus does by itself
-  const pressed = useRef(false)
 
   const tags = navTags(list.rows)
   const open = useNavOpen((id) => actions.openProject(id))
@@ -549,20 +543,6 @@ export function SidebarProjects({
         data-sidebar-projects-state={state}
         aria-busy={state === 'loading' || state === 'refreshing' || undefined}
         className="planner-project-list min-h-0 flex-[0_1_auto] overflow-y-auto overscroll-contain [padding:0_12px]"
-        onPointerDownCapture={() => {
-          pressed.current = true
-          setTimeout(() => {
-            pressed.current = false
-          })
-        }}
-        onFocus={(e) => {
-          const row =
-            e.target instanceof Element
-              ? e.target.closest('[data-project-row], [data-subproject-row]')
-              : null
-          if (!pressed.current && row && tree.current?.contains(row))
-            intoTreeView(tree.current, row)
-        }}
       >
         {rows}
         {/* the marker comes with the first rows, below them, so it is not
@@ -578,7 +558,11 @@ export function SidebarProjects({
           }}
           onAll={() => actions.openProjects()}
         />
+        <MoreBelow row={TREE_ROW} />
       </div>
+      {/* the rail's, which scrolls as a whole in a short window: it marks the
+         rail while the rail's lower edge cuts the tree */}
+      <MoreBelow row={TREE_ROW} />
     </>
   )
 }
