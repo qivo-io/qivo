@@ -47,7 +47,7 @@ export function keepMarkdownBlocks(slice: Slice, context: ResolvedPos): Slice {
   if (!openStart && !openEnd) return slice
   if (content.childCount === 1 && content.firstChild?.type.name === 'paragraph') return slice
   const inList = context.depth >= 2 && context.node(-2).type.isInGroup('list')
-  if (inList && content.content.some((node) => node.isBlock && node.type.name !== 'paragraph'))
+  if (inList && content.firstChild?.isBlock && content.firstChild.type.name !== 'paragraph')
     return new Slice(content, 0, 0)
   if (context.depth) {
     const index = context.index(-1)

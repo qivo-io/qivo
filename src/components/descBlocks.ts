@@ -224,18 +224,17 @@ function selectedBlocks({ doc, selection: { from, to } }: Transaction, listType:
   return hasList || beforeNumbers ? blocks : null
 }
 
-function splitList(tr: Transaction, range: NodeRange) {
-  const { parent, start, end, startIndex, endIndex } = range
-  if (endIndex < parent.childCount) {
+function splitListAt(tr: Transaction, pos: number) {
+  const $pos = tr.doc.resolve(pos)
+  const { parent } = $pos
+  const next = $pos.index()
+  if (next < parent.childCount) {
     const attrs =
       parent.type.name === 'orderedList'
-        ? { ...parent.attrs, start: parent.attrs.start + endIndex }
+        ? { ...parent.attrs, start: parent.attrs.start + next }
         : parent.attrs
-    tr.split(end, 1, [{ type: parent.type, attrs }])
+    tr.split(pos, 1, [{ type: parent.type, attrs }])
   }
-  if (!startIndex) return start - 1
-  tr.split(start)
-  return start + 1
 }
 
 function joinLists(tr: Transaction, pos: number, listType: NodeType) {
@@ -287,7 +286,9 @@ const toggleList: RawCommands['toggleList'] =
       const range = new NodeRange($start, tr.doc.resolve(end), $start.depth)
       let pos = start
       if (range.parent.type.isInGroup('list')) {
-        pos = splitList(tr, range)
+        splitListAt(tr, end)
+        if (range.startIndex) tr.split(start)
+        pos = range.startIndex ? start + 1 : start - 1
         // Only the item wrappers change. Nested lists and text positions stay intact.
         const items = range.parent.children
           .slice(range.startIndex, range.endIndex)
@@ -362,6 +363,32 @@ export const descBlocks = [
     addProseMirrorPlugins() {
       return [
         new Plugin({
+          props: {
+            handlePaste(view, event, slice) {
+              const { $from, empty } = view.state.selection
+              if (
+                !empty ||
+                !$from.parentOffset ||
+                $from.parentOffset !== $from.parent.content.size ||
+                slice.openStart ||
+                slice.openEnd ||
+                event.clipboardData?.getData('text/html') ||
+                !slice.content.content.some((node) => node.isBlock && !node.type.isInGroup('list'))
+              )
+                return false
+              let depth = $from.depth - 2
+              if (depth < 1 || !$from.node(depth).type.isInGroup('list')) return false
+              while (depth > 2 && $from.node(depth - 2).type.isInGroup('list')) depth -= 2
+              // Splitting at the caret would put the item's children under a new empty item.
+              const tr = view.state.tr
+              const pos = $from.after(depth + 1)
+              splitListAt(tr, pos)
+              tr.insert(pos + 1, slice.content)
+              tr.setSelection(Selection.near(tr.doc.resolve(pos + 1 + slice.size), -1))
+              view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
+              return true
+            },
+          },
           filterTransaction(tr) {
             if (
               !tr.steps.some(

@@ -113,6 +113,20 @@ it.each([
   expect(editorRef.current!.getText()).toBe(expected)
 })
 
+it('keeps children with their parent and resumes numbering after a pasted heading', async () => {
+  const before = '7. Plan\n  - [x] Review\n8. Ship'
+  const editor = await open(before)
+  await act(async () => {
+    editor.commands.setTextSelection(editor.view.posAtDOM(container.querySelector('li p')!, 1))
+    paste('# Notes')
+  })
+  expect(editorRef.current!.getText()).toBe('7. Plan\n  - [x] Review\n\n# Notes\n\n8. Ship')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
 it('keeps divider markers in a table cell and inserts a divider below the table', async () => {
   const editor = await open('| Item | Cost |\n| --- | --- |\n|  | 5 |')
   await act(async () => {
