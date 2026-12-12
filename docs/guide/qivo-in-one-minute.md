@@ -259,10 +259,11 @@ has **People & settings**; in project settings, **Manage people** opens
 user, team and email invitation controls. Its **…** menu holds **Archived
 tasks** and, where you may add one, **New sub-project…**.
 
-**Overview** shows a project's Needs attention list first, in one column,
-and My view's **Your work** first, with each task's remaining hours and
-actions below its title, then **Your status**, **Milestones**
-and **Your projects**, 10 at a time with **Load more**
+**Overview** shows a project's Needs attention list first, in one column.
+In My view, each task in **Your work** shows its remaining hours and
+actions beside the title when they fit and below it in narrower rows.
+Next come **Your status**, **Milestones** and **Your projects**, 10 at a
+time with **Load more**
 ([My view's Overview](./the-overview-project-health-at-a-glance.md#my-views-overview)). The view switch reads **Overview**,
 **Tasks** and **Roadmap**. **Roadmap** starts on milestones,
 listed as the Overview lists them, 10 upcoming at a time with **Load more**

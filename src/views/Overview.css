@@ -2,7 +2,7 @@
   display: none;
 }
 
-@media (width >= 960px) {
+@media (min-width: 960px) {
   .overview-view {
     scroll-padding-bottom: 1px;
   }

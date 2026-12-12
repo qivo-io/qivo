@@ -145,10 +145,10 @@ independently of the theme:
 
 With an image, the workspace sits centered in the window, and its panels,
 cards, windows and menus are tinted glass that lets the image show through.
-The sidebar starts level with the filters or, on a page without filters,
-the first panel below the view selector or page title. The space above
-and below the top menu stays the same as you switch views. Wrapping
-filters leave the sidebar in place.
+In the main views, the sidebar starts level with the first row of content
+below the view selector or page title. This can be a row of filters, a
+message or a panel. The gaps above and below the top menu stay the same
+as you switch views, even when filters wrap onto another line.
 
 With **No image** the workspace fills the window. The sidebar runs down the
 window's left edge and the view selector sits at the left of a plain top bar.

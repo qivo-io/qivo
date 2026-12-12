@@ -86,7 +86,7 @@
    marks on <html> say a workspace shell or that Roadmap is mounted
    (lib/rootMark), because an html:has() rule restyles the whole page on
    every change. */
-@media (width >= 960px) {
+@media (min-width: 960px) {
   html[data-workspace-shell]:not([data-landscape-roadmap]) .float-stack {
     left: var(--sidebar-w);
   }
@@ -101,7 +101,7 @@ html[data-landscape-roadmap] .float-stack {
    button, stay free. Beside a workspace it stays above the bottom
    navigation; without one, as on the sign-in screens and in the operator
    console, there is none to keep clear. */
-@media (width < 960px) {
+@media not all and (min-width: 960px) {
   .float-stack {
     --float-room-below: 16px;
     padding-top: max(16px, env(safe-area-inset-top));

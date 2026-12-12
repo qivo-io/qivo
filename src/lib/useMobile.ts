@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { type BackLayer, closeLayer, finishLayer, openLayer } from './pageHistory'
 
-export const MOBILE_QUERY = '(width < 960px)'
+export const DESKTOP_QUERY = '(min-width: 960px)'
+export const MOBILE_QUERY = `not all and ${DESKTOP_QUERY}`
 
 /* One media query list for the phone breakpoint, and one listener on it,
    however many components ask. Every writable Board card asks through its

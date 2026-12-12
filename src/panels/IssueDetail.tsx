@@ -2868,10 +2868,8 @@ function IssueDetail({
       ? scroller
       : scroller?.querySelector('[data-spine-feed]')
     if (!feed || typeof IntersectionObserver === 'undefined') return
-    // The composer marks the newest end only where it scrolls with the
-    // rows, inside the scroller. On a phone the feed scrolls on its own
-    // above a composer that always shows, so the place comes from the
-    // feed's rows alone.
+    // On a phone, the composer can be visible while the feed shows older
+    // comments. Only a composer inside the feed's scroller marks its end.
     const composer = scroller?.querySelector('[data-composer]') ?? null
     const rows = [...feed.querySelectorAll('[data-comment], [data-event]')]
     const seen = new Set<Element>()
@@ -3841,10 +3839,6 @@ function IssueDetail({
                 ref={contentRef}
                 className={`task-body flex min-h-0 flex-1 ${narrow ? 'flex-col' : 'flex-row'}`}
               >
-                {/* ------- left: the discussion column, in chat order —
-                description pinned on top, then the Activity header, the
-                thread scrolling below it oldest-to-newest, and the reply
-                field pinned at the bottom where the thread ends */}
                 {/* No rule between the columns and none under this one when they
                 stack (deviation #65) — what parts them is the 20px of padding
                 each side already carries, doubled across the seam. */}

@@ -97,7 +97,7 @@
   font-size: var(--fs-sm);
   font-weight: 600;
 }
-@media (width >= 960px) {
+@media (min-width: 960px) {
   /* Match the scrollbar space the populated Board reserves on its header and lanes. */
   .planner-shell
     :is(
@@ -137,7 +137,7 @@
     padding-bottom: var(--workspace-bottom-gap);
   }
 }
-@media (width < 960px) {
+@media not all and (min-width: 960px) {
   /* A non-overlay scrollbar fits inside the right inset of a full-width phone page. */
   .planner-shell
     :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory], .overview-view) {

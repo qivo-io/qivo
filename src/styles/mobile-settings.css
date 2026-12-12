@@ -63,7 +63,7 @@
   }
 }
 
-@media (width < 960px) {
+@media not all and (min-width: 960px) {
   .settings-shell {
     grid-template-rows: auto minmax(0, 1fr);
   }

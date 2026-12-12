@@ -4,7 +4,7 @@
   display: contents;
 }
 
-@media (width < 960px) {
+@media not all and (min-width: 960px) {
   [data-mobile-task-frame] {
     position: fixed;
     inset: 0;
@@ -207,7 +207,20 @@
     flex-shrink: 0;
   }
 
-  [data-mobile-task-compact] [data-task-crumb],
+  [data-mobile-task-compact] [data-task-crumb] {
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: start;
+  }
+
+  @container task-window (min-width: 601px) {
+    [data-mobile-task-compact] [data-task-crumb] {
+      order: 0;
+      flex-basis: 0;
+      margin-top: 8px;
+    }
+  }
+
   [data-mobile-task-compact] .task-mobile-quick {
     display: none;
   }
@@ -224,12 +237,27 @@
     padding-bottom: 8px;
   }
 
+  [data-mobile-task-compact] [data-discussion-card] {
+    overflow-y: auto;
+  }
+
+  [data-mobile-task-compact] [data-spine-scroll] {
+    display: contents;
+  }
+
   [data-mobile-task-compact] [data-spine-feed] {
+    min-height: 96px;
     padding-block: 4px;
+    overscroll-behavior-y: auto;
   }
 
   [data-mobile-task-compact] [data-composer] {
+    flex-shrink: 0;
     padding-block: 8px;
+  }
+
+  [data-mobile-task-compact] [data-composer] .descfield {
+    max-height: clamp(200px, 48dvh, 260px);
   }
 
   [data-mobile-task] input,

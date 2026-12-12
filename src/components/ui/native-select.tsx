@@ -2,7 +2,7 @@ import * as React from 'react'
 
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { lastInputWasPointer } from '@/lib/focusVisibility'
-import { MOBILE_QUERY } from '@/lib/useMobile'
+import { DESKTOP_QUERY } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
 
 /* Only the desktop rules in tokens.css give a select appearance base-select.
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
    empty field. */
 const customizable =
   typeof CSS !== 'undefined' && CSS.supports('appearance', 'base-select')
-    ? window.matchMedia(`not all and ${MOBILE_QUERY}`)
+    ? window.matchMedia(DESKTOP_QUERY)
     : null
 const subscribeCustomizable = (change: () => void) => {
   customizable?.addEventListener('change', change)

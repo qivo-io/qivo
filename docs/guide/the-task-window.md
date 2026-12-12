@@ -8,9 +8,11 @@ contains the **Followers** eye button ([Following tasks](./working-together.md#y
 window for [archiving](#archiving) and [deleting](#deleting) the task.
 
 Desktop shows discussion and details side by side when space allows, or
-stacked in a narrower window. On phones, **Activity / Details** tabs sit below
-Status and Assignee. Details holds the description, other properties,
-attachments and relationships. Switching tabs preserves unsent drafts.
+stacked in a narrower window. On phones, switch between **Activity** and
+**Details** without losing unsent drafts. **Details** holds the description,
+properties, attachments and relationships. When there is enough height,
+**Activity** also shows Assignee and, on tasks without active subtasks,
+Status above the tabs.
 
 In the desktop Inbox, the task's discussion fills the right pane. Use
 **Open task in board** in its menu for the full task window over the Board,
@@ -52,7 +54,8 @@ shorten it. Older text saved over this limit can be read but not edited.
 
 **Comments** use the same editor but accept text only. Add images as
 attachments. The composer sits below the newest message, or below the scrolling
-Activity feed on phones. Comments and activity run oldest to newest. A long
+Activity feed on phones. In a short phone window, scroll down to reach the
+composer. Comments and activity run oldest to newest. A long
 discussion opens at its newest 50 comments, and fewer when they are very long.
 **Show earlier comments** above the oldest one loads up to 50 more and keeps
 your place in the thread. It disappears once the first comment is loaded. If
