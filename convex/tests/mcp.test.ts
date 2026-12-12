@@ -1,14 +1,21 @@
 /* The /mcp surface (phase 8): byte-pinned transport conformance plus the
  * per-tool behavior suite over the internal fns. Transport tests drive the
  * REAL route via convex-test
- * t.fetch — auth, per-call stamp, both protocol legs, tools included.
- *
- * The two big tools/list payloads are pinned by sha256 of the expected bytes
- * rather than 8KB embeds; everything else is exact string equality. */
+ * t.fetch — auth, per-call stamp, both protocol legs, tools included. */
 /// <reference types="vite/client" />
 
 import type { WithoutSystemFields } from 'convex/server'
 import { describe, expect, test } from 'vitest'
+import {
+  frame,
+  INSTRUCTIONS,
+  initFrame,
+  SERVER_INFO,
+  SERVER_META,
+  SHA_TOOLS_LEGACY,
+  SHA_TOOLS_MODERN,
+  serverInfoWithIcon,
+} from '../../tests/contract/pins.mts'
 import { internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import { OWN_READS } from '../lib/access'
@@ -123,36 +130,9 @@ const E32600_INVALID =
 const E406 =
   '{"jsonrpc":"2.0","error":{"code":-32000,"message":"Not Acceptable: Client must accept both application/json and text/event-stream"},"id":null}'
 
-/* The instructions of the initialize and server/discover answers. */
-const INSTRUCTIONS = [
-  'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',
-  '- owner_id "me" with that status lists what is yours to act on now, reviews included. You need no get_me call and no project for either, and "me" is the user this credential acts as.',
-  '- The statuses are backlog, todo, progress, review and done, which the app names Backlog, To Do, In Progress, In Review and Done. Without status, a list also holds Backlog and Done tasks and groups, the tasks that have subtasks.',
-  '- To find a task by its words, call list_tasks with search. It searches every project you can read that is not archived, and project narrows it to one.',
-  '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
-  '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
-  '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
-  "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
-  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An agent key can make changes once an organization admin makes its agent an active Standard user.',
-  '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
-].join('\n')
-
-const frame = (dataJson: string): string => `event: message\ndata: ${dataJson}\n\n`
-const initFrame = (pv: string, id: number): string =>
-  frame(
-    `{"result":{"protocolVersion":"${pv}","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"qivo","version":"1.0.0"},"instructions":${JSON.stringify(INSTRUCTIONS)}},"jsonrpc":"2.0","id":${id}}`,
-  )
-
 /* Capture 40: the -32603 message is a pretty-printed zod issue array. */
 const ZOD_NO_PARAMS =
   '[\n  {\n    "expected": "object",\n    "code": "invalid_type",\n    "path": [\n      "params"\n    ],\n    "message": "Invalid input: expected object, received undefined"\n  }\n]'
-
-const SERVER_META = { 'io.modelcontextprotocol/serverInfo': { name: 'qivo', version: '1.0.0' } }
-
-/* sha256 of the current tools/list bytes (legacy data line, id 2; modern
- * whole body, id 3). */
-const SHA_TOOLS_LEGACY = '65fac8554f92611813519c4b84b7ca40be5b9f7ed4a9297c08e0e0946040fe9b'
-const SHA_TOOLS_MODERN = '05c9645cddf099ecffd9c67ac0e026cd0ffa1974c1b2c6109344bb46dc497b4f'
 
 /* ----------------------------------------------------------------- fixture */
 
@@ -369,7 +349,7 @@ describe('body shape and leg selection', () => {
     expect(modern.status).toBe(200)
   })
 
-  test('legacy initialize: version echo, fallback, params-less -32603 — exact frames', async () => {
+  test('legacy initialize includes the icon only when it negotiates 2025-11-25', async () => {
     const fx = await machineOrg()
     await mintToken(fx.t, fx.admin, QVT)
     const init = (pv: string): string =>
@@ -387,6 +367,7 @@ describe('body shape and leg selection', () => {
       ['2024-11-05', '2024-11-05'],
       ['2025-06-18', '2025-06-18'],
       ['2025-03-26', '2025-03-26'], // uncaptured member of the SDK list
+      ['2025-11-25', '2025-11-25'],
       ['2026-07-28', '2025-11-25'], // the modern revision sent RAW is not a legacy version
       ['1999-01-01', '2025-11-25'],
     ]
@@ -395,7 +376,10 @@ describe('body shape and leg selection', () => {
       expect(res.status).toBe(200)
       expect(res.headers.get('Content-Type')).toBe('text/event-stream')
       expect(res.headers.get('Cache-Control')).toBe('no-cache, no-transform')
-      expect(await bodyOf(res)).toBe(initFrame(negotiated, 1))
+      const body = await bodyOf(res)
+      const info =
+        negotiated === '2025-11-25' ? await serverInfoWithIcon(body, sha256hex) : SERVER_INFO
+      expect(body).toBe(initFrame(negotiated, 1, info))
     }
     // params-less initialize → -32603 with the pretty zod issue array (capture 40)
     const bare = await post(fx.t, QVT, '{"jsonrpc":"2.0","method":"initialize","id":1}')
@@ -587,7 +571,7 @@ describe('body shape and leg selection', () => {
     }
   })
 
-  test('modern server/discover — exact captured body', async () => {
+  test('modern server/discover includes the Qivo icon in serverInfo', async () => {
     const fx = await machineOrg()
     await mintToken(fx.t, fx.admin, QVT)
     const res = await post(
@@ -602,7 +586,8 @@ describe('body shape and leg selection', () => {
       { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'server/discover' },
     )
     expect(res.status).toBe(200)
-    expect(await bodyOf(res)).toBe(
+    const body = await bodyOf(res)
+    expect(body).toBe(
       JSON.stringify({
         result: {
           supportedVersions: ['2026-07-28'],
@@ -611,7 +596,9 @@ describe('body shape and leg selection', () => {
           resultType: 'complete',
           ttlMs: 3600000,
           cacheScope: 'private',
-          _meta: SERVER_META,
+          _meta: {
+            'io.modelcontextprotocol/serverInfo': await serverInfoWithIcon(body, sha256hex),
+          },
         },
         jsonrpc: '2.0',
         id: 1,

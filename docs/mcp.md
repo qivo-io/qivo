@@ -618,6 +618,11 @@ The tools take the same arguments and refuse the same calls, so a client
 needs no change unless it matched on the old text, and its model reads the
 old descriptions until the client refreshes its tool list.
 
+Clients need no changes for the optional [server icon](#protocol-revision).
+They receive it at the next `initialize` on `2025-11-25` or when they
+refresh `server/discover` or `tools/list` on `2026-07-28`. A client can
+cache either of those responses for an hour.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -1375,10 +1380,9 @@ revisiting these checks.
 
 ## Protocol revision
 
-This server speaks **2026-07-28**, the revision that made statelessness the
-protocol's own rule rather than one deployment's choice. **If you connect with
-a current client there is nothing to do** — the paragraph after next explains
-why. What changed, for anyone writing against the endpoint directly:
+Qivo supports **2026-07-28**, which makes each request independent.
+Existing clients can keep using `initialize`. If you call the endpoint
+directly with the newer revision, the following rules apply.
 
 - **No handshake.** `initialize` and `notifications/initialized` are gone.
   Every request carries its own context in `params._meta`:
@@ -1421,19 +1425,20 @@ why. What changed, for anyone writing against the endpoint directly:
   no tool asks the caller for anything mid-call, so no result is ever
   `input_required`.
 
-**2025-era clients keep working.** Every client shipping today still opens
-with `initialize`, so a request without the `protocolVersion` envelope is
-served by the revision's own backward-compatible leg: `initialize` (echoing
-a supported 2025-era revision), `ping` (answering `{}`), `tools/list` and
-`tools/call`, the same tools, one fresh server per request. That leg
-also keeps the old framing: each response is a single SSE `event: message`
-frame, behind the Accept header the 2025 protocol required (it must name
-both `application/json` and `text/event-stream`, or the answer is `406`);
-the modern leg is plain JSON with no Accept gate. All of it is a deliberate
-setting, not a leftover: refusing old clients would be the stricter reading
-of the revision and would disconnect every current user. It is also why
-`mcp-session-id` is still on the CORS allow-list — a 2025-era browser client
-mints one, and this server ignores it.
+**2025-era clients keep working.** Without the `protocolVersion` envelope,
+Qivo supports `initialize`, `ping` (which returns `{}`), `tools/list` and
+`tools/call`. It offers the same tools and keeps no session between requests.
+`initialize` echoes a supported legacy revision and otherwise selects
+`2025-11-25`. Qivo sends each result in a single SSE `event: message` frame.
+The `Accept` header must name both `application/json` and `text/event-stream`
+or Qivo returns `406`. Modern requests use plain JSON without that requirement.
+Qivo allows the `mcp-session-id` header through CORS for older browser
+clients and ignores its value.
+
+**Server icon.** When `initialize` selects `2025-11-25`, `serverInfo.icons`
+contains one 64×64 PNG as a data URL. On `2026-07-28`, both `server/discover`
+and `tools/list` include the same icon in `io.modelcontextprotocol/serverInfo`
+under `_meta`. Each client decides whether to display it.
 
 **Instructions.** The `initialize` answer of every 2025-era revision carries
 `instructions` after `serverInfo`, and the `server/discover` answer carries
