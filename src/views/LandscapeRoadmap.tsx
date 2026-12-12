@@ -16,8 +16,7 @@ type LandscapeProps = {
   planning: boolean
 }
 
-/** A landscape canvas even with the phone's portrait rotation lock enabled.
- * Portaling beside the workspace keeps its entrance animation from becoming
+/** Portaling beside the workspace keeps its entrance animation from becoming
  * the containing block for this full-viewport screen. Task/editor layers can
  * still open above it, and its menus share the transformed coordinate space.
  * A layer like the dialogs, it goes while its kept Roadmap hides
@@ -28,6 +27,7 @@ export function LandscapeRoadmap(props: LandscapeProps) {
 
 function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) {
   const appearance = useAppearance()
+  const [narrow] = useState(() => window.matchMedia('(max-width: 760px)'))
   const [size, setSize] = useState(() => ({ width: innerWidth, height: innerHeight }))
   const [host, setHost] = useState<HTMLDivElement | null>(null)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -39,15 +39,19 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
   const closeLayer = useMobileBackLayer(true, onClose, true)
   const closeRef = useRef(closeLayer)
   closeRef.current = closeLayer
-  const rotated = size.height > size.width
+  const rotated = narrow.matches && size.height > size.width
   const width = rotated ? size.height : size.width
   const height = rotated ? size.width : size.height
 
   useEffect(() => {
     const resize = () => setSize({ width: innerWidth, height: innerHeight })
     window.addEventListener('resize', resize)
-    return () => window.removeEventListener('resize', resize)
-  }, [])
+    narrow.addEventListener('change', resize)
+    return () => {
+      window.removeEventListener('resize', resize)
+      narrow.removeEventListener('change', resize)
+    }
+  }, [narrow])
   useEffect(() => {
     frameRef.current?.querySelector<HTMLButtonElement>('[data-landscape-back]')?.focus()
   }, [])
@@ -65,7 +69,7 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
       <div
         ref={frameRef}
         role="dialog"
-        aria-label="Landscape timeline and team"
+        aria-label="Timeline &amp; team"
         data-roadmap-landscape={rotated ? 'rotated' : 'natural'}
         className="mobile-roadmap-landscape"
         style={

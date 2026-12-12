@@ -2,14 +2,15 @@ import * as React from 'react'
 
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { lastInputWasPointer } from '@/lib/focusVisibility'
+import { DESKTOP_QUERY } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
 
-/* Where the select is customizable: in a browser that has it, wider than
-   760px, as tokens.css gives it appearance base-select. A classic select
-   must hold no label button, which WebKit paints as an empty field. */
+/* Only the desktop rules in tokens.css give a select appearance base-select.
+   A classic select must hold no label button, which WebKit paints as an
+   empty field. */
 const customizable =
   typeof CSS !== 'undefined' && CSS.supports('appearance', 'base-select')
-    ? window.matchMedia('not all and (max-width: 760px)')
+    ? window.matchMedia(DESKTOP_QUERY)
     : null
 const subscribeCustomizable = (change: () => void) => {
   customizable?.addEventListener('change', change)

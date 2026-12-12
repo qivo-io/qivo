@@ -22,8 +22,6 @@
 }
 
 .pov-page {
-  max-width: var(--workspace-content-max);
-  margin: 0 auto;
   padding: 0 20px 40px;
   display: flex;
   flex-direction: column;

@@ -5,6 +5,7 @@ import { act, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
+import { MOBILE_QUERY } from '../lib/useMobile'
 import type { ForcedInbox } from '../store/inboxStandIn.setup'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
 import type { Row } from '../store/rows'
@@ -1056,7 +1057,7 @@ describe('the Inbox list around its page', { timeout: 30_000 }, () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
-        matches: query === '(max-width: 760px)',
+        matches: query === MOBILE_QUERY,
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
       })),

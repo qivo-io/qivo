@@ -5,6 +5,7 @@
    The details card (right) owns the window chrome: an actions menu
    (copy ID, copy link, move to another sub-project, delete) and close. */
 
+import type { TiptapEditorHTMLElement } from '@tiptap/core'
 import React, {
   memo,
   type ReactNode,
@@ -705,8 +706,6 @@ function AttachmentsSection({
   )
 }
 
-/* The window's two columns stack below 1150px (side by side they no longer
-   fit the viewport), matching the mockup's breakpoint. */
 function useNarrow() {
   const [narrow, setNarrow] = useStateID(
     () =>
@@ -723,13 +722,6 @@ function useNarrow() {
   }, [])
   return narrow
 }
-
-/* The embedded frame never stacks: it has ONE column. `narrow` exists to
-   decide whether the details column fits beside the discussion, and the inbox
-   pane doesn't render one — so the question the measurement answered no longer
-   arises there, and the whole thing is a plain `false`. (This is what the
-   layout-effect box measurement introduced by the first cut of the pane was
-   for; a single-column pane retired it.) */
 
 /* Spine node glyph per activity verb — only verbs the store actually logs
    (planner.ts logActivity call sites); anything unknown gets the dot. */
@@ -1356,6 +1348,72 @@ function topInScroller(el: Element): number {
   return el.getBoundingClientRect().top - top
 }
 
+const DETAILS_ROW = '.task-field, [data-related-task], [data-task-description]'
+
+function detailsRowAt(box: HTMLElement, x: number, y: number) {
+  for (const row of box.querySelectorAll(DETAILS_ROW)) {
+    const { left, right, top, bottom } = row.getBoundingClientRect()
+    if (left <= x && x < right && top <= y && y < bottom) return row
+  }
+  return null
+}
+
+function detailsReadingPlace(box: HTMLElement) {
+  const range = box.scrollHeight - box.clientHeight
+  if (!range || box.scrollTop <= 0) return { progress: 0 }
+  if (range - box.scrollTop <= 1) return { progress: 1 }
+  const progress = box.scrollTop / range
+  const { left, width, top, height } = box.getBoundingClientRect()
+  const center = left + width / 2
+  const middle = top + height / 2
+  const hit = document.elementsFromPoint(center, middle).find((el) => box.contains(el))
+  // A modal picker can exclude the whole task from pointer hit testing.
+  const field = hit ? hit.closest(DETAILS_ROW) : detailsRowAt(box, center, middle)
+  const row = field ?? hit
+  if (!row) return { progress }
+  const rect = row.getBoundingClientRect()
+  // A gap between rows can hit the entire list.
+  if (!rect.height || (!field && rect.height >= height)) return { progress }
+  return { progress, row, fraction: (middle - rect.top) / rect.height }
+}
+
+function revealEditorRect(box: HTMLElement, rect: Pick<DOMRect, 'top' | 'bottom'>) {
+  const height = rect.bottom - rect.top
+  if (!height || height > box.clientHeight) return
+  const top = box.getBoundingClientRect().top + box.clientTop
+  const bottom = top + box.clientHeight
+  if (rect.top < top) box.scrollTop += Math.floor(rect.top - top)
+  else if (rect.bottom > bottom) box.scrollTop += Math.ceil(rect.bottom - bottom)
+}
+
+type TitleEditor = HTMLTextAreaElement & {
+  createValueRange?(
+    start: number,
+    end: number,
+  ): {
+    getBoundingClientRect(): DOMRect
+    disconnect(): void
+  }
+}
+
+function revealTitleCaret(field: TitleEditor) {
+  const overflow = field.scrollHeight - field.clientHeight
+  if (!field.clientHeight || overflow <= 0) return
+  const offset = field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd
+  if (offset === 0 || offset === field.value.length) {
+    const edge = offset === 0 ? 0 : overflow
+    const style = getComputedStyle(field)
+    const padding = Number.parseFloat(offset === 0 ? style.paddingTop : style.paddingBottom)
+    if (Math.abs(edge - field.scrollTop) > padding) field.scrollTop = edge
+    return
+  }
+  const caret = field.createValueRange?.(offset, offset)
+  if (!caret) return
+  const rect = caret.getBoundingClientRect()
+  caret.disconnect()
+  revealEditorRect(field, rect)
+}
+
 /** One comment of the thread. It renders again only when one of its
     props changes, so a delivered comment, a page that Show earlier or Show
     newer brought, or an edit of another comment leaves the other rows
@@ -1546,9 +1604,11 @@ function IssueDetail({
   const mobile = useMobile()
   const [mobileTab, setMobileTab] = useStateID('activity')
   const [mobileViewport, setMobileViewport] = useStateID(() => ({
+    width: window.innerWidth,
     height: window.visualViewport?.height || window.innerHeight,
     top: window.visualViewport?.offsetTop || 0,
   }))
+  const compact = mobile && mobileViewport.height < 600
   useEffectID(() => {
     if (!mobile) return
     const viewport = window.visualViewport
@@ -1557,9 +1617,17 @@ function IssueDetail({
     // editors; pinch zoom keeps the user's ordinary page zoom behavior.
     const update = () => {
       if (viewport && viewport.scale !== 1) return
-      const next = { height: viewport?.height || window.innerHeight, top: viewport?.offsetTop || 0 }
+      const next = {
+        width: window.innerWidth,
+        height: viewport?.height || window.innerHeight,
+        top: viewport?.offsetTop || 0,
+      }
       setMobileViewport((previous) =>
-        previous.height === next.height && previous.top === next.top ? previous : next,
+        previous.width === next.width &&
+        previous.height === next.height &&
+        previous.top === next.top
+          ? previous
+          : next,
       )
     }
     update()
@@ -1676,13 +1744,60 @@ function IssueDetail({
   const descRef = useRefID<DescEditorHandle>(null)
   const composerRef = useRefID<DescEditorHandle>(null)
   const bodyRef = useRefID<HTMLDivElement>(null) // details card scroll body
-  const contentRef = useRefID<HTMLDivElement>(null) // shared stacked content scroll
+  const contentRef = useRefID<HTMLDivElement>(null)
   const actScrollRef = useRefID<HTMLDivElement>(null) // activity spine scroller
   const descWrapRef = useRefID<HTMLDivElement>(null) // pinned description's own scroll
   const labelSecRef = useRefID<HTMLElement>(null)
   const subSecRef = useRefID<HTMLElement>(null)
   const parentSecRef = useRefID<HTMLElement>(null)
   const linkSecRef = useRefID<HTMLElement>(null)
+  const detailsPlace = useRefID<ReturnType<typeof detailsReadingPlace> | null>(null)
+  useLayoutEffectID(() => {
+    const body = contentRef.current
+    const box = compact ? body?.parentElement : body
+    if (!mobile || mobileTab !== 'details' || !box) {
+      detailsPlace.current = null
+      return
+    }
+    // The short window scrolls as a whole. Rotation can change the height
+    // of both the row being read and the rows above it.
+    const place = detailsPlace.current
+    if (place?.row && box.contains(place.row) && place.row.getClientRects().length) {
+      const { top, height } = box.getBoundingClientRect()
+      const rect = place.row.getBoundingClientRect()
+      box.scrollTop += rect.top + rect.height * place.fraction - (top + height / 2)
+    } else if (place) box.scrollTop = place.progress * (box.scrollHeight - box.clientHeight)
+    const remember = () => {
+      // Reflow can clamp the old scroller before the resize reaches React.
+      if (
+        window.innerWidth !== mobileViewport.width ||
+        (window.visualViewport?.height || window.innerHeight) !== mobileViewport.height
+      )
+        return
+      detailsPlace.current = detailsReadingPlace(box)
+    }
+    remember()
+    // Content can grow without scrolling. In the tall layout the description
+    // sits inside a display: contents card, so it needs its own measurement.
+    const sizes = new ResizeObserver(remember)
+    const observe = () => {
+      sizes.disconnect()
+      sizes.observe(box)
+      for (const part of box.children) sizes.observe(part)
+      const description = box.querySelector('[data-task-description]')
+      if (description) sizes.observe(description)
+    }
+    observe()
+    // In the short layout a warning can join or leave the scrolling header.
+    const notices = compact ? new MutationObserver(observe) : null
+    notices?.observe(box, { childList: true })
+    box.addEventListener('scroll', remember)
+    return () => {
+      box.removeEventListener('scroll', remember)
+      notices?.disconnect()
+      sizes.disconnect()
+    }
+  }, [mobile, mobileTab, mobileViewport.width, mobileViewport.height])
   // Popup opens just below the section heading, left-aligned with the section
   // (AnchoredPop centers on x, so shift by half the popup width).
   const openPickerUnder = (ref, set, width) => {
@@ -1728,6 +1843,8 @@ function IssueDetail({
     // scroll reset the crumb/title of the NEW issue would sit off-screen.
     // The spine scroller is NOT reset here: useBottomSnap owns it, and two
     // writers would make the result depend on hook declaration order.
+    const mobileTask = frameRef.current?.querySelector('[data-mobile-task]')
+    if (mobileTask) mobileTask.scrollTop = 0
     if (bodyRef.current) bodyRef.current.scrollTop = 0
     if (contentRef.current) contentRef.current.scrollTop = 0
     if (descWrapRef.current) descWrapRef.current.scrollTop = 0
@@ -1821,6 +1938,31 @@ function IssueDetail({
   // after it failed, or runs again from Retry (the note above the task); a
   // new task whose first read failed shows as its create sent it
   const stale = !!it && (detail?.state === 'failed' || detail?.state === 'retrying')
+  const notice = stale ? detail.state : undefined
+  useLayoutEffectID(() => {
+    const frame = frameRef.current
+    const editor = document.activeElement
+    if (
+      !mobile ||
+      !frame?.contains(editor) ||
+      !editor?.matches('input, textarea, [contenteditable="true"]')
+    )
+      return
+    if (editor instanceof HTMLTextAreaElement && editor.closest('[data-issue-header]'))
+      revealTitleCaret(editor)
+    const view = (editor as TiptapEditorHTMLElement).editor?.view
+    // A long draft can scroll inside the editor as well as inside the task.
+    // Stop at the fixed frame so the page behind the task stays put.
+    for (let box = editor.parentElement; box && box !== frame; box = box.parentElement) {
+      if (!box.clientHeight || box.scrollHeight <= box.clientHeight) continue
+      const field = editor.getBoundingClientRect()
+      const rect =
+        view && field.height > box.clientHeight
+          ? view.coordsAtPos(view.state.selection.head)
+          : field
+      revealEditorRect(box, rect)
+    }
+  }, [mobile, mobileViewport.width, mobileViewport.height, notice])
   // the window shows an active task from its answer
   const active = !!it && !archived
   // the task the window showed follows its handle as it moves, as App's
@@ -2757,8 +2899,7 @@ function IssueDetail({
         : 'none'
   // "Show earlier comments" adds a page above the first row. The reader
   // keeps their place, because that row stays where it was on screen in
-  // whichever ancestor scrolls (the spine, the stacked window's shared
-  // scroller or the phone page). Keyboard focus that went with the pressed
+  // whichever ancestor scrolls. Keyboard focus that went with the pressed
   // control moves to the control that replaces it, or to the thread's first
   // row once none does, unless the reader moved focus elsewhere meanwhile.
   // Rows are found from the pressed control, because the Activity window
@@ -2868,10 +3009,8 @@ function IssueDetail({
       ? scroller
       : scroller?.querySelector('[data-spine-feed]')
     if (!feed || typeof IntersectionObserver === 'undefined') return
-    // The composer marks the newest end only where it scrolls with the
-    // rows, inside the scroller. On a phone the feed scrolls on its own
-    // above a composer that always shows, so the place comes from the
-    // feed's rows alone.
+    // On a phone, the composer can be visible while the feed shows older
+    // comments. Only a composer inside the feed's scroller marks its end.
     const composer = scroller?.querySelector('[data-composer]') ?? null
     const rows = [...feed.querySelectorAll('[data-comment], [data-event]')]
     const seen = new Set<Element>()
@@ -2911,7 +3050,7 @@ function IssueDetail({
   // went, and where the browser's anchoring already kept the row, the shift
   // is 0. Only a commit that changes the thread's shown rows shifts. Any
   // other commit that moves the row was meant to, as when the description
-  // comes back from its pop-out above the stacked window's thread, so it
+  // comes back from its pop-out above the thread, so it
   // must not scroll. The row is measured inside its scroller, so a commit
   // that also moves the scroller on screen keeps the rows.
   const placeTop = useRefID<number | null>(null)
@@ -2962,8 +3101,6 @@ function IssueDetail({
     setTimeout(() => {
       const el = actScrollRef.current
       if (narrow && focus !== 'activity') {
-        // The shared stacked scroller continues into Details below Activity.
-        // Follow the reply box, rather than jumping to the end of Details.
         el?.querySelector('[data-composer]')?.scrollIntoView({ block: 'nearest' })
       } else if (el) el.scrollTop = el.scrollHeight
     }, 0)
@@ -3357,6 +3494,7 @@ function IssueDetail({
           {live && answerEditorOn && editTitle ? (
             <LimitedTextarea
               limit={LIMITS.title}
+              counterBelow={mobile}
               autoFocus
               aria-label="Task title"
               rows={1}
@@ -3588,7 +3726,7 @@ function IssueDetail({
             mobile ? 'mobile' : embedded ? 'embedded' : narrow ? 'stacked' : 'columns'
           }
           data-mobile-task={mobile ? '' : undefined}
-          data-mobile-task-compact={mobile && mobileViewport.height < 600 ? '' : undefined}
+          data-mobile-task-compact={compact ? '' : undefined}
           data-mobile-tab={mobile ? mobileTab : undefined}
           // for the drives: whether the task is archived
           data-task-archived={archived ? '' : undefined}
@@ -3835,16 +3973,10 @@ function IssueDetail({
                 </div>
               )}
 
-              {/* the two columns under the shared chrome: discussion left,
-                details right (stacked top/bottom when narrow) */}
               <div
                 ref={contentRef}
                 className={`task-body flex min-h-0 flex-1 ${narrow ? 'flex-col' : 'flex-row'}`}
               >
-                {/* ------- left: the discussion column, in chat order —
-                description pinned on top, then the Activity header, the
-                thread scrolling below it oldest-to-newest, and the reply
-                field pinned at the bottom where the thread ends */}
                 {/* No rule between the columns and none under this one when they
                 stack (deviation #65) — what parts them is the 20px of padding
                 each side already carries, doubled across the seam. */}
@@ -3852,8 +3984,6 @@ function IssueDetail({
                   data-discussion-card
                   className="min-w-0 min-h-0 flex flex-1 flex-col overflow-hidden"
                 >
-                  {/* Pinned above activity in columns. When stacked this section
-                      joins the single content scroll below the header. */}
                   <div
                     data-task-description
                     className={`shrink-0 px-5 pb-0 ${embedded ? 'pt-3' : 'pt-4'}`}
@@ -3987,8 +4117,6 @@ function IssueDetail({
                 {/* ------- right: the details column — everything else from the
                 issue view. Its own scroll. The window chrome (actions menu +
                 close) sits in the shared header above the columns. */}
-                {/* When stacked, both columns join one content scroll; their
-                    inset keeps the boundary between sections visible. */}
                 {/* …and NOT at all when embedded: the inbox pane already gives half
                 its width to the message list, so a 470px details column beside
                 the discussion leaves neither one usable. What the pane keeps is

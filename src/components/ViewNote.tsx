@@ -70,7 +70,7 @@ export function ViewNote({
   return (
     <div
       data-empty-state
-      className="qivo-empty-state animate-in fade-in slide-in-from-bottom-1 flex min-h-[260px] flex-1 flex-col overflow-y-auto p-10"
+      className="qivo-empty-state animate-in fade-in flex min-h-[260px] flex-1 flex-col overflow-y-auto p-10"
     >
       {/* centered while it fits; auto margins, unlike centering, keep the
           top of a taller message in reach of the scroll */}

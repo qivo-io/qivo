@@ -684,7 +684,7 @@ textarea {
    1px border). FieldSelect and the select-look buttons draw the chevron as
    DropdownChevron (select.tsx); a native select draws it here. Unlayered,
    like the field rule above, so no call site's padding utility can move it.
-   · Wider than 760px, browsers with the customizable select (Chrome and
+   · On desktop, browsers with the customizable select (Chrome and
      Edge 135+, Safari 27 and the desktop app) keep the real <select>, its
      keyboard support and form value, and draw its open list like
      FieldSelect's menu: 12px corners, the float rim, the pop shadow, 6px
@@ -713,7 +713,7 @@ textarea {
   background-size: 12px 12px;
 }
 @supports (appearance: base-select) {
-  @media not all and (max-width: 760px) {
+  @media (min-width: 1400px) {
     [data-slot="native-select"],
     [data-slot="native-select"]::picker(select) {
       appearance: base-select;
@@ -847,7 +847,8 @@ textarea {
   background: var(--text-3);
   background-clip: content-box;
 }
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 

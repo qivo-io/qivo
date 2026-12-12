@@ -110,13 +110,13 @@ export function ProjectChooser({
       data-project-chooser=""
       data-project-chooser-state={state}
       className={cn(
-        'animate-in fade-in slide-in-from-bottom-1 flex min-h-0 flex-1 flex-col overflow-hidden',
+        'animate-in fade-in flex min-h-0 flex-1 flex-col overflow-hidden',
         mobile ? 'px-4 pb-6' : 'px-5 pb-5',
       )}
     >
       <div
         className={cn(
-          'mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col',
+          'flex min-h-0 w-full flex-1 flex-col',
           state !== 'empty' && 'project-chooser gap-3 p-4',
         )}
       >

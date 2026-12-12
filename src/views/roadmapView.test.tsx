@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DependencyAnswer, RoadmapAnswer } from '../../convex/lib/roadmap'
 import { TODAY_WEEK, weekToISO } from '../lib/dates'
 import type { UnsentScope } from '../lib/leaveGuard'
+import { MOBILE_QUERY } from '../lib/useMobile'
 import type { IssueFilters } from '../store/planner'
 import type { Snapshot } from '../store/plannerFixture.setup'
 import { answerRoadmap } from '../store/roadmapStandIn.setup'
@@ -2337,15 +2338,36 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
 })
 
 describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
-  it("lists the answer's tasks with Planned and Unplanned, says why past the ceiling, and turns to the same timeline", async () => {
+  beforeEach(() => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
-        matches: query === '(max-width: 760px)',
+        get matches() {
+          return query === MOBILE_QUERY || (query === '(max-width: 760px)' && innerWidth <= 760)
+        },
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
       })),
     )
+  })
+
+  it('keeps the timeline upright above 760px and turns it on a narrow portrait screen', async () => {
+    vi.stubGlobal('innerWidth', 761)
+    vi.stubGlobal('innerHeight', 1024)
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    await renderRoadmap(board)
+    const open = document.querySelector<HTMLButtonElement>('.mobile-roadmap-open-timeline button')
+    await act(async () => open?.click())
+    const timeline = () => document.querySelector<HTMLElement>('[data-roadmap-landscape]')
+    expect(timeline()?.style.width).toBe('761px')
+    expect(timeline()?.style.transform).toBe('none')
+    vi.stubGlobal('innerWidth', 760)
+    await act(async () => window.dispatchEvent(new Event('resize')))
+    expect(timeline()?.style.width).toBe('1024px')
+    expect(timeline()?.style.transform).toContain('rotate(90deg)')
+  })
+
+  it("lists the answer's tasks with Planned and Unplanned, says why past the ceiling, and turns to the same timeline", async () => {
     const board = await loadBoard(
       network,
       (snap) => {
@@ -2412,14 +2434,6 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
   })
 
   it('offers Clear filters where a filter leaves only Done tasks in the Task schedule', async () => {
-    vi.stubGlobal(
-      'matchMedia',
-      vi.fn((query: string) => ({
-        matches: query === '(max-width: 760px)',
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      })),
-    )
     // the only High task, two-1, is Done this week, and one-1 is open
     const board = await loadBoard(
       network,

@@ -11,8 +11,6 @@ type FilterSearchProps = Omit<
 > & {
   value: string
   onValue: (value: string) => void
-  /** its width in px in a row, which it gives up first as the row narrows;
-      without one it fills its container */
   width?: number
   ground: Ground
 }
@@ -28,11 +26,7 @@ export const FilterSearch = forwardRef<HTMLInputElement, FilterSearchProps>(func
 ) {
   const field = useRef<HTMLInputElement>(null)
   useImperativeHandle(ref, () => field.current)
-  /* The one elastic control in the cluster. Everything beside it is a nowrap
-     button that cannot give up a pixel, so when the window is too narrow for the
-     row this is what yields — a search box 60px shorter is a smaller loss than a
-     bar that overflows its own edge.
-     In a well it is drawn like the sidebar's Search: a quiet hairline on no
+  /* In a well it is drawn like the sidebar's Search: a quiet hairline on no
      fill, that strengthens on hover and while the field has focus — never the
      accent. On a page it keeps the control fill the page's buttons have. */
   return (

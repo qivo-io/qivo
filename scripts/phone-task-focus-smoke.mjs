@@ -3,8 +3,8 @@
  * Usage: node scripts/phone-task-focus-smoke.mjs [baseURL]
  * Requires a running dev server. Never seeds, resets, edits tasks or saves
  * settings: view preferences stay in memory, opening a task reads no Inbox
- * item, and typed text is discarded. On a phone (760 px wide or less) the
- * task window is modal: it makes the page behind inert and gives Back focus.
+ * item, and typed text is discarded. In the mobile layout the task window
+ * makes the page behind it inert and gives Back focus.
  * Each case starts on a fresh page and checks where focus goes and what
  * stays usable when a task opens or the window switches to another task,
  * and when the screen's width crosses the phone's in either direction with
@@ -19,7 +19,6 @@ import { inspectBrowserDemo, loadBrowserDemo, signInDemo } from './browser-demo.
 const demo = loadBrowserDemo(process.argv[2] ?? 'http://localhost:5199')
 const before = await inspectBrowserDemo(demo)
 const PHONE = { width: 390, height: 844 }
-const LANDSCAPE = { width: 1000, height: 700 }
 const DESKTOP = { width: 1500, height: 1000 }
 const FAMILY = {
   parent: 'Release PCB revision B',
@@ -66,6 +65,7 @@ await page.addInitScript(() => {
 })
 
 const back = page.locator('[data-mobile-task-back]')
+const comment = page.locator('[data-mobile-task] [role="textbox"][aria-label="Leave a comment"]')
 const taskActions = page.locator('[aria-label="Task actions"]').first()
 const copyLink = page.locator('[data-slot="popover-content"] button:has-text("Copy link")').first()
 const newProject = page.locator('[data-modal-shell]')
@@ -204,6 +204,32 @@ try {
     await backTakesFocus('Back has no focus once the task shows')
   })
 
+  await check('A sideways phone keeps the comment box usable above the keyboard', async () => {
+    await openTask({ width: 568, height: 320 }, 'parent')
+    await comment.click()
+    await page.evaluate(() => {
+      const viewport = window.visualViewport
+      Object.defineProperty(viewport, 'height', { configurable: true, value: 160 })
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    await focusedOn(comment, 'The comment box lost focus when the keyboard opened')
+    assert.ok(
+      await comment.evaluate((node) => {
+        const { top, bottom, left, width, height } = node.getBoundingClientRect()
+        const viewport = window.visualViewport
+        return (
+          top >= viewport.offsetTop &&
+          bottom <= viewport.offsetTop + viewport.height &&
+          node.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+        )
+      }),
+      'The comment box is out of view when the keyboard opens',
+    )
+    await page.keyboard.type('Keyboard check')
+    assert.equal(await comment.textContent(), 'Keyboard check')
+    await page.locator('[data-composer]').getByRole('button', { name: 'Discard changes' }).click()
+  })
+
   await check('The window switches to the parent from Details, and Back has focus', async () => {
     await openTask(PHONE, 'subtask')
     await page
@@ -217,28 +243,26 @@ try {
     await backTakesFocus('Back has no focus once the parent shows')
   })
 
-  const turn = async () => {
-    await page.setViewportSize(LANDSCAPE)
-    await back.waitFor({ state: 'detached' })
+  const widenAndNarrow = async () => {
+    await widen()
     await settled()
-    await page.setViewportSize(PHONE)
-    await back.waitFor()
+    await narrow()
   }
 
-  await check('The phone turns to landscape and back, and Back has focus again', async () => {
+  await check('Back regains focus after the task window widens and narrows', async () => {
     await openTask(PHONE, 'subtask')
     await backTakesFocus('Back has no focus once the task shows')
-    await turn()
-    await backTakesFocus('Back lost focus after the turn')
+    await widenAndNarrow()
+    await backTakesFocus('Back lost focus after the window narrowed')
   })
 
-  await check('The phone turns with focus on nothing, and Back takes it', async () => {
+  await check('Back takes focus after resizing when nothing had focus', async () => {
     await openTask(PHONE, 'subtask')
     await backTakesFocus('Back has no focus once the task shows')
     await page.evaluate(() => document.activeElement?.blur())
     assert.equal(await focus(), 'nothing', 'The drive could not take focus off Back')
-    await turn()
-    await backTakesFocus('Back took no focus after the turn')
+    await widenAndNarrow()
+    await backTakesFocus('Back took no focus after the window narrowed')
   })
 
   await check(
@@ -342,9 +366,6 @@ try {
 
   await check("The phone's Inbox window widens with focus in the comment box", async () => {
     await inboxWindow()
-    const comment = page.locator(
-      '[data-mobile-task] [role="textbox"][aria-label="Leave a comment"]',
-    )
     await comment.click()
     // the box itself, as the locator's phone-only mark goes with the widening
     const box = await comment.elementHandle()

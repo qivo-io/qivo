@@ -1704,10 +1704,11 @@ try {
     // A click opens the task; there is no pointer movement or schedule edit.
     await pageA.mouse.click(landscapeTask.x, landscapeTask.y)
     const taskWindow = pageA.locator('[data-task-scrim]')
-    await taskWindow.locator('[data-task-close]').waitFor({ state: 'visible' })
+    const back = taskWindow.locator('[data-mobile-task-back]')
+    await back.waitFor({ state: 'visible' })
     if ((await taskWindow.locator('[data-issue-key]').textContent()).trim() !== landscapeTask.key)
       await fail('The natural-landscape timeline opened a different task than the clicked bar')
-    await taskWindow.locator('[data-task-close]').click()
+    await back.click()
     await taskWindow.waitFor({ state: 'detached' })
     await pageA.waitForURL(roadmapURL)
     await checkLandscape('natural')

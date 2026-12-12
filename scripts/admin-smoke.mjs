@@ -406,7 +406,7 @@ async function expectImagePickerLayout(page, chooser, image, label) {
 
 async function appIsNora(page) {
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.locator('[data-all-nav]').waitFor({ timeout: 30000 })
+  await page.locator('[data-project-directory]').waitFor({ timeout: 30000 })
   return page.evaluate(
     async ({ email, orgSlug }) => {
       const { authClient } = await import('/src/lib/auth.ts')

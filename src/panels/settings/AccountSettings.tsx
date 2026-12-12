@@ -1,6 +1,6 @@
 /* Personal profile, appearance, notification delivery, Inbox retention and
    assistant connections. */
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { CopyValue } from '../../components/CopyValue'
@@ -13,6 +13,7 @@ import {
   SettingsSection,
 } from '../../components/settingsPage'
 import { DEMO_MODE } from '../../lib/demoMode'
+import { type UnsentScope, UnsentScopeContext } from '../../lib/leaveGuard'
 import type { UserVM } from '../../store/planner'
 import { P } from '../../store/planner'
 import { usePlannerVersion } from '../../store/usePlannerVersion'
@@ -27,15 +28,18 @@ import { AvatarField, NameField } from './ProfileControls'
 export function AccountPage({
   narrow = false,
   section = '',
+  profileScope,
   setPage,
   onBackPage = setPage,
 }: {
   narrow?: boolean
   section?: string
+  profileScope?: UnsentScope
   setPage: (page: string) => void
   onBackPage?: (page: string) => void
 }) {
   const [signingOut, setSigningOut] = useState(false)
+  const pageScope = useContext(UnsentScopeContext)
   // P.rootStale, read below, changes with the store's health
   usePlannerVersion('health')
   // the person's seat once the store has loaded. AuthGate mounts the app
@@ -95,7 +99,10 @@ export function AccountPage({
       {narrow && <BackLink to="preferences" onClick={() => onBackPage('account')} />}
       <PageTitle>{narrow ? currentSection?.label : 'Your preferences'}</PageTitle>
       {showProfile && (
-        <SettingsSection title={heading('Profile')}>
+        <SettingsSection
+          title="Profile"
+          className={narrow ? 'border-0 [&>legend]:hidden' : undefined}
+        >
           <SettingsField label="Signed in as" width={400}>
             <div
               data-account-profile={profile ? (stale ? 'stale' : 'current') : undefined}
@@ -143,7 +150,9 @@ export function AccountPage({
           {profile && (
             <div className="settings-profile-fields grid w-full max-w-[470px] grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-6 [&>.settings-field]:mb-0">
               <AvatarField user={profile} />
-              <NameField me={profile} />
+              <UnsentScopeContext.Provider value={profileScope ?? pageScope}>
+                <NameField me={profile} />
+              </UnsentScopeContext.Provider>
             </div>
           )}
         </SettingsSection>

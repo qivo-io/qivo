@@ -355,12 +355,8 @@ function Sidebar({
 }
 
 /* ---------- top bar ---------- */
-/** A workspace view's container, which enters with a short rise. */
-const VIEW_CLASS =
-  'animate-in fade-in slide-in-from-bottom-1 [flex:1] [display:flex] [flex-direction:column] [overflow:hidden]'
-/** The container of a kept page that brings its own entrance (the Inbox
-    and Projects). */
 const PAGE_CLASS = '[flex:1] [display:flex] [flex-direction:column] [overflow:hidden]'
+const VIEW_CLASS = `${PAGE_CLASS} animate-in fade-in`
 
 const VIEWS = [
   { id: 'overview', label: 'Overview', icon: 'chart' },
@@ -471,18 +467,10 @@ function TopBar({
           Centred as one cluster under the switcher rather than pushed to an
           edge: the row belongs to the board below it, not to the hidden title
           on its left. The flat layout of No image starts both at the left
-          edge of the content (styles/flat.css). `flexWrap` is the honest
-          cost of keeping every control visible at a narrow window — it wraps
-          rather than clipping, the same bargain the roadmap's row makes.
-          The shared alignment rhythm leaves 24px between this row and the
-          view switcher (12px from each band), then one panel gap before the
-          board, the Roadmap toolbar's gap above its timeline. */}
+          edge of the content (styles/flat.css). */}
       {showFilters && (
         <WorkspaceToolbar>
-          <div
-            data-filter-row
-            className="[display:flex] [align-items:center] [justify-content:center] [gap:8px] [padding:12px_20px_var(--panel-gap)] [flex-wrap:wrap]"
-          >
+          <div data-filter-row>
             {/* one well of quiet controls — the view switcher's own panel, so
                 the two rows read as one instrument (deviation #232) */}
             <div
@@ -1027,7 +1015,12 @@ function App() {
     focusAfterMove.current = null
     restoreFocus(element)
   })
-  const [settingsPage, setSettingsPage] = useState(r0?.settings || null) // null | "account" | "org-*" | "team:<id>" | "project:<id>" | "project:<org>/<num>"
+  // A resize can keep Profile open for a draft. The address must stay put
+  // because the next history entry remembers it for the phone's Back button.
+  const [settings, setSettings] = useState({ page: r0?.settings || null, keepProfile: false })
+  const settingsPage = settings.page
+  const shownSettingsPage = settings.keepProfile ? 'account-profile' : settingsPage
+  const setSettingsPage = (page: string | null) => setSettings({ page, keepProfile: false })
   // the tree's focus request while the desktop's rail shows the scope it
   // was made in; once not, it ends, so it never comes back
   const focusRowLive =
@@ -1213,7 +1206,16 @@ function App() {
   useLayoutEffect(() => {
     placeRef.current = place
   }, [place])
-  const here: UiState = { scope, view, openIssue, settingsPage, inboxOpen, projectsOpen, sync }
+  const here = {
+    scope,
+    view,
+    openIssue,
+    settingsPage: shownSettingsPage,
+    settingsAddress: settingsPage,
+    inboxOpen,
+    projectsOpen,
+    sync,
+  }
   // for the popstate handler, like scopeRef
   const hereRef = useRef(here)
   hereRef.current = here
@@ -1221,19 +1223,19 @@ function App() {
   const [unsent] = useState(() => ({ task: createUnsentScope(), page: createUnsentScope() }))
   // a refused Back or Forward (lib/popRefusal), for the popstate handler
   const [refusal] = useState(() => createPopRefusal(closeOrAsk))
-  /** `scopes` with the task window over Settings › Archived tasks when a
-      move from `from` to `to` leaves that page, which closes the window. */
-  const withSettingsTask = (from: UiState, to: UiState, scopes: UnsentScope[]) =>
-    settingsTaskRef.current !== null && to.settingsPage !== from.settingsPage
+  const closingScopes = (from: UiState, to: UiState) => {
+    const scopes = closedBy(from, to, unsent, mobileRef.current)
+    return settingsTaskRef.current !== null && to.settingsPage !== from.settingsPage
       ? [...scopes, unsent.task]
       : scopes
+  }
   /** Runs `go`, a user's move to the place `next` patches in, once the
       windows it closes hold no unsent text, or after the person chose
       Discard. Raw setters remain for moves the person did not ask for.
       The accepted move drops startup's check (navMoved). */
   const move = (next: UiState, go: () => void) => {
     const to = { ...hereRef.current, ...next }
-    closeOrAsk(withSettingsTask(hereRef.current, to, closedBy(hereRef.current, to, unsent)), () => {
+    closeOrAsk(closingScopes(hereRef.current, to), () => {
       // a scope the person moves to is theirs to remember, also the one a
       // task's address chose, which the save effect would not see change
       if (next.scope !== undefined) {
@@ -1692,7 +1694,8 @@ function App() {
       // the same two grammars as the boot read, in the same order, as Back
       // can land on a legacy entry from earlier in this session's history
       const parsed = parsePath(location.pathname) || parseHash(location.hash)
-      const was = hereRef.current
+      const shown = hereRef.current
+      const was = { ...shown, settingsPage: shown.settingsAddress }
       const page = pageKey(was)
       /* The front door names no page. A move onto it from another page
          shows no scope and the startup rule, as a boot there does, with the
@@ -1797,7 +1800,8 @@ function App() {
          returns to the entry it left, so nothing moves, and asks there
          (lib/popRefusal). When it has no entry to return to, the address it
          left is pushed on top instead. */
-      const closing = withSettingsTask(was, next, closedBy(was, next, unsent))
+      const sameSettings = was.settingsPage === next.settingsPage
+      const closing = closingScopes(sameSettings ? was : shown, next)
       if (closing.some((held) => held.held().length)) {
         if (!refusal.refuse(event, closing)) {
           event.stopImmediatePropagation()
@@ -1886,7 +1890,7 @@ function App() {
       setScope(next.scope)
       setView(next.view)
       setOpenIssue(next.openIssue)
-      setSettingsPage(next.settingsPage)
+      if (!sameSettings) setSettingsPage(next.settingsPage)
       setInboxOpen(next.inboxOpen)
       setProjectsOpen(next.projectsOpen)
       setSync(next.sync)
@@ -2840,7 +2844,7 @@ function App() {
   /* Settings owns the screen, and goes when the person leaves it. The
      workspace stays mounted after it, hidden, for the kept pages
      (KeptView). */
-  const settingsView = settingsPage
+  const settingsView = shownSettingsPage
     ? (() => {
         // the scope's top-level project, which Archived tasks opens on once
         // the server resolves it for this person; null from My view, on
@@ -2872,13 +2876,19 @@ function App() {
             <Suspense fallback={<ViewLoading />}>
               <UnsentScopeContext.Provider value={unsent.page}>
                 <SettingsScreen
-                  page={settingsPage}
+                  page={shownSettingsPage}
                   setPage={(page) => move({ settingsPage: page }, () => setSettingsPage(page))}
                   resetPage={setSettingsPage}
+                  onKeepProfile={() => setSettings({ page: settingsPage, keepProfile: true })}
                   onBackPage={(page) =>
-                    move({ settingsPage: page }, () =>
-                      backOrSet({ settingsPage: page }, () => setSettingsPage(page)),
-                    )
+                    move({ settingsPage: page }, () => {
+                      if (
+                        settings.keepProfile &&
+                        (settingsPage === 'menu' || settingsPage === page)
+                      )
+                        setSettingsPage(page)
+                      else backOrSet({ settingsPage: page }, () => setSettingsPage(page))
+                    })
                   }
                   onExit={exitSettings}
                   onNewProject={() => openNewProject({ kind: 'program' })}
@@ -3138,21 +3148,18 @@ function App() {
           ) : projectsOpen ? (
             <WorkspacePageHeader label="All projects" icon="layers" />
           ) : (
-            // up over the chooser too, for the Inbox tab and the view pills
-            (inboxOpen || sync || viewInfo || chooserShown) && (
-              <TopBar
-                info={viewInfo}
-                view={view}
-                inboxOpen={inboxOpen}
-                syncOpen={!!sync}
-                setView={navView}
-                filters={filters}
-                setFilters={setFilters}
-                tweaks={tweaks}
-                setTweak={setTweak}
-                actions={actions}
-              />
-            )
+            <TopBar
+              info={viewInfo}
+              view={view}
+              inboxOpen={inboxOpen}
+              syncOpen={!!sync}
+              setView={navView}
+              filters={filters}
+              setFilters={setFilters}
+              tweaks={tweaks}
+              setTweak={setTweak}
+              actions={actions}
+            />
           )
         }
         navigation={

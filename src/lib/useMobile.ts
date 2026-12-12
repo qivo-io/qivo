@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { type BackLayer, closeLayer, finishLayer, openLayer } from './pageHistory'
 
+export const DESKTOP_QUERY = '(min-width: 1400px)'
+export const MOBILE_QUERY = `not all and ${DESKTOP_QUERY}`
+
 /* One media query list for the phone breakpoint, and one listener on it,
    however many components ask. Every writable Board card asks through its
    owner picker. The list is made on first use and made again when
@@ -13,7 +16,7 @@ const phoneChanged = () => {
 function phoneQuery() {
   if (phone?.matchMedia !== window.matchMedia) {
     if (phoneListeners.size) phone?.list.removeEventListener('change', phoneChanged)
-    phone = { matchMedia: window.matchMedia, list: window.matchMedia('(max-width: 760px)') }
+    phone = { matchMedia: window.matchMedia, list: window.matchMedia(MOBILE_QUERY) }
     if (phoneListeners.size) phone.list.addEventListener('change', phoneChanged)
   }
   return phone.list

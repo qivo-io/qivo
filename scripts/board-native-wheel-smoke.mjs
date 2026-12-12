@@ -393,7 +393,7 @@ try {
       'A reversed native wheel must stop the old snap direction',
     )
   }
-  await page.setViewportSize({ width: 1024, height: 700 })
+  await page.setViewportSize({ width: 1400, height: 700 })
   await position('Electronics')
   await aim()
   await start()

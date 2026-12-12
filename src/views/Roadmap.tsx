@@ -1730,20 +1730,44 @@ function Roadmap({
     })
   }
 
+  const toolbarNotices = (
+    <>
+      {showing && depsLine && (
+        <p
+          data-roadmap-deps={view.deps.state}
+          role="status"
+          className="[flex-basis:100%] [text-align:center] [font-size:var(--fs-xs)] [color:var(--text-3)]"
+        >
+          {depsLine}
+        </p>
+      )}
+      {markersLine && (
+        <p
+          data-roadmap-milestones={markers.view.state}
+          role="status"
+          className="[flex-basis:100%] [display:flex] [flex-wrap:wrap] [align-items:center] [justify-content:center] [gap:0_8px] [text-align:center] [font-size:var(--fs-xs)] [color:var(--text-3)]"
+        >
+          {markersLine}
+          {markers.view.state === 'failed' && (
+            <Button type="button" variant="ghost" size="sm" onClick={markers.retry}>
+              Retry
+            </Button>
+          )}
+        </p>
+      )}
+    </>
+  )
+
   // Keep controls available in empty states so filters can be cleared. Pass
   // moves explicitly, as an empty Roadmap offers none.
   const toolbarRow = (moves: { id: string; start: number; end: number }[]) => (
-    /* The 12px top inset combines with the shell's 12px bottom inset for
-       the 24px band below the view switcher. Controls sit one panel gap
-       above the timeline. */
-    // This hook remains mounted for empty scopes as well as the full grid.
     <div
       ref={toolbarRef}
       data-roadmap-toolbar
-      style={{ padding: mobile ? '8px 0 12px' : `12px ${canvasPadX}px var(--panel-gap)` }}
-      className="[display:flex] [gap:8px] [background:var(--bg)] [flex-wrap:wrap] [align-items:center] [justify-content:center] [flex-shrink:0]"
+      className={
+        mobile ? 'flex shrink-0 flex-wrap items-center justify-center gap-2 pt-2 pb-3' : undefined
+      }
     >
-      {/* Filters and actions wrap as separate groups while sharing one control well. */}
       <div
         data-filter-well
         className="flex min-w-0 flex-wrap items-center justify-center gap-1 rounded-md border border-border bg-background p-1"
@@ -1828,32 +1852,7 @@ function Roadmap({
           <RoadmapUndo ground="well" onUndo={undoPlanning} />
         </div>
       </div>
-      {/* why no dependency arrow shows, while the rows show */}
-      {showing && depsLine && (
-        <p
-          data-roadmap-deps={view.deps.state}
-          role="status"
-          className="[flex-basis:100%] [text-align:center] [font-size:var(--fs-xs)] [color:var(--text-3)]"
-        >
-          {depsLine}
-        </p>
-      )}
-      {/* why the milestone flags are not whole, while the timeline shows;
-          the flags it has stay meanwhile */}
-      {markersLine && (
-        <p
-          data-roadmap-milestones={markers.view.state}
-          role="status"
-          className="[flex-basis:100%] [display:flex] [flex-wrap:wrap] [align-items:center] [justify-content:center] [gap:0_8px] [text-align:center] [font-size:var(--fs-xs)] [color:var(--text-3)]"
-        >
-          {markersLine}
-          {markers.view.state === 'failed' && (
-            <Button type="button" variant="ghost" size="sm" onClick={markers.retry}>
-              Retry
-            </Button>
-          )}
-        </p>
-      )}
+      {mobile && toolbarNotices}
     </div>
   )
 
@@ -1966,7 +1965,12 @@ function Roadmap({
         {toolbarRow(moves)}
       </details>
     ) : (
-      <WorkspaceToolbar>{toolbarRow(moves)}</WorkspaceToolbar>
+      <>
+        <WorkspaceToolbar>{toolbarRow(moves)}</WorkspaceToolbar>
+        <div className="flex shrink-0 flex-wrap gap-2 px-5 pb-[var(--panel-gap)] empty:hidden">
+          {toolbarNotices}
+        </div>
+      </>
     )
   // the phone's agenda shows the note in place of its sections (MobileRoadmap)
   const emptyFrame = (note: React.ReactNode) =>
@@ -2975,7 +2979,7 @@ function Roadmap({
               scope with nothing to schedule says that instead (emptyNote). */}
                 {emptyNote || allHidden ? (
                   <div
-                    className="[position:sticky] [left:0] [display:flex]"
+                    className="[position:sticky] [left:0] [display:flex] [&>.qivo-empty-state]:slide-in-from-bottom-1"
                     data-roadmap-empty={emptyNote ? '' : undefined}
                     data-roadmap-done-hidden={emptyNote ? undefined : ''}
                     style={{ width: paneW || GRID_X + timelineW + GUTTER_W }}

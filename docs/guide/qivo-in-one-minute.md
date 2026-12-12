@@ -226,6 +226,9 @@ tray icon. The Linux app does not check spelling.
 
 ## Using Qivo on a phone
 
+Qivo uses the phone layout whenever the window is narrower than 1,400 pixels.
+At 1,400 pixels and wider, the desktop layout has a sidebar and Board columns.
+
 The bottom navigation has **Inbox**, **My tasks**, **Projects** and **Sync**.
 Opening the app without a page link starts in Inbox. Direct links still open
 their named page. **Sync** opens Team sync ([Team sync](./planning-against-real-capacity.md#team-sync)), starting on your page when
@@ -234,7 +237,7 @@ project. It appears when you belong to an organization.
 
 Use the search icon in the header to find tasks and projects. Phone pages
 have no separate text filter and ignore desktop text queries, including in
-the landscape Roadmap. The exceptions are **Projects**, whose search asks
+the full-screen Roadmap. The exceptions are **Projects**, whose search asks
 the server, and **Archived tasks** and **Deleted items** in Settings, which
 keep their search boxes. Status and
 other filters remain available, as do searches inside people, label and
@@ -256,10 +259,13 @@ has **People & settings**; in project settings, **Manage people** opens
 user, team and email invitation controls. Its **…** menu holds **Archived
 tasks** and, where you may add one, **New sub-project…**.
 
-**Overview** shows a project's Needs attention list first, in one column,
-and My view's **Your work** first, with each task's remaining hours and
-actions below its title, then **Your status**, **Milestones**
-and **Your projects**, 10 at a time with **Load more**
+**Overview** uses two columns when they fit and one otherwise. A project's
+**Needs attention** list comes first below the summary. In My view,
+**Your work** comes first, with **Your status**, **Milestones** and
+**Your projects** beside it or below it.
+Each task in **Your work** shows its remaining hours and actions beside the
+title when they fit and below it in narrower rows. **Your projects** shows
+10 at a time with **Load more**
 ([My view's Overview](./the-overview-project-health-at-a-glance.md#my-views-overview)). The view switch reads **Overview**,
 **Tasks** and **Roadmap**. **Roadmap** starts on milestones,
 listed as the Overview lists them, 10 upcoming at a time with **Load more**
@@ -274,17 +280,22 @@ sub-projects or My view with nothing assigned to you, Roadmap says why, as it
 does on a computer. It keeps **Undo** and **Auto-move**, and lists the
 scope's milestones below the note when the scope has some or when Qivo
 cannot tell.
-**Timeline & team** opens a full-screen landscape view, turned sideways
-while the phone is upright. Rotate the phone to read it upright; you do not
-need to unlock screen rotation. Planning, dependencies, date-window controls
-and team utilization remain available.
+**Timeline & team** opens the timeline full screen. In a portrait window
+up to 760 pixels wide, the timeline turns sideways. Turn your phone to read
+it upright, even with screen rotation locked. In wider windows the timeline
+stays upright. Planning, dependencies, date-window controls and team
+utilization remain available.
 
 **Back to agenda** or browser Back returns to the same agenda section and
-planned/unplanned filter. Back cancels an active **Plan on roadmap** session
+planned/unplanned filter, even if you have widened the window. To see the
+desktop timeline at 1,400 pixels or wider, leave Roadmap and open it again.
+Back cancels an active **Plan on roadmap** session
 and restores the dates from before your changes. Confirm the plan first to
 keep your changes.
 
 Tap your portrait for **Settings**. Preferences, organization settings,
 project settings and user profiles open as pages with **Back** controls.
 Under **Your preferences**, Profile, Appearance, Notifications, Inbox and MCP
-access have separate pages.
+access have separate pages. If you narrow the window with unsaved changes
+to **Your name**, Qivo keeps your draft open in **Profile** without changing
+the address of the page you were on.

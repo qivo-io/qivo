@@ -5,6 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../../components/ui/tooltip'
+import { MOBILE_QUERY } from '../../lib/useMobile'
 import { plannerFixture, type Snapshot } from '../../store/plannerFixture.setup'
 import {
   type ForcedProjectLists,
@@ -1373,7 +1374,7 @@ describe('Settings around a project page', () => {
       vi.stubGlobal(
         'matchMedia',
         vi.fn((query: string) => ({
-          matches: query.includes('max-width'),
+          matches: query === MOBILE_QUERY,
           addEventListener: vi.fn(),
           removeEventListener: vi.fn(),
         })),

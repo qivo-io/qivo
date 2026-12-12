@@ -83,7 +83,6 @@ html[data-appearance]
 }
 
 html[data-appearance] .planner-sidebar {
-  padding: 12px;
   gap: 12px;
   background: transparent;
 }
@@ -212,7 +211,7 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
    above its first row, so the 3px focus ring shows whole at that edge.
    The scroll into view (lib/intoView.ts) and the browser's own focus
    scroll both keep the scroll padding. */
-@media not all and (max-width: 760px) {
+@media (min-width: 1400px) {
   :is(.planner-project-list, .settings-nav-scroll, .planner-navigation) {
     scroll-padding-top: 4px;
   }
@@ -224,10 +223,9 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
    phone on its side: the rail scrolls as a whole, also without a
    scrollbar, so the tree and Settings stay in reach, and a row the tree
    reveals scrolls into the rail's view too (components/SidebarProjects.tsx
-   intoTreeView). The tree no longer shrinks there. It takes the height of
-   what it holds, up to 120px, and scrolls past that, so a short tree shows
-   whole and leaves no empty space. 120px is the height the rail's fixed
-   rows leave the tree at 601px, so the rail does not jump at the switch. */
+   intoTreeView). A short tree keeps its own height. A longer tree scrolls
+   within the space the rail's fixed rows leave it at 601px, so the rail
+   does not jump at the switch. */
 @media (max-height: 600px) {
   html[data-appearance] .planner-navigation {
     overflow-y: auto;
@@ -375,7 +373,7 @@ html[data-appearance] .overview-section {
   padding: 20px;
   max-width: none;
 }
-@media (max-width: 760px) {
+@media not all and (min-width: 1400px) {
   .planner-shell [data-view-switch] > [data-slot="toggle-group"] {
     flex-wrap: nowrap;
   }

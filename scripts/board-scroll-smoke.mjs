@@ -267,6 +267,22 @@ async function wheel(deltaY) {
   await settle()
 }
 
+async function assertRightEdge(width, height) {
+  await page.setViewportSize({ width, height })
+  const pane = page.locator(SCROLL)
+  await pane.hover()
+  await page.mouse.wheel(180, 0)
+  await settle()
+  const { left, end } = await pane.evaluate((scroll) => ({
+    left: scroll.scrollLeft,
+    end: scroll.scrollWidth - scroll.clientWidth,
+  }))
+  assert.ok(
+    left > 0 && Math.abs(left - end) <= 1,
+    `Horizontal wheel input reached ${left}px of ${end}px at ${width}×${height}`,
+  )
+}
+
 async function reverseDuringSnap(direction) {
   const upper = await geometry(UPPER)
   const lower = await geometry(LOWER)
@@ -634,7 +650,8 @@ try {
     'Steady ticks and 30ms momentum remain responsive after arrival without skipping unread tasks',
   )
 
-  await page.setViewportSize({ width: 1024, height: BOUNDARY.height })
+  const narrowWidth = 1400
+  await page.setViewportSize({ width: narrowWidth, height: BOUNDARY.height })
   await positionAt(LOWER)
   assert.ok((await geometry(LOWER)).horizontalOverflow, 'Narrow board must overflow horizontally')
   await wheel(-120)
@@ -644,13 +661,12 @@ try {
   await wheel(-120)
   await assertAtBottom(UPPER)
   log('Narrow boards align the previous panel above the horizontal scrollbar')
-  await page.mouse.wheel(180, 0)
-  await settle()
-  assert.ok(
-    await page.locator(SCROLL).evaluate((scroll) => scroll.scrollLeft > 0),
-    'Horizontal wheel input must move the narrow board',
-  )
-  await assertPanelPaint()
+  // Leave less than a scrollbar's width to scroll with either sidebar size.
+  const almostFits = await page.locator(SCROLL).evaluate((scroll) => {
+    return innerWidth + scroll.scrollWidth - scroll.clientWidth - 10
+  })
+  await assertRightEdge(almostFits, BOUNDARY.height)
+  await assertRightEdge(narrowWidth, BOUNDARY.height)
   log('Horizontal scrolling keeps the separate status header aligned with every task column')
 
   // the sub-project legs start on a freshly loaded Board at full height
@@ -789,7 +805,7 @@ try {
   )
 
   // My view's lanes, Nora's own tasks, fit in the full-height pane, so the
-  // Board must not scroll. A pane too short for them gets the last lane's
+  // Board must not scroll vertically. A pane too short for them gets the last lane's
   // room back, and loses it again once they fit, without a reload.
   await page.setViewportSize({ width: 1556, height: 1286 })
   await page.goto(`${demo.base}/app/${demo.orgSlug}/board/mine`, {
@@ -848,7 +864,9 @@ try {
   await page.setViewportSize({ width: 1556, height: 1286 })
   await settle()
   assert.equal((await lanesInPane()).range, 0, 'Lanes that fit again must stop scrolling')
-  log('Lanes that fit do not scroll; a pane too short for them lets the last heading reach the top')
+  await assertRightEdge(almostFits, 1286)
+  assert.equal((await lanesInPane()).range, 0, 'All lanes must still fit above the horizontal bar')
+  log('Lanes that fit scroll only sideways. Shorter panes let the last heading reach the top')
 
   for (const [kind, samples] of Object.entries(paintProof)) {
     assert.ok(samples > 0, `Panel clipping checks must exercise actual ${kind}`)

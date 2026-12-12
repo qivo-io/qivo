@@ -5,6 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
+import { MOBILE_QUERY } from '../lib/useMobile'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
 import type { Row } from '../store/rows'
 
@@ -563,8 +564,6 @@ describe('newer comments in the task window', { timeout: 20_000 }, () => {
     await load()
     const see = watchRows()
     await walkBack(2)
-    // the description, as in the stacked window, sits above the rows in
-    // their scroller and leaves while its pop-out is open
     const scrollTop = layOut(
       () => 0,
       () => (document.querySelector('[data-focus-window]') ? 0 : 180),
@@ -585,7 +584,7 @@ describe('newer comments in the task window', { timeout: 20_000 }, () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
-        matches: query.includes('max-width'),
+        matches: query === MOBILE_QUERY,
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
       })),

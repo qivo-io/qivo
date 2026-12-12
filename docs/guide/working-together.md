@@ -145,6 +145,12 @@ independently of the theme:
 
 With an image, the workspace sits centered in the window, and its panels,
 cards, windows and menus are tinted glass that lets the image show through.
+The sidebar starts level with the Board's column headings or the first
+row of content in another main view. The view selector or page title and
+the space for filters stay above both. Switching views or projects keeps
+the sidebar and the gaps around the top menu in place. Desktop filters
+stay on one line. If they need more room, scroll the filter bar sideways.
+
 With **No image** the workspace fills the window. The sidebar runs down the
 window's left edge and the view selector sits at the left of a plain top bar.
 Below the top bar the view lies on one solid sheet, and its panels have no
@@ -153,11 +159,12 @@ touchscreen, a project or sub-project row in the sidebar shows its **…** menu
 while you point at it or the keyboard focus is in it, and the current row
 always shows it. When the sidebar's **Projects** tree, or the navigation of
 **Settings**, holds more than you can see, it fades out where it is cut off,
-at its own lower edge or at the window's, until its end is in view. The
-Board, the Roadmap, the Inbox and All projects use the full width, while the
-Overview, Team sync and Settings keep their reading width. In Settings the
-sheet is only as wide as the page, and has the same width on every page. On
-a phone the layout is the same for every Canvas choice.
+at its own lower edge or at the window's, until its end is in view.
+
+The main views share the same width, even when a project has no sub-projects
+or a sub-project has no tasks. Settings keeps its own width across all its
+pages. In windows narrower than 1,400 pixels, all Canvas choices use the
+[phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone).
 
 The settings page shows a preview of the chosen image, the small copy Qivo
 made of it. For a weekly image without one it shows the background itself.

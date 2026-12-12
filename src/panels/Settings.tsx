@@ -6,7 +6,9 @@ import { MoreBelow } from '../components/MoreBelow'
 import { Icon } from '../components/qivo'
 import { WorkspacePageHeader, WorkspaceShell } from '../components/WorkspaceShell'
 import type { ApiAccessEntry } from '../lib/apiAccess'
+import { isPreferencesPage, settingsPageKey } from '../lib/closingMoves'
 import { restoreFocus } from '../lib/focusVisibility'
+import { useUnsentScope } from '../lib/leaveGuard'
 import { projectPageRef } from '../lib/router'
 import { useMobile } from '../lib/useMobile'
 import { websitePageHref } from '../lib/websitePages'
@@ -30,9 +32,10 @@ import { useProjectSettings } from './settings/useProjectSettings'
 import { useTeamSettings } from './settings/useTeamSettings'
 
 function SettingsScreen({
-  page,
+  page: requestedPage,
   setPage,
   resetPage = setPage,
+  onKeepProfile,
   onBackPage = setPage,
   onExit,
   onNewProject,
@@ -47,8 +50,8 @@ function SettingsScreen({
   /** the person's move to another page, which asks first while the page
       holds unsent text */
   setPage: (page: string) => void
-  /** moves off a page that is no longer valid here, without asking */
   resetPage?: (page: string) => void
+  onKeepProfile?: () => void
   onBackPage?: (page: string) => void
   onExit: () => void
   onNewProject: () => void
@@ -77,6 +80,10 @@ function SettingsScreen({
   onProjectGone?: (id: string, parent: string | null) => void
 }) {
   const narrow = useMobile()
+  const profileScope = useUnsentScope()
+  const key = settingsPageKey(requestedPage, narrow, profileScope.held().length > 0)
+  const account = isPreferencesPage(key)
+  const page = account && !narrow ? 'account' : key
   const admin = P.isAdmin()
   const desktopSettings = window.qivoDesktop?.isElectron ? window.qivoDesktop.settings : undefined
   // Only home-organization team leaders and admins can open team settings.
@@ -108,12 +115,12 @@ function SettingsScreen({
     return () => window.removeEventListener('keydown', h)
   }, [onExit, taskOpen])
 
-  // The phone menu is an entry point, not a new desktop settings page.
   useEffectS(() => {
-    if (!narrow && page === 'menu') resetPage('account')
-  }, [narrow, page, resetPage])
+    if (narrow && page !== requestedPage) onKeepProfile?.()
+  }, [narrow, page, requestedPage, onKeepProfile])
 
-  // Each page mounts fresh (the content is keyed by page), so a control inside
+  // Desktop preferences share Profile's key so a resize keeps the name
+  // field and its draft mounted. Other pages mount fresh, so a control inside
   // a page that opens another one, such as the Users link under "Who can
   // create new projects?", a user row or a phone menu row, leaves with its
   // page and focus falls to <body>. Hand focus to the new page's title so
@@ -228,11 +235,12 @@ function SettingsScreen({
     ],
   })
   let content = null
-  if (page === 'account' || page.startsWith('account-'))
+  if (account)
     content = (
       <AccountPage
         narrow={narrow}
         section={page.slice(8)}
+        profileScope={profileScope}
         setPage={setPage}
         onBackPage={onBackPage}
       />
@@ -326,7 +334,7 @@ function SettingsScreen({
                 // Detail pages keep their parent list selected.
                 const active =
                   page === item.id ||
-                  (item.id === 'account' && page.startsWith('account-')) ||
+                  (item.id === 'account' && account) ||
                   (item.id === 'org-users' && page.startsWith('user:')) ||
                   (item.id === 'org-teams' && page.indexOf('team:') === 0) ||
                   (item.id === 'projects' && page.indexOf('project:') === 0)
@@ -337,7 +345,10 @@ function SettingsScreen({
                     data-settings-item={item.id}
                     data-on={active ? '' : undefined}
                     aria-current={active ? 'page' : undefined}
-                    onClick={() => setPage(item.id)}
+                    onClick={() => {
+                      if (item.id === 'account' && account) return
+                      setPage(item.id)
+                    }}
                     // a quiet row lit by `data-on`, like every other "you are
                     // here" control (deviation #232)
                     variant="quiet"
@@ -423,7 +434,7 @@ function SettingsScreen({
       <main data-screen-label="Settings" className="settings-main">
         <div className="settings-content-frame">
           <div
-            key={page}
+            key={key}
             ref={contentRef}
             data-settings-page={page}
             className="settings-content-scroll"

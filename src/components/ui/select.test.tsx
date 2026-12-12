@@ -90,7 +90,7 @@ describe('a select in a kept page', () => {
 })
 
 describe('a native select in a browser with the customizable select', () => {
-  it('has its label only wider than 760px, where the stylesheet makes it customizable', async () => {
+  it('has its label only in the desktop layout, where the select is customizable', async () => {
     // the browser has base-select; the window starts phone width
     vi.stubGlobal('CSS', { supports: (property: string) => property === 'appearance' })
     const wide = { matches: false, change: () => {} }
@@ -122,7 +122,6 @@ describe('a native select in a browser with the customizable select', () => {
     const label = () => container.querySelector('select > button[data-select-label]')
     // a classic select, which WebKit paints empty around a label button
     expect(label()).toBeNull()
-    // wider than 760px it gets the label, and loses it again on the phone
     wide.matches = true
     await act(async () => wide.change())
     expect(label()?.querySelector('selectedcontent')).not.toBeNull()

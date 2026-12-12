@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TODAY_WEEK, weekToISO } from '../lib/dates'
+import { MOBILE_QUERY } from '../lib/useMobile'
 import type { ForcedMilestones } from '../store/milestoneStandIn.setup'
 import type { IssueFilters } from '../store/planner'
 import type { Snapshot } from '../store/plannerFixture.setup'
@@ -49,7 +50,7 @@ beforeEach(() => {
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
-      matches: query === '(max-width: 760px)',
+      matches: query === MOBILE_QUERY,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     })),

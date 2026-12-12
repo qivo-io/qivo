@@ -11,11 +11,18 @@ import type { UiState } from './router'
 const taskWindowAt = (p: UiState) =>
   p.settingsPage ? null : p.inboxOpen ? `inbox:${p.openIssue ?? ''}` : (p.openIssue ?? null)
 
+export const isPreferencesPage = (page: string) => page === 'account' || page.startsWith('account-')
+
+export function settingsPageKey(page: string, narrow: boolean, keepProfile = false) {
+  if (page !== 'menu' && !isPreferencesPage(page)) return page
+  return !narrow || keepProfile ? 'account-profile' : page
+}
+
 /** The page a place shows under any task window. Each Team sync step shows
     its own cards. */
-const pageAt = (p: UiState) =>
+const pageAt = (p: UiState, narrow: boolean) =>
   p.settingsPage
-    ? `settings:${p.settingsPage}`
+    ? `settings:${settingsPageKey(p.settingsPage, narrow)}`
     : p.sync
       ? `sync:${p.sync.scope}:${p.sync.step}`
       : p.inboxOpen
@@ -29,11 +36,12 @@ export function closedBy(
   here: UiState,
   next: UiState,
   scopes: { task: UnsentScope; page: UnsentScope },
+  narrow = true,
 ): UnsentScope[] {
   const task = taskWindowAt(here)
   return [
     ...(task && taskWindowAt(next) !== task ? [scopes.task] : []),
-    ...(pageAt(next) !== pageAt(here) ? [scopes.page] : []),
+    ...(pageAt(next, narrow) !== pageAt(here, narrow) ? [scopes.page] : []),
   ]
 }
 

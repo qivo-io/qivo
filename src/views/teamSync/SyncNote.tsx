@@ -235,7 +235,7 @@ function ChoiceNote({
     <div
       data-empty-state
       data-sync-note={state}
-      className="qivo-empty-state animate-in fade-in slide-in-from-bottom-1 flex min-h-[260px] flex-1 flex-col overflow-y-auto p-10"
+      className="qivo-empty-state animate-in fade-in flex min-h-[260px] flex-1 flex-col overflow-y-auto p-10"
     >
       <div className="m-auto flex flex-col items-center gap-1.5">
         {icon && (

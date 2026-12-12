@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { LIMITS } from '../../convex/lib/limits'
 import { TooltipProvider } from '../components/ui/tooltip'
+import { MOBILE_QUERY } from '../lib/useMobile'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
 
 /* The task window's Subtasks, Linked tasks and Attachments on the real
@@ -933,7 +934,7 @@ describe('which windows load the sections', { timeout: 20_000 }, () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
-        matches: query.includes('max-width'),
+        matches: query === MOBILE_QUERY,
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
       })),

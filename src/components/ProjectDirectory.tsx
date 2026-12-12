@@ -609,11 +609,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
         /* a row of this page, laid out as the Board's filter row, which
            hides with the page as a kept page's portals do (KeptView) */
         <WorkspaceToolbar>
-          <div
-            ref={toolbar}
-            data-directory-toolbar
-            className="[display:flex] [align-items:center] [justify-content:center] [gap:8px] [padding:12px_20px_var(--panel-gap)] [flex-wrap:wrap]"
-          >
+          <div ref={toolbar} data-directory-toolbar>
             <div
               data-filter-well
               className="flex min-w-0 flex-wrap items-center justify-center gap-1 rounded-md border border-border bg-background p-1"

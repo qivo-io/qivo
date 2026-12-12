@@ -1,5 +1,3 @@
-/* Header, wrapping tools, then two aligned panels. The toolbar host lets a
-   view keep its own controls without estimating their height in JavaScript. */
 .workspace-shell {
   position: relative;
   display: grid;
@@ -20,6 +18,9 @@
   grid-column: 2;
   grid-row: 2;
   min-width: 0;
+  min-height: 12px;
+}
+.settings-shell > .workspace-toolbar {
   min-height: 24px;
 }
 .workspace-shell > aside {
@@ -33,35 +34,21 @@
   min-width: 0;
   min-height: 0;
 }
-/* A full-view empty card keeps the navigation beside its actual frame.
-   Match only the direct view body, Roadmap's empty frame or the Board's
-   root (views/board/BoardNote.tsx BoardFrame): an empty note inside a
-   populated timeline or resource panel must not resize the shell.
-   Every view's body sits in a display: contents wrapper (KeptView.tsx). */
-.planner-shell:has(
-  > main > [data-workspace-view] > [data-kept-content] > .qivo-empty-state,
-  > main > [data-workspace-view] > [data-kept-content] > .roadmap-view > .qivo-empty-state,
-  > main > [data-workspace-view] > [data-kept-content] > [data-board-root] > .qivo-empty-state
-) {
-  --workspace-content-max: 640px;
-}
 .planner-shell
-  :is(
-    [data-workspace-view] > [data-kept-content],
-    [data-workspace-view] > [data-kept-content] > .roadmap-view,
-    [data-workspace-view] > [data-kept-content] > [data-board-root]
+  :where(
+    [data-kept-content],
+    [data-board-root],
+    [data-overview-root],
+    [data-roadmap-root] > .roadmap-view
   )
   > .qivo-empty-state {
   flex: 0 1 auto;
   align-self: flex-start;
   width: calc(100% - 40px);
-  max-width: 600px;
   margin: 0 20px 24px;
 }
-.workspace-shell > .planner-sidebar,
-html[data-appearance] .workspace-shell > .planner-sidebar {
+.workspace-shell > .planner-sidebar {
   height: 100%;
-  min-height: 0;
   padding: 0 12px 12px;
 }
 .planner-view-row {
@@ -107,7 +94,56 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
   font-size: var(--fs-sm);
   font-weight: 600;
 }
-@media not all and (max-width: 760px) {
+@media (min-width: 1400px) {
+  .planner-shell > .workspace-toolbar {
+    --toolbar-height: calc(12px + 44px + var(--panel-gap));
+    height: var(--toolbar-height);
+  }
+  .workspace-toolbar > * {
+    display: flex;
+    align-items: flex-start;
+    justify-content: safe center;
+    height: var(--toolbar-height);
+    padding: 12px 20px 0;
+    overflow: auto hidden;
+  }
+  .workspace-toolbar > *::-webkit-scrollbar {
+    height: var(--panel-gap);
+  }
+  .workspace-toolbar > *::-webkit-scrollbar-thumb {
+    border-width: 2px;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .workspace-toolbar > * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+  }
+  .workspace-toolbar :is([data-filter-well], [data-filter-group]) {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .workspace-toolbar [data-slot="toggle"] {
+    flex-shrink: 0;
+  }
+  /* Match the scrollbar space the populated Board reserves on its header and lanes. */
+  .planner-shell
+    :is(
+      .overview-view,
+      .inbox-layout,
+      .mobile-roadmap-agenda,
+      [data-project-directory],
+      [data-project-chooser],
+      [data-roadmap-root] > .roadmap-view,
+      [data-board-root]:has(> .qivo-empty-state),
+      [data-workspace-view]:has(> [data-kept-content] > .qivo-empty-state)
+    ) {
+    scrollbar-gutter: stable;
+  }
+  /* Back to agenda keeps the agenda open even after the window widens. */
+  .planner-shell .mobile-roadmap-agenda {
+    padding: var(--flat-view-top, 0px) 20px 24px;
+  }
   /* Match Roadmap's 24px space below Team. Keep this outside the scrolling
      content so tall panels and Board's pinned feet stop above the window. */
   .workspace-shell {
@@ -129,7 +165,26 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
     padding-bottom: var(--workspace-bottom-gap);
   }
 }
-@media (max-width: 760px) {
+@media not all and (min-width: 1400px) {
+  /* A non-overlay scrollbar fits inside the right inset of a full-width phone page. */
+  .planner-shell
+    :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory], .overview-view) {
+    scrollbar-width: thin;
+  }
+  .planner-shell :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory]) {
+    padding-inline-end: 0;
+  }
+  .planner-shell :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory]) > * {
+    max-width: calc(100vw - 2 * var(--mobile-content-inset));
+  }
+  .planner-shell :is(.pov-page, [data-sync-page] > div) {
+    padding-inline-end: max(0px, calc(100% - 100vw + var(--mobile-content-inset)));
+  }
+  .planner-shell [data-overview-root] > :is(.qivo-empty-state, .mobile-task-empty) {
+    align-self: stretch;
+    width: calc(100vw - 2 * var(--mobile-content-inset));
+    margin: var(--mobile-content-inset) 0 24px var(--mobile-content-inset);
+  }
   .workspace-shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto minmax(0, 1fr);

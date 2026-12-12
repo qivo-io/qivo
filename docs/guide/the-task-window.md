@@ -1,20 +1,28 @@
 Open a task to read its discussion and details. The breadcrumb links to its
-project and sub-project Boards. Selecting one keeps the window open over that
-Board and shows the task's card behind it; on a phone it closes the window
-and shows the task's row ([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)). Click the title to edit it. The header also
-contains the **Followers** eye button ([Following tasks](./working-together.md#your-inbox)), permanent ID, **Close**, and an
+project and sub-project Boards. In the desktop layout, selecting one keeps
+the window open over that Board and shows the task's card behind it. In the
+[phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone), it closes the
+window and shows the task's row
+([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)).
+Click the title to edit it. The header also contains the **Followers** eye
+button ([Following tasks](./working-together.md#your-inbox)), permanent ID and an
 **…** menu with **Copy task ID**, **Copy link**, **Move to sub-project…** and
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
 
-Desktop shows discussion and details side by side when space allows, or
-stacked in a narrower window. On phones, **Activity / Details** tabs sit below
-Status and Assignee. Details holds the description, other properties,
-attachments and relationships. Switching tabs preserves unsent drafts.
+At 1,400 pixels and wider, the full task window shows the discussion and
+details side by side. Use **Close** to return. In the desktop Inbox, the
+right pane shows only the discussion. Choose **Open task in a window** to
+see the details too, or **Open task in board** in the menu to open the full
+window over the Board with the task's card behind it
+([Your inbox](./working-together.md#your-inbox)).
 
-In the desktop Inbox, the task's discussion fills the right pane. Use
-**Open task in board** in its menu for the full task window over the Board,
-with the task's card shown behind it ([Your inbox](./working-together.md#your-inbox)).
+In narrower windows, tasks open in the phone layout, even in Inbox. Switch
+between **Activity** and **Details** without losing unsent drafts.
+**Details** holds the description, properties, attachments and relationships.
+When there is enough height, **Activity** also shows Assignee and, on
+tasks without active subtasks, Status above the tabs. Use **Back** or
+**Back to inbox** to return.
 
 ## The discussion column
 
@@ -44,15 +52,19 @@ double-click for full size. Inline images cannot be pasted across tasks.
 Images load as you scroll near them, a few at a time, and show "Loading
 image…" in a box of their size until then.
 **Save / Discard** appears when the draft changes. Press **Save** to save.
-The formatting row and save controls remain visible while long drafts
-scroll. Descriptions and comments can hold up to 20,000 characters,
-including formatting. Near the limit the editor shows how many
-characters the draft holds, and a longer draft cannot be saved until you
-shorten it. Older text saved over this limit can be read but not edited.
+Long drafts scroll between the formatting row and the save controls.
+When a phone has little vertical space, scroll the whole task window to
+move through **Details** and reach the save controls, even with the
+keyboard open. Descriptions and comments can hold up to 20,000
+characters, including formatting. Near the limit the
+editor shows how many characters the draft holds, and a longer draft
+cannot be saved until you shorten it. Older text saved over this limit
+can be read but not edited.
 
 **Comments** use the same editor but accept text only. Add images as
 attachments. The composer sits below the newest message, or below the scrolling
-Activity feed on phones. Comments and activity run oldest to newest. A long
+Activity feed on phones. In a short phone window, scroll down to reach the
+composer. Comments and activity run oldest to newest. A long
 discussion opens at its newest 50 comments, and fewer when they are very long.
 **Show earlier comments** above the oldest one loads up to 50 more and keeps
 your place in the thread. It disappears once the first comment is loaded. If
@@ -132,7 +144,7 @@ your unread inbox updates include a change or a mention in the description.
 You can edit or delete your own comments. Project leads can moderate other
 people's comments. The edit indicator shows when and by whom a comment changed.
 
-Use the pop-out beside **Description** or **Activity** to read that section
+On desktop, use the pop-out beside **Description** or **Activity** to read it
 in a separate window. It keeps the task's breadcrumb, title and ID, and the
 All / Comments filter follows you. A draft does not move between the column
 and the window, so opening or closing the window while that section holds
@@ -260,10 +272,10 @@ loaded.** under them. **No subtasks.**, **No dependencies yet.** and
 **No attachments.** appear only once the whole list has loaded and is empty,
 and the count beside a heading appears only for a whole list. Until every
 subtask has loaded, Progress says **Subtasks are still loading.** or
-**Completion unknown.**, and Remaining says **Loading…** or **Unknown**. The
-Inbox's task pane has no details column, so it loads none of these lists
-until you open the task in its own window. On a phone they load when you
-choose **Details**. A file, a subtask and a linked task can be removed from
+**Completion unknown.**, and Remaining says **Loading…** or **Unknown**. In
+the desktop Inbox, these lists load only when you open the full task window.
+In the phone layout, they load when you choose **Details**.
+A file, a subtask and a linked task can be removed from
 these lists. A file's or a linked task's row shows that it
 is being removed until the list no longer holds it, and a subtask leaves
 the list at once. A removal is checked against the list as it showed, so

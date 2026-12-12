@@ -88,7 +88,7 @@
     "reason": "shared timeline/panel geometry and each week's load-line fill; weekly grid presentation is scoped in Resources.css"
   },
   "src/views/Roadmap.tsx": {
-    "count": 22,
+    "count": 21,
     "reason": "timeline coordinates, active utilization week geometry, transforms, measured widths, the milestone flag band's computed height, a track row's milestone box height, and persisted colors"
   },
   "src/views/overview/ProjectOverview.tsx": {

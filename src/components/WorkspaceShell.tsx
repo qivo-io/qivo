@@ -5,7 +5,7 @@ import { Icon } from './qivo'
 
 const ToolbarHost = createContext<HTMLElement | null>(null)
 
-/** Controls retain their view's state while sharing a row above both panels. */
+/** Controls retain their view's state while sharing a row above the view. */
 export function WorkspaceToolbar({ children }: { children: ReactNode }) {
   const host = useContext(ToolbarHost)
   return host ? createPortal(children, host) : null

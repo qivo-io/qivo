@@ -5,6 +5,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from './components/ui/tooltip'
+import { pastCloseTicks } from './lib/discardQuestion.setup'
+import { MOBILE_QUERY } from './lib/useMobile'
 import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
 import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, type Snapshot } from './store/plannerFixture.setup'
@@ -125,10 +127,19 @@ async function type(input: HTMLInputElement, text: string) {
     when `second`. Answers a function that publishes the workspace without
     the tasks. */
 async function boot(address: string, phone: boolean, second = false) {
+  const layout = Object.assign(new EventTarget(), { matches: phone, media: MOBILE_QUERY })
   vi.stubGlobal(
     'matchMedia',
-    vi.fn(() => ({ matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    vi.fn((query: string) =>
+      query === MOBILE_QUERY
+        ? layout
+        : { matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() },
+    ),
   )
+  const resize = (narrow: boolean) => {
+    layout.matches = narrow
+    return act(async () => layout.dispatchEvent(new Event('change')))
+  }
   vi.resetModules()
   const snap: Snapshot = plannerFixture()
   snap.orgs[0].next_issue_num = 1
@@ -324,7 +335,7 @@ async function boot(address: string, phone: boolean, second = false) {
     next.delivered_at = '2026-09-15T09:00:00.000Z'
     return act(async () => publish(next))
   }
-  return Object.assign(drop, { dropWork, change })
+  return Object.assign(drop, { dropWork, change, resize })
 }
 
 describe('a phone layer that closes with the move it started', { timeout: 30_000 }, () => {
@@ -430,6 +441,154 @@ describe('a task someone else removes while the Inbox shows it', { timeout: 30_0
     expect(location.pathname).toBe('/app/testbed/inbox/tasks/qn-1')
     expect(history.length).toBe(entries)
   })
+})
+
+it('returns from All projects to the phone Settings menu after desktop Back and Forward', async () => {
+  const live = await boot('/app/~/settings/menu', true)
+  await press('All projects')
+  await live.resize(false)
+  await act(async () => history.back())
+  await waitFor(() => document.querySelector('[data-account-name]'), 'desktop preferences')
+  await act(async () => history.forward())
+  await waitFor(() => document.querySelector('[data-settings-page="projects"]'), 'All projects')
+  await live.resize(true)
+  await press('Back to settings')
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
+  expect(document.querySelector('[data-settings-item="account"]')).not.toBeNull()
+})
+
+it('keeps the name draft when desktop Back reaches the Settings menu and the window narrows', async () => {
+  const live = await boot('/app/~/settings/menu', true)
+  await press('Your preferences')
+  await live.resize(false)
+  const name = () => document.querySelector<HTMLInputElement>('[data-account-name]')
+  await type(await waitFor(name, 'Your name'), 'Planner Prime')
+  await act(async () => history.back())
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
+  expect(document.querySelector('[data-discard-prompt]')).toBeNull()
+  expect(name()?.value).toBe('Planner Prime')
+  await live.resize(true)
+  expect(name()?.value).toBe('Planner Prime')
+  await press('Back to preferences')
+  await press('Discard')
+  await waitFor(
+    () => document.querySelector('[data-settings-account-section="profile"]'),
+    'the preferences menu',
+  )
+  await press('Back to settings')
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
+})
+
+it('returns from Appearance to preferences after narrowing with an unsaved name', async () => {
+  const live = await boot('/app/~/settings/account', true)
+  const appearance = await waitFor(
+    () => document.querySelector<HTMLElement>('[data-settings-account-section="appearance"]'),
+    'Appearance',
+  )
+  await act(async () => appearance.click())
+  await act(async () => history.back())
+  await waitFor(() => document.querySelector('[data-settings-account-section]'), 'preferences')
+  await live.resize(false)
+  const field = await waitFor(
+    () => document.querySelector<HTMLInputElement>('[data-account-name]'),
+    'Your name',
+  )
+  await type(field, 'Planner Prime')
+  await live.resize(true)
+  await act(async () => history.forward())
+  await press('Discard')
+  await waitFor(
+    () => document.querySelector('[data-settings-account-detail="appearance"]'),
+    'Appearance',
+  )
+  await press('Back to preferences')
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/account'))
+  expect(document.querySelector('[data-settings-account-section="profile"]')).not.toBeNull()
+})
+
+it('keeps Forward to All projects when resizing opens Profile for an unsaved name', async () => {
+  const live = await boot('/app/~/settings/account', false)
+  await press('All projects')
+  expect(location.pathname).toBe('/app/testbed/settings/projects')
+  await act(async () => history.back())
+  await settle()
+  const field = await waitFor(
+    () => document.querySelector<HTMLInputElement>('[data-account-name]'),
+    'Your name',
+  )
+  await type(field, 'Planner Prime')
+  await live.resize(true)
+  expect(location.pathname).toBe('/app/~/settings/account')
+  expect(document.querySelector('[data-settings-account-detail="profile"]')).not.toBeNull()
+  await press('Save')
+  await live.change((snap) => {
+    snap.profiles[0].name = 'Planner Prime'
+  })
+  await live.resize(false)
+  await live.resize(true)
+  expect(document.querySelector<HTMLInputElement>('[data-account-name]')?.value).toBe(
+    'Planner Prime',
+  )
+  await act(async () => history.forward())
+  await settle()
+  expect(location.pathname).toBe('/app/testbed/settings/projects')
+  expect(document.querySelector('[data-settings-page]')?.getAttribute('data-settings-page')).toBe(
+    'projects',
+  )
+  await act(async () => history.back())
+  await waitFor(
+    () => document.querySelector('[data-settings-account-section="profile"]'),
+    'the preferences menu',
+  )
+})
+
+it('keeps an unsaved profile name through Back and Forward within desktop preferences', async () => {
+  const live = await boot('/app/~/settings/account', true)
+  const profile = await waitFor(
+    () => document.querySelector<HTMLElement>('[data-settings-account-section="profile"]'),
+    'Profile',
+  )
+  await act(async () => profile.click())
+  const name = () => document.querySelector<HTMLInputElement>('[data-account-name]')
+  await type(await waitFor(name, 'Your name'), 'Planner Prime')
+  await live.resize(false)
+  await act(async () => history.back())
+  await settle()
+  expect(location.pathname).toBe('/app/~/settings/account')
+  expect(name()?.value).toBe('Planner Prime')
+  await act(async () => history.forward())
+  await settle()
+  expect(location.pathname).toBe('/app/~/settings/account-profile')
+  expect(name()?.value).toBe('Planner Prime')
+  expect(document.querySelector('[data-discard-prompt]')).toBeNull()
+})
+
+it('keeps an unsaved profile name and asks before leaving after resizing', async () => {
+  const live = await boot('/app/~/settings/account', false)
+  const name = () => document.querySelector<HTMLInputElement>('[data-account-name]')
+  const field = await waitFor(name, 'Your name')
+  field.focus()
+  await type(field, 'Planner Prime')
+  await live.resize(true)
+  expect(name()?.value).toBe('Planner Prime')
+  expect(document.activeElement).toBe(name())
+  await live.change((snap) => {
+    snap.profiles[0].name = 'Planner Two'
+  })
+  await live.resize(false)
+  await press('Your preferences')
+  await act(pastCloseTicks)
+  expect(document.querySelector('[data-discard-prompt]')).toBeNull()
+  expect(name()?.value).toBe('Planner Prime')
+  expect(document.querySelector('[data-draft-conflict]')?.textContent).toContain('Planner Two')
+  await press('Keep mine')
+  await live.resize(true)
+  await press('Back to preferences')
+  await press('Discard')
+  await waitFor(
+    () => document.querySelector('[data-settings-account-section="profile"]'),
+    'the preferences menu',
+  )
 })
 
 describe('a project page whose project leaves while its delete waits', { timeout: 30_000 }, () => {
