@@ -425,22 +425,20 @@ const rowTask = (row: InboxRowVM): string => P.openTask(row.uuid, row.org, row.n
 /** The organization `org` as the notes name it. */
 const orgName = (org: string) => P.orgs.find((o) => o.id === org)?.name ?? 'an organization'
 
-function usePageTop(
-  list: React.RefObject<HTMLDivElement | null>,
-  starts: readonly (string | null)[],
-) {
+function usePageScroll(starts: readonly (string | null)[]) {
+  const list = useRef<HTMLDivElement>(null)
   const at = `${starts.length}:${String(starts[starts.length - 1])}`
   const shown = useRef(at)
   useLayoutEffect(() => {
     if (shown.current === at) return
     shown.current = at
     if (list.current) list.current.scrollTop = 0
-  }, [at, list])
+  }, [at])
+  return list
 }
 
 export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadmap }) {
   const mobile = useMobile()
-  const listScrollRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const actionsRef = useRef<HTMLButtonElement>(null)
   const appearance = useAppearance()
@@ -526,9 +524,8 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     batch: inboxBatch,
   })
   const toggleRef = useRef<HTMLButtonElement>(null)
-  const remindersRef = useRef<HTMLDivElement>(null)
-  usePageTop(remindersRef, reminders.starts)
-  usePageTop(listScrollRef, page.starts)
+  const remindersRef = usePageScroll(reminders.starts)
+  const listScrollRef = usePageScroll(page.starts)
   const moveReminders = useMoveFocus(
     reminders,
     'snoozed-page',
