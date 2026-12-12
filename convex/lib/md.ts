@@ -498,7 +498,7 @@ function readTable(lines: Line[], at: number, end: number, state: ParseState) {
 
 function readLists(lines: Line[], at: number, end: number, state: ParseState) {
   const lists: MdList[] = []
-  const levels: { indent: number; list: MdList }[] = []
+  const levels: { indent: number; list: MdList; number?: number }[] = []
   let next = at
   while (next < end) {
     const { text, offset } = lines[next]
@@ -509,15 +509,22 @@ function readLists(lines: Line[], at: number, end: number, state: ParseState) {
     const body = text.slice(marker[0].length)
     const check = !marker[2] && CHECK.exec(body)
     const kind = marker[2] ? 'ol' : check ? 'checklist' : 'ul'
+    const number = marker[2] ? Number(marker[2]) || 1 : undefined
     const last = levels.at(-1)
-    if (last?.indent === indent && last.list.t !== kind) levels.pop()
+    if (last?.indent === indent) {
+      // Repeated "1." is Markdown shorthand. Other jumps start a new
+      // sequence so saving a list of reference numbers keeps each number.
+      const restart =
+        last.list.t === 'ol' &&
+        number !== Math.min(999, last.list.start + last.list.items.length) &&
+        !(number === 1 && last.number === 1)
+      if (last.list.t !== kind || restart) levels.pop()
+    }
     if (levels.at(-1)?.indent !== indent) {
       if (!levels.length && indent > (kind === 'ol' ? 0 : 3)) break
       if (levels.length >= MAX_DEPTH) break
       const list: MdList =
-        kind === 'ol'
-          ? { t: kind, start: Number(marker[2]) || 1, items: [] }
-          : { t: kind, items: [] }
+        kind === 'ol' ? { t: kind, start: number ?? 1, items: [] } : { t: kind, items: [] }
       const parent = levels.at(-1)?.list.items.at(-1)
       if (parent) parent.nested.push(list)
       else lists.push(list)
@@ -529,7 +536,9 @@ function readLists(lines: Line[], at: number, end: number, state: ParseState) {
       ...(check && { checked: check[1] !== ' ' }),
     }
     if (check) state.offsets?.set(item, offset + marker[0].length + 1)
-    levels[levels.length - 1].list.items.push(item)
+    const level = levels[levels.length - 1]
+    level.number = number
+    level.list.items.push(item)
     next++
   }
   return { lists, next }

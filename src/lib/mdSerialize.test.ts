@@ -254,11 +254,17 @@ describe('astToMd goldens', () => {
     expect(saved).toBe(md)
   })
 
-  it('keeps standalone indented numbers as text and renumbers ordered lists', () => {
+  it('preserves explicit jumps in numbered lists and counts repeated 1. markers', () => {
+    const codes = '401. Unauthorized\n403. Forbidden\n404. Not found'
+    expect(roundTrip(codes)).toBe('401. Unauthorized\n\n403. Forbidden\n404. Not found')
+    expect(roundTrip('1. first\n1. second\n1. third')).toBe('1. first\n2. second\n3. third')
+    const nested = '- parent\n  3. first\n  8. second'
+    expect(roundTrip(nested)).toBe(nested)
+  })
+
+  it('keeps standalone indented numbers as text', () => {
     const codes = '  401. Unauthorized\n  403. Forbidden\n  404. Not found'
     expect(roundTrip(codes)).toBe(codes)
-    expect(roundTrip('3. first\n8. second')).toBe('3. first\n4. second')
-    expect(roundTrip('- parent\n  3. first\n  8. second')).toBe('- parent\n  3. first\n  4. second')
   })
 
   it('emits the upload flow tokens byte-identically (store GC matches on them)', () => {
