@@ -1356,6 +1356,42 @@ function topInScroller(el: Element): number {
   return el.getBoundingClientRect().top - top
 }
 
+function revealEditorRect(box: HTMLElement, rect: DOMRect) {
+  if (!rect.height || rect.height > box.clientHeight) return
+  const top = box.getBoundingClientRect().top + box.clientTop
+  const bottom = top + box.clientHeight
+  if (rect.top < top) box.scrollTop += Math.floor(rect.top - top)
+  else if (rect.bottom > bottom) box.scrollTop += Math.ceil(rect.bottom - bottom)
+}
+
+type TitleEditor = HTMLTextAreaElement & {
+  createValueRange?(
+    start: number,
+    end: number,
+  ): {
+    getBoundingClientRect(): DOMRect
+    disconnect(): void
+  }
+}
+
+function revealTitleCaret(field: TitleEditor) {
+  const overflow = field.scrollHeight - field.clientHeight
+  if (!field.clientHeight || overflow <= 0) return
+  const offset = field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd
+  if (offset === 0 || offset === field.value.length) {
+    const edge = offset === 0 ? 0 : overflow
+    const style = getComputedStyle(field)
+    const padding = Number.parseFloat(offset === 0 ? style.paddingTop : style.paddingBottom)
+    if (Math.abs(edge - field.scrollTop) > padding) field.scrollTop = edge
+    return
+  }
+  const caret = field.createValueRange?.(offset, offset)
+  if (!caret) return
+  const rect = caret.getBoundingClientRect()
+  caret.disconnect()
+  revealEditorRect(field, rect)
+}
+
 /** One comment of the thread. It renders again only when one of its
     props changes, so a delivered comment, a page that Show earlier or Show
     newer brought, or an edit of another comment leaves the other rows
@@ -1737,6 +1773,8 @@ function IssueDetail({
     // scroll reset the crumb/title of the NEW issue would sit off-screen.
     // The spine scroller is NOT reset here: useBottomSnap owns it, and two
     // writers would make the result depend on hook declaration order.
+    const mobileTask = frameRef.current?.querySelector('[data-mobile-task]')
+    if (mobileTask) mobileTask.scrollTop = 0
     if (bodyRef.current) bodyRef.current.scrollTop = 0
     if (contentRef.current) contentRef.current.scrollTop = 0
     if (descWrapRef.current) descWrapRef.current.scrollTop = 0
@@ -1840,23 +1878,29 @@ function IssueDetail({
       !editor?.matches('input, textarea, [contenteditable="true"]')
     )
       return
+    if (editor instanceof HTMLTextAreaElement && editor.closest('[data-issue-header]'))
+      revealTitleCaret(editor)
     const selection = window.getSelection()
-    const caret =
-      selection?.isCollapsed && editor.contains(selection.focusNode)
-        ? selection.focusNode instanceof Element
-          ? selection.focusNode
-          : selection.getRangeAt(0)
-        : null
+    let caret: Element | Range | null = null
+    if (
+      editor.matches('[contenteditable="true"]') &&
+      selection?.focusNode &&
+      editor.contains(selection.focusNode)
+    ) {
+      caret = document.createRange()
+      caret.setStart(selection.focusNode, selection.focusOffset)
+      caret.collapse(true)
+      // An empty paragraph can have a line box but no text rect.
+      if (selection.focusNode instanceof Element && !caret.getBoundingClientRect().height)
+        caret = selection.focusNode
+    }
     // A long draft can scroll inside the editor as well as inside the task.
     // Stop at the fixed frame so the page behind the task stays put.
     for (let box = editor.parentElement; box && box !== frame; box = box.parentElement) {
       if (!box.clientHeight || box.scrollHeight <= box.clientHeight) continue
-      const bounds = box.getBoundingClientRect()
       const field = editor.getBoundingClientRect()
-      const target = caret && field.height > bounds.height ? caret.getBoundingClientRect() : field
-      if (target.top < bounds.top) box.scrollTop += Math.floor(target.top - bounds.top)
-      else if (target.bottom > bounds.bottom)
-        box.scrollTop += Math.ceil(target.bottom - bounds.bottom)
+      const rect = caret && field.height > box.clientHeight ? caret.getBoundingClientRect() : field
+      revealEditorRect(box, rect)
     }
   }, [mobile, mobileViewport.width, mobileViewport.height, notice])
   // the window shows an active task from its answer
@@ -3393,6 +3437,7 @@ function IssueDetail({
           {live && answerEditorOn && editTitle ? (
             <LimitedTextarea
               limit={LIMITS.title}
+              counterBelow={mobile}
               autoFocus
               aria-label="Task title"
               rows={1}

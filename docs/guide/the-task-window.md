@@ -47,9 +47,10 @@ Images load as you scroll near them, a few at a time, and show "Loading
 image…" in a box of their size until then.
 **Save / Discard** appears when the draft changes. Press **Save** to save.
 Long drafts scroll between the formatting row and the save controls.
-When the phone keyboard leaves little room, you can scroll the whole
-task window to reach these controls. Descriptions and comments can hold
-up to 20,000 characters, including formatting. Near the limit the
+When a phone has little vertical space, scroll the whole task window to
+move through **Details** and reach the save controls, even with the
+keyboard open. Descriptions and comments can hold up to 20,000
+characters, including formatting. Near the limit the
 editor shows how many characters the draft holds, and a longer draft
 cannot be saved until you shorten it. Older text saved over this limit
 can be read but not edited.

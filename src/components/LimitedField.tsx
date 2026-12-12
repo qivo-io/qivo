@@ -2,7 +2,7 @@
    They keep whatever is typed or pasted, never cut it, and count it as the
    server does: UTF-16 code units after trimming, or after `clean` for a text
    the server cleans further. From 90 percent of the cap a counter shows
-   "count/max" inside the field's end, and past the cap the field is invalid
+   "count/max" inside the field or below it, and past the cap the field is invalid
    (aria-invalid, the fields' red border) and describes the registry
    sentence to assistive technology. The caller keeps its Save disabled
    while overLimit(limit, value) holds; a field that saves on blur or Enter
@@ -52,8 +52,6 @@ function useLimitCount(
   }
 }
 
-/** The counter inside the field's end, with the sentence for screen readers
-    when the text is over the cap. */
 function Counter({
   id,
   limit,
@@ -135,15 +133,16 @@ export const LimitedInput = React.forwardRef<HTMLInputElement, LimitedInputProps
 )
 
 type LimitedTextareaProps = Bounded &
-  Omit<React.ComponentProps<typeof Textarea>, 'value' | 'maxLength'>
+  Omit<React.ComponentProps<typeof Textarea>, 'value' | 'maxLength'> & {
+    counterBelow?: boolean
+  }
 
-/** A Textarea bounded by `limit` (see the file comment). The counter sits
-    under the last line. */
 export const LimitedTextarea = React.forwardRef<HTMLTextAreaElement, LimitedTextareaProps>(
   function LimitedTextarea(
     {
       limit,
       value,
+      counterBelow,
       wrapperClassName,
       clean,
       className,
@@ -164,10 +163,16 @@ export const LimitedTextarea = React.forwardRef<HTMLTextAreaElement, LimitedText
           // an absent key, not undefined, keeps the tooltip's description
           {...(c.describedBy ? { 'aria-describedby': c.describedBy } : {})}
           // important, so it wins over the caller's own padding
-          className={cn(className, c.shown && '!pb-6')}
+          className={cn(className, c.shown && !counterBelow && '!pb-6')}
         />
         {c.shown && (
-          <Counter id={c.id} limit={limit} count={c.count} over={c.over} className="bottom-1.5" />
+          <Counter
+            id={c.id}
+            limit={limit}
+            count={c.count}
+            over={c.over}
+            className={counterBelow ? 'static block text-right' : 'bottom-1.5'}
+          />
         )}
       </div>
     )
