@@ -146,6 +146,25 @@ const saved = () =>
 // Each test imports the whole task window afresh, which takes seconds on a
 // busy CI worker.
 describe('keys in the task window', { timeout: 20_000 }, () => {
+  it('moves focus into the separate description window and back to its opener on close', async () => {
+    await load('Soak for 48 hours')
+    await open()
+    const opener = button('Open description in a window')
+    await act(async () => {
+      opener.focus()
+      opener.click()
+    })
+    const lifted = await vi.waitFor(() => {
+      const dialog = document.querySelector<HTMLElement>('[data-focus-window="Description"]')
+      if (!dialog) throw new Error('missing the description window')
+      return dialog
+    })
+    expect(lifted.contains(document.activeElement)).toBe(true)
+    await act(async () => lifted.querySelector<HTMLButtonElement>('[data-focus-close]')?.click())
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener))
+    expect(lifted.isConnected).toBe(false)
+  })
+
   it('opens no label picker on L, and Add label opens it', async () => {
     await load()
     await open()

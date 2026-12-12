@@ -316,6 +316,37 @@ function SectionHead({
   )
 }
 
+function keepTabInWindow(event: KeyboardEvent) {
+  const frame = event.currentTarget
+  if (!(frame instanceof HTMLElement) || event.key !== 'Tab' || event.defaultPrevented) return
+  const controls = Array.from(
+    frame.querySelectorAll<HTMLElement>(
+      'button, input, select, textarea, summary, a[href], [tabindex], [contenteditable="true"]',
+    ),
+  ).filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      !el.matches(':disabled') &&
+      !el.closest('[inert]') &&
+      el.getClientRects().length > 0,
+  )
+  const first = controls[0]
+  const last = controls[controls.length - 1]
+  if (!first) return
+  // Wrap at either end, also from a focused element before the first
+  // control (the desktop window itself) or after the last one.
+  const from = document.activeElement
+  const follows = (a: Node, b: Node) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+  if (event.shiftKey && from && (from === first || follows(from, first))) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && from && (from === last || follows(last, from))) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 /* One section of the task, alone in its own window — the description, or the
    Activity thread — for when there is too much of it to read in a column
    sharing the window with everything else.
@@ -331,15 +362,8 @@ function SectionHead({
    store has one thread. The window covers most of the gap behind, and its
    backdrop blurs the rest.
 
-   Escape and the outside click are ModalShell's, verbatim, including the
-   [data-modal-shell] hook — the task window underneath reads it to leave
-   Escape alone, exactly as it does for the Move and Archive dialogs.
-
-   The shell only. Everything inside — the task window's own two-line heading
-   and then the section — is the caller's, because it is the CALLER's window
-   that this is a view of: `name` is here for the drives, not for the user,
-   who is told which task this is by the same breadcrumb and title the window
-   behind is showing. */
+   The task window underneath reads [data-modal-shell] to leave Escape
+   alone, exactly as it does for the Move and Archive dialogs. */
 function FocusWindow({
   name,
   onClose,
@@ -354,6 +378,14 @@ function FocusWindow({
   scope: UnsentScope
   children?: React.ReactNode
 }) {
+  const shell = useRefID<HTMLDivElement>(null)
+  useLayoutEffectID(() => {
+    const frame = shell.current
+    if (!frame) return
+    frame.addEventListener('keydown', keepTabInWindow)
+    frame.querySelector<HTMLElement>('[data-focus-close]')?.focus({ preventScroll: true })
+    return () => frame.removeEventListener('keydown', keepTabInWindow)
+  }, [])
   useEffectID(() => {
     const h = (e) => {
       if (e.key !== 'Escape') return
@@ -390,6 +422,10 @@ function FocusWindow({
   // and cut off its blur. Menus opened inside it portal to <body>, above #root.
   return createPortal(
     <div
+      ref={shell}
+      role="dialog"
+      aria-modal="true"
+      aria-label={name}
       data-modal-shell
       data-focus-window={name}
       onMouseDown={onClose}
@@ -1745,6 +1781,11 @@ function IssueDetail({
     closeOrAsk([focusWindow], () => {
       if (focus === 'desc') setEditingDescription(false)
       setFocus(null)
+      const selector = focus === 'desc' ? '[data-desc-popout]' : '[data-act-popout]'
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body)
+          restoreFocus(frameRef.current?.querySelector<HTMLElement>(selector))
+      })
     })
   // the window this one counts its unsent text in (App's task window)
   const windowScope = useContextID(UnsentScopeContext)
@@ -2349,18 +2390,6 @@ function IssueDetail({
     const rowName = issueId ? P.handleOfOpen(issueId) : issueId
     let previousMark = markTaskFocus(previousFocus, rowName)
     const outside = new Map<HTMLElement, boolean>()
-    const focusable = () =>
-      Array.from(
-        frame.querySelectorAll<HTMLElement>(
-          'button, input, select, textarea, a[href], [tabindex], [contenteditable="true"]',
-        ),
-      ).filter(
-        (el) =>
-          el.tabIndex >= 0 &&
-          !el.matches(':disabled') &&
-          !el.closest('[inert]') &&
-          el.getClientRects().length > 0,
-      )
     let initialFocus = 0
     const release = () => dialog?.removeAttribute('tabindex')
     // A layer that closed as this window opened (Search, the new task
@@ -2441,37 +2470,12 @@ function IssueDetail({
         }
       })
     }, 0)
-    const trap = (event: KeyboardEvent) => {
-      if (
-        event.key !== 'Tab' ||
-        event.defaultPrevented ||
-        !(event.target instanceof Node) ||
-        !frame.contains(event.target)
-      )
-        return
-      const controls = focusable()
-      const first = controls[0]
-      const last = controls[controls.length - 1]
-      if (!first) return
-      // Wrap at either end, also from a focused element before the first
-      // control (the desktop window itself) or after the last one.
-      const from = document.activeElement
-      const follows = (a: Node, b: Node) =>
-        !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-      if (event.shiftKey && from && (from === first || follows(from, first))) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && from && (from === last || follows(last, from))) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    frame.addEventListener('keydown', trap)
+    frame.addEventListener('keydown', keepTabInWindow)
     return () => {
       clearTimeout(settle)
       cancelAnimationFrame(initialFocus)
       framed.current = false
-      frame.removeEventListener('keydown', trap)
+      frame.removeEventListener('keydown', keepTabInWindow)
       dialog?.removeEventListener('blur', release)
       dialog?.removeEventListener('pointerdown', release, true)
       release()
@@ -3711,6 +3715,7 @@ function IssueDetail({
           only ever said "this is standing off the page". */}
       <div
         ref={frameRef}
+        inert={!!it && !!focus}
         data-mobile-task-frame={mobile && (embedded || open) ? '' : undefined}
         // the probe an embedded pane reads to yield Escape to a pop-out of
         // itself — only while one is actually up: outside the inbox a closed
