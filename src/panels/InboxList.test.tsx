@@ -72,6 +72,7 @@ let boardOpens: { project: string; open: string }[]
 let opened: (string | null)[]
 // shows or hides the kept Inbox
 let showKept: (shown: boolean) => void
+let failFilters: () => void
 // renders the Inbox openInbox rendered, on the same store, as into a fresh
 // root after remount()
 let mountInbox: () => Promise<void> = async () => {}
@@ -199,7 +200,7 @@ function serverWrite(name: string, args: Record<string, unknown>) {
 
 /** Loads the store with the whole `plant` builds, and renders the Inbox
     as App holds it, in a kept view with `kept`. */
-async function openInbox(plant: () => void, { kept = false }: { kept?: boolean } = {}) {
+async function openInbox(plant: () => void, { kept = false, loadingFilters = false } = {}) {
   vi.resetModules()
   double.live?.forceInbox(null)
   snap = plannerFixture()
@@ -257,22 +258,39 @@ async function openInbox(plant: () => void, { kept = false }: { kept?: boolean }
   function Account() {
     const appearance = useAppearance()
     const [filters, setFilters] = useState(saved)
+    const [state, setState] = useState<'loading' | 'failed' | 'ok'>(
+      loadingFilters ? 'loading' : 'ok',
+    )
     useEffect(() => {
       publishFilters = setFilters
+      failFilters = () => setState('failed')
     }, [])
     return (
       <AppearanceContext.Provider
         value={{
           ...appearance,
-          preferencesCurrent: true,
-          preferencesState: 'ok',
-          preferences: {
-            mode: 'dark',
-            image_source: 'none',
-            custom_image: null,
-            roadmap_hide_done: true,
-            inbox_filters: filters,
+          preferencesCurrent: state !== 'loading',
+          preferencesState: state,
+          retryPreferences: () => {
+            setFilters({
+              oldest: true,
+              unread: false,
+              change: false,
+              comment: true,
+              mention: false,
+            })
+            setState('ok')
           },
+          preferences:
+            state !== 'ok'
+              ? null
+              : {
+                  mode: 'dark',
+                  image_source: 'none',
+                  custom_image: null,
+                  roadmap_hide_done: true,
+                  inbox_filters: filters,
+                },
         }}
       >
         <WorkspaceShell header={null}>{kept ? <KeptHost /> : <InboxHost />}</WorkspaceShell>
@@ -731,9 +749,7 @@ describe("the Inbox page's notes", { timeout: 30_000 }, () => {
       project('firmware', 'Firmware', { parent_id: 'atlas' })
       group(0, 'firmware', { message: { snoozed_until: '2026-09-20T08:00:00.000Z' } })
     })
-    await until(() =>
-      expect(fold()?.textContent).toBe('No messages to show. Open Snoozed to see reminders.'),
-    )
+    await until(() => expect(fold()?.textContent).toBe('No messages to show. Check Snoozed below.'))
     await press(button('[data-inbox-snoozed]'))
     await until(() => expect(rows()).toHaveLength(1))
     // a later page that nothing more fills
@@ -884,6 +900,48 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
       await press(open)
       expect(refParts(opened.at(-1))).toMatchObject({ org, uuid: 'shared-task' })
     }
+  })
+
+  it('waits for saved filters and never overwrites them with defaults after a failed read', async () => {
+    await openInbox(five, { loadingFilters: true })
+    await act(async () => failFilters())
+    expect(item('Unread')?.disabled).toBe(true)
+    expect(button('[aria-label="Message order"]')?.disabled).toBe(true)
+    expect(pageWatches.filter((w) => !w.args.snoozed_only)).toHaveLength(0)
+    await press(item('Try again'))
+    await until(() => expect(titles()[0]).toBe('Task 4'))
+    await press(item('Unread'))
+    expect(lastAsk()).toMatchObject({ order: 'oldest', kinds: ['comment'], unread_only: true })
+  })
+
+  it('respects Mark as unread while the page action can still be undone', async () => {
+    await openInbox(five)
+    await press(button('[data-inbox-actions]'))
+    await press(document.querySelector('[data-displayed-action="read"]'))
+    await press(document.querySelector('[data-inbox-notice-confirm]'))
+    await rowMenu(key('task-a-0000'))
+    await press(item('Mark as unread'))
+    await press(button('[data-inbox-save]'))
+    await until(() => expect(store.P.inboxBulk?.state).toBe('finished'))
+    expect(snap.messages.filter((m) => !m.read_at).map((m) => m.issue_id)).toEqual(['task-a-0000'])
+    expect(store.P.inboxBulk?.done).toBe(3)
+  })
+
+  it('starts the next page of Snoozed at the focused first row', async () => {
+    await openInbox(() => {
+      project('work', 'Work')
+      for (let n = 0; n < 60; n++) group(n, 'work', { message: { snoozed_until: minute(-100) } })
+    })
+    await press(button('[data-inbox-snoozed]'))
+    const list = container.querySelector<HTMLElement>('[data-snoozed-list]')
+    if (!list) throw new Error('Missing Snoozed list')
+    list.scrollTop = 1300
+    const next = button('[data-snoozed-page-next]')
+    next?.focus()
+    await press(next)
+    await until(() => expect(titles()[0]).toBe('Task 50'))
+    expect(list.scrollTop).toBe(0)
+    expect(document.activeElement).toBe(list.querySelector('.inbox-message-open'))
   })
 
   it('counts only displayed task rows, cancels before saving and never removes a hidden or later row', async () => {
@@ -1107,10 +1165,12 @@ describe('the Inbox list around its page', { timeout: 30_000 }, () => {
     await act(async () => held.at(-1)?.answer())
     await settle()
     expect(rows()).toHaveLength(4)
+    await act(async () => double.live?.forceInbox('failed', 'inbox:page'))
     await setVisibility('visible')
-    // the page reads again, refreshing, and the removed row stays away
+    await until(() => expect(fold()?.dataset.inboxPageEnd).toBe('failed'))
     expect(openPages()).toHaveLength(1)
     expect(rows()).toHaveLength(4)
+    await act(async () => double.live?.forceInbox(null))
     await until(() =>
       expect(
         container.querySelector('[data-inbox-page-state]')?.getAttribute('data-inbox-page-state'),

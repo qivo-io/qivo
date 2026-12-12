@@ -815,28 +815,32 @@ describe('a card only the agenda brings', () => {
 })
 
 describe("a person's page and the agents'", () => {
-  it('keeps a person or agent picked from the desktop menu visible and the displaced person reachable', async () => {
-    await open(
+  const desktopMeeting = (humans: string[], agents: string[] = [], step = 'team') =>
+    open(
       (snap) => {
-        const names = ['Ada', 'Ben', 'Cam', 'Dan', 'Eve', 'Fin', 'Atlas', 'Nova']
+        const names = [...humans, ...agents]
         names.forEach((name, i) => {
           snap.profiles.push({
             ...snap.profiles[0],
             id: name,
             name,
-            kind: i < 6 ? 'person' : 'agent',
+            kind: i < humans.length ? 'person' : 'agent',
             auth_user_id: undefined,
           })
           snap.issues.push({ ...taskRow(snap, `t${i}`, 'todo', i + 1), assignee_id: name })
         })
       },
-      (snap) => ({ scope: `project:${meta(snap)}`, step: 'team' }),
+      (snap) => ({ scope: `project:${meta(snap)}`, step }),
       { desktop: true },
     )
-    const bar = () => document.querySelector('[data-workspace-bar="sync"]')
-    const more = () => bar()?.querySelector('[data-sync-more]')
-    const current = () =>
-      bar()?.querySelector('[aria-current="true"]')?.getAttribute('data-sync-jump')
+  const bar = () => document.querySelector('[data-workspace-bar="sync"]')
+  const more = () => bar()?.querySelector<HTMLElement>('[data-sync-more]')
+  const portrait = (id: string) => bar()?.querySelector<HTMLElement>(`[data-sync-jump="${id}"]`)
+  const current = () =>
+    bar()?.querySelector('[aria-current="true"]')?.getAttribute('data-sync-jump')
+
+  it('keeps a person or agent picked from the desktop menu visible and the displaced person reachable', async () => {
+    await desktopMeeting(['Ada', 'Ben', 'Cam', 'Dan', 'Eve', 'Fin'], ['Atlas', 'Nova'])
     const menu = () => document.querySelector('[role="dialog"][aria-label="More participants"]')
     expect(more()?.textContent).toBe('+3')
     await click(more())
@@ -853,6 +857,45 @@ describe("a person's page and the agents'", () => {
     expect(current()).toBe('Nova')
     await click(bar()?.querySelector('[data-sync-prev]'))
     expect(current()).toBe('Fin')
+    await click(bar()?.querySelector('[data-sync-next]'))
+    expect(page()?.querySelector('[data-sync-agents]')).not.toBeNull()
+    expect(current()).toBeUndefined()
+  })
+
+  it('opens the shared Agents step with Next and scrolls to each portrait pick, including repeats', async () => {
+    await desktopMeeting(['Ada'], ['Atlas', 'Nova'], 'Ada')
+    await click(bar()?.querySelector('[data-sync-next]'))
+    expect(current()).toBeUndefined()
+    const atlas = page()?.querySelector('[data-sync-agent="Atlas"]')
+    const nova = page()?.querySelector('[data-sync-agent="Nova"]')
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    await click(portrait('Atlas'))
+    await click(portrait('Nova'))
+    await click(portrait('Nova'))
+    expect(scroll.mock.contexts).toEqual([atlas, nova, nova])
+    expect(current()).toBe('Nova')
+    const expanded = page()?.querySelectorAll('[data-sync-agent-toggle][aria-expanded="true"]')
+    expect(expanded).toHaveLength(2)
+  })
+
+  it('keeps keyboard focus on the desktop bar when a new participant pushes a portrait into More', async () => {
+    const { board, snapshot } = await desktopMeeting(['Ben', 'Cam', 'Dan', 'Eve', 'Zoe'])
+    await act(async () => portrait('Zoe')?.focus())
+    snapshot.issues.push(taskRow(snapshot, 'new', 'todo', 6))
+    await board.answer()
+    await settle()
+    expect(portrait('Zoe')).toBeNull()
+    expect(document.activeElement).toBe(more())
+  })
+
+  it('returns keyboard focus to the last portrait when the desktop More button disappears', async () => {
+    const { board, snapshot } = await desktopMeeting(['Ada', 'Ben', 'Cam', 'Dan', 'Eve', 'Fin'])
+    await act(async () => more()?.focus())
+    snapshot.issues.shift()
+    await board.answer()
+    await settle()
+    expect(more()).toBeNull()
+    expect(document.activeElement).toBe(portrait('Fin'))
   })
 
   it(

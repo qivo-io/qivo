@@ -144,6 +144,7 @@ try {
   if ((await days.locator('[data-msg-snooze-count]').textContent()) !== '1')
     fail('Days does not start at 1')
   if (!(await days.getByLabel('Fewer days').isDisabled())) fail('minus is not disabled at 1')
+  const beforeStep = Date.now()
   await days.getByLabel('More days').click()
   if ((await days.locator('[data-msg-snooze-count]').textContent()) !== '2')
     fail('plus did not step Days to 2')
@@ -153,8 +154,9 @@ try {
   await days.locator('[data-msg-snooze-go]').click()
   await A.waitForSelector(rowOf(target), { state: 'detached', timeout: 10000 })
   const sent = await A.evaluate(() => window.__snoozes.at(-1))
-  const expectMs = Date.now() + 2 * 86_400_000
-  if (sent?.task !== target.id || Math.abs(Date.parse(sent.until) - expectMs) > 60_000)
+  const returns = Date.parse(sent?.until)
+  const started = returns - 2 * 86_400_000
+  if (sent?.task !== target.id || !(started >= beforeStep && started <= Date.now()))
     fail(`the snooze is not ~2 days out: ${JSON.stringify(sent)}`)
   if ((await A.locator('[data-msg-menu]').count()) !== 0) fail('the menu stayed open after Snooze')
   await badgeReaches(A, badgeBefore - (target.read ? 0 : 1))
@@ -166,9 +168,12 @@ try {
   )
   await A.screenshot({ path: `${SHOTS}/inbox-snooze-2-list.png` })
 
+  const opening = Date.now()
   const reminder = await showSnoozed(A, target)
   const untilText = (await A.locator(`${reminder} [data-msg-until]`).textContent())?.trim()
-  if (untilText !== '2d') fail(`expected 2d remaining, got "${untilText}"`)
+  const daysLeft = (at) => (at - started < 60_000 ? '2d' : '1d')
+  if (untilText !== daysLeft(opening) && untilText !== daysLeft(Date.now()))
+    fail(`wrong time remaining for a two-day snooze: "${untilText}"`)
   await A.screenshot({ path: `${SHOTS}/inbox-snooze-3-show-snoozed.png` })
   log(`Snoozed lists it with "${untilText}" remaining`)
   // opening the sleeping row must not read it

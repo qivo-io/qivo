@@ -1852,6 +1852,11 @@ function settleInboxMarks(marks: readonly MarkOf[], accepted: boolean) {
 /* Publishes the marks to the Inbox (P.inboxMarks). */
 function showInboxMarks() {
   PLANNER.inboxMarks = new Map(inboxMarks)
+  if (countDisplayed && PLANNER.inboxBulk) {
+    const displayed = countDisplayed()
+    PLANNER.inboxBulk = { ...PLANNER.inboxBulk, displayed }
+    if (!displayed) displayedAnswer?.(false)
+  }
   emit('inbox')
 }
 
@@ -10197,9 +10202,11 @@ function refusedBehind(about: WriteAbout | undefined, args: unknown): boolean {
   return task !== undefined && refusedCreates.has(task)
 }
 
+let countDisplayed: (() => number) | null = null
+let displayedAnswer: ((save: boolean) => void) | null = null
+
 /* The person's answer the keep-open notice waits for
    (P.answerInboxNotice), while a bulk Inbox action shows it. */
-let displayedAnswer: ((save: boolean) => void) | null = null
 let noticeAnswer: ((go: boolean) => void) | null = null
 
 /** What shows the keep-open notice: the Inbox, while it shows
@@ -15059,8 +15066,16 @@ export const PLANNER = {
         },
       })),
     )
-    const pending = new Map(targets.map((row, i) => [row, marks[i]]))
-    const clearPending = () => settleInboxMarks([...pending.values()], false)
+    const queued = new Map(targets.map((row, i) => [row, marks[i]]))
+    const current = ({ org, task, mark }: MarkOf) =>
+      inboxMarks.get(inboxMarkKey(org, task)) === mark
+    let sent = 0
+    const displayed = () => sent + [...queued.values()].filter(current).length
+    countDisplayed = displayed
+    const clearPending = () => {
+      countDisplayed = null
+      settleInboxMarks(marks, false)
+    }
     setInboxBulk({ ...bulk, state: 'undo' })
     const save = await new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => displayedAnswer?.(true), 6000)
@@ -15071,20 +15086,26 @@ export const PLANNER = {
       }
     })
     if (!live()) return
-    if (!save || refusePausedWrite(ref)) {
+    const remaining = displayed()
+    if (!save || !remaining || refusePausedWrite(ref)) {
       clearPending()
       return setInboxBulk(null)
     }
-    bulk = { ...bulk, state: 'running' }
+    bulk = { ...bulk, displayed: remaining, state: 'running' }
     setInboxBulk(bulk)
     try {
-      const ran = await runLanes<typeof targets, { index: number; changed: boolean }>({
+      type Answer = { index: number; changed: boolean; mark?: MarkOf }
+      const ran = await runLanes<typeof targets, Answer>({
         lanes,
         pool: long ? LANE_POOL : undefined,
         live,
         send: async (lane, previous) => {
           const index = previous ? previous.index + 1 : 0
           const row = lane[index]
+          const mark = queued.get(row)
+          queued.delete(row)
+          if (!mark || !current(mark)) return { index, changed: false }
+          sent += 1
           const changed = await sendAwaited(
             api.messages.actOnDisplayed,
             {
@@ -15096,18 +15117,16 @@ export const PLANNER = {
             },
             'none',
           )
-          return { index, changed }
+          return { index, changed, mark }
         },
         more: (lane, { index }) => index + 1 < lane.length,
         pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
         reasonOf: refusalSentence,
-        onAnswer: (lane, { index, changed }) => {
-          const row = lane[index]
-          const mark = pending.get(row)
+        onAnswer: (lane, { index, changed, mark }) => {
           if (mark) settleInboxMarks([mark], changed)
-          pending.delete(row)
           bulk = {
             ...bulk,
+            displayed: displayed(),
             done: bulk.done + Number(changed),
             seatsDone: bulk.seatsDone + Number(index === lane.length - 1),
           }
@@ -15115,9 +15134,10 @@ export const PLANNER = {
         },
       })
       if (!ran) return
+      const total = displayed()
       clearPending()
-      const left = targets.length - bulk.done
-      setInboxBulk({ ...bulk, state: left ? 'stopped' : 'finished' })
+      const left = total - bulk.done
+      setInboxBulk({ ...bulk, displayed: total, state: left ? 'stopped' : 'finished' })
       const key = 'inbox-displayed'
       dropStopToast(key)
       const result = `${action === 'read' ? 'Marked' : 'Removed'} ${bulk.done} notification${bulk.done === 1 ? '' : 's'}${action === 'read' ? ' as read' : ''}.`
@@ -15126,7 +15146,7 @@ export const PLANNER = {
           key,
           `${result} ${left} left unchanged. ${ran.stops[0]?.reason ?? 'The notifications changed while saving.'}`,
         )
-      else if (long) toast(result, 'success')
+      else if (long && bulk.done) toast(result, 'success')
     } catch (fault) {
       if (!live()) return
       clearPending()
@@ -17338,6 +17358,7 @@ export function disposeDemoStore() {
   // a bulk Inbox action, and the notice it waits on, end with the store,
   // and a press in the next demo waits on none of this demo's writes
   asking = null
+  countDisplayed = null
   displayedAnswer?.(false)
   noticeAnswer?.(false)
   noticeAnswer = null

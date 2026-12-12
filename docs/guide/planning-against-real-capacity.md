@@ -234,6 +234,8 @@ On wide screens, the bar above the meeting shows the scope, today's date
 and up to five portraits. Choose the **+** count beside the portraits to
 see the other names. When you select someone from that list, their
 portrait takes the fifth spot and the person it replaces moves into the list.
+Selecting an agent brings that agent's tasks into view. When you reach the
+shared **Agents** page with **Next**, no individual agent is selected.
 
 **The team summary** shows how many tasks are overdue, projected to miss
 their due date, behind plan, blocked and paused, plus upcoming milestones.

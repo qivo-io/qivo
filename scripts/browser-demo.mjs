@@ -191,7 +191,14 @@ export async function openSyncParticipant(page, id) {
   if (await portrait.isVisible()) return portrait.click()
   await more.click()
   const menu = page.getByRole('dialog', { name: 'More participants' })
-  await menu.locator(jump).click()
+  const entry = menu.locator(jump)
+  await entry.or(portrait).first().waitFor()
+  if (await portrait.isVisible()) {
+    if (await menu.isVisible()) await page.keyboard.press('Escape')
+    await menu.waitFor({ state: 'detached' })
+    return portrait.click()
+  }
+  await entry.click()
   await menu.waitFor({ state: 'detached' })
 }
 

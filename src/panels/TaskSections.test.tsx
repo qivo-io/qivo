@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { getFunctionName } from 'convex/server'
 import { act, Profiler, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -7,6 +8,7 @@ import { LIMITS } from '../../convex/lib/limits'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { MOBILE_QUERY } from '../lib/useMobile'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
+import { Appearance } from '../views/appearanceStandIn.setup'
 
 /* The task window's Subtasks, Linked tasks and Attachments on the real
    store, each from its own answer (convex/taskWindow.ts task, links and
@@ -884,6 +886,7 @@ describe("the task window's sections", { timeout: 20_000 }, () => {
 describe('which windows load the sections', { timeout: 20_000 }, () => {
   async function openInbox() {
     const { Inbox } = await import('./Inbox')
+    const appearance = await import('../lib/appearanceContext')
     const { usePlannerVersion } = await import('../store/usePlannerVersion')
     function InboxHost() {
       usePlannerVersion()
@@ -901,7 +904,9 @@ describe('which windows load the sections', { timeout: 20_000 }, () => {
     await act(async () =>
       root.render(
         <TooltipProvider>
-          <InboxHost />
+          <Appearance context={appearance}>
+            <InboxHost />
+          </Appearance>
         </TooltipProvider>,
       ),
     )

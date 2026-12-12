@@ -6,15 +6,16 @@ import { Icon, MenuDivider, MenuItem, Popover } from '../components/qivo'
 import { Button } from '../components/ui/button'
 import { DropdownChevron } from '../components/ui/select'
 import { WorkspaceBar } from '../components/WorkspaceShell'
+import { KIND_LABELS } from '../lib/inboxPage'
 import type { BulkAction } from '../store/inboxBulk'
 import type { AppearancePreferences } from '../store/planner'
 
 export type InboxChoices = NonNullable<AppearancePreferences['inbox_filters']>
 const toggles = [
   ['unread', 'Unread'],
-  ['mention', 'Mentions'],
-  ['change', 'Changes'],
-  ['comment', 'Comment'],
+  ['mention', KIND_LABELS.mention],
+  ['change', KIND_LABELS.change],
+  ['comment', KIND_LABELS.comment],
 ] as const
 
 export function InboxToolbar({

@@ -271,7 +271,7 @@ type PairChanges = {
 /** The message writes of one writer, made through it so that flush can keep
  * their inbox_items rows. Every insert, patch and delete of a message goes
  * through one, except the teardowns, which delete the items after the
- * messages, and profile removal's patch of actor_id, which no item reads.
+ * messages.
  * The writer calls flush once after its last write; the Northstar seed
  * shares one between the notices of a transaction (NotifyPreload.items)
  * and flushes it once. It reads each recipient's build state once, and

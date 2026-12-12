@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { getFunctionName } from 'convex/server'
 import { act, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -6,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { MOBILE_QUERY } from '../lib/useMobile'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
+import { Appearance } from '../views/appearanceStandIn.setup'
 
 /* Where keyboard focus goes in the Inbox when a row leaves the list: after
    the pane's Archive or delete window takes its task away, after a row's
@@ -123,6 +125,7 @@ async function openInbox(
   await store.initStore()
   const handle = (n: number) => store.P.openTask(uuids[n], store.P.homeOrg, null)
   const { Inbox } = await import('./Inbox')
+  const appearance = await import('../lib/appearanceContext')
   const { NewProjectModal } = await import('./Modals')
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
   const { WorkspaceShell } = await import('../components/WorkspaceShell')
@@ -169,7 +172,9 @@ async function openInbox(
   await act(async () =>
     root.render(
       <TooltipProvider>
-        <WorkspaceShell header={null}>{kept ? <KeptHost /> : <InboxHost />}</WorkspaceShell>
+        <Appearance context={appearance}>
+          <WorkspaceShell header={null}>{kept ? <KeptHost /> : <InboxHost />}</WorkspaceShell>
+        </Appearance>
       </TooltipProvider>,
     ),
   )
@@ -815,8 +820,9 @@ describe("The Inbox's task when the screen's width crosses a phone's", { timeout
     const removeAction = document.querySelector<HTMLButtonElement>(
       '[data-displayed-action="remove"]',
     )
-    expect(removeAction).toBeTruthy()
+    await act(async () => vi.waitFor(() => expect(removeAction?.disabled).toBe(false)))
     await act(async () => removeAction?.focus())
+    expect(document.activeElement).toBe(removeAction)
     await resize(true)
     expect(document.activeElement).toBe(back())
     expect(removeAction?.isConnected).toBe(false)

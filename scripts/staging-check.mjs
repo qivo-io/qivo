@@ -8676,11 +8676,7 @@ async function hiddenTaskWindowCheck() {
     } finally {
       app.off('websocket', record)
       await setHidden(false).catch(() => {})
-      try {
-        await removeInboxRow(app, t0)
-      } catch (e) {
-        console.error(`${HIDDEN_TASK_WINDOW_STEP}: could not clean up Nora's Inbox:`, e)
-      }
+      await removeInboxRow(app, t0)
     }
   })
 }
@@ -8834,20 +8830,35 @@ async function inboxListCheck() {
       const read = await fromMenu(byText('Mark as read'), 'messages:readItem')
       expect(Number.isFinite(read.through), 'Mark as read sent no cutoff')
       await fromMenu(byText('Mark as unread'), 'messages:unreadItem')
+      const beforeSnooze = Date.now()
       const snooze = await fromMenu(
         (menu) => menu.locator(`[${m.snoozeGo}]`).first(),
         'messages:snoozeItem',
       )
       expect(typeof snooze.until === 'string', 'Snooze sent no return time')
+      const returns = Date.parse(snooze.until)
+      expect(
+        returns >= beforeSnooze + 3_600_000 && returns <= Date.now() + 3_600_000,
+        'Snooze did not send one hour',
+      )
       expect(await until(async () => (await row.count()) === 0, 30_000), 'the snoozed row stayed')
       const snoozed = app.locator(`[${m.snoozed}]`)
       eq(await snoozed.getAttribute('aria-expanded'), 'false', 'Snoozed before opening')
+      const opening = Date.now()
       await snoozed.click()
       const reminder = app.locator(`[${m.snoozedList}] ${selector}`)
       const remaining = reminder.locator(`[${m.until}]`)
       await remaining.waitFor({ timeout: 60_000 })
       eq(await snoozed.getAttribute('aria-expanded'), 'true', 'Snoozed after opening')
-      eq((await remaining.textContent()).trim(), '1h', "the snoozed row's remaining time")
+      const label = (await remaining.textContent()).trim()
+      const minutes =
+        label === '1h' ? 60 : /^[1-5]?\dm$/.test(label) ? Number.parseInt(label, 10) : 0
+      expect(
+        minutes > 0 &&
+          minutes >= Math.ceil((returns - Date.now()) / 60_000) &&
+          minutes <= Math.ceil((returns - opening) / 60_000),
+        `the snoozed row's remaining time was ${label}`,
+      )
       const woke = await fromMenu(
         (menu) => menu.locator(`[${m.unsnooze}]`),
         'messages:snoozeItem',

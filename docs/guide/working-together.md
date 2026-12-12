@@ -314,18 +314,19 @@ reached with a plus, such as **12+**. Read state follows you across devices.
 **Finding messages on desktop.** Use the bar above the Inbox to choose
 **Newest first** (the default) or **Oldest first** and filter the list.
 
-- **Mentions**, **Changes** and **Comment** start on. A task matches if it
-  has at least one message of a type you leave on. For example, **Mentions**
-  still finds a task if a comment came after the mention. Turn all three
-  off to hide every row in the main list.
+- **Mentions**, **Changes** and **Comment** start on. A task matches if your
+  Inbox still holds at least one message of a type you leave on. Turn all
+  three off to hide every row in the main list.
 - **Unread** starts off. Turn it on to narrow the results to tasks with
   at least one unread message.
 - **Search** checks task titles, task IDs, project names, message authors
   and summaries once you pause typing. You can enter up to 200 characters
   ([Limits](./limits.md)).
 
-Qivo saves the sort order and all four switches with your account. Search
-text is temporary. **Snoozed** has a separate list at the bottom left.
+Qivo saves the sort order and all four switches with your account. If the
+settings fail to load, choose **Try again**. Search text stays while the
+Inbox is loaded and clears on reload. **Snoozed** has a separate list at
+the bottom left.
 
 On desktop, selecting a row opens the task's discussion pane. The pane
 shows when it's loading the task from the server or can't open it. Click
@@ -410,8 +411,10 @@ changes on those tasks. Tasks, their comments and open drafts stay intact.
 
 If the action takes several steps, Qivo asks you to confirm and keep it open.
 You have six seconds to choose **Undo** before Qivo saves, or you can
-choose **Save now**. If a notification changes before Qivo saves it, Qivo
-skips that row and tells you how many it left unchanged.
+choose **Save now**. If you act on a row yourself during those six seconds,
+your choice takes precedence and the count drops. If that was the last
+row, the page action ends. If a notification changes elsewhere before
+Qivo saves it, Qivo skips that row and tells you how many it left unchanged.
 
 **Phone actions.** The toolbar and the list's menu
 offer two actions across all your organizations, even outside the current
@@ -445,8 +448,8 @@ Changes already saved stay in effect.
 Snoozing marks the task's messages unread, hides the row across your devices
 and removes it from the badge count.
 
-On desktop, open **Snoozed** at the bottom left to see each reminder and
-how long until it returns. A **+** after the count means there may be more.
+On desktop, open **Snoozed** at the bottom left to see when each snoozed
+notification returns. A **+** after the count means there may be more.
 This list has its own pages and ignores the main list's search, filters
 and sort order. It starts collapsed each time you open the Inbox. On a
 phone, open the filter menu and choose **Show snoozed**.

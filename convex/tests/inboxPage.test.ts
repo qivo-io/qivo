@@ -678,6 +678,26 @@ describe('actions on displayed Inbox groups', () => {
     expect(await drift(t)).toEqual([])
   })
 
+  it('skips a displayed group after profile removal clears a message author', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const guest = as(t, f.guest)
+    await plantGroups(t, f.guest, 2, () => f.sub.id, {
+      sent: (i) => [{ minute: i, actor: i ? f.user.id : f.admin.id }],
+    })
+    const [changed, untouched] = (await pageOf(t, f.guest)).rows.map(displayed)
+    await as(t, f.admin).mutation(api.profiles.remove, { org_id: f.org.id, id: f.user.id })
+    await runSteps(t)
+    const remove = (args: typeof changed) =>
+      guest.mutation(api.messages.actOnDisplayed, { ...args, action: 'remove' })
+    expect(await remove(changed)).toBe(false)
+    expect(await remove(untouched)).toBe(true)
+    expect((await pageOf(t, f.guest)).rows).toMatchObject([
+      { issue_id: changed.issue_id, unread_count: 1, latest: { actor_id: null } },
+    ])
+    expect(await drift(t)).toEqual([])
+  })
+
   it('rechecks access before acting on a displayed task', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)

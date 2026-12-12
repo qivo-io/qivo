@@ -1,9 +1,11 @@
 /* The pieces of Team sync's person-by-person walk (src/views/TeamSync.tsx,
    deviation #316). Their data hooks read `data-sync-*`, which
    scripts/smoke.mjs, scripts/phone-layout-smoke.mjs and the tests select. */
+import { useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { DropdownChevron } from '@/components/ui/select'
+import { restoreFocus } from '@/lib/focusVisibility'
 import { useFieldUnsaved } from '@/lib/leaveGuard'
 import { remainingPatchFromInput, remainingValue } from '@/lib/remaining'
 import type { SyncUser } from '@/lib/teamSync'
@@ -43,6 +45,15 @@ export function WalkRail({
     more.splice(index, 1)
     more.unshift(people[BAR_PORTRAITS - 1])
   }
+  const rail = useRef<HTMLDivElement>(null)
+  const focused = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (!inBar || !focused.current || focused.current.isConnected) return
+    focused.current = null
+    if (document.activeElement !== document.body) return
+    const buttons = rail.current?.querySelectorAll('button')
+    restoreFocus(buttons?.item(buttons.length - 1))
+  })
   const portrait = (id: string) => (
     <span className="relative grid size-8 shrink-0 place-items-center">
       <Avatar id={id} size={28} />
@@ -58,6 +69,13 @@ export function WalkRail({
   )
   return (
     <div
+      ref={rail}
+      onFocus={(event) => {
+        focused.current = event.target
+      }}
+      onBlur={(event) => {
+        if (document.activeElement !== event.target) focused.current = null
+      }}
       {...hook('rail')}
       className={cn(
         'flex items-center',
@@ -88,7 +106,7 @@ export function WalkRail({
           title={u.name}
           aria-label={`Open ${u.name}'s page`}
           aria-current={
-            u.id === current || (current === 'agents' && u.isAgent) ? 'true' : undefined
+            u.id === current || (!inBar && current === 'agents' && u.isAgent) ? 'true' : undefined
           }
           className={cn(
             'size-8 shrink-0 cursor-pointer rounded-sm border-none bg-transparent p-0 aria-[current=true]:shadow-[0_0_0_2px_var(--primary)]',

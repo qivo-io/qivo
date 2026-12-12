@@ -273,7 +273,8 @@ Some parts of a page close when you leave it:
 
 - The Inbox closes the task in its pane and comes back to its list with
   **Snoozed** collapsed. Your desktop filters and sort order follow your
-  account. The search text is temporary.
+  account. The search text stays while the Inbox is loaded and clears on
+  reload.
 - Team sync's last **Done** ends the meeting, so the next one starts on its
   first step ([Team sync](./planning-against-real-capacity.md#team-sync)).
 - The phone's full-screen Roadmap timeline closes, and the Roadmap comes back

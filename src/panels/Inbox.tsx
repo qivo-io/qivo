@@ -65,6 +65,7 @@ import {
   inboxArgs,
   inboxBatch,
   inboxWords,
+  KIND_LABELS,
   maySnooze,
   notReadyLine,
   UNCHECKED_LINE,
@@ -180,11 +181,6 @@ function SnoozeRow({
 /* A start of nothing unread, which the pop-out opens with. */
 const NO_UNREAD: UnreadStart = { ts: null, change: false }
 
-const KIND_LABELS: Record<string, string> = {
-  mention: 'Mentions',
-  comment: 'Comments',
-  change: 'Changes',
-}
 const KIND_ICONS: Record<string, string> = {
   mention: 'user',
   comment: 'comment',
@@ -429,12 +425,29 @@ const rowTask = (row: InboxRowVM): string => P.openTask(row.uuid, row.org, row.n
 /** The organization `org` as the notes name it. */
 const orgName = (org: string) => P.orgs.find((o) => o.id === org)?.name ?? 'an organization'
 
+function usePageTop(
+  list: React.RefObject<HTMLDivElement | null>,
+  starts: readonly (string | null)[],
+) {
+  const at = `${starts.length}:${String(starts[starts.length - 1])}`
+  const shown = useRef(at)
+  useLayoutEffect(() => {
+    if (shown.current === at) return
+    shown.current = at
+    if (list.current) list.current.scrollTop = 0
+  }, [at, list])
+}
+
 export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadmap }) {
   const mobile = useMobile()
   const listScrollRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const actionsRef = useRef<HTMLButtonElement>(null)
   const appearance = useAppearance()
+  const hasChoices = mobile || appearance.preferences !== null
+  const canSave =
+    appearance.preferencesState === 'ok' && appearance.preferencesCurrent && hasChoices
+  const filtersFailed = !mobile && appearance.preferencesState === 'failed'
   const [saving, setSaving] = useState<InboxChoices | null>(null)
   const choices = saving ?? appearance.preferences?.inbox_filters ?? INITIAL_CHOICES
   const saveChoices = (next: InboxChoices) => {
@@ -491,7 +504,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     search: settled,
   }
   const page = usePagedPages<InboxPageAnswer, InboxPageRow>({
-    key: noKinds ? null : JSON.stringify(inboxArgs(filters, null)),
+    key: !hasChoices || noKinds ? null : JSON.stringify(inboxArgs(filters, null)),
     query: api.inbox.page,
     args: (after) => inboxArgs(filters, after),
     batch: inboxBatch,
@@ -514,6 +527,8 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
   })
   const toggleRef = useRef<HTMLButtonElement>(null)
   const remindersRef = useRef<HTMLDivElement>(null)
+  usePageTop(remindersRef, reminders.starts)
+  usePageTop(listScrollRef, page.starts)
   const moveReminders = useMoveFocus(
     reminders,
     'snoozed-page',
@@ -547,22 +562,17 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           ? `${sleeping.length}+`
           : '…'
         : sleeping.length
-  // A settled mark ends once the page shows an answer that is current
-  // after it settled, which holds the write, so the row shows as the
-  // server keeps it. A page that waits for a fresh answer, as after a
-  // hidden tab, a kept Inbox shown again or a reconnect, keeps the marks.
-  // An Inbox mounted afresh reads afresh, so it ends those settled before.
-  const settledMarks =
-    (noKinds || page.current || page.phase === 'failed') &&
-    (mobile || reminders.current || reminders.phase === 'failed')
-      ? [...marks.values()].filter((mark) => mark.settled)
-      : []
   useEffect(() => {
-    if (settledMarks.length) P.endInboxMarks(settledMarks)
+    if (!marks.size) return
+    const cached = new Set(
+      [page, reminders].flatMap((list) =>
+        list.current ? [] : list.rows.map((row) => inboxMarkKey(row.org_id, row.issue_id)),
+      ),
+    )
+    P.endInboxMarks(
+      [...marks].flatMap(([key, mark]) => (mark.settled && !cached.has(key) ? [mark] : [])),
+    )
   })
-  useLayoutEffect(() => {
-    if (page.phase === 'first') P.endInboxMarks([...P.inboxMarks.values()])
-  }, [])
 
   // a search or a filter that narrows the list, which pageEnd answers
   // `none` for; Show snoozed widens it
@@ -595,7 +605,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     filtered,
     empty:
       !mobile && (reminders.hasPrevious || !reminders.answer || maySnooze(reminders.answer))
-        ? 'No messages to show. Open Snoozed to see reminders.'
+        ? 'No messages to show. Check Snoozed below.'
         : emptyLine({
             snoozed: asksSnoozed && snoozedMay,
             hint: noProject ? noProjectsHint() : null,
@@ -622,14 +632,6 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     () =>
       searchRef.current ?? listScrollRef.current?.querySelector<HTMLElement>('[data-inbox-empty]'),
   )
-  // a page move shows the new page from its top
-  const at = `${page.starts.length}:${String(page.starts[page.starts.length - 1])}`
-  const shownAt = useRef(at)
-  useLayoutEffect(() => {
-    if (shownAt.current === at) return
-    shownAt.current = at
-    if (listScrollRef.current) listScrollRef.current.scrollTop = 0
-  }, [at])
 
   /** The rows on screen at a bulk press, which its marks follow. */
   const shownRows = () =>
@@ -643,6 +645,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     }))
   const ready =
     !bulkRuns &&
+    canSave &&
     (noKinds || page.current) &&
     !tooLong &&
     typed === settled &&
@@ -820,7 +823,6 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
   // that returns unread (P.readOnOpen).
   const selectNow = (row: InboxRowVM) => {
     queueScrollTop.current = listScrollRef.current?.scrollTop || 0
-    // the list as it shows now, which a read row leaves under Unread only
     paneRows.current = { id: row.key, ids: rows.map((x) => x.key) }
     showTask(rowTask(row))
   }
@@ -923,18 +925,16 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
   // action's paint shows. The notice's close gives focus back itself.
   const bulkState = bulk?.state
   const bulkWas = useRef(bulkState)
-  const undoRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (bulkState !== 'undo') return
-    const buttons = undoRef.current
+  const undoRef = useCallback((buttons: HTMLDivElement | null) => {
+    if (!buttons) return
     return () => {
-      if (buttons?.contains(document.activeElement))
+      if (buttons.contains(document.activeElement))
         (
           actionsRef.current ??
-          listScrollRef.current?.querySelector<HTMLElement>('.inbox-message-open')
+          buttons.closest('[data-inbox]')?.querySelector<HTMLElement>('[data-inbox-filter]')
         )?.focus()
     }
-  }, [bulkState])
+  }, [])
   useEffect(() => {
     const was = bulkWas.current
     bulkWas.current = bulkState
@@ -1071,7 +1071,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                     <MenuDivider />
                     <MenuItem active={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>
                       <Icon name="dot" size={13} />
-                      Unread only
+                      Unread
                     </MenuItem>
                     <MenuItem
                       data-inbox-show-snoozed
@@ -1114,7 +1114,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
         {!mobile && (
           <InboxToolbar
             choices={choices}
-            save={appearance.preferencesCurrent ? saveChoices : undefined}
+            save={canSave ? saveChoices : undefined}
             search={search}
             setSearch={setSearch}
             searchRef={searchRef}
@@ -1133,6 +1133,21 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           />
         )}
         {!mobile && bulkProgress}
+        {filtersFailed && (
+          <div className="flex items-center justify-between gap-2 px-4 pt-3 text-sm" role="status">
+            Couldn't load your Inbox filters.
+            <Button
+              type="button"
+              variant="quiet"
+              onClick={() => {
+                searchRef.current?.focus()
+                appearance.retryPreferences()
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
         {bulk?.state === 'undo' && (
           <div ref={undoRef} className="inbox-undo flex items-center gap-2" role="status">
             <span className="flex-1">
@@ -1165,9 +1180,13 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
         <div
           ref={listScrollRef}
           className="inbox-list-scroll"
-          data-inbox-page-state={noKinds ? 'ready' : state}
+          data-inbox-page-state={
+            filtersFailed && !hasChoices ? 'failed' : noKinds ? 'ready' : state
+          }
           aria-busy={
-            (!noKinds && (state === 'loading' || state === 'refreshing' || page.moving !== null)) ||
+            (!filtersFailed &&
+              !noKinds &&
+              (state === 'loading' || state === 'refreshing' || page.moving !== null)) ||
             undefined
           }
           onContextMenu={mobile ? (e) => openMenu(e) : undefined}
@@ -1200,7 +1219,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
             tabIndex={emptyEnd ? -1 : undefined}
             className="inbox-page-fold [padding:4px_10px_10px] outline-none"
           >
-            {noKinds ? (
+            {filtersFailed && !hasChoices ? null : noKinds ? (
               <p className="text-sm text-text-2">
                 Turn on Mentions, Changes or Comment to see notifications.
               </p>

@@ -26,7 +26,12 @@ export function Appearance({
         }
   return (
     <context.AppearanceContext.Provider
-      value={{ ...base, preferences, preferencesState: preferences ? 'ok' : 'loading' }}
+      value={{
+        ...base,
+        preferences,
+        preferencesState: preferences ? 'ok' : 'loading',
+        preferencesCurrent: preferences !== null,
+      }}
     >
       {children}
     </context.AppearanceContext.Provider>

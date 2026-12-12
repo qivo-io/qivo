@@ -459,10 +459,10 @@ export function TeamSync({
   const reviewed = useReviewed()
   const [prompt, setPrompt] = useState<string | null>(null)
   const [openAgents, setOpenAgents] = useState(() => new Set<string>())
-  const [pickedAgent, setPickedAgent] = useState<string | null>(null)
+  const [pickedAgent, setPickedAgent] = useState<{ id: string } | null>(null)
   const pickAgent = (id: string) => {
     setOpenAgents((s) => new Set(s).add(id))
-    setPickedAgent(id)
+    setPickedAgent({ id })
   }
   const [laterOpen, setLaterOpen] = useState(() => new Set<string>())
   // the scope of each card on the page, with its task and section's person
@@ -596,12 +596,18 @@ export function TeamSync({
     if (meeting.shows) shown.current = { step, idx, scope: scopeKey }
   })
   const scrolledFor = useRef<string | null>(null)
+  const picked = inBar && step === 'agents' ? pickedAgent : null
   useLayoutEffect(() => {
     const at = `${scopeKey}\n${step}`
-    if (scrolledFor.current === at) return
+    if (picked) {
+      scroller.current
+        ?.querySelector(`[data-sync-agent="${picked.id}"]`)
+        ?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    } else if (scrolledFor.current !== at) {
+      scroller.current?.scrollTo({ top: 0, behavior: 'instant' })
+    }
     scrolledFor.current = at
-    scroller.current?.scrollTo({ top: 0, behavior: 'instant' })
-  }, [step, scopeKey])
+  }, [step, scopeKey, picked])
   // correct a step the walk cannot show, in place (App replaces the URL);
   // only once a current ok answer for the scope came, so a deep link to a
   // person keeps its step while the meeting loads. The scope is never
@@ -616,7 +622,10 @@ export function TeamSync({
   const go = (next: string) => {
     flushWalkInput()
     setPrompt(null)
-    onPlace({ scope: scopeKey, step: next })
+    const isAgent = agents.some((agent) => agent.id === next)
+    if (isAgent) pickAgent(next)
+    else setPickedAgent(null)
+    onPlace({ scope: scopeKey, step: isAgent ? 'agents' : next })
   }
   /* Another scope keeps the step (the phone's own page included), and asks
      about every card that holds unsent text, as the new scope's walk is not
@@ -625,12 +634,6 @@ export function TeamSync({
     flushWalkInput()
     setPrompt(null)
     onPlace({ scope: key, step: meeting.shows ? step : place.step }, [...cards.keys()])
-  }
-  const pick = (id: string) => {
-    if (agents.some((u) => u.id === id)) {
-      pickAgent(id)
-      go('agents')
-    } else go(id)
   }
   const close = () => {
     flushWalkInput()
@@ -686,10 +689,6 @@ export function TeamSync({
   // the scope the menu names: none where the page asks to choose
   const named = meeting.state !== 'choose' && meeting.state !== 'unavailable'
 
-  const current =
-    inBar && step === 'agents'
-      ? (agents.find((agent) => agent.id === pickedAgent) ?? agents[0]).id
-      : step
   const controls = (
     <>
       <SyncScopeMenu scope={scope} named={named} onPick={pickScope} inBar={inBar} />
@@ -707,10 +706,10 @@ export function TeamSync({
           {inBar ? <span className="workspace-bar-divider" /> : <div className="flex-1" />}
           <WalkRail
             people={[...humans, ...agents]}
-            current={current}
+            current={picked?.id ?? step}
             inBar={inBar}
             allDone={allDone}
-            onPick={pick}
+            onPick={go}
             className={cn(mobile && 'w-full flex-nowrap justify-start overflow-x-auto p-0.5')}
           />
         </>

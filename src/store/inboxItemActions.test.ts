@@ -213,6 +213,52 @@ describe('an Inbox row action', () => {
   })
 })
 
+const displayedRow = (task: string) => ({
+  org: org(),
+  task,
+  through: 100,
+  read: false,
+  snoozed: false,
+  revision: task,
+})
+
+it('ends the undo window when the last queued row is marked unread', async () => {
+  const row = displayedRow('task-a')
+  const done = P().actOnDisplayed('read', [row])
+  expect(P().inboxBulk?.state).toBe('undo')
+  P().unreadItem(row)
+  answer(0)
+  await settle()
+  expect(P().inboxBulk).toBeNull()
+  await done
+  expect(sent.map(({ name }) => name)).toEqual(['messages:unreadItem'])
+  expect(showToast).not.toHaveBeenCalled()
+})
+
+it('keeps a row marked unread while an earlier row of the page is saving', async () => {
+  const rows = [displayedRow('task-a'), displayedRow('task-b')]
+  const unhost = P().hostInboxNotice({ prepare: () => true })
+  const done = P().actOnDisplayed('read', rows)
+  P().answerInboxNotice(true)
+  await settle()
+  P().finishDisplayed(true)
+  await settle()
+  P().unreadItem(rows[1])
+  expect(P().inboxBulk).toMatchObject({ state: 'running', displayed: 1, done: 0 })
+  answer(1)
+  await settle()
+  sent[0].resolve(true)
+  await settle()
+  expect(sent.map(({ name, args }) => [name, args.issue_id])).toEqual([
+    ['messages:actOnDisplayed', 'task-a'],
+    ['messages:unreadItem', 'task-b'],
+  ])
+  await done
+  unhost()
+  expect(P().inboxBulk).toMatchObject({ state: 'finished', displayed: 1, done: 1 })
+  expect(showToast.mock.calls).toEqual([['Marked 1 notification as read.', 'success']])
+})
+
 describe("the hold on the watched task's read on open", () => {
   /* Watches task-a's thread, as its window does, and waits for its inbox
      item. */
