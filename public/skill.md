@@ -70,8 +70,10 @@ whether billing has paused changes, and what this credential may do:
   `read` when it can only read. Do not plan changes with a read-only
   credential. If the work needs changes, check `credential.kind` and tell
   the person what you need.
-  - For `oauth`, have the client request `qivo:read` and `qivo:write`. Ask
-    the person to approve a new connection with **Allow changes** on.
+  - For `oauth`, have the client request `qivo:read` and `qivo:write`. If
+    authorization rejects `qivo:write` with `invalid_scope`, have the client
+    register again with both scopes and restart authorization. Ask the
+    person to approve a new connection with **Allow changes** on.
   - For `personal_token`, ask the person to create a new token with
     **Allow changes** on. A token's access and optional expiry are fixed
     when the person creates it.
