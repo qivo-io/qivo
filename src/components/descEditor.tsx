@@ -75,7 +75,7 @@ import { descBlocks, outdent } from './descBlocks'
 import type { PMNode } from './descDoc'
 import { astToDoc, docToAst } from './descDoc'
 import { descImage, filterPastedImages } from './descImage'
-import { clipboardHTML, clipboardText, keepMarkdownBlocks } from './descPaste'
+import { clipboardHTML, clipboardText, pastedContent } from './descPaste'
 import { toast } from './imgActions'
 import { InlineImageBody } from './inlineImage'
 import { Markdown } from './markdown'
@@ -688,7 +688,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           // att: first (descImage.ts). Comment mode owns nothing: empty
           // baseline, so every image reference strips.
           const filtered = filterPastedImages(
-            plain ? keepMarkdownBlocks(slice, view.state.selection.$from) : slice,
+            pastedContent(slice, view.state.selection, plain),
             isComment ? '' : rawRef.current,
             isComment ? [] : sessionUploadsRef.current,
             shownAttachment,

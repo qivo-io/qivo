@@ -1,4 +1,13 @@
-import { Fragment, type Node as PMNode, type ResolvedPos, Slice } from '@tiptap/pm/model'
+import {
+  DOMParser,
+  Fragment,
+  type ParseOptions,
+  type Node as PMNode,
+  type ResolvedPos,
+  type Schema,
+  Slice,
+} from '@tiptap/pm/model'
+import type { Selection } from '@tiptap/pm/state'
 import { MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
 import { astToDoc } from './descDoc'
 
@@ -23,24 +32,46 @@ function spreadsheet(text: string): MdBlock | null {
   return { t: 'table', rows, align: rows[0].map(() => null) }
 }
 
+export function inList(context: ResolvedPos) {
+  return context.depth >= 3 && context.node(-2).type.isInGroup('list')
+}
+
+// ProseMirror fits clipboard siblings to the destination before handlePaste.
+// In a list it can turn a second paragraph into a bullet. Keep the document
+// wrapper until transformPasted, except for copies with their own slice data.
+class ClipboardParser extends DOMParser {
+  override parseSlice(dom: Node, options: ParseOptions = {}) {
+    if (
+      !options.context ||
+      !inList(options.context) ||
+      (dom instanceof Element && dom.querySelector('[data-pm-slice]'))
+    )
+      return super.parseSlice(dom, options)
+    return new Slice(Fragment.from(this.parse(dom, options)), 1, 1)
+  }
+}
+
+export function clipboardParser(schema: Schema) {
+  return new ClipboardParser(schema, DOMParser.fromSchema(schema).rules)
+}
+
 export function clipboardText(text: string, context: ResolvedPos): Slice {
   const schema = context.doc.type.schema
-  const inList = context.depth >= 2 && context.node(-2).type.isInGroup('list')
   const table = spreadsheet(text)
   const blocks = table ? [table] : parseMd(text)
   const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
   if (!blocks.length || paragraph?.children.every((node) => node.t === 'text')) {
     const lines = text.split(/[\r\n]+/)
-    const plain = inList ? [lines.filter((line) => line.trim()).join(' ') || lines.join('')] : lines
+    const plain = inList(context)
+      ? [lines.filter((line) => line.trim()).join(' ') || lines.join('')]
+      : lines
     const paragraphs = plain.map((line) =>
       schema.nodes.paragraph.create(null, line ? schema.text(line, context.marks()) : null),
     )
     return new Slice(Fragment.fromArray(paragraphs), 1, 1)
   }
   const doc = schema.nodeFromJSON(astToDoc(blocks))
-  // Keep the document wrapper until transformPasted. Otherwise ProseMirror
-  // can fit a second paragraph into a list item by turning it into a bullet.
-  if (doc.childCount > 1 && inList) return new Slice(Fragment.from(doc), 1, 1)
+  if (inList(context)) return new Slice(Fragment.from(doc), 1, 1)
   return paragraph ? new Slice(doc.content, 1, 1) : new Slice(doc.content, 0, 0)
 }
 
@@ -51,22 +82,80 @@ export function isSingleLineParagraph(node: PMNode) {
   )
 }
 
-// ProseMirror reopens the edges after clipboardTextParser. In a list item,
-// the nearest place for a block may be outside the item's paragraph.
-export function keepMarkdownBlocks(slice: Slice, context: ResolvedPos): Slice {
+export function listAttrsAt(list: PMNode, index: number) {
+  return list.type.name === 'orderedList'
+    ? { ...list.attrs, start: list.attrs.start + index }
+    : list.attrs
+}
+
+// A selection can start below a parent or end in a section title. Keep
+// the selected blocks without creating a blank label or an empty section.
+function completeBlocks(content: Fragment, schema: Schema): PMNode[] {
+  const result: PMNode[] = []
+  content.forEach((block) => {
+    if (block.type === schema.nodes.details) {
+      const last = block.lastChild
+      if (!last) return
+      if (last.type === schema.nodes.detailsSummary) {
+        result.push(schema.nodes.paragraph.create(null, last.content))
+        return
+      }
+      const body = completeBlocks(last.content, schema)
+      if (block.childCount === 1) {
+        result.push(...body)
+        return
+      }
+      block = block.copy(block.content.replaceChild(1, last.copy(Fragment.from(body))))
+    } else if (
+      block.type.isInGroup('list') &&
+      block.firstChild?.firstChild?.type.isInGroup('list')
+    ) {
+      result.push(...completeBlocks(block.firstChild.content, schema))
+      if (block.childCount === 1) return
+      block = block.type.create(listAttrsAt(block, 1), block.children.slice(1))
+    }
+    result.push(block)
+  })
+  return result
+}
+
+function copiedBlocks(slice: Slice, schema: Schema) {
+  const wrapper = slice.content.firstChild
+  if (wrapper?.type === schema.topNodeType) return wrapper.content
+
+  // Open ancestors shared by both ends describe where the copy came from.
+  // Stop at a branch so a list item's label stays with its children.
+  let blocks = slice.content
+  let inner = blocks
+  for (
+    let depth = Math.min(slice.openStart, slice.openEnd);
+    depth > 1 && inner.childCount === 1;
+    depth--
+  ) {
+    const node = inner.firstChild!
+    if (node.childCount !== 1 && node.type !== schema.nodes.detailsContent) break
+    inner = node.content
+    if (schema.topNodeType.validContent(inner)) blocks = inner
+  }
+  return Fragment.from(completeBlocks(blocks, schema))
+}
+
+export function pastedContent(slice: Slice, { $from, $to }: Selection, plain: boolean): Slice {
+  if (inList($from) || inList($to)) {
+    const blocks = copiedBlocks(slice, $from.doc.type.schema)
+    const first = blocks.firstChild
+    if (first?.isInline) return slice
+    return blocks.childCount === 1 && first && isSingleLineParagraph(first)
+      ? new Slice(blocks, 1, 1)
+      : new Slice(blocks, 0, 0)
+  }
   const { content, openStart, openEnd } = slice
+  if (!plain || (!openStart && !openEnd)) return slice
   const first = content.firstChild
-  if (first?.type === context.doc.type) return new Slice(first.content, 0, 0)
-  if (!openStart && !openEnd) return slice
-  const inList = context.depth >= 2 && context.node(-2).type.isInGroup('list')
-  if (inList && first?.isBlock)
-    return content.childCount === 1 && isSingleLineParagraph(first)
-      ? slice
-      : new Slice(content, 0, 0)
   if (content.childCount === 1 && first?.type.name === 'paragraph') return slice
-  if (context.depth) {
-    const index = context.index(-1)
-    if (!context.node(-1).canReplace(index, index, content)) return slice
+  if ($from.depth) {
+    const index = $from.index(-1)
+    if (!$from.node(-1).canReplace(index, index, content)) return slice
   }
   return new Slice(content, 0, 0)
 }

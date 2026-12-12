@@ -168,6 +168,31 @@ it('preserves the next numbered link when a pasted heading splits the list', asy
   expect(editorRef.current!.getText()).toBe(`401. Pay\n\n# Notes\n\nment\n\n402. ${link}`)
 })
 
+it('keeps a copied line break and formatting outside a numbered item after reopening', async () => {
+  const editor = await open('7. Plan\n8. Ship')
+  await act(async () => {
+    editor.commands.setTextSelection(paragraphStart(editor, 'Plan') + 4)
+    paste('Intro\nNext', '<p data-pm-slice="1 1 []"><strong>Intro</strong><br>Next</p>')
+  })
+  const saved = editorRef.current!.getText()
+  expect(saved).toBe('7. Plan\n\n**Intro**\nNext\n\n8. Ship')
+  await open(saved)
+  expect(container.querySelector('p > br')?.previousElementSibling?.textContent).toBe('Intro')
+})
+
+it('nests just the copied checklist without an empty copy of its parent', async () => {
+  const editor = await open('7. Plan\n  - [x] **Review**\n  - [ ] Test\n8. Ship')
+  await select(editor, 'Review', 'Test')
+  const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content())
+  await act(async () => {
+    editor.commands.setTextSelection(paragraphStart(editor, 'Ship') + 4)
+    paste(text, dom.innerHTML)
+  })
+  expect(editorRef.current!.getText()).toBe(
+    '7. Plan\n  - [x] **Review**\n  - [ ] Test\n8. Ship\n  - [x] **Review**\n  - [ ] Test',
+  )
+})
+
 it('keeps a pasted link destination even when its label is a domain', async () => {
   const editor = await open('See')
   await act(async () => {
@@ -222,6 +247,27 @@ it('replaces a selected line with a heading while keeping the next number', asyn
   expect(editorRef.current!.getText()).toBe('401. First\n\n# Title\n\n403. Third')
 })
 
+it('keeps unselected children when a heading replaces their parent', async () => {
+  const editor = await open('7. Plan\n  - [x] Review\n8. Ship')
+  await select(editor, 'Plan')
+  await act(async () => paste('# Title'))
+  expect(editorRef.current!.getText()).toBe('# Title\n\n- [x] Review\n\n8. Ship')
+})
+
+it('keeps both numbered fragments and the last item’s children across a block paste', async () => {
+  const editor = await open('7. **Start**\n8. Plan\n9. Finish\n  - [x] Review\n10. Ship')
+  await act(async () => {
+    editor.commands.setTextSelection({
+      from: paragraphStart(editor, 'Start') + 2,
+      to: paragraphStart(editor, 'Finish') + 3,
+    })
+    paste('Notes', '<h2>Notes</h2>')
+  })
+  expect(editorRef.current!.getText()).toBe(
+    '7. **St**\n\n## Notes\n\n9. ish\n  - [x] Review\n10. Ship',
+  )
+})
+
 it('keeps the end of a nested item before its siblings on a block paste', async () => {
   const editor = await open('7. Plan\n  - [x] Review\n  - [ ] Test\n8. Ship')
   await act(async () => {
@@ -234,6 +280,41 @@ it('keeps the end of a nested item before its siblings on a block paste', async 
     '7. Plan\n  - [x] Review\n  - [ ] Test\n\n# Notes\n\n8. Ship',
   )
 })
+
+it('keeps both ends and later numbers when pasting across nested items', async () => {
+  const before = '7. Start\n8. Plan\n  - Review\n  - Test\n9. Ship'
+  const editor = await open(before)
+  const from = paragraphStart(editor, 'Review') + 3
+  const to = paragraphStart(editor, 'Test') + 2
+  await act(async () => {
+    editor.commands.setTextSelection({ from: to, to: from })
+    paste('Intro\nNext')
+  })
+  expect(editorRef.current!.getText()).toBe(
+    '7. Start\n8. Plan\n  - Rev\n  - st\n\nIntro\nNext\n\n9. Ship',
+  )
+  expect(editor.state.selection.$from.nodeBefore?.text).toBe('Next')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+  expect(editor.state.selection).toMatchObject({ anchor: to, head: from })
+})
+
+it.each([
+  ['Plan', '', 'Intro', 'Review'],
+  ['Review', '<p><strong>Intro</strong></p><p>Other</p>', 'Plan', '**Intro**'],
+])(
+  'uses the first paragraph to replace the entire %s label and keeps checks and children',
+  async (item, html, parent, child) => {
+    const editor = await open('7. Plan\n  - [x] Review\n  - [ ] Test\n8. Ship')
+    await select(editor, item)
+    await act(async () => paste('Intro\n\nOther', html))
+    expect(editorRef.current!.getText()).toBe(
+      `7. ${parent}\n  - [x] ${child}\n  - [ ] Test\n\nOther\n\n8. Ship`,
+    )
+  },
+)
 
 it.each([
   ['Review', 0, 0, 'Plan', 'Review'],

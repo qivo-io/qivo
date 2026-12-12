@@ -13,17 +13,12 @@ import HorizontalRule from '@tiptap/extension-horizontal-rule'
 import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from '@tiptap/extension-list'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { closeHistory } from '@tiptap/pm/history'
-import {
-  Fragment,
-  NodeRange,
-  type NodeType,
-  type Node as PMNode,
-  type Slice,
-} from '@tiptap/pm/model'
+import { Fragment, NodeRange, type NodeType, type Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { canJoin, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
 import { MAX_DEPTH } from '../lib/md'
-import { isSingleLineParagraph } from './descPaste'
+import { pasteListBlocks } from './descListPaste'
+import { clipboardParser, listAttrsAt } from './descPaste'
 import { toast } from './imgActions'
 
 const Details = Node.create({
@@ -233,12 +228,6 @@ function selectedBlocks({ doc, selection: { from, to } }: Transaction, listType:
   return hasList || beforeNumbers ? { blocks, matching } : null
 }
 
-function listAttrsAt(list: PMNode, index: number) {
-  return list.type.name === 'orderedList'
-    ? { ...list.attrs, start: list.attrs.start + index }
-    : list.attrs
-}
-
 function splitListAt(tr: Transaction, pos: number) {
   const $pos = tr.doc.resolve(pos)
   const { parent } = $pos
@@ -399,60 +388,6 @@ export const outdent: Command = ({ tr }) => {
   return true
 }
 
-function pasteListBlocks(tr: Transaction, content: Fragment) {
-  const { $from, $to, empty } = tr.selection
-  let depth = $from.depth - 2
-  if (depth < 1 || !$from.node(depth).type.isInGroup('list') || !$from.sameParent($to)) return false
-  const first = content.firstChild
-  const paragraph = $from.parent.type
-  const atEnd = $to.pos === $to.end()
-  if (!first?.isBlock) return false
-  if (content.childCount === 1 && first.type.isInGroup('list') && atEnd && $from.parentOffset)
-    return false
-  while (depth > 2 && $from.node(depth - 2).type.isInGroup('list')) depth -= 2
-  const nested = depth < $from.depth - 2
-  const standalone = !nested && $from.node(-1).childCount === 1
-  const canMerge = standalone && isSingleLineParagraph(first)
-  closeHistory(tr)
-  if (standalone && !$from.parentOffset && atEnd && !canMerge) {
-    const range = $from.blockRange($to, (node) => node.type.isInGroup('list'))!
-    unwrapItems(tr, range)
-    const pos = tr.selection.$from.before()
-    tr.replaceWith(pos, tr.selection.$from.after(), content)
-    tr.setSelection(Selection.near(tr.doc.resolve(pos + content.size), -1))
-    return true
-  }
-
-  // An item holds one paragraph. A continuation can follow the pasted
-  // blocks only if it won't move past children or nested siblings.
-  const before = !nested && !$from.parentOffset && !atEnd && (empty || standalone)
-  const edge = before ? $from.before(depth + 1) : $from.after(depth + 1)
-  const merge = canMerge && !before && (!empty || !$from.parentOffset || !atEnd)
-  const split = standalone && !before && !atEnd
-  tr.replaceWith($from.pos, split ? $to.end() : $to.pos, merge ? first.content : Fragment.empty)
-  let blocks = merge ? content.cut(first.nodeSize) : content
-  let caret = blocks.size
-  if (split) {
-    const tail = $to.parent.content.cut($to.parentOffset)
-    const last = blocks.lastChild!
-    if (last.type === paragraph) {
-      caret = blocks.size - 1
-      blocks = blocks.replaceChild(blocks.childCount - 1, last.copy(last.content.append(tail)))
-    } else {
-      caret = blocks.size + 1
-      blocks = blocks.append(Fragment.from(paragraph.create(null, tail)))
-    }
-  }
-
-  const pos = tr.mapping.map(edge)
-  const atStart = before && !$from.index(depth)
-  if (!atStart) splitListAt(tr, pos)
-  const insert = atStart ? pos - 1 : pos + 1
-  tr.insert(insert, blocks)
-  tr.setSelection(Selection.near(tr.doc.resolve(insert + caret), -1))
-  return true
-}
-
 const item = {
   content: 'paragraph list*',
   addKeyboardShortcuts(this: { editor: Editor; name: string }) {
@@ -465,17 +400,11 @@ export const descBlocks = [
     name: 'listConversion',
     addCommands: () => ({ toggleList, sinkListItem }),
     addProseMirrorPlugins() {
-      const plainPastes = new WeakSet<Slice>()
       return [
         new Plugin({
           props: {
-            transformPasted(slice, _view, plain) {
-              // Paste as plain text can still have HTML on the clipboard.
-              if (plain && !slice.openStart && !slice.openEnd) plainPastes.add(slice)
-              return slice
-            },
+            clipboardParser: clipboardParser(this.editor.schema),
             handlePaste(view, _event, slice) {
-              if (!plainPastes.has(slice)) return false
               const tr = view.state.tr
               if (!pasteListBlocks(tr, slice.content)) return false
               view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))

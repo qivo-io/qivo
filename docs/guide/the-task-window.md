@@ -49,11 +49,17 @@ Click a link while editing to open, edit or remove it.
   with two spaces. Use `0.` to start at zero or start each line with
   `1.` for automatic numbering. A jump from `401.` to `403.` starts a
   new list at 403, so both numbers survive a save.
-- When you paste one line of plain text into a list item, Qivo ignores
-  line breaks at either end. Paste a Markdown list at the end of the
-  item's text to nest it. A heading, table, paragraph with line breaks
-  or several blocks pasted there go after the top-level item and its
+- When you paste a single line of plain text into a list item, Qivo
+  ignores blank lines around it. Paste a list at the end of an item's
+  text to nest it. A heading, table, paragraph with line breaks or
+  several blocks pasted there go after the top-level item and its
   children. The next item keeps its number.
+- To replace an item's text, select all of it. If you paste several
+  paragraphs and the first has no line breaks, it replaces the text and
+  keeps the item's checkbox and children. The remaining paragraphs go
+  after the top-level item and its children. If you replace the whole
+  text with a heading or a paragraph with line breaks, it replaces the
+  item itself. Its children move up one level.
 - **Insert → Divider** adds a horizontal line (`---`).
 - Write a task ID such as `QN-123` to link to that task in the same
   organization. The link appears when reading. Use inline code to show a
