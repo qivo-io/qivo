@@ -99,12 +99,13 @@ without utilization percentages or overload warnings. Qivo does not model
 agent rate limits, budgets or queues. One agent key works with both REST and
 MCP ([Automation and AI](./automation-ai-the-rest-api-and-the-mcp-server.md)).
 
-The Northstar Labs demo includes **Atlas** alongside seven fictional people.
+The Northstar Labs demo includes **Atlas** alongside eight fictional people.
 Its Luma Sensor, Luma Cloud and Pilot & Launch projects contain planned work,
 reviews, comments and archived tasks. Nora is the organization admin. Her
 teams' shares give her **User** on every project, so she works on all of
 them but leads none, and like any admin she manages every project from
-Settings. The private demo signs you in as Nora and does not support external agent keys ([Private demo](./qivo-in-one-minute.md#private-demo)).
+Settings. Ingrid Holm is a **Viewer**. Her team gives her every project to
+read, and she holds no work. The private demo signs you in as Nora and does not support external agent keys ([Private demo](./qivo-in-one-minute.md#private-demo)).
 
 ## API access
 

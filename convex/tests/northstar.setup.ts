@@ -3,7 +3,7 @@
  * same steps one a call, and the public demo a few a call with the sight
  * read up front, both through writeNorthstarStep), without the auth
  * component, the ownership receipt or scrypt. The organization and its
- * eight profiles are planted raw, each person carrying the fake login
+ * profiles are planted raw, each person carrying the fake login
  * `auth_<key>` so `t.withIdentity({ subject: 'auth_nora' })`
  * walks through the public doors as Nora. About a second per call — plant
  * once per test, never in a loop; the generic suites keep the tiny

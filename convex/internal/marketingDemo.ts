@@ -9,6 +9,7 @@ import { components, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { internalMutation, internalQuery } from '../_generated/server'
+import { markBillingMembershipChanged } from '../lib/billableUsers'
 import { byId } from '../lib/db'
 import { refuseProduction } from '../lib/deployment'
 import type { StoredTable } from '../lib/enums'
@@ -19,12 +20,11 @@ import { monthOf } from '../lib/usage'
 import { writeUsageRow } from '../model/billingUsage'
 import { pendingRemoval } from '../model/cascade'
 import {
+  isSampleAvatar,
   layoutHash,
   NORTHSTAR_COMMENTS,
   NORTHSTAR_STEPS,
   type NorthstarStep,
-  SAMPLE_AVATARS,
-  type SampleAvatar,
   writeNorthstarStep,
 } from '../model/demoSeed'
 import { releaseFile, storageIdInUse } from '../model/fileHolds'
@@ -32,6 +32,7 @@ import { wipeWorkStep } from '../model/orgDeletion'
 import { assertSlugAvailable, insertOrgRows, newOrgDefaults, setCounters } from '../model/orgs'
 import {
   assertMarketingAnchor,
+  type DemoPerson,
   MARKETING_DEMO,
   MARKETING_DEMO_VERSION,
   marketingId,
@@ -52,13 +53,10 @@ function site(expected: string): string {
   return expected
 }
 
-const isSampleAvatar = (key: string): key is SampleAvatar =>
-  (SAMPLE_AVATARS as readonly string[]).includes(key)
-
 /** The profile of Northstar person `p` as provisioning stores it, with its
  * reserved id and, for a person, its login `authId`. */
 async function seatRow(
-  p: (typeof MARKETING_DEMO.people)[number],
+  p: DemoPerson,
   orgId: string,
   now: string,
   authId: string | undefined,
@@ -115,7 +113,25 @@ async function receipt(ctx: QueryCtx) {
     .unique()
 }
 
-async function owned(ctx: QueryCtx) {
+/* The refusal of a change to a demo that holds no login for a person the
+ * dataset gained after the demo was provisioned. The CLI's reset, and its
+ * seed of a demo that is not ready, add them first (provision). */
+const LOGIN_TO_ADD =
+  'marketing demo: the dataset has a person this demo holds no login for; run reset with the current command to add them'
+
+/** The humans of the dataset whose login `authIds`, a receipt's, does not
+ * name: people the dataset gained after that demo was provisioned, for
+ * whom the demo holds neither a login nor a seat. */
+export const newcomersOf = (authIds: Record<string, string>): DemoPerson[] =>
+  MARKETING_DEMO.people.filter((p) => p.kind === 'person' && authIds[p.key] === undefined)
+
+/** The receipt's demo, its organization and its profiles. Only
+ * `newcomers: 'allow'` (inspection and provisioning) accepts a demo that
+ * lacks a person the dataset gained since (newcomersOf). */
+async function owned(
+  ctx: QueryCtx,
+  { newcomers = 'refuse' }: { newcomers?: 'allow' | 'refuse' } = {},
+) {
   const record = await receipt(ctx)
   require(record !== null, rule('marketing demo: provision the demo before changing it'))
   require(record.org_id === (await id('org')), rule('marketing demo: invalid ownership receipt'))
@@ -127,10 +143,13 @@ async function owned(ctx: QueryCtx) {
     .query('profiles')
     .withIndex('by_org', (q) => q.eq('org_id', org.id))
     .collect()
-  require(profiles.length === MARKETING_DEMO.people.length, rule(
+  const absent = newcomersOf(record.auth_ids)
+  require(absent.length === 0 || newcomers === 'allow', rule(LOGIN_TO_ADD))
+  require(profiles.length === MARKETING_DEMO.people.length - absent.length, rule(
     'marketing demo: roster changed; restore a removed seat with restoreSeat before resetting',
   ))
   for (const person of MARKETING_DEMO.people) {
+    if (absent.includes(person)) continue
     const personId = await id(`person:${person.key}`)
     const profile = profiles.find((p) => p.id === personId)
     require(profile !== undefined && profile.kind === person.kind, rule(
@@ -197,7 +216,7 @@ async function inspectCore(ctx: QueryCtx, expected: string) {
       counts: { projects: 0, subprojects: 0, tasks: 0, users: 0, avatars: 0 },
     }
   }
-  const { org, profiles } = await owned(ctx)
+  const { org, profiles } = await owned(ctx, { newcomers: 'allow' })
   const projects = await ctx.db
     .query('projects')
     .withIndex('by_org', (q) => q.eq('org_id', org.id))
@@ -220,6 +239,9 @@ async function inspectCore(ctx: QueryCtx, expected: string) {
           name: p.name,
           kind: p.kind,
           ...(p.kind === 'person' ? { email: email(p.key) } : {}),
+          // false for a person the dataset gained after the demo was
+          // provisioned, whose login and seat provision adds
+          provisioned: profile !== undefined,
           avatar_storage_id: profile?.avatar_storage_id,
         }
       }),
@@ -240,6 +262,96 @@ export const inspect = internalQuery({
   handler: async (ctx, args) => await inspectCore(ctx, args.expected_site_url),
 })
 
+/* Refuses unless every seat of `people` can be provisioned: its reserved
+ * profile id is free, and for a person, `hashes` holds exactly one valid
+ * password hash for each and no address of theirs belongs to an account. */
+async function assertSeatsFree(
+  ctx: QueryCtx,
+  people: readonly DemoPerson[],
+  hashes: Record<string, string>,
+): Promise<void> {
+  for (const person of people) {
+    const profileId = await id(`person:${person.key}`)
+    // a removed profile keeps its id until its background cleanup ends
+    require((await byId(ctx, 'profiles', profileId)) === null &&
+      (await pendingRemoval(ctx, profileId)) === null, conflict(
+      'marketing demo: a reserved profile id is already in use',
+      'demo_id_collision',
+    ))
+  }
+  const humans = people.filter((p) => p.kind === 'person')
+  require(Object.keys(hashes).length === humans.length, badRequest(
+    'marketing demo: supply exactly one password hash for each new login',
+  ))
+  for (const p of humans) {
+    // Better Auth's current scrypt encoding (salt:derived key). The CLI
+    // imports the pinned library, avoiding a home-grown password format.
+    require(/^[a-f0-9]{32}:[a-f0-9]{128}$/.test(hashes[p.key] ?? ''), badRequest(
+      'marketing demo: invalid password hash',
+    ))
+    const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+      model: 'user',
+      where: [{ field: 'email', value: email(p.key) }],
+    })
+    const profile = await ctx.db
+      .query('profiles')
+      .withIndex('by_email', (q) => q.eq('email', email(p.key)))
+      .first()
+    require(user === null && profile === null, conflict(
+      'marketing demo: a demo email already belongs to an unowned account',
+      'demo_email_collision',
+    ))
+  }
+}
+
+/* Creates the verified password logins of the persons of `people` with
+ * their `hashes`, and answers their login ids by person key. Component
+ * calls made inside a mutation share its transaction: a crash cannot leave
+ * half-created logins that a later run would have to adopt. */
+async function createLogins(
+  ctx: MutationCtx,
+  people: readonly DemoPerson[],
+  hashes: Record<string, string>,
+): Promise<Record<string, string>> {
+  const authIds: Record<string, string> = {}
+  for (const p of people.filter((person) => person.kind === 'person')) {
+    const user = (await ctx.runMutation(components.betterAuth.adapter.create, {
+      input: {
+        model: 'user',
+        data: {
+          name: p.name,
+          email: email(p.key),
+          emailVerified: true,
+          role: 'user',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      },
+    })) as { _id: string }
+    await ctx.runMutation(components.betterAuth.adapter.create, {
+      input: {
+        model: 'account',
+        data: {
+          accountId: user._id,
+          providerId: 'credential',
+          userId: user._id,
+          password: hashes[p.key],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      },
+    })
+    authIds[p.key] = user._id
+  }
+  return authIds
+}
+
+/** Creates the demo: its organization, every seat of the dataset with a
+ * login for each person, and the ownership receipt. On a demo that exists
+ * it adds the persons the dataset gained after the demo was provisioned,
+ * each with a login and a seat but no work, which the next seed gives
+ * them, and answers the inspection as it then stands. `password_hashes`
+ * holds one hash for each login it creates. */
 export const provision = internalMutation({
   args: {
     ...expectedSite,
@@ -253,80 +365,38 @@ export const provision = internalMutation({
     require(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
       args.credential_set_id,
     ), badRequest('marketing demo: invalid credential set id'))
+    const now = new Date().toISOString()
     if (before.state !== 'absent') {
       require(before.credential_set_id === args.credential_set_id, conflict(
         'marketing demo: credential set belongs to a different provisioning run',
         'demo_credentials_mismatch',
       ))
-      return before
+      const record = await receipt(ctx)
+      require(record !== null, rule('marketing demo: provision the demo before changing it'))
+      const newcomers = newcomersOf(record.auth_ids)
+      if (newcomers.length === 0) return before
+      await assertSeatsFree(ctx, newcomers, args.password_hashes)
+      const authIds = await createLogins(ctx, newcomers, args.password_hashes)
+      for (const p of newcomers)
+        await ctx.db.insert(
+          'profiles',
+          await seatRow(p, record.org_id, now, authIds[p.key], args.sample_avatars),
+        )
+      await ctx.db.patch(record._id, {
+        auth_ids: { ...record.auth_ids, ...authIds },
+        updated_at: now,
+      })
+      await markBillingMembershipChanged(
+        ctx,
+        record.org_id,
+        newcomers.map((p) => email(p.key)),
+      )
+      return await inspectCore(ctx, args.expected_site_url)
     }
     const orgId = await id('org')
     await assertSlugAvailable(ctx, KEY)
-    const humans = MARKETING_DEMO.people.filter((p) => p.kind === 'person')
-    for (const person of MARKETING_DEMO.people) {
-      const profileId = await id(`person:${person.key}`)
-      // a removed profile keeps its id until its background cleanup ends
-      require((await byId(ctx, 'profiles', profileId)) === null &&
-        (await pendingRemoval(ctx, profileId)) === null, conflict(
-        'marketing demo: a reserved profile id is already in use',
-        'demo_id_collision',
-      ))
-    }
-    require(Object.keys(args.password_hashes).length === humans.length, badRequest(
-      'marketing demo: supply exactly seven password hashes',
-    ))
-    for (const p of humans) {
-      // Better Auth's current scrypt encoding (salt:derived key). The CLI
-      // imports the pinned library, avoiding a home-grown password format.
-      require(/^[a-f0-9]{32}:[a-f0-9]{128}$/.test(args.password_hashes[p.key] ?? ''), badRequest(
-        'marketing demo: invalid password hash',
-      ))
-      const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {
-        model: 'user',
-        where: [{ field: 'email', value: email(p.key) }],
-      })
-      const profile = await ctx.db
-        .query('profiles')
-        .withIndex('by_email', (q) => q.eq('email', email(p.key)))
-        .first()
-      require(user === null && profile === null, conflict(
-        'marketing demo: a demo email already belongs to an unowned account',
-        'demo_email_collision',
-      ))
-    }
-    const now = new Date().toISOString()
-    const authIds: Record<string, string> = {}
-    // Component calls made inside a mutation share its transaction: a crash
-    // cannot leave half-created logins that a later run would have to adopt.
-    for (const p of humans) {
-      const user = (await ctx.runMutation(components.betterAuth.adapter.create, {
-        input: {
-          model: 'user',
-          data: {
-            name: p.name,
-            email: email(p.key),
-            emailVerified: true,
-            role: 'user',
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        },
-      })) as { _id: string }
-      await ctx.runMutation(components.betterAuth.adapter.create, {
-        input: {
-          model: 'account',
-          data: {
-            accountId: user._id,
-            providerId: 'credential',
-            userId: user._id,
-            password: args.password_hashes[p.key],
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        },
-      })
-      authIds[p.key] = user._id
-    }
+    await assertSeatsFree(ctx, MARKETING_DEMO.people, args.password_hashes)
+    const authIds = await createLogins(ctx, MARKETING_DEMO.people, args.password_hashes)
     // counted by the seed's last step (model/demoSeed.ts NorthstarStep)
     await insertOrgRows(
       ctx,

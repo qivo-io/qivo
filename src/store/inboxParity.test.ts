@@ -421,7 +421,9 @@ describe("the feed's stand-in", () => {
     for (const person of profiles.filter((p) => p.auth_user_id !== undefined)) {
       const ws = await workspace(t, person)
       const newest = Math.max(0, ...ws.messages.map((m) => Date.parse(m.created_at)))
-      for (const after of [0, newest - 60 * 60_000, newest + 60_000]) {
+      // the Viewer has no message, so no floor around a newest one
+      const floors = ws.messages.length ? [0, newest - 60 * 60_000, newest + 60_000] : [0]
+      for (const after of floors) {
         const server = await as(t, person).query(api.inbox.feed, { after })
         const stand = inboxFeedStandIn(ws, { after })
         expect(stand, `${person.name} after ${after}`).toEqual(server)

@@ -16,6 +16,8 @@ import {
   openSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -36,8 +38,16 @@ const PEOPLE = [
   ['daniel', 'Daniel Park'],
   ['sofia', 'Sofia Andersson'],
   ['ben', 'Ben Carter'],
+  ['ingrid', 'Ingrid Holm'],
 ]
-const AVATARS = [...PEOPLE.map(([key]) => key), 'atlas']
+// People the dataset gained after demos were provisioned. A demo
+// provisioned before them holds no login for them, and its credentials file
+// no account, until a reset, or a seed of a demo that is not ready, adds
+// both (addNewcomers).
+const NEWCOMERS = new Set(['ingrid'])
+const KNOWN_PEOPLE = [...PEOPLE.map(([key]) => key), 'atlas']
+// Ingrid has no checked-in portrait, so the app shows her initials.
+const AVATARS = KNOWN_PEOPLE.filter((key) => key !== 'ingrid')
 const COMMANDS = new Set(['plan', 'seed', 'reset', 'wipe'])
 // Only exact known refusals are safe to repeat. Other backend errors may
 // contain serialized arguments (including password hashes).
@@ -58,6 +68,7 @@ const SAFE_REFUSALS = new Set([
   'marketing demo: a seeded parent task moved to another project; use reset to replace it',
   'marketing demo: use reset to change dates or dataset version',
   'marketing demo: Deleted items must be empty; run the same command again',
+  'marketing demo: the dataset has a person this demo holds no login for; run reset with the current command to add them',
 ])
 const references = Object.fromEntries(
   ['inspect', 'provision', 'apply', 'avatarUpload', 'adoptAvatar', 'checkReserved'].map((name) => [
@@ -394,9 +405,10 @@ function verifyCredentials(value, target) {
       value.credential_set_id ?? '',
     ) ||
     !Array.isArray(value.accounts) ||
-    value.accounts.length !== PEOPLE.length ||
+    !value.accounts.every((account) => PEOPLE.some(([key]) => key === account?.key)) ||
     !PEOPLE.every(([key, name]) => {
       const accounts = value.accounts.filter((account) => account.key === key)
+      if (accounts.length === 0) return NEWCOMERS.has(key)
       return (
         accounts.length === 1 &&
         accounts[0].name === name &&
@@ -412,6 +424,14 @@ function verifyCredentials(value, target) {
   }
   return value
 }
+
+/** A login of Northstar person `[key, name]` with a fresh random password. */
+const newAccount = ([key, name]) => ({
+  key,
+  name,
+  email: `${key}@demo.qivo.io`,
+  password: randomBytes(32).toString('base64url'),
+})
 
 /** Returns null when absent unless creation was explicitly requested. This
  * never repairs or overwrites a suspicious existing file. */
@@ -465,12 +485,7 @@ export function loadCredentials(directory, target, { create = false } = {}) {
     deployment_url: target.url,
     site_url: target.siteUrl,
     credential_set_id: randomUUID(),
-    accounts: PEOPLE.map(([key, name]) => ({
-      key,
-      name,
-      email: `${key}@demo.qivo.io`,
-      password: randomBytes(32).toString('base64url'),
-    })),
+    accounts: PEOPLE.map(newAccount),
   }
   try {
     fd = openSync(
@@ -490,6 +505,76 @@ export function loadCredentials(directory, target, { create = false } = {}) {
   return { path, value }
 }
 
+/** `credentials` with an account and a fresh password for each person of
+ * `keys` it lacks. The new file replaces the old one in a single rename, so
+ * a crash leaves one or the other whole. Answers the credentials as saved. */
+function addAccounts(credentials, keys) {
+  const missing = PEOPLE.filter(
+    ([key]) =>
+      keys.includes(key) && !credentials.value.accounts.some((account) => account.key === key),
+  )
+  if (missing.length === 0) return credentials
+  const value = {
+    ...credentials.value,
+    accounts: [...credentials.value.accounts, ...missing.map(newAccount)],
+  }
+  const temporary = `${credentials.path}.${randomBytes(8).toString('hex')}.tmp`
+  let fd
+  try {
+    fd = openSync(
+      temporary,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o600,
+    )
+    writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`)
+    fsyncSync(fd)
+    closeSync(fd)
+    fd = undefined
+    renameSync(temporary, credentials.path)
+  } catch {
+    if (fd !== undefined) closeSync(fd)
+    rmSync(temporary, { force: true })
+    throw new DemoCliError(
+      'Could not add the new logins to the credentials file. No login was provisioned and the file is unchanged.',
+    )
+  }
+  return { path: credentials.path, value }
+}
+
+/** Gives the demo of inspection `state` a login and a seat for each person
+ * the dataset gained after the demo was provisioned: a password saved in
+ * `credentials` first, then its hash sent to provision. Answers the
+ * inspection and the credentials as they then stand. */
+async function addNewcomers(state, credentials, { client, guard, hash }) {
+  const newcomers = state.people.filter((person) => person.provisioned === false)
+  if (newcomers.length === 0) return { state, credentials }
+  if (!credentials)
+    throw new DemoCliError(
+      `The demo holds no login for ${newcomers.map((person) => person.name).join(', ')}, whom the dataset added, and this deployment's credentials file is missing, so no password could be kept. Nothing was changed.`,
+    )
+  const saved = addAccounts(
+    credentials,
+    newcomers.map((person) => person.key),
+  )
+  const password_hashes = Object.fromEntries(
+    await Promise.all(
+      saved.value.accounts
+        .filter((account) => newcomers.some((person) => person.key === account.key))
+        .map(async (account) => [account.key, await hash(account.password)]),
+    ),
+  )
+  await remote('login provisioning', () =>
+    client.mutation(references.provision, {
+      ...guard,
+      password_hashes,
+      credential_set_id: saved.value.credential_set_id,
+    }),
+  )
+  const added = await remote('profile inspection', () => client.query(references.inspect, guard))
+  assertCredentialSet(saved, added)
+  return { state: added, credentials: saved }
+}
+
 function assertCredentialSet(credentials, state) {
   if (credentials && state?.credential_set_id !== credentials.value.credential_set_id) {
     throw new DemoCliError(
@@ -499,31 +584,33 @@ function assertCredentialSet(credentials, state) {
 }
 
 function readAvatars(cwd, people) {
-  return people.map((person) => {
-    if (!AVATARS.includes(person.key))
-      throw new DemoCliError(
-        'The server returned an unknown demo person. Check that client and backend versions agree.',
-      )
-    const candidates = ['png', 'jpg', 'jpeg', 'webp'].map((ext) =>
-      join(cwd, 'scripts', 'demo', 'assets', `${person.key}.${ext}`),
+  if (people.some((person) => !KNOWN_PEOPLE.includes(person.key)))
+    throw new DemoCliError(
+      'The server returned an unknown demo person. Check that client and backend versions agree.',
     )
-    const paths = candidates.filter(existsSync)
-    if (paths.length !== 1)
-      throw new DemoCliError(
-        `Exactly one checked-in portrait is required for ${person.key} in scripts/demo/assets (PNG, JPEG, or WebP).`,
+  return people
+    .filter((person) => AVATARS.includes(person.key))
+    .map((person) => {
+      const candidates = ['png', 'jpg', 'jpeg', 'webp'].map((ext) =>
+        join(cwd, 'scripts', 'demo', 'assets', `${person.key}.${ext}`),
       )
-    const bytes = readFileSync(paths[0])
-    if (!bytes.length || bytes.length > LIMITS.avatarSize.max * MIB)
-      throw new DemoCliError(
-        `The ${person.key} portrait must be a nonempty image no larger than ${LIMITS.avatarSize.max} MiB.`,
-      )
-    const ext = paths[0].split('.').at(-1)
-    return {
-      person: person.key,
-      bytes,
-      mime: ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`,
-    }
-  })
+      const paths = candidates.filter(existsSync)
+      if (paths.length !== 1)
+        throw new DemoCliError(
+          `Exactly one checked-in portrait is required for ${person.key} in scripts/demo/assets (PNG, JPEG, or WebP).`,
+        )
+      const bytes = readFileSync(paths[0])
+      if (!bytes.length || bytes.length > LIMITS.avatarSize.max * MIB)
+        throw new DemoCliError(
+          `The ${person.key} portrait must be a nonempty image no larger than ${LIMITS.avatarSize.max} MiB.`,
+        )
+      const ext = paths[0].split('.').at(-1)
+      return {
+        person: person.key,
+        bytes,
+        mime: ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`,
+      }
+    })
 }
 
 async function remote(stage, operation) {
@@ -578,10 +665,13 @@ function printPlan(options, target, log) {
   )
   log(`Anchor Monday: ${options.anchor} (UTC calendar dates)`)
   log(
-    'Scope: Luma Sensor (5 subprojects), Luma Cloud (4), Pilot & Launch (3); seven humans and Atlas, with portraits.',
+    'Scope: Luma Sensor (5 subprojects), Luma Cloud (4), Pilot & Launch (3); eight humans and Atlas, all with portraits but Ingrid.',
   )
   log(
-    'Human logins: name@demo.qivo.io; Nora is the sole org admin. Passwords are stored in a private deployment-bound local file.',
+    'Human logins: name@demo.qivo.io; Nora is the sole org admin and Ingrid a Viewer. Passwords are stored in a private deployment-bound local file.',
+  )
+  log(
+    'A reset, or a seed of a demo that is not ready, adds a login for each person the dataset gained since the demo was provisioned, saving the password first.',
   )
   log(
     'Seed creates an absent/empty demo and preserves an unchanged ready demo. Use reset to replace existing work, refresh dates, or update the dataset version.',
@@ -674,7 +764,13 @@ Reset is a wipe followed by a seed; if the seed fails, re-run the same reset.`)
     credentials = loadCredentials(credentialsDirectory, target, {
       create: state.state === 'absent',
     })
-    if (state.state !== 'absent') assertCredentialSet(credentials, state)
+    if (state.state !== 'absent') {
+      assertCredentialSet(credentials, state)
+      // A seed leaves a ready demo as it is, so only a reset gives one the
+      // people the dataset gained since it was provisioned.
+      if (options.command === 'reset' || state.state !== 'ready')
+        ({ state, credentials } = await addNewcomers(state, credentials, { client, guard, hash }))
+    }
     if (state.state === 'absent') {
       const password_hashes = Object.fromEntries(
         await Promise.all(

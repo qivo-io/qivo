@@ -63,7 +63,7 @@ const NEXT_ANCHOR = '2026-11-02'
 const TARGET = { expected_site_url: SITE }
 const CREDENTIAL_SET = 'c1234567-89ab-4cde-8fab-0123456789ab'
 const OTHER_CREDENTIAL_SET = 'd1234567-89ab-4cde-8fab-0123456789ab'
-const HUMANS = ['nora', 'leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben'] as const
+const HUMANS = ['nora', 'leo', 'aisha', 'emil', 'daniel', 'sofia', 'ben', 'ingrid'] as const
 const HASH = `${'a'.repeat(32)}:${'b'.repeat(128)}`
 const HASHES = Object.fromEntries(HUMANS.map((key) => [key, HASH]))
 const demoId = (key: string) => marketingId('northstar-labs', key)
@@ -74,6 +74,7 @@ type Inspection = {
   anchor?: string
   version: number
   credential_set_id?: string
+  people: { key: string; provisioned?: boolean }[]
   counts: { users: number; projects: number; subprojects: number; tasks: number; avatars: number }
 }
 // Explicit wire references let the suite run before local codegen is refreshed.
@@ -270,13 +271,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('marketing demo provisioning', () => {
-  it('creates seven private logins and one agent, exactly one org admin, and no emails or operator privileges', async () => {
+  it('creates eight private logins and one agent, exactly one org admin, and no emails or operator privileges', async () => {
     const t = newAuthT()
     const first = await provision(t)
     expect(first).toMatchObject({
       state: 'empty',
       credential_set_id: CREDENTIAL_SET,
-      counts: { users: 8, tasks: 0, avatars: 0 },
+      counts: { users: 9, tasks: 0, avatars: 0 },
     })
     const roster = await profiles(t, first.org_id)
     expect(roster.filter((p) => p.org_role === 'admin').map((p) => p.name)).toEqual(['Nora Berg'])
@@ -310,7 +311,7 @@ describe('marketing demo provisioning', () => {
     const [first, second] = await Promise.all([provision(t), provision(t)])
     expect(first).toEqual(second)
     expect(first.credential_set_id).toBe(CREDENTIAL_SET)
-    expect(await profiles(t, first.org_id)).toHaveLength(8)
+    expect(await profiles(t, first.org_id)).toHaveLength(9)
     expect(await t.run(async (ctx) => ctx.db.query('marketing_demo').collect())).toHaveLength(1)
     expect(await t.query(inspectRef, TARGET)).toEqual(first)
   })
@@ -330,7 +331,7 @@ describe('marketing demo provisioning', () => {
     const refusal = await expectRefusal(Promise.reject(loser), 'conflict', /credential set/)
     expect(refusal.data.reason).toBe('demo_credentials_mismatch')
     expect(await t.query(inspectRef, TARGET)).toEqual(winner)
-    expect(await profiles(t, winner.org_id)).toHaveLength(8)
+    expect(await profiles(t, winner.org_id)).toHaveLength(9)
     const before = await profiles(t, winner.org_id)
     await provision(t, winner.credential_set_id!)
     const losingSet =
@@ -454,7 +455,7 @@ describe('marketing demo rebuild ownership', () => {
         projects: 3,
         subprojects: 12,
         tasks: MARKETING_DEMO.issues.length,
-        users: 8,
+        users: 9,
       },
     })
     const projects = await t.run(async (ctx) => ctx.db.query('projects').collect())
@@ -584,14 +585,16 @@ describe('marketing demo rebuild ownership', () => {
           expect(await canSeeProject(ctx, person, project), `${person.name}: ${project.name}`).toBe(
             true,
           )
+          // a Viewer's role caps the level any team share gives them
           const ownsProject =
-            person.id === project.lead_id ||
-            person.id === root.lead_id ||
-            userTeams.some((team) =>
-              memberships.some(
-                (member) => member.profile_id === person.id && member.team_id === team.id,
-              ),
-            )
+            person.org_role !== 'viewer' &&
+            (person.id === project.lead_id ||
+              person.id === root.lead_id ||
+              userTeams.some((team) =>
+                memberships.some(
+                  (member) => member.profile_id === person.id && member.team_id === team.id,
+                ),
+              ))
           expect(
             await hasProjectLevel(ctx, person, project.id, 'user'),
             `${person.name}: ${project.name}`,
@@ -692,7 +695,7 @@ describe('marketing demo rebuild ownership', () => {
     })
   })
 
-  it('gives every human and Atlas unread notifications for tasks they can see, using real assignment, review and comment events', async () => {
+  it('gives every human but the Viewer, and Atlas, unread notifications for tasks they can see, using real assignment, review and comment events', async () => {
     const t = newAuthT()
     await seeded(t)
     await t.run(async (ctx) => {
@@ -702,11 +705,14 @@ describe('marketing demo rebuild ownership', () => {
       const projects = await ctx.db.query('projects').collect()
       for (const person of roster) {
         const inbox = messages.filter((message) => message.recipient_id === person.id)
-        expect(inbox.length, person.name).toBeGreaterThan(0)
-        expect(
-          inbox.some((message) => message.read_at === undefined),
-          person.name,
-        ).toBe(true)
+        // the Viewer holds no work, writes nothing and is mentioned nowhere
+        if (person.org_role !== 'viewer') {
+          expect(inbox.length, person.name).toBeGreaterThan(0)
+          expect(
+            inbox.some((message) => message.read_at === undefined),
+            person.name,
+          ).toBe(true)
+        }
         for (const message of inbox) {
           const task = tasks.find((task) => task.id === message.issue_id)!
           const project = projects.find((project) => project.id === task.project_id)!
@@ -1338,7 +1344,7 @@ describe('marketing demo rebuild ownership', () => {
     expect(await wipe(t)).toMatchObject({
       state: 'empty',
       wipe_done: true,
-      counts: { projects: 0, tasks: 0, users: 8 },
+      counts: { projects: 0, tasks: 0, users: 9 },
     })
     await assertNoDanglingRefs(t, 'marketing demo wipe')
     await t.run(async (ctx) => {
@@ -2018,7 +2024,7 @@ describe('marketing demo seed steps', () => {
       state: 'ready',
       seed_done: true,
       anchor: ANCHOR,
-      counts: { projects: 3, subprojects: 12, tasks: MARKETING_DEMO.issues.length, users: 8 },
+      counts: { projects: 3, subprojects: 12, tasks: MARKETING_DEMO.issues.length, users: 9 },
     })
     expect(await t.run(async (ctx) => ctx.db.query('marketing_demo').unique())).not.toHaveProperty(
       'seed',
@@ -2311,6 +2317,61 @@ describe('marketing demo dataset upgrades', () => {
     },
     30_000,
   )
+})
+
+describe('marketing demo newcomers', () => {
+  it('adds the login and seat of a person the dataset gained to a demo provisioned before them, and changes no work until then', async () => {
+    const t = newAuthT()
+    const demo = await seeded(t)
+    await wipe(t)
+    // the demo as a release before Ingrid provisioned it, with no seat,
+    // login or receipt entry of hers
+    const address = 'ingrid@demo.qivo.io'
+    const seat = (await profiles(t, demo.org_id)).find((p) => p.email === address)!
+    await t.run(async (ctx) => {
+      await ctx.db.delete(seat._id)
+      await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+        input: { model: 'account', where: [{ field: 'userId', value: seat.auth_user_id! }] },
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+      await ctx.runMutation(components.betterAuth.adapter.deleteOne, {
+        input: { model: 'user', where: [{ field: '_id', value: seat.auth_user_id! }] },
+      })
+      const receipt = (await ctx.db.query('marketing_demo').unique())!
+      const { ingrid: _, ...auth_ids } = receipt.auth_ids
+      await ctx.db.patch(receipt._id, { auth_ids })
+    })
+    const old = await t.query(inspectRef, TARGET)
+    expect(old).toMatchObject({ state: 'empty', counts: { users: 8 } })
+    expect(old.people.filter((p) => p.provisioned === false).map((p) => p.key)).toEqual(['ingrid'])
+    const before = await fixtureSnapshot(t)
+    await expectRefusal(apply(t, 'seed'), 'rule', /holds no login for; run reset/)
+    await expectRefusal(apply(t, 'wipe'), 'rule', /holds no login for; run reset/)
+    await expectRefusal(checkReserved(t), 'rule', /holds no login for; run reset/)
+    expect(await fixtureSnapshot(t)).toEqual(before)
+
+    const added = await t.mutation(provisionRef, {
+      ...TARGET,
+      credential_set_id: CREDENTIAL_SET,
+      password_hashes: { ingrid: HASH },
+    })
+    expect(added).toMatchObject({ state: 'empty', counts: { users: 9 } })
+    const ingrid = (await profiles(t, demo.org_id)).find((p) => p.email === address)!
+    expect(ingrid).toMatchObject({ id: seat.id, org_role: 'viewer', kind: 'person', active: true })
+    expect(await componentRow(t, 'user', 'email', address)).toMatchObject({
+      _id: ingrid.auth_user_id,
+      emailVerified: true,
+    })
+    expect(await componentRow(t, 'account', 'userId', ingrid.auth_user_id!)).toMatchObject({
+      providerId: 'credential',
+      password: HASH,
+    })
+    // the other logins stay as they were
+    expect((await fixtureSnapshot(t)).auth.slice(0, -1)).toEqual(before.auth.slice(0, -1))
+    expect(await seed(t)).toMatchObject({ state: 'ready', counts: { ...demo.counts } })
+    expect(await profiles(t, demo.org_id)).toHaveLength(MARKETING_DEMO.people.length)
+    await assertNoDanglingRefs(t, 'marketing demo newcomer')
+  })
 })
 
 describe('marketing demo avatar ownership', () => {
