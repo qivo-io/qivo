@@ -5,6 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
+import { MOBILE_QUERY } from '../lib/useMobile'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
 import type { Row } from '../store/rows'
 
@@ -585,7 +586,7 @@ describe('newer comments in the task window', { timeout: 20_000 }, () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
-        matches: query.includes('max-width'),
+        matches: query === MOBILE_QUERY,
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
       })),

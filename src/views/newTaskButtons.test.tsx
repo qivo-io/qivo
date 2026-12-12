@@ -3,6 +3,7 @@ import { getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MOBILE_QUERY } from '../lib/useMobile'
 import type { Snapshot } from '../store/plannerFixture.setup'
 import { NAV_UNCHECKED, projectNavStandIn } from '../store/projectNavStandIn.setup'
 import { BOARD_TEST_TIMEOUT, loadBoard, taskRow } from './boardFixture.setup'
@@ -51,7 +52,7 @@ beforeEach(() => {
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
-      matches: phone && query === '(max-width: 760px)',
+      matches: phone && query === MOBILE_QUERY,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     })),

@@ -10,7 +10,7 @@
    place, then the deleter with the time, with the notes below. A row with
    no place puts its deleter on the second line. Restore and the row menu
    keep only their icons, and each filter takes a line of its own. Phones
-   get it by their width (760px or less, as useMobile), and any page
+   get it by their width (as in useMobile), and any page
    narrower than 600px gets it by a container query, like the personal
    token list. The two blocks below must say the same thing. */
 
@@ -150,7 +150,7 @@
   }
 }
 
-@media (max-width: 760px) {
+@media (width < 960px) {
   .deleted-filters-row {
     flex-direction: column;
     align-items: stretch;

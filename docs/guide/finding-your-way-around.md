@@ -266,7 +266,7 @@ Some parts of a page close when you leave it:
 - The Inbox closes the task in its pane and comes back to its list.
 - Team sync's last **Done** ends the meeting, so the next one starts on its
   first step ([Team sync](./planning-against-real-capacity.md#team-sync)).
-- The phone's landscape Roadmap timeline closes, and the Roadmap comes back
+- The phone's full-screen Roadmap timeline closes, and the Roadmap comes back
   on its agenda.
 - A **Plan on roadmap** session ends. When the session has changed its
   task's dates, Qivo asks first whether to keep them. That includes the

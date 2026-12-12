@@ -3,7 +3,7 @@
  * Usage: node scripts/phone-task-focus-smoke.mjs [baseURL]
  * Requires a running dev server. Never seeds, resets, edits tasks or saves
  * settings: view preferences stay in memory, opening a task reads no Inbox
- * item, and typed text is discarded. On a phone (760 px wide or less) the
+ * item, and typed text is discarded. In the mobile layout (below 960 px) the
  * task window is modal: it makes the page behind inert and gives Back focus.
  * Each case starts on a fresh page and checks where focus goes and what
  * stays usable when a task opens or the window switches to another task,

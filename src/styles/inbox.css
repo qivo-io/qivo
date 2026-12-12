@@ -92,7 +92,7 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
     height: auto;
   }
 }
-@media (max-width: 760px) {
+@media (width < 960px) {
   .inbox-layout {
     padding: var(--mobile-content-inset) var(--mobile-content-inset) 12px;
     overflow: hidden;

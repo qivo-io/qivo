@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from './components/ui/tooltip'
 import { CONFIRM_IGNORE_MS } from './lib/useConfirmArm'
+import { MOBILE_QUERY } from './lib/useMobile'
 import { answerMilestones, isMilestoneRead } from './store/milestoneStandIn.setup'
 import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, type Snapshot } from './store/plannerFixture.setup'
@@ -115,7 +116,7 @@ function phone(on: boolean) {
 /** Lays the app out for a phone, or for a desktop, as phone does, and
     answers what crosses the breakpoint while App runs. */
 function crossable(on: boolean) {
-  const list = Object.assign(new EventTarget(), { matches: on, media: '(max-width: 760px)' })
+  const list = Object.assign(new EventTarget(), { matches: on, media: MOBILE_QUERY })
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => list),
@@ -180,7 +181,7 @@ async function boot(
   // a desktop case that names no page opens Plan by its address, so it
   // does not depend on startup's check of a remembered project
   // (startupSelection.test.tsx); a phone at the bare address opens the Inbox
-  if (location.pathname === '/' && !matchMedia('(max-width: 760px)').matches)
+  if (location.pathname === '/' && !matchMedia(MOBILE_QUERY).matches)
     history.replaceState(null, '', '/app/testbed/overview/p/1')
   prepare(snap)
   /* The workspace is delivered once, and again only as a milestone's

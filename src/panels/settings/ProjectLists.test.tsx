@@ -7,6 +7,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../../components/ui/tooltip'
+import { MOBILE_QUERY } from '../../lib/useMobile'
 import { plannerFixture, type Snapshot } from '../../store/plannerFixture.setup'
 import {
   type ForcedProjectLists,
@@ -1132,7 +1133,7 @@ describe('Archived projects', () => {
     document.head.append(style)
     const phoneRules = [...(style.sheet?.cssRules ?? [])]
       .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule)
-      .filter((rule) => rule.media.mediaText.includes('max-width: 760px'))
+      .filter((rule) => rule.media.mediaText === MOBILE_QUERY)
       .flatMap((rule) => [...rule.cssRules])
       .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
       .filter((rule) => /\[data-(archived|restore)/.test(rule.selectorText))

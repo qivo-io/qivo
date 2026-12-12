@@ -4,6 +4,7 @@ import { act, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
+import { MOBILE_QUERY } from '../lib/useMobile'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
 
 /* Where keyboard focus goes in the Inbox when a row leaves the list: after
@@ -274,7 +275,7 @@ function onPhone() {
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
-      matches: query === '(max-width: 760px)',
+      matches: query === MOBILE_QUERY,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     })),
@@ -732,15 +733,14 @@ const breakpointHeard = new Set<() => void>()
 function resizableScreen(phone: boolean) {
   phoneWidth = phone
   breakpointHeard.clear()
-  const breakpoint = '(max-width: 760px)'
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
       get matches() {
-        return query === breakpoint && phoneWidth
+        return query === MOBILE_QUERY && phoneWidth
       },
       addEventListener: (_type: string, heard: () => void) => {
-        if (query === breakpoint) breakpointHeard.add(heard)
+        if (query === MOBILE_QUERY) breakpointHeard.add(heard)
       },
       removeEventListener: (_type: string, heard: () => void) => breakpointHeard.delete(heard),
     })),

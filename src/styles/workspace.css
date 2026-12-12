@@ -95,7 +95,7 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
   font-size: var(--fs-sm);
   font-weight: 600;
 }
-@media not all and (max-width: 760px) {
+@media (width >= 960px) {
   /* Match the scrollbar space the populated Board reserves on its header and lanes. */
   .planner-shell
     :is(
@@ -130,7 +130,7 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
     padding-bottom: var(--workspace-bottom-gap);
   }
 }
-@media (max-width: 760px) {
+@media (width < 960px) {
   /* A non-overlay scrollbar fits inside the right inset of a full-width phone page. */
   .planner-shell
     :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory], .overview-view) {

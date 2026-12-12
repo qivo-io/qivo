@@ -4,7 +4,7 @@
   display: contents;
 }
 
-@media (max-width: 760px) {
+@media (width < 960px) {
   [data-mobile-task-frame] {
     position: fixed;
     inset: 0;

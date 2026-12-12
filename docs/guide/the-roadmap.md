@@ -22,7 +22,7 @@ and In Review tasks outside the window remain available through edge badges
 or unplanned rows. Filters cannot bring hidden Backlog or Done tasks back. A task with
 subtasks follows its subtasks instead of its own hidden status: it is never
 hidden as Backlog, and it counts as Done only when all its subtask work is
-Done. These rules also apply to the phone's landscape timeline and **Task
+Done. These rules also apply to the phone's full-screen timeline and **Task
 schedule**, which uses the current roadmap window.
 
 **Hide Done in Roadmap**, under **Settings → Your preferences → Appearance**,
@@ -158,7 +158,7 @@ remaining hours count from the week they were last updated
 With 16 hours in a week and asks of 24 and 8 hours, the tasks get 12 and 4.
 It is on by default. Switching it off hides the stripes and the projected
 finish week in the hover text, and nothing else, for your account, in every
-project, in My view and on the phone's landscape timeline.
+project, in My view and on the phone's full-screen timeline.
 
 With Hide Done in Roadmap off, **Done bars are dim gray**, including groups
 whose descendant work is all Done. A finished bar in the past never has a

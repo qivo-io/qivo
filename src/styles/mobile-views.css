@@ -1,7 +1,7 @@
 /* Phone views preserve the shared type, status colors and Canvas material.
    The timeline stays available as an explicit, scrollable planning layer. */
 
-@media (max-width: 760px) {
+@media (width < 960px) {
   .overview-view > div {
     padding: var(--mobile-content-inset) 16px 24px;
     gap: 16px;
@@ -240,15 +240,13 @@
   color: var(--text-3);
 }
 
-@media (max-width: 760px) {
+@media (width < 960px) {
   [data-plan-card] {
     bottom: calc(76px + env(safe-area-inset-bottom));
     max-height: min(460px, 60dvh);
   }
 }
 
-/* An explicit landscape screen, independent of the ordinary phone breakpoint.
-   Its dimensions swap in portrait; physical landscape removes the transform. */
 .mobile-roadmap-landscape {
   --ctl-xs: 44px;
   --ctl-sm: 44px;
@@ -288,6 +286,11 @@
   flex-shrink: 0;
   min-height: 56px;
   padding: 6px 200px 6px 12px;
+}
+@media (width > 760px) {
+  .mobile-roadmap-landscape-heading {
+    background: var(--workspace-panel);
+  }
 }
 .mobile-roadmap-landscape-heading h1 {
   min-width: 0;
