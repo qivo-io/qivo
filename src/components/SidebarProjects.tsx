@@ -68,13 +68,14 @@
    - The tree scrolls without a visible scrollbar (styles/appearance.css).
      A control in it that takes focus by anything but a press inside the
      tree scrolls into its view, and the rail's, with the whole row that
-     holds it, above their bottom scroll padding (MoreBelow): the No image
-     layout fades the edge that cuts the tree while more of it lies below
-     (styles/flat.css), the tree's own or, in a window short enough that
-     the rail scrolls, the rail's. Load more gives focus to the first new
-     row only for the batch the person's press asked for; the tree's own
-     loads, as its end scrolls into view or the scope rule reads on, never
-     move focus, also after a pressed batch landed.
+     holds it, between their top and bottom scroll padding (MoreBelow,
+     styles/appearance.css): the No image layout fades the edge that cuts
+     the tree while more of it lies below (styles/flat.css), the tree's own
+     or, in a window short enough that the rail scrolls, the rail's. Load
+     more gives focus to the first new row only for the batch the person's
+     press asked for; the tree's own loads, as its end scrolls into view or
+     the scope rule reads on, never move focus, also after a pressed batch
+     landed.
    - App asks for focus on a row once the tree shows it (FocusRow), as
      after a create whose row comes with the server's answer, and holds
      the request itself (App.tsx focusRow), so a tree mounted again never

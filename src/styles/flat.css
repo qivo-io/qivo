@@ -108,7 +108,8 @@
      as a whole (appearance.css): while its lower edge cuts the tree, the
      rail fades that edge, and the tree's own fade, below that edge or level
      with it, gives way. A row that takes focus stops 28px above either
-     edge, clear of the fade with its 3px focus ring. */
+     lower edge, clear of the fade with its 3px focus ring (appearance.css
+     keeps it clear of the upper one). */
   html[data-layout="flat"] :is(.planner-project-list, .settings-nav-scroll, .planner-navigation) {
     scroll-padding-bottom: 28px;
   }

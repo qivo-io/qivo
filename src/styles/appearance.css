@@ -207,6 +207,19 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
 .planner-project-list::-webkit-scrollbar {
   display: none;
 }
+/* On a computer a control that takes focus above what a sidebar list
+   shows stops 4px below the list's upper edge, and the tree keeps 3px
+   above its first row, so the 3px focus ring shows whole at that edge.
+   The scroll into view (lib/intoView.ts) and the browser's own focus
+   scroll both keep the scroll padding. */
+@media not all and (max-width: 760px) {
+  :is(.planner-project-list, .settings-nav-scroll, .planner-navigation) {
+    scroll-padding-top: 4px;
+  }
+  .planner-project-list {
+    padding-top: 3px;
+  }
+}
 /* A window too short for the rail's fixed rows and the tree, such as a
    phone on its side: the rail scrolls as a whole, also without a
    scrollbar, so the tree and Settings stay in reach, and a row the tree

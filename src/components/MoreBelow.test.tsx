@@ -87,7 +87,7 @@ it('marks its scroller while its end lies below the scroller’s edge, and leave
   await act(async () => root.unmount())
 })
 
-it('brings a control that takes focus whole into view above the scroller’s bottom scroll padding, but not one a press there focuses, by any mouse button or a tap', async () => {
+it('brings a control that takes focus whole into view between the scroller’s top and bottom scroll padding, but not one a press there focuses, by any mouse button or a tap', async () => {
   await act(async () =>
     root.render(
       <div data-scroller="">
@@ -100,10 +100,11 @@ it('brings a control that takes focus whole into view above the scroller’s bot
       </div>,
     ),
   )
-  // a layout: the scroller is 100px tall, with 28px of bottom scroll
-  // padding, and each control is 32px, one below the other from the
-  // scroller's top, moved by its scrollTop
+  // a layout: the scroller is 100px tall, with 4px of top and 28px of
+  // bottom scroll padding, and each control is 32px, one below the other
+  // from the scroller's top, moved by its scrollTop, which stops at 0
   const scroller = container.querySelector('[data-scroller]') as HTMLElement
+  scroller.style.scrollPaddingTop = '4px'
   scroller.style.scrollPaddingBottom = '28px'
   const controls = [...scroller.querySelectorAll('a')]
   let top = 0
@@ -111,7 +112,7 @@ it('brings a control that takes focus whole into view above the scroller’s bot
     configurable: true,
     get: () => top,
     set: (value: number) => {
-      top = value
+      top = Math.max(0, value)
     },
   })
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -175,10 +176,11 @@ it('brings a control that takes focus whole into view above the scroller’s bot
   expect(top).toBe(88)
   await later()
   // a press on a control that takes no focus from it, as a button in some
-  // browsers, and a later focus on that control
+  // browsers, and a later focus on that control, above the view, which
+  // stops 4px below the scroller's top
   send(controls[2], 'mousedown')
   await later()
   act(() => controls[2].focus())
-  expect(top).toBe(64)
+  expect(top).toBe(60)
   vi.restoreAllMocks()
 })
