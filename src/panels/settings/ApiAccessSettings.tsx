@@ -348,26 +348,30 @@ function ApiAccessPage({
   else if (shown && page?.state === 'ready' && rows.length === 0 && !page.stopped) {
     const name = page.person?.name ?? personName
     const { kind, state, person, search } = shown.ask
-    body =
-      hasPrevious ? (
-        <Note data="none" focusable>
-          No more credentials match.
-        </Note>
-      ) : kind !== 'all' || search !== '' ? (
-        <Note data="none" focusable>
-          No credentials match the filters.
-        </Note>
-      ) : state === 'active' ? (
-        <Note data={person ? 'none' : 'empty'} focusable>
-          {person ? `No active credentials for ${name}.` : 'No active API credentials.'}
-        </Note>
-      ) : person ? (
-        <Note data="none" focusable>
-          No credentials for {name} in this period.
-        </Note>
-      ) : (
-        <Note data="empty">No API credentials yet.</Note>
-      )
+    body = hasPrevious ? (
+      <Note data="none" focusable>
+        No more credentials match.
+      </Note>
+    ) : kind !== 'all' || search !== '' ? (
+      <Note data="none" focusable>
+        No credentials match the filters.
+      </Note>
+    ) : state === 'active' ? (
+      <Note data={person ? 'none' : 'empty'} focusable>
+        {person
+          ? `No active credentials for ${name} in this period.`
+          : 'No active API credentials in this period.'}
+        {!person && figures?.state === 'ready' && (figures.summary.calls ?? 0) > 0
+          ? ' Choose All to see which credentials made these calls.'
+          : null}
+      </Note>
+    ) : person ? (
+      <Note data="none" focusable>
+        No credentials for {name} in this period.
+      </Note>
+    ) : (
+      <Note data="empty">No API credentials yet.</Note>
+    )
   } else if (page?.state === 'ready' && rows.length === 0)
     // without a filter nothing was a miss: the part it checked holds only
     // credentials it does not list here, such as those listed with their calls
@@ -603,7 +607,8 @@ function ApiAccessPage({
                 </p>
               )}
               <p className="mt-3 text-sm text-text-2">
-                The total includes calls from revoked, expired and deleted credentials.
+                The total includes calls from inactive accounts and from revoked, expired and
+                deleted credentials.
               </p>
             </>
           )}

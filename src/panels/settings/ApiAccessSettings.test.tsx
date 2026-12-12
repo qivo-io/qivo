@@ -256,10 +256,15 @@ async function load() {
     next(structuredClone(snap))
     return () => {}
   })
-  network.mutation.mockImplementation((ref) => {
+  network.mutation.mockImplementation((ref, args) => {
     const name = getFunctionName(ref)
     if (name === 'identity:claimMySeats') return Promise.resolve(null)
-    if (name === 'apiAccess:revoke') return Promise.resolve(true)
+    if (name === 'apiAccess:revoke') {
+      for (const c of server.rows[CURRENT])
+        if (c.table === args.table && c.id === args.id && c.state !== 'deleted')
+          Object.assign(c, { state: 'revoked', revoked_at: NOW.toISOString() })
+      return Promise.resolve(true)
+    }
     return new Promise(() => {})
   })
   const store = await import('../../store/planner')
@@ -377,6 +382,7 @@ describe('the API access page', () => {
     expect(pageCalls()).toEqual([{ kind: 'all', state: 'active' }])
     expect(find('[aria-label="State"] [data-state="on"]').textContent).toBe('Active')
     expect(listed()).toEqual(ACTIVE)
+    expect(document.body.textContent).toContain('The total includes calls from inactive accounts')
     await chooseState('All')
     expect(pageCalls().at(-1)).toEqual({ kind: 'all', state: 'all', period: CURRENT })
     expect(listed()).toHaveLength(7)
@@ -527,7 +533,7 @@ describe('the API access page', () => {
     // a person with no credentials in a period stays chosen and named
     await choose(find<HTMLSelectElement>('[data-api-access-period]'), PREVIOUS)
     expect(find('[data-api-access-person]').textContent).toBe('Release bot')
-    expect(note()).toBe('No active credentials for Release bot.')
+    expect(note()).toBe('No active credentials for Release bot in this period.')
   })
 
   it('clears the people search on Escape before Escape closes the list', async () => {
@@ -804,12 +810,24 @@ describe('the API access page', () => {
 describe('the explicit states', () => {
   it('says no credential is active, the organization has none, and none match', async () => {
     server.rows[CURRENT] = []
+    server.figures[CURRENT].calls = 0
     await render(<ui.OrgApiAccessPage />)
-    expect(note()).toBe('No active API credentials.')
+    expect(note()).toBe('No active API credentials in this period.')
     await chooseState('All')
     expect(note()).toBe('No API credentials yet.')
     await click(buttonIn(find('[aria-label="Kind"]'), 'Agent keys'))
     expect(note()).toBe('No credentials match the filters.')
+  })
+
+  it('points to All when the only calls came from credentials that no longer work', async () => {
+    server.rows[CURRENT] = [credential('Old token', { state: 'deleted', calls: 7 })]
+    server.figures[CURRENT].calls = 7
+    await render(<ui.OrgApiAccessPage />)
+    expect(note()).toBe(
+      'No active API credentials in this period. Choose All to see which credentials made these calls.',
+    )
+    await chooseState('All')
+    expect(listed()).toEqual(['Old token'])
   })
 
   it('says when no more credentials match on a later page', async () => {
@@ -1014,7 +1032,9 @@ describe('revoking', () => {
       period: CURRENT,
       cursor: '3',
     })
-    expect(count()).toBe('4')
+    expect(listed()).toEqual([])
+    expect(note()).toBe('No more credentials match.')
+    expect(find<HTMLButtonElement>('[data-api-access-previous]').disabled).toBe(false)
   })
 
   it('gives focus to the next Revoke, else the previous one, else the line, once a revoke takes its own away', async () => {
@@ -1025,14 +1045,6 @@ describe('revoking', () => {
     network.query.mockImplementation(async (ref, args) => {
       await new Promise((resolve) => setTimeout(() => setTimeout(resolve, 0), 0))
       return read?.(ref, args)
-    })
-    network.mutation.mockImplementation((ref, args) => {
-      const name = getFunctionName(ref)
-      if (name === 'apiAccess:revoke')
-        for (const c of server.rows[CURRENT])
-          if (c.table === args.table && c.id === args.id)
-            Object.assign(c, { state: 'revoked', revoked_at: NOW.toISOString() })
-      return Promise.resolve(name === 'apiAccess:revoke' ? true : null)
     })
     await render(<ui.OrgApiAccessPage />)
     const revoke = async (id: string) => {

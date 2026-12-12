@@ -128,7 +128,7 @@ organization stay listed as **Removed user**, and deleted credentials as
 **deleted**. So does a connection to an app that no longer exists in Qivo,
 which can never act again.
 
-The page opens on **Active** for everyone in the organization. Choose
+From the Settings menu, the page opens on **Active** and **Everyone**. Choose
 **All** to include revoked, expired and deleted credentials and those of
 inactive accounts. Their calls still count toward the period total.
 
