@@ -33,29 +33,33 @@
   min-width: 0;
   min-height: 0;
 }
-/* A full-view empty card keeps the navigation beside its actual frame.
-   Match only the direct view body, Roadmap's empty frame or the Board's
-   root (views/board/BoardNote.tsx BoardFrame): an empty note inside a
-   populated timeline or resource panel must not resize the shell.
-   Every view's body sits in a display: contents wrapper (KeptView.tsx). */
-.planner-shell:has(
-  > main > [data-workspace-view] > [data-kept-content] > .qivo-empty-state,
-  > main > [data-workspace-view] > [data-kept-content] > .roadmap-view > .qivo-empty-state,
-  > main > [data-workspace-view] > [data-kept-content] > [data-board-root] > .qivo-empty-state
-) {
-  --workspace-content-max: 640px;
-}
+/* The populated Board already reserves the browser's scrollbar space on
+   its header and lanes. Reserve it once at the same level on other pages. */
 .planner-shell
   :is(
-    [data-workspace-view] > [data-kept-content],
-    [data-workspace-view] > [data-kept-content] > .roadmap-view,
-    [data-workspace-view] > [data-kept-content] > [data-board-root]
+    .overview-view,
+    .inbox-layout,
+    .mobile-task-list,
+    .mobile-roadmap-agenda,
+    [data-project-directory],
+    [data-project-chooser],
+    [data-roadmap-root] > .roadmap-view,
+    [data-board-root]:has(> .qivo-empty-state),
+    [data-workspace-view]:has(> [data-kept-content] > .qivo-empty-state)
+  ) {
+  scrollbar-gutter: stable;
+}
+.planner-shell
+  :where(
+    [data-kept-content],
+    [data-board-root],
+    [data-overview-root],
+    [data-roadmap-root] > .roadmap-view
   )
   > .qivo-empty-state {
   flex: 0 1 auto;
   align-self: flex-start;
   width: calc(100% - 40px);
-  max-width: 600px;
   margin: 0 20px 24px;
 }
 .workspace-shell > .planner-sidebar,
@@ -130,6 +134,11 @@ html[data-appearance] .workspace-shell > .planner-sidebar {
   }
 }
 @media (max-width: 760px) {
+  .planner-shell [data-overview-root] > :is(.qivo-empty-state, .mobile-task-empty) {
+    align-self: stretch;
+    width: auto;
+    margin-inline: var(--mobile-content-inset);
+  }
   .workspace-shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto minmax(0, 1fr);

@@ -781,7 +781,7 @@ export function TeamSync({
       data-screen-label="Team sync"
       className="overview-view [flex:1] [overflow:auto]"
     >
-      <div className="[padding:0_20px_40px] [max-width:var(--workspace-content-max)] [margin:0_auto] [display:flex] [flex-direction:column]">
+      <div className="[padding:0_20px_40px] [display:flex] [flex-direction:column]">
         <section className="overview-section">
           <div className="overview-section-body">
             <div className="mb-6 flex flex-wrap items-center gap-3">

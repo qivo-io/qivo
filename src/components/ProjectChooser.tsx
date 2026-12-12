@@ -116,7 +116,7 @@ export function ProjectChooser({
     >
       <div
         className={cn(
-          'mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col',
+          'flex min-h-0 w-full flex-1 flex-col',
           state !== 'empty' && 'project-chooser gap-3 p-4',
         )}
       >
