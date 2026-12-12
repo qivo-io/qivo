@@ -34,7 +34,7 @@
      number and live title, its project and the project above it, and its
      newest message's actor named by the seat's own organization's
      profiles, in list time order, then task id, then the seat, newest or
-     oldest first, with Unread only, Show snoozed, the kind filter and the
+     oldest first, with Unread only, snooze state, the kind filter and the
      search (convex/lib/inbox.ts inboxSearchText) applied before it cuts
      INBOX_PAGE_ROWS rows, as convex/model/inboxPage.ts readInboxPage does.
      Its cursor is its own text, which it refuses with the server's
@@ -273,6 +273,7 @@ export type PageArgs = {
   order: 'newest' | 'oldest'
   unread_only: boolean
   include_snoozed: boolean
+  snoozed_only?: boolean
   kinds: readonly Message['kind'][]
   search?: string
   after?: string
@@ -308,6 +309,7 @@ export type PageRow = {
   first_unread_at: string | null
   unread_change: boolean
   through: number
+  revision: string
 }
 
 /** What inbox.page answers (convex/model/inboxPage.ts InboxPage). */
@@ -426,7 +428,8 @@ export function inboxPageStandIn(
   if (search.length > LIMITS.search.max)
     throw new ConvexError({ code: 'rule', message: LIMITS.search.refusal })
   const kinds = [...args.kinds].sort()
-  const scope = JSON.stringify([args.order, args.unread_only, args.include_snoozed, kinds, search])
+  const snoozed = args.snoozed_only ? 'only' : args.include_snoozed
+  const scope = JSON.stringify([args.order, args.unread_only, snoozed, kinds, search])
   if (force === 'badCursor' && (args.after !== undefined || args.through !== undefined))
     throw new ConvexError({ code: 'bad_request', message: NOT_INBOX_CURSOR })
   const after = args.after === undefined ? null : openCursor(args.after, scope)
@@ -456,7 +459,11 @@ export function inboxPageStandIn(
     seats.filter((seat) => !notReady.includes(seat)),
   )
     .filter((item) => !args.unread_only || item.unread.length > 0)
-    .filter((item) => args.include_snoozed || item.latest.snoozed_until === undefined)
+    .filter((item) =>
+      snoozed === 'only'
+        ? item.latest.snoozed_until !== undefined
+        : snoozed || item.latest.snoozed_until === undefined,
+    )
     .sort((a, b) => (desc ? compare(b.at, a.at) : compare(a.at, b.at)))
     .filter(
       (item) =>
@@ -545,6 +552,9 @@ export function inboxPageStandIn(
       first_unread_at: item.unread.at(-1)?.created_at ?? null,
       unread_change: item.unread.some(tellsChange),
       through: Math.max(...item.messages.map((m) => m._creationTime ?? Date.parse(m.created_at))),
+      revision: JSON.stringify(
+        item.messages.map((m) => [m.id, m.read_at, m.snoozed_until, m.woke_at, m.dropped]),
+      ),
     }
   }
 

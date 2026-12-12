@@ -2,8 +2,8 @@
  * messages, kept exact by every message write, and the build state that
  * says which of a recipient's rows are complete (inbox_state).
  *
- * Every field of a row is a function of its pair's messages (itemOf). A
- * message writer makes its writes through one ItemEdits (itemEdits), which
+ * Apart from its revision, a row is a function of its pair's messages
+ * (itemOf). A message writer uses one ItemEdits (itemEdits), which
  * remembers each message as it was before its first change and after its
  * last, and calls flush once its writes are done. flush moves each touched
  * row by the difference. Counts move by it alone. The newest message
@@ -40,6 +40,7 @@ import { byId } from '../lib/db'
 import { uncountedWriter } from '../lib/demo'
 import type { MessageKind } from '../lib/enums'
 import { newestFirst } from '../lib/inbox'
+import { newUuid } from './orgs'
 
 /** One inbox item: a recipient's messages about one task. */
 export type Pair = { recipient_id: string; issue_id: string }
@@ -48,7 +49,12 @@ type Message = Doc<'messages'>
 type MessageFields = WithoutSystemFields<Message>
 
 /** An inbox_items row as itemOf builds it. */
-export type ItemFields = WithoutSystemFields<Doc<'inbox_items'>>
+export type ItemFields = Omit<WithoutSystemFields<Doc<'inbox_items'>>, 'revision'>
+
+// A later commit can carry an earlier _creationTime. Use the newest message's
+// unique id until the first edit, then change revision on every edit, even
+// when a replacement leaves the same counts and newest message.
+export const itemRevision = (item: Doc<'inbox_items'>): string => item.revision ?? item.latest_id
 
 /** The field of inbox_items that counts each kind of message. */
 const KIND_FIELD = {
@@ -460,9 +466,7 @@ async function applyChanges(
     woke_at: wokeRows > 0 ? woke : undefined,
     woke_rows: wokeRows,
   }
-  const next = { ...base, ...derived(base) }
-  if ((Object.keys(next) as (keyof typeof next)[]).some((key) => next[key] !== item[key]))
-    await ctx.db.patch(item._id, next)
+  await ctx.db.patch(item._id, { ...base, ...derived(base), revision: newUuid() })
 }
 
 /** Stores `built` as the item's row in place of `stored`, the row read
@@ -477,7 +481,7 @@ export async function storeItem(
   } else if (stored === null) {
     await uncountedWriter(ctx.db).insert('inbox_items', built)
   } else {
-    await ctx.db.replace(stored._id, built)
+    await ctx.db.replace(stored._id, { ...built, revision: newUuid() })
   }
 }
 
@@ -547,7 +551,7 @@ async function rekeyTask(
     const room = budget - written
     const rows = await range().take(room + 1)
     for (const row of rows.slice(0, room)) {
-      await ctx.db.patch(row._id, { project_id: projectId })
+      await ctx.db.patch(row._id, { project_id: projectId, revision: newUuid() })
       written += 1
     }
     if (rows.length > room) return { written, more: true }

@@ -9,16 +9,19 @@ does ([All projects](./finding-your-way-around.md#all-projects)).
 
 ## A project or sub-project
 
-The top row states the problem in one sentence, such as "2 tasks are
-overdue, 3 more are projected to miss their due date, and 1 is blocked.",
-the same sentence Team sync opens with
-([Team sync](./planning-against-real-capacity.md#team-sync)). Where nothing
-needs attention it says so and how many tasks are left. Beside it are
-**Tasks left**, the tasks that are not Done, **Hours left**, their
-remaining hours, and the project's **Lead**, or for a sub-project without
-a lead of its own its project's, marked "from" that project. Grouping
-parents do not add to the task counts. No count, bar or percentage of
-finished tasks appears on the page.
+On desktop, the bar above the tasks shows the project or sub-project name,
+**Tasks left**, **Hours left** and the **Lead**, if there is one. Tasks left
+counts tasks that are not Done. Hours left adds up their remaining hours.
+Grouping parents do not add to the task counts. A sub-project without its
+own lead shows the project's lead, marked "from" that project. No count,
+bar or percentage of finished tasks appears on the page.
+
+Beside **Needs attention**, a sentence sums up the work, just as it does in
+[Team sync](./planning-against-real-capacity.md#team-sync). For example,
+"2 tasks are overdue, 3 more are projected to miss their due date, and 1 is
+blocked." When nothing needs attention, the sentence says so and gives the
+number of tasks left. In the phone layout, the sentence, totals and lead
+appear together above the task list.
 
 Qivo works out every figure on the server, so Overview shows them without
 waiting for your browser to load every task. Until the server's answer
@@ -210,10 +213,11 @@ Board** opens the same work on My view's Board.
 Each group says when it holds nothing, such as "Nothing waits for your
 review.", and Your work says so when none of the three holds a task.
 
-**Your status** states in one sentence what is overdue, projected to miss
-and blocked among those tasks, in the words a project's Overview opens
-with, beside **Tasks left** and **Hours left**, which count every task of
-yours that is not Done.
+On desktop, the **My view** bar shows **Tasks left** and **Hours left**
+for all your tasks that are not Done. The sentence beside **Your work**
+says how many tasks in the three groups are overdue, projected to miss
+their due date or blocked. In the phone layout, **Your status** shows the
+sentence and both totals together.
 
 **Milestones** lists the upcoming milestones of the projects that hold your
 work, each with its project's name. The line under a milestone counts your

@@ -90,8 +90,16 @@ Use **Inbox** and its unread count to open notifications ([Your inbox](./working
 **Overview**, **Board** or **Roadmap** to return to that view in the current
 scope. Team sync is a separate page ([Team sync](./planning-against-real-capacity.md#team-sync)).
 
-Board filters and its layout switcher sit below the view selector. Roadmap
-has filters and planning controls; Overview uses only the selected scope.
+On desktop, the bar below the view selector changes with the page.
+
+- **Inbox** has search, sort order, filters and **Actions** for the current page.
+- **Overview** shows **Tasks left** and **Hours left** for the selected scope
+  and the **Lead** of a project or sub-project when it has one.
+- **Board** has filters and a layout switcher.
+- **Roadmap** has filters and planning controls.
+- **Team sync** shows the meeting scope, date, participants and review
+  progress. Select a portrait or use **Previous** and **Next** to change steps.
+
 Create tasks from the Board controls described in [Creating a task](./how-work-is-organized.md#creating-a-task).
 
 ## All projects
@@ -263,7 +271,9 @@ them again for it. Settings loads each time you open it.
 
 Some parts of a page close when you leave it:
 
-- The Inbox closes the task in its pane and comes back to its list.
+- The Inbox closes the task in its pane and comes back to its list with
+  **Snoozed** collapsed. Your desktop filters and sort order follow your
+  account. The search text is temporary.
 - Team sync's last **Done** ends the meeting, so the next one starts on its
   first step ([Team sync](./planning-against-real-capacity.md#team-sync)).
 - The phone's full-screen Roadmap timeline closes, and the Roadmap comes back

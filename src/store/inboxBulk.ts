@@ -1,13 +1,7 @@
-/* A bulk Inbox action, Mark all as read or Remove all read, as the store
-   runs it (planner.ts bulkInboxAction, on the shared runner of
-   lib/batchRunner.ts): its state, which the Inbox shows, and the sentences
-   of its progress line and its toasts. */
-
 import type { FunctionArgs } from 'convex/server'
 import type { api } from '../../convex/_generated/api'
 import { KEEP_OPEN, LANES_AT_ONCE } from '../lib/batchRunner'
 
-/** Mark all as read (`read`) or Remove all read (`remove`). */
 export type BulkAction = FunctionArgs<typeof api.messages.bulkReach>['action']
 
 /** The most seats a bulk Inbox action sends batches to at once, the shared
@@ -38,7 +32,8 @@ export type InboxBulk = Readonly<{
       to the keep-open notice (P.answerInboxNotice). `finished` says every
       seat with work answered that nothing is left; `stopped` that a refusal
       stopped at least one seat, after the others finished. */
-  state: 'asking' | 'notice' | 'running' | 'finished' | 'stopped'
+  displayed?: number
+  state: 'undo' | 'asking' | 'notice' | 'running' | 'finished' | 'stopped'
   /** Whether the action takes more than one round: it needed the notice, or
       a batch answered that more was left. Only such an action shows its
       progress and ends with a toast. */
@@ -56,7 +51,11 @@ export type InboxBulk = Readonly<{
 
 /** Whether `bulk` still goes on, so neither action may start. */
 export const bulkBusy = (bulk: InboxBulk | null): boolean =>
-  bulk !== null && (bulk.state === 'asking' || bulk.state === 'notice' || bulk.state === 'running')
+  bulk !== null &&
+  (bulk.state === 'undo' ||
+    bulk.state === 'asking' ||
+    bulk.state === 'notice' ||
+    bulk.state === 'running')
 
 /* What each action's sentences call it and its rows. */
 const WORDS = {
@@ -88,6 +87,8 @@ export const bulkName = (action: BulkAction) => WORDS[action].name
 /** What the keep-open notice says about `bulk`, for the reason it needs
     more than one round (InboxBulk.why). */
 export function bulkNoticeText(bulk: InboxBulk): string {
+  if (bulk.displayed !== undefined)
+    return `${bulk.action === 'read' ? 'Marking' : 'Removing'} ${bulk.displayed} displayed notifications${bulk.action === 'read' ? ' as read' : ''} takes several steps. ${KEEP_OPEN}`
   const { name, covers } = WORDS[bulk.action]
   const why =
     bulk.why === 'seats'
@@ -99,6 +100,8 @@ export function bulkNoticeText(bulk: InboxBulk): string {
 /** The Inbox's progress line while `bulk` runs, such as "Marking messages
     read, 512 done, 1 of 2 organizations finished". */
 export function bulkProgressText(bulk: InboxBulk): string {
+  if (bulk.displayed !== undefined)
+    return `${bulk.action === 'read' ? 'Marking as read' : 'Removing'} · ${bulk.done} of ${bulk.displayed} notifications saved`
   const line = `${WORDS[bulk.action].running}, ${bulk.done.toLocaleString('en-US')} done`
   return bulk.seats > 1
     ? `${line}, ${bulk.seatsDone} of ${bulk.seats} organizations finished`

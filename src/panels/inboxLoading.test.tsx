@@ -161,6 +161,7 @@ async function loadingInbox(
   const store = await import('../store/planner')
   await store.initStore()
   const { Inbox } = await import('./Inbox')
+  const { WorkspaceShell } = await import('../components/WorkspaceShell')
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
   const opened: (string | null)[] = []
   const onExit = vi.fn()
@@ -200,7 +201,9 @@ async function loadingInbox(
   await act(async () =>
     root.render(
       <TooltipProvider>
-        <Host />
+        <WorkspaceShell header={null}>
+          <Host />
+        </WorkspaceShell>
       </TooltipProvider>,
     ),
   )

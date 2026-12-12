@@ -183,6 +183,52 @@ export async function signInDemo(page, demo, key = 'nora') {
   if (slug !== demo.orgSlug) throw new Error('Browser did not sign in to Northstar Labs.')
 }
 
+export async function openSyncParticipant(page, id) {
+  const jump = `[data-sync-jump="${id}"]`
+  const portrait = page.locator(`[data-sync-rail] ${jump}`)
+  const more = page.locator('[data-sync-more]')
+  await portrait.or(more).first().waitFor()
+  if (await portrait.isVisible()) return portrait.click()
+  await more.click()
+  const menu = page.getByRole('dialog', { name: 'More participants' })
+  await menu.locator(jump).click()
+  await menu.waitFor({ state: 'detached' })
+}
+
+function inboxChoices(expected) {
+  const bar = document.querySelector('[data-workspace-bar="inbox"]')
+  const order = bar?.querySelector('[aria-label="Message order"]:enabled')?.textContent?.trim()
+  if (order !== 'Newest first' && order !== 'Oldest first') return false
+  const choices = { oldest: order === 'Oldest first' }
+  for (const key of ['unread', 'mention', 'comment', 'change']) {
+    const pressed = bar
+      .querySelector(`[data-inbox-toggle="${key}"]:enabled`)
+      ?.getAttribute('aria-pressed')
+    if (pressed !== 'true' && pressed !== 'false') return false
+    choices[key] = pressed === 'true'
+  }
+  if (expected && Object.keys(expected).some((key) => expected[key] !== choices[key])) return false
+  return choices
+}
+
+export async function showAllInboxMessages(page, evaluate = (p, fn, arg) => p.evaluate(fn, arg)) {
+  const all = { oldest: false, unread: false, mention: true, comment: true, change: true }
+  const ready = (choices) => page.waitForFunction(inboxChoices, choices, { timeout: 30_000 })
+  const saved = await (await ready()).jsonValue()
+  if (isDeepStrictEqual(saved, all)) return
+  const save = (choices) =>
+    evaluate(page, (value) => window.PLANNER.setInboxFilters(value), choices)
+  const restore = () => save(saved)
+  try {
+    await save(all)
+    await ready(all)
+    return restore
+  } catch (error) {
+    await restore()
+    throw error
+  }
+}
+
 /* Waits until every write the app on `page` sent has answered, a
    preference save among them: the Roadmap's busy flag covers every write
    in flight, whatever view sent it. */

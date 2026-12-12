@@ -503,6 +503,7 @@ export const inboxMarkKey = (org: string, task: string) => `${org}:${task}`
     (`snoozedUntil`, null), for the row whose cutoff was `through` at the
     press. `settled` says the server accepted the write. */
 export type InboxMark = {
+  revision?: string
   through: number
   read?: boolean
   removed?: true
@@ -535,6 +536,7 @@ export const shapeInboxRow = (row: InboxPageRow) => ({
   read: row.unread_count === 0,
   snoozedUntil: row.snoozed_until === null ? null : Date.parse(row.snoozed_until),
   through: row.through,
+  revision: row.revision,
 })
 export type InboxRowVM = ReturnType<typeof shapeInboxRow>
 
@@ -554,6 +556,7 @@ export function markedRow(
   shown: { unreadOnly: boolean; showSnoozed: boolean },
 ): InboxRowVM | null {
   if (mark === undefined || mark.through !== row.through) return row
+  if (mark.revision !== undefined && mark.revision !== row.revision) return row
   if (mark.removed) return null
   let next = row
   if (mark.read === true) next = { ...next, read: true, unreadCount: 0 }

@@ -104,6 +104,7 @@ async function overview(
   board.server.overview.force = force
   const { Overview } = await import('./Overview')
   const { KeptView } = await import('../components/KeptView')
+  const { WorkspaceShell } = await import('../components/WorkspaceShell')
   const { IssueDetail } = await import('../panels/IssueDetail')
   const actions = new Proxy({}, { get: () => () => {} }) as never
   /* the page as App shows it, in its kept view, with the task window that
@@ -115,9 +116,11 @@ async function overview(
     })
     return (
       <>
-        <KeptView view="overview" shown={shown} className="view">
-          <Overview info={info} actions={open} />
-        </KeptView>
+        <WorkspaceShell header={null}>
+          <KeptView view="overview" shown={shown} className="view">
+            <Overview info={info} actions={open} />
+          </KeptView>
+        </WorkspaceShell>
         <IssueDetail issueId={opened} onClose={() => setOpened(null)} onOpen={setOpened} />
       </>
     )
@@ -216,8 +219,10 @@ describe("a project's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(text('[data-task-title]')).toBe('Task later')
   })
 
-  it("stops the people's load reads while its kept page hides, reads them again when it shows, and stops them once the page gives way to a note", async () => {
+  it("stops people's load reads while hidden and removes the totals when access is lost", async () => {
     const { board, show } = await overview(plan, { kept: true })
+    const bar = '[data-workspace-bar="overview"]'
+    expect(text(`${bar} [data-ov-figure="tasks-left"]`)).toBe('Tasks left4')
     expect(q('[data-ov-people]')).not.toBeNull()
     expect(board.server.loads.size).toBeGreaterThan(0)
     await show(false)
@@ -227,6 +232,7 @@ describe("a project's Overview", { timeout: BOARD_TEST_TIMEOUT }, () => {
     board.server.overview.force = { scope: 'unavailable' }
     await board.deliver()
     expect(text('[data-overview-root]')).toContain('This Overview is not available')
+    expect(q(bar)).toBeNull()
     expect(board.server.loads.size).toBe(0)
   })
 

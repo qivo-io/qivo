@@ -1051,6 +1051,30 @@ export const recipes: Recipe[] = [
     },
   },
   {
+    mutation: 'messages:actOnDisplayed',
+    mutator: 'actOnDisplayed',
+    what: 'a displayed notification read',
+    pause: 'U',
+    act: (P) => {
+      const done = P.actOnDisplayed('read', [
+        {
+          org: ORG,
+          task: 'task-a',
+          through: Date.parse('2026-10-19T08:00:00.000Z'),
+          revision: 'one',
+          read: false,
+          snoozed: false,
+        },
+      ])
+      P.finishDisplayed(true)
+      return done
+    },
+    answers: { 'messages:actOnDisplayed': () => true },
+    truth: (snap) => {
+      snap.messages[0].read_at = SERVER
+    },
+  },
+  {
     mutation: 'messages:markAllRead',
     mutator: 'markAllMessagesRead',
     what: 'every message read',
@@ -1091,6 +1115,20 @@ export const recipes: Recipe[] = [
     what: 'an appearance',
     pause: 'U-all',
     act: (P) => P.setAppearance({ mode: 'dark', image_source: 'none' }).catch(() => {}),
+  },
+  {
+    mutation: 'appearance:setInboxFilters',
+    mutator: 'setInboxFilters',
+    what: 'an Inbox filter choice',
+    pause: 'U-all',
+    act: (P) =>
+      P.setInboxFilters({
+        oldest: false,
+        comment: true,
+        change: false,
+        mention: true,
+        unread: true,
+      }).catch(() => {}),
   },
   {
     mutation: 'appearance:setRoadmapHideDone',

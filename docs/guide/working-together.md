@@ -219,10 +219,10 @@ if you regain access.
 Archiving a task removes its row from everyone's inbox and, moments later,
 marks its messages read, including those of the subtasks archived with it.
 Archiving a project does the same for its tasks. Updates that arrive while a
-task or its project is archived are marked read too. Like other read
-messages, retention removes them after your chosen period, and **Remove all
-read notifications** removes them at once. Restoring brings back the rows
-that remain, with their messages read. A task restored right after its
+task or its project is archived are marked read too. Qivo removes them
+after your chosen retention period. On a phone, **Remove all read
+notifications** removes them at once. Restoring brings back the rows that
+remain, with their messages read. A task restored right after its
 archive keeps its messages as they were. Restoring a task also sends its
 other followers a **Restored** update. Parents restored with it send no
 **Restored** update. Deleting a task or a project removes its messages, and
@@ -276,19 +276,18 @@ you stop following. Reviewers receive **Ready for your review**. Setting a
 reviewer before review does not make them follow yet. Tasks with subtasks stay
 with their assignee and do not hand over ([Task ownership](./how-work-is-organized.md#the-task)).
 
-**Reading messages.** The Inbox shows 50 tasks a page, newest first unless
-you choose oldest, with **Previous** and **Next** at the list's end. Each
-task has one row showing its current title, its age, and its project and
-sub-project. The order, the filters and the search cover your whole Inbox
-before the page is cut, so every task with messages is reachable. A page
-updates as news arrives. A task with news moves to the start of Newest
-first, or to the end of Oldest first, where it can show again on a later
-page. While you read a later page, news can also move tasks of an earlier
-page past where you came from; **Previous** and then **Next** shows them.
-New updates refresh a task's row and increase its unread counter. Opening
-the row or the task marks its messages read and leaves only the latest
-message in the inbox. Further updates start the unread counter again on
-the same row. A row keeps at most 50 unread updates. Beyond that, Qivo
+**Reading messages.** Each task has one row showing its current title, its
+age, and its project and sub-project. The Inbox shows up to 50 tasks a page,
+with **Previous** and **Next** at the list's end. Sorting, filters and search
+apply across all pages of the main list. New updates move a task to the
+start of **Newest first**, or to the end of **Oldest first**, where it can
+show again on a later page. If a task moves from an earlier page to the
+page you're reading, use **Previous** and then **Next** to see it.
+
+New updates refresh a task's row and increase its unread counter. Unless
+the task is snoozed, opening the row or the task marks its messages read and
+leaves only the latest message in the Inbox. Further updates start the unread
+counter again on the same row. A row keeps at most 50 unread updates. Beyond that, Qivo
 drops the oldest ones but keeps the first unread update and the newest
 mention, comment and change. On a task with many followers it does so
 moments after the update arrives. The row says how many it dropped, such as
@@ -311,15 +310,25 @@ across all your organizations, and shows **99+** above 99. While Qivo is
 counting, or can't count right now, it shows **…** instead of a number,
 never 0. When it could count only part of them, it shows the count it
 reached with a plus, such as **12+**. Read state follows you across devices.
-Sort by newest or oldest, or filter for unread, snoozed, mention, comment or
-change messages. Desktop search looks through each task's title, task ID
-and project names and each message's author and summary, on the server,
-once you pause typing, so it finds every task in your Inbox. A search can
-be at most 200 characters ([Limits](./limits.md)).
 
-On desktop, selecting a row opens the task's discussion pane and marks the
-row read. The pane opens the task at once, read from the server, and says
-so while it loads or when the task can't be opened. Click
+**Finding messages on desktop.** Use the bar above the Inbox to choose
+**Newest first** (the default) or **Oldest first** and filter the list.
+
+- **Mentions**, **Changes** and **Comment** start on. A task matches if it
+  has at least one message of a type you leave on. For example, **Mentions**
+  still finds a task if a comment came after the mention. Turn all three
+  off to hide every row in the main list.
+- **Unread** starts off. Turn it on to narrow the results to tasks with
+  at least one unread message.
+- **Search** checks task titles, task IDs, project names, message authors
+  and summaries once you pause typing. You can enter up to 200 characters
+  ([Limits](./limits.md)).
+
+Qivo saves the sort order and all four switches with your account. Search
+text is temporary. **Snoozed** has a separate list at the bottom left.
+
+On desktop, selecting a row opens the task's discussion pane. The pane
+shows when it's loading the task from the server or can't open it. Click
 **Description** to expand its collapsed description. The pane shows the
 current assignee or reviewer, Activity and comment box. Use the pop-out button
 for editable details, attachments and links; a related task opened there
@@ -343,15 +352,17 @@ divider marks unread comments and stays in place while you read. It marks
 where the unread part starts. Unread changes without comments show a note
 instead.
 
-On phones, use **Unread / Mentions / All** and **Filter**, and **Previous**
-and **Next** at the list's end. Tap a row to open the full task, including
-**Details**. **Back to inbox** restores your list position. Each row's
-actions button provides read, snooze and removal controls. There is no inbox search field on phones; use global search to find
-tasks and projects. A desktop inbox search does not filter the phone list.
+On phones, use **Unread / Mentions / All** and **Filter** to choose the
+order and filters. These settings are separate from the desktop ones.
+Tap a row to open the full task, including **Details**. **Back to inbox**
+restores your list position. Each row's actions button provides read, snooze
+and removal controls. Use global search to find tasks and projects on a
+phone. A desktop Inbox search does not filter the phone list.
 
-**Desktop notifications.** In a browser, choose **Enable notifications** in
-Inbox to turn on a notification for each new event in that browser while Qivo
-runs, also with the Inbox closed and the tab in the background. In supported
+**Desktop notifications.** In a desktop browser, choose **Actions → Enable
+notifications** in the Inbox when available. This turns on a notification
+for each new event in that browser while Qivo runs, even with the Inbox
+closed and the tab in the background. In supported
 Windows and Linux desktop builds, **Settings → User account → Desktop app →
 Show notifications** turns them on for the desktop app and is on by default.
 **Settings → Your preferences → Notifications → Notification delivery**
@@ -376,44 +387,57 @@ tab and device. **Show notifications** also controls update alerts, and
 turning it off leaves your Inbox messages available. Your operating system's
 notification settings also apply.
 
-**Managing messages.** Right-click a row, or use its phone actions button, for
-**Mark as read / unread** and **Remove notification**, and **Open task in
-board** for every task with a project, as in the pane. Read and removal apply
+**Managing messages.** Right-click a row or use its **Message actions**
+button to choose **Mark as read**, **Mark as unread** or **Remove
+notification**. Tasks with a project also have **Open task in board**.
+Read and removal apply
 to the task's messages up to the newest one the row shows, so an update
 that arrives meanwhile stays unread, or stays as the row's only message
 after a removal.
 
-The Inbox toolbar and context menu also offer:
+**Desktop actions.** Open **Actions** and check the counts under
+**Displayed notifications**. Each number counts the tasks the action would
+affect on the current filtered page, including rows you need to scroll to
+see. Other pages, hidden rows and **Snoozed** stay as they are.
 
-- **Mark all as read**, including messages outside the current filters,
-  search, displayed list and organization. Updates arriving after the action
-  starts remain unread.
-- **Remove all read notifications**, with the same scope. It preserves
-  unread updates, including those on a task with older read messages.
+- **Mark as read** marks unread rows read and keeps the latest message on
+  each task.
+- **Remove** clears every row on the page, including unread ones.
 
-Each action is available while you have messages it would change in any of
-your organizations, also messages about archived tasks or tasks you lost
-access to, which the list does not show, and while Qivo is still counting
-them or can't count them right now. Snoozed messages do not keep it
-available, because both actions skip them. So **Mark all as read** can be
-available while every row looks read, and pressing it then marks those
-hidden messages read without changing anything on screen.
-**Remove all read** stays available after an archive, which marks the
-messages about the archived tasks read.
-These actions leave tasks, comments and open drafts intact. The list's
-context menu offers them even when a filter shows no messages.
+Both actions cover all messages on each affected task. For example, with
+only **Mentions** on, **Remove** also clears notifications about comments and
+changes on those tasks. Tasks, their comments and open drafts stay intact.
 
-Both actions work in steps of up to 160 messages. Before it starts, Qivo
-checks how many messages each organization has for the action; if it cannot
-check, for example while the connection is slow, it changes nothing and asks
-you to try again. When an action needs more than one round, Qivo says so
-before it starts, and the toolbar shows how many messages it has handled. Keep Qivo open until it finishes. You can switch to
-another view meanwhile, and Qivo tells you when it is done. Closing or
-reloading Qivo stops it. The steps already done stay done, and if you start
-the action again, it works on the messages as they are then, with a new
-cutoff for updates that arrive later. If Qivo cannot finish in an
-organization, it keeps what it already did and tells you how many messages
-it handled there.
+If the action takes several steps, Qivo asks you to confirm and keep it open.
+You have six seconds to choose **Undo** before Qivo saves, or you can
+choose **Save now**. If a notification changes before Qivo saves it, Qivo
+skips that row and tells you how many it left unchanged.
+
+**Phone actions.** The toolbar and the list's menu
+offer two actions across all your organizations, even outside the current
+page and filters. Both skip snoozed messages and leave tasks, comments and
+open drafts intact.
+
+- **Mark all as read** leaves updates that arrive after it starts unread.
+- **Remove all read notifications** preserves unread updates, including
+  those on a task with older read messages.
+
+These actions include hidden messages about archived tasks and tasks you
+lost access to. An action stays available if it can change any messages or
+if Qivo has no count yet. So **Mark all as read** can be available even
+when every row looks read, and **Remove all read
+notifications** can still clear messages after an archive.
+
+The phone actions work in steps of up to 160 messages. Qivo checks how many
+messages each organization has for the action. If it cannot check, it
+changes nothing and asks you to try again. When an action needs more than
+one round, Qivo tells you before it starts and shows how many messages it
+has handled. If it cannot finish in an organization, it tells you how many
+messages it handled there. Starting again uses the messages as they are then.
+
+On both layouts, keep Qivo open until the action finishes. You can switch
+to another view while it runs. Closing or reloading Qivo stops the action.
+Changes already saved stay in effect.
 
 **Snoozing.** In a row's menu, set the number beside **Hours**, **Days** or
 **Weeks**, then press that row's **Snooze** button. A snooze reaches at most
@@ -421,11 +445,16 @@ it handled there.
 Snoozing marks the task's messages unread, hides the row across your devices
 and removes it from the badge count.
 
-At the chosen time, the row returns unread with a desktop notification if
-enabled. A new task update brings it back early. **Show snoozed** displays
-hidden rows with their return times. Opening one leaves it unread.
-**Unsnooze** brings it back immediately. Mark all as read, Remove all read
-notifications and automatic retention leave snoozed rows alone.
+On desktop, open **Snoozed** at the bottom left to see each reminder and
+how long until it returns. A **+** after the count means there may be more.
+This list has its own pages and ignores the main list's search, filters
+and sort order. It starts collapsed each time you open the Inbox. On a
+phone, open the filter menu and choose **Show snoozed**.
+
+Opening a snoozed row leaves it unread. Choose **Unsnooze** in **Message
+actions** to bring it back immediately. Otherwise the row returns unread at
+the chosen time with a desktop notification if enabled. A new task update
+brings it back early. Automatic retention leaves snoozed rows alone.
 
 **Retention.** In **Settings → Your preferences → Inbox → Remove read messages**,
 choose 1, 7, 30 or 90 days, or **Never**. New users start at **7 days**. The

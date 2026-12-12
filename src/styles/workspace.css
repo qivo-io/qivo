@@ -126,6 +126,19 @@
   .workspace-toolbar [data-slot="toggle"] {
     flex-shrink: 0;
   }
+  .workspace-toolbar > [data-workspace-bar] {
+    scrollbar-gutter: stable;
+  }
+  [data-workspace-bar] > [data-filter-well] {
+    max-width: 100%;
+  }
+  .workspace-bar-divider {
+    flex: none;
+    width: 1px;
+    height: 20px;
+    margin-inline: 6px;
+    background: var(--border);
+  }
   /* Match the scrollbar space the populated Board reserves on its header and lanes. */
   .planner-shell
     :is(

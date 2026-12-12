@@ -77,7 +77,7 @@ import { NO_QUERY } from '../lib/authSession'
 import { avatarCacheScope, createAvatarImageCache } from '../lib/avatarImageCache'
 import { createAvatarSources } from '../lib/avatarSources'
 import { browserBackendUrl, configuredConvexDeploymentUrl } from '../lib/backendUrl'
-import { LANE_POOL, type LaneStop, runLanes } from '../lib/batchRunner'
+import { LANE_POOL, type LaneStop, roundsOf, runLanes } from '../lib/batchRunner'
 import { convex, live } from '../lib/convex'
 import {
   clampBarDrag,
@@ -10199,6 +10199,7 @@ function refusedBehind(about: WriteAbout | undefined, args: unknown): boolean {
 
 /* The person's answer the keep-open notice waits for
    (P.answerInboxNotice), while a bulk Inbox action shows it. */
+let displayedAnswer: ((save: boolean) => void) | null = null
 let noticeAnswer: ((go: boolean) => void) | null = null
 
 /** What shows the keep-open notice: the Inbox, while it shows
@@ -14999,6 +15000,141 @@ export const PLANNER = {
       shown,
     )
   },
+  finishDisplayed: (save: boolean) => displayedAnswer?.(save),
+  actOnDisplayed: async (
+    action: BulkAction,
+    shown: readonly (ShownInboxRow & { revision?: string })[],
+  ): Promise<void> => {
+    const ref = api.messages.actOnDisplayed
+    if (bulkBusy(PLANNER.inboxBulk) || refusePausedWrite(ref)) return
+    const selected = shown.filter((row) => !row.snoozed && (action === 'remove' || !row.read))
+    const targets = selected.flatMap((row) =>
+      row.revision ? [{ ...row, revision: row.revision }] : [],
+    )
+    if (targets.length !== selected.length)
+      return toast('Refresh your Inbox before changing these notifications.')
+    if (!targets.length) return
+    const epoch = storeEpoch
+    const live = () => epoch === storeEpoch
+    const seats = new Map<string, typeof targets>()
+    for (const row of targets) {
+      const group = seats.get(row.org)
+      if (group) group.push(row)
+      else seats.set(row.org, [row])
+    }
+    const lanes = [...seats.values()]
+    const many = lanes.some((rows) => rows.length > 1)
+    const long = roundsOf(lanes.map((lane) => lane.length)) > 1
+    let bulk: InboxBulk = {
+      action,
+      displayed: targets.length,
+      state: 'notice',
+      long,
+      why: many ? 'many' : long ? 'seats' : null,
+      done: 0,
+      seats: seats.size,
+      seatsDone: 0,
+      stops: [],
+    }
+    if (long) {
+      if (!noticeHost?.prepare()) return
+      const press = { host: noticeHost }
+      asking = press
+      setInboxBulk(bulk)
+      const go = await new Promise<boolean>((resolve) => {
+        noticeAnswer = resolve
+      })
+      if (!live() || asking !== press) return
+      asking = null
+      if (!go || refusePausedWrite(ref)) return setInboxBulk(null)
+    }
+    const marks = setInboxMarks(
+      targets.map(({ org, task, through, revision }) => ({
+        org,
+        task,
+        mark: {
+          through,
+          revision,
+          ...(action === 'read' ? { read: true } : { removed: true as const }),
+        },
+      })),
+    )
+    const pending = new Map(targets.map((row, i) => [row, marks[i]]))
+    const clearPending = () => settleInboxMarks([...pending.values()], false)
+    setInboxBulk({ ...bulk, state: 'undo' })
+    const save = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => displayedAnswer?.(true), 6000)
+      displayedAnswer = (go) => {
+        clearTimeout(timer)
+        displayedAnswer = null
+        resolve(go)
+      }
+    })
+    if (!live()) return
+    if (!save || refusePausedWrite(ref)) {
+      clearPending()
+      return setInboxBulk(null)
+    }
+    bulk = { ...bulk, state: 'running' }
+    setInboxBulk(bulk)
+    try {
+      const ran = await runLanes<typeof targets, { index: number; changed: boolean }>({
+        lanes,
+        pool: long ? LANE_POOL : undefined,
+        live,
+        send: async (lane, previous) => {
+          const index = previous ? previous.index + 1 : 0
+          const row = lane[index]
+          const changed = await sendAwaited(
+            api.messages.actOnDisplayed,
+            {
+              org_id: row.org,
+              issue_id: row.task,
+              through: row.through,
+              revision: row.revision,
+              action,
+            },
+            'none',
+          )
+          return { index, changed }
+        },
+        more: (lane, { index }) => index + 1 < lane.length,
+        pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
+        reasonOf: refusalSentence,
+        onAnswer: (lane, { index, changed }) => {
+          const row = lane[index]
+          const mark = pending.get(row)
+          if (mark) settleInboxMarks([mark], changed)
+          pending.delete(row)
+          bulk = {
+            ...bulk,
+            done: bulk.done + Number(changed),
+            seatsDone: bulk.seatsDone + Number(index === lane.length - 1),
+          }
+          setInboxBulk(bulk)
+        },
+      })
+      if (!ran) return
+      clearPending()
+      const left = targets.length - bulk.done
+      setInboxBulk({ ...bulk, state: left ? 'stopped' : 'finished' })
+      const key = 'inbox-displayed'
+      dropStopToast(key)
+      const result = `${action === 'read' ? 'Marked' : 'Removed'} ${bulk.done} notification${bulk.done === 1 ? '' : 's'}${action === 'read' ? ' as read' : ''}.`
+      if (left)
+        showStopToast(
+          key,
+          `${result} ${left} left unchanged. ${ran.stops[0]?.reason ?? 'The notifications changed while saving.'}`,
+        )
+      else if (long) toast(result, 'success')
+    } catch (fault) {
+      if (!live()) return
+      clearPending()
+      reportFault(fault)
+      setInboxBulk(null)
+      toast('Saving stopped. Changes already saved will stay in your Inbox.')
+    }
+  },
   /* The person's answer to the keep-open notice of the bulk action that
      waits for it (bulkInboxAction): true starts it, false sends nothing. A
      cancel ends the action's state at once, so the Inbox's buttons are back
@@ -15143,6 +15279,10 @@ export const PLANNER = {
   ) => watchLive<AppearancePreferences>(api.appearance.get, {}, take, seen, sharing),
   setAppearance: (preferences: Pick<AppearancePreferences, 'mode' | 'image_source'>) =>
     sendAwaited(api.appearance.save, preferences, 'none', {
+      onError: (e) => toastWriteError(e, false),
+    }),
+  setInboxFilters: (inbox_filters: NonNullable<AppearancePreferences['inbox_filters']>) =>
+    sendAwaited(api.appearance.setInboxFilters, { inbox_filters }, 'none', {
       onError: (e) => toastWriteError(e, false),
     }),
   /** Saves Hide Done in Roadmap for the account. The appearance watch, not
@@ -17198,6 +17338,7 @@ export function disposeDemoStore() {
   // a bulk Inbox action, and the notice it waits on, end with the store,
   // and a press in the next demo waits on none of this demo's writes
   asking = null
+  displayedAnswer?.(false)
   noticeAnswer?.(false)
   noticeAnswer = null
   PLANNER.inboxBulk = null

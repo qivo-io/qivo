@@ -313,6 +313,38 @@ describe('account appearance preferences', () => {
     expect(await settings(owner.caller)).toEqual(DEFAULT)
   })
 
+  it('keeps Inbox filters for one login across seats and independent appearance saves', async () => {
+    const { t, owner, other, org } = await setup()
+    const guest = await plantSeat(t, {
+      org_id: org.otherOrg.id,
+      auth_user_id: owner.id,
+      org_role: 'guest',
+    })
+    const inbox_filters = {
+      unread: true,
+      mention: false,
+      change: true,
+      comment: false,
+      oldest: true,
+    }
+    await expectRefusal(t.mutation(api.appearance.setInboxFilters, { inbox_filters }), 'forbidden')
+    await owner.caller.mutation(api.appearance.setRoadmapHideDone, { roadmap_hide_done: false })
+    expect(await as(t, guest).mutation(api.appearance.setInboxFilters, { inbox_filters })).toEqual({
+      ...DEFAULT,
+      roadmap_hide_done: false,
+      inbox_filters,
+    })
+    await owner.caller.mutation(api.appearance.save, { mode: 'light', image_source: 'none' })
+    expect(await settings(owner.caller)).toEqual({
+      ...DEFAULT,
+      mode: 'light',
+      image_source: 'none',
+      roadmap_hide_done: false,
+      inbox_filters,
+    })
+    expect(await settings(other.caller)).toEqual(DEFAULT)
+  })
+
   it.each(['light', 'dark'] as const)(
     'persists %s across organization seats while an organization admin has independent settings',
     async (mode) => {

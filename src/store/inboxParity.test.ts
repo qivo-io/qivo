@@ -21,7 +21,8 @@
  * own `next`. `through` is the newest message's
  * _creationTime on the server, which the workspace's rows do not carry, so
  * the stand-in takes the created_at's ms and the comparison only asks for
- * a number. One difference is named. A message about a task the seat can
+ * a number. A row's revision is an opaque string on each side. One
+ * difference is named. A message about a task the seat can
  * no longer see or an archived task, which neither counts, sets the
  * server's flag of the action that reaches it, as markAllRead and
  * removeRead do, and not the stand-in's, which sees only the shown
@@ -264,15 +265,19 @@ describe("the inbox reads' stand-in", () => {
 
 /* ------------------------------------------------------------- the page */
 
-/** What a page answer says, its rows with `through` as its type and its
-    `next` as whether one follows, since the cursors differ by design. */
+/** The cutoff and revision depend on storage, and each side issues its
+    own cursors, so compare types and whether another page follows. */
 function pageShape(answer: unknown) {
   if (answer === INBOX_NO_ANSWER || !answer || typeof answer !== 'object') return answer
   const { rows, next, ...rest } = answer as PageAnswer
   return {
     ...rest,
     next: next !== null,
-    rows: rows.map((row) => ({ ...row, through: typeof row.through })),
+    rows: rows.map((row) => ({
+      ...row,
+      through: typeof row.through,
+      revision: typeof row.revision,
+    })),
   }
 }
 
@@ -286,9 +291,9 @@ const PAGE_ASKS: PageArgs[] = (['newest', 'oldest'] as const).flatMap((order) =>
   { order, unread_only: false, include_snoozed: true, kinds: ['comment', 'change'] },
 ])
 
-/** Unread only together with Show snoozed and with a kind filter, which
-    the planted everyday Inbox asks besides PAGE_ASKS. */
+/** The filters the planted everyday Inbox asks besides PAGE_ASKS. */
 const COMBINED_ASKS: PageArgs[] = (['newest', 'oldest'] as const).flatMap((order) => [
+  { order, unread_only: false, include_snoozed: true, snoozed_only: true, kinds: [] },
   { order, unread_only: true, include_snoozed: true, kinds: [] },
   { order, unread_only: true, include_snoozed: false, kinds: ['comment', 'change'] },
 ])

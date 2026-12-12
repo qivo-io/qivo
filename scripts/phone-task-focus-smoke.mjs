@@ -60,6 +60,16 @@ await page.addInitScript(() => {
       value.saveUI = (patch) => Object.assign(currentPrefs(), patch)
       value.saveUINow = value.saveUI
       value.readOnOpen = () => false
+      const watch = value.watchAppearance
+      value.watchAppearance = (take, ...options) =>
+        watch(
+          (result, connection) => {
+            const shown =
+              'value' in result ? { value: { ...result.value, inbox_filters: undefined } } : result
+            take(shown, connection)
+          },
+          ...options,
+        )
     },
   })
 })
@@ -69,7 +79,7 @@ const comment = page.locator('[data-mobile-task] [role="textbox"][aria-label="Le
 const taskActions = page.locator('[aria-label="Task actions"]').first()
 const copyLink = page.locator('[data-slot="popover-content"] button:has-text("Copy link")').first()
 const newProject = page.locator('[data-modal-shell]')
-const firstRow = page.locator('[data-message]').first()
+const firstRow = page.locator('.inbox-list-scroll [data-message]').first()
 
 /** Where keyboard focus is, in words for a failure message. */
 function focus() {
@@ -290,24 +300,19 @@ try {
     },
   )
 
-  await check(
-    "The Inbox pane narrows with the list's Filter open, and Back takes focus",
-    async () => {
-      await inboxPane()
-      await page.locator('[data-inbox-filter]').click()
-      const unreadOnly = page.locator(
-        '[data-slot="popover-content"] button:has-text("Unread only")',
-      )
-      await unreadOnly.waitFor()
-      await unreadOnly.focus()
-      await narrow()
-      await backTakesFocus("The list's Filter menu kept focus behind the phone's window")
-      assert.ok(
-        (await unreadOnly.count()) === 0 || !(await usable(unreadOnly)),
-        "The list's Filter menu stayed usable above the phone's window",
-      )
-    },
-  )
+  await check('The Inbox pane narrows with Message order open, and Back takes focus', async () => {
+    await inboxPane()
+    await page.getByRole('button', { name: 'Message order' }).click()
+    const oldest = page.locator('[data-slot="popover-content"] button:has-text("Oldest first")')
+    await oldest.waitFor()
+    await oldest.focus()
+    await narrow()
+    await backTakesFocus("Message order kept focus behind the phone's window")
+    assert.ok(
+      (await oldest.count()) === 0 || !(await usable(oldest)),
+      "Message order stayed usable above the phone's window",
+    )
+  })
 
   await check('The Inbox pane narrows under New project with its Lead picker open', async () => {
     await inboxPane()

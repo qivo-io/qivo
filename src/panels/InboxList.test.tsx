@@ -171,6 +171,11 @@ function serverWrite(name: string, args: Record<string, unknown>) {
     snap.messages = apply(snap.messages)
     beyondCut = apply(beyondCut)
   }
+  if (name === 'messages:actOnDisplayed') {
+    change((m) => (args.action === 'remove' ? null : { ...m, read_at: minute(-1) }))
+    publishWhole()
+    return true
+  }
   if (name === 'messages:readItem')
     change((m) => (upTo(m) ? { ...m, read_at: m.read_at ?? minute(-1) } : m))
   else if (name === 'messages:unreadItem') change((m) => ({ ...m, read_at: undefined }))
@@ -221,9 +226,17 @@ async function openInbox(plant: () => void, { kept = false }: { kept?: boolean }
       ? { seats: snap.orgs.map((o) => ({ org_id: o.id, reach: 'one', before: 1 })) }
       : null,
   )
+  type Choices = NonNullable<import('../store/planner').AppearancePreferences['inbox_filters']>
+  let saved: Choices | undefined
+  let publishFilters: (settings: Choices) => void
   network.mutation.mockReset()
   network.mutation.mockImplementation((ref, args) => {
     const name = getFunctionName(ref)
+    if (name === 'appearance:setInboxFilters') {
+      saved = args.inbox_filters
+      publishFilters(args.inbox_filters)
+      return Promise.resolve({ inbox_filters: saved })
+    }
     if (holding && name.startsWith('messages:'))
       return new Promise((resolve, reject) =>
         held.push({
@@ -239,6 +252,33 @@ async function openInbox(plant: () => void, { kept = false }: { kept?: boolean }
   watchPages()
   await store.initStore()
   const { Inbox } = await import('./Inbox')
+  const { WorkspaceShell } = await import('../components/WorkspaceShell')
+  const { AppearanceContext, useAppearance } = await import('../lib/appearanceContext')
+  function Account() {
+    const appearance = useAppearance()
+    const [filters, setFilters] = useState(saved)
+    useEffect(() => {
+      publishFilters = setFilters
+    }, [])
+    return (
+      <AppearanceContext.Provider
+        value={{
+          ...appearance,
+          preferencesCurrent: true,
+          preferencesState: 'ok',
+          preferences: {
+            mode: 'dark',
+            image_source: 'none',
+            custom_image: null,
+            roadmap_hide_done: true,
+            inbox_filters: filters,
+          },
+        }}
+      >
+        <WorkspaceShell header={null}>{kept ? <KeptHost /> : <InboxHost />}</WorkspaceShell>
+      </AppearanceContext.Provider>
+    )
+  }
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
   const { KeptView } = await import('../components/KeptView')
   function InboxHost() {
@@ -270,7 +310,11 @@ async function openInbox(plant: () => void, { kept = false }: { kept?: boolean }
   }
   mountInbox = () =>
     act(async () =>
-      root.render(<TooltipProvider>{kept ? <KeptHost /> : <InboxHost />}</TooltipProvider>),
+      root.render(
+        <TooltipProvider>
+          <Account />
+        </TooltipProvider>,
+      ),
     )
   await mountInbox()
   await settle()
@@ -309,7 +353,7 @@ const until = (check: () => void) =>
 const rows = () => [...container.querySelectorAll<HTMLElement>('[data-message-key]')]
 const titles = () => rows().map((row) => row.querySelector('[data-msg-title]')?.textContent)
 const fold = () => container.querySelector<HTMLElement>('[data-inbox-page-end]')
-const openPages = () => pageWatches.filter((w) => w.open)
+const openPages = () => pageWatches.filter((w) => w.open && !w.args.snoozed_only)
 const lastAsk = () => openPages().at(-1)?.args
 const button = (selector: string) => container.querySelector<HTMLButtonElement>(selector)
 /** The menu item that reads `text`, in any open menu. */
@@ -343,11 +387,12 @@ async function rowMenu(key: string) {
   })
   if (!document.querySelector('[data-msg-menu]')) throw new Error('the row menu did not open')
 }
-/** Toggles the filter menu's item `text`, opening the menu first when it
-    is closed; it stays open, as after a person's press. */
-async function filter(text: string) {
-  if (!item(text)) await press(button('[data-inbox-filter]'))
-  await press(item(text))
+function phone() {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === MOBILE_QUERY,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }))
 }
 /** Mounts a fresh root, for a case that opens the Inbox again. */
 async function remount() {
@@ -489,7 +534,7 @@ describe('the Inbox list', { timeout: 30_000 }, () => {
     for (let page = 8; page >= 1; page--) await previous()
     await until(() => expect(titles()[0]).toBe('Task 0'))
     expect(button('[data-inbox-page-previous]')).toBeNull()
-    // Oldest first, Unread only, Mentions and Show snoozed are the page's
+    // Oldest first, Unread only, Mentions are the page's
     // arguments, and each starts again at the first page
     await next()
     await press(button('[aria-label="Message order"]'))
@@ -502,17 +547,19 @@ describe('the Inbox list', { timeout: 30_000 }, () => {
       kinds: [],
     })
     expect(button('[data-inbox-page-previous]')).toBeNull()
-    await filter('Unread only')
+    await press(item('Unread'))
     await until(() => expect(lastAsk()).toMatchObject({ order: 'oldest', unread_only: true }))
     await until(() => expect(rows().every((row) => row.hasAttribute('data-unread'))).toBe(true))
-    await filter('Mentions')
+    await press(item('Changes'))
+    await press(item('Comment'))
     await until(() => expect(lastAsk()).toMatchObject({ kinds: ['mention'] }))
     await until(() => expect(rows().every((row) => row.dataset.kinds === 'mention')).toBe(true))
-    await filter('Unread only')
-    await filter('Mentions')
-    await filter('Show snoozed')
-    await until(() => expect(lastAsk()).toMatchObject({ include_snoozed: true, kinds: [] }))
-    // the snoozed group shows with its return, oldest first near the end
+    await press(item('Unread'))
+    await press(item('Changes'))
+    await press(item('Comment'))
+    await press(button('[data-inbox-snoozed]'))
+    await until(() => expect(lastAsk()).toMatchObject({ include_snoozed: false, kinds: [] }))
+    // the separate Snoozed list stays open when the order changes
     await press(button('[aria-label="Message order"]'))
     await press(item('Newest first'))
     await until(() => expect(container.querySelector('[data-msg-until]')).not.toBeNull())
@@ -664,7 +711,7 @@ describe("the Inbox page's notes", { timeout: 30_000 }, () => {
     expect(fold()?.textContent).toContain("Couldn't load your messages.")
   })
 
-  it('says no messages yet, no match, no more and that snoozed ones show with Show snoozed only on a complete answer', async () => {
+  it('says no messages yet, no match, no more and how to open Snoozed only on a complete answer', async () => {
     // none at all
     await openInbox(() => {})
     await until(() => expect(fold()?.textContent).toBe('No messages yet.'))
@@ -676,7 +723,7 @@ describe("the Inbox page's notes", { timeout: 30_000 }, () => {
       group(0, 'firmware', { message: { read_at: minute(-1) } })
     })
     await until(() => expect(rows()).toHaveLength(1))
-    await filter('Unread only')
+    await press(item('Unread'))
     await until(() => expect(fold()?.textContent).toBe('No messages match the filters.'))
     // only snoozed groups, with Show snoozed off
     await remount()
@@ -685,9 +732,9 @@ describe("the Inbox page's notes", { timeout: 30_000 }, () => {
       group(0, 'firmware', { message: { snoozed_until: '2026-09-20T08:00:00.000Z' } })
     })
     await until(() =>
-      expect(fold()?.textContent).toBe('No messages to show. Snoozed ones show with Show snoozed.'),
+      expect(fold()?.textContent).toBe('No messages to show. Open Snoozed to see reminders.'),
     )
-    await filter('Show snoozed')
+    await press(button('[data-inbox-snoozed]'))
     await until(() => expect(rows()).toHaveLength(1))
     // a later page that nothing more fills
     await remount()
@@ -757,7 +804,7 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     await act(async () => held.at(-1)?.refuse())
     await settle()
     expect(row('task-a-0003')).not.toBeNull()
-    // Snooze hides it unless Show snoozed is on, and Unsnooze sends null
+    // Snooze moves it to Snoozed, and Unsnooze sends null
     await rowMenu(key('task-a-0004'))
     await press(container.ownerDocument.querySelector('[data-msg-snooze-go]'))
     const snooze = held.at(-1)
@@ -770,7 +817,7 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     await act(async () => snooze?.answer())
     await settle()
     holding = false
-    await filter('Show snoozed')
+    await press(button('[data-inbox-snoozed]'))
     await until(() => expect(row('task-a-0004')?.querySelector('[data-msg-until]')).not.toBeNull())
     await rowMenu(key('task-a-0004'))
     await press(document.querySelector('[data-msg-menu-unsnooze]'))
@@ -839,7 +886,83 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     }
   })
 
+  it('counts only displayed task rows, cancels before saving and never removes a hidden or later row', async () => {
+    await openInbox(() => {
+      project('work', 'Work')
+      for (let n = 0; n < 54; n++)
+        group(n, 'work', {
+          message:
+            n === 0
+              ? { snoozed_until: minute(-100) }
+              : n === 1
+                ? { kind: 'change' }
+                : n === 2
+                  ? { read_at: minute(0) }
+                  : {},
+        })
+    })
+    await press(item('Changes'))
+    await until(() => expect(titles()[0]).toBe('Task 2'))
+    expect(rows()).toHaveLength(50)
+    const displayed = rows().map((row) => row.dataset.message)
+    const choose = async (action: string) => {
+      await press(button('[data-inbox-actions]'))
+      const read = document.querySelector('[data-displayed-action="read"]')
+      expect(read?.textContent).toContain('49')
+      const remove = document.querySelector('[data-displayed-action="remove"]')
+      expect(remove?.textContent).toContain('50')
+      await press(action === 'read' ? read : remove)
+      await press(document.querySelector('[data-inbox-notice-confirm]'))
+    }
+    await choose('read')
+    expect(container.querySelectorAll('[data-message][data-unread]')).toHaveLength(0)
+    await press(button('[data-inbox-undo]'))
+    expect(container.querySelectorAll('[data-message][data-unread]')).toHaveLength(49)
+    await choose('remove')
+    await press(button('[data-inbox-save]'))
+    await until(() => expect(store.P.inboxBulk?.state).toBe('finished'))
+    const sent = network.mutation.mock.calls.filter(
+      ([ref]) => getFunctionName(ref) === 'messages:actOnDisplayed',
+    )
+    expect(sent.map(([, args]) => args.issue_id)).toEqual(displayed)
+    expect(snap.messages.map((m) => m.issue_id)).toEqual([
+      'task-a-0000',
+      'task-a-0001',
+      'task-a-0052',
+      'task-a-0053',
+    ])
+  })
+
+  it('keeps filter choices and closes Snoozed on every visit to the kept Inbox', async () => {
+    await openInbox(
+      () => {
+        project('work', 'Work')
+        group(1, 'work', { message: { snoozed_until: minute(-100) } })
+        group(2, 'work')
+      },
+      { kept: true },
+    )
+    const toggle = () => button('[data-inbox-snoozed]')
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('false')
+    await press(toggle())
+    await until(() => expect(container.querySelector('[data-msg-until]')).not.toBeNull())
+    await press(item('Comment'))
+    await act(async () => showKept(false))
+    await act(async () => showKept(true))
+    await until(() => expect(toggle()?.getAttribute('aria-expanded')).toBe('false'))
+    expect(item('Comment')?.getAttribute('aria-pressed')).toBe('false')
+    expect(rows()).toHaveLength(0)
+    await remount()
+    await mountInbox()
+    expect(item('Comment')?.getAttribute('aria-pressed')).toBe('false')
+    await press(item('Mentions'))
+    await press(item('Changes'))
+    expect(container.textContent).toContain('Turn on Mentions, Changes or Comment')
+    expect(openPages()).toHaveLength(0)
+  })
+
   it('marks the rows shown by Mark all as read at once, and brings back a refused seat’s rows', async () => {
+    phone()
     await openInbox(everyday)
     await until(() => expect(rows()).toHaveLength(50))
     holding = true
@@ -868,6 +991,7 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
   })
 
   it('keeps the menu opened off a row open while the list scrolls, and closes it once the list moved', async () => {
+    phone()
     await openInbox(five)
     await until(() => expect(rows()).toHaveLength(5))
     const list = container.querySelector<HTMLElement>('.inbox-list-scroll')
@@ -962,7 +1086,7 @@ describe('the Inbox list around its page', { timeout: 30_000 }, () => {
     expect(lit()).toEqual([key('task-a-0000')])
     await next()
     await previous()
-    await filter('Unread only')
+    await press(item('Unread'))
     expect(pane()).toBe(first)
     expect(composer.editor.getText()).toBe('Check the rev B board')
   })

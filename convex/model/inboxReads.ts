@@ -273,13 +273,12 @@ export async function readInboxSummary(ctx: QueryCtx, seats: readonly Doc<'profi
   }
 }
 
-/* The task with this id when `scope`'s seat is shown it, else null, also
- * where a bound stopped the check of the seat's access (lib/access.ts
- * accessUnchecked): the task window answers `unavailable` for that task
- * then (lib/taskWindow.ts), so no item of it shows either. */
-async function shownOrUnchecked(scope: ReturnType<typeof inboxScope>, issueId: string) {
+export async function visibleInboxItem(ctx: QueryCtx, me: Doc<'profiles'>, issueId: string) {
+  if (!(await seatReady(ctx, me.id))) return 'building' as const
+  const row = await itemRow(ctx, { recipient_id: me.id, issue_id: issueId })
+  if (row === null) return null
   try {
-    return await scope.shownTask(issueId)
+    return (await inboxScope(ctx, me).shownTask(issueId)) === null ? null : row
   } catch (e) {
     if (!isAccessUnchecked(e)) throw e
     return null
@@ -360,7 +359,7 @@ export async function unreadChange(
  * while the seat is not ready (seatReady). Otherwise `item` is null when the
  * seat holds no item about the task or is not shown the task, or when a
  * bound stopped that check, where the task window answers `unavailable`
- * for the same task (shownOrUnchecked), and else
+ * for the same task (visibleInboxItem), and else
  * holds the item's counts, the oldest unread message's created_at
  * (`first_unread_at`, null when all are read), whether an unread message
  * tells of a change, a change or a mention in the description
@@ -383,11 +382,10 @@ export async function unreadChange(
  * `unread_change` true (unreadChange).
  */
 export async function readInboxItem(ctx: QueryCtx, me: Doc<'profiles'>, issueId: string) {
-  if (!(await seatReady(ctx, me.id))) return { state: 'building' as const }
+  const row = await visibleInboxItem(ctx, me, issueId)
+  if (row === 'building') return { state: 'building' as const }
+  if (row === null) return { state: 'ok' as const, item: null }
   const pair = { recipient_id: me.id, issue_id: issueId }
-  const row = await itemRow(ctx, pair)
-  if (row === null || (await shownOrUnchecked(inboxScope(ctx, me), issueId)) === null)
-    return { state: 'ok' as const, item: null }
   // the newest message by _creationTime, the cutoff the item actions take
   // (model/messages.ts itemMessages)
   const newest = await ctx.db

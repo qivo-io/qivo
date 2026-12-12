@@ -701,15 +701,13 @@ export const LIMITS = {
       'this person leads more than 1,000 projects and cannot be removed at once. Give some of those projects another lead first, or make the person Inactive to end their access now.',
     on: ['app', 'operator'],
   },
-  // A page of the app's own, not a stored cap. The Inbox lists one page of
-  // task groups at a time, which Previous and Next replace (inbox.page,
-  // src/panels/Inbox.tsx). REST and MCP page their inbox apart from it.
+  // A page of the app's own, not a stored cap. REST and MCP page their inbox apart from it.
   inboxPage: {
     label: 'Task groups one Inbox page shows',
     group: 'tasks',
     max: INBOX_PAGE_ROWS,
     unit: 'task groups',
-    refusal: `the Inbox shows ${grouped(INBOX_PAGE_ROWS)} tasks a page, newest or oldest first. Previous and Next move between pages, and the order, filters and search apply to your whole Inbox.`,
+    refusal: `the Inbox shows up to ${grouped(INBOX_PAGE_ROWS)} tasks a page, newest or oldest first. Previous and Next move between pages. Filters and search apply across pages. On desktop, Snoozed has its own pages and ignores these settings.`,
     on: ['app'],
   },
   // the Board says it in place of its columns, with how to narrow the

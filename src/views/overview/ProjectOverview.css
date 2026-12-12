@@ -122,12 +122,58 @@
   color: var(--text-2);
 }
 
+.pov-scope {
+  padding-inline: 8px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-1);
+}
+[data-workspace-bar] .pov-fact {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px;
+  border: 0;
+  line-height: 20px;
+}
+[data-workspace-bar] .pov-fact-label {
+  font-size: var(--fs-sm);
+}
+[data-workspace-bar] .pov-fact-value {
+  font-size: var(--fs-base);
+}
+[data-workspace-bar] .pov-lead-name {
+  font-weight: 600;
+}
+.pov-scope,
+[data-workspace-bar] .pov-lead :is(.pov-fact-label, .pov-lead-name) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-workspace-bar] .pov-lead :is(.pov-fact-label, .pov-lead-name) {
+  max-width: 32ch;
+}
+
 /* --- sections ---------------------------------------------------------- */
 
 .pov .overview-section-heading h2 {
   display: flex;
   align-items: baseline;
   gap: 8px;
+}
+.overview-section-heading:has(.pov-reading) h2 {
+  flex-shrink: 0;
+}
+.pov-reading {
+  margin-left: 10px;
+}
+.pov-reading .pov-sentence {
+  font-size: var(--fs-base);
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--text-2);
 }
 .pov-count {
   font-family: var(--mono);
@@ -216,6 +262,14 @@
 .pov-tab:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+@media (min-width: 1400px) {
+  .pov-tabs {
+    margin-inline: -5px;
+  }
+  .pov-tab {
+    padding-inline: 5px;
+  }
 }
 
 /* --- a Needs attention row ---------------------------------------------- */

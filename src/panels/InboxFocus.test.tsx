@@ -125,6 +125,7 @@ async function openInbox(
   const { Inbox } = await import('./Inbox')
   const { NewProjectModal } = await import('./Modals')
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
+  const { WorkspaceShell } = await import('../components/WorkspaceShell')
   const { KeptView } = await import('../components/KeptView')
   onClose = vi.fn<() => void>()
   onExit = vi.fn<() => void>()
@@ -166,7 +167,11 @@ async function openInbox(
     )
   }
   await act(async () =>
-    root.render(<TooltipProvider>{kept ? <KeptHost /> : <InboxHost />}</TooltipProvider>),
+    root.render(
+      <TooltipProvider>
+        <WorkspaceShell header={null}>{kept ? <KeptHost /> : <InboxHost />}</WorkspaceShell>
+      </TooltipProvider>,
+    ),
   )
   return uuids
 }
@@ -355,6 +360,7 @@ describe('Inbox focus when a row leaves', { timeout: 20_000 }, () => {
   })
 
   it('gives focus to the first row still listed after the row menu removes all read', async () => {
+    onPhone()
     const uuids = await openInbox(3, null, [0])
     network.mutation.mockImplementation(async (ref) => {
       if (getFunctionName(ref) !== 'messages:removeRead') return null
@@ -399,6 +405,7 @@ describe('Inbox focus when a row leaves', { timeout: 20_000 }, () => {
   }
 
   it('gives focus back to the toolbar button once its refused action ends', async () => {
+    onPhone()
     await openInbox(3)
     const button = await markAllReadFromToolbar((held) => held.refuse(new Error('offline')))
     expect(button?.disabled).toBe(false)
@@ -406,6 +413,7 @@ describe('Inbox focus when a row leaves', { timeout: 20_000 }, () => {
   })
 
   it('gives focus to the first row after the toolbar button stays disabled', async () => {
+    onPhone()
     const uuids = await openInbox(3)
     const button = await markAllReadFromToolbar((held) => {
       // the summary answers before the batch does, with nothing unread
@@ -473,7 +481,8 @@ const progress = () => document.querySelector<HTMLElement>('[data-inbox-progress
 const sentMarks = () =>
   network.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'messages:markAllRead')
 
-describe('Inbox bulk actions that take more than one round', { timeout: 20_000 }, () => {
+describe('Phone Inbox bulk actions that take more than one round', { timeout: 20_000 }, () => {
+  beforeEach(onPhone)
   it('asks first, sends nothing on Cancel and gives focus back to the button', async () => {
     await openInbox(3)
     reach = 'many'
@@ -649,8 +658,9 @@ describe('Inbox bulk actions that take more than one round', { timeout: 20_000 }
       open = resolve
     })
     await press(markAllButton())
-    const search = document.querySelector<HTMLInputElement>('[data-inbox-search]')
-    await act(async () => search?.focus())
+    const search = document.createElement('input')
+    document.body.append(search)
+    await act(async () => search.focus())
     await act(async () => open())
     await settle()
     expect(notice()).toBeNull()
@@ -798,15 +808,18 @@ describe("The Inbox's task when the screen's width crosses a phone's", { timeout
     expect(inert(copy)).toBe(false)
   })
 
-  it("makes the list's open Filter inert and gives Back focus as the pane becomes the phone's window", async () => {
+  it("closes the desktop actions menu and gives Back focus as the pane becomes the phone's window", async () => {
     resizableScreen(false)
     await openInbox(2, 0)
-    await press(document.querySelector<HTMLElement>('[data-inbox-filter]'))
-    const unread = menuItem('Unread only')
-    await act(async () => unread?.focus())
+    await press(document.querySelector<HTMLElement>('[data-inbox-actions]'))
+    const removeAction = document.querySelector<HTMLButtonElement>(
+      '[data-displayed-action="remove"]',
+    )
+    expect(removeAction).toBeTruthy()
+    await act(async () => removeAction?.focus())
     await resize(true)
     expect(document.activeElement).toBe(back())
-    expect(inert(unread)).toBe(true)
+    expect(removeAction?.isConnected).toBe(false)
   })
 
   it("keeps the Lead picker of New project above the pane usable and focused as the pane becomes the phone's window", async () => {

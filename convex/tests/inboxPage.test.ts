@@ -608,6 +608,99 @@ describe('who sees what', () => {
   })
 })
 
+describe('actions on displayed Inbox groups', () => {
+  function displayed({ org_id, issue_id, through, revision }: InboxRow) {
+    if (revision === undefined) throw new Error('Inbox row has no revision')
+    return { org_id, issue_id, through, revision }
+  }
+
+  it('marks a whole group read and removes another including its unread messages', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const guest = as(t, f.guest)
+    const [older] = await plantGroups(t, f.guest, 2, () => f.sub.id, {
+      sent: (i) => [{ minute: i, read: true }, { minute: i + 2 }, { minute: i + 4 }],
+    })
+    await deliver(t, f.user, older, { minute: 5 })
+    const [read, remove] = (await pageOf(t, f.guest)).rows.map(displayed)
+    expect(await guest.mutation(api.messages.actOnDisplayed, { ...read, action: 'read' })).toBe(
+      true,
+    )
+    expect((await guest.query(api.inbox.summary, {})).unread_count).toBe(1)
+    expect(await guest.mutation(api.messages.actOnDisplayed, { ...remove, action: 'remove' })).toBe(
+      true,
+    )
+    expect((await guest.query(api.inbox.summary, {})).unread_count).toBe(0)
+    const left = await pageOf(t, f.guest)
+    expect(left.rows).toMatchObject([{ issue_id: read.issue_id, count: 1, unread_count: 0 }])
+    expect(
+      await guest.mutation(api.messages.actOnDisplayed, {
+        ...displayed(left.rows[0]),
+        action: 'read',
+      }),
+    ).toBe(false)
+    expect(ids((await pageOf(t, f.user)).rows)).toEqual([older.id])
+    expect(await drift(t)).toEqual([])
+  })
+
+  it('skips later arrivals, a changed read state with the same cutoff, and snoozed groups', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const guest = as(t, f.guest)
+    const [task] = await plantGroups(t, f.guest, 1, () => f.sub.id)
+    const row = async () => displayed((await pageOf(t, f.guest, { include_snoozed: true })).rows[0])
+    const first = await row()
+    const remove = (args: typeof first) =>
+      guest.mutation(api.messages.actOnDisplayed, { ...args, action: 'remove' })
+    await deliver(t, f.guest, task, { minute: -1 })
+    expect(await remove(first)).toBe(false)
+    const current = await row()
+    expect(await remove({ ...current, through: current.through + 1 })).toBe(false)
+    expect((await pageOf(t, f.guest)).rows).toMatchObject([{ count: 2, unread_count: 2 }])
+    await guest.mutation(api.messages.snoozeItem, {
+      org_id: f.org.id,
+      issue_id: task.id,
+      until: new Date(START + DAY).toISOString(),
+    })
+    expect(await remove(await row())).toBe(false)
+    await guest.mutation(api.messages.snoozeItem, {
+      org_id: f.org.id,
+      issue_id: task.id,
+      until: null,
+    })
+    await guest.mutation(api.messages.readItem, { org_id: f.org.id, issue_id: task.id })
+    const read = await row()
+    await guest.mutation(api.messages.unreadItem, { org_id: f.org.id, issue_id: task.id })
+    expect((await row()).through).toBe(read.through)
+    expect(await remove(read)).toBe(false)
+    expect((await pageOf(t, f.guest)).rows).toMatchObject([{ count: 1, unread_count: 1 }])
+    expect(await remove(await row())).toBe(true)
+    expect(await drift(t)).toEqual([])
+  })
+
+  it('rechecks access before acting on a displayed task', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const guest = as(t, f.guest)
+    const project = await plantProject(t, { org_id: f.org.id })
+    const revoke = await grant(t, f.guest, project.id)
+    await plantGroups(t, f.guest, 1, () => project.id)
+    const args = displayed((await pageOf(t, f.guest)).rows[0])
+    await revoke()
+    expect(await guest.mutation(api.messages.actOnDisplayed, { ...args, action: 'remove' })).toBe(
+      false,
+    )
+    await grant(t, f.guest, project.id)
+    expect((await pageOf(t, f.guest)).rows).toMatchObject([
+      { issue_id: args.issue_id, unread_count: 1 },
+    ])
+    expect(await guest.mutation(api.messages.actOnDisplayed, { ...args, action: 'read' })).toBe(
+      true,
+    )
+    expect(await drift(t)).toEqual([])
+  })
+})
+
 /* ----------------------------------------------------- stopped checks */
 
 describe('a check of the caller’s access that a bound stops', () => {
@@ -756,6 +849,34 @@ describe('the seats of a login', () => {
 /* ---------------------------------------------------- filters and order */
 
 describe('the filters and the order', () => {
+  it('pages snoozed groups alone and refuses their cursors in a combined list', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const guest = as(t, f.guest)
+    const [older, newer] = await plantGroups(t, f.guest, 3, () => f.sub.id)
+    for (const task of [older, newer])
+      await guest.mutation(api.messages.snoozeItem, {
+        org_id: f.org.id,
+        issue_id: task.id,
+        until: new Date(START + DAY).toISOString(),
+      })
+    INBOX_PAGE.rows = 1
+    const parked = await pages(t, f.guest, { snoozed_only: true, include_snoozed: true })
+    expect(parked.map((page) => ids(page.rows))).toEqual([[newer.id], [older.id]])
+    await expectRefusal(
+      pageOf(t, f.guest, { include_snoozed: true, after: parked[0].next as string }),
+      'bad_request',
+      /cursors from an earlier Inbox page/,
+    )
+    await guest.mutation(api.messages.snoozeItem, {
+      org_id: f.org.id,
+      issue_id: newer.id,
+      until: null,
+    })
+    expect(allIds(await pages(t, f.guest, { snoozed_only: true }))).toEqual([older.id])
+    expect(await drift(t)).toEqual([])
+  })
+
   it('apply Unread only, Show snoozed with a wake, the kinds and the phone’s segments before the page is cut', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)

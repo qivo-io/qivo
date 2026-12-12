@@ -213,6 +213,22 @@
   html[data-layout="flat"] .workspace-toolbar > * {
     margin-top: 12px;
   }
+  html[data-layout="flat"] .workspace-toolbar > [data-workspace-bar] {
+    height: calc(15px + var(--ctl-md) + var(--panel-gap));
+    margin-top: 0;
+    padding-top: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  html[data-layout="flat"]
+    .workspace-shell
+    > main
+    :is(
+      [data-workspace-view="sync"],
+      [data-workspace-view="overview"],
+      [data-workspace-view="inbox"]
+    ) {
+    --flat-view-top: 0px;
+  }
   html[data-layout="flat"] .workspace-shell > main :is(.overview-view, [data-project-chooser]) {
     padding-top: var(--flat-view-top);
   }

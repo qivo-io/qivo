@@ -119,7 +119,7 @@ type Calls = {
 async function open(
   prepare: (snap: Snapshot) => void,
   place: (snap: Snapshot) => SyncPlace,
-  options: Parameters<typeof loadBoard>[2] = {},
+  options: Parameters<typeof loadBoard>[2] & { desktop?: boolean } = {},
   setup: (board: Awaited<ReturnType<typeof loadBoard>>) => void | Promise<void> = () => {},
 ) {
   const board = await loadBoard(network, prepare, options)
@@ -145,7 +145,16 @@ async function open(
       />
     )
   }
-  await board.renderView(root, () => <Page />)
+  const { WorkspaceShell } = await import('../components/WorkspaceShell')
+  await board.renderView(root, () =>
+    options.desktop ? (
+      <WorkspaceShell header={null}>
+        <Page />
+      </WorkspaceShell>
+    ) : (
+      <Page />
+    ),
+  )
   await settle()
   return { board, calls, P: board.P, snapshot: board.snapshot }
 }
@@ -806,6 +815,46 @@ describe('a card only the agenda brings', () => {
 })
 
 describe("a person's page and the agents'", () => {
+  it('keeps a person or agent picked from the desktop menu visible and the displaced person reachable', async () => {
+    await open(
+      (snap) => {
+        const names = ['Ada', 'Ben', 'Cam', 'Dan', 'Eve', 'Fin', 'Atlas', 'Nova']
+        names.forEach((name, i) => {
+          snap.profiles.push({
+            ...snap.profiles[0],
+            id: name,
+            name,
+            kind: i < 6 ? 'person' : 'agent',
+            auth_user_id: undefined,
+          })
+          snap.issues.push({ ...taskRow(snap, `t${i}`, 'todo', i + 1), assignee_id: name })
+        })
+      },
+      (snap) => ({ scope: `project:${meta(snap)}`, step: 'team' }),
+      { desktop: true },
+    )
+    const bar = () => document.querySelector('[data-workspace-bar="sync"]')
+    const more = () => bar()?.querySelector('[data-sync-more]')
+    const current = () =>
+      bar()?.querySelector('[aria-current="true"]')?.getAttribute('data-sync-jump')
+    const menu = () => document.querySelector('[role="dialog"][aria-label="More participants"]')
+    expect(more()?.textContent).toBe('+3')
+    await click(more())
+    expect(menu()?.textContent).toContain('Fin')
+    await click(menu()?.querySelector('[data-sync-jump="Fin"]'))
+    expect(page()?.querySelector<HTMLElement>('[data-sync-person]')?.dataset.syncPerson).toBe('Fin')
+    expect(current()).toBe('Fin')
+    await click(more())
+    expect(menu()?.textContent).toContain('Eve')
+    await click(menu()?.querySelector('[data-sync-jump="Nova"]'))
+    expect(
+      page()?.querySelector('[data-sync-agent-toggle="Nova"]')?.getAttribute('aria-expanded'),
+    ).toBe('true')
+    expect(current()).toBe('Nova')
+    await click(bar()?.querySelector('[data-sync-prev]'))
+    expect(current()).toBe('Fin')
+  })
+
   it(
     "reads Done since from the agenda's stamp, not the people part's",
     async () => {

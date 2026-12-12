@@ -53,7 +53,7 @@
  *   description, the app's rule (src/lib/spine.ts UnreadStart). It reruns
  *   when any of those change.
  * - page (across the caller's seats): one page of at most 50 task groups,
- *   newest or oldest first by list time, with Unread only, Show snoozed,
+ *   newest or oldest first by list time, with Unread only, snooze state,
  *   the kind filter and the search applied before the page is cut, and a
  *   sealed `next` that continues after the last group it examined
  *   (model/inboxPage.ts). A loaded page stays live without its end moving
@@ -126,6 +126,7 @@ export const page = authedQuery({
     order: v.union(v.literal('newest'), v.literal('oldest')),
     unread_only: v.boolean(),
     include_snoozed: v.boolean(),
+    snoozed_only: v.optional(v.boolean()),
     kinds: v.array(vMessageKind),
     search: v.optional(v.string()),
     after: v.optional(v.string()),

@@ -286,12 +286,16 @@ describe('staging check REST contract', () => {
       new URL('../src/views/overview/ProjectOverview.tsx', import.meta.url),
       'utf8',
     )
+    const summary = readFileSync(
+      new URL('../src/views/overview/useOverviewSummary.tsx', import.meta.url),
+      'utf8',
+    )
     const parts = readFileSync(
       new URL('../src/views/overview/overviewRows.tsx', import.meta.url),
       'utf8',
     )
-    expect(page).toContain('label="Tasks left"')
     expect(page).toContain('overdue: c.overdue,')
+    expect(summary).toContain('label="Tasks left"')
     expect(parts).toContain('syncSentence(facts)')
     const sentence = readFileSync(new URL('../src/lib/teamSync.ts', import.meta.url), 'utf8')
     expect(sentence).toMatch(/` \$\{tasks\(f\.overdue\)\} \$\{is\(f\.overdue\)\} overdue`/)
@@ -1614,7 +1618,7 @@ describe('staging check REST contract', () => {
     // removes t0's notification in its cleanup
     expect(step).toContain("document.dispatchEvent(new Event('visibilitychange'))")
     expect(step).toContain('await sleep(15_000)')
-    expect(step.indexOf('finally')).toBeLessThan(step.indexOf('Remove notification'))
+    expect(step.indexOf('finally')).toBeLessThan(step.indexOf('await removeInboxRow(app, t0)'))
     // a Remove carries its queryId alone, named per socket by its Add
     const frame = (socket, modifications) => ({
       socket,
@@ -1652,7 +1656,9 @@ describe('staging check REST contract', () => {
     expect(INBOX_LIST_STEP).toBe('ui/inbox-list')
     expect(INBOX_PAGE_QUERY).toBe('inbox:page')
     // the list reads its pages by that name, and its marks are the Inbox's
-    const inbox = readFileSync(new URL('../src/panels/Inbox.tsx', import.meta.url), 'utf8')
+    const inbox = ['Inbox', 'InboxToolbar']
+      .map((name) => readFileSync(new URL(`../src/panels/${name}.tsx`, import.meta.url), 'utf8'))
+      .join('\n')
     expect(inbox).toContain('query: api.inbox.page')
     expect(inbox).toContain('hook="inbox-page"')
     const fromHook = [INBOX_LIST_MARKS.next, INBOX_LIST_MARKS.previous]

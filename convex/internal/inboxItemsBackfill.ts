@@ -426,7 +426,12 @@ export const check = internalQuery({
           (key) => item[key] !== stored[key],
         )
         for (const key of Object.keys(stored) as (keyof typeof stored)[])
-          if (!key.startsWith('_') && !(key in item) && stored[key] !== undefined)
+          if (
+            key !== 'revision' &&
+            !key.startsWith('_') &&
+            !(key in item) &&
+            stored[key] !== undefined
+          )
             fields.push(key as keyof ItemFields)
         if (fields.length === 0) return
         found.differ += 1

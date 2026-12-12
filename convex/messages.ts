@@ -3,16 +3,18 @@
  * says before a bulk action starts how much it has to do. Rows are created
  * only by model/messages' notify family, and everything else is immutable
  * by not appearing in any validator. The app's Inbox names a row's item by
- * its task (readItem, unreadItem, removeItem, snoozeItem), and the bulk
- * actions take none (markAllRead, removeRead). No write takes message ids.
+ * its task (readItem, unreadItem, removeItem, snoozeItem, actOnDisplayed).
+ * The actions on all unsnoozed messages take none (markAllRead, removeRead).
  *
  * Own rows only, silently: an item action reads only the caller's own item
  * (model/messages.ts itemMessages), and a task without one, or an unknown
  * task id, changes nothing and raises nothing, so a probe learns nothing,
  * except that snoozeItem still refuses an `until` the snooze refuses.
  *
- * Each write is a model/messages.ts function the machine inbox
- * (machine/discussion.ts) runs too. readItem then restores 0109's invariant
+ * Each write uses a model/messages.ts function the machine inbox
+ * (machine/discussion.ts) runs too. actOnDisplayed also requires an active,
+ * visible, unsnoozed item at the revision and cutoff the page returned.
+ * readItem then restores 0109's invariant
  * per DISTINCT (recipient, issue) pair among the rows it marked, as the
  * statement trigger fired once per pair. unreadItem prunes nothing.
  * unreadItem and snoozeItem refuse a message about an archived task.
@@ -26,7 +28,8 @@
 import { v } from 'convex/values'
 import { internalMutation } from './_generated/server'
 import { authedQuery, orgMutation } from './lib/functions'
-import { rekeyStep } from './model/inboxItems'
+import { itemRevision, rekeyStep } from './model/inboxItems'
+import { visibleInboxItem } from './model/inboxReads'
 import {
   itemMessages,
   markAllMessagesRead,
@@ -104,6 +107,32 @@ export const removeRead = orgMutation({
  * model/messages.ts itemMessages says what it leaves out and what it can
  * still take. */
 const vThrough = v.number()
+
+export const actOnDisplayed = orgMutation({
+  args: {
+    issue_id: v.string(),
+    through: vThrough,
+    revision: v.string(),
+    action: v.union(v.literal('read'), v.literal('remove')),
+  },
+  handler: async (ctx, { issue_id, through, revision, action }) => {
+    const item = await visibleInboxItem(ctx, ctx.me, issue_id)
+    if (item === null || item === 'building' || item.snoozed || itemRevision(item) !== revision)
+      return false
+    const rows = await itemMessages(ctx, ctx.me, issue_id)
+    if (
+      rows.at(-1)?._creationTime !== through ||
+      rows.length !== item.mentions + item.changes + item.comments ||
+      rows.some((row) => row.org_id !== ctx.me.org_id || row.snoozed_until !== undefined)
+    )
+      return false
+    const changed =
+      action === 'read'
+        ? await markMessagesRead(ctx, ctx.me, rows, new Date().toISOString())
+        : await removeMessages(ctx, rows)
+    return changed.has(issue_id)
+  },
+})
 
 /* Marks the caller's item about one task read. It marks the unread
  * messages whose _creationTime is at most `through`, or all of them without

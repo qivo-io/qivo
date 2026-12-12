@@ -1,6 +1,6 @@
 /* The components a project's Overview (ProjectOverview.tsx) and My view's
-   (MyOverview.tsx) share, so one thing reads the same on both: the
-   sentence and the top figures, a task's flag, Load more, a project's or
+   (MyOverview.tsx) share, so one thing reads the same on both: a
+   task's flag, Load more, a project's or
    sub-project's row and its panel, and the milestone panel. Their words
    and rules are overviewFacts.ts, their styles ProjectOverview.css. */
 
@@ -19,7 +19,7 @@ import type { NeedsKind } from '../../../convex/lib/overviewNeeds'
 import { MilestoneSectionPart } from '../../components/MilestoneSectionPart'
 import { Avatar, Icon, ProjectName } from '../../components/qivo'
 import { personLabel, useOrgPeople } from '../../components/usePeople'
-import { type MilestoneVM, P } from '../../store/planner'
+import { type MilestoneVM, P, type ScopeInfo } from '../../store/planner'
 import type { ScopeMilestones } from '../useScopeMilestones'
 import { OvSection } from './OvSection'
 import { MINE_MILESTONES_HINT, MINE_TOO_MANY, plural, useHeldFocus } from './overviewFacts'
@@ -110,6 +110,35 @@ export function Fact({
       <span className="pov-fact-label">{label}</span>
       <b className="pov-fact-value">{children}</b>
     </div>
+  )
+}
+
+export function LeadFact({ info, bar }: { info: ScopeInfo; bar: boolean }) {
+  const proj = info.proj
+  const leadId = proj ? P.leadOf(proj.id) : null
+  const [u] = useOrgPeople(proj?.org ?? '', [leadId])
+  if (!u || u.state === 'gone') return null
+  const inherited = !!proj && !proj.lead && !!info.meta && info.meta.id !== proj.id
+  const label = (
+    <span className="pov-fact-label">{inherited ? `Lead, from ${info.meta?.name}` : 'Lead'}</span>
+  )
+  const name = <span className="pov-lead-name">{personLabel(u, 'No lead')}</span>
+  return (
+    <>
+      {bar && <span className="workspace-bar-divider" />}
+      <div className="pov-fact pov-lead" data-ov-lead={u.id}>
+        {bar && label}
+        <Avatar id={u.id} size={28} />
+        {bar ? (
+          name
+        ) : (
+          <span className="flex min-w-0 flex-col">
+            {label}
+            {name}
+          </span>
+        )}
+      </div>
+    </>
   )
 }
 

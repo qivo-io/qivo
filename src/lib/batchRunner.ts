@@ -1,7 +1,7 @@
 /* The one runner for an app action that sends several calls one after
    another (design-spec §9.2, "Large app actions").
-   The Inbox's Mark all as read and Remove all read (store/planner.ts
-   bulkInboxAction) and Deleted items' Restore and Delete now
+   The Inbox's page and account actions (store/planner.ts actOnDisplayed
+   and bulkInboxAction) and Deleted items' Restore and Delete now
    (store/planner.ts runDeletedItems) run on it. A new app action that
    sends several calls one after another uses it too, so the rules live
    in one place:

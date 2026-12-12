@@ -168,6 +168,7 @@ appearance:mintCustomUrl query public {"type":"object","value":{}}
 appearance:publicCanvas query internal {"type":"object","value":{"date":{"fieldType":{"type":"string"},"optional":false}}}
 appearance:removeCustom mutation public {"type":"object","value":{}}
 appearance:save mutation public {"type":"object","value":{"mode":{"fieldType":{"type":"union","value":[{"type":"literal","value":"dark"},{"type":"literal","value":"light"}]},"optional":false},"image_source":{"fieldType":{"type":"union","value":[{"type":"literal","value":"daily"},{"type":"literal","value":"custom"},{"type":"literal","value":"none"}]},"optional":false}}}
+appearance:setInboxFilters mutation public {"type":"object","value":{"inbox_filters":{"fieldType":{"type":"object","value":{"unread":{"fieldType":{"type":"boolean"},"optional":false},"mention":{"fieldType":{"type":"boolean"},"optional":false},"change":{"fieldType":{"type":"boolean"},"optional":false},"comment":{"fieldType":{"type":"boolean"},"optional":false},"oldest":{"fieldType":{"type":"boolean"},"optional":false}}},"optional":false}}}
 appearance:setRoadmapHideDone mutation public {"type":"object","value":{"roadmap_hide_done":{"fieldType":{"type":"boolean"},"optional":false}}}
 appearance:uploadContext query internal {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"minter":{"fieldType":{"type":"string"},"optional":false},"exp":{"fieldType":{"type":"number"},"optional":false}}}
 archiveMarks:clearTasks mutation internal {"type":"object","value":{"issues":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":false}}}
@@ -285,7 +286,7 @@ identity:createOrganization mutation public {"type":"object","value":{"name":{"f
 identity:whoami query public {"type":"object","value":{}}
 inbox:feed query public {"type":"object","value":{"after":{"fieldType":{"type":"number"},"optional":false}}}
 inbox:item query public {"type":"object","value":{"issue_id":{"fieldType":{"type":"string"},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
-inbox:page query public {"type":"object","value":{"order":{"fieldType":{"type":"union","value":[{"type":"literal","value":"newest"},{"type":"literal","value":"oldest"}]},"optional":false},"unread_only":{"fieldType":{"type":"boolean"},"optional":false},"include_snoozed":{"fieldType":{"type":"boolean"},"optional":false},"kinds":{"fieldType":{"type":"array","value":{"type":"union","value":[{"type":"literal","value":"mention"},{"type":"literal","value":"change"},{"type":"literal","value":"comment"}]}},"optional":false},"search":{"fieldType":{"type":"string"},"optional":true},"after":{"fieldType":{"type":"string"},"optional":true},"through":{"fieldType":{"type":"string"},"optional":true}}}
+inbox:page query public {"type":"object","value":{"order":{"fieldType":{"type":"union","value":[{"type":"literal","value":"newest"},{"type":"literal","value":"oldest"}]},"optional":false},"unread_only":{"fieldType":{"type":"boolean"},"optional":false},"include_snoozed":{"fieldType":{"type":"boolean"},"optional":false},"snoozed_only":{"fieldType":{"type":"boolean"},"optional":true},"kinds":{"fieldType":{"type":"array","value":{"type":"union","value":[{"type":"literal","value":"mention"},{"type":"literal","value":"change"},{"type":"literal","value":"comment"}]}},"optional":false},"search":{"fieldType":{"type":"string"},"optional":true},"after":{"fieldType":{"type":"string"},"optional":true},"through":{"fieldType":{"type":"string"},"optional":true}}}
 inbox:summary query public {"type":"object","value":{}}
 internal/archivedReadsBackfill:audit mutation internal {"type":"object","value":{"tasks":{"fieldType":{"type":"number"},"optional":false},"scheduled":{"fieldType":{"type":"number"},"optional":false},"pages":{"fieldType":{"type":"number"},"optional":false},"done":{"fieldType":{"type":"boolean"},"optional":false},"org_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false},"cursor":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false},"error":{"fieldType":{"type":"string"},"optional":true}}}
 internal/archivedReadsBackfill:mark mutation internal {"type":"object","value":{"issues":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":false}}}
@@ -567,6 +568,7 @@ machine/testing:mintCredential mutation internal {"type":"object","value":{"prof
 machine/uploads:abandon mutation internal {"type":"object","value":{"ticket":{"fieldType":{"type":"string"},"optional":false},"minter":{"fieldType":{"type":"string"},"optional":false},"attempt":{"fieldType":{"type":"string"},"optional":false},"storage_id":{"fieldType":{"type":"id","tableName":"_storage"},"optional":true}}}
 machine/uploads:begin mutation internal {"type":"object","value":{"ticket":{"fieldType":{"type":"string"},"optional":false},"minter":{"fieldType":{"type":"string"},"optional":false},"attempt":{"fieldType":{"type":"string"},"optional":false}}}
 machine/uploads:finish mutation internal {"type":"object","value":{"ticket":{"fieldType":{"type":"string"},"optional":false},"minter":{"fieldType":{"type":"string"},"optional":false},"attempt":{"fieldType":{"type":"string"},"optional":false},"storage_id":{"fieldType":{"type":"id","tableName":"_storage"},"optional":false}}}
+messages:actOnDisplayed mutation public {"type":"object","value":{"issue_id":{"fieldType":{"type":"string"},"optional":false},"through":{"fieldType":{"type":"number"},"optional":false},"revision":{"fieldType":{"type":"string"},"optional":false},"action":{"fieldType":{"type":"union","value":[{"type":"literal","value":"read"},{"type":"literal","value":"remove"}]},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 messages:bulkReach query public {"type":"object","value":{"action":{"fieldType":{"type":"union","value":[{"type":"literal","value":"read"},{"type":"literal","value":"remove"}]},"optional":false}}}
 messages:markAllRead mutation public {"type":"object","value":{"before":{"fieldType":{"type":"number"},"optional":true},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 messages:notifyFollowers mutation internal {"type":"object","value":{"org_id":{"fieldType":{"type":"string"},"optional":false},"issue_id":{"fieldType":{"type":"string"},"optional":false},"task":{"fieldType":{"type":"id","tableName":"issues"},"optional":false},"project_id":{"fieldType":{"type":"string"},"optional":false},"actor_id":{"fieldType":{"type":"string"},"optional":true},"now":{"fieldType":{"type":"string"},"optional":false},"note":{"fieldType":{"type":"union","value":[{"type":"object","value":{"kind":{"fieldType":{"type":"literal","value":"comment"},"optional":false}}},{"type":"object","value":{"kind":{"fieldType":{"type":"literal","value":"change"},"optional":false},"parts":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":false},"assigned":{"fieldType":{"type":"string"},"optional":true},"reviewer":{"fieldType":{"type":"string"},"optional":true},"handed":{"fieldType":{"type":"boolean"},"optional":false},"assignee_id":{"fieldType":{"type":"string"},"optional":true},"reviewer_id":{"fieldType":{"type":"string"},"optional":true},"parent":{"fieldType":{"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"project_id":{"fieldType":{"type":"string"},"optional":false},"key":{"fieldType":{"type":"string"},"optional":false}}},"optional":true}}}]},"optional":false},"mentioned":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":false},"after":{"fieldType":{"type":"string"},"optional":true}}}
@@ -1131,6 +1133,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
   // The item actions act on the caller's own item about one task, up to the
   // newest message the caller saw (readItem, removeItem).
   messages: {
+    actOnDisplayed: 'orgMutation',
     bulkReach: 'authedQuery',
     markAllRead: 'orgMutation',
     readItem: 'orgMutation',
@@ -1212,6 +1215,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
     save: 'authedMutation',
     // Saves Hide Done in Roadmap alone for the signed-in login.
     setRoadmapHideDone: 'authedMutation',
+    setInboxFilters: 'authedMutation',
     createUpload: 'authedMutation',
     cancelUpload: 'authedMutation',
     removeCustom: 'authedMutation',
@@ -1392,7 +1396,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
 }
 
 /* Public entries are counted from the pinned manifest below. */
-const PUBLIC_COUNT = 256
+const PUBLIC_COUNT = 258
 
 describe('the public surface', () => {
   const publicRows = rows.filter((r) => r.vis === 'public')

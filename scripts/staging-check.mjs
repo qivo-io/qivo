@@ -394,7 +394,7 @@ import { createServer } from 'node:http'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { probeAuthRoutes } from './auth-probe.mjs'
-import { signInBrowser } from './browser-demo.mjs'
+import { openSyncParticipant, showAllInboxMessages, signInBrowser } from './browser-demo.mjs'
 import { inboxBadge } from './inboxBadge.mjs'
 import { DEFAULT_PAGE_SIZE, LIMITS, MCP_TASK_PAGE_SIZE, MIB } from './limits.mjs'
 import { fixtureDirectory, loadCredentials, resolveTarget } from './marketing-demo.mjs'
@@ -8192,7 +8192,7 @@ async function teamSyncCheck() {
       await page.waitFor({ timeout: 60_000 })
       const adds = (query) => sent.filter((f) => addsQuery(f, query)).length
       expect(adds(AGENDA_QUERY) >= 1, 'the load did not subscribe the agenda')
-      await page.locator(`[data-sync-rail] [data-sync-jump="${std.id}"]`).click()
+      await openSyncParticipant(app, std.id)
       await page.locator(`[data-sync-card="${t.key}"]`).waitFor({ timeout: 60_000 })
       return `opened ${M.key}'s meeting on the agenda, with ${t.key} on its agent's line`
     } finally {
@@ -8321,7 +8321,7 @@ async function ownerPickersCheck() {
     })
     const page = app.locator('[data-workspace-view] [data-sync-page][data-sync-state="ok"]')
     await page.waitFor({ timeout: 60_000 })
-    await page.locator(`[data-sync-rail] [data-sync-jump="${std.id}"]`).click()
+    await openSyncParticipant(app, std.id)
     const card = page.locator(`[data-sync-card="${t.key}"]`)
     await card.waitFor({ timeout: 60_000 })
     await pick(card.locator('[data-assignee-edit]'), nora.name.split(' ')[0], nora.id)
@@ -8330,7 +8330,7 @@ async function ownerPickersCheck() {
       `GET /tasks/${t.key} does not name ${nora.name} as the assignee`,
     )
     // the Mention window on the card, now on Nora's line
-    await page.locator(`[data-sync-rail] [data-sync-jump="${nora.id}"]`).click()
+    await openSyncParticipant(app, nora.id)
     await card.waitFor({ timeout: 60_000 })
     // the task's newest 50 comments, which hold all of its few
     const comments = async () => (await restOk(w, 'GET', `/tasks/${t.key}/comments`)).length
@@ -8505,18 +8505,7 @@ async function inboxBadgeCheck() {
       }, 60_000),
       `the summary did not drop back: ${JSON.stringify(back?.answer ?? null)}`,
     )
-    // the row's own Remove notification (messages.removeItem with the
-    // row's cutoff) leaves Nora's Inbox as it was
-    await app.goto(`${cfg.appOrigin}/app/~/inbox`, { waitUntil: 'domcontentloaded' })
-    const row = app.locator(`[data-message="${t0.id}"]`)
-    await row.waitFor({ timeout: 60_000 })
-    // a desktop row's menu opens on a right-click; its actions button is the phone's
-    await row.click({ button: 'right' })
-    await app.locator('[data-msg-menu] button', { hasText: 'Remove notification' }).click()
-    expect(
-      await until(async () => (await row.count()) === 0, 30_000),
-      "t0's row stayed in the Inbox",
-    )
+    await removeInboxRow(app, t0)
     return `the badge counted ${before.answer.unread_count} and then ${after.answer.unread_count} from the summary, the New divider stood above the mention, and opening ${t0.key} read it`
   })
 }
@@ -8687,16 +8676,10 @@ async function hiddenTaskWindowCheck() {
     } finally {
       app.off('websocket', record)
       await setHidden(false).catch(() => {})
-      // the row's own Remove notification leaves Nora's Inbox as it was
       try {
-        await app.goto(`${cfg.appOrigin}/app/~/inbox`, { waitUntil: 'domcontentloaded' })
-        const row = app.locator(`[data-message="${t0.id}"]`)
-        await row.waitFor({ timeout: 30_000 })
-        await row.click({ button: 'right' })
-        await app.locator('[data-msg-menu] button', { hasText: 'Remove notification' }).click()
-        await until(async () => (await row.count()) === 0, 30_000)
+        await removeInboxRow(app, t0)
       } catch (e) {
-        console.error(`${HIDDEN_TASK_WINDOW_STEP}: could not remove t0's notification:`, e)
+        console.error(`${HIDDEN_TASK_WINDOW_STEP}: could not clean up Nora's Inbox:`, e)
       }
     }
   })
@@ -8709,11 +8692,6 @@ export const INBOX_LIST_STEP = 'ui/inbox-list'
 /** The read the Inbox lists its pages from (convex/inbox.ts page). */
 export const INBOX_PAGE_QUERY = 'inbox:page'
 
-/** The marks the step reads the Inbox by (src/panels/Inbox.tsx): a row by
- *  its task and organization, its crumbs and its snooze's return, the
- *  search, the filter menu's Show snoozed, the row menu with its Open task
- *  in board, Unsnooze and snooze buttons, and the page's Next and Previous,
- *  whose names come from the page's fold hook (inbox-page). */
 export const INBOX_LIST_MARKS = {
   row: 'data-message',
   rowOrg: 'data-message-org',
@@ -8721,8 +8699,8 @@ export const INBOX_LIST_MARKS = {
   until: 'data-msg-until',
   search: 'data-inbox-search',
   pageState: 'data-inbox-page-state',
-  filter: 'data-inbox-filter',
-  showSnoozed: 'data-inbox-show-snoozed',
+  snoozed: 'data-inbox-snoozed',
+  snoozedList: 'data-snoozed-list',
   menu: 'data-msg-menu',
   board: 'data-msg-menu-board',
   unsnooze: 'data-msg-menu-unsnooze',
@@ -8757,8 +8735,8 @@ export function sentMutation(text, udfPath) {
  *  row's menu it sends Mark as read (messages.readItem with t0's
  *  organization, task and a cutoff), Mark as
  *  unread (messages.unreadItem), Snooze for an hour (messages.snoozeItem
- *  with a time), after which the row leaves, Show snoozed brings it back
- *  with its return time, and Unsnooze (messages.snoozeItem with null).
+ *  with a time), after which the row moves to Snoozed with its remaining
+ *  time, and Unsnooze (messages.snoozeItem with null).
  *  Open task in board must show Alpha's Board with t0's window over it and
  *  its card ringed. Back in the Inbox, when the first page has a Next, Next
  *  and Previous must show t0's row again; else it notes one page. Last,
@@ -8778,23 +8756,29 @@ async function inboxListCheck() {
     const sent = []
     const record = (ws) => ws.on('framesent', (frame) => sent.push(String(frame.payload)))
     app.on('websocket', record)
+    let restoreFilters
     try {
       await app.goto(`${cfg.appOrigin}/app/~/inbox`, { waitUntil: 'domcontentloaded' })
-      await app.locator(`[${m.row}="${t0.id}"]`).first().waitFor({ timeout: 60_000 })
+      restoreFilters = await showAllInboxMessages(app, evaluate)
+      const active = app.locator('.inbox-list-scroll')
+      const message = active.locator(`[${m.row}="${t0.id}"]`).first()
+      await message.waitFor({ timeout: 60_000 })
       // the row names its group by the organization of Nora's seat, her home
       // organization once the store has loaded
-      const org = await app.locator(`[${m.row}="${t0.id}"]`).first().getAttribute(m.rowOrg)
+      const org = await message.getAttribute(m.rowOrg)
       eq(org, await evaluate(app, () => window.PLANNER?.homeOrg ?? null), "t0's row's organization")
-      const row = app.locator(`[${m.row}="${t0.id}"][${m.rowOrg}="${org}"]`)
+      const selector = `[${m.row}="${t0.id}"][${m.rowOrg}="${org}"]`
+      const row = active.locator(selector)
       same(
         await row.locator(`[${m.crumb}]`).allTextContents(),
         [M.name, A.name],
         "t0's row's crumb",
       )
-      const pages = () => sent.flatMap((f) => addedArgs(f, INBOX_PAGE_QUERY))
+      const pages = () =>
+        sent.flatMap((f) => addedArgs(f, INBOX_PAGE_QUERY)).filter((args) => !args.snoozed_only)
       expect(pages().length >= 1, 'the load did not subscribe the Inbox page')
       // the search goes to the server, by t0's key and by M's name
-      const search = app.locator(`[${m.search}]`)
+      const search = app.locator(`[data-workspace-bar="inbox"] [${m.search}]`)
       for (const text of [t0.key, M.name]) {
         const holds = await typeSearch(search, text, "the Inbox's search")
         expect(
@@ -8840,10 +8824,10 @@ async function inboxListCheck() {
         return args
       }
       /** Opens t0's row menu and presses `item`, answering what it sent. */
-      const fromMenu = async (item, udfPath) => {
+      const fromMenu = async (item, udfPath, target = row) => {
         const from = sent.length
         // a desktop row's menu opens on a right-click; its actions button is the phone's
-        await row.click({ button: 'right' })
+        await target.click({ button: 'right' })
         await item(app.locator(`[${m.menu}]`)).click()
         return wrote(udfPath, from, udfPath)
       }
@@ -8857,12 +8841,22 @@ async function inboxListCheck() {
       )
       expect(typeof snooze.until === 'string', 'Snooze sent no return time')
       expect(await until(async () => (await row.count()) === 0, 30_000), 'the snoozed row stayed')
-      await app.locator(`[${m.filter}]`).click()
-      await app.locator(`[${m.showSnoozed}]`).click()
-      await app.keyboard.press('Escape')
-      await row.locator(`[${m.until}]`).waitFor({ timeout: 60_000 })
-      const woke = await fromMenu((menu) => menu.locator(`[${m.unsnooze}]`), 'messages:snoozeItem')
+      const snoozed = app.locator(`[${m.snoozed}]`)
+      eq(await snoozed.getAttribute('aria-expanded'), 'false', 'Snoozed before opening')
+      await snoozed.click()
+      const reminder = app.locator(`[${m.snoozedList}] ${selector}`)
+      const remaining = reminder.locator(`[${m.until}]`)
+      await remaining.waitFor({ timeout: 60_000 })
+      eq(await snoozed.getAttribute('aria-expanded'), 'true', 'Snoozed after opening')
+      eq((await remaining.textContent()).trim(), '1h', "the snoozed row's remaining time")
+      const woke = await fromMenu(
+        (menu) => menu.locator(`[${m.unsnooze}]`),
+        'messages:snoozeItem',
+        reminder,
+      )
       eq(woke.until, null, "Unsnooze's return time")
+      await reminder.waitFor({ state: 'detached', timeout: 30_000 })
+      await row.waitFor({ timeout: 60_000 })
       // Open task in board: Alpha's Board, t0's window over it, its card ringed
       await row.click({ button: 'right' })
       await app.locator(`[${m.board}]`).click()
@@ -8904,10 +8898,11 @@ async function inboxListCheck() {
       // back in the Inbox, Next and Previous show t0's row again
       await app.goto(`${cfg.appOrigin}/app/~/inbox`, { waitUntil: 'domcontentloaded' })
       await row.waitFor({ timeout: 60_000 })
+      eq(await snoozed.getAttribute('aria-expanded'), 'false', 'Snoozed on return')
       let paging = 'one page'
-      if ((await app.locator(`[${m.next}]`).count()) > 0) {
-        await app.locator(`[${m.next}]`).click()
-        await app.locator(`[${m.previous}]`).click()
+      if ((await active.locator(`[${m.next}]`).count()) > 0) {
+        await active.locator(`[${m.next}]`).click()
+        await active.locator(`[${m.previous}]`).click()
         await row.waitFor({ timeout: 60_000 })
         paging = 'Next and Previous'
       }
@@ -8917,6 +8912,7 @@ async function inboxListCheck() {
       return `listed ${t0.key} on the deployment's pages with ${M.name} and ${A.name}, searched it by key and project, acted on it by organization and task, opened it on ${A.name}'s Board and paged with ${paging}`
     } finally {
       app.off('websocket', record)
+      await restoreFilters?.()
     }
   })
 }
@@ -9206,14 +9202,19 @@ async function inApp(fn, arg, ms) {
  *  row's Remove notification, so Nora's Inbox is as a step found it. */
 async function removeInboxRow(page, task) {
   await page.goto(`${cfg.appOrigin}/app/~/inbox`, { waitUntil: 'domcontentloaded' })
-  const row = page.locator(`[data-message="${task.id}"]`)
-  await row.waitFor({ timeout: 60_000 })
-  await row.click({ button: 'right' })
-  await page.locator('[data-msg-menu] button', { hasText: 'Remove notification' }).click()
-  expect(
-    await until(async () => (await row.count()) === 0, 30_000),
-    `${task.key}'s row stayed in the Inbox`,
-  )
+  const restoreFilters = await showAllInboxMessages(page, evaluate)
+  try {
+    const row = page.locator(`.inbox-list-scroll [data-message="${task.id}"]`)
+    await row.waitFor({ timeout: 60_000 })
+    await row.click({ button: 'right' })
+    await page.locator('[data-msg-menu] button', { hasText: 'Remove notification' }).click()
+    expect(
+      await until(async () => (await row.count()) === 0, 30_000),
+      `${task.key}'s row stayed in the Inbox`,
+    )
+  } finally {
+    await restoreFilters?.()
+  }
 }
 
 /** The step that checks the leader tab of a browser profile and the
@@ -9499,10 +9500,12 @@ async function overviewCheck() {
     })
     const root = app.locator('[data-workspace-view] [data-overview-root][data-overview-state="ok"]')
     await root.waitFor({ timeout: 60_000 })
-    const text = async (css) => ((await root.locator(css).first().textContent()) ?? '').trim()
+    const bar = app.locator('[data-workspace-bar="overview"]:visible')
     await root.locator('[data-ov-needs] [data-ov-needs-state="ok"]').waitFor({ timeout: 60_000 })
-    eq(await text('[data-ov-figure="tasks-left"]'), OVERVIEW_EXPECTED.tasksLeft, 'Tasks left')
-    eq(await text('[data-ov-sentence]'), OVERVIEW_EXPECTED.sentence, 'the sentence')
+    const tasks = await bar.locator('[data-ov-figure="tasks-left"]').textContent()
+    const sentence = await root.locator('[data-ov-sentence]').textContent()
+    eq(tasks?.trim(), OVERVIEW_EXPECTED.tasksLeft, 'Tasks left')
+    eq(sentence?.trim(), OVERVIEW_EXPECTED.sentence, 'the sentence')
     const rows = root.locator('[data-ov-needs] [data-need]')
     expect(
       await until(async () => (await rows.count()) === OVERVIEW_EXPECTED.kinds.length),
