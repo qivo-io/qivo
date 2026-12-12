@@ -233,8 +233,8 @@ While Qivo cannot count your tasks, which projects hold work of yours is
 not known, so it lists none and says why. Select a row to open that
 project's Board.
 
-The page has two columns where there is room. On a phone or in a narrow
-window it has one, with **Your work** first. When a row is wide enough,
+The page has two columns when they fit, even in the phone layout.
+Otherwise **Your work** comes first in a single column. When a row is wide enough,
 the hours and actions sit beside the task title. In narrower rows they
 move to a second line. In the narrowest rows the actions take a third line.
 

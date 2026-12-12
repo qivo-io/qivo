@@ -564,8 +564,6 @@ describe('newer comments in the task window', { timeout: 20_000 }, () => {
     await load()
     const see = watchRows()
     await walkBack(2)
-    // the description, as in the stacked window, sits above the rows in
-    // their scroller and leaves while its pop-out is open
     const scrollTop = layOut(
       () => 0,
       () => (document.querySelector('[data-focus-window]') ? 0 : 180),

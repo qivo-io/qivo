@@ -706,8 +706,6 @@ function AttachmentsSection({
   )
 }
 
-/* The window's two columns stack below 1150px (side by side they no longer
-   fit the viewport), matching the mockup's breakpoint. */
 function useNarrow() {
   const [narrow, setNarrow] = useStateID(
     () =>
@@ -724,13 +722,6 @@ function useNarrow() {
   }, [])
   return narrow
 }
-
-/* The embedded frame never stacks: it has ONE column. `narrow` exists to
-   decide whether the details column fits beside the discussion, and the inbox
-   pane doesn't render one — so the question the measurement answered no longer
-   arises there, and the whole thing is a plain `false`. (This is what the
-   layout-effect box measurement introduced by the first cut of the pane was
-   for; a single-column pane retired it.) */
 
 /* Spine node glyph per activity verb — only verbs the store actually logs
    (planner.ts logActivity call sites); anything unknown gets the dot. */
@@ -1753,7 +1744,7 @@ function IssueDetail({
   const descRef = useRefID<DescEditorHandle>(null)
   const composerRef = useRefID<DescEditorHandle>(null)
   const bodyRef = useRefID<HTMLDivElement>(null) // details card scroll body
-  const contentRef = useRefID<HTMLDivElement>(null) // shared stacked content scroll
+  const contentRef = useRefID<HTMLDivElement>(null)
   const actScrollRef = useRefID<HTMLDivElement>(null) // activity spine scroller
   const descWrapRef = useRefID<HTMLDivElement>(null) // pinned description's own scroll
   const labelSecRef = useRefID<HTMLElement>(null)
@@ -2908,8 +2899,7 @@ function IssueDetail({
         : 'none'
   // "Show earlier comments" adds a page above the first row. The reader
   // keeps their place, because that row stays where it was on screen in
-  // whichever ancestor scrolls (the spine, the stacked window's shared
-  // scroller or the phone page). Keyboard focus that went with the pressed
+  // whichever ancestor scrolls. Keyboard focus that went with the pressed
   // control moves to the control that replaces it, or to the thread's first
   // row once none does, unless the reader moved focus elsewhere meanwhile.
   // Rows are found from the pressed control, because the Activity window
@@ -3060,7 +3050,7 @@ function IssueDetail({
   // went, and where the browser's anchoring already kept the row, the shift
   // is 0. Only a commit that changes the thread's shown rows shifts. Any
   // other commit that moves the row was meant to, as when the description
-  // comes back from its pop-out above the stacked window's thread, so it
+  // comes back from its pop-out above the thread, so it
   // must not scroll. The row is measured inside its scroller, so a commit
   // that also moves the scroller on screen keeps the rows.
   const placeTop = useRefID<number | null>(null)
@@ -3111,8 +3101,6 @@ function IssueDetail({
     setTimeout(() => {
       const el = actScrollRef.current
       if (narrow && focus !== 'activity') {
-        // The shared stacked scroller continues into Details below Activity.
-        // Follow the reply box, rather than jumping to the end of Details.
         el?.querySelector('[data-composer]')?.scrollIntoView({ block: 'nearest' })
       } else if (el) el.scrollTop = el.scrollHeight
     }, 0)
@@ -3985,8 +3973,6 @@ function IssueDetail({
                 </div>
               )}
 
-              {/* the two columns under the shared chrome: discussion left,
-                details right (stacked top/bottom when narrow) */}
               <div
                 ref={contentRef}
                 className={`task-body flex min-h-0 flex-1 ${narrow ? 'flex-col' : 'flex-row'}`}
@@ -3998,8 +3984,6 @@ function IssueDetail({
                   data-discussion-card
                   className="min-w-0 min-h-0 flex flex-1 flex-col overflow-hidden"
                 >
-                  {/* Pinned above activity in columns. When stacked this section
-                      joins the single content scroll below the header. */}
                   <div
                     data-task-description
                     className={`shrink-0 px-5 pb-0 ${embedded ? 'pt-3' : 'pt-4'}`}
@@ -4133,8 +4117,6 @@ function IssueDetail({
                 {/* ------- right: the details column — everything else from the
                 issue view. Its own scroll. The window chrome (actions menu +
                 close) sits in the shared header above the columns. */}
-                {/* When stacked, both columns join one content scroll; their
-                    inset keeps the boundary between sections visible. */}
                 {/* …and NOT at all when embedded: the inbox pane already gives half
                 its width to the message list, so a 470px details column beside
                 the discussion leaves neither one usable. What the pane keeps is
