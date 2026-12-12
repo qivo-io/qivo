@@ -641,6 +641,42 @@ describe('resumable seed execution', () => {
     expect(statSync(credentialsPath(cwd, DEV_TARGET)).mode & 0o777).toBe(0o600)
   })
 
+  it('provisions a demo that does not exist yet from a file saved before a newcomer, adding their account first', async () => {
+    const cwd = folder()
+    writeAvatars(cwd)
+    const created = loadCredentials(cwd, DEV_TARGET, { create: true }).value
+    const old = {
+      ...created,
+      accounts: created.accounts.filter((account) => account.key !== 'ingrid'),
+    }
+    writeFileSync(credentialsPath(cwd, DEV_TARGET), JSON.stringify(old))
+    let sent
+    const client = {
+      setAdminAuth: vi.fn(),
+      query: vi.fn(async () => ({ state: 'absent', counts: { users: 0 } })),
+      mutation: vi.fn(async (_reference, args) => {
+        sent = args.password_hashes
+        return { state: 'empty', credential_set_id: 'stops-the-run-here' }
+      }),
+    }
+    await expect(
+      runMarketingDemo(['seed', '--dev'], {
+        cwd,
+        env: DEV_ENV,
+        clientFactory: () => client,
+        hash: async (password) => `hash:${password}`,
+        log: vi.fn(),
+        upload: vi.fn(),
+      }),
+    ).rejects.toThrow(/does not match the demo login receipt/)
+    const saved = loadCredentials(cwd, DEV_TARGET).value
+    expect(saved.accounts.slice(0, -1)).toEqual(old.accounts)
+    expect(saved.accounts.at(-1).key).toBe('ingrid')
+    expect(sent).toEqual(
+      Object.fromEntries(saved.accounts.map(({ key, password }) => [key, `hash:${password}`])),
+    )
+  })
+
   it('checks an existing credential stash against the server receipt before resetting work', async () => {
     const cwd = folder()
     const credentials = loadCredentials(cwd, DEV_TARGET, { create: true })

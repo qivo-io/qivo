@@ -772,6 +772,9 @@ Reset is a wipe followed by a seed; if the seed fails, re-run the same reset.`)
         ({ state, credentials } = await addNewcomers(state, credentials, { client, guard, hash }))
     }
     if (state.state === 'absent') {
+      // a file saved before a person joined the dataset, for a backend that
+      // was never provisioned or was made again under the same name
+      credentials = addAccounts(credentials, [...NEWCOMERS])
       const password_hashes = Object.fromEntries(
         await Promise.all(
           credentials.value.accounts.map(async (account) => [
