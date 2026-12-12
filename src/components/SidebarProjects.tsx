@@ -103,6 +103,7 @@ import type {
 } from '../../convex/model/projectNavReads'
 import { restoreFocus } from '../lib/focusVisibility'
 import { menuTrigger } from '../lib/focusWhenGone'
+import { intoView } from '../lib/intoView'
 import { useLoadMore } from '../lib/loadMore'
 import { type ListEnd, listEnd, type PagedList, usePagedList } from '../lib/pagedList'
 import { SIDEBAR_MOST } from '../lib/projectPick'
@@ -110,7 +111,7 @@ import { cn } from '../lib/utils'
 import { OUT_OF_USE } from '../lib/viewHidden'
 import { useViewVisibility } from '../lib/viewVisibility'
 import { P } from '../store/planner'
-import { intoView, MoreBelow } from './MoreBelow'
+import { MoreBelow } from './MoreBelow'
 import { navRowDiv } from './navRow'
 import {
   CHILDREN_WORDS,
