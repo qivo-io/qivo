@@ -90,20 +90,22 @@ it('marks its scroller while its end lies below the scroller’s edge, and leave
 it('brings a control that takes focus whole into view above the scroller’s bottom scroll padding, and leaves one a press focuses', async () => {
   await act(async () =>
     root.render(
-      <div data-scroller="" style={{ scrollPaddingBottom: '28px' }}>
+      <div data-scroller="">
         {[0, 1, 2, 3, 4].map((i) => (
-          <button key={i} type="button">
+          <a key={i} href={`#row-${i}`}>
             {i}
-          </button>
+          </a>
         ))}
         <MoreBelow />
       </div>,
     ),
   )
-  // a layout: the scroller is 100px tall, and each button is 32px, one
-  // below the other from the scroller's top, moved by its scrollTop
+  // a layout: the scroller is 100px tall, with 28px of bottom scroll
+  // padding, and each control is 32px, one below the other from the
+  // scroller's top, moved by its scrollTop
   const scroller = container.querySelector('[data-scroller]') as HTMLElement
-  const buttons = [...scroller.querySelectorAll('button')]
+  scroller.style.scrollPaddingBottom = '28px'
+  const controls = [...scroller.querySelectorAll('a')]
   let top = 0
   Object.defineProperty(scroller, 'scrollTop', {
     configurable: true,
@@ -114,21 +116,21 @@ it('brings a control that takes focus whole into view above the scroller’s bot
   })
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     if (this === scroller) return new DOMRect(0, 0, 200, 100)
-    return new DOMRect(0, buttons.indexOf(this as HTMLButtonElement) * 32 - top, 200, 32)
+    return new DOMRect(0, controls.indexOf(this as HTMLAnchorElement) * 32 - top, 200, 32)
   })
   // the third shows whole, its bottom 4px above the edge, inside the 28px
-  act(() => buttons[2].focus())
+  act(() => controls[2].focus())
   expect(top).toBe(24)
   // a press leaves the fourth where it is, below the edge
   act(() => {
-    buttons[3].dispatchEvent(new Event('pointerdown', { bubbles: true }))
-    buttons[3].focus()
+    controls[3].dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    controls[3].focus()
   })
   expect(top).toBe(24)
   // once the press is over, one above the view comes down to the
   // scroller's top
   await act(() => new Promise((resolve) => setTimeout(resolve)))
-  act(() => buttons[0].focus())
+  act(() => controls[0].focus())
   expect(top).toBe(0)
   vi.restoreAllMocks()
 })
