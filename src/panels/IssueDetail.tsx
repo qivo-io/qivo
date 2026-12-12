@@ -1357,17 +1357,29 @@ function topInScroller(el: Element): number {
   return el.getBoundingClientRect().top - top
 }
 
+const DETAILS_ROW = '.task-field, [data-related-task], [data-task-description]'
+
+function detailsRowAt(box: HTMLElement, x: number, y: number) {
+  for (const row of box.querySelectorAll(DETAILS_ROW)) {
+    const { left, right, top, bottom } = row.getBoundingClientRect()
+    if (left <= x && x < right && top <= y && y < bottom) return row
+  }
+  return null
+}
+
 function detailsReadingPlace(box: HTMLElement) {
   const range = box.scrollHeight - box.clientHeight
   if (!range || box.scrollTop <= 0) return { progress: 0 }
   if (range - box.scrollTop <= 1) return { progress: 1 }
   const progress = box.scrollTop / range
   const { left, width, top, height } = box.getBoundingClientRect()
+  const center = left + width / 2
   const middle = top + height / 2
-  const hit = document.elementsFromPoint(left + width / 2, middle).find((el) => box.contains(el))
-  if (!hit) return { progress }
-  const field = hit.closest('.task-field, [data-related-task], [data-task-description]')
+  const hit = document.elementsFromPoint(center, middle).find((el) => box.contains(el))
+  // A modal picker can exclude the whole task from pointer hit testing.
+  const field = hit ? hit.closest(DETAILS_ROW) : detailsRowAt(box, center, middle)
   const row = field ?? hit
+  if (!row) return { progress }
   const rect = row.getBoundingClientRect()
   // A gap between rows can hit the entire list.
   if (!rect.height || (!field && rect.height >= height)) return { progress }
