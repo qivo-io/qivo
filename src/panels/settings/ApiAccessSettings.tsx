@@ -278,6 +278,7 @@ function ApiAccessPage({
   // the people of the credentials on this page, named while it shows
   usePeople(rows.flatMap((row) => (row.removed ? [] : [{ org: P.homeOrg, id: row.profile_id }])))
   const start = shown ? (shown.ask.pages[shown.ask.pages.length - 1] ?? FIRST_PAGE) : FIRST_PAGE
+  const hasPrevious = shown !== null && shown.ask.pages.length > 1
   const range = rangeLabel(start.first, rows.length)
   const shownPeriod =
     figures?.state === 'ready' ? figures.periods.find((p) => p.key === figures.period) : undefined
@@ -348,7 +349,7 @@ function ApiAccessPage({
     const name = page.person?.name ?? personName
     const { kind, state, person, search } = shown.ask
     body =
-      start.first > 0 ? (
+      hasPrevious ? (
         <Note data="none" focusable>
           No more credentials match.
         </Note>
@@ -606,13 +607,13 @@ function ApiAccessPage({
               </p>
             </>
           )}
-          {!tooLong && page?.state === 'ready' && (start.first > 0 || page.next !== null) && (
+          {!tooLong && page?.state === 'ready' && (hasPrevious || page.next !== null) && (
             <div data-api-access-pager="" className="mt-3 flex items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
                 data-api-access-previous=""
-                disabled={loading || behind || shown.ask.pages.length < 2}
+                disabled={loading || behind || !hasPrevious}
                 onClick={previous}
               >
                 <Icon name="chevronLeft" size={16} />

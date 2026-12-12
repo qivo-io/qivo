@@ -822,6 +822,27 @@ describe('the explicit states', () => {
     expect(find<HTMLButtonElement>('[data-api-access-previous]').disabled).toBe(false)
   })
 
+  it('lets an admin return past an empty first scan even when the last match moves', async () => {
+    let moved = false
+    server.page = ({ cursor }) => ({
+      state: 'ready',
+      period: CURRENT,
+      person: null,
+      rows: (cursor === undefined) === moved ? [server.rows[CURRENT][0]] : [],
+      next: cursor === undefined ? 'more' : null,
+      stopped: cursor === undefined,
+    })
+    await render(<ui.OrgApiAccessPage />)
+    await click(find('[data-api-access-next]'))
+    expect(listed()).toEqual(['Cursor'])
+    expect(find<HTMLButtonElement>('[data-api-access-previous]').disabled).toBe(false)
+    moved = true
+    await click(find('[data-api-access-refresh]'))
+    expect(note()).toBe('No more credentials match.')
+    await click(find('[data-api-access-previous]'))
+    expect(listed()).toEqual(['Cursor'])
+  })
+
   it('says a page stopped early on its read budget, never that nothing matches', async () => {
     server.page = (args) =>
       args.cursor === undefined
