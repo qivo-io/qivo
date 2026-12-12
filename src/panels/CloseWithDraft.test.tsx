@@ -329,6 +329,25 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     expect(descriptions()).toEqual(['Log', withImage])
   })
 
+  it('accepts a later change in a clean reopened description even when Save trimmed a space', async () => {
+    await open({ description: 'Log original' })
+    const { P } = await import('../store/planner')
+    const description = await editorOf('Task description')
+    await act(async () => description.commands.deleteRange({ from: 5, to: 13 }))
+    await press(saveDescription)
+    expect(descriptions()).toEqual(['Log'])
+    const reopened = await editorOf('Task description')
+    expect(reopened.getText()).toBe('Log ')
+    await act(() => vi.waitFor(() => expect(reopened.isFocused).toBe(true)))
+    await act(async () => {
+      reopened.view.dom.blur()
+      await P.updateIssue(P.shownHandleOf('task-a')!, { description: 'Log changed' })
+    })
+    expect(reopened.isFocused).toBe(false)
+    expect(P.taskShown('task-a')?.description).toBe('Log changed')
+    await vi.waitFor(() => expect(reopened.getText()).toBe('Log changed'))
+  })
+
   it('drops the old undo history when a checklist changes while reading, even if changed back', async () => {
     await open({ description: '- [ ] Measure the drift.' })
     const description = await editorOf('Task description')

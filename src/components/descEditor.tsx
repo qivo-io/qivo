@@ -1017,10 +1017,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // rolls it back; neither echo may move the baseline under the draft
     if (!ed || ed.isDestroyed || sendingRef.current || val === rawRef.current) return
     const canon = canonical(val)
+    const text = serialize(ed)
     if (rebaseRef.current) {
       // a kept draft: the text shown is the refused save's own paint until
       // the rollback, then the server's text, which becomes the baseline
-      if (serialize(ed) === canon) return
+      if (text === canon) return
       rebaseRef.current = false
       rawRef.current = val
       canonRef.current = canon
@@ -1028,7 +1029,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       refreshDirty()
       return
     }
-    if (serialize(ed) === canon) {
+    if (text === canon) {
       // doc already matches (finishUpload patched both sides) — just advance
       rawRef.current = val
       canonRef.current = canon
@@ -1037,7 +1038,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       refreshDirty()
       return
     }
-    if (ed.isFocused || serialize(ed) !== canonRef.current) return // an open draft wins (last writer)
+    if (ed.isFocused || (dirtyRef.current && text !== canonRef.current)) return
     setDocFromText(ed, val)
     rawRef.current = val
     canonRef.current = canon
