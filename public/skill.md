@@ -66,10 +66,10 @@ returns your user and organization role, the organization's calendar
 settings, its upload limit per file, whether you may create projects,
 whether billing has paused changes, and what this credential may do:
 
-- `credential.access` is `write` when the credential can make changes and
-  `read` when it can only read. Do not plan changes with a read-only
-  credential. If the work needs changes, check `credential.kind` and tell
-  the person what you need.
+- `credential.access` is `write` or `read`. A read-only credential can
+  still manage its own event subscriptions. If the credential is read-only
+  and the work requires write access, check `credential.kind` and tell the
+  person what you need.
   - For `oauth`, have the client request `qivo:read` and `qivo:write`. If
     authorization rejects `qivo:write` with `invalid_scope`, have the client
     register again with both scopes and restart authorization. Ask the
