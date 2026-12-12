@@ -154,18 +154,31 @@ it('brings a control that takes focus whole into view above the scroller’s bot
   })
   expect(top).toBe(0)
   await later()
-  // a press in the list that focuses nothing leaves the next focus to come
-  // into view
+  // a press in the list that focuses nothing, and focus that code then
+  // gives the fourth before the press's task has ended
   send(scroller, 'mousedown')
-  await later()
   act(() => controls[3].focus())
   expect(top).toBe(56)
+  await later()
+  // a press on the control that has focus already, which moves none, and
+  // focus that code then gives the first
+  send(controls[3], 'mousedown')
+  act(() => controls[0].focus())
+  expect(top).toBe(0)
+  await later()
   // a press elsewhere, as on a menu item portaled out of the list, that
-  // gives focus back to a control in it, above the view
+  // gives focus back to a control in it, below the view
   act(() => {
     send(document.body, 'mousedown')
-    controls[0].focus()
+    controls[4].focus()
   })
-  expect(top).toBe(0)
+  expect(top).toBe(88)
+  await later()
+  // a press on a control that takes no focus from it, as a button in some
+  // browsers, and a later focus on that control
+  send(controls[2], 'mousedown')
+  await later()
+  act(() => controls[2].focus())
+  expect(top).toBe(64)
   vi.restoreAllMocks()
 })

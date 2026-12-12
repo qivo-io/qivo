@@ -5,24 +5,27 @@ function watchEnd(end: HTMLElement | null, row: string | undefined) {
   const scroller = end?.parentElement
   if (!scroller) return undefined
   /* A press moves focus as the default action of its mousedown, in the
-     task that dispatches it. A mouse sends that mousedown as a button goes
-     down, any button, and a tap once the finger is up. The press's own
-     focus ends the flag too, since a browser may run the timer after a
-     quick click and a focus that the click's answer moves. */
-  let pressed = false
-  const press = () => {
-    pressed = true
+     task that dispatches it, to the element it hit or the nearest one
+     around that element that takes focus. A mouse sends that mousedown as
+     a button goes down, any button, and a tap once the finger is up. A
+     press may move no focus, as on the control that has it already or
+     where a browser does not focus a button on a press, so only a focus on
+     the pressed element or around it is the press's own. */
+  let pressed: Element | null = null
+  const press = (event: MouseEvent) => {
+    pressed = event.target instanceof Element ? event.target : null
     setTimeout(() => {
-      pressed = false
+      pressed = null
     })
   }
   const focus = (event: FocusEvent) => {
     const target = event.target
-    if (pressed) {
-      pressed = false
+    if (!(target instanceof Element)) return
+    if (pressed && target.contains(pressed)) {
+      pressed = null
       return
     }
-    if (!(target instanceof Element) || target === scroller) return
+    if (target === scroller) return
     const holder = row ? target.closest(row) : null
     intoView(scroller, holder && scroller.contains(holder) ? holder : target)
   }
