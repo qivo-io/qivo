@@ -6,6 +6,7 @@ import { AppUpdates } from './components/AppUpdates'
 import { LegalLink } from './components/LegalLink'
 import { Button } from './components/ui/button'
 import { Progress } from './components/ui/progress'
+import { Wordmark } from './components/Wordmark'
 import { armConvexAuth, authClient, clearLocalSession } from './lib/auth'
 import { NO_QUERY } from './lib/authSession'
 import { convex } from './lib/convex'
@@ -280,8 +281,8 @@ export function DemoGate() {
   return (
     <main className="demo-gate">
       <div data-floating-surface className="demo-gate-card">
-        <a className="wordmark text-xl" href="https://qivo.io">
-          Qivo
+        <a className="text-xl" href="https://qivo.io">
+          <Wordmark />
         </a>
         <div role="status" aria-live="polite" className="mt-6">
           <h1 className="text-lg font-semibold">

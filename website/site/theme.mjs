@@ -1,9 +1,3 @@
-/* Shared Airspace typography, palette and navigation for the public website.
-   The locally hosted fonts and product captures make no third-party requests.
-   Manrope sets the text. Every page preloads it, and browsers cache it for a
-   year (see FONTS). The "Qivo" wordmark uses Rubik 700, embedded in the
-   stylesheet (see WORDMARK_FONT). The signed-in application keeps its own
-   appearance system. */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
@@ -33,13 +27,10 @@ export const FONTS = {
   manrope: font('manrope-normal-latin'),
 }
 
-/** The "Qivo" wordmark font: Google's Rubik 700 subset with only Q, i, v and
-    o (about 1.2 KB), the same file the application embeds. It is embedded in
-    the stylesheet, so the wordmark never waits for a download or a cache
-    check. It is not published as a separate file. */
-export const WORDMARK_FONT = `data:font/woff2;base64,${readFileSync(
-  new URL('../../src/assets/fonts/rubik-700-qivo.woff2', import.meta.url),
-).toString('base64')}`
+const wordmark = readFileSync(
+  new URL('../../public/qivo-wordmark-white.svg', import.meta.url),
+  'base64',
+)
 
 /** Preloads for the top of every page's <head>. Chrome holds the first paint
     for fonts preloaded there, for at most about 100 ms, so a font read from
@@ -54,19 +45,12 @@ export const FONT_PRELOADS = Object.values(FONTS)
 
 /* Manrope keeps font-display: swap. With the cache and the preload, a
    returning visitor gets it in the first frame, and on a slow first visit the
-   text stays readable in a fallback font. The embedded wordmark font is ready
-   without a request, so block only covers its decoding and never shows the
-   wordmark in another font. */
+   text stays readable in a fallback font. */
 export const CSS = `
 @font-face {
   font-family: "Manrope"; font-style: normal; font-weight: 200 800;
   font-display: swap;
   src: url("${FONTS.manrope.url}") format("woff2");
-}
-@font-face {
-  font-family: "Qivo Wordmark"; font-style: normal; font-weight: 700;
-  font-display: block;
-  src: url("${WORDMARK_FONT}") format("woff2");
 }
 
 :root {
@@ -105,8 +89,23 @@ a:hover { text-decoration: underline; }
 
 /* Shared navigation and controls. */
 .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: var(--header-height); }
-.brand { color: var(--text-1); font-family: "Qivo Wordmark", var(--sans); font-size: 32px; font-weight: 700; letter-spacing: -.03em; line-height: 1; }
+.brand { color: var(--text-1); font-size: 32px; line-height: 1; }
 .brand:hover { text-decoration: none; }
+@supports (mask-image: none) {
+  .brand span { display: none; }
+  .brand::before {
+    content: "";
+    display: block;
+    width: 2.42em;
+    height: 1em;
+    background: currentColor;
+    mask: url("data:image/svg+xml;base64,${wordmark}") center / contain no-repeat;
+    print-color-adjust: exact;
+  }
+}
+@media (forced-colors: active) {
+  .brand::before { forced-color-adjust: none; background: LinkText; }
+}
 .top nav { display: flex; align-items: center; gap: 32px; font-size: 14px; font-weight: 500; }
 .top nav a { color: var(--text-1); }
 .top nav a[aria-current] { text-decoration: underline; text-underline-offset: 5px; }
@@ -607,7 +606,7 @@ const esc = (s) =>
 export function header(current) {
   const at = (href) => (href === current ? ' aria-current="page"' : '')
   return `<header class="top"><div class="wrap">
-<a class="brand" href="/" aria-label="Qivo homepage">Qivo</a>
+<a class="brand" href="/" aria-label="Qivo homepage"><span>Qivo</span></a>
 <nav aria-label="Qivo website">
   <a class="features-link" href="/#features">Features</a>
   <a href="/docs/"${at('/docs/')}>Docs</a>
@@ -619,7 +618,7 @@ export function header(current) {
 
 export function footer() {
   return `<footer class="site"><div class="wrap">
-<a class="brand" href="/" aria-label="Qivo homepage">Qivo</a>
+<a class="brand" href="/" aria-label="Qivo homepage"><span>Qivo</span></a>
 <p>Work orchestration for people and AI agents.</p>
 <div class="footerlinks">
 <a href="/docs/">Documentation</a>

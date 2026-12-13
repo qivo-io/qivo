@@ -81,11 +81,9 @@ describe('website build', () => {
         '<a href="mailto:support@qivo.io">Contact support</a>',
       )
     }
-    for (const license of ['manrope-OFL.txt', 'rubik-OFL.txt']) {
-      expect(readFileSync(join(outDir, 'marketing/fonts', license), 'utf8')).toContain(
-        'SIL OPEN FONT LICENSE',
-      )
-    }
+    expect(readFileSync(join(outDir, 'marketing/fonts/manrope-OFL.txt'), 'utf8')).toContain(
+      'SIL OPEN FONT LICENSE',
+    )
     expect(readFileSync(join(outDir, 'marketing/README.md'), 'utf8')).toContain('Pexels')
     const sitemap = readFileSync(join(outDir, 'sitemap.xml'), 'utf8')
     for (const path of ['/pricing/', '/terms/', '/privacy/'])

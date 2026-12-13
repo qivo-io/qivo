@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Wordmark } from '@/components/Wordmark'
 import { api } from '../../convex/_generated/api'
 import { asciiEmail } from '../../convex/lib/email'
 import { NO_QUERY } from '../lib/authSession'
@@ -112,7 +113,7 @@ export function AdminGate() {
       <Card className="animate-in fade-in slide-in-from-bottom-1 w-full max-w-[400px] gap-0 rounded-lg bg-surface-1 p-6 shadow-pop">
         <header className="mb-7">
           <div className="text-lg font-semibold text-text-1">
-            <span className="wordmark">Qivo</span> Admin
+            <Wordmark /> Admin
           </div>
           <div className="text-sm text-text-2">Platform operations</div>
         </header>

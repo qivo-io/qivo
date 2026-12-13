@@ -34,6 +34,7 @@ import { Icon, MenuItem, Popover, Seg } from './components/qivo'
 import { type FocusRow, SidebarProjects } from './components/SidebarProjects'
 import { ViewBoundary } from './components/ViewBoundary'
 import { ViewFilters } from './components/viewFilters'
+import { Wordmark } from './components/Wordmark'
 import {
   WorkspaceHeader,
   WorkspacePageHeader,
@@ -203,9 +204,10 @@ function Sidebar({
     >
       <KeptInPlace shown={!hidden}>
         <div className="planner-navigation">
-          {/* The same "Qivo" wordmark as the website header. */}
           <div className="planner-brand [padding:20px_20px_0]">
-            <span className="wordmark [font-size:27px] [line-height:1]">Qivo</span>
+            <span className="[font-size:27px] [line-height:1]">
+              <Wordmark />
+            </span>
           </div>
           {/* Home organization identity. A login without one can create its own
             while the server would (P.orgCreate), not while an organization

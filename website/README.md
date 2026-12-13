@@ -56,15 +56,17 @@ sends `/` to the app. The tests run with the rest of the suite:
   the build skips itself when `VITE_APP_MODE=demo`, and the demo build fails
   if it finds website files.
 
-## Fonts
+## Wordmark and font
 
-The "Qivo" wordmark uses the same Rubik subset as the application
-(`src/assets/fonts/rubik-700-qivo.woff2`), embedded in the stylesheet so it
-never waits for a request. Manrope sets the text. It is published under a name
-that contains a hash of its contents and preloaded at the top of every page.
-`vercel.json` lets browsers keep that file for a year, so changed font bytes
-must get a new name, and the build derives it from the content. Font sources
-and licenses are listed in `public/marketing/README.md`.
+The shared stylesheet embeds the application's `public/qivo-wordmark-white.svg`
+as a mask, so the logo needs no extra request. The header and footer use
+the navy text color (`--text-1`) for the wordmark. In forced-colors mode,
+the wordmark uses the system link color (`LinkText`).
+
+Manrope sets the text. The build gives the font a name that contains a hash
+of its contents and preloads it at the top of every page. `vercel.json` lets
+browsers keep the file for a year, so changed font bytes must get a new name.
+`public/marketing/README.md` lists the font source and license.
 
 ## Legal pages
 

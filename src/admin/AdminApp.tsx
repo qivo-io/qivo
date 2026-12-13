@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { Wordmark } from '@/components/Wordmark'
 import { NO_QUERY } from '../lib/authSession'
 import { authClient, signOutAndReload } from './auth'
 import { Audit } from './views/Audit'
@@ -110,7 +111,7 @@ function AdminBrand({ compact = false }: { compact?: boolean }) {
   return (
     <div className={compact ? 'min-w-0' : 'min-w-0 border-b border-border px-6 py-6'}>
       <div className="text-base font-semibold tracking-tight">
-        <span className="wordmark">Qivo</span> Admin
+        <Wordmark /> Admin
       </div>
       {!compact && <div className="mt-1 text-xs text-text-2">Platform operations</div>}
     </div>
