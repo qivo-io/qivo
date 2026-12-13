@@ -1,23 +1,4 @@
-/* =========================================================================
-   Mechanical adapters between lib/md's AST and TipTap/ProseMirror JSON for
-   the description editor. Load: parseMd(text) → astToDoc → editor. Commit:
-   editor.getJSON() → docToAst → astToMd → updateIssue.
-
-   These are pure JSON transforms with no engine imports, so the round-trip
-   contract (docToAst(astToDoc(ast)) ≅ ast under astToMd) is unit-testable
-   without a DOM. The editor schema (descEditor) constrains documents to
-   exactly what the dialect can hold: headings 1–3, single-paragraph list
-   items, one-paragraph blockquotes (hard breaks instead of nested blocks),
-   inline images, no horizontal rule / tables / language fences. Anything
-   outside that (from a hostile or future doc) degrades here the same way
-   astToMd degrades it, never by throwing.
-
-   ProseMirror stores marks flat on each text leaf; docToAst re-nests them
-   per leaf in the serializer's canonical order and leaves merging of
-   adjacent same-marked runs to astToMd's canonicalization.
-   ========================================================================= */
-
-import type { MdBlock, MdInline } from '../lib/md'
+import { type MdAlign, type MdBlock, type MdInline, type MdList, orderedListStart } from '../lib/md'
 
 export type PMMark = { type: string; attrs?: Record<string, unknown> }
 export type PMNode = {
@@ -80,7 +61,22 @@ const para = (children: MdInline[]): PMNode => {
   return content.length ? { type: 'paragraph', content } : { type: 'paragraph' }
 }
 
-export function astToDoc(blocks: MdBlock[]): PMNode {
+function listNode(list: MdList): PMNode {
+  const task = list.t === 'checklist'
+  return {
+    type: task ? 'taskList' : list.t === 'ol' ? 'orderedList' : 'bulletList',
+    ...(list.t === 'ol' && {
+      attrs: { start: orderedListStart(list.start) },
+    }),
+    content: list.items.map((item) => ({
+      type: task ? 'taskItem' : 'listItem',
+      ...(task && { attrs: { checked: item.checked ?? false } }),
+      content: [para(item.children), ...item.nested.map(listNode)],
+    })),
+  }
+}
+
+function blockNodes(blocks: MdBlock[]): PMNode[] {
   const content: PMNode[] = []
   for (const b of blocks) {
     switch (b.t) {
@@ -100,31 +96,49 @@ export function astToDoc(blocks: MdBlock[]): PMNode {
         content.push({ type: 'blockquote', content: [para(b.children)] })
         break
       case 'ul':
-        if (b.items.length)
-          content.push({
-            type: 'bulletList',
-            content: b.items.map((it) => ({ type: 'listItem', content: [para(it)] })),
-          })
-        break
       case 'ol':
-        if (b.items.length)
-          content.push({
-            type: 'orderedList',
-            attrs: { start: Math.min(999, Math.max(1, Math.floor(b.start) || 1)) },
-            content: b.items.map((it) => ({ type: 'listItem', content: [para(it)] })),
-          })
+      case 'checklist':
+        if (b.items.length) content.push(listNode(b))
+        break
+      case 'hr':
+        content.push({ type: 'horizontalRule' })
+        break
+      case 'table':
+        content.push({
+          type: 'table',
+          content: b.rows.map((row, i) => ({
+            type: 'tableRow',
+            content: row.map((cell, j) => ({
+              type: i === 0 ? 'tableHeader' : 'tableCell',
+              attrs: { align: b.align[j] },
+              content: [para(cell)],
+            })),
+          })),
+        })
+        break
+      case 'details':
+        content.push({
+          type: 'details',
+          content: [
+            { type: 'detailsSummary', content: inlineToNodes(b.summary, []) },
+            { type: 'detailsContent', content: blockNodes(b.blocks) },
+          ],
+        })
         break
       case 'codeblock':
-        content.push(
-          b.text
-            ? { type: 'codeBlock', content: [{ type: 'text', text: b.text }] }
-            : { type: 'codeBlock' },
-        )
+        content.push({
+          type: 'codeBlock',
+          ...(b.language && { attrs: { language: b.language } }),
+          ...(b.text && { content: [{ type: 'text', text: b.text }] }),
+        })
         break
     }
   }
-  // PM documents hold at least one block
-  return { type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] }
+  return content.length ? content : [{ type: 'paragraph' }]
+}
+
+export function astToDoc(blocks: MdBlock[]): PMNode {
+  return { type: 'doc', content: blockNodes(blocks) }
 }
 
 /* ---- doc → AST ----------------------------------------------------------- */
@@ -196,6 +210,32 @@ function codeText(nodes: PMNode[] | undefined): string {
   return (nodes || []).map((n) => n.text || '').join('')
 }
 
+function isList(node: PMNode) {
+  return node.type === 'bulletList' || node.type === 'orderedList' || node.type === 'taskList'
+}
+
+function readList(list: PMNode): MdList {
+  const task = list.type === 'taskList'
+  const items = (list.content ?? []).map((item) => {
+    const content = item.content ?? []
+    return {
+      children: flattenBlocks(content.filter((n) => !isList(n))),
+      nested: content.filter(isList).map(readList),
+      ...(task && { checked: item.attrs?.checked === true }),
+    }
+  })
+  if (list.type === 'orderedList') {
+    const start = orderedListStart(Number(list.attrs?.start ?? 1))
+    return { t: 'ol', start, items }
+  }
+  return { t: task ? 'checklist' : 'ul', items }
+}
+
+function cellAlign(cell: PMNode): MdAlign {
+  const align = cell.attrs?.align
+  return align === 'left' || align === 'right' || align === 'center' ? align : null
+}
+
 export function docToAst(doc: PMNode): MdBlock[] {
   const out: MdBlock[] = []
   for (const b of doc.content || []) {
@@ -223,25 +263,43 @@ export function docToAst(doc: PMNode): MdBlock[] {
         break
       }
       case 'bulletList':
-      case 'orderedList': {
-        const items = (b.content || [])
-          .filter((li) => li.type === 'listItem')
-          .map((li) => flattenBlocks(li.content))
-        if (!items.length) break
-        if (b.type === 'bulletList') out.push({ t: 'ul', items })
-        else
+      case 'orderedList':
+      case 'taskList':
+        if (b.content?.length) out.push(readList(b))
+        break
+      case 'horizontalRule':
+        out.push({ t: 'hr' })
+        break
+      case 'table': {
+        const rows = b.content ?? []
+        const align = rows[0]?.content?.map(cellAlign) ?? []
+        if (align.length)
           out.push({
-            t: 'ol',
-            start: Math.min(999, Math.max(1, Math.floor(Number(b.attrs?.start)) || 1)),
-            items,
+            t: 'table',
+            align,
+            rows: rows.map((row) => (row.content ?? []).map((cell) => flattenBlocks(cell.content))),
           })
         break
       }
-      case 'codeBlock':
-        out.push({ t: 'codeblock', text: codeText(b.content) })
+      case 'details': {
+        const summary = b.content?.find((n) => n.type === 'detailsSummary')
+        const body = b.content?.find((n) => n.type === 'detailsContent')
+        out.push({
+          t: 'details',
+          summary: inlineContent(summary?.content),
+          blocks: body ? docToAst(body) : [],
+        })
         break
-      default:
-        break // horizontalRule etc. — schema disables them; drop
+      }
+      case 'codeBlock': {
+        const language = b.attrs?.language
+        out.push({
+          t: 'codeblock',
+          text: codeText(b.content),
+          ...(typeof language === 'string' && language && { language }),
+        })
+        break
+      }
     }
   }
   return out

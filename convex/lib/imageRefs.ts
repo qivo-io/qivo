@@ -11,7 +11,7 @@
  *   them names is kept, so a reading that misses an image the app shows
  *   can only keep it, never delete it. */
 
-import { type MdInline, parseMd } from './md'
+import { inlineGroups, type MdInline, parseMd } from './md'
 
 const ANY_REF_RE = /att:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi
 
@@ -33,9 +33,6 @@ export function shownImages(text: string): Set<string> {
       } else if ('children' in node) walk(node.children)
     }
   }
-  for (const block of parseMd(text)) {
-    if ('children' in block) walk(block.children)
-    else if ('items' in block) for (const item of block.items) walk(item)
-  }
+  for (const nodes of inlineGroups(parseMd(text))) walk(nodes)
   return ids
 }

@@ -1,26 +1,6 @@
-/* =========================================================================
-   Minimal markdown for issue descriptions — the parser half; the inverse
-   serializer (astToMd, the canonical form) lives in src/lib/mdSerialize.
-
-   Dialect (deliberately small; exactly what the WYSIWYG editor emits):
-     inline  **bold**  *italic*  ~~strike~~  ++underline++  `code`
-             [text](url)  ![alt](src)  bare http(s) autolinks  \ escapes
-     blocks  # ## ### headings · > quotes · -/* bullets · 1. numbered lists
-             ``` fenced code ``` · blank-line paragraphs (single \n = <br>)
-
-   It lives here, importing only lib/limits.ts, so the server reads a
-   description or comment as the app shows it (lib/imageRefs.ts,
-   lib/mentions.ts); the app imports it through src/lib/md.ts. The
-   renderer (src/components/markdown.tsx) walks this AST and builds React
-   elements — raw HTML in a description is never
-   interpreted, so parsing
-   here is purely structural. Underscores are NOT emphasis (snake_case is
-   everywhere in issue text) and ++underline++ is a local extension:
-   markdown has no underline and this round-trips without HTML tags.
-   Image src values are either a normal URL or "att:<attachment uuid>"
-   pointing into the private attachments bucket ("uploading:<tag>" is the
-   editor's transient placeholder while a paste is in flight).
-   ========================================================================= */
+/* The app and server must agree on which images and mentions a reader sees.
+   Keep this parser independent of the editor and the DOM. Only paired
+   details and summary tags have structure. No HTML is rendered. */
 
 import { TEXT_MAX } from './limits'
 
@@ -41,23 +21,35 @@ export type MdInline =
    emits (sanitizeAlt replaces them). */
 export const MENTION_DEST = /^user:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
 
+export type MdListItem = { children: MdInline[]; nested: MdList[]; checked?: boolean }
+
+export type MdList =
+  | { t: 'ul'; items: MdListItem[] }
+  | { t: 'checklist'; items: MdListItem[] }
+  | { t: 'ol'; start: number; items: MdListItem[] }
+
+export type MdAlign = 'left' | 'center' | 'right' | null
+
 export type MdBlock =
   | { t: 'p'; children: MdInline[] }
   | { t: 'h'; level: 1 | 2 | 3; children: MdInline[] }
   | { t: 'quote'; children: MdInline[] }
-  | { t: 'ul'; items: MdInline[][] }
-  | { t: 'ol'; start: number; items: MdInline[][] }
-  | { t: 'codeblock'; text: string }
+  | MdList
+  | { t: 'hr' }
+  | { t: 'table'; rows: MdInline[][][]; align: MdAlign[] }
+  | { t: 'details'; summary: MdInline[]; blocks: MdBlock[] }
+  | { t: 'codeblock'; text: string; language?: string }
 
-const ESCAPABLE = '\\`*_~+[]()!#>-.@'
+const ESCAPABLE = '\\`*_~+[]()!#<>-.@'
 
 /* paired inline marks, longest first so ** wins over * */
-const MARKS: Array<['**' | '~~' | '++' | '*', 'bold' | 'strike' | 'underline' | 'italic']> = [
+const MARKS = [
+  ['***', 'boldItalic'],
   ['**', 'bold'],
   ['~~', 'strike'],
   ['++', 'underline'],
   ['*', 'italic'],
-]
+] as const
 
 /** A `[label](dest)` construct: its label, its trimmed destination and the
     index after its closing parenthesis. */
@@ -109,7 +101,10 @@ export class Scan {
   private runClose?: Int32Array
   private closers = new Map<string, Int32Array>()
 
-  constructor(readonly src: string) {}
+  constructor(
+    readonly src: string,
+    private readonly inLabel = false,
+  ) {}
 
   /** The `[label](dest)` whose opening bracket is at `at`, or null. Inside
       it a backslash escapes any character and a line break ends it; the
@@ -195,25 +190,55 @@ export class Scan {
     return i + 1
   }
 
+  addressBeforeUnderline(from: number): number {
+    return this.inLabel ? -1 : this.find(from, '++', 'address')
+  }
+
   /** The first `marker` from `from`, skipping backslash escapes, complete
       code spans, and link/image constructs — the same atoms the main scan
       consumes — so a delimiter inside them ("**a\***", "**`a**b`**") never
-      closes an outer mark. Returns -1 when no closer exists. Every index
-      the search passes keeps its answer, so no index is walked twice for
-      one marker. */
-  close(from: number, marker: string): number {
-    let known = this.closers.get(marker)
+      closes an outer mark. Returns -1 when no closer exists. */
+  close(from: number, marker: string, skipCpp = false): number {
+    return this.find(from, marker, skipCpp ? 'skipCpp' : 'close')
+  }
+
+  private find(from: number, marker: string, mode: 'close' | 'skipCpp' | 'address') {
+    const underline = marker === '++' && !this.inLabel
+    const key = mode === 'close' ? marker : mode
+    let known = this.closers.get(key)
     if (known === undefined) {
       // -2: not known yet; the end of the text has no closer
       known = new Int32Array(this.src.length + 1).fill(-2)
       known[this.src.length] = -1
-      this.closers.set(marker, known)
+      this.closers.set(key, known)
     }
     const path: number[] = []
     let i = from
     while (known[i] === -2) {
-      if (this.src.startsWith(marker, i)) {
-        known[i] = i
+      if (underline && this.src[i] === 'h') {
+        const url = autoLinkAt(this.src, i, this, true)
+        if (url) {
+          if (mode === 'address') {
+            known[i] = i
+            break
+          }
+          path.push(i)
+          i += url.length
+          continue
+        }
+      }
+      if (marker === '</summary>' && this.src[i] === '<') {
+        const tag = this.src.slice(i, i + marker.length).toLowerCase()
+        if (tag.startsWith('<details>') || tag === '</details>') {
+          known[i] = -1
+          break
+        }
+        if (tag === marker) {
+          known[i] = i
+          break
+        }
+      } else if (this.src.startsWith(marker, i) && (mode === 'close' || !cppName(this.src, i))) {
+        known[i] = mode === 'address' ? -1 : i
         break
       }
       path.push(i)
@@ -224,20 +249,143 @@ export class Scan {
   }
 }
 
-/* Whether a mark's inner text is empty or starts or ends with whitespace,
-   which keeps "a * b * c" literal. Reads only the two ends, unlike a trim
-   or a regular expression over the whole inner text. */
-const hugsSpace = (inner: string) =>
-  inner.length === 0 || /\s/.test(inner[0]) || /\s/.test(inner[inner.length - 1])
+const CPP_NAME = /(?<=\b(?:[cg]|lib(?:std)?c))\+\+/iy
+const CPP_CONTINUATION = /[\d-]|abi\b/iy
 
-/* Nested link labels are the one place recursion depth is user-controlled
-   ("[[[…]]](u)(u)(u)"); past this depth the rest renders as literal text
-   instead of risking a stack overflow at render time. */
-const MAX_DEPTH = 12
+function cppName(src: string, at: number) {
+  CPP_NAME.lastIndex = at
+  return CPP_NAME.test(src)
+}
+
+function cppSuffix(src: string, at: number, closer?: number) {
+  if (!cppName(src, at)) return false
+  CPP_CONTINUATION.lastIndex = at + 2
+  return (
+    CPP_CONTINUATION.test(src) ||
+    (closer !== undefined && (!/\p{L}/u.test(src[at + 2]) || cppName(src, closer)))
+  )
+}
+
+function pairedClose(tables: Scan, from: number, marker: string) {
+  const end = tables.close(from, marker)
+  return end > from && !/\s/.test(tables.src[from]) && !/\s/.test(tables.src[end - 1]) ? end : -1
+}
+
+function underlineClose(tables: Scan, at: number, end: number) {
+  const { src } = tables
+  if (!cppName(src, end) || cppName(src, at)) return end
+  const next = tables.close(end + 2, '++')
+  if (next < 0) return end
+  if (pairedClose(tables, next + 2, '++') >= 0) {
+    const address = tables.addressBeforeUnderline(at + 2)
+    if (address < 0 || address > end) return end
+  }
+  const later = tables.close(end + 2, '++', true)
+  return later >= 0 && !/\s/.test(src[later - 1]) && !/[\p{L}\p{N}]/u.test(src[later + 2] ?? '')
+    ? later
+    : end
+}
+
+function markAt(tables: Scan, at: number, inUrl = false) {
+  const { src } = tables
+  for (const [marker, t] of MARKS) {
+    if (!src.startsWith(marker, at)) continue
+    const from = at + marker.length
+    if (marker === '***' && src[from] === '*') continue
+    let end = pairedClose(tables, from, marker)
+    if (end < 0) continue
+    if (t === 'underline') end = underlineClose(tables, at, end)
+    const inner = src.slice(from, end)
+    if (t === 'underline' && cppSuffix(src, at, end) && /\s/.test(inner)) {
+      if (inUrl) continue
+      const address = tables.addressBeforeUnderline(from)
+      const continuedName = cppSuffix(src, at) || !/\s/.test(src[end + 2])
+      if (address >= 0 && (address < end || continuedName)) continue
+    }
+    return { t, inner, end: end + marker.length }
+  }
+  return null
+}
+
+const QUERY_BRACKETS = /\\?\[[^\s<>"'[\]()]*\]/y
+const URL_WORD = /[\p{L}\p{M}\p{N}_.%-]*/uy
+const QUERY_PARAMETER = /&[\w-]+=/y
+
+/* In a bare address, prefer path and query syntax to an underline.
+   For ++word++ prefer the second pair if it closes an existing mark
+   or starts a complete one. Otherwise ++word++ is itself the mark. */
+function underlineBoundary(tables: Scan, at: number, underlined: boolean) {
+  const { src } = tables
+  URL_WORD.lastIndex = at + 2
+  URL_WORD.test(src)
+  const next = URL_WORD.lastIndex
+  if (src.startsWith('++', next)) {
+    if (next === at + 2 || underlined || markAt(tables, next, true)) return false
+  } else {
+    QUERY_PARAMETER.lastIndex = next
+    if (/[=+]/.test(src[next]) || QUERY_PARAMETER.test(src)) return false
+    if (src[next] === '?' && next + 1 < src.length && !/\s/.test(src[next + 1])) return false
+    if (/[/#]/.test(src[next])) {
+      if (underlined || next === at + 2 || cppName(src, at)) return false
+      return /\s/.test(markAt(tables, at, true)?.inner ?? '')
+    }
+    if (underlined && cppSuffix(src, at)) return false
+  }
+  return underlined || !!markAt(tables, at, true)
+}
+
+export function autoLinkAt(
+  src: string,
+  start: number,
+  markdown?: Scan,
+  underlined = false,
+): string | null {
+  if (!src.startsWith('http://', start) && !src.startsWith('https://', start)) return null
+  if (start > 0 && /\w/.test(src[start - 1])) return null
+  let end = start
+  let depth = 0
+  let query = false
+  for (let i = start; i < src.length; i++) {
+    const c = src[i]
+    if (/[\s<>"'\]]/.test(c) || src.startsWith('@[', i)) break
+    if (c === '?') query = true
+    if (c === '[' || (markdown && src.startsWith('\\[', i))) {
+      if (!query || (c === '[' && markdown?.link(i))) break
+      QUERY_BRACKETS.lastIndex = i
+      if (!QUERY_BRACKETS.test(src)) break
+      end = QUERY_BRACKETS.lastIndex
+      i = end - 1
+      continue
+    }
+    if (markdown && c === '\\' && ESCAPABLE.includes(src[i + 1])) {
+      i++
+      end = i + 1
+      continue
+    }
+    if (markdown && c === '`' && markdown.code(i)[0] !== null) break
+    if (markdown && '*~'.includes(c) && markAt(markdown, i)) break
+    if (markdown && src.startsWith('++', i)) {
+      if (underlineBoundary(markdown, i, underlined)) break
+      end = i + 2
+      i++
+      continue
+    }
+    if (c === '(') depth++
+    if (c === ')') {
+      if (depth === 0) break
+      depth--
+    }
+    if (!/[.,;:!?(]/.test(c)) end = i + 1
+  }
+  return end - start > 'https://'.length ? src.slice(start, end) : null
+}
+
+/* The renderer and editor also recurse through this tree. */
+export const MAX_DEPTH = 12
 
 export function parseInline(src: string, depth = 0, inLabel = false): MdInline[] {
   if (depth > MAX_DEPTH) return src ? [{ t: 'text', text: src }] : []
-  const tables = new Scan(src)
+  const tables = new Scan(src, inLabel)
   const out: MdInline[] = []
   let text = ''
   const flush = () => {
@@ -247,7 +395,7 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
     }
   }
   let i = 0
-  scan: while (i < src.length) {
+  while (i < src.length) {
     const ch = src[i]
     if (ch === '\\' && i + 1 < src.length && ESCAPABLE.includes(src[i + 1])) {
       text += src[i + 1]
@@ -299,51 +447,27 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
         continue
       }
     }
-    // ***both*** — the serializer emits this when bold and italic stack
-    if (src.startsWith('***', i) && src[i + 3] !== '*') {
-      const end = tables.close(i + 3, '***')
-      if (end > i + 3) {
-        const inner = src.slice(i + 3, end)
-        if (!hugsSpace(inner)) {
-          flush()
-          out.push({
-            t: 'bold',
-            children: [{ t: 'italic', children: parseInline(inner, depth + 1, inLabel) }],
-          })
-          i = end + 3
-          continue
-        }
-      }
-    }
-    for (const [marker, t] of MARKS) {
-      if (!src.startsWith(marker, i)) continue
-      const end = tables.close(i + marker.length, marker)
-      if (end <= i + marker.length) continue
-      const inner = src.slice(i + marker.length, end)
-      // "a * b * c" must stay literal: no space hugging the delimiters
-      if (hugsSpace(inner)) continue
+    const mark = markAt(tables, i)
+    if (mark) {
       flush()
-      out.push({ t, children: parseInline(inner, depth + 1, inLabel) })
-      i = end + marker.length
-      continue scan
+      const children = parseInline(mark.inner, depth + 1, inLabel)
+      out.push(
+        mark.t === 'boldItalic'
+          ? { t: 'bold', children: [{ t: 'italic', children }] }
+          : { t: mark.t, children },
+      )
+      i = mark.end
+      continue
     }
     // no autolinks inside a link label: links can't nest (the span model is
     // flat), and a label like "[https://a.io](https://b.io)" must keep b.io
-    if (
-      !inLabel &&
-      (src.startsWith('http://', i) || src.startsWith('https://', i)) &&
-      (i === 0 || !/\w/.test(src[i - 1]))
-    ) {
-      let j = i
-      while (j < src.length && !/[\s<>"')\]]/.test(src[j])) j++
-      while (j > i && /[.,;:!?]/.test(src[j - 1])) j--
-      const url = src.slice(i, j)
-      if (url.length > 'https://'.length) {
-        flush()
-        out.push({ t: 'link', href: url, children: [{ t: 'text', text: url }] })
-        i = j
-        continue
-      }
+    const raw = !inLabel && autoLinkAt(src, i, tables)
+    if (raw) {
+      flush()
+      const url = raw.replace(/\\(.)/g, (pair, c: string) => (ESCAPABLE.includes(c) ? c : pair))
+      out.push({ t: 'link', href: url, children: [{ t: 'text', text: url }] })
+      i += raw.length
+      continue
     }
     text += ch
     i++
@@ -352,22 +476,276 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
   return out
 }
 
-const FENCE = /^\s{0,3}(`{3,})\w*\s*$/
+const FENCE = /^\s{0,3}(`{3,})(?:\s*([\w.+#-]+))?\s*$/
 const HEADING = /^(#{1,3})\s+(.*)$/
 const QUOTE = /^>\s?/
-const BULLET = /^[-*]\s+/
-const ORDERED = /^(\d{1,3})[.)]\s+/
+const ITEM = /^([ \t]*)(?:[-*+]|(\d{1,3})([.)]))\s+/
+const CHECK = /^\[([ xX])\](?:\s+|$)/
+const DIVIDER = /^[ \t]{0,3}-{3,}[ \t]*$/
 
-/* The inline scanner reads in time linear in the text length (Scan), but a
-   text no save accepts is not parsed at all: past this size it renders as
-   plain paragraphs. The editor
-   checks it too: the fallback AST must never round-trip through a commit
-   (re-escaping would corrupt the whole text), so a stored text past it
-   opens read-only. The limit equals the server's save cap, so every text
-   saved since the cap parses. */
 export const MAX_PARSE = TEXT_MAX
 
-export function parseMd(src: string): MdBlock[] {
+type Line = {
+  text: string
+  offset: number
+  code?: Extract<MdBlock, { t: 'codeblock' }>
+  details?: { summary: string; end: number }
+}
+
+/* Offsets refer to the unmodified source, even at CRLF line breaks and
+   after a summary on the same line. */
+function sourceLines(src: string, paired?: Set<number>): Line[] {
+  const lines: Line[] = []
+  const open: { index: number; summary: string }[] = []
+  const header = /[ \t]*<details>\s*<summary>/iy
+  let scan: Scan | undefined
+  const row = /([^\r\n]*)(?:\r\n?|\n|$)/y
+  const next = () => {
+    const offset = row.lastIndex
+    const text = row.exec(src)?.[1] ?? ''
+    return { text, offset }
+  }
+  while (row.lastIndex < src.length) {
+    header.lastIndex = row.lastIndex
+    if ((!paired || paired.has(row.lastIndex)) && header.test(src)) {
+      scan ??= new Scan(src)
+      const end = scan.close(header.lastIndex, '</summary>')
+      if (end >= 0) {
+        open.push({ index: lines.length, summary: src.slice(header.lastIndex, end) })
+        const offset = row.lastIndex
+        row.lastIndex = end + '</summary>'.length
+        lines.push({ text: src.slice(offset, row.lastIndex), offset })
+        continue
+      }
+    }
+    const line = next()
+    const fence = FENCE.exec(line.text)
+    if (fence) {
+      const body: string[] = []
+      let closed = false
+      while (row.lastIndex < src.length) {
+        const { text } = next()
+        const end = FENCE.exec(text)
+        if (end && !end[2] && end[1].length >= fence[1].length) {
+          closed = true
+          break
+        }
+        body.push(text)
+      }
+      if (!closed && /[\r\n]$/.test(src)) body.push('')
+      lines.push({
+        ...line,
+        code: { t: 'codeblock', text: body.join('\n'), ...(fence[2] && { language: fence[2] }) },
+      })
+      continue
+    }
+    let end = line.text.length
+    const closes: Line[] = []
+    while (open.length > closes.length) {
+      const start = line.text.slice(0, end).trimEnd().length - '</details>'.length
+      if (
+        start < 0 ||
+        line.text.slice(start, start + '</details>'.length).toLowerCase() !== '</details>'
+      )
+        break
+      let escaped = false
+      for (let i = start - 1; line.text[i] === '\\'; i--) escaped = !escaped
+      if (escaped) break
+      closes.push({ text: line.text.slice(start, end), offset: line.offset + start })
+      end = start
+    }
+    if (end || !closes.length) lines.push({ text: line.text.slice(0, end), offset: line.offset })
+    for (const close of closes.reverse()) {
+      const head = open.pop()
+      if (head && open.length < MAX_DEPTH) {
+        lines[head.index].details = { summary: head.summary, end: lines.length }
+      }
+      lines.push(close)
+    }
+  }
+  if (open.length && !paired) {
+    // Rebuild once so no unmatched header makes its same-line suffix a new block.
+    const matched = lines.filter((line) => line.details).map((line) => line.offset)
+    return sourceLines(src, new Set(matched))
+  }
+  return lines
+}
+
+const COLUMN = /(?<!\\)\|/
+
+function tableCells(line: string): string[] {
+  const cells = line.trim().split(COLUMN)
+  if (cells[0] === '') cells.shift()
+  if (cells.at(-1) === '') cells.pop()
+  return cells.map((cell) => cell.trim().replaceAll('\\|', '|'))
+}
+
+type ParseState = { cellsLeft: number; offsets?: Map<MdListItem, number> }
+
+function readTable(lines: Line[], at: number, end: number, state: ParseState) {
+  if (at + 1 >= end || !COLUMN.test(lines[at].text)) return
+  const delimiters = tableCells(lines[at + 1].text)
+  if (!delimiters.length || !delimiters.every((d) => /^:?-+:?$/.test(d))) return
+  const header = tableCells(lines[at].text)
+  if (header.length !== delimiters.length || header.length > state.cellsLeft) return
+  const align = delimiters.map((d): MdAlign => {
+    if (d.startsWith(':')) return d.endsWith(':') ? 'center' : 'left'
+    return d.endsWith(':') ? 'right' : null
+  })
+  const rows = [header.map((s) => parseInline(s))]
+  state.cellsLeft -= header.length
+  let next = at + 2
+  // Padding many short rows to a very wide header can multiply the input
+  // size. Leave rows that do not fit as ordinary Markdown, including all
+  // their text, instead of truncating cells.
+  while (next < end && state.cellsLeft >= header.length) {
+    const line = lines[next]
+    if (
+      line.details ||
+      line.code ||
+      !line.text.trim() ||
+      DIVIDER.test(line.text) ||
+      ITEM.test(line.text) ||
+      QUOTE.test(line.text) ||
+      HEADING.test(line.text)
+    )
+      break
+    const cells = tableCells(line.text)
+    if (!cells.length || cells.length > header.length) break
+    const row = cells.map((s) => parseInline(s))
+    while (row.length < header.length) row.push([])
+    rows.push(row)
+    state.cellsLeft -= header.length
+    next++
+  }
+  return { block: { t: 'table' as const, rows, align }, next }
+}
+
+function readLists(lines: Line[], at: number, end: number, state: ParseState) {
+  const lists: MdList[] = []
+  const levels: { indent: number; list: MdList; number?: number; delimiter?: string }[] = []
+  let next = at
+  while (next < end) {
+    const { text, offset } = lines[next]
+    const marker = ITEM.exec(text)
+    if (!marker) break
+    const indent = marker[1].replace(/\t/g, '    ').length
+    while (levels.length && levels[levels.length - 1].indent > indent) levels.pop()
+    const body = text.slice(marker[0].length)
+    const check = !marker[2] && CHECK.exec(body)
+    const kind = marker[2] ? 'ol' : check ? 'checklist' : 'ul'
+    const number = marker[2] ? Number(marker[2]) : undefined
+    const last = levels.at(-1)
+    if (last?.indent === indent) {
+      // A blank line would detach a nested list from its parent, so the
+      // writer switches between "1." and "1)" for independent starts.
+      const shorthand =
+        number === 1 && last.number === 1 && (levels.length === 1 || marker[3] === last.delimiter)
+      const restart =
+        last.list.t === 'ol' &&
+        number !== Math.min(999, last.list.start + last.list.items.length) &&
+        !shorthand
+      if (last.list.t !== kind || restart) levels.pop()
+    }
+    if (levels.at(-1)?.indent !== indent) {
+      if (!levels.length && indent > 3) break
+      if (levels.length >= MAX_DEPTH) break
+      const list: MdList =
+        kind === 'ol' ? { t: kind, start: number ?? 1, items: [] } : { t: kind, items: [] }
+      const parent = levels.at(-1)?.list.items.at(-1)
+      if (parent) parent.nested.push(list)
+      else lists.push(list)
+      levels.push({ indent, list })
+    }
+    const item: MdListItem = {
+      children: parseInline(check ? body.slice(check[0].length) : body),
+      nested: [],
+      ...(check && { checked: check[1] !== ' ' }),
+    }
+    if (check) state.offsets?.set(item, offset + marker[0].length + 1)
+    const level = levels[levels.length - 1]
+    level.number = number
+    level.delimiter = marker[3]
+    level.list.items.push(item)
+    next++
+  }
+  return { lists, next }
+}
+
+function parseBlocks(lines: Line[], at: number, end: number, state: ParseState): MdBlock[] {
+  const blocks: MdBlock[] = []
+  let para: string[] = []
+  const flushPara = () => {
+    if (para.length) {
+      blocks.push({ t: 'p', children: parseInline(para.join('\n')) })
+      para = []
+    }
+  }
+  for (let i = at; i < end; i++) {
+    const { text, code, details } = lines[i]
+    if (code) {
+      flushPara()
+      blocks.push(code)
+      continue
+    }
+    if (details) {
+      flushPara()
+      blocks.push({
+        t: 'details',
+        summary: parseInline(details.summary.trim().replace(/\r\n?|\n/g, ' ')),
+        blocks: parseBlocks(lines, i + 1, details.end, state),
+      })
+      i = details.end
+      continue
+    }
+    if (!text.trim()) {
+      flushPara()
+      continue
+    }
+    if (DIVIDER.test(text)) {
+      flushPara()
+      blocks.push({ t: 'hr' })
+      continue
+    }
+    const h = HEADING.exec(text)
+    if (h) {
+      flushPara()
+      blocks.push({ t: 'h', level: h[1].length as 1 | 2 | 3, children: parseInline(h[2]) })
+      continue
+    }
+    if (QUOTE.test(text)) {
+      flushPara()
+      const buf = [text.replace(QUOTE, '')]
+      while (i + 1 < end && QUOTE.test(lines[i + 1].text)) {
+        i++
+        buf.push(lines[i].text.replace(QUOTE, ''))
+      }
+      blocks.push({ t: 'quote', children: parseInline(buf.join('\n')) })
+      continue
+    }
+    if (ITEM.test(text)) {
+      const { lists, next } = readLists(lines, i, end, state)
+      if (lists.length) {
+        flushPara()
+        blocks.push(...lists)
+        i = next - 1
+        continue
+      }
+    }
+    const table = readTable(lines, i, end, state)
+    if (table) {
+      flushPara()
+      blocks.push(table.block)
+      i = table.next - 1
+      continue
+    }
+    para.push(text)
+  }
+  flushPara()
+  return blocks
+}
+
+function parse(src: string, offsets?: Map<MdListItem, number>): MdBlock[] {
   if (src.length > MAX_PARSE) {
     return src.split(/\n{2,}/).map((chunk) => ({
       t: 'p' as const,
@@ -378,84 +756,46 @@ export function parseMd(src: string): MdBlock[] {
         ),
     }))
   }
-  const lines = src.replace(/\r\n?/g, '\n').split('\n')
-  const blocks: MdBlock[] = []
-  let para: string[] = []
-  const flushPara = () => {
-    if (para.length) {
-      blocks.push({ t: 'p', children: parseInline(para.join('\n')) })
-      para = []
+  const lines = sourceLines(src)
+  return parseBlocks(lines, 0, lines.length, { cellsLeft: src.length, offsets })
+}
+
+export function parseMd(src: string): MdBlock[] {
+  return parse(src)
+}
+
+export function parseMdWithChecks(markdown: string) {
+  const offsets = new Map<MdListItem, number>()
+  return { blocks: parse(markdown, offsets), offsets }
+}
+
+export function* inlineGroups(blocks: readonly MdBlock[]): Generator<MdInline[]> {
+  for (const block of blocks) {
+    switch (block.t) {
+      case 'hr':
+        break
+      case 'codeblock':
+        yield [{ t: 'code', text: block.text }]
+        break
+      case 'details':
+        yield block.summary
+        yield* inlineGroups(block.blocks)
+        break
+      case 'table':
+        for (const row of block.rows) yield* row
+        break
+      case 'ul':
+      case 'checklist':
+      case 'ol':
+        for (const item of block.items) {
+          yield item.children
+          yield* inlineGroups(item.nested)
+        }
+        break
+      default:
+        yield block.children
     }
   }
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    const f = FENCE.exec(line)
-    if (f) {
-      flushPara()
-      // the closer must be at least as long as the opener, so a code block
-      // can contain shorter fence lines (the serializer picks its fence
-      // length as the longest interior backtick run + 1)
-      const openLen = f[1].length
-      const buf: string[] = []
-      let j = i + 1
-      for (; j < lines.length; j++) {
-        const c = FENCE.exec(lines[j])
-        if (c && c[1].length >= openLen) break
-        buf.push(lines[j])
-      }
-      blocks.push({ t: 'codeblock', text: buf.join('\n') })
-      i = j // past the closing fence (or EOF on an unterminated one)
-      continue
-    }
-    const h = HEADING.exec(line)
-    if (h) {
-      flushPara()
-      blocks.push({ t: 'h', level: h[1].length as 1 | 2 | 3, children: parseInline(h[2]) })
-      continue
-    }
-    if (QUOTE.test(line)) {
-      flushPara()
-      const buf = [line.replace(QUOTE, '')]
-      while (i + 1 < lines.length && QUOTE.test(lines[i + 1])) {
-        i++
-        buf.push(lines[i].replace(QUOTE, ''))
-      }
-      blocks.push({ t: 'quote', children: parseInline(buf.join('\n')) })
-      continue
-    }
-    if (BULLET.test(line)) {
-      flushPara()
-      const items = [line.replace(BULLET, '')]
-      while (i + 1 < lines.length && BULLET.test(lines[i + 1])) {
-        i++
-        items.push(lines[i].replace(BULLET, ''))
-      }
-      blocks.push({ t: 'ul', items: items.map((l) => parseInline(l)) })
-      continue
-    }
-    const o = ORDERED.exec(line)
-    if (o) {
-      flushPara()
-      const items = [line.replace(ORDERED, '')]
-      while (i + 1 < lines.length && ORDERED.test(lines[i + 1])) {
-        i++
-        items.push(lines[i].replace(ORDERED, ''))
-      }
-      blocks.push({
-        t: 'ol',
-        start: parseInt(o[1], 10) || 1,
-        items: items.map((l) => parseInline(l)),
-      })
-      continue
-    }
-    if (!line.trim()) {
-      flushPara()
-      continue
-    }
-    para.push(line)
-  }
-  flushPara()
-  return blocks
 }
 
 /* The text inline nodes show, each piece apart: a link's text but not its
@@ -481,11 +821,7 @@ function inlineText(nodes: readonly MdInline[]): string {
     .join(' ')
 }
 
-/* What only a description with hidden words holds: the `](` of a link, an
-   image or a mention, a code fence, whose opening line can name a
-   language, and a numbered list item, whose number the list draws. Any
-   other markup is marks and punctuation, which hold no word. */
-const HIDES = /\]\(|^\s{0,3}```|^\d{1,3}[.)]\s/m
+const HIDES = /\]\(|<\/details>|^\s{0,3}```|^[ \t]*(?:\d{1,3}[.)]\s|[-*+]\s+\[[x ]\](?:\s|$))/im
 
 /** Whether `markdown` can hold words it does not show (readableText). A
     text without any is shown word for word, so it needs no parse. */
@@ -502,19 +838,7 @@ export const hidesWords = (markdown: string): boolean => HIDES.test(markdown)
     (hidesWords) is answered as it is, unparsed. */
 export function readableText(markdown: string): string {
   if (!hidesWords(markdown)) return markdown
-  return parseMd(markdown)
-    .map((block) => {
-      switch (block.t) {
-        case 'codeblock':
-          return block.text
-        case 'ul':
-        case 'ol':
-          return block.items.map(inlineText).join('\n')
-        default:
-          return inlineText(block.children)
-      }
-    })
-    .join('\n')
+  return Array.from(inlineGroups(parseMd(markdown)), inlineText).join('\n')
 }
 
 /** Only plain web/mail links survive; anything else (javascript:, data:,

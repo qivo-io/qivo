@@ -223,10 +223,6 @@
     overscroll-behavior-x: contain;
   }
 
-  [data-mobile-task] .mdgroup {
-    flex-shrink: 0;
-  }
-
   [data-mobile-task-compact] [data-task-crumb] {
     display: grid;
     grid-auto-flow: column;

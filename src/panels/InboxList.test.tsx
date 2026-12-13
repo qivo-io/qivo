@@ -294,6 +294,7 @@ async function openInbox(plant: () => void, { kept = false, loadingFilters = fal
                   image_source: 'none',
                   custom_image: null,
                   roadmap_hide_done: true,
+                  collapse_code_blocks: true,
                   inbox_filters: filters,
                 },
         }}

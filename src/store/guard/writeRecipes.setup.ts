@@ -1138,6 +1138,13 @@ export const recipes: Recipe[] = [
     act: (P) => P.setRoadmapHideDone(false).catch(() => {}),
   },
   {
+    mutation: 'appearance:setCollapseCodeBlocks',
+    mutator: 'setCollapseCodeBlocks',
+    what: 'a Collapse code blocks choice',
+    pause: 'U-all',
+    act: (P) => P.setCollapseCodeBlocks(false).catch(() => {}),
+  },
+  {
     mutation: 'notifications:setDelivery',
     mutator: 'setNotificationDelivery',
     what: 'a notification delivery',

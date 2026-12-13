@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act } from 'react'
@@ -8,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FIELD_CHANGED, printOf, trimmedForm } from '../convex/lib/fieldPrints'
 import { TooltipProvider } from './components/ui/tooltip'
+import { editorOf } from './panels/taskEditor.setup'
 import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
 import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, type Snapshot, underProgram } from './store/plannerFixture.setup'
@@ -605,13 +605,7 @@ async function pasteImage() {
   await act(async () =>
     document.querySelector<HTMLElement>('.inbox-detail-frame [data-desc-toggle]')?.click(),
   )
-  const description = await waitFor(
-    () =>
-      document.querySelector<TiptapEditorHTMLElement>(
-        '[role="textbox"][aria-label="Task description"]',
-      )?.editor,
-    'the description editor',
-  )
+  const description = await editorOf('Task description')
   const image = new File(['png'], 'photo.png', { type: 'image/png' })
   await act(async () => {
     description.view.pasteHTML('', {
@@ -678,13 +672,7 @@ describe("an Inbox row of another organization's task with the home task's id", 
     await act(async () => popOut()?.querySelector<HTMLElement>('[data-task-close]')?.click())
     expect(popOut()).toBeNull()
     // a comment typed there goes to that organization's task too
-    const composer = await waitFor(
-      () =>
-        document.querySelector<TiptapEditorHTMLElement>(
-          '[role="textbox"][aria-label="Leave a comment"]',
-        )?.editor,
-      'the comment editor',
-    )
+    const composer = await editorOf('Leave a comment')
     await act(async () => composer.chain().focus().insertContent('Rig calibrated').run())
     const send = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save')
     await act(async () => send?.click())

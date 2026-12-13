@@ -29,6 +29,12 @@ function shownMentions(text: string): string[] {
 }
 
 describe('mentionIds', () => {
+  it('counts only visible mentions in summaries, cells and nested items', () => {
+    const text = `<details><summary>${ann}</summary>\n\n\`\`\`c++\n${cy}\n\`\`\`\n\n| \`${cy}\` | ${bo} |\n| --- | --- |\n\n- top\n  - [ ] ${cy}\n</details>`
+    expect(mentionIds(text)).toEqual([ANN, BO, CY])
+    expect(mentionIds(text, 2)).toEqual([ANN, BO])
+  })
+
   it('reads the mentions the app shows, in text, a list and after code', () => {
     expect(mentionIds(`Plain ${ann}\n\n- item ${bo}\n\n\`code\` then ${cy}`)).toEqual([ANN, BO, CY])
   })
@@ -37,6 +43,7 @@ describe('mentionIds', () => {
     // as the editor writes code that holds a backtick: two backticks
     expect(mentionIds(`\`\` ${ann} said \`ok\` \`\` and ${bo}`)).toEqual([BO])
     expect(mentionIds(`\`\`\`\`\n\`\`\`\n${ann}\n\`\`\`\`\n${bo}`)).toEqual([BO])
+    expect(mentionIds(`\`\`\`js\u00a0\n${ann}\n\u00a0\`\`\`\`\u00a0\n${bo}`)).toEqual([BO])
   })
 
   it('reads exactly the mentions the app shows, in any text', () => {

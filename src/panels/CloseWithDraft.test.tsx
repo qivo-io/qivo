@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
+
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act } from 'react'
@@ -8,12 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { pastCloseTicks } from '../lib/discardQuestion.setup'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
+import { editorOf } from './taskEditor.setup'
 
 /* Closing the task window while it holds text the person typed and has not
    sent, on the real store and the real editors. The window closes the way
    App's close does (closeOrAsk with the window's scope), and the question
-   is the one mounted at the root. Writes never answer, so a sent comment
-   stays on its way. The last block leaves the title field unchanged. */
+   is the one mounted at the root. Comment writes never answer, so a sent
+   comment stays on its way. The last block leaves the title field unchanged. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
 vi.mock('../lib/convex', async () => ({
@@ -40,7 +41,12 @@ let unmountTask: () => Promise<void>
 /** The comment the signed-in person wrote on the task, when `open` has one. */
 const COMMENT = '00000000-0000-4000-8000-000000000002'
 
-async function open({ embedded = false, title = 'Run the soak test', comment = false } = {}) {
+async function open({
+  embedded = false,
+  title = 'Run the soak test',
+  description = 'Measure the drift.',
+  comment = false,
+} = {}) {
   vi.resetModules()
   // the project under a top-level project, as every writer stores one
   // that holds tasks, so the navigation reads name it
@@ -62,7 +68,7 @@ async function open({ embedded = false, title = 'Run the soak test', comment = f
     project_id: snap.projects[0].id,
     num: 27,
     title,
-    description: 'Measure the drift.',
+    description,
     status: 'progress',
     priority: 'medium',
     paused: false,
@@ -145,18 +151,6 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-/** The editor labelled `label`, once its lazy module has loaded. */
-function editorOf(label: string) {
-  return vi.waitFor(
-    () => {
-      const selector = `[role="textbox"][aria-label="${label}"]`
-      const found = document.querySelector<TiptapEditorHTMLElement>(selector)?.editor
-      if (!found) throw new Error(`missing the ${label} editor`)
-      return found
-    },
-    { timeout: 10_000 },
-  )
-}
 const question = () => document.querySelector('[data-discard-prompt] h2')?.textContent ?? null
 /** Waits for the discard question, which a busy worker renders later. */
 const asked = (text: string) =>
@@ -179,6 +173,7 @@ const descriptions = () =>
       ([ref, args]) => getFunctionName(ref) === 'issues:update' && 'description' in args.patch,
     )
     .map(([, args]) => args.patch.description)
+const saveDescription = '[data-task-description] [data-mdactions] button:last-child'
 /** Types ` Twice.` at the end of the description, with focus in its text. */
 async function editDescription() {
   const description = await editorOf('Task description')
@@ -243,6 +238,132 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     await close()
     await press('[data-discard-confirm]')
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps new typing when the previous description save finishes, then returns to reading after Save', async () => {
+    await open()
+    let accept: () => void = () => {}
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise<null>((resolve) => {
+          accept = () => resolve(null)
+        }),
+    )
+    const description = await editDescription()
+    await press(saveDescription)
+    expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+    await act(async () => description.commands.insertContent(' Then report.'))
+    await act(async () => accept())
+    expect(document.querySelector('[aria-label="Task description"]')?.textContent).toContain(
+      'Then report.',
+    )
+    await press(saveDescription)
+    expect(descriptions().at(-1)).toBe('Measure the drift. Twice. Then report.')
+    expect(document.querySelector('[data-task-description] .md')?.textContent).toContain(
+      'Then report.',
+    )
+    expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
+  })
+
+  async function saveWhilePending() {
+    await open()
+    let accept: () => void = () => {}
+    let refuse: () => void = () => {}
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise<null>((resolve, reject) => {
+          accept = () => resolve(null)
+          refuse = () => reject(new ConvexError({ code: 'rule', message: 'A sample rule.' }))
+        }),
+    )
+    const description = await editDescription()
+    await press(saveDescription)
+    await act(async () => description.commands.insertContent(' Then report.'))
+    await close()
+    await press('[data-discard-save]')
+    expect(document.querySelector('[data-discard-save]')?.textContent).toBe('Saving…')
+    expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+    return { description, accept, refuse }
+  }
+
+  it('waits for the first Save, saves the newer description and then closes', async () => {
+    const { accept } = await saveWhilePending()
+    await act(async () => accept())
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(descriptions()).toEqual([
+      'Measure the drift. Twice.',
+      'Measure the drift. Twice. Then report.',
+    ])
+  })
+
+  it.each(['Keep editing', 'more typing', 'a refusal'])(
+    'leaves the newer description unsent after %s while the question waits',
+    async (action) => {
+      const { description, accept, refuse } = await saveWhilePending()
+      if (action === 'Keep editing') await press('[data-discard-keep]')
+      if (action === 'more typing')
+        await act(async () => description.commands.insertContent(' Now.'))
+      await act(async () => (action === 'a refusal' ? refuse() : accept()))
+      await vi.waitFor(() => expect(question()).toBeNull())
+      expect(onClose).not.toHaveBeenCalled()
+      expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+      expect(description.getText()).toBe(
+        `Measure the drift. Twice. Then report.${action === 'more typing' ? ' Now.' : ''}`,
+      )
+      await close()
+      expect(question()).toBe('Save your description?')
+    },
+  )
+
+  it('can undo removing a final image after Save trimmed the space before it', async () => {
+    const withImage = 'Log ![Drift](att:9d0b7c3e-1111-4222-8333-444455556601)'
+    await open({ description: withImage })
+    const description = await editorOf('Task description')
+    await act(async () => description.commands.deleteRange({ from: 5, to: 6 }))
+    await press(saveDescription)
+    expect(descriptions()).toEqual(['Log'])
+    expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.undo())
+    await press(saveDescription)
+    expect(descriptions()).toEqual(['Log', withImage])
+  })
+
+  it('accepts a later change in a clean reopened description even when Save trimmed a space', async () => {
+    await open({ description: 'Log original' })
+    const { P } = await import('../store/planner')
+    const description = await editorOf('Task description')
+    await act(async () => description.commands.deleteRange({ from: 5, to: 13 }))
+    await press(saveDescription)
+    expect(descriptions()).toEqual(['Log'])
+    const reopened = await editorOf('Task description')
+    expect(reopened.getText()).toBe('Log ')
+    await act(() => vi.waitFor(() => expect(reopened.isFocused).toBe(true)))
+    await act(async () => {
+      reopened.view.dom.blur()
+      await P.updateIssue(P.shownHandleOf('task-a')!, { description: 'Log changed' })
+    })
+    expect(reopened.isFocused).toBe(false)
+    expect(P.taskShown('task-a')?.description).toBe('Log changed')
+    await vi.waitFor(() => expect(reopened.getText()).toBe('Log changed'))
+  })
+
+  it('drops the old undo history when a checklist changes while reading, even if changed back', async () => {
+    await open({ description: '- [ ] Measure the drift.' })
+    const description = await editorOf('Task description')
+    await act(async () => description.commands.insertContentAt(3, 'First, '))
+    await press(saveDescription)
+    const checkbox = '[data-task-description] input[type="checkbox"]'
+    await press(checkbox)
+    await press(checkbox)
+    expect(descriptions()).toEqual([
+      '- [ ] First, Measure the drift.',
+      '- [x] First, Measure the drift.',
+      '- [ ] First, Measure the drift.',
+    ])
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.undo())
+    expect(reopened.getText().trim()).toBe('First, Measure the drift.')
   })
 
   it('saves a description edit from the question, then goes on with the close', async () => {
@@ -408,6 +529,34 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
       await pastCloseTicks()
     })
 
+  it('keeps the description open through Escape during Save and lets a refused draft retry', async () => {
+    await open()
+    let refuse: (error: unknown) => void = () => {}
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject
+        }),
+    )
+    const description = await editDescription()
+    await press(saveDescription)
+    expect(descriptions()).toEqual(['Measure the drift. Twice.'])
+    await escapeIn('Task description')
+    expect(document.querySelector('[aria-label="Task description"]')?.textContent).toBe(
+      'Measure the drift. Twice.',
+    )
+    expect(document.querySelector('[data-task-description] .mdactions button:enabled')).toBeNull()
+    await act(async () => description.commands.insertContent(' Then report.'))
+    await press('[data-task-description] [data-mdactions] button:first-child')
+    await act(async () => refuse(new ConvexError({ code: 'rule', message: 'A sample rule.' })))
+    await press(saveDescription)
+    expect(descriptions()).toEqual([
+      'Measure the drift. Twice.',
+      'Measure the drift. Twice. Then report.',
+    ])
+    expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
+  })
+
   it('asks before Escape inside the description throws its draft away', async () => {
     await open()
     const description = await editorOf('Task description')
@@ -420,16 +569,13 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     await asked('Save your description?')
     await press('[data-discard-confirm]')
     expect(description.getText()).toBe('Measure the drift.')
-    // a clean editor lets go of the text, and the window stays for the next
-    // Escape. The discard's own blur waits a frame, so focus comes after it.
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)))
     await act(async () => description.view.focus())
     expect(description.view.hasFocus()).toBe(true)
     await escapeIn('Task description')
     expect(question()).toBeNull()
-    await act(() =>
-      vi.waitFor(() => expect(description.view.hasFocus()).toBe(false), { timeout: 5_000 }),
-    )
+    expect(document.querySelector('[aria-label="Task description"]')).toBeNull()
+    expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -517,6 +663,9 @@ describe('closing the task window with unsent text', { timeout: 30_000 }, () => 
     expect(description.getText()).toContain('Twice.')
     await press('[data-desc-toggle]')
     await press('[data-discard-confirm]')
+    expect(document.querySelector('[data-desc-toggle]')?.getAttribute('aria-expanded')).toBe(
+      'false',
+    )
     expect(document.querySelector('[role="textbox"][aria-label="Task description"]')).toBeNull()
   })
 

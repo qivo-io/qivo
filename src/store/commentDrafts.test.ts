@@ -203,7 +203,7 @@ describe('comment drafts and a failed thread in the store', () => {
     it('resolves whether an edit was saved, and true for the same text without a write', async () => {
       const { P } = store
       live().deliver({ comments: range(1, 4), earlier: false })
-      expect(await P.updateComment('comment-2', ' #2 ')).toBe(true)
+      expect(await P.updateComment('comment-2', ' \n#2 ')).toBe(true)
       expect(writes).toHaveLength(0)
       const refused = P.updateComment('comment-2', 'Edited')
       expect(bodies()).toEqual(['#1', 'Edited', '#3'])

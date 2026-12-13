@@ -100,6 +100,9 @@ describe('the task editor while its code waits for the connection', { timeout: 2
         </TooltipProvider>,
       ),
     )
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Edit description"]')?.click(),
+    )
     const text = container.textContent ?? ''
     expect(text).toContain('Run the soak test')
     expect(text).toContain('Measure the drift twice.')

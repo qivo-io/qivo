@@ -1,7 +1,17 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { grouped, TEXT_MAX } from '../../convex/lib/limits'
-import { MAX_PARSE, type MdBlock, parseInline, parseMd, Scan, sanitizeHref } from './md'
+import {
+  MAX_PARSE,
+  type MdList,
+  parseInline,
+  parseMd,
+  parseMdWithChecks,
+  readableText,
+  Scan,
+  sanitizeHref,
+} from './md'
+import { astToMd } from './mdSerialize'
 
 describe('the parse limit', () => {
   it('equals the server text cap, so every saved text stays editable', () => {
@@ -71,6 +81,244 @@ describe('parseInline', () => {
       { t: 'text', text: ', ok' },
     ])
   })
+
+  it.each(['c++/ref', 'c++', 'c++-ref', 'c++20', 'c++dev/guide'])(
+    'keeps %s in a URL separate from C++ later in the paragraph',
+    (path) => {
+      const url = `https://example.org/${path}`
+      expect(parseInline(`C++ docs: ${url}, see also C++ notes`)).toEqual([
+        { t: 'text', text: 'C++ docs: ' },
+        { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+        { t: 'text', text: ', see also C++ notes' },
+      ])
+    },
+  )
+
+  it('keeps a query with its URL and formats the words immediately after it', () => {
+    const url = 'https://example.org/c++?topic=api'
+    expect(parseInline(`${url}**2026 plan** and C++`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t: 'bold', children: [{ t: 'text', text: '2026 plan' }] },
+      { t: 'text', text: ' and C++' },
+    ])
+  })
+
+  it('keeps a trailing C++ in a URL before bold text and another C++', () => {
+    const url = 'https://example.org/c++'
+    expect(parseInline(`${url}**new docs** for C++`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t: 'bold', children: [{ t: 'text', text: 'new docs' }] },
+      { t: 'text', text: ' for C++' },
+    ])
+  })
+
+  it('underlines bold text and a link immediately after single letters', () => {
+    expect(parseInline('c++**two words**++g++[more notes](https://a.io/c++)++')).toEqual([
+      { t: 'text', text: 'c' },
+      { t: 'underline', children: [{ t: 'bold', children: [{ t: 'text', text: 'two words' }] }] },
+      { t: 'text', text: 'g' },
+      {
+        t: 'underline',
+        children: [
+          { t: 'link', href: 'https://a.io/c++', children: [{ t: 'text', text: 'more notes' }] },
+        ],
+      },
+    ])
+  })
+
+  it.each([
+    ['**', 'bold', 'Q&A notes'],
+    ['**', 'bold', 'API/SDK summary'],
+    ['~~', 'strike', '#12 and #13'],
+    ['**', 'bold', '2026: Q1 plan'],
+    ['*', 'italic', ', the draft'],
+    ['++', 'underline', 'read this'],
+    ['++', 'underline', 'Q&A notes'],
+  ])('ends the URL before %s marks for %s text "%s"', (marker, t, text) => {
+    const url = 'https://example.org/ref'
+    expect(parseInline(`${url}${marker}${text}${marker}`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t, children: [{ t: 'text', text }] },
+    ])
+  })
+
+  it.each([
+    ['C++: ', 'https://example.org/c++/ref?lang=c++', ' and C++ notes'],
+    ['(C++) ', 'https://example.org/c++/ref', ', see also C++ notes'],
+    ['(', 'https://example.org/c++', ') and C++'],
+    ['Docs: ', 'https://example.org/c++20', ' and C++ notes'],
+    ['See ', 'https://example.org/libc++abi', ' and libc++ docs'],
+    ['', 'https://example.org/c++20', ' for libc++ users'],
+    ['libc++: ', 'https://example.org/c++/ref', ' for C++ users'],
+    ['C++17 and libc++: ', 'https://example.org/libc++abi', ' for C++20'],
+    ['C++Builder, C++17 and C++20 docs: ', 'https://example.org/c++/ref', ' for C++ examples'],
+    ['', 'https://www.google.com/search?q=c++20+modules', ' for C++ notes'],
+    ['', 'https://en.wikipedia.org/wiki/C++Builder', ' for C++ examples'],
+    ['C++Builder: ', 'https://example.org/C++Builder', ' and C++ examples'],
+    ['C++: ', 'https://example.org/libstdc++fs', ', used with g++'],
+    ['', 'https://example.org/search?q=c++dev', ' and libc++ notes'],
+  ])('keeps plus signs literal in "%s%s%s"', (before, url, after) => {
+    expect(parseInline(before + url + after)).toEqual([
+      ...(before ? [{ t: 'text', text: before }] : []),
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t: 'text', text: after },
+    ])
+  })
+
+  it.each(['c++20', '?q=c++20', 'libc++abi', 'c++', '?q=c++', 'C++Builder'])(
+    'keeps %s in the link when the underline continues past it',
+    (path) => {
+      const url = `https://example.org/${path}`
+      expect(parseInline(`++See ${url} for details++`)).toEqual([
+        {
+          t: 'underline',
+          children: [
+            { t: 'text', text: 'See ' },
+            { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+            { t: 'text', text: ' for details' },
+          ],
+        },
+      ])
+    },
+  )
+
+  it('keeps a comma and bold text after a C++ address inside the underline', () => {
+    const url = 'https://example.org/C++'
+    expect(parseInline(`++See ${url}, then click **Next**++`)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ', then click ' },
+          { t: 'bold', children: [{ t: 'text', text: 'Next' }] },
+        ],
+      },
+    ])
+  })
+
+  it('keeps both C++ links in an underline and the next underline separate', () => {
+    const first = 'https://a.io/c++'
+    const second = 'https://b.io/?q=C++'
+    expect(parseInline(`++Read ${first} and ${second} now++ or ++later++`)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'Read ' },
+          { t: 'link', href: first, children: [{ t: 'text', text: first }] },
+          { t: 'text', text: ' and ' },
+          { t: 'link', href: second, children: [{ t: 'text', text: second }] },
+          { t: 'text', text: ' now' },
+        ],
+      },
+      { t: 'text', text: ' or ' },
+      { t: 'underline', children: [{ t: 'text', text: 'later' }] },
+    ])
+  })
+
+  it('skips C++ in prose, escapes, code and link destinations before a later closer', () => {
+    const url = 'https://a.io/c++'
+    const input = `++Read ${url} for C++ with \\++ \`x++\` [notes](https://b.io/x++) now++`
+    expect(parseInline(input)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'Read ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ' for C++ with ++ ' },
+          { t: 'code', text: 'x++' },
+          { t: 'text', text: ' ' },
+          { t: 'link', href: 'https://b.io/x++', children: [{ t: 'text', text: 'notes' }] },
+          { t: 'text', text: ' now' },
+        ],
+      },
+    ])
+  })
+
+  it('keeps C++ in the prose after an explicit link inside an underline', () => {
+    expect(parseInline('++[Ref](https://a.io/c++) for C++ users++')).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'link', href: 'https://a.io/c++', children: [{ t: 'text', text: 'Ref' }] },
+          { t: 'text', text: ' for C++ users' },
+        ],
+      },
+    ])
+  })
+
+  it('closes on /c before a second underline even when punctuation joins them', () => {
+    const url = 'https://a.io/c'
+    expect(parseInline(`++${url}++,++read this++`)).toEqual([
+      {
+        t: 'underline',
+        children: [{ t: 'link', href: url, children: [{ t: 'text', text: url }] }],
+      },
+      { t: 'text', text: ',' },
+      { t: 'underline', children: [{ t: 'text', text: 'read this' }] },
+    ])
+  })
+
+  it.each([
+    ['https://example.org/guide', 'read the guide'],
+    ['https://a.io/report', 'Q3/Q4 numbers'],
+    ['https://a.io/ref', 'Plan B'],
+    ['https://a.io/ref', 'Option A'],
+    ['https://a.io/ref', 'see Appendix C'],
+  ])('ends %s before the underlined phrase "%s"', (url, text) => {
+    expect(parseInline(`${url}++${text}++`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t: 'underline', children: [{ t: 'text', text }] },
+    ])
+  })
+
+  it('distinguishes plus signs in a URL from underline around it or next to it', () => {
+    const url = 'https://example.org/c++/ref'
+    const link = { t: 'link', href: url, children: [{ t: 'text', text: url }] }
+    expect(parseInline(`See++${url}++now ${url}++note++ ++more words++`)).toEqual([
+      { t: 'text', text: 'See' },
+      { t: 'underline', children: [link] },
+      { t: 'text', text: 'now ' },
+      link,
+      { t: 'underline', children: [{ t: 'text', text: 'note' }] },
+      { t: 'text', text: ' ' },
+      { t: 'underline', children: [{ t: 'text', text: 'more words' }] },
+    ])
+  })
+
+  it.each([
+    ['Docs', ': ', 'https://example.org/ref', ''],
+    ['See', 'the docs at ', 'https://a.io/x', ''],
+    ['Open “', '', 'https://a.io/x', '” first'],
+    ['See ', 'the guide at ', 'https://a.io/guide', '—it covers setup'],
+    ['', 'see ', 'https://a.io/x', 'now'],
+    ['', '', 'https://a.io/c', ''],
+    ['', 'See ', 'https://example.org/c', ' and C++'],
+  ])('keeps the link inside "%s++%s%s++%s"', (before, words, url, after) => {
+    expect(parseInline(`${before}++${words}${url}++${after}`)).toEqual([
+      ...(before ? [{ t: 'text', text: before }] : []),
+      {
+        t: 'underline',
+        children: [
+          ...(words ? [{ t: 'text', text: words }] : []),
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+        ],
+      },
+      ...(after ? [{ t: 'text', text: after }] : []),
+    ])
+  })
+
+  it.each(['c', 'c++20', 'g++/ref', 'libc++abi', 'search?q=c++20+modules'])(
+    'keeps %s in the address before a separate underlined phrase',
+    (path) => {
+      const url = `https://example.org/${path}`
+      expect(parseInline(`${url}++read this++ and C++`)).toEqual([
+        { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+        { t: 'underline', children: [{ t: 'text', text: 'read this' }] },
+        { t: 'text', text: ' and C++' },
+      ])
+    },
+  )
 
   it('never autolinks inside a link label (links cannot nest)', () => {
     expect(parseInline('[https://a.io](https://b.io)')).toEqual([
@@ -156,10 +404,35 @@ describe('parseMd', () => {
 
   it('collects list items; ordered lists keep their start number', () => {
     const ul = parseMd('- a\n- b')
-    expect(ul[0]).toMatchObject({ t: 'ul' })
-    expect((ul[0] as Extract<MdBlock, { t: 'ul' }>).items).toHaveLength(2)
+    expect(ul).toEqual([
+      {
+        t: 'ul',
+        items: [
+          { children: [{ t: 'text', text: 'a' }], nested: [] },
+          { children: [{ t: 'text', text: 'b' }], nested: [] },
+        ],
+      },
+    ])
     const ol = parseMd('3. a\n4. b')
     expect(ol[0]).toMatchObject({ t: 'ol', start: 3 })
+  })
+
+  it('keeps adjacent nested lists starting at 1 distinct after saving', () => {
+    const item = (text: string, nested: MdList[] = []) => ({
+      children: [{ t: 'text' as const, text }],
+      nested,
+    })
+    const checks: MdList = { t: 'checklist', items: [{ ...item('Review'), checked: true }] }
+    const steps: MdList[] = [
+      { t: 'ol', start: 1, items: [item('Keep')] },
+      { t: 'ol', start: 1, items: [item('Step', [checks])] },
+      { t: 'ol', start: 1, items: [item('Again'), item('Next')] },
+    ]
+    const draft: MdList[] = [{ t: 'ul', items: [item('Parent', steps)] }]
+    expect(parseMd(astToMd(draft))).toEqual(draft)
+    expect(astToMd(parseMd('- Parent\n  1. Keep\n  1. Step'))).toBe(
+      '- Parent\n  1. Keep\n  2. Step',
+    )
   })
 
   it('keeps a bullet a bullet but a lone *italic* line a paragraph', () => {
@@ -177,6 +450,131 @@ describe('parseMd', () => {
     expect(parseMd('````\na\n```\nb\n````')).toEqual([{ t: 'codeblock', text: 'a\n```\nb' }])
   })
 
+  it('reads aligned tables, pads missing cells and keeps surplus text', () => {
+    const md = 'a | b | c\n:- | :-: | -:\n| **d\\|e** | `f\\|g` |\nh | i | j | k'
+    expect(parseMd(md)).toEqual([
+      {
+        t: 'table',
+        align: ['left', 'center', 'right'],
+        rows: [
+          [[{ t: 'text', text: 'a' }], [{ t: 'text', text: 'b' }], [{ t: 'text', text: 'c' }]],
+          [
+            [{ t: 'bold', children: [{ t: 'text', text: 'd|e' }] }],
+            [{ t: 'code', text: 'f|g' }],
+            [],
+          ],
+        ],
+      },
+      { t: 'p', children: [{ t: 'text', text: 'h | i | j | k' }] },
+    ])
+    expect(parseMd('a | b\n| --- |')).toEqual([
+      {
+        t: 'p',
+        children: [{ t: 'text', text: 'a | b' }, { t: 'br' }, { t: 'text', text: '| --- |' }],
+      },
+    ])
+  })
+
+  it('accepts a short row with no trailing pipe and stops at another block', () => {
+    expect(parseMd('a | b\n---|---\nshort\n---')).toEqual([
+      {
+        t: 'table',
+        align: [null, null],
+        rows: [
+          [[{ t: 'text', text: 'a' }], [{ t: 'text', text: 'b' }]],
+          [[{ t: 'text', text: 'short' }], []],
+        ],
+      },
+      { t: 'hr' },
+    ])
+  })
+
+  it('keeps fenced examples inside details and reads same-line and multiline tags', () => {
+    const md =
+      '<details>\n<summary>**notes**</summary>\n```c++\n</details>\n```js\n```\n---\n<details><summary>more</summary>body</details>\n</details>'
+    expect(parseMd(md)).toEqual([
+      {
+        t: 'details',
+        summary: [{ t: 'bold', children: [{ t: 'text', text: 'notes' }] }],
+        blocks: [
+          { t: 'codeblock', language: 'c++', text: '</details>\n```js' },
+          { t: 'hr' },
+          {
+            t: 'details',
+            summary: [{ t: 'text', text: 'more' }],
+            blocks: [{ t: 'p', children: [{ t: 'text', text: 'body' }] }],
+          },
+        ],
+      },
+    ])
+    expect(readableText('<details><summary>unfinished</summary>\nbody')).toBe(
+      '<details><summary>unfinished</summary>\nbody',
+    )
+  })
+
+  it('keeps an unmatched section on its original line without creating a checkbox', () => {
+    const md = '<details><summary>Release</summary>- [x] example'
+    const { blocks, offsets } = parseMdWithChecks(md)
+    expect(blocks).toEqual([{ t: 'p', children: [{ t: 'text', text: md }] }])
+    expect(offsets.size).toBe(0)
+  })
+
+  it('ignores a closing tag inside inline code in a section title', () => {
+    expect(parseMd('<details><summary>`</summary>`</summary>\nexample\n</details>')).toEqual([
+      {
+        t: 'details',
+        summary: [{ t: 'code', text: '</summary>' }],
+        blocks: [{ t: 'p', children: [{ t: 'text', text: 'example' }] }],
+      },
+    ])
+  })
+
+  it('targets the original checkboxes in display order, skipping code and literal markers', () => {
+    const md =
+      '🍇\r\n- [x] first\r\n  3. sub\r\n    * [ ] next\r\n- \\[x] literal\r\n<details><summary>more</summary>\r\n```md\r\n- [ ] example\r\n```\r\n- [X] last\r\n</details>'
+    expect([...parseMdWithChecks(md).offsets.values()]).toEqual([
+      md.indexOf('x] first'),
+      md.indexOf(' ] next'),
+      md.indexOf('X] last'),
+    ])
+    expect(parseMdWithChecks(md + 'a'.repeat(MAX_PARSE)).offsets.size).toBe(0)
+  })
+
+  it('searches nested content without the tags, check marks or list numbers', () => {
+    const md =
+      '<details><summary>notes</summary>\n- [x] item\n  3. steps\n\n| a | b |\n| - | - |\n| c | d |\n</details>'
+    expect(readableText(md).trim().split(/\s+/)).toEqual([
+      'notes',
+      'item',
+      'steps',
+      'a',
+      'b',
+      'c',
+      'd',
+    ])
+    expect(readableText('- [x] done\n  2. after')).toBe('done\nafter')
+  })
+
+  it('keeps text visible at excessive depths', () => {
+    const deep = `${'<details><summary>x</summary>\n'.repeat(350)}middle\n${'</details>\n'.repeat(350)}`
+    const text = readableText(deep)
+    expect(text).toContain('middle')
+    expect(text).toContain('<details>')
+    expect(text.match(/x/g)).toHaveLength(350)
+    expect(parseMd(deep)[0].t).toBe('details')
+  })
+
+  it('bounds padding of sparse rows while keeping the remaining text', () => {
+    const sparse = `${'h|'.repeat(500)}\n${'-|'.repeat(500)}\n${'x|\n'.repeat(400)}`
+    const blocks = parseMd(sparse)
+    expect(blocks[0].t).toBe('table')
+    const cells = blocks.flatMap((b) => (b.t === 'table' ? b.rows.flat() : []))
+    expect(cells.length).toBeLessThanOrEqual(MAX_PARSE)
+    expect(blocks.at(-1)?.t).toBe('p')
+    const tail = blocks.at(-1)
+    expect(tail?.t === 'p' && tail.children.at(-1)).toEqual({ t: 'text', text: 'x|' })
+  })
+
   it('falls back to plain paragraphs for pathologically long input', () => {
     const start = Date.now()
     const blocks = parseMd('*'.repeat(100_000))
@@ -187,7 +585,7 @@ describe('parseMd', () => {
 
 /* The scans ahead the parser made before its tables (convex/lib/md.ts
    Scan), one index at a time, kept as the definition the tables must meet. */
-const ESCAPABLE = '\\`*_~+[]()!#>-.@'
+const ESCAPABLE = '\\`*_~+[]()!#<>-.@'
 
 function naiveLink(src: string, at: number) {
   let j = at + 1

@@ -665,6 +665,7 @@ export default defineSchema({
     // Hide Done in Roadmap; absent reads as on (model/appearance.ts)
     roadmap_hide_done: v.optional(v.boolean()),
     inbox_filters: v.optional(vInboxFilters),
+    collapse_code_blocks: v.optional(v.boolean()),
     revision: v.string(), // upload replacement/removal fence, not a theme version
     updated_at: v.string(),
   }).index('by_auth_user', ['auth_user_id']),

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
+
 import { getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
+import { editorOf } from './taskEditor.setup'
 
 /* The keys of the task window, on the real store and the real editor. The
    app has no shortcuts of its own there: L opens no label picker and
@@ -116,19 +117,6 @@ async function open(onClose = vi.fn()) {
   )
 }
 
-/* The editor labelled `label`, once its lazy module has loaded. The first
-   load can take seconds on a busy worker, past waitFor's 1 s default. */
-function editorOf(label: string) {
-  return vi.waitFor(
-    () => {
-      const selector = `[role="textbox"][aria-label="${label}"]`
-      const found = document.querySelector<TiptapEditorHTMLElement>(selector)?.editor
-      if (!found) throw new Error(`missing the ${label} editor`)
-      return found
-    },
-    { timeout: 10_000 },
-  )
-}
 function button(name: string) {
   const found = [...document.querySelectorAll('button')].find(
     (b) => b.textContent === name || b.getAttribute('aria-label') === name,
@@ -158,6 +146,43 @@ const saved = () =>
 // Each test imports the whole task window afresh, which takes seconds on a
 // busy CI worker.
 describe('keys in the task window', { timeout: 20_000 }, () => {
+  it('moves focus into the separate description window and back to its opener on close', async () => {
+    await load('Soak for 48 hours')
+    await open()
+    const opener = button('Open description in a window')
+    await act(async () => {
+      opener.focus()
+      opener.click()
+    })
+    const lifted = await vi.waitFor(() => {
+      const dialog = document.querySelector<HTMLElement>('[data-focus-window="Description"]')
+      if (!dialog) throw new Error('missing the description window')
+      return dialog
+    })
+    expect(lifted.contains(document.activeElement)).toBe(true)
+    await act(async () => lifted.querySelector<HTMLButtonElement>('[data-focus-close]')?.click())
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener))
+    expect(lifted.isConnected).toBe(false)
+  })
+
+  it('returns to reading in the separate description window on Escape from Done', async () => {
+    await load('Soak for 48 hours')
+    await open()
+    await act(async () => button('Open description in a window').click())
+    await vi.waitFor(() => expect(document.querySelector('[data-focus-window]')).not.toBeNull())
+    await editorOf('Task description')
+    const done = document.querySelector<HTMLButtonElement>('[data-focus-window] .mdactions button')
+    if (done?.textContent !== 'Done') throw new Error('missing Done in the description window')
+    await act(async () => done.focus())
+    await press(done, 'Escape')
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector('[data-focus-window] [aria-label="Edit description"]'),
+      ).not.toBeNull(),
+    )
+    expect(document.querySelector('[aria-label="Task description"]')).toBeNull()
+  })
+
   it('opens no label picker on L, and Add label opens it', async () => {
     await load()
     await open()

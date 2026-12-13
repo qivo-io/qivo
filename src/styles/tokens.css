@@ -915,7 +915,7 @@ textarea {
   opacity: 0;
 }
 
-/* rendered markdown (issue descriptions) */
+/* Task descriptions and comments share their typography with the editor. */
 .md {
   font-size: var(--fs-base);
   line-height: 1.55;
@@ -962,6 +962,116 @@ textarea {
 }
 .md li {
   margin: 2px 0;
+}
+.md li :is(ul, ol, p),
+.md :is(th, td) p {
+  margin: 0;
+}
+.md li ul {
+  list-style-type: circle;
+}
+.md ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+.md li[data-type="taskItem"] {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.md li[data-type="taskItem"] > div {
+  flex: 1;
+  min-width: 0;
+}
+.md li[data-type="taskItem"] > label {
+  display: flex;
+}
+.md li[data-type="taskItem"] input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: calc(0.5lh - 8px);
+  padding: 0;
+  line-height: inherit;
+  accent-color: var(--primary);
+}
+.md li[data-type="taskItem"] input:enabled {
+  cursor: pointer;
+}
+.md li[data-checked="true"] > div > p {
+  color: var(--text-2);
+}
+.md hr {
+  margin: var(--sp-4) 0;
+  border-top: 1px solid var(--border-strong);
+}
+.md .tableWrapper {
+  max-width: 100%;
+  margin-bottom: var(--sp-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.md table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.md th,
+.md td {
+  min-width: 7rem;
+  padding: 6px var(--sp-2);
+  border: 1px solid var(--border);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.md th {
+  background: var(--hover);
+  font-weight: 600;
+}
+.md th:not([align]) {
+  text-align: left;
+}
+.md details {
+  margin-bottom: var(--sp-2);
+}
+.md summary {
+  display: list-item;
+  cursor: pointer;
+  min-height: var(--ctl-sm);
+  padding: 5px var(--sp-1);
+  font-weight: 600;
+  border-radius: var(--r-sm);
+}
+.md summary::marker {
+  color: var(--text-2);
+}
+.md summary:hover {
+  background: var(--hover);
+}
+.md details > [data-type="detailsContent"] {
+  padding-left: var(--sp-4);
+}
+.md details > [data-type="detailsContent"] > :first-child {
+  margin-top: 0;
+}
+.md details > [data-type="detailsContent"] > :last-child {
+  margin-bottom: 0;
+}
+.md .md-code {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.md .md-code summary {
+  padding-inline: var(--sp-3);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.md .md-code pre {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
 .md blockquote {
   margin: 0 0 var(--sp-2);
@@ -1200,11 +1310,9 @@ textarea {
    paints a ground. In a capped field (.descfield-capped) the TEXT is the
    scroll box: it scrolls between the two rows and clips at their edges, so a
    line never passes behind a button and the rows carry no background at all,
-   in Canvas as in the solid themes. The row wraps, never nowrap: it is as
-   wide as the field, and an unwrapped overflow would buy a horizontal
-   scrollbar rather than a clean clip. Not chrome: no border and no rule under
-   it, since #65 took the rules out of this window, the .descfield outline is
-   already the box, and 8px of space is the parting. */
+   in Canvas as in the solid themes. In a capped field, wrapping the buttons
+   can leave no room for text. The field outline and 8px gap separate the
+   row from the text without another border. */
 .mdwrap {
   position: relative;
   display: flex;
@@ -1230,6 +1338,14 @@ textarea {
 .descfield-capped > .mdwrap {
   flex: 1;
 }
+.descfield-capped:has(.mdactions) {
+  min-height: 148px;
+}
+.descfield-capped .mdtoolbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
 .descfield-capped .mdscroll {
   flex: 1;
   min-height: 0;
@@ -1248,6 +1364,7 @@ textarea {
 }
 .mdgroup {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 1px;
 }
@@ -1343,9 +1460,8 @@ textarea {
     transform: translateX(250%);
   }
 }
-/* Description field: solid twin of the attachments drop zone, so the
-   always-editable description reads as an input. --mdpad-x is the side
-   padding a capped field's scrolling text reaches across (.mdscroll).
+/* --mdpad-x is the side padding a capped field's scrolling text reaches
+   across (.mdscroll).
    .mdeditfield is the SAME field with a taller floor — the create dialog,
    where a description is written from nothing rather than merely held. Create
    dialogs and task windows share --background, so there is one

@@ -10,9 +10,11 @@ button ([Following tasks](./working-together.md#your-inbox)), permanent ID and a
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
 
-At 1,400 pixels and wider, the full task window shows the discussion and
-details side by side. Use **Close** to return. In the desktop Inbox, the
-right pane shows only the discussion. Choose **Open task in a window** to
+At 1,400 pixels and wider, the full task window leaves the same gap on
+all four sides. The discussion on the left expands to fill the available
+space. The details on the right keep their width. Use **Close** to return.
+In the desktop Inbox, the right pane shows only the discussion.
+Choose **Open task in a window** to
 see the details too, or **Open task in board** in the menu to open the full
 window over the Board with the task's card behind it
 ([Your inbox](./working-together.md#your-inbox)).
@@ -26,11 +28,97 @@ tasks without active subtasks, Status above the tabs. Use **Back** or
 
 ## The discussion column
 
-The **description** supports formatted text, headings, lists, quotes, links
-and code. Use the formatting row or type Markdown shortcuts. Formatting
+Choose **Add a description…** on an empty task or the pencil beside
+**Description** to edit saved text. Descriptions and comments share the
+same formatting row. You can paste Markdown, use the buttons or type
+shortcuts for headings, lists, quotes and code. Formatting
 keys include Ctrl/Cmd+B/I/U/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
-Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph. Click a
-link to open, edit or remove it.
+Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph.
+
+Type a web address starting with `https://` or `http://` and press Space
+to make it a link. Keep the same formatting throughout the address.
+If you switch to bold or inline code for the next word, that word stays
+outside the link. Qivo keeps paired parentheses and query parameters
+such as `?filter[status]=open` and `?q=*timeout*` in a typed address.
+Click a link while editing to open, edit or remove it.
+
+When you paste Markdown, Qivo keeps paths such as `/c++/ref` and
+`/c++20` intact. To underline a sentence that includes an address
+ending in `++`, you can make the destination explicit, as in
+`++See [C++](https://example.org/c++) for details++`.
+You can also underline words after an address.
+`https://example.org/ref++read this++` links to `https://example.org/ref`
+and underlines “read this”. Some text after `++` can look like part of
+the address. Leave a space before the underline, as in
+`https://example.org/ref ++API/SDK++`, or use an explicit link to keep
+the text next to it, as in `[Ref](https://example.org/ref)++API/SDK++`.
+In ordinary text, write `C\+\+` to keep both plus signs even when
+another pair follows in the same paragraph.
+Qivo reads `*timeout*` as italic text. To keep the asterisks in an
+address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
+
+- Use **Insert → Insert table** or paste a table from a spreadsheet, a web
+  page or Markdown. The first row contains the headings. Click a cell to
+  see the **Table** menu for adding or deleting rows and columns. Scroll
+  sideways inside a wide table. Cells support formatting, links and mentions.
+- Choose **Checklist** or paste a list using `- [ ]` and `- [x]`. If you can
+  edit the text, ticking a box while reading saves the change immediately.
+  While editing, ticks are part of the draft. A checklist does not change
+  the task's status or create subtasks.
+- **Indent** and **Outdent** move items between levels of a bulleted list,
+  numbered list or checklist. When pasting Markdown, indent a nested list
+  with two spaces. Use `0.` to start at zero or start each line with
+  `1.` for automatic numbering. A jump from `401.` to `403.` starts a
+  new list at 403, so both numbers survive a save. To start over at 1
+  under the same parent, switch from `1.` to `1)` or back.
+- To continue a numbered list, copy several steps in Qivo without
+  selecting any surrounding text. If the description or comment contains
+  nothing but one numbered list, you can use **Select All**, even for a
+  single step. Press Enter where you want to add the steps and paste
+  into the empty step. If both lists start at 1, the numbering continues.
+  After step 3, the pasted steps start at 4 and later steps in that list
+  move down. You can also copy steps from a collapsible section.
+  Copied steps from a list starting at 0 or 401 keep their original
+  numbers. A list pasted as plain Markdown keeps its starting number.
+- If you select from the middle of one item to the middle of another
+  and paste a different list, the two ends stay in separate items
+  with their original checkboxes. If you copy the selection and paste
+  it back in place, the list stays intact, even when the selection
+  extends into a neighboring paragraph.
+- If you paste a single line over parts of two list items, the line
+  follows the first fragment and the second stays in its own item.
+  The same applies when the selection spans a paragraph and a list
+  item. Each keeps its remaining text.
+- When you paste a single line of plain text into a list item, Qivo
+  ignores blank lines around it. Paste a list after the last word of
+  an item to nest it. A heading, table, paragraph with line breaks or
+  several blocks pasted there go after the top-level item and its
+  children. The next item keeps its number.
+- To replace an item's text, select all of it. If you paste several
+  paragraphs, Qivo skips blank paragraphs at the edges. If the first
+  paragraph has no line breaks, it replaces the text and keeps the
+  item's checkbox and children. The remaining paragraphs go after the
+  top-level item and its children.
+- Pasting a heading or a paragraph with line breaks over all the text
+  of an item removes that item. Its children move up one level. The
+  pasted block takes the place of a top-level item. For a nested item,
+  the block goes after the top-level item and all its children.
+- **Insert → Divider** adds a horizontal line (`---`).
+- Write a task ID such as `QN-123` to link to that task in the same
+  organization. The link appears when reading. Use inline code to show a
+  task ID as plain text.
+- Choose **Insert → Collapsible section** to give a long passage a title.
+  Select existing paragraphs first to put them in the section. Readers
+  can click the title to expand it. In Markdown, put
+  `<details>` and `<summary>Title</summary>` before the passage and
+  `</details>` after it.
+- Code blocks start collapsed. Click a block's heading to read it, or
+  turn off **Collapse code blocks** under **Settings → Your preferences →
+  Appearance** to start with code visible. The editor always shows the
+  contents of code blocks and collapsible sections.
+
+Lists and collapsible sections each support 12 levels of nesting. A list
+inside a section starts at its own first level.
 
 Type **@** to mention someone who has access to the task's project. The
 list offers nobody else, and it shows names only, never an email address,
@@ -61,10 +149,10 @@ editor shows how many characters the draft holds, and a longer draft
 cannot be saved until you shorten it. Older text saved over this limit
 can be read but not edited.
 
-**Comments** use the same editor but accept text only. Add images as
-attachments. The composer sits below the newest message, or below the scrolling
-Activity feed on phones. In a short phone window, scroll down to reach the
-composer. Comments and activity run oldest to newest. A long
+**Comments** can show images linked from the web. To upload an image,
+attach it to the task. The composer sits below the newest message, or below
+the scrolling Activity feed on phones. In a short phone window, scroll down
+to reach the composer. Comments and activity run oldest to newest. A long
 discussion opens at its newest 50 comments, and fewer when they are very long.
 **Show earlier comments** above the oldest one loads up to 50 more and keeps
 your place in the thread. It disappears once the first comment is loaded. If

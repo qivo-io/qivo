@@ -53,7 +53,12 @@ export function AccountPage({
   const stale = !!profile && P.rootStale()
   const sections = [
     { id: 'profile', label: 'Profile', icon: 'user', hint: 'Name, picture and sign out' },
-    { id: 'appearance', label: 'Appearance', icon: 'cog', hint: 'Theme, background and Roadmap' },
+    {
+      id: 'appearance',
+      label: 'Appearance',
+      icon: 'cog',
+      hint: 'Theme, background, Roadmap and code blocks',
+    },
     {
       id: 'notifications',
       label: 'Notifications',

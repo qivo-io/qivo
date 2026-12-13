@@ -7,7 +7,7 @@
  * only lib/limits.ts, so the app can import this module too. */
 
 import { LIMITS } from './limits'
-import { type MdInline, parseMd } from './md'
+import { inlineGroups, type MdInline, parseMd } from './md'
 
 /** The distinct uuids `text` mentions, lowercase, in order, at most `max`
  * of them. */
@@ -20,9 +20,9 @@ export function mentionIds(text: string, max = Infinity): string[] {
       else if ('children' in node) walk(node.children)
     }
   }
-  for (const block of parseMd(text)) {
-    if ('children' in block) walk(block.children)
-    else if ('items' in block) for (const item of block.items) walk(item)
+  for (const nodes of inlineGroups(parseMd(text))) {
+    if (seen.size >= max) break
+    walk(nodes)
   }
   return [...seen]
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { TiptapEditorHTMLElement } from '@tiptap/core'
+
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act, useEffect, useState } from 'react'
@@ -15,6 +15,7 @@ import {
 } from '../store/labelPagesStandIn.setup'
 import { peopleSettingsStandIn } from '../store/peopleSettingsStandIn.setup'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
+import { editorOf } from './taskEditor.setup'
 
 /* The task window on a task the workspace does not hold, on the real store:
    from the window's own read of the task (convex/taskWindow.ts task,
@@ -404,18 +405,6 @@ async function taskActions() {
       b.textContent?.includes(text),
     )
 }
-function editorOf(label: string) {
-  return vi.waitFor(
-    () => {
-      const found = document.querySelector<TiptapEditorHTMLElement>(
-        `[role="textbox"][aria-label="${label}"]`,
-      )?.editor
-      if (!found) throw new Error(`missing the ${label} editor`)
-      return found
-    },
-    { timeout: 10_000 },
-  )
-}
 const delayChip = () => document.querySelector<HTMLElement>('[data-delay-chip]')
 /* The writes of mutation `name` the store sent, their arguments in order. */
 const sentArgs = (name: string) =>
@@ -562,6 +551,33 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     )
     expect(document.querySelector('[role="textbox"][aria-label="Leave a comment"]')).toBeNull()
     expect(stale()).toBeNull()
+  })
+
+  it('ticks the requested item against the text on screen without rewriting the rest of the task or comment', async () => {
+    await load()
+    const description = 'Steps\n\n- [ ] **Try**\n  - [ ] Repeat'
+    const body = ' # Trace\n\n```\n- [ ] sample\n```\n\n- [x] Log'
+    const task = { ...far(), description }
+    await openWindow(await noteTask(task))
+    await answer('taskWindow:task', okAnswer(task))
+    await answer('snapshot:threadComments', {
+      comments: [comment('c-1', FAR, 'mira', body)],
+      earlier: false,
+    })
+    const boxes = document.querySelectorAll('[data-task-description] input[type=checkbox]')
+    expect(boxes).toHaveLength(2)
+    await click(boxes[1])
+    expect(sentArgs('issues:update').at(-1)).toMatchObject({
+      id: FAR,
+      patch: { description: 'Steps\n\n- [ ] **Try**\n  - [x] Repeat' },
+      expected: { description: printOf(descriptionForm(description)) },
+    })
+    await click(document.querySelector('[data-comment="c-1"] input[type=checkbox]'))
+    expect(sentArgs('comments:update').at(-1)).toMatchObject({
+      id: 'c-1',
+      body: body.replace('[x]', '[ ]'),
+      expected: { body: printOf(body) },
+    })
   })
 
   it('edits a task from its answer, each write sending the values the window showed', async () => {
@@ -1284,7 +1300,65 @@ describe('an image pasted into a description shown from its answer', { timeout: 
   const holdsImage = (text: string | undefined, attId: string) =>
     !!text?.includes(`(att:${attId})`) && text.includes('Twice.') && !text.includes('uploading:')
 
-  it('waits to save until the image has uploaded, then saves it once with the image', async () => {
+  async function pasteIntoList() {
+    await load()
+    const task = { ...far(), description: '- Log' }
+    await openWindow(await noteTask(task))
+    await answer('taskWindow:task', okAnswer(task))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => description.commands.focus('end'))
+    await paste(description, image())
+    await upload.asked()
+    return { description, upload }
+  }
+
+  it('keeps the uploaded image when undoing a list conversion after saving and reopening', async () => {
+    const { description, upload } = await pasteIntoList()
+    await act(async () => description.commands.toggleTaskList())
+    const id = await upload.finish()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([`- [ ] Log![photo.png](att:${id})`])
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.undo())
+    await act(async () => reopened.commands.redo())
+    expect(document.querySelector('[data-task-description] .mdactions')?.textContent).toBe('Done')
+    await act(async () => reopened.commands.undo())
+    await click(buttonNamed('Save'))
+    expect(descriptions()[1]).toBe(`- Log![photo.png](att:${id})`)
+  })
+
+  it('undoes a list conversion without reviving an upload that failed', async () => {
+    const { description, upload } = await pasteIntoList()
+    await act(async () => description.commands.toggleTaskList())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await act(async () => description.commands.undo())
+    expect(description.view.dom.querySelector('ul li')?.textContent).toBe('Log')
+    expect(document.querySelector('[data-task-description] .mdactions')?.textContent).toBe('Done')
+  })
+
+  it.each(['before replacement', 'after replacement', 'after reopening'])(
+    'restores replaced text without a deleted image that finished uploading %s',
+    async (when) => {
+      const { description, upload } = await pasteIntoList()
+      if (when === 'before replacement') await upload.finish()
+      await act(async () => description.chain().toggleTaskList().setContent('Summary').run())
+      if (when === 'after replacement') await upload.finish()
+      await click(buttonNamed('Save'))
+      expect(descriptions()).toEqual(['Summary'])
+      const reopened = await editorOf('Task description')
+      if (when === 'after reopening') await upload.finish()
+      expect(sentArgs('files:removeAttachment')).toEqual([
+        { org_id: snap.orgs[0].id, id: sentArgs('files:attach')[0].id },
+      ])
+      await act(async () => reopened.commands.undo())
+      await click(buttonNamed('Save'))
+      expect(descriptions()[1]).toBe('- Log')
+    },
+  )
+
+  it('waits to save the image once and lets Undo remove later typing without undoing the upload', async () => {
     await load()
     await openWindow(await noteTask(far()))
     await answer('taskWindow:task', okAnswer(far()))
@@ -1293,12 +1367,19 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
     await paste(description, image())
     await upload.asked()
+    await act(async () => description.commands.insertContentAt(1, 'First, '))
     await click(buttonNamed('Save'))
     expect(window.showToast).toHaveBeenCalledWith(STILL_UPLOADING, 'error')
     expect(descriptions()).toEqual([])
     const attId = await upload.finish()
     expect(descriptions()).toHaveLength(1)
     expect(holdsImage(descriptions()[0], attId)).toBe(true)
+    expect(descriptions()[0]).toMatch(/^First, Measure/)
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.undo())
+    await click(buttonNamed('Save'))
+    expect(descriptions()[1]).toMatch(/^Measure/)
+    expect(holdsImage(descriptions()[1], attId)).toBe(true)
   })
 
   it('removes an image whose draft was discarded, in the task’s organization, though the window closed before it uploaded', async () => {

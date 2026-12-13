@@ -1989,10 +1989,13 @@ person, task or project is compared like any other value and can answer as
 a changed field. Qivo does not check that it exists, because a refusal that
 did would tell you which ids exist.
 
-Values compare in a normalized form, so formatting alone never refuses a
-call. Titles, names and comment bodies are trimmed, a task's or project's
-description treats `""` as `null`, `remaining_hours` and `review_hours` are
-rounded to 0.1, and ids and label colors compare in any case.
+Qivo trims titles and names before comparison. A task's or project's
+description treats `""` as `null`. For task and project descriptions and
+comments, Qivo ignores leading blank lines and trailing whitespace but
+keeps spaces on the first line. Project descriptions are plain text and
+Qivo trims them on save, so send the value you read. Qivo rounds
+`remaining_hours` and `review_hours` to 0.1. Ids and label colors compare
+in any case.
 
 A malformed `expected` is refused before anything is saved or compared,
 with the sentences [REST](rest-api.md#refusing-a-change-when-a-field-changed-since-you-read-it)
@@ -3656,6 +3659,36 @@ naming an archived one asks for it as it was put away, and everything under
 it comes. A project lead archives or restores a project with `update_project`
 (`archived: true` or `false`), as in the project's settings in the app, and
 REST does the same with `PATCH /v1/projects/{ref}`.
+
+Task descriptions and comments accept [Markdown](./guide/the-task-window.md#the-discussion-column).
+Use pipe tables with a header and separator row, two spaces per nested
+list level, `- [ ]` or `- [x]` for checklist items and `---` for a divider.
+Top-level lists can start with up to three spaces. Use `0.` to start at
+zero or repeat `1.` for automatic numbering. A jump in numbering starts
+a new list at that number. To restart at 1 under the same parent, switch
+from `1.` to `1)` or back. Repeating the same marker continues the list.
+Lists and collapsible sections each support 12 levels of nesting.
+Wrap a passage in `<details>` and `</details>` with a
+`<summary>Title</summary>` at the start. The app collapses these sections
+and, by default, fenced code blocks. A task ID such as `QN-123` in text
+links to that task in the same organization. It creates no dependency.
+Web addresses starting with `https://` or `http://` become links. The link
+includes paired parentheses, paths such as `/c++/ref` and query parameters
+such as `?filter[status]=open`. Bold, italic, strikethrough and inline
+code can follow an address without a space. In the following example,
+`https://example.org/ref++read this++` links to `https://example.org/ref`
+and underlines “read this”. Qivo can also read `++` as part of the
+address, as in `/c++20`. To make the boundary clear, leave a space
+before the underline or use an explicit link, as in
+`[Ref](https://example.org/ref)++API/SDK++`. An explicit link also
+distinguishes a final `++` in an address from the end of an underline,
+as in `++See [C++](https://example.org/c++) for details++`.
+In ordinary text, write `C\+\+` to keep both plus signs even when
+another pair follows in the same paragraph.
+To keep paired formatting characters in the address, use an explicit link
+such as `[Logs](https://logs.example/search?q=*timeout*)`.
+Outside code, `\<` in Markdown displays a literal `<`. Use inline code for
+paths such as `C:\Users\<name>\AppData` to keep every backslash visible.
 
 Mentions (0074/0075/0114): description and comment markdown may carry the
 app's mention form — `@[Display Name](user:<profile uuid>)` (uuids from

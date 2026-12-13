@@ -168,6 +168,7 @@ appearance:mintCustomUrl query public {"type":"object","value":{}}
 appearance:publicCanvas query internal {"type":"object","value":{"date":{"fieldType":{"type":"string"},"optional":false}}}
 appearance:removeCustom mutation public {"type":"object","value":{}}
 appearance:save mutation public {"type":"object","value":{"mode":{"fieldType":{"type":"union","value":[{"type":"literal","value":"dark"},{"type":"literal","value":"light"}]},"optional":false},"image_source":{"fieldType":{"type":"union","value":[{"type":"literal","value":"daily"},{"type":"literal","value":"custom"},{"type":"literal","value":"none"}]},"optional":false}}}
+appearance:setCollapseCodeBlocks mutation public {"type":"object","value":{"collapse_code_blocks":{"fieldType":{"type":"boolean"},"optional":false}}}
 appearance:setInboxFilters mutation public {"type":"object","value":{"inbox_filters":{"fieldType":{"type":"object","value":{"unread":{"fieldType":{"type":"boolean"},"optional":false},"mention":{"fieldType":{"type":"boolean"},"optional":false},"change":{"fieldType":{"type":"boolean"},"optional":false},"comment":{"fieldType":{"type":"boolean"},"optional":false},"oldest":{"fieldType":{"type":"boolean"},"optional":false}}},"optional":false}}}
 appearance:setRoadmapHideDone mutation public {"type":"object","value":{"roadmap_hide_done":{"fieldType":{"type":"boolean"},"optional":false}}}
 appearance:uploadContext query internal {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"minter":{"fieldType":{"type":"string"},"optional":false},"exp":{"fieldType":{"type":"number"},"optional":false}}}
@@ -1213,6 +1214,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
     dailyImage: 'authedQuery',
     // Saves the theme and the Canvas background choice for the signed-in login.
     save: 'authedMutation',
+    setCollapseCodeBlocks: 'authedMutation',
     // Saves Hide Done in Roadmap alone for the signed-in login.
     setRoadmapHideDone: 'authedMutation',
     setInboxFilters: 'authedMutation',
@@ -1396,7 +1398,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
 }
 
 /* Public entries are counted from the pinned manifest below. */
-const PUBLIC_COUNT = 258
+const PUBLIC_COUNT = 259
 
 describe('the public surface', () => {
   const publicRows = rows.filter((r) => r.vis === 'public')

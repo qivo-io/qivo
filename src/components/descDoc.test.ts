@@ -35,6 +35,73 @@ describe('astToDoc / docToAst round-trip', () => {
       expect(astToMd(docToAst(astToDoc(parseMd(canonical))))).toBe(canonical)
     }
   })
+
+  it('keeps a zero-based list on save, including indented reference numbers', () => {
+    const doc = astToDoc(parseMd('  0. Success\n  1. Failure'))
+    expect(doc.content![0]).toMatchObject({ type: 'orderedList', attrs: { start: 0 } })
+    expect(astToMd(docToAst(doc))).toBe('0. Success\n1. Failure')
+  })
+
+  it('keeps the summary, column alignment, nested lists, checks and language on save', () => {
+    const md = [
+      '<details>',
+      '<summary>Scope</summary>',
+      '',
+      '|Action|State|',
+      '|:-|-:|',
+      '|test|a\\|b|',
+      '',
+      '- parent',
+      '  3. child',
+      '    - [x] done',
+      '    - [ ] next',
+      '  - sibling',
+      '',
+      '---',
+      '',
+      '```objective-c',
+      'example',
+      '```',
+      '',
+      '</details>',
+    ].join('\n')
+    const doc = astToDoc(parseMd(md))
+    const section = doc.content![0]
+    expect(section.type).toBe('details')
+    expect(section.content![0]).toEqual({
+      type: 'detailsSummary',
+      content: [{ type: 'text', text: 'Scope' }],
+    })
+    const body = section.content![1]
+    expect(body.type).toBe('detailsContent')
+    const [table, list, rule, code] = body.content!
+    expect(table.content![0].content![0]).toMatchObject({
+      type: 'tableHeader',
+      attrs: { align: 'left' },
+    })
+    expect(table.content![1].content![1]).toMatchObject({
+      type: 'tableCell',
+      attrs: { align: 'right' },
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a|b' }] }],
+    })
+    expect(list.content![0].content!.map((n) => n.type)).toEqual([
+      'paragraph',
+      'orderedList',
+      'bulletList',
+    ])
+    const ordered = list.content![0].content![1]
+    expect(ordered.attrs?.start).toBe(3)
+    expect(ordered.content![0].content![1]).toMatchObject({
+      type: 'taskList',
+      content: [
+        { type: 'taskItem', attrs: { checked: true } },
+        { type: 'taskItem', attrs: { checked: false } },
+      ],
+    })
+    expect(rule).toEqual({ type: 'horizontalRule' })
+    expect(code.attrs?.language).toBe('objective-c')
+    expect(astToMd(docToAst(doc))).toBe(md)
+  })
 })
 
 describe('doc shape', () => {
@@ -55,9 +122,10 @@ describe('doc shape', () => {
             const types = n.marks.map((m) => m.type)
             expect(new Set(types).size).toBe(types.length) // no duplicate marks
           }
-          if (n.type === 'listItem') {
-            expect(n.content!.length).toBe(1)
+          if (n.type === 'listItem' || n.type === 'taskItem') {
             expect(n.content![0].type).toBe('paragraph')
+            for (const list of n.content!.slice(1))
+              expect(['bulletList', 'orderedList', 'taskList']).toContain(list.type)
           }
           if (n.type === 'blockquote') {
             expect(n.content!.every((c) => c.type === 'paragraph')).toBe(true)
@@ -81,7 +149,7 @@ describe('docToAst degradations', () => {
       type: 'doc',
       content: [
         { type: 'heading', attrs: { level: 5 }, content: [{ type: 'text', text: 'h' }] },
-        { type: 'horizontalRule' },
+        { type: 'unknown' },
         { type: 'paragraph', content: [{ type: 'text', text: 'x' }] },
       ],
     }
@@ -154,6 +222,30 @@ describe('editor-load guard', () => {
   })
 })
 
-// keep MdBlock imported for casts in future fixtures without lint noise
-const _t: MdBlock | null = null
-void _t
+describe('literal editor text', () => {
+  it('keeps separators, pipe rows, tags and indented markers as text', () => {
+    const blocks: MdBlock[] = [
+      '---',
+      '  - [x] child',
+      '  3. item',
+      '+ list',
+      '<details><summary>open</summary>body</details>',
+    ].map((text) => ({
+      t: 'p',
+      children: [{ t: 'text', text }],
+    }))
+    blocks.push(
+      {
+        t: 'p',
+        children: [{ t: 'text', text: 'a | b' }, { t: 'br' }, { t: 'text', text: '--- | ---' }],
+      },
+      { t: 'ul', items: [{ children: [{ t: 'text', text: '[x] plain' }], nested: [] }] },
+      {
+        t: 'details',
+        summary: [{ t: 'text', text: '</summary>' }],
+        blocks: [{ t: 'p', children: [{ t: 'text', text: '</details>' }] }],
+      },
+    )
+    expect(parseMd(astToMd(docToAst(astToDoc(blocks))))).toEqual(blocks)
+  })
+})

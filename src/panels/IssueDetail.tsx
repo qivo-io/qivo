@@ -23,10 +23,11 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { hasTooltip } from '@/lib/passEscapeOn'
+import { useLatest } from '@/lib/useLatest'
 import { cn } from '@/lib/utils'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
 import { LIMITS, MIB } from '../../convex/lib/limits'
-import type { DescEditorHandle } from '../components/descEditor'
+import type { DescEditorHandle, DescriptionHistory } from '../components/descEditor'
 import { IssueSubscribers } from '../components/IssueSubscribers'
 import { LimitedTextarea } from '../components/LimitedField'
 import { Markdown } from '../components/markdown'
@@ -315,6 +316,37 @@ function SectionHead({
   )
 }
 
+function keepTabInWindow(event: KeyboardEvent) {
+  const frame = event.currentTarget
+  if (!(frame instanceof HTMLElement) || event.key !== 'Tab' || event.defaultPrevented) return
+  const controls = Array.from(
+    frame.querySelectorAll<HTMLElement>(
+      'button, input, select, textarea, summary, a[href], [tabindex], [contenteditable="true"]',
+    ),
+  ).filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      !el.matches(':disabled') &&
+      !el.closest('[inert]') &&
+      (el.checkVisibility?.() ?? el.getClientRects().length > 0),
+  )
+  const first = controls[0]
+  const last = controls[controls.length - 1]
+  if (!first) return
+  // Wrap at either end, also from a focused element before the first
+  // control (the desktop window itself) or after the last one.
+  const from = document.activeElement
+  const follows = (a: Node, b: Node) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+  if (event.shiftKey && from && (from === first || follows(from, first))) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && from && (from === last || follows(last, from))) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 /* One section of the task, alone in its own window — the description, or the
    Activity thread — for when there is too much of it to read in a column
    sharing the window with everything else.
@@ -330,15 +362,8 @@ function SectionHead({
    store has one thread. The window covers most of the gap behind, and its
    backdrop blurs the rest.
 
-   Escape and the outside click are ModalShell's, verbatim, including the
-   [data-modal-shell] hook — the task window underneath reads it to leave
-   Escape alone, exactly as it does for the Move and Archive dialogs.
-
-   The shell only. Everything inside — the task window's own two-line heading
-   and then the section — is the caller's, because it is the CALLER's window
-   that this is a view of: `name` is here for the drives, not for the user,
-   who is told which task this is by the same breadcrumb and title the window
-   behind is showing. */
+   The task window underneath reads [data-modal-shell] to leave Escape
+   alone, exactly as it does for the Move and Archive dialogs. */
 function FocusWindow({
   name,
   onClose,
@@ -353,6 +378,14 @@ function FocusWindow({
   scope: UnsentScope
   children?: React.ReactNode
 }) {
+  const shell = useRefID<HTMLDivElement>(null)
+  useLayoutEffectID(() => {
+    const frame = shell.current
+    if (!frame) return
+    frame.addEventListener('keydown', keepTabInWindow)
+    frame.querySelector<HTMLElement>('[data-focus-close]')?.focus({ preventScroll: true })
+    return () => frame.removeEventListener('keydown', keepTabInWindow)
+  }, [])
   useEffectID(() => {
     const h = (e) => {
       if (e.key !== 'Escape') return
@@ -369,7 +402,7 @@ function FocusWindow({
         return
       // the description editor owns Escape while focus is inside it
       const t = e.target
-      if (t instanceof Element && t.closest('.ProseMirror, [data-mdpop], [data-mdtoolbar]')) return
+      if (t instanceof Element && t.closest('.mdwrap, [data-mdpop]')) return
       if (document.querySelector('[data-anchoredpop-backdrop]')) return
       e.stopImmediatePropagation()
       onClose()
@@ -389,13 +422,15 @@ function FocusWindow({
   // and cut off its blur. Menus opened inside it portal to <body>, above #root.
   return createPortal(
     <div
+      ref={shell}
+      role="dialog"
+      aria-modal="true"
+      aria-label={name}
       data-modal-shell
       data-focus-window={name}
       onMouseDown={onClose}
       className="[position:fixed] [inset:0] [z-index:100] [display:grid] [place-items:start_center] [padding:8vh_6vw]"
     >
-      {/* 980 × 84vh against the task window's 1110 × 92vh, and 8vh down its
-          4vh: a clear inset on every side, whichever frame it came from */}
       <div
         data-issue-design="alignment"
         data-floating-surface
@@ -1434,6 +1469,7 @@ const CommentRow = memo(function CommentRow({
   locked = false,
   editing,
   onEdit,
+  onOpenTask,
   age,
 }: {
   c: CommentVM
@@ -1446,6 +1482,7 @@ const CommentRow = memo(function CommentRow({
   locked?: boolean
   editing: boolean
   onEdit: (id: string | null) => void
+  onOpenTask: (handle: string) => void
   context: StoreVersion
   /** the comment's age, P.fmtAgo of its time */
   age: string
@@ -1519,7 +1556,7 @@ const CommentRow = memo(function CommentRow({
         </div>
         {editing ? (
           <div className="descfield [margin-top:3px]">
-            <EditorSlot fallback={<Markdown text={c.body} />}>
+            <EditorSlot fallback={<Markdown text={c.body} orgId={org} onOpenTask={onOpenTask} />}>
               <DescEditor
                 issueKey={null}
                 org={org}
@@ -1527,6 +1564,7 @@ const CommentRow = memo(function CommentRow({
                 value={c.body}
                 placeholder="Comment…"
                 ariaLabel="Edit comment"
+                onOpenTask={onOpenTask}
                 autoFocus
                 comment={{
                   onCommit: (text, keep) => P.updateComment(c.id, text, keep),
@@ -1537,7 +1575,14 @@ const CommentRow = memo(function CommentRow({
           </div>
         ) : (
           <div className="[margin-top:3px]">
-            <Markdown text={c.body} />
+            <Markdown
+              text={c.body}
+              orgId={org}
+              onOpenTask={onOpenTask}
+              onChecklistChange={
+                canEdit ? (body) => void P.updateComment(c.id, body, { seen: c.body }) : undefined
+              }
+            />
           </div>
         )}
       </div>
@@ -1703,6 +1748,7 @@ function IssueDetail({
     leaving.current = null
     setLeaveEnded((n) => n + 1)
   }
+  const [descriptionHistory, setDescriptionHistory] = useStateID<DescriptionHistory>()
   const [actFilter, setActFilter] = useStateID('comments') // comments ⇄ all
   // Another task opens under Comments from its first render, not only once
   // resetWindow's effect has run, so a window on All never asks for the
@@ -1711,10 +1757,14 @@ function IssueDetail({
   if (filterTask !== taskKey) {
     setFilterTask(taskKey)
     setActFilter('comments')
+    setDescriptionHistory(undefined)
   }
   // the description discloses only in the embedded pane; the floating window
   // pins it open, which is what discussion-first means there
   const [descOpen, setDescOpen] = useStateID(!embedded)
+  const [editingDescription, setEditingDescription] = useStateID(false)
+  const editDescriptionButton = useRefID<HTMLButtonElement>(null)
+  const openTaskLink = useLatest(onOpen)
   // …and either half can be lifted out into a window of its own, for reading
   // (or writing) a lot of text without the rest of the task around it. Only
   // one at a time: they are two views of the same column, and stacking them
@@ -1728,7 +1778,16 @@ function IssueDetail({
   const focusWindow = useUnsentScope()
   const openFocus = (which: 'desc' | 'activity') =>
     closeOrAsk([which === 'desc' ? descColumn : activityColumn], () => setFocus(which))
-  const closeFocus = () => closeOrAsk([focusWindow], () => setFocus(null))
+  const closeFocus = () =>
+    closeOrAsk([focusWindow], () => {
+      if (focus === 'desc') setEditingDescription(false)
+      setFocus(null)
+      const selector = focus === 'desc' ? '[data-desc-popout]' : '[data-act-popout]'
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body)
+          restoreFocus(frameRef.current?.querySelector<HTMLElement>(selector))
+      })
+    })
   // the window this one counts its unsent text in (App's task window)
   const windowScope = useContextID(UnsentScopeContext)
   /** Closes the window after its task was archived or deleted, without the
@@ -1836,6 +1895,7 @@ function IssueDetail({
     setCopiedReason(null)
     setActFilter('comments')
     setEditingComment(null)
+    setEditingDescription(false)
     setDescOpen(!embedded)
     setFocus(null)
     setMobileTab('activity')
@@ -2050,6 +2110,8 @@ function IssueDetail({
   // title, description and hours editors stay mounted with their drafts,
   // and a save waits while the read failed or runs again (P.refuseStaleEdit)
   const answerEditorOn = !!it && !archived && answerEditor && storeWrites(it.project)
+  if (descriptionHistory && (!answerEditorOn || descriptionHistory.text !== (it.description || '')))
+    setDescriptionHistory(undefined)
   // a title is typed for a task shown from its answer for its editor
   useUpdateBlocker(editTitle && !!it && titleDraft !== it.title)
   useUnsaved(editTitle && !!it && titleDraft !== it.title, 'title')
@@ -2331,18 +2393,6 @@ function IssueDetail({
     const rowName = issueId ? P.handleOfOpen(issueId) : issueId
     let previousMark = markTaskFocus(previousFocus, rowName)
     const outside = new Map<HTMLElement, boolean>()
-    const focusable = () =>
-      Array.from(
-        frame.querySelectorAll<HTMLElement>(
-          'button, input, select, textarea, a[href], [tabindex], [contenteditable="true"]',
-        ),
-      ).filter(
-        (el) =>
-          el.tabIndex >= 0 &&
-          !el.matches(':disabled') &&
-          !el.closest('[inert]') &&
-          el.getClientRects().length > 0,
-      )
     let initialFocus = 0
     const release = () => dialog?.removeAttribute('tabindex')
     // A layer that closed as this window opened (Search, the new task
@@ -2423,37 +2473,12 @@ function IssueDetail({
         }
       })
     }, 0)
-    const trap = (event: KeyboardEvent) => {
-      if (
-        event.key !== 'Tab' ||
-        event.defaultPrevented ||
-        !(event.target instanceof Node) ||
-        !frame.contains(event.target)
-      )
-        return
-      const controls = focusable()
-      const first = controls[0]
-      const last = controls[controls.length - 1]
-      if (!first) return
-      // Wrap at either end, also from a focused element before the first
-      // control (the desktop window itself) or after the last one.
-      const from = document.activeElement
-      const follows = (a: Node, b: Node) =>
-        !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-      if (event.shiftKey && from && (from === first || follows(from, first))) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && from && (from === last || follows(last, from))) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    frame.addEventListener('keydown', trap)
+    frame.addEventListener('keydown', keepTabInWindow)
     return () => {
       clearTimeout(settle)
       cancelAnimationFrame(initialFocus)
       framed.current = false
-      frame.removeEventListener('keydown', trap)
+      frame.removeEventListener('keydown', keepTabInWindow)
       dialog?.removeEventListener('blur', release)
       dialog?.removeEventListener('pointerdown', release, true)
       release()
@@ -3128,18 +3153,7 @@ function IssueDetail({
               : '32vh',
         }
       : { flex: 1, minHeight: 0 }
-    return answerEditorOn ? (
-      // always-mounted, editable in place; while the editor chunk loads the
-      // same content renders through Markdown, and both share the .md styles
-      // so the swap is seamless. The border (solid twin of the attachments
-      // drop zone) marks it as an input; drafts persist only through the
-      // editor's Save bar. The cap scrolls INSIDE that border — the text
-      // does, between the formatting row and the Save bar (.descfield-capped);
-      // the composer below has always capped itself that way, and this one
-      // didn't: on an outer wrapper the field's own bottom edge scrolled out
-      // of view, leaving its two side borders hanging cut off with nothing
-      // closing them. The Activity rule underneath used to hide that; since
-      // deviation #65 there is no rule, so the box has to close itself.
+    return answerEditorOn && (editingDescription || descriptionTooLong) ? (
       <div
         ref={descWrapRef}
         className="descfield descfield-capped"
@@ -3153,7 +3167,9 @@ function IssueDetail({
         <EditorSlot
           fallback={
             <div className="[min-height:104px]">
-              {it.description ? <Markdown text={it.description} /> : null}
+              {it.description ? (
+                <Markdown text={it.description} orgId={it.org} onOpenTask={openTaskLink} />
+              ) : null}
             </div>
           }
         >
@@ -3162,23 +3178,58 @@ function IssueDetail({
               per-issue state, but a new task's handle may move while the
               person types (P.watchHandles) */}
           <DescEditor
-            key={it.uuid}
+            key={taskKey}
             ref={descRef}
             issueKey={it.id}
             org={it.org}
             task={it.uuid}
             value={it.description || ''}
+            onOpenTask={openTaskLink}
+            autoFocus
+            descriptionHistory={descriptionHistory}
+            onCloseDescription={(history) => {
+              if (shownIssue.current !== taskKey) return
+              setDescriptionHistory(history)
+              setEditingDescription(false)
+              requestAnimationFrame(() => {
+                if (document.activeElement === document.body)
+                  restoreFocus(editDescriptionButton.current)
+              })
+            }}
           />
         </EditorSlot>
       </div>
     ) : it.description ? (
-      // a viewer's copy has no field border to close, so the cap stays on the
-      // wrapper here, and the text scrolls inside it, as in the field, rather
-      // than over Activity; descWrapRef rides whichever of the two is
-      // mounted, which is what the per-issue scroll reset resets
       <div ref={descWrapRef} style={box} className="overflow-y-auto overscroll-contain">
-        <Markdown text={it.description} />
+        <Markdown
+          key={it.uuid}
+          text={it.description}
+          orgId={it.org}
+          onOpenTask={openTaskLink}
+          onChecklistChange={
+            canEdit
+              ? (description) =>
+                  void P.updateIssue(
+                    it.id,
+                    { description },
+                    { seen: { description: it.description } },
+                  )
+              : undefined
+          }
+        />
       </div>
+    ) : answerEditorOn ? (
+      <Button
+        ref={editDescriptionButton}
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-ml-2 self-start text-text-3"
+        onClick={() => setEditingDescription(true)}
+        aria-label="Edit description"
+      >
+        Add a description…
+      </Button>
     ) : (
       <div className="[font-size:var(--fs-sm)] [color:var(--text-3)] [font-style:italic]">
         No description.
@@ -3232,6 +3283,7 @@ function IssueDetail({
                   locked={archived}
                   editing={editingComment === s.id}
                   onEdit={setEditingComment}
+                  onOpenTask={openTaskLink}
                   context={P.contextVersion}
                   age={P.fmtAgo(s.c.ts)}
                 />
@@ -3354,6 +3406,24 @@ function IssueDetail({
       <Icon name="externalLink" size={16} />
     </Button>
   )
+  const descriptionTooLong = (it?.description?.length ?? 0) > LIMITS.description.max
+  const editDescription = answerEditorOn &&
+    it.description &&
+    !descriptionTooLong &&
+    !editingDescription && (
+      <Button
+        ref={editDescriptionButton}
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="w-control-sm h-control-sm shrink-0"
+        onClick={() => setEditingDescription(true)}
+        aria-label="Edit description"
+        title="Edit description"
+      >
+        <Icon name="pen" size={16} />
+      </Button>
+    )
   const actSeg = (
     <Seg
       height={24}
@@ -3645,13 +3715,9 @@ function IssueDetail({
   }
   return (
     <>
-      {/* Two frames, one window. Floating, it uses the theme's window material,
-          sized and animated like the create dialogs. Embedded, there is no
-          scrim to float over and nothing to animate in: it simply IS the pane
-          it was handed, so the card loses the border, radius and shadow that
-          only ever said "this is standing off the page". */}
       <div
         ref={frameRef}
+        inert={!!it && !!focus}
         data-mobile-task-frame={mobile && (embedded || open) ? '' : undefined}
         // the probe an embedded pane reads to yield Escape to a pop-out of
         // itself — only while one is actually up: outside the inbox a closed
@@ -3661,7 +3727,7 @@ function IssueDetail({
         className={cn(
           embedded
             ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
-            : 'fixed inset-0 z-[60] grid items-start justify-items-center overflow-y-auto px-[3vw] py-[4vh]',
+            : 'fixed inset-0 z-[60] grid items-start justify-items-center overflow-y-auto p-[4vh]',
           // Override the mobile stylesheet's inset so the measured visual
           // viewport, including its keyboard offset, determines the frame.
           mobile && '!bottom-auto',
@@ -3733,7 +3799,7 @@ function IssueDetail({
           className={`flex flex-col overflow-hidden bg-background !outline-none ${
             embedded
               ? 'min-h-0 min-w-0 flex-1 rounded-none border-0 shadow-none'
-              : 'w-[1110px] h-[92vh] max-w-[94vw] rounded-xl border border-border shadow-pop'
+              : 'min-w-0 w-full h-[92vh] rounded-xl border border-border shadow-pop'
           }`}
           onClick={embedded ? undefined : (e) => e.stopPropagation()}
           style={
@@ -4050,7 +4116,10 @@ function IssueDetail({
                           onClick={() =>
                             descOpen
                               ? // collapsing drops the editor and any draft in it
-                                closeOrAsk([descColumn], () => setDescOpen(false))
+                                closeOrAsk([descColumn], () => {
+                                  setEditingDescription(false)
+                                  setDescOpen(false)
+                                })
                               : setDescOpen(true)
                           }
                           className="flex h-8 items-center gap-2 text-left border-none bg-transparent px-2 py-0 -mx-2 rounded-sm cursor-pointer text-text-3"
@@ -4075,10 +4144,12 @@ function IssueDetail({
                             />
                           </span>
                         </Button>
+                        {descOpen && focus !== 'desc' && editDescription}
                         {focusBtn('desc', 'description', 'data-desc-popout')}
                       </div>
                     ) : (
                       <SectionHead icon="page" label="Description" inlineAction>
+                        {focus !== 'desc' && editDescription}
                         {focusBtn('desc', 'description', 'data-desc-popout')}
                       </SectionHead>
                     )}
@@ -4809,7 +4880,9 @@ function IssueDetail({
         <FocusWindow name="Description" onClose={closeFocus} scope={focusWindow}>
           {windowHead({ chrome: focusChrome, live: false, padBottom: 10 })}
           <div className="[flex:1] [min-height:0] [display:flex] [flex-direction:column] [padding:0_20px_20px]">
-            <SectionHead icon="page" label="Description" />
+            <SectionHead icon="page" label="Description" inlineAction>
+              {editDescription}
+            </SectionHead>
             {descBody(false)}
           </div>
         </FocusWindow>

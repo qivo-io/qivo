@@ -127,6 +127,7 @@ const preferences = (
   mode: 'light',
   image_source,
   roadmap_hide_done: true,
+  collapse_code_blocks: true,
   custom_image:
     image_source === 'custom'
       ? {

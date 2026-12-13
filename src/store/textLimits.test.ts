@@ -162,16 +162,17 @@ describe('the limits in the store', () => {
     expect(sent).toEqual(['issues:update'])
   })
 
-  it('posts a comment of 20,000 characters after trimming and refuses one more', async () => {
+  it('counts first-line indentation toward the 20,000 character comment limit', async () => {
     const { P } = store
     P.watchComments('task-a', P.homeOrg)
     publishComments([])
-    expect(await P.addComment('task-a', ` ${OVER} `)).toBe(false)
+    expect(await P.addComment('task-a', ` ${AT_CAP} `)).toBe(false)
     expect(toast).toHaveBeenCalledWith(limitSentence(LIMITS.comment), 'error')
     expect(P.comments).toEqual([])
     expect(sent).toEqual([])
-    void P.addComment('task-a', `  ${AT_CAP}  `)
-    expect(P.comments.map((c) => c.body)).toEqual([AT_CAP])
+    const indented = ` ${AT_CAP.slice(1)}`
+    void P.addComment('task-a', `  \n${indented}  `)
+    expect(P.comments.map((c) => c.body)).toEqual([indented])
     expect(sent).toEqual(['comments:create'])
   })
 

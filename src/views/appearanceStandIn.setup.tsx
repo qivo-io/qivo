@@ -22,6 +22,7 @@ export function Appearance({
           mode: 'dark' as const,
           image_source: 'none' as const,
           roadmap_hide_done: hide,
+          collapse_code_blocks: true,
           custom_image: null,
         }
   return (
