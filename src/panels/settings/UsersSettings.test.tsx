@@ -1961,6 +1961,19 @@ describe('Add person: weekly hours and teams', () => {
     onTestFinished(() => {
       bounds.mockRestore()
     })
+    let resized: (() => void) | undefined
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private notify: () => void) {}
+        observe(element: Element) {
+          if (element === popup) resized = this.notify
+        }
+        disconnect() {
+          resized = undefined
+        }
+      },
+    )
     bounds.mockReturnValue(new DOMRect(80, 284, 280, 150))
     expect(popup.dataset.side).toBe('top')
     const scrollTo = async (top: number) => {
@@ -1971,6 +1984,11 @@ describe('Add person: weekly hours and teams', () => {
     expect(popup.dataset.side).toBe('top')
     await scrollTo(120)
     expect(popup.dataset.side).toBe('bottom')
+    await scrollTo(570)
+    expect(popup.dataset.side).toBe('bottom')
+    bounds.mockReturnValue(new DOMRect(80, 608, 280, 180))
+    await act(async () => resized?.())
+    expect(popup.dataset.side).toBe('top')
   })
 
   it('sends the typed hours and the chosen teams in the one create, shows the hours on the added row, and resets both after it', async () => {

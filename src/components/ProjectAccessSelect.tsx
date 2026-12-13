@@ -10,7 +10,7 @@ import { restoreFocus } from '../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { usePickerPlacement } from '../lib/usePickerPlacement'
 import { type AccessChoices, type AccessLevel, P, type TeamAccessLevel } from '../store/planner'
-import { ChoiceEnd, PickerSearch } from './pickerParts'
+import { ChoiceEnd, PickerList, PickerSearch } from './pickerParts'
 import { ACCESS_WORDS, escapeClearsFirst } from './pickerWords'
 import { Avatar } from './qivo'
 import { usePeople } from './usePeople'
@@ -377,7 +377,7 @@ function AccessChoiceList({
           probe="data-project-access-search"
         />
       </div>
-      <div className="min-h-14 overflow-y-auto p-1">
+      <PickerList className="overflow-y-auto p-1">
         {selected && (
           <fieldset
             className="mb-1 min-w-0 border-0 border-b border-solid border-b-border p-0 pb-1"
@@ -453,7 +453,7 @@ function AccessChoiceList({
           moreHook="data-new-project-access-more"
           onMore={more}
         />
-      </div>
+      </PickerList>
     </>
   )
 }

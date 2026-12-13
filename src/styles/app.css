@@ -31,8 +31,21 @@
   overscroll-behavior-y: contain;
 }
 
-[data-picker-popover] > * > .overflow-y-auto {
-  min-height: 3.5rem;
+[data-picker-results] {
+  display: contents;
+}
+
+/* The non-scrolling flex item has an automatic minimum of its content
+   height capped at 3.5rem. A short answer needs no extra blank space. */
+:is([data-picker-popover], [data-new-project-access-popup]) [data-picker-results] {
+  display: flex;
+  flex-direction: column;
+  height: 3.5rem;
+  flex-basis: content;
+}
+
+:is([data-picker-popover], [data-new-project-access-popup]) [data-picker-results] > * {
+  min-height: 0;
   overscroll-behavior-y: auto;
 }
 

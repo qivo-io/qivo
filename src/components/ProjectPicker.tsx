@@ -101,6 +101,7 @@ import {
 import { useMobile } from '../lib/useMobile'
 import { P } from '../store/planner'
 import { duplicateNameTags, type TaggableProject } from '../store/viewModels'
+import { PickerList } from './pickerParts'
 import { foreignOrg } from './projectNavRows'
 import { Icon, Popover } from './qivo'
 
@@ -756,7 +757,7 @@ export function ProjectPickerPanel({
           )}
         </div>
       )}
-      <div
+      <PickerList
         id={`${id}-list`}
         data-project-picker-list=""
         className={cn(
@@ -815,7 +816,7 @@ export function ProjectPickerPanel({
             if (main.phase !== 'more') main.more()
           }}
         />
-      </div>
+      </PickerList>
     </div>
   )
 }

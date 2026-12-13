@@ -35,7 +35,7 @@ import { HoverTooltip } from '@/components/ui/tooltip'
 import { api } from '../../../convex/_generated/api'
 import { grouped, LIMITS } from '../../../convex/lib/limits'
 import { LimitedInput } from '../../components/LimitedField'
-import { ChoiceEnd, PickerSearch } from '../../components/pickerParts'
+import { ChoiceEnd, PickerList, PickerSearch } from '../../components/pickerParts'
 import { escapeClearsFirst, MEMBER_WORDS } from '../../components/pickerWords'
 import { Avatar, Icon, MenuItem, Popover } from '../../components/qivo'
 import {
@@ -992,7 +992,7 @@ function MemberChoiceList({
         label="Search people"
         probe="data-team-member-picker-search"
       />
-      <div className="max-h-[300px] overflow-y-auto">
+      <PickerList className="max-h-[300px] overflow-y-auto">
         {list.rows.map((person) => {
           const status = !person.active
             ? 'switched off'
@@ -1021,7 +1021,7 @@ function MemberChoiceList({
           )
         })}
         <ChoiceEnd end={end} tooLong={tooLong} list={list} words={MEMBER_WORDS} />
-      </div>
+      </PickerList>
     </div>
   )
 }

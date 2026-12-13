@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownChevron } from '@/components/ui/select'
 import { LIMITS } from '../../../convex/lib/limits'
-import { ChoiceEnd, PickerSearch } from '../../components/pickerParts'
+import { ChoiceEnd, PickerList, PickerSearch } from '../../components/pickerParts'
 import { escapeClearsFirst, TEAM_WORDS } from '../../components/pickerWords'
 import { Popover } from '../../components/qivo'
 import { TEAM_CAPS } from '../../lib/accessCaps'
@@ -174,7 +174,7 @@ function TeamChoiceList({
         label="Search teams"
         probe={SEARCH}
       />
-      <div className="max-h-[300px] overflow-y-auto overscroll-contain">
+      <PickerList className="max-h-[300px] overflow-y-auto overscroll-contain">
         {selected && (
           <fieldset
             data-add-teams-selected=""
@@ -205,7 +205,7 @@ function TeamChoiceList({
           moreHook="data-add-teams-more"
           onMore={more}
         />
-      </div>
+      </PickerList>
     </div>
   )
 }

@@ -23,7 +23,7 @@ import { LimitedInput, LimitedTextarea } from '../components/LimitedField'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
 import { LeadPicker } from '../components/ProjectAccessEditor'
 import { ProjectAccessSelect } from '../components/ProjectAccessSelect'
-import { ChoiceEnd, PickerSearch } from '../components/pickerParts'
+import { ChoiceEnd, PickerList, PickerSearch } from '../components/pickerParts'
 import { type ChoiceWords, escapeClearsFirst, TARGET_WORDS } from '../components/pickerWords'
 import { Avatar, DateSelect, Icon, MenuItem, Popover, ProjectName } from '../components/qivo'
 import { WAITS_FOR_SAVE } from '../components/rowElements'
@@ -1064,7 +1064,7 @@ function ParentChoiceList({
         label="Search projects"
         probe="data-new-subproject-parent-search"
       />
-      <div className="max-h-[280px] overflow-y-auto">
+      <PickerList className="max-h-[280px] overflow-y-auto">
         {list.rows.map((row) => {
           const tag = tags.get(row.id)
           return (
@@ -1080,7 +1080,7 @@ function ParentChoiceList({
           )
         })}
         <ChoiceEnd end={end} tooLong={tooLong} list={list} words={PARENT_WORDS} />
-      </div>
+      </PickerList>
     </div>
   )
 }
@@ -1765,7 +1765,7 @@ function ReassignChoiceList({
         }}
         className="h-control text-sm"
       />
-      <div className="max-h-[280px] overflow-y-auto">
+      <PickerList className="max-h-[280px] overflow-y-auto">
         <MenuItem active={to === null} onClick={() => onPick(null)} data-reassign-choice="">
           Unassigned
         </MenuItem>
@@ -1823,7 +1823,7 @@ function ReassignChoiceList({
         ) : end === 'none' ? (
           <p className="px-2 py-1 text-sm text-text-2">No one matches.</p>
         ) : null}
-      </div>
+      </PickerList>
     </div>
   )
 }

@@ -10,15 +10,31 @@
    cmdk items (CommandChoiceEnd), a task's owner list
    (components/AssigneeAvatar.tsx OwnerPickList). Nothing here reads the
    store. */
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { CommandItem } from '@/components/ui/command'
+import { CommandItem, CommandList } from '@/components/ui/command'
 import { LIMITS } from '../../convex/lib/limits'
 import { limitSentence } from '../lib/fieldLimits'
 import type { ListEnd, PagedList } from '../lib/pagedList'
 import { LimitedInput } from './LimitedField'
 import { type ChoiceWords, ESCAPE_CLEARS, type HeldPick } from './pickerWords'
 import { MenuItem } from './qivo'
+
+export function PickerList(props: ComponentProps<'div'>) {
+  return (
+    <div data-picker-results="">
+      <div {...props} />
+    </div>
+  )
+}
+
+export function PickerCommandList(props: ComponentProps<typeof CommandList>) {
+  return (
+    <div data-picker-results="">
+      <CommandList {...props} />
+    </div>
+  )
+}
 
 /** Load more or Try again as ChoiceEnd hands it to an `action` renderer:
     its data attribute, its label, whether it is on its way, and its

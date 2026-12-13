@@ -43,7 +43,7 @@ import {
   REMOVAL_CHECKING,
 } from '../store/planner'
 import { LimitedInput } from './LimitedField'
-import { ChoiceEnd, PickerSearch } from './pickerParts'
+import { ChoiceEnd, PickerList, PickerSearch } from './pickerParts'
 import { ACCESS_WORDS, escapeClearsFirst, LEAD_WORDS } from './pickerWords'
 import { Avatar, Icon, MenuItem, Popover } from './qivo'
 import { SettingsGroup } from './settingsPage'
@@ -918,7 +918,7 @@ function AccessChoiceList({
         label="Search teams and people"
         probe="data-project-access-picker-search"
       />
-      <div className="max-h-[300px] overflow-y-auto">
+      <PickerList className="max-h-[300px] overflow-y-auto">
         {(teamRows.length > 0 || noTeams) && legend('Teams')}
         {teamRows.map(choice)}
         {noTeams && (
@@ -934,7 +934,7 @@ function AccessChoiceList({
           </p>
         )}
         <ChoiceEnd end={end} tooLong={tooLong} list={list} words={ACCESS_WORDS} />
-      </div>
+      </PickerList>
     </div>
   )
 }
@@ -1050,7 +1050,7 @@ function LeadChoiceList({
         label="Search people"
         probe="data-lead-picker-search"
       />
-      <div className="max-h-[280px] overflow-y-auto">
+      <PickerList className="max-h-[280px] overflow-y-auto">
         {list.rows.map((person) => (
           <MenuItem
             key={person.id}
@@ -1068,7 +1068,7 @@ function LeadChoiceList({
           </MenuItem>
         ))}
         <ChoiceEnd end={end} tooLong={tooLong} list={list} words={LEAD_WORDS} />
-      </div>
+      </PickerList>
     </div>
   )
 }
