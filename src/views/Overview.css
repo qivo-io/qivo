@@ -2,13 +2,13 @@
   display: none;
 }
 
-@media (min-width: 1120px) {
+:where(:root:not([data-phone])) {
   .overview-view {
     scroll-padding-bottom: 1px;
   }
   /* One frame follows the sticky foot. Keep the native borders for layout
      only, so translucent strokes never overlap at the bottom or sides. */
-  html[data-appearance] .overview-view .overview-section {
+  &:is(html)[data-appearance] .overview-view .overview-section {
     position: relative;
     padding: 0;
     border-color: var(--border-hidden);

@@ -236,7 +236,14 @@ Qivo uses the phone layout whenever the window is narrower than 1,120 pixels.
 At 1,120 pixels and wider, the desktop layout shows the sidebar and Board
 columns. As the window narrows from 1,400 to 1,120 pixels, the desktop
 layout shrinks from full size to 80% to keep the filters on one row.
-The phone layout uses full-size text and controls.
+The phone layout uses full-size text and controls. Older browsers that
+can't scale the desktop layout reliably use the phone layout below 1,400
+pixels.
+
+Zooming in with your browser leaves less room for the desktop layout.
+Between 1,120 and 1,400 pixels, Qivo shrinks the layout to fit, so text
+may stay about the same size until you zoom in enough to see the phone
+layout.
 
 The bottom navigation has **Inbox**, **My tasks**, **Projects** and **Sync**.
 Opening the app without a page link starts in Inbox. Direct links still open

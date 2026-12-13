@@ -1,8 +1,8 @@
 import * as React from 'react'
 
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { DESKTOP_QUERY } from '@/lib/appScale'
 import { lastInputWasPointer } from '@/lib/focusVisibility'
-import { DESKTOP_QUERY } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
 
 /* Only the desktop rules in tokens.css give a select appearance base-select.
@@ -10,9 +10,7 @@ import { cn } from '@/lib/utils'
    empty field. */
 const customizable =
   typeof CSS !== 'undefined' && CSS.supports('appearance', 'base-select')
-    ? window.matchMedia(
-        document.body.hasAttribute('data-planner') ? DESKTOP_QUERY : '(min-width: 1400px)',
-      )
+    ? window.matchMedia(DESKTOP_QUERY)
     : null
 const subscribeCustomizable = (change: () => void) => {
   customizable?.addEventListener('change', change)

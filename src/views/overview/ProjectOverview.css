@@ -246,6 +246,14 @@
   cursor: pointer;
   white-space: nowrap;
 }
+:where(:root:not([data-phone])) {
+  .pov-tabs {
+    margin-inline: -5px;
+  }
+  .pov-tab {
+    padding-inline: 5px;
+  }
+}
 .pov-tab:hover {
   background: var(--hover);
   color: var(--text-1);
@@ -262,14 +270,6 @@
 .pov-tab:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
-}
-@media (min-width: 1120px) {
-  .pov-tabs {
-    margin-inline: -5px;
-  }
-  .pov-tab {
-    padding-inline: 5px;
-  }
 }
 
 /* --- a Needs attention row ---------------------------------------------- */

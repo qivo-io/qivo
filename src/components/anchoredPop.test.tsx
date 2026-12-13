@@ -61,7 +61,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   page.remove()
-  document.body.style.zoom = ''
+  document.body.style.removeProperty('--app-scale')
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -197,7 +197,7 @@ it('opens above its opener, as far from it as below, when there is no room below
 it('keeps a scaled menu by its opener and inside the viewport on either side', async () => {
   vi.stubGlobal('innerWidth', 1120)
   vi.stubGlobal('innerHeight', 640)
-  document.body.style.zoom = '0.8'
+  document.body.style.setProperty('--app-scale', '0.8')
   layOutPops()
   opener.getBoundingClientRect = () => new DOMRect(1020, openerTop, 80, 24)
   openerTop = 336

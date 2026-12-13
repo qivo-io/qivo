@@ -63,7 +63,7 @@
   }
 }
 
-@media not all and (min-width: 1120px) {
+:where(:root[data-phone]) {
   .settings-shell {
     grid-template-rows: auto minmax(0, 1fr);
   }
@@ -367,18 +367,22 @@
   .settings-content-scroll [data-fresh-key] {
     flex-basis: 100%;
   }
-  /* an archived project's row puts its text on a line of its own, with its
-     Restore and Delete, or its project's Restore, whose label names the
-     project, wrapping below, since beside them the text keeps a few
-     characters */
-  .settings-content-scroll [data-archived-project] > div:first-child {
-    flex-wrap: wrap;
-  }
-  .settings-content-scroll [data-archived-project] > div:first-child > div:first-child {
-    flex-basis: 100%;
-  }
-  .settings-content-scroll [data-restore-parent] {
-    height: auto;
-    white-space: normal;
-  }
+}
+/* an archived project's row puts its text on a line of its own, with its
+   Restore and Delete, or its project's Restore, whose label names the
+   project, wrapping below, since beside them the text keeps a few
+   characters */
+:where(:root[data-phone]) .settings-content-scroll [data-archived-project] > div:first-child {
+  flex-wrap: wrap;
+}
+:where(:root[data-phone])
+  .settings-content-scroll
+  [data-archived-project]
+  > div:first-child
+  > div:first-child {
+  flex-basis: 100%;
+}
+:where(:root[data-phone]) .settings-content-scroll [data-restore-parent] {
+  height: auto;
+  white-space: normal;
 }

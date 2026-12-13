@@ -160,7 +160,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   document.body.innerHTML = ''
-  document.body.style.zoom = ''
+  document.body.style.removeProperty('--app-scale')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -315,7 +315,7 @@ describe('earlier comments in the task window', { timeout: 20_000 }, () => {
     { scale: 1, start: 100, scrolled: 70 },
     { scale: 0.8, start: 80, scrolled: 56 },
   ])('keeps the scrolled position while loading at $scale', async ({ scale, start, scrolled }) => {
-    document.body.style.zoom = String(scale)
+    document.body.style.setProperty('--app-scale', String(scale))
     await load()
     await open()
     await deliver({ comments: range(60, 110), earlier: true })

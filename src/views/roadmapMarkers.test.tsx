@@ -116,7 +116,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  document.body.style.zoom = ''
+  document.body.style.removeProperty('--app-scale')
   document.body.innerHTML = ''
   history.replaceState(null, '', '/')
   vi.restoreAllMocks()
@@ -993,7 +993,7 @@ describe('a flag dragged on a row', { timeout: 30_000 }, () => {
     await app(world(), '/app/~/roadmap/mine')
     await roadmap()
     await waitFor(() => flag('m-plan'), "Plan's flag")
-    document.body.style.zoom = '0.8'
+    document.body.style.setProperty('--app-scale', '0.8')
     await drag('m-plan', 3 * 0.8)
     expect(moves()).toMatchObject([{ id: 'm-plan', patch: { week: mondayIn(4) } }])
   })

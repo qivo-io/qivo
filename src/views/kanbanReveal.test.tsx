@@ -100,7 +100,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  document.body.style.zoom = ''
+  document.body.style.removeProperty('--app-scale')
   far = ''
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -150,7 +150,7 @@ describe('a jump to the Board', { timeout: BOARD_TEST_TIMEOUT * 2 }, () => {
     const id = handleOf(board, 'target')
     const pane = container.querySelector<HTMLElement>('[data-scroll]')!
     const target = card(id)!.closest<HTMLElement>('.board-card')!
-    document.body.style.zoom = '0.8'
+    document.body.style.setProperty('--app-scale', '0.8')
     vi.spyOn(pane, 'clientWidth', 'get').mockReturnValue(1000)
     vi.spyOn(pane, 'scrollWidth', 'get').mockReturnValue(2000)
     pane.getBoundingClientRect = () => new DOMRect(200, 80, 800, 640)

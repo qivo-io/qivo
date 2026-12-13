@@ -77,7 +77,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  document.body.style.zoom = ''
+  document.body.style.removeProperty('--app-scale')
   Reflect.deleteProperty(document, 'visibilityState')
   vi.unstubAllGlobals()
 })
@@ -773,9 +773,9 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
       )
     const start = 500
     const end = start + 3 * 36
-    document.body.style.zoom = '0.8'
+    document.body.style.setProperty('--app-scale', '0.8')
     await point('pointerdown', start * 0.8)
-    document.body.style.zoom = '0.9'
+    document.body.style.setProperty('--app-scale', '0.9')
     await point('pointermove', end * 0.9)
     await point('pointerup', end * 0.9)
     expect(datesSent('one-1')).toEqual([{ start_week: week(3), end_week: week(4) }])
@@ -2397,7 +2397,7 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await act(async () => open?.click())
     vi.stubGlobal('innerWidth', 1120)
     vi.stubGlobal('innerHeight', 640)
-    document.body.style.zoom = '0.8'
+    document.body.style.setProperty('--app-scale', '0.8')
     await act(async () => window.dispatchEvent(new Event('resize')))
     const timeline = document.querySelector<HTMLElement>('[data-roadmap-landscape]')!
     const button = timeline.querySelector<HTMLButtonElement>('[data-win="menu"]')!

@@ -5,32 +5,32 @@
    frame of their own: hairlines divide neighbours where a frame used to.
    AppearanceProvider and app.html's inline script set data-layout="flat".
    Phones keep their own layout. */
-@media (min-width: 1120px) {
-  /* :root, to beat Light's own panel shadow (tokens.css) and the Board's
-     frames (appearance.css). */
-  :root[data-layout="flat"] {
-    --sidebar-w: 256px;
-    --workspace-panel-shadow: none;
-    /* the space between the sheet and the window's right and bottom edges */
-    --flat-sheet-gap: 8px;
-    --flat-sheet-line: 1px;
-    --flat-sheet-radius: var(--r-lg);
-    /* the space a view without a filter row keeps above its content */
-    --flat-view-top: 12px;
-    --board-body-frame: 1px solid var(--border-hidden);
-    --board-heading-frame: 1px solid var(--border-hidden);
-    /* the lane's own clip rounds the heading at rest, so it keeps the same
-       corners while it pins */
-    --board-heading-radius: var(--r-lg);
-  }
-  html[data-layout="flat"] .workspace-shell {
+/* :root, to beat Light's own panel shadow (tokens.css) and the Board's
+   frames (appearance.css). */
+:root[data-layout="flat"]:where(:not([data-phone])) {
+  --sidebar-w: 256px;
+  --workspace-panel-shadow: none;
+  /* the space between the sheet and the window's right and bottom edges */
+  --flat-sheet-gap: 8px;
+  --flat-sheet-line: 1px;
+  --flat-sheet-radius: var(--r-lg);
+  /* the space a view without a filter row keeps above its content */
+  --flat-view-top: 12px;
+  --board-body-frame: 1px solid var(--border-hidden);
+  --board-heading-frame: 1px solid var(--border-hidden);
+  /* the lane's own clip rounds the heading at rest, so it keeps the same
+     corners while it pins */
+  --board-heading-radius: var(--r-lg);
+}
+html[data-layout="flat"]:where(:not([data-phone])) {
+  .workspace-shell {
     max-width: none;
     margin-inline: 0;
   }
 
   /* A grid item over the toolbar row and the view, so the sheet follows
      their rows without measuring them. */
-  html[data-layout="flat"] .workspace-shell::before {
+  .workspace-shell::before {
     content: "";
     grid-column: 2;
     grid-row: 2 / 4;
@@ -42,10 +42,10 @@
   }
   /* Inside the sheet's line, so nothing a view scrolls paints over it. The
      view's own overflow clip follows the sheet's lower corners. */
-  html[data-layout="flat"] .workspace-shell > :is(.workspace-toolbar, main) {
+  .workspace-shell > :is(.workspace-toolbar, main) {
     margin-inline: var(--flat-sheet-line) calc(var(--flat-sheet-gap) + var(--flat-sheet-line));
   }
-  html[data-layout="flat"] .workspace-shell > main {
+  .workspace-shell > main {
     margin-bottom: calc(var(--flat-sheet-gap) + var(--flat-sheet-line));
     border-radius: 0 0 calc(var(--flat-sheet-radius) - var(--flat-sheet-line))
       calc(var(--flat-sheet-radius) - var(--flat-sheet-line));
@@ -53,17 +53,14 @@
   /* The billing and deletion notices are a block on the sheet, the views'
      20px from its sides and 12px below its top line or the filter row, so
      they never reach its corners. */
-  html[data-layout="flat"]
-    .workspace-shell
-    > main
-    > :is([data-billing-notice], [data-deletion-notice]) {
+  .workspace-shell > main > :is([data-billing-notice], [data-deletion-notice]) {
     margin: 12px 20px;
     border: 0;
     border-radius: var(--r-md);
   }
 
   /* Specific enough to beat the sidebar's padding in workspace.css. */
-  html[data-layout="flat"] .workspace-shell > aside:is(.planner-sidebar, .settings-navigation) {
+  .workspace-shell > aside:is(.planner-sidebar, .settings-navigation) {
     grid-row: 1 / -1;
     width: var(--sidebar-w);
     height: 100%;
@@ -76,7 +73,7 @@
     background: var(--bg);
     box-shadow: none;
   }
-  html[data-layout="flat"] .planner-navigation {
+  .planner-navigation {
     flex: 1 1 auto;
     max-height: none;
     border: 0;
@@ -86,14 +83,14 @@
   }
   /* 13px at the top, not 12: the tree's 272px below counts that 1px among
      the rail's fixed rows. */
-  html[data-layout="flat"] .planner-sidebar-footer,
-  html[data-layout="flat"] .settings-nav-footer {
+  .planner-sidebar-footer,
+  .settings-nav-footer {
     margin: auto 0 0;
     padding: 13px 12px 12px;
   }
   /* In a short window the tree keeps the 272px the rail's fixed rows leave
      it at 601px, so it does not jump at the switch (appearance.css). */
-  html[data-layout="flat"] .planner-project-list {
+  .planner-project-list {
     --short-project-list-height: 272px;
   }
   /* A rail list that goes on below the edge that cuts it fades out over
@@ -108,11 +105,10 @@
      with it, gives way. A row that takes focus stops 28px above either
      lower edge, clear of the fade with its 3px focus ring (appearance.css
      keeps it clear of the upper one). */
-  html[data-layout="flat"] :is(.planner-project-list, .settings-nav-scroll, .planner-navigation) {
+  :is(.planner-project-list, .settings-nav-scroll, .planner-navigation) {
     scroll-padding-bottom: 28px;
   }
-  html[data-layout="flat"]
-    :is(.planner-project-list, .settings-nav-scroll, .planner-navigation)[data-more-below]::after {
+  :is(.planner-project-list, .settings-nav-scroll, .planner-navigation)[data-more-below]::after {
     content: "";
     position: sticky;
     bottom: calc(-1 * var(--scroll-end-padding, 0px));
@@ -125,72 +121,53 @@
     background: linear-gradient(to bottom, transparent, var(--bg));
     pointer-events: none;
   }
-  html[data-layout="flat"] .planner-navigation[data-more-below] .planner-project-list::after {
+  .planner-navigation[data-more-below] .planner-project-list::after {
     content: none;
   }
   /* A forced-colors theme would show the fade as a band. */
   @media (forced-colors: active) {
-    html[data-layout="flat"]
-      :is(
-        .planner-project-list,
-        .settings-nav-scroll,
-        .planner-navigation
-      )[data-more-below]::after {
+    :is(.planner-project-list, .settings-nav-scroll, .planner-navigation)[data-more-below]::after {
       content: none;
     }
   }
   /* The wordmark and Settings' Back sit on the top bar's centre line. */
-  html[data-layout="flat"] .planner-brand > span {
+  .planner-brand > span {
     min-height: 52px;
   }
-  html[data-layout="flat"] .settings-navigation > :first-child {
+  .settings-navigation > :first-child {
     padding-top: 10px;
-  }
-  /* A row's "…" shows on the row under the pointer, with keyboard focus in
-     the row, while its menu is open and on the current row. Opacity alone
-     hides it, so Tab and a screen reader still reach it. A device that
-     cannot hover keeps it, and so does one with a touchscreen beside its
-     mouse or trackpad (hover looks at the main pointer only), where a
-     finger could otherwise open a menu it never saw. */
-  @media (hover: hover) and (not (any-pointer: coarse)) {
-    html[data-layout="flat"]
-      .planner-sidebar
-      :is([data-project-row], [data-subproject-row]):not(:hover, :focus-within, [data-on])
-      [data-row-menu]:not([aria-expanded="true"]) {
-      opacity: 0;
-    }
   }
   /* A sub-project's row, and so its highlight, starts right of the tree
      line, and its name keeps a project row's space to the highlight's edge.
      The tick stops short of the highlight. */
-  html[data-layout="flat"] .planner-sidebar .planner-subproject {
+  .planner-sidebar .planner-subproject {
     width: calc(100% - 20px);
     margin-left: 20px;
     padding-left: 8px;
   }
-  html[data-layout="flat"] .planner-sidebar .planner-subproject::before,
-  html[data-layout="flat"] .planner-sidebar .planner-subproject::after {
+  .planner-sidebar .planner-subproject::before,
+  .planner-sidebar .planner-subproject::after {
     left: -8px;
   }
-  html[data-layout="flat"] .planner-sidebar .planner-subproject::after {
+  .planner-sidebar .planner-subproject::after {
     width: 6px;
   }
 
-  html[data-layout="flat"] .planner-topbar {
+  .planner-topbar {
     background: var(--bg);
   }
-  html[data-layout="flat"] .planner-view-row {
+  .planner-view-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
     column-gap: 0;
     padding: 10px 20px;
   }
-  html[data-layout="flat"] .workspace-header-center,
-  html[data-layout="flat"] [data-view-switch] {
+  .workspace-header-center,
+  [data-view-switch] {
     justify-self: start;
   }
   /* Only the toolbars of the shell's toolbar row: a phone's landscape
      Roadmap keeps its own filter panel at any width. */
-  html[data-layout="flat"] :is([data-view-switch] > *, .workspace-toolbar [data-filter-well]) {
+  :is([data-view-switch] > *, .workspace-toolbar [data-filter-well]) {
     padding: 0;
     border: 0;
     background: none;
@@ -202,23 +179,22 @@
      12px inside its content (below), so what it scrolls runs up to the
      sheet's line instead of vanishing 12px under it. A kept view's hidden
      row takes no room. */
-  html[data-layout="flat"] .workspace-toolbar {
+  .workspace-toolbar {
     --toolbar-height: calc(12px + var(--ctl-md) + var(--panel-gap));
     height: auto;
     min-height: 0;
     margin-top: var(--flat-sheet-line);
   }
-  html[data-layout="flat"] .workspace-toolbar > * {
+  .workspace-toolbar > * {
     margin-top: 12px;
   }
-  html[data-layout="flat"] .workspace-toolbar > [data-workspace-bar] {
+  .workspace-toolbar > [data-workspace-bar] {
     height: calc(15px + var(--ctl-md) + var(--panel-gap));
     margin-top: 0;
     padding-top: 14px;
     border-bottom: 1px solid var(--border);
   }
-  html[data-layout="flat"]
-    .workspace-shell:has(> .workspace-toolbar > [data-workspace-bar]:not([data-hidden-view]))
+  .workspace-shell:has(> .workspace-toolbar > [data-workspace-bar]:not([data-hidden-view]))
     > main
     :is(
       [data-workspace-view="sync"],
@@ -227,19 +203,14 @@
     ) {
     --flat-view-top: 0px;
   }
-  html[data-layout="flat"] .workspace-shell > main :is(.overview-view, [data-project-chooser]) {
+  .workspace-shell > main :is(.overview-view, [data-project-chooser]) {
     padding-top: var(--flat-view-top);
   }
   /* Below a billing or deletion notice, the notice's 12px take its place. */
-  html[data-layout="flat"]
-    .workspace-shell
-    > main
-    > :is([data-billing-notice], [data-deletion-notice])
-    ~ * {
+  .workspace-shell > main > :is([data-billing-notice], [data-deletion-notice]) ~ * {
     --flat-view-top: 0px;
   }
-  html[data-layout="flat"]
-    .workspace-toolbar
+  .workspace-toolbar
     :is(
       [data-filter-row],
       [data-roadmap-toolbar],
@@ -253,8 +224,7 @@
   /* Views that scroll as a page, the Inbox's panes and Settings' page run
      to the sheet's bottom edge. Settings' page starts where it did below
      the toolbar row and its frame. */
-  html[data-layout="flat"]
-    .planner-shell
+  .planner-shell
     :is(
       [data-workspace-view="kanban"],
       [data-workspace-view="overview"],
@@ -263,28 +233,28 @@
     ) {
     margin-bottom: 0;
   }
-  html[data-layout="flat"] .workspace-shell .settings-main,
-  html[data-layout="flat"] .workspace-shell > main .settings-content-frame {
+  .workspace-shell .settings-main,
+  .workspace-shell > main .settings-content-frame {
     padding: 0;
   }
   /* Settings' sheet has one width and ends with the page, with as much
      space between its line and the page's content on the right as on the
      left. The scroll bar stands in the right-hand space at the sheet's
      line, and the frame's sides give way to the sheet's line. */
-  html[data-layout="flat"] .settings-shell {
+  .settings-shell {
     --settings-sheet-w: 832px;
     --settings-content-inset: 45px;
   }
-  html[data-layout="flat"] .workspace-shell.settings-shell::before {
+  .workspace-shell.settings-shell::before {
     justify-self: start;
     width: min(100% - var(--flat-sheet-gap), var(--settings-sheet-w) + 2 * var(--flat-sheet-line));
   }
-  html[data-layout="flat"] .workspace-shell.settings-shell > main .settings-content-frame {
+  .workspace-shell.settings-shell > main .settings-content-frame {
     max-width: var(--settings-sheet-w);
     border-inline-width: 0;
     container-type: inline-size;
   }
-  html[data-layout="flat"] .settings-content-scroll {
+  .settings-content-scroll {
     padding-inline: var(--settings-content-inset) 0;
     padding-bottom: 24px;
   }
@@ -299,34 +269,30 @@
      below Tailwind's utilities, so a block's own margin and max-width,
      and a section's paragraph's, win over them. */
   @layer components {
-    html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > *,
-    html[data-layout="flat"] .workspace-shell > main .settings-content-scroll > .contents > * {
+    .workspace-shell > main .settings-content-scroll > *,
+    .workspace-shell > main .settings-content-scroll > .contents > * {
       max-width: calc(100cqw - 2 * var(--settings-content-inset));
       margin-inline-end: calc(100% - 100cqw + 2 * var(--settings-content-inset));
     }
     /* A section's text keeps the line length it had in a 640px section. */
-    html[data-layout="flat"] .settings-content-scroll .settings-section p {
+    .settings-content-scroll .settings-section p {
       max-width: 598px;
     }
   }
   /* A page's title row, its sections and Users' box with a new agent's key
      take that whole width, over the 640px they set themselves. */
-  html[data-layout="flat"]
-    .settings-content-scroll
-    :is(.settings-page-title, .settings-section, [data-fresh-agent]) {
+  .settings-content-scroll :is(.settings-page-title, .settings-section, [data-fresh-agent]) {
     max-width: calc(100cqw - 2 * var(--settings-content-inset));
   }
   /* All projects' list spans its section like the other lists, and Archived
      tasks' search takes the rest of its row like Deleted items', so both
      reach the page's right edge. */
-  html[data-layout="flat"]
-    .settings-content-scroll
-    :is(div:has(> [data-settings-projects]), .archived-search) {
+  .settings-content-scroll :is(div:has(> [data-settings-projects]), .archived-search) {
     max-width: none;
   }
   /* A spacer, not more padding: sticky rows count from the padding
      (settings/DeletedItems.tsx). */
-  html[data-layout="flat"] .settings-content-scroll::before {
+  .settings-content-scroll::before {
     content: "";
     display: block;
     height: 20px;
@@ -335,8 +301,7 @@
   /* The panels take the sheet's fill. Their borders stay, hidden, so
      nothing inside them moves; Settings' frame keeps only its top and
      bottom ones (above). */
-  html[data-layout="flat"]
-    .workspace-shell
+  .workspace-shell
     > main
     :is(
       .board-status-panel,
@@ -357,34 +322,34 @@
     background: transparent;
     box-shadow: none;
   }
-  html[data-layout="flat"] .workspace-shell > main .overview-section::after {
+  .workspace-shell > main .overview-section::after {
     border-color: var(--border-hidden);
   }
-  html[data-layout="flat"] .workspace-shell > main :is(.board-status-panel, [data-ov-head]) {
+  .workspace-shell > main :is(.board-status-panel, [data-ov-head]) {
     border-bottom-color: var(--border);
   }
-  html[data-layout="flat"] .workspace-shell > main [data-split-strip] {
+  .workspace-shell > main [data-split-strip] {
     border-top-color: var(--border);
   }
-  html[data-layout="flat"] .workspace-shell > main .inbox-layout {
+  .workspace-shell > main .inbox-layout {
     gap: 0;
   }
   /* The Inbox keeps the 12px inside its two panes, so the hairline between
      them runs the sheet's full height. */
-  html[data-layout="flat"] .workspace-shell > main [data-inbox-list] {
+  .workspace-shell > main [data-inbox-list] {
     padding-top: var(--flat-view-top);
   }
   /* The pane beside the Inbox's list runs its full height, also while it
      only says that no message is open, so the hairline does. It drops its
      top and bottom borders, whose corners would dim the hairline's ends
      where they meet the sheet's line, and its padding keeps their 1px. */
-  html[data-layout="flat"] .workspace-shell > main .inbox-detail-frame {
+  .workspace-shell > main .inbox-detail-frame {
     align-self: stretch;
     padding-top: calc(var(--flat-view-top) + 1px);
     border-block-width: 0;
     border-left-color: var(--border);
   }
-  html[data-layout="flat"] .workspace-shell > main .inbox-note {
+  .workspace-shell > main .inbox-note {
     align-self: flex-start;
   }
 
@@ -392,21 +357,35 @@
      of the Roadmap's group rows. The sheet is the lanes' fill, so the
      Board's panel underlay paints nothing; its clipping still keeps cards
      out of a pinned band's corners. */
-  html[data-layout="flat"] .workspace-shell > main .board-panel-heading {
+  .workspace-shell > main .board-panel-heading {
     background: var(--roadmap-group);
   }
-  html[data-layout="flat"] .board-panel-material {
+  .board-panel-material {
     display: none;
   }
   /* When the Board's filters match nothing, its note sits right under the
      status row: the empty lane without a heading above it would be bare
      column rules, and it holds no card to drag. Without the note, as under
      Focus or while the Board loads, the empty columns stay. */
-  html[data-layout="flat"]
-    .workspace-shell
+  .workspace-shell
     > main
     [data-lane-grid]:has(> .board-empty-note)
     > .board-lane:not([data-swimlane-panel]) {
     display: none;
+  }
+}
+
+/* A row's "…" shows on the row under the pointer, with keyboard focus in
+   the row, while its menu is open and on the current row. Opacity alone
+   hides it, so Tab and a screen reader still reach it. A device that
+   cannot hover keeps it, and so does one with a touchscreen beside its
+   mouse or trackpad (hover looks at the main pointer only), where a
+   finger could otherwise open a menu it never saw. */
+@media (hover: hover) and (not (any-pointer: coarse)) {
+  html[data-layout="flat"]:where(:not([data-phone]))
+    .planner-sidebar
+    :is([data-project-row], [data-subproject-row]):not(:hover, :focus-within, [data-on])
+    [data-row-menu]:not([aria-expanded="true"]) {
+    opacity: 0;
   }
 }

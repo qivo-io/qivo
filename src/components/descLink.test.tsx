@@ -65,7 +65,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   document.body.innerHTML = ''
-  document.body.style.zoom = ''
+  document.body.style.removeProperty('--app-scale')
   vi.unstubAllGlobals()
 })
 
@@ -173,7 +173,7 @@ it('links a bold URL beside an existing link and keeps both destinations', async
 it('keeps the link popover aligned to the caret and within a scaled viewport', async () => {
   vi.stubGlobal('innerWidth', 1120)
   vi.stubGlobal('innerHeight', 640)
-  document.body.style.zoom = '0.8'
+  document.body.style.setProperty('--app-scale', '0.8')
   caretTop = 600
   const text = await editorWith('[Some words](https://example.com)')
   await act(async () => {

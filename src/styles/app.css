@@ -10,14 +10,11 @@
 @import "./glyphs.css";
 @import "./flat.css";
 
-/* Floating UI measures and places its outer boxes in viewport pixels.
-   Only their contents use the planner's scale. */
-[data-radix-popper-content-wrapper],
-.mention-positioner {
-  zoom: calc(1 / var(--app-scale, 1));
-}
-[data-radix-popper-content-wrapper] > *,
-.mention-positioner > .mentionpop {
+/* Floating UI infers the scrollbar width from the body and places its
+   outer boxes in viewport pixels. Keep both at the browser's scale. */
+body[data-planner] > :not([data-radix-popper-content-wrapper], .mention-positioner),
+body[data-planner] > [data-radix-popper-content-wrapper] > *,
+body[data-planner] > .mention-positioner > .mentionpop {
   zoom: var(--app-scale, 1);
 }
 

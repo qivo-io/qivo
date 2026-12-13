@@ -92,7 +92,7 @@
    Overview's and Settings' panels. Every line shares one grid (the arrow,
    the name, the lead, the star and menu), so the Project and Lead header,
    the rows and the expanded sub-projects line up. */
-@media (min-width: 1120px) {
+:where(:root:not([data-phone])) {
   .mobile-project-directory {
     padding: 0 20px 24px;
   }
@@ -208,17 +208,17 @@
   }
 }
 
-@media not all and (min-width: 1120px) {
-  :root {
+:where(:root[data-phone]) {
+  &:root {
     --ctl-xs: 44px;
     --ctl-sm: 44px;
     --ctl-md: 44px;
     --ctl-lg: 44px;
   }
   /* A 16px input avoids focus zoom in iOS while preserving desktop text scale. */
-  input:not([type="checkbox"]):not([type="radio"]),
-  textarea,
-  select,
+  & input:not([type="checkbox"]):not([type="radio"]),
+  & textarea,
+  & select,
   .ProseMirror {
     font-size: 16px;
   }

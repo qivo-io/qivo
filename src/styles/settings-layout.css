@@ -85,7 +85,7 @@
   scrollbar-gutter: stable;
   scroll-padding-block: 16px;
 }
-@media not all and (min-width: 1120px) {
+:where(:root[data-phone]) {
   .settings-main {
     padding-inline: 12px;
   }

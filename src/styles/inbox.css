@@ -71,7 +71,21 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
   background: transparent;
 }
 
-@media (min-width: 1120px) {
+:where(:root[data-phone]) {
+  .inbox-options-row > button {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 8px;
+  }
+  .inbox-bulk-actions button {
+    width: 44px;
+    height: 44px;
+  }
+  .inbox-message-open {
+    min-height: 44px;
+  }
+}
+:where(:root:not([data-phone])) {
   [data-workspace-bar="inbox"] > [data-filter-well] {
     padding: 5px 8px;
   }
@@ -185,7 +199,7 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
   border-bottom: 1px solid var(--border);
 }
 
-@media not all and (min-width: 1120px) {
+:where(:root[data-phone]) {
   .inbox-layout {
     flex-direction: column;
     padding: var(--mobile-content-inset) var(--mobile-content-inset) 12px;
@@ -223,11 +237,6 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
     grid-row: 1;
     margin-bottom: 0;
   }
-  .inbox-options-row > button {
-    min-width: 44px;
-    min-height: 44px;
-    padding-inline: 8px;
-  }
   .inbox-list-controls > .inbox-bulk-actions {
     grid-column: 1 / -1;
     grid-row: 2;
@@ -243,10 +252,6 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
     max-width: calc(100% - 104px);
     margin: 0;
     text-align: left;
-  }
-  .inbox-bulk-actions button {
-    width: 44px;
-    height: 44px;
   }
   .inbox-list-scroll {
     flex: 1;
@@ -266,9 +271,6 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
   }
   .inbox-message-list [data-message]:last-child {
     border-bottom: 0;
-  }
-  .inbox-message-open {
-    min-height: 44px;
   }
   .inbox-message-list [data-msg-title] {
     display: -webkit-box;
@@ -326,7 +328,7 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
   /* Over a photo the full-screen task supplies its own window glass. Keep
      its Inbox wrapper clear so it can sample the same photograph as other
      task windows. */
-  html[data-appearance][data-background-state="ready"]
+  &:is(html)[data-appearance][data-background-state="ready"]
     .inbox-layout[data-inbox-mobile-detail]
     > .inbox-detail-frame {
     background: transparent;
