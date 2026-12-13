@@ -424,6 +424,7 @@ describe('astToMd goldens', () => {
 
   it.each([
     ['Use C', '17 and C', '20'],
+    ['Compile C', '17 with clang', '-16'],
     ['C', '1 C', '20'],
     ['g', '- C', ''],
     ['Group C', ': QN-123 for team C', ''],
@@ -445,6 +446,25 @@ describe('astToMd goldens', () => {
     expect(roundTrip(saved)).toBe(saved)
     const literal: MdBlock[] = [{ t: 'p', children: [{ t: 'text', text: saved }] }]
     expect(parseMd(astToMd(literal))).toEqual(literal)
+  })
+
+  it('keeps the two underlined parts of a version pair on either side of plain text', () => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'text', text: 'Use C' },
+          { t: 'underline', children: [{ t: 'text', text: '17 (' }] },
+          { t: 'text', text: 'required' },
+          { t: 'underline', children: [{ t: 'text', text: ') and C' }] },
+          { t: 'text', text: '20' },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(saved).toBe('Use C++++17 (++required++) and C++20')
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
   })
 
   it.each([

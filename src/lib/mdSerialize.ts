@@ -26,6 +26,7 @@ import {
   type MdInline,
   type MdList,
   orderedListStart,
+  Scan,
 } from './md'
 
 const BOLD = 1,
@@ -341,7 +342,7 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
   }
   let out = ''
   let lineStart = true
-  let previous = ''
+  const underlines: [number, number][] = []
   for (let g = 0; g < groups.length; g++) {
     const { link, m, atoms: group } = groups[g]
     let open = ''
@@ -370,7 +371,8 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
       else inner += `![${sanitizeAlt(a.alt)}](${encodeDest(a.src)})`
       innerLineStart = false
     }
-    if (m === UNDERLINE && link === null && cppProse(previous, inner)) open = '++++'
+    if (m === UNDERLINE && link === null)
+      underlines.push([out.length, out.length + open.length + inner.length])
     let piece = open + inner + close
     if (link !== null) piece = `[${piece}](${encodeDest(link)})`
     // a trailing literal "!" would fuse with a following link's "[" into
@@ -385,10 +387,18 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
     )
       piece = `${piece.slice(0, -1)}\\${piece[piece.length - 1]}`
     out += piece
-    previous = piece
     lineStart = piece.endsWith('\n')
   }
-  return out
+  if (!underlines.length) return out
+  const tables = new Scan(out)
+  let start = 0
+  let saved = ''
+  for (const [at, end] of underlines) {
+    if (!cppProse(tables, at, end)) continue
+    saved += `${out.slice(start, at)}++`
+    start = at
+  }
+  return saved + out.slice(start)
 }
 
 function oneLine(nodes: MdInline[], trimEnd = false): string {

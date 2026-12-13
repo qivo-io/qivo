@@ -90,6 +90,8 @@ describe('parseInline', () => {
     'Support C++17/C++20',
     'Migrate C++/CLI code to C++',
     'Install g++-12 and g++-13',
+    'Compile C++17 with clang++',
+    'Compile C++17 with clang++-16',
     'C++/WinRT and C++/CX',
     'libstdc++-dev and libc++-dev',
     'I like C++. C++ is great',
@@ -107,6 +109,74 @@ describe('parseInline', () => {
   })
 
   it.each([
+    ['bold', '**'],
+    ['italic', '*'],
+    ['strike', '~~'],
+  ])('keeps %s on clang++ after C++17', (t, marker) => {
+    expect(parseInline(`Compile C++17 with ${marker}clang++${marker}`)).toEqual([
+      { t: 'text', text: 'Compile C++17 with ' },
+      { t, children: [{ t: 'text', text: 'clang++' }] },
+    ])
+  })
+
+  it.each([
+    ['Notepad++', 'bold', '**', '', ''],
+    ['i++ loop', 'bold', '**', 'Run ', ' now'],
+    ['x++', 'strike', '~~', 'a ', ' b'],
+  ])('keeps "%s" in %s inside an underline', (text, t, marker, before, after) => {
+    expect(parseInline(`++${before}${marker}${text}${marker}${after}++`)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          ...(before ? [{ t: 'text', text: before }] : []),
+          { t, children: [{ t: 'text', text }] },
+          ...(after ? [{ t: 'text', text: after }] : []),
+        ],
+      },
+    ])
+  })
+
+  it('keeps plus signs in two neighboring marks inside one underline', () => {
+    expect(parseInline('++Run **i++ loop** and ~~x++~~ now++')).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'Run ' },
+          { t: 'bold', children: [{ t: 'text', text: 'i++ loop' }] },
+          { t: 'text', text: ' and ' },
+          { t: 'strike', children: [{ t: 'text', text: 'x++' }] },
+          { t: 'text', text: ' now' },
+        ],
+      },
+    ])
+  })
+
+  it.each([
+    ['**', 'bold', 'Notepad++ editor'],
+    ['*', 'italic', 'i++'],
+    ['~~', 'strike', 'x++ loop'],
+  ])('keeps a complete %s mark after a compiler version', (marker, t, text) => {
+    expect(parseInline(`Use C++17 with ${marker}${text}${marker}`)).toEqual([
+      { t: 'text', text: 'Use C++17 with ' },
+      { t, children: [{ t: 'text', text }] },
+    ])
+  })
+
+  it.each([
+    ['(', ')'],
+    ['(', ') and C++20'],
+    ['(', ' for this build) and C++20'],
+    ['[', '] and C++20'],
+    ['“', '” and C++20'],
+  ])('underlines only required in "Use C++17 %s++required++%s"', (before, after) => {
+    expect(parseInline(`Use C++17 ${before}++required++${after}`)).toEqual([
+      { t: 'text', text: `Use C++17 ${before}` },
+      { t: 'underline', children: [{ t: 'text', text: 'required' }] },
+      { t: 'text', text: after },
+    ])
+  })
+
+  it.each([
     ['5*3', ' equals 15, and 2*4 = 8'],
     ['5*C', ' equals 15, and 2*4 = 8'],
     ['Do not delete *.log files', ' in /var/*/logs'],
@@ -116,6 +186,14 @@ describe('parseInline', () => {
     expect(parseInline(`++${text}++${rest}`)).toEqual([
       { t: 'underline', children: [{ t: 'text', text }] },
       { t: 'text', text: rest },
+    ])
+  })
+
+  it('keeps a second underline separate after a formula with two multiplication signs', () => {
+    expect(parseInline('++5*C++ equals 15, and 2*4 = 8,++later++')).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: '5*C' }] },
+      { t: 'text', text: ' equals 15, and 2*4 = 8,' },
+      { t: 'underline', children: [{ t: 'text', text: 'later' }] },
     ])
   })
 

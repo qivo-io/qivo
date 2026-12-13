@@ -194,7 +194,7 @@ export class Scan {
     return this.inLabel ? -1 : this.find(from, '++', 'address')
   }
 
-  underline(from: number, mode: 'underline' | 'skipCpp' | 'url' = 'underline'): number {
+  underline(from: number, mode: 'underline' | 'skipCpp' | 'skipMarks' = 'underline'): number {
     return this.find(from, '++', mode)
   }
 
@@ -209,7 +209,7 @@ export class Scan {
   private find(
     from: number,
     marker: string,
-    mode: 'close' | 'underline' | 'skipCpp' | 'address' | 'url',
+    mode: 'close' | 'underline' | 'skipCpp' | 'address' | 'skipMarks',
   ) {
     const key = mode === 'close' ? marker : mode
     let known = this.closers.get(key)
@@ -224,7 +224,7 @@ export class Scan {
     while (known[i] === -2) {
       if (mode !== 'close' && '*~'.includes(this.src[i])) {
         const span = markAt(this, i)
-        if (span && (mode === 'url' || this.insideUnderline(i, span.end))) {
+        if (span && (mode === 'skipMarks' || this.insideUnderline(i, span.end))) {
           path.push(i)
           i = span.end
           continue
@@ -266,27 +266,35 @@ export class Scan {
   private insideUnderline(start: number, end: number) {
     const closer = this.close(start, '++')
     if (closer < 0 || closer >= end) return true
-    if (!cppName(this.src, closer)) return false
-    const later = this.close(end, '++')
-    return later >= 0 && !/\s/.test(this.src[later - 1])
+    const later = this.underline(end, 'skipMarks')
+    if (later < 0 || /\s/.test(this.src[later - 1])) return false
+    // A separate underline after a formula or glob cannot supply its closer.
+    if (later === end) return true
+    const next = pairedClose(this, later + 2, '++', true)
+    return next < 0 || (next === later + 3 && /\p{P}/u.test(this.src[later + 2]))
   }
 }
 
-const CPP_NAME = /(?<=\b(?:[cg]|lib(?:std)?c))/iy
+const CPP_NAME = /(?<=\b(?:[cg]|clang|lib(?:std)?c))/iy
 const CPP_CONTINUATION = /[\d-]|abi\b/iy
+const CPP_PROSE_START = /(?![!@]?\[|[*\\])(?:\d|\p{Lu}|\p{P}|abi\b|fs\b)/uy
 
 function cppName(src: string, at: number) {
   CPP_NAME.lastIndex = at
   return CPP_NAME.test(src)
 }
 
-export function cppProse(before: string, inner: string, at = before.length) {
+function cppStart(src: string, at: number, from = at + 2) {
+  CPP_PROSE_START.lastIndex = from
+  return cppName(src, at) && CPP_PROSE_START.test(src)
+}
+
+export function cppProse(tables: Scan, at: number, end: number, from = at + 2) {
+  const { src } = tables
+  if (!cppStart(src, at, from)) return false
   return (
-    cppName(before, at) &&
-    cppName(inner, inner.length) &&
-    /\W/.test(inner) &&
-    !/^(?:[!@]?\[|[*\\])/.test(inner) &&
-    /^(?:\d|\p{Lu}|\p{P}|abi\b|fs\b)/u.test(inner)
+    (cppName(src, end) && /\W/.test(src.slice(from, end))) ||
+    (/[\p{P}~]/u.test(src[end - 1]) && pairedClose(tables, end + 2, '++', true) >= 0)
   )
 }
 
@@ -299,10 +307,10 @@ function cppSuffix(src: string, at: number, closer?: number) {
   )
 }
 
-function pairedClose(tables: Scan, from: number, marker: string, inUrl = false) {
+function pairedClose(tables: Scan, from: number, marker: string, skipMarks = false) {
   const end =
     marker === '++'
-      ? tables.underline(from, inUrl ? 'url' : 'underline')
+      ? tables.underline(from, skipMarks ? 'skipMarks' : 'underline')
       : tables.close(from, marker)
   return end > from && !/\s/.test(tables.src[from]) && !/\s/.test(tables.src[end - 1]) ? end : -1
 }
@@ -313,8 +321,9 @@ function cppUnderline(tables: Scan, at: number) {
   const from = at + 4
   const end = pairedClose(tables, from, '++')
   if (end < 0) return null
-  const inner = src.slice(from, end)
-  return cppProse(src, inner, at) ? { t: 'underline' as const, inner, end: end + 2 } : null
+  return cppProse(tables, at, end, from)
+    ? { t: 'underline' as const, inner: src.slice(from, end), end: end + 2 }
+    : null
 }
 
 function underlineClose(tables: Scan, at: number, end: number) {
@@ -340,13 +349,19 @@ function markAt(tables: Scan, at: number, inUrl = false) {
     if (t === 'underline' && !inUrl && src.startsWith('++++', at)) return cppUnderline(tables, at)
     const from = at + marker.length
     if (marker === '***' && src[from] === '*') continue
-    let end = pairedClose(tables, from, marker, inUrl)
+    const skipMarks = inUrl || (t === 'underline' && cppStart(src, at))
+    let end = pairedClose(tables, from, marker, skipMarks)
     if (end < 0) continue
     if (t === 'underline') end = underlineClose(tables, at, end)
     const inner = src.slice(from, end)
-    if (t === 'underline' && cppSuffix(src, at, end)) {
-      if (cppProse(src, inner, at)) continue
-      if (/\s/.test(inner) && (inUrl || tables.addressBeforeUnderline(from) >= 0)) continue
+    if (t === 'underline') {
+      if (cppProse(tables, at, end)) continue
+      if (
+        cppSuffix(src, at, end) &&
+        /\s/.test(inner) &&
+        (inUrl || tables.addressBeforeUnderline(from) >= 0)
+      )
+        continue
     }
     return { t, inner, end: end + marker.length }
   }

@@ -2446,12 +2446,13 @@ before the underline or use an explicit link, as in
 distinguishes a final `++` in an address from the end of an underline,
 as in `++See [C++](https://example.org/c++) for details++`.
 Qivo reads `Use C++17 and C++20` and `C++17/C++20` as ordinary text.
+In `Use C++17 (++required++) and C++20`, only “required” is underlined.
 If two pairs of plus signs could look like an underline, escape both
 pairs in Markdown, as in `C\+\+17 and C\+\+20`.
-When an underline would look like two C++ names, Qivo saves it with
-four opening plus signs. For example, `C++++17 and C++20` displays
-`C17 and C20` with “17 and C” underlined. Preserve this spelling
-when editing the returned Markdown.
+When an underline could be mistaken for part of a compiler name or
+version, Qivo can save it with four opening plus signs. For example,
+`C++++17 and C++20` displays `C17 and C20` with “17 and C” underlined.
+Preserve this spelling when editing the returned Markdown.
 To keep paired formatting characters in the address, use an explicit link
 such as `[Logs](https://logs.example/search?q=*timeout*)`.
 Outside code, `\<` in Markdown displays a literal `<`. Use inline code for
