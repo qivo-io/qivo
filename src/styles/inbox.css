@@ -119,6 +119,9 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
     flex: 1;
     padding-top: 12px;
   }
+  .inbox-message-list > .inbox-page-fold {
+    padding-inline: 20px;
+  }
   .inbox-row-kind {
     display: inline-block;
     position: absolute;

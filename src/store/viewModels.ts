@@ -533,6 +533,7 @@ export const shapeInboxRow = (row: InboxPageRow) => ({
   kind: row.latest.kind,
   kinds: row.kinds,
   ts: Date.parse(row.sort_at),
+  latestTs: Date.parse(row.latest_at),
   unreadCount: row.unread_count,
   count: row.count,
   dropped: row.dropped,
@@ -558,19 +559,22 @@ export function lastMessageMatches(row: InboxRowVM, search: string) {
   )
 }
 
-/** Only removal drops a cached row. A later write can make a filtered
-    row visible again before the page refreshes. */
+/** Keep filtered rows for later writes. Snoozing clears a previous wake,
+    so a row ordered by that wake needs a new page to place it. */
 export function markedRow(row: InboxRowVM, mark: InboxMark): InboxRowVM | null {
   if (mark.through !== row.through) return row
   if (mark.revision !== undefined && mark.revision !== row.revision) return row
   if (mark.removed) return null
+  if (mark.settled && mark.snoozedUntil && row.ts !== row.latestTs) return null
   let next = row
   if (mark.read === true) {
     next = { ...next, read: true, unreadCount: 0 }
     if (mark.settled) next = { ...next, count: 1, kinds: [row.kind], dropped: 0 }
   }
-  if (mark.read === false || mark.snoozedUntil !== undefined)
-    next = { ...next, read: false, unreadCount: Math.max(next.count, 1) }
+  if (mark.read === false || mark.snoozedUntil !== undefined) {
+    const reopened = next.unreadCount < next.count ? next.latest.dropped : 0
+    next = { ...next, read: false, unreadCount: next.count, dropped: next.dropped + reopened }
+  }
   if (mark.snoozedUntil !== undefined)
     next = {
       ...next,

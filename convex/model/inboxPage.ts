@@ -577,6 +577,7 @@ export type InboxRow = {
     id: string
     kind: MessageKind
     detail: string
+    dropped: number
     actor_id: string | null
     /** null where Qivo cannot name the actor, which the line writes as
      * "Someone" */
@@ -659,6 +660,7 @@ async function inboxRow(ctx: QueryCtx, group: InboxGroup, guard: ReadGuard): Pro
       id: latest.id,
       kind: latest.kind,
       detail: latest.detail,
+      dropped: latest.dropped ?? 0,
       actor_id: latest.actor_id ?? null,
       actor_name: group.actor_name,
     },

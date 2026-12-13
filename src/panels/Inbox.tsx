@@ -224,6 +224,7 @@ function remaining(until: number, now: number) {
 }
 
 function MessageRow({
+  ref,
   reminderAt,
   row,
   selected,
@@ -231,6 +232,7 @@ function MessageRow({
   onSelect,
   onMenu,
 }: {
+  ref: React.Ref<HTMLDivElement>
   reminderAt?: number
   row: InboxRowVM
   selected: boolean
@@ -246,6 +248,7 @@ function MessageRow({
   const places = row.parent ? [row.parent, row.project] : [row.project]
   return (
     <div
+      ref={ref}
       data-message={row.uuid}
       data-message-org={row.org}
       data-message-key={row.key}
@@ -460,7 +463,7 @@ function useInboxRows({ rows, current }: InboxList, other: InboxList) {
   const base = !current && saved?.source === rows ? saved.rows : shaped
   const apply = (cached: InboxRowVM, settledOnly: boolean) => {
     const live = latest.get(cached.key)
-    if (live && live.through !== cached.through) return []
+    if (live && (live.through !== cached.through || live.ts !== cached.ts)) return []
     const row = live ?? cached
     const mark = marks.get(row.key)
     if (!mark || ((current || live) && mark.settled) || (settledOnly && !mark.settled)) return row
@@ -669,15 +672,16 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     () =>
       searchRef.current ?? listScrollRef.current?.querySelector<HTMLElement>('[data-inbox-empty]'),
   )
-  const failureRef = useCallback((element: HTMLDivElement | null) => {
+  const focusSearchOnRemoval = useCallback((element: HTMLDivElement | null) => {
     if (!element) return
     return () => {
-      if (element.contains(document.activeElement)) searchRef.current?.focus()
+      if (element.contains(document.activeElement) && !element.closest(OUT_OF_USE))
+        searchRef.current?.focus()
     }
   }, [])
   const pageFooter = (
     <div
-      ref={showFailure ? failureRef : undefined}
+      ref={focusSearchOnRemoval}
       data-inbox-empty={emptyEnd ? '' : undefined}
       tabIndex={emptyEnd ? -1 : undefined}
       className="inbox-page-fold [padding:4px_10px_10px] outline-none"
@@ -1282,6 +1286,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           {rows.map((row) => (
             <MessageRow
               key={row.key}
+              ref={focusSearchOnRemoval}
               row={row}
               selected={lit(row)}
               menuOpen={menu?.row?.key === row.key}
@@ -1321,6 +1326,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                 {sleeping.map((row) => (
                   <MessageRow
                     key={row.key}
+                    ref={focusSearchOnRemoval}
                     row={row}
                     reminderAt={now}
                     selected={lit(row)}

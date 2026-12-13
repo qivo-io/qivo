@@ -1489,6 +1489,7 @@ describe('the rows', () => {
     expect(row(trimmed.id)).toMatchObject({
       unread_count: ITEM_UNREAD_CAP,
       dropped: 3,
+      latest: { dropped: 3 },
       count: ITEM_UNREAD_CAP,
       latest_at: at(10 + ITEM_UNREAD_CAP + 1),
     })

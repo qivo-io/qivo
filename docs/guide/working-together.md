@@ -457,7 +457,8 @@ phone, open the filter menu and choose **Show snoozed**.
 Opening a snoozed row leaves it unread. Choose **Unsnooze** in **Message
 actions** to end the snooze immediately. The notification returns unread
 and appears on the page where it matches your search, filters and sort
-order. If the desktop list can't refresh, choose **Try again** above
+order. If the desktop list can't refresh, a notification that belongs
+in a different position may stay out of view. Choose **Try again** above
 **Snoozed** to load the latest messages.
 
 If you leave the notification snoozed, it returns unread at the chosen

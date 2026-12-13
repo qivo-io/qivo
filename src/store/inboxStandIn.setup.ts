@@ -301,6 +301,7 @@ export type PageRow = {
     id: string
     kind: Message['kind']
     detail: string
+    dropped: number
     actor_id: string | null
     actor_name: string | null
   }
@@ -549,6 +550,7 @@ export function inboxPageStandIn(
         id: latest.id,
         kind: latest.kind,
         detail: latest.detail,
+        dropped: latest.dropped ?? 0,
         actor_id: latest.actor_id ?? null,
         actor_name: actorName,
       },

@@ -190,6 +190,7 @@ function serverWrite(name: string, args: Record<string, unknown>) {
       ...m,
       read_at: undefined,
       snoozed_until: (args.until as string | null) ?? undefined,
+      woke_at: args.until === null ? m.woke_at : undefined,
     }))
   else if (name === 'messages:markAllRead') {
     snap.messages = snap.messages.map((m) =>
@@ -706,6 +707,20 @@ describe("the Inbox page's notes", { timeout: 30_000 }, () => {
     expect(container.textContent).not.toContain('No messages yet.')
   })
 
+  it('keeps focus in Inbox when Retry fails while messages are being prepared', async () => {
+    await openInbox(() => {})
+    await act(async () => double.live?.forceInbox('notReady', 'inbox:page'))
+    await until(() => expect(fold()?.dataset.inboxPageEnd).toBe('held'))
+    await act(async () => double.live?.forceInbox('loading', 'inbox:page'))
+    const retry = button('[data-inbox-page-end] [data-page-retry]')
+    retry?.focus()
+    expect(document.activeElement).toBe(retry)
+    await press(retry)
+    await act(async () => double.live?.forceInbox('failedMain', 'inbox:page'))
+    await until(() => expect(fold()?.dataset.inboxPageEnd).toBe('failed'))
+    expect(document.activeElement).toBe(container.querySelector('[data-inbox-search]'))
+  })
+
   it('says a stop that cannot say how far it looked, and a page that cannot move on with Retry', async () => {
     await forced('blind')
     await until(() =>
@@ -779,6 +794,13 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
       group(n, 'firmware', { message: n === 2 ? { read_at: minute(-1) } : {} })
   }
   const row = (uuid: string) => container.querySelector<HTMLElement>(`[data-message="${uuid}"]`)
+
+  async function failMainRefresh() {
+    await setVisibility('hidden')
+    await act(async () => double.live?.forceInbox('failedMain', 'inbox:page'))
+    await setVisibility('visible')
+    expect(fold()?.dataset.inboxPageEnd).toBe('failed')
+  }
 
   it('reads, unreads, removes and snoozes the row’s item by its organization, task and cutoff, at once', async () => {
     await openInbox(five)
@@ -938,10 +960,7 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     })
     await press(button('[data-inbox-snoozed]'))
     await until(() => expect(titles()).toEqual(['Task 1']))
-    await setVisibility('hidden')
-    await act(async () => double.live?.forceInbox('failedMain', 'inbox:page'))
-    await setVisibility('visible')
-    expect(fold()?.dataset.inboxPageEnd).toBe('failed')
+    await failMainRefresh()
     await rowMenu(key('task-a-0001'))
     await press(document.querySelector('[data-msg-snooze-go]'))
     await until(() => expect(row('task-a-0001')?.closest('[data-snoozed-list]')).toBeTruthy())
@@ -954,6 +973,75 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     expect(fold()?.dataset.inboxPageEnd).toBe('failed')
   })
 
+  it('waits for a refresh when Unsnooze changes the position of a previously woken row', async () => {
+    await openInbox(() => {
+      project('work', 'Work')
+      group(1440, 'work', { title: 'Review drawings', message: { woke_at: minute(1) } })
+      group(30, 'work', { title: 'Check parts' })
+    })
+    await press(button('[data-inbox-snoozed]'))
+    await until(() => expect(titles()).toEqual(['Review drawings', 'Check parts']))
+    await failMainRefresh()
+    await rowMenu(key('task-a-1440'))
+    await press(document.querySelector('[data-msg-snooze-go]'))
+    expect(row('task-a-1440')?.closest('[data-snoozed-list]')).toBeTruthy()
+    await rowMenu(key('task-a-1440'))
+    await press(document.querySelector('[data-msg-menu-unsnooze]'))
+    expect(fold()?.dataset.inboxPageEnd).toBe('failed')
+    expect(titles()).toEqual(['Check parts'])
+    await act(async () => double.live?.forceInbox(null))
+    await until(() => expect(titles()).toEqual(['Check parts', 'Review drawings']))
+  })
+
+  it('keeps focus in Inbox when a confirmed read removes the only mention after a failed refresh', async () => {
+    await openInbox(() => {
+      project('work', 'Work')
+      group(2, 'work', { message: { kind: 'mention', detail: 'Mentioned you in a comment' } })
+      snap.messages.push({
+        ...snap.messages[0],
+        id: 'reply',
+        kind: 'comment',
+        detail: 'New comment',
+        created_at: minute(1),
+      })
+    })
+    await press(item('Changes'))
+    await press(item('Comment'))
+    expect(lastAsk()).toMatchObject({ kinds: ['mention'], unread_only: false })
+    await failMainRefresh()
+    holding = true
+    const actions = button('.inbox-message-actions')
+    actions?.focus()
+    await press(actions)
+    const read = item('Mark as read')
+    read?.focus()
+    await press(read)
+    expect(row('task-a-0002')?.hasAttribute('data-unread')).toBe(false)
+    expect(document.activeElement?.closest('[data-message]')).toBe(row('task-a-0002'))
+    await act(async () => held.at(-1)?.answer())
+    await settle()
+    expect(titles()).toEqual([])
+    expect(document.activeElement).toBe(container.querySelector('[data-inbox-search]'))
+  })
+
+  it('restores only the latest message’s dropped updates on Mark as unread after a failed refresh', async () => {
+    await openInbox(() => {
+      project('work', 'Work')
+      group(2, 'work', { message: { dropped: 4 } })
+      snap.messages.push({ ...snap.messages[0], id: 'reply', created_at: minute(1), dropped: 2 })
+    })
+    await failMainRefresh()
+    const dropped = () => container.querySelector('[data-msg-dropped]')?.textContent
+    expect(dropped()).toBe('6 earlier updates on this task are not listed')
+    await rowMenu(key('task-a-0002'))
+    await press(item('Mark as read'))
+    expect(dropped()).toBeUndefined()
+    await rowMenu(key('task-a-0002'))
+    await press(item('Mark as unread'))
+    expect(row('task-a-0002')?.dataset.count).toBe('1')
+    expect(dropped()).toBe('2 earlier updates on this task are not listed')
+  })
+
   it('retries a failed page after waking a notification snoozed before opening Inbox', async () => {
     await openInbox(() => {
       project('work', 'Work')
@@ -961,9 +1049,7 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
       group(2, 'work')
     })
     await press(button('[data-inbox-snoozed]'))
-    await setVisibility('hidden')
-    await act(async () => double.live?.forceInbox('failedMain', 'inbox:page'))
-    await setVisibility('visible')
+    await failMainRefresh()
     const reads = () => pageWatches.filter((w) => !w.args.snoozed_only).length
     const before = reads()
     holding = true
@@ -1002,9 +1088,7 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
         await press(item(filter === 'Mentions' ? 'Comment' : 'Mentions'))
       }
       await press(button('[data-inbox-snoozed]'))
-      await setVisibility('hidden')
-      await act(async () => double.live?.forceInbox('failedMain', 'inbox:page'))
-      await setVisibility('visible')
+      await failMainRefresh()
       expect(row('task-a-0001')?.dataset.count).toBe('2')
       await rowMenu(key('task-a-0001'))
       await press(document.querySelector('[data-msg-snooze-go]'))
