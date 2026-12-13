@@ -103,6 +103,49 @@ describe('parseInline', () => {
     ])
   })
 
+  it.each([
+    ['**', 'bold', 'Q&A notes'],
+    ['**', 'bold', 'API/SDK summary'],
+    ['~~', 'strike', '#12 and #13'],
+    ['**', 'bold', '2026: Q1 plan'],
+    ['*', 'italic', ', the draft'],
+  ])('ends the URL before %s marks for %s text "%s"', (marker, t, text) => {
+    const url = 'https://example.org/ref'
+    expect(parseInline(`${url}${marker}${text}${marker}`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t, children: [{ t: 'text', text }] },
+    ])
+  })
+
+  it.each([
+    ['C++: ', 'https://example.org/c++/ref?lang=c++', ' and C++ notes'],
+    ['(C++) ', 'https://example.org/c++/ref', ', see also C++ notes'],
+    ['(', 'https://example.org/c++', ') and C++'],
+    ['Docs: ', 'https://example.org/c++20', ' and C++ notes'],
+    ['See ', 'https://example.org/libc++abi', ' and libc++ docs'],
+    ['', 'https://www.google.com/search?q=c++20+modules', ' for C++ notes'],
+  ])('keeps plus signs literal in "%s%s%s"', (before, url, after) => {
+    expect(parseInline(before + url + after)).toEqual([
+      ...(before ? [{ t: 'text', text: before }] : []),
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t: 'text', text: after },
+    ])
+  })
+
+  it('distinguishes plus signs in a URL from underline around it or next to it', () => {
+    const url = 'https://example.org/c++/ref'
+    const link = { t: 'link', href: url, children: [{ t: 'text', text: url }] }
+    expect(parseInline(`See++${url}++now ${url}++note++ ++more words++`)).toEqual([
+      { t: 'text', text: 'See' },
+      { t: 'underline', children: [link] },
+      { t: 'text', text: 'now ' },
+      link,
+      { t: 'underline', children: [{ t: 'text', text: 'note' }] },
+      { t: 'text', text: ' ' },
+      { t: 'underline', children: [{ t: 'text', text: 'more words' }] },
+    ])
+  })
+
   it('never autolinks inside a link label (links cannot nest)', () => {
     expect(parseInline('[https://a.io](https://b.io)')).toEqual([
       { t: 'link', href: 'https://b.io', children: [{ t: 'text', text: 'https://a.io' }] },

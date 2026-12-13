@@ -3674,9 +3674,11 @@ and, by default, fenced code blocks. A task ID such as `QN-123` in text
 links to that task in the same organization. It creates no dependency.
 Web addresses starting with `https://` or `http://` become links. The link
 includes paired parentheses, paths such as `/c++/ref` and query parameters
-such as `?filter[status]=open`. Inline code and emphasis can follow the
-address without a space. To keep paired formatting characters in the
-address, use an explicit link such as `[Logs](https://logs.example/search?q=*timeout*)`.
+such as `?filter[status]=open`. Bold, italic, strikethrough and inline code
+can follow an address without a space. Leave a space before an underlined
+phrase so Qivo can tell its `++` marker apart from plus signs in the address.
+To keep paired formatting characters in the address, use an explicit link
+such as `[Logs](https://logs.example/search?q=*timeout*)`.
 Outside code, `\<` in Markdown displays a literal `<`. Use inline code for
 paths such as `C:\Users\<name>\AppData` to keep every backslash visible.
 

@@ -19,7 +19,7 @@
    shapes the parser's greedy left-to-right scan reads back correctly.
    ========================================================================= */
 
-import { type MdBlock, type MdInline, type MdList, orderedListStart } from './md'
+import { type MdBlock, type MdInline, type MdList, orderedListStart, parseInline } from './md'
 
 const BOLD = 1,
   ITALIC = 2,
@@ -188,8 +188,20 @@ function canonicalAtoms(nodes: MdInline[], ctx: 'p' | 'quote' | 'line'): Atom[] 
     let j = i
     while (j < atoms.length && atoms[j].link === link && atoms[j].m === m) j++
     const group = atoms.slice(i, j)
+    const last = group.at(-1)
+    const next = atoms[j]
     if (m) trimGroup(group, trimmed)
-    else trimmed.push(...group)
+    else if (
+      link === null &&
+      next?.link === null &&
+      next.m & UNDERLINE &&
+      last?.k === 'text' &&
+      last.text.includes('http')
+    ) {
+      // Resolve bare links before the following ++ can become part of the address.
+      trimmed.push(...group.slice(0, -1))
+      flatten(parseInline(escapeText(last.text, false, false)), null, 0, trimmed)
+    } else trimmed.push(...group)
     i = j
   }
   return mergeText(trimmed)

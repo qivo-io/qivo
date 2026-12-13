@@ -101,7 +101,10 @@ export class Scan {
   private runClose?: Int32Array
   private closers = new Map<string, Int32Array>()
 
-  constructor(readonly src: string) {}
+  constructor(
+    readonly src: string,
+    private readonly inLabel = false,
+  ) {}
 
   /** The `[label](dest)` whose opening bracket is at `at`, or null. Inside
       it a backslash escapes any character and a line break ends it; the
@@ -190,20 +193,48 @@ export class Scan {
   /** The first `marker` from `from`, skipping backslash escapes, complete
       code spans, and link/image constructs — the same atoms the main scan
       consumes — so a delimiter inside them ("**a\***", "**`a**b`**") never
-      closes an outer mark. Returns -1 when no closer exists. Every index
-      the search passes keeps its answer, so no index is walked twice for
-      one marker. */
+      closes an outer mark. A ++ attached to a word cannot reach across
+      prose into a URL. An underline wrapping a URL can close at its end.
+      Cache each search separately because these two openers can disagree
+      about the same suffix. Returns -1 when no closer exists. */
   close(from: number, marker: string): number {
-    let known = this.closers.get(marker)
+    const underline = marker === '++' && !this.inLabel
+    const attached =
+      underline && from > marker.length && /\w/.test(this.src[from - marker.length - 1])
+    const key = attached ? 'attached++' : marker
+    let known = this.closers.get(key)
     if (known === undefined) {
       // -2: not known yet; the end of the text has no closer
       known = new Int32Array(this.src.length + 1).fill(-2)
       known[this.src.length] = -1
-      this.closers.set(marker, known)
+      this.closers.set(key, known)
     }
     const path: number[] = []
     let i = from
     while (known[i] === -2) {
+      if (underline && this.src[i] === 'h') {
+        const url = autoLinkAt(this.src, i, this, true)
+        if (url) {
+          if (attached && i !== from) {
+            known[i] = -1
+            break
+          }
+          const closer = url.lastIndexOf('++')
+          if (
+            closer >= 0 &&
+            (url.endsWith('++') || (i === from && WORD.test(url.slice(closer + 2))))
+          ) {
+            this.escaped ??= escapes(this.src)
+            if (!this.escaped[i + closer]) {
+              known[i] = i + closer
+              break
+            }
+          }
+          path.push(i)
+          i += url.length
+          continue
+        }
+      }
       if (marker === '</summary>' && this.src[i] === '<') {
         const tag = this.src.slice(i, i + marker.length).toLowerCase()
         if (tag.startsWith('<details>') || tag === '</details>') {
@@ -234,22 +265,21 @@ function markAt(tables: Scan, at: number) {
     if (marker === '***' && src[from] === '*') continue
     const end = tables.close(from, marker)
     if (end <= from || /\s/.test(src[from]) || /\s/.test(src[end - 1])) continue
-    return { t, from, inner: src.slice(from, end), end: end + marker.length }
+    return { t, inner: src.slice(from, end), end: end + marker.length }
   }
   return null
 }
 
 const QUERY_BRACKETS = /\\?\[[^\s<>"'[\]()]*\]/y
+const WORD = /^[\p{L}\p{M}\p{N}_-]+$/u
+const ADJACENT_UNDERLINE = /\+\+[\p{L}\p{M}\p{N}_-]+\+\+/uy
 
-function continuesUrl(before: string, inner: string) {
-  const space = inner.search(/\s/)
-  if (space < 0) return false
-  const first = inner.slice(0, space)
-  if (/[/?#&=]/.test(first)) return true
-  return /\w/.test(before) && (/^[.,;:!%-]/.test(first) || /^\d+[.,;:!]$/.test(first))
-}
-
-export function autoLinkAt(src: string, start: number, markdown?: Scan): string | null {
+export function autoLinkAt(
+  src: string,
+  start: number,
+  markdown?: Scan,
+  underlined = false,
+): string | null {
   if (!src.startsWith('http://', start) && !src.startsWith('https://', start)) return null
   if (start > 0 && /\w/.test(src[start - 1])) return null
   let end = start
@@ -273,13 +303,12 @@ export function autoLinkAt(src: string, start: number, markdown?: Scan): string 
       continue
     }
     if (markdown && c === '`' && markdown.code(i)[0] !== null) break
-    if (markdown && '*~+'.includes(c)) {
-      const mark = markAt(markdown, i)
-      if (mark) {
-        if (!continuesUrl(src[i - 1], mark.inner)) break
-        end = mark.from
-        i = end - 1
-        continue
+    if (markdown && '*~'.includes(c) && markAt(markdown, i)) break
+    if (markdown && c === '+') {
+      ADJACENT_UNDERLINE.lastIndex = i
+      if (ADJACENT_UNDERLINE.test(src)) {
+        if (underlined && !src.startsWith('++', i - 2)) end = ADJACENT_UNDERLINE.lastIndex
+        break
       }
     }
     if (c === '(') depth++
@@ -297,7 +326,7 @@ export const MAX_DEPTH = 12
 
 export function parseInline(src: string, depth = 0, inLabel = false): MdInline[] {
   if (depth > MAX_DEPTH) return src ? [{ t: 'text', text: src }] : []
-  const tables = new Scan(src)
+  const tables = new Scan(src, inLabel)
   const out: MdInline[] = []
   let text = ''
   const flush = () => {

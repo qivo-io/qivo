@@ -353,6 +353,22 @@ describe('astToMd goldens', () => {
     )
   })
 
+  it('saves an unmarked address separately from the underlined phrase beside it', () => {
+    const url = 'https://a.io/report'
+    const underline: MdInline = { t: 'underline', children: [{ t: 'text', text: 'Q&A notes' }] }
+    const saved = astToMd([{ t: 'p', children: [{ t: 'text', text: `See ${url}` }, underline] }])
+    expect(parseMd(saved)).toEqual([
+      {
+        t: 'p',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          underline,
+        ],
+      },
+    ])
+  })
+
   it.each([
     ['https://a.io/items?filter[status]=open', 'https://a.io/items?filter[status]=open'],
     ['https://a.io/Plan_(2026)/items?q=*', 'https://a.io/Plan_%282026%29/items?q=*'],
