@@ -8608,7 +8608,7 @@ async function hiddenTaskWindowCheck() {
         ? after.answer.unread_more
         : after.answer.unread_count === before.answer.unread_count + 1 ||
           (before.answer.unread_count === 99 && after.answer.unread_more)
-    let mentioned = false
+    let mentionAttempted = false
     let failed = false
     app.on('websocket', record)
     try {
@@ -8629,10 +8629,10 @@ async function hiddenTaskWindowCheck() {
         ),
         `the hidden page kept the window's reads: ${JSON.stringify(changed('remove', hiddenAt))}`,
       )
+      mentionAttempted = true
       const comment = await restOk(s, 'POST', `/tasks/${t0.key}/comments`, {
         body: `${run.tag} hidden window for @[${nora.name}](user:${nora.id})`,
       })
-      mentioned = true
       let after = null
       expect(
         await until(async () => {
@@ -8682,7 +8682,7 @@ async function hiddenTaskWindowCheck() {
     } finally {
       app.off('websocket', record)
       await setHidden(false).catch(() => {})
-      if (mentioned)
+      if (mentionAttempted)
         await removeInboxRow(app, t0).catch((error) => {
           if (!failed) throw error
           say('NOTE', HIDDEN_TASK_WINDOW_STEP, `Inbox cleanup failed: ${describe(error)}`)

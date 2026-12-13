@@ -19,10 +19,9 @@ import type { Row } from '../store/rows'
    the page's cursors with only the page on screen held, and notes that
    say only what the answer says. Row actions name their item by
    organization and task with the row's cutoff and show at once through
-   the store's marks, which end once a current answer holds the write, or
-   once an Inbox mounts afresh for a write settled while none showed. The
-   server here answers a write after it sent the page the write changed,
-   as Convex does, unless a case holds the write. Each case raises at most
+   the store's marks. Unless a case holds a write, the server sends the
+   updated page before it confirms the write, as Convex does.
+   Each case raises at most
    one figure to its design size. An everyday Inbox is 60 groups over 3
    sub-projects, and the figures are one sub-project's 300 open and 150
    Done tasks and one project's 800 open and 200 Done tasks over 3
@@ -952,6 +951,16 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     await settle()
     expect(titles()).toEqual(['Task 1'])
     expect(rows()[0].hasAttribute('data-unread')).toBe(false)
+    await press(remove)
+    expect(titles()).toEqual([])
+    await press(button('[data-inbox-undo]'))
+    expect(titles()).toEqual(['Task 1'])
+    expect(rows()[0].hasAttribute('data-snoozed')).toBe(false)
+    await press(button('[data-inbox-actions]'))
+    await press(document.querySelector('[data-displayed-action="remove"]'))
+    await press(button('[data-inbox-save]'))
+    await until(() => expect(store.P.inboxBulk?.state).toBe('finished'))
+    expect(titles()).toEqual([])
   })
 
   it('starts the next page of Snoozed at the focused first row', async () => {

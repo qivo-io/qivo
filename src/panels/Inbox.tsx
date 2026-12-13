@@ -437,6 +437,30 @@ function usePageScroll(starts: readonly (string | null)[]) {
   return list
 }
 
+function useInboxRows(
+  { rows, current }: { rows: readonly InboxPageRow[]; current: boolean },
+  { unreadOnly, showSnoozed }: Pick<InboxFilters, 'unreadOnly' | 'showSnoozed'>,
+) {
+  const marks = P.inboxMarks
+  const shaped = useMemo(() => rows.map(shapeInboxRow), [rows])
+  const [saved, setSaved] = useState<{
+    source: readonly InboxPageRow[]
+    rows: InboxRowVM[]
+  } | null>(null)
+  const base = !current && saved?.source === rows ? saved.rows : shaped
+  const apply = (row: InboxRowVM, settledOnly: boolean) => {
+    const mark = marks.get(row.key)
+    if (!mark || (current && mark.settled) || (settledOnly && !mark.settled)) return row
+    return markedRow(row, mark, { unreadOnly, showSnoozed }) ?? []
+  }
+  useLayoutEffect(() => {
+    if (!current && base.some((row) => marks.get(row.key)?.settled))
+      setSaved({ source: rows, rows: base.flatMap((row) => apply(row, true)) })
+    else if (saved && (current || saved.source !== rows)) setSaved(null)
+  }, [rows, current, marks])
+  return base.flatMap((row) => apply(row, false))
+}
+
 export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadmap }) {
   const mobile = useMobile()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -532,28 +556,12 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     () => remindersRef.current?.querySelector<HTMLElement>('.inbox-message-open') ?? null,
     () => toggleRef.current,
   )
-  const shaped = useMemo(() => page.rows.map(shapeInboxRow), [page.rows])
-  // the rows as the person's own writes in flight show them, which only
-  // ever turn a row read, unread, snoozed or woken, or hide it
   const marks = P.inboxMarks
-  const markFor = (key: string, current: boolean) => {
-    const mark = marks.get(key)
-    return current && mark?.settled ? undefined : mark
-  }
-  const rows = noKinds
-    ? []
-    : shaped.flatMap((row) => {
-        const shown = markedRow(row, markFor(row.key, page.current), { unreadOnly, showSnoozed })
-        return shown ? [shown] : []
-      })
-  const sleeping = reminders.rows.flatMap((item) => {
-    const row = shapeInboxRow(item)
-    const shown = markedRow(row, markFor(row.key, reminders.current), {
-      unreadOnly: false,
-      showSnoozed: true,
-    })
-    return shown?.snoozedUntil != null ? [shown] : []
-  })
+  const main = useInboxRows(page, filters)
+  const rows = noKinds ? [] : main
+  const sleeping = useInboxRows(reminders, { unreadOnly: false, showSnoozed: true }).filter(
+    (row) => row.snoozedUntil !== null,
+  )
   const reminderCount = reminders.hasPrevious
     ? `Page ${reminders.starts.length}`
     : !reminders.answer
@@ -568,15 +576,8 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
         : sleeping.length
   useEffect(() => {
     if (!marks.size) return
-    const cached = new Set(
-      [page, reminders].flatMap((list) =>
-        list.current ? [] : list.rows.map((row) => inboxMarkKey(row.org_id, row.issue_id)),
-      ),
-    )
-    P.endInboxMarks(
-      [...marks].flatMap(([key, mark]) => (mark.settled && !cached.has(key) ? [mark] : [])),
-    )
-  })
+    P.endInboxMarks([...marks.values()])
+  }, [marks])
 
   // a search or a filter that narrows the list, which pageEnd answers
   // `none` for; Show snoozed widens it
@@ -653,7 +654,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     (noKinds || page.current) &&
     !tooLong &&
     typed === settled &&
-    rows.every((row) => row.revision && !markFor(row.key, page.current))
+    rows.every((row) => row.revision && marks.get(row.key)?.settled !== false)
   const counts = ready
     ? { read: rows.filter((row) => !row.read).length, remove: rows.length }
     : null

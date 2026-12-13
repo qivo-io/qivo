@@ -625,8 +625,10 @@ export function TeamSync({
     flushWalkInput()
     setPrompt(null)
     if (!agents.some((agent) => agent.id === next)) onPlace({ scope: scopeKey, step: next })
-    else if (step === 'agents') pickAgent(next)
-    else onPlace({ scope: scopeKey, step: 'agents' }, undefined, () => pickAgent(next))
+    else if (step === 'agents') {
+      if (place.step !== 'agents') onCorrect({ scope: scopeKey, step: 'agents' })
+      pickAgent(next)
+    } else onPlace({ scope: scopeKey, step: 'agents' }, undefined, () => pickAgent(next))
   }
   /* Another scope keeps the step (the phone's own page included), and asks
      about every card that holds unsent text, as the new scope's walk is not

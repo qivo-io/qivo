@@ -517,14 +517,8 @@ function heldBack(hold: ReturnType<typeof freeHold>): boolean {
   return false
 }
 
-/* The marks of the person's Inbox writes by `${org}:${task}`
-   (inboxMarkKey), which P.inboxMarks shows. A write sets its mark as it
-   goes out, replacing any before, and settles only its own. A refusal or a
-   failure ends it at once, and an acceptance keeps it until an Inbox shows
-   an answer that is current after the settle (P.endInboxMarks), since a
-   list that waits for a fresh answer, as after a hidden tab, a kept Inbox
-   shown again or a reconnect, still shows one from before the write. So
-   they are bounded by the session's writes. */
+/* A refresh can fail on just one Inbox list. Keep accepted writes until
+   the Inbox has applied them to any cached rows in each list. */
 const inboxMarks = new Map<string, InboxMark>()
 
 /* How many answers of the open task's inbox item arrived, so the read on
@@ -1828,10 +1822,6 @@ function setInboxMarks(
   return set
 }
 
-/* Settles `mark` of the item of task `task` in organization `org` once its
-   write was answered. An accepted one stays until an Inbox shows a current
-   answer (P.endInboxMarks), a refused or failed one ends at once. A mark a
-   later write replaced is not touched. */
 function settleInboxMark(org: string, task: string, mark: InboxMark, accepted: boolean) {
   settleInboxMarks([{ org, task, mark }], accepted)
 }
@@ -11020,8 +11010,6 @@ export const PLANNER = {
   rootStale: (): boolean => hasSnapshot && (!snapshotCurrent || syncStatus.down()),
   // the bulk action running or last run, with its progress (store/inboxBulk.ts)
   inboxBulk: null as InboxBulk | null,
-  // the marks of the person's own Inbox writes by inboxMarkKey, which the
-  // Inbox shows its rows by until its page answers them (inboxMarks)
   inboxMarks: new Map() as ReadonlyMap<string, InboxMark>,
   // the Deleted items restore or Delete now running or last run, with its
   // progress (runDeletedItems), and the deferred items it watches
@@ -15248,10 +15236,8 @@ export const PLANNER = {
     )
     return true
   },
-  /** Ends the settled marks `marks` (P.inboxMarks), which an Inbox passes
-      once it shows an answer that is current after they settled, so its
-      rows show as the server keeps them. A mark that a later write
-      replaced, or that is not settled, stays. */
+  /** Only accepted marks from this render can end. A later write on the
+      same task may already have replaced one. */
   endInboxMarks: (marks: readonly InboxMark[]) => {
     const ended = new Set(marks.filter((mark) => mark.settled))
     let changed = false

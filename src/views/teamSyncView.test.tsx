@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { getFunctionName } from 'convex/server'
-import { Activity, act, useState } from 'react'
+import { Activity, act, useLayoutEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
@@ -127,8 +127,12 @@ async function open(
   const { TeamSync } = await import('./TeamSync')
   const calls: Calls = { places: [], opened: [], shown: [], boards: [] }
   const first = place(board.snapshot)
+  let followStep: (step: string) => void
   function Page() {
     const [at, setAt] = useState(first)
+    useLayoutEffect(() => {
+      followStep = (step) => setAt((was) => ({ ...was, step }))
+    }, [])
     return (
       <TeamSync
         place={at}
@@ -162,7 +166,14 @@ async function open(
     )
   await show(true)
   await settle()
-  return { board, calls, P: board.P, snapshot: board.snapshot, show }
+  return {
+    board,
+    calls,
+    P: board.P,
+    snapshot: board.snapshot,
+    show,
+    followStep: (step: string) => act(async () => followStep(step)),
+  }
 }
 
 /** A few turns for the store's paint timer and React. */
@@ -887,6 +898,23 @@ describe("a person's page and the agents'", () => {
     expect(current()).toBe('Nova')
     const expanded = page()?.querySelectorAll('[data-sync-agent-toggle][aria-expanded="true"]')
     expect(expanded).toHaveLength(2)
+  })
+
+  it('keeps a portrait pick made on an agent link while the meeting is stale', async () => {
+    const { board, followStep } = await desktopMeeting(['Ada'], ['Atlas', 'Nova'])
+    board.server.sync.fail = new Error('offline')
+    await board.answer()
+    await settle()
+    await followStep('Atlas')
+    expect(state()).toBe('stale')
+    expect(page()?.querySelector('[data-sync-agents]')).not.toBeNull()
+    await click(portrait('Nova'))
+    expect(current()).toBe('Nova')
+    board.server.sync.fail = undefined
+    await board.answer()
+    await settle()
+    expect(state()).toBe('ok')
+    expect(current()).toBe('Nova')
   })
 
   it('keeps the reading position on return until the agent is picked again', async () => {

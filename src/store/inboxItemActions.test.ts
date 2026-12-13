@@ -169,7 +169,6 @@ describe('an Inbox row action', () => {
     answer(0)
     refuse(1)
     await settle()
-    // accepted, it stays until an Inbox shows a current answer
     const kept = markOf('task-a')
     expect(kept).toEqual({ through, read: true, settled: true })
     // refused, it ends at once, beside the refusal's toast
