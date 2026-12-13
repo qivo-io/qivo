@@ -71,9 +71,10 @@ into a link.
   see the **Table** menu for adding or deleting rows and columns. Scroll
   sideways inside a wide table. Cells support formatting, links and mentions.
   When you select whole cells and paste a spreadsheet row, each value
-  goes into its own cell, even if a selected cell contains code. Pasting
-  a single plain web address fills each selected cell with the address
-  and keeps the column alignment, even in the headings.
+  goes into its own cell, even if a selected cell contains code. Paste a
+  single plain web address to fill every selected cell. Qivo keeps each
+  column's alignment when you paste a web address, a formatted link or
+  a spreadsheet row, even over selected headings.
 - Choose **Checklist** or paste a list using `- [ ]` and `- [x]`. If you can
   edit the text, ticking a box while reading saves the change immediately.
   While editing, ticks are part of the draft. A checklist does not change
@@ -98,8 +99,9 @@ into a link.
   with their original checkboxes. If you copy the selection in Qivo
   and paste it back in place in the same editor, the list stays intact.
   This also works if the selection starts in a code block, extends into
-  a neighboring paragraph or moves as you edit text above it. If you cut
-  the selection and then undo the cut, you can still paste it back in place.
+  a neighboring paragraph or moves as you edit text above it. You can
+  still paste it back after undoing a cut or other edits to the selection,
+  or after inserting a numbered step earlier in the list.
 - If you paste a single line over parts of two list items, the line
   follows the first fragment and the second stays in its own item.
   The same applies when the selection spans a paragraph and a list
@@ -155,8 +157,10 @@ and make them follow the task.
 Paste or drag images into descriptions. While the images upload, the
 description blurs and shows **Uploading file**. You can still use the
 rest of the task window. Editing resumes when the last upload finishes
-or fails. If you press **Save** during the upload, Qivo waits and then
-saves your text and the images that uploaded successfully.
+or fails. If you press **Save** before then, Qivo waits for the last
+upload. Only images that upload successfully replace your selection.
+If all uploads fail, the selected content stays intact, even if you
+pressed **Save**.
 
 Hover over an image for Copy or Download, or double-click for full size.
 Inline images cannot be pasted across tasks.

@@ -72,7 +72,7 @@ function MdImage({ alt, src }: { alt: string; src: string }) {
     return (
       <span className="mdimgph">
         <Icon name="paperclip" size={13} />
-        Uploading image…
+        Uploading file
       </span>
     )
   }

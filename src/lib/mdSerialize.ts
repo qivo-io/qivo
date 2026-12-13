@@ -5,11 +5,6 @@
    ast up to the normalizations documented inline (whitespace at mark
    boundaries, hard breaks in single-line contexts, href encoding).
 
-   The WYSIWYG editor commits through this: TipTap doc → AST (adapter) →
-   astToMd → the existing updateIssue flow. Everything the store keys on —
-   the ![alt](att:<uuid>) / ![Uploading image…](uploading:<tag>) byte
-   patterns — is emitted byte-identically to the upload flow.
-
    Internally, inline trees flatten to a run of atoms (text / code / image /
    hard break), each carrying a link href (innermost link wins) and a
    bold/italic/strike bitmask. Marks are emitted per same-markset

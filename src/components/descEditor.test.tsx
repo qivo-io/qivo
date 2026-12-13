@@ -85,9 +85,20 @@ function paste(text: string, html = '', files: File[] = []) {
   container.querySelector('[role="textbox"]')!.dispatchEvent(event)
 }
 
-function copy(editor: Editor) {
-  const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content())
-  return () => paste(text, dom.innerHTML)
+function copy({ view }: Editor, type: 'copy' | 'cut' = 'copy') {
+  const data = new Map<string, string>()
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      clearData: () => data.clear(),
+      setData: (format: string, value: string) => data.set(format, value),
+    },
+  })
+  view.dom.dispatchEvent(event)
+  const html = data.get('text/html')
+  const text = data.get('text/plain')
+  if (!html || text === undefined) throw new Error('Editor did not copy the selection')
+  return (edit?: (html: string) => string) => paste(text, edit ? edit(html) : html)
 }
 
 async function copyAll(value: string) {
@@ -305,7 +316,7 @@ it('pastes a plain URL into every selected cell even when the cells contain code
   ])
 })
 
-it('keeps column alignment when filling selected headings with a web address', async () => {
+async function pasteOverHeadings(text: string, html = '') {
   const editor = await open('|Item|Cost|\n|-|-:|\n|Tea|5|')
   const [anchorCell, headCell] = Array.from(
     container.querySelectorAll('th'),
@@ -313,13 +324,38 @@ it('keeps column alignment when filling selected headings with a web address', a
   )
   await act(async () => {
     editor.commands.setCellSelection({ anchorCell, headCell })
-    paste('https://a.io/c++20')
+    paste(text, html)
   })
-  expect(Array.from(container.querySelectorAll('th'), (cell) => cell.textContent)).toEqual([
-    'https://a.io/c++20',
-    'https://a.io/c++20',
-  ])
-  expect(editorRef.current!.getText()).toContain('|-|-:|\n|Tea|5|')
+  expect(container.querySelectorAll('th.selectedCell')).toHaveLength(2)
+}
+
+it.each(['', '<a href="https://a.io/c++20">https://a.io/c++20</a>'])(
+  'keeps column alignment when filling selected headings with a web address and HTML %j',
+  async (html) => {
+    await pasteOverHeadings('https://a.io/c++20', html)
+    expect(Array.from(container.querySelectorAll('th'), (cell) => cell.textContent)).toEqual([
+      'https://a.io/c++20',
+      'https://a.io/c++20',
+    ])
+    expect(container.querySelectorAll('th a[href="https://a.io/c++20"]')).toHaveLength(2)
+    expect(editorRef.current!.getText()).toContain('|-|-:|\n|Tea|5|')
+  },
+)
+
+it('keeps column alignment when pasting a spreadsheet row over selected headings', async () => {
+  await pasteOverHeadings('Name\tPrice')
+  expect(editorRef.current!.getText()).toBe('|Name|Price|\n|-|-:|\n|Tea|5|')
+})
+
+it('keeps existing column alignment when a paste at a heading expands the table', async () => {
+  const editor = await open('|Item|Cost|\n|-|-:|\n|Tea|5|')
+  await act(async () => {
+    editor.commands.setTextSelection(paragraphStart(editor, 'Item'))
+    paste('|Name|Price|Owner|\n|:-:|:-|-:|\n|Tea|5|Mira|\n|Coffee|6|Lee|')
+  })
+  expect(editorRef.current!.getText()).toBe(
+    '|Name|Price|Owner|\n|-|-:|-:|\n|Tea|5|Mira|\n|Coffee|6|Lee|',
+  )
 })
 
 it('pastes a spreadsheet row as literal tab-separated text inside code', async () => {
@@ -493,10 +529,10 @@ it('keeps a copied line break and formatting outside a numbered item after reope
 it('nests just the copied checklist without an empty copy of its parent', async () => {
   const editor = await open('7. Plan\n  - [x] **Review**\n  - [ ] Test\n8. Ship')
   await select(editor, 'Review', 'Test')
-  const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content())
+  const pasteCopy = copy(editor)
   await act(async () => {
     editor.commands.setTextSelection(paragraphStart(editor, 'Ship') + 4)
-    paste(text, dom.innerHTML)
+    pasteCopy()
   })
   expect(editorRef.current!.getText()).toBe(
     '7. Plan\n  - [x] **Review**\n  - [ ] Test\n8. Ship\n  - [x] **Review**\n  - [ ] Test',
@@ -598,6 +634,48 @@ it('keeps a copied list boundary in place after an edit earlier in the document'
   expect(editorRef.current!.getText()).toBe('An earlier note\n\n401. Error\n\n: Unknown')
 })
 
+it('keeps both copied words intact after inserting an earlier numbered item', async () => {
+  const editor = await open('1. Intro\n2. Alpha\n3. Beta')
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await act(async () => {
+    editor.commands.setTextSelection(paragraphStart(editor, 'Intro') + 5)
+    editor.commands.splitListItem('listItem')
+    editor.commands.insertContent('New')
+  })
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe('1. Intro\n2. New\n3. Alpha\n4. Beta')
+})
+
+it.each([
+  { start: 2, count: 2, undos: 2, remaining: 'ta' },
+  { start: 4, count: 3, undos: 1, remaining: 'B' },
+])(
+  'keeps both copied words intact after undoing $count backspaces from offset $start in Beta',
+  async ({ start, count, undos, remaining }) => {
+    const before = '- Alpha\n- Beta'
+    const editor = await open(before)
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    const pasteCopy = copy(editor)
+    await act(async () => {
+      editor.commands.setTextSelection(paragraphStart(editor, 'Beta') + start)
+      for (let i = 0; i < count; i++) {
+        const { from } = editor.state.selection
+        const tr = editor.state.tr.delete(from - 1, from).setTime(1000 + i)
+        editor.view.dispatch(undos > 1 ? closeHistory(tr) : tr)
+      }
+    })
+    expect(editorRef.current!.getText()).toBe(`- Alpha\n- ${remaining}`)
+    await act(async () => {
+      for (let i = 0; i < undos; i++) editor.commands.undo()
+    })
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    await act(async () => pasteCopy())
+    expect(editorRef.current!.getText()).toBe(before)
+  },
+)
+
 it('keeps two list items when pasting back after undoing deletion of the copied range', async () => {
   const before = '- Alpha\n- Beta'
   const editor = await open(before)
@@ -640,9 +718,8 @@ it('keeps both words intact after undoing a backspace and a list cut separately'
   const before = '- Alpha\n- Beta'
   const editor = await open(before)
   await select(editor, 'Alpha', 'Beta', 2, 2)
-  const pasteCopy = copy(editor)
+  const pasteCopy = await act(async () => copy(editor, 'cut'))
   await act(async () => {
-    editor.commands.deleteSelection()
     const { from } = editor.state.selection
     editor.view.dispatch(closeHistory(editor.state.tr.delete(from - 1, from)))
   })
@@ -685,12 +762,12 @@ it('keeps an uploading image only when pasting the unchanged list boundary back'
     editor.commands.setImage({ src: 'uploading:12345678', alt: 'Uploading image…' })
     editor.commands.setTextSelection({ from, to: editor.state.selection.to })
   })
-  const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content())
-  await act(async () => paste(text, dom.innerHTML))
+  const pasteCopy = copy(editor)
+  await act(async () => pasteCopy())
   expect(editorRef.current!.getText()).toBe(`${before}![Uploading image…](uploading:12345678)`)
   await act(async () => {
     editor.commands.undo()
-    paste(text, dom.innerHTML.replace('Unknown', 'Denied'))
+    pasteCopy((html) => html.replace('Unknown', 'Denied'))
   })
   expect(editorRef.current!.getText()).toBe('401. Error: Denied ')
 })
@@ -752,8 +829,8 @@ it('preserves the copied list boundary when pasting again after undo', async () 
 it('uses edited clipboard HTML when pasting over the same list edge', async () => {
   const editor = await open('401. Error\n\n: Unknown')
   await select(editor, 'Error', ': Unknown', 5)
-  const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content())
-  await act(async () => paste(text, dom.innerHTML.replace('Unknown', '<strong>Denied</strong>')))
+  const pasteCopy = copy(editor)
+  await act(async () => pasteCopy((html) => html.replace('Unknown', '<strong>Denied</strong>')))
   expect(editorRef.current!.getText()).toBe('401. Error: **Denied**')
 })
 
@@ -1172,11 +1249,7 @@ it.each([
   expect(editorRef.current!.getText()).toBe(`${before}\n\n- Tar\n\n${bullets}\n\nget`)
 })
 
-it('drops dragged text from two bullets at the chosen point in a paragraph', async () => {
-  const editor = await open('- Alpha\n- Beta\n\nTarget')
-  const { view } = editor
-  const start = paragraphStart(editor, 'Alpha') + 2
-  const target = paragraphStart(editor, 'Target') + 3
+function dragSelection({ view }: Editor, target?: number) {
   const dataTransfer = { files: [], clearData() {}, setData() {} }
   const drag = (type: string, pos: number) => {
     vi.spyOn(view, 'posAtCoords').mockReturnValue({ pos, inside: -1 })
@@ -1184,10 +1257,30 @@ it('drops dragged text from two bullets at the chosen point in a paragraph', asy
     Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
     view.dom.dispatchEvent(event)
   }
+  const start = view.state.selection.from
+  drag('dragstart', start)
+  if (target !== undefined) drag('drop', target)
+  drag('dragend', target ?? start)
+}
+
+it('keeps the original clipboard after cancelling a drag of other list items', async () => {
+  const before = '- Alpha\n- Beta\n- Gamma\n- Delta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await select(editor, 'Gamma', 'Delta', 1, 3)
+  await act(async () => dragSelection(editor))
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('drops dragged text from two bullets at the chosen point in a paragraph', async () => {
+  const editor = await open('- Alpha\n- Beta\n\nTarget')
+  const { view } = editor
+  await select(editor, 'Alpha', 'Beta', 2, 2)
   await act(async () => {
-    editor.commands.setTextSelection({ from: start, to: paragraphStart(editor, 'Beta') + 2 })
-    drag('dragstart', start)
-    drag('drop', target)
+    dragSelection(editor, paragraphStart(editor, 'Target') + 3)
   })
   expect(Array.from(view.dom.querySelectorAll('p'), (p) => p.textContent)).toEqual([
     'Alta',

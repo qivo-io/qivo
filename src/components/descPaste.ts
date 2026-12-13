@@ -2,7 +2,6 @@ import type { Editor } from '@tiptap/core'
 import { isHistoryTransaction } from '@tiptap/pm/history'
 import {
   DOMParser,
-  DOMSerializer,
   Fragment,
   type ParseOptions,
   type Node as PMNode,
@@ -53,58 +52,63 @@ export function copiedListInfo(list: PMNode) {
   return copiedLists.get(list.attrs)
 }
 
-type ListCopy = { id: string; from: number; to: number; slice: Slice; offset?: number }
+type ListCopy = {
+  id: string
+  html: string
+  from: number
+  to: number
+  slice: Slice
+  beforeDelete?: number
+}
 
 export const listCopyKey = new PluginKey<ListCopy | null>('listCopy')
 export const listCopyState: StateField<ListCopy | null> = {
   init: () => null,
-  apply(tr, copy, state) {
-    const next: ListCopy | undefined = tr.getMeta(listCopyKey)
-    if (next) return next
+  apply(tr, previous) {
+    const copy: ListCopy | null = tr.getMeta(listCopyKey) ?? previous
     if (!copy || !tr.docChanged) return copy
-    // A cut can collapse both edges. Undo restores the selection that was
-    // deleted, which may have extended beyond the copied words.
-    if (copy.offset !== undefined && isHistoryTransaction(tr)) {
-      const from = tr.selection.from + copy.offset
-      const to = from + copy.slice.size
-      if (
-        from >= tr.mapping.map(copy.from, -1) &&
-        to <= tr.mapping.map(copy.to, 1) &&
-        tr.doc.slice(from, to).eq(copy.slice)
-      )
-        return { ...copy, from, to, offset: undefined }
+    // Undo may restore a deleted edge a few letters at a time, or in one
+    // larger insertion. Keep the original start until the whole slice is back.
+    let { beforeDelete } = copy
+    const restoring = beforeDelete !== undefined && isHistoryTransaction(tr)
+    const left = tr.mapping.mapResult(copy.from, restoring ? -1 : 1)
+    const right = tr.mapping.mapResult(copy.to, restoring ? 1 : -1)
+    const from = Math.min(left.pos, right.pos)
+    const to = Math.max(left.pos, right.pos)
+    if (beforeDelete !== undefined && restoring) {
+      const end = beforeDelete + copy.slice.size
+      if (beforeDelete >= from && end <= to && tr.doc.slice(beforeDelete, end).eq(copy.slice))
+        return { ...copy, from: beforeDelete, to: end, beforeDelete: undefined }
     }
-    const from = tr.mapping.mapResult(copy.from, 1)
-    const to = tr.mapping.mapResult(copy.to, -1)
-    if (from.pos === copy.from && to.pos === copy.to) return copy
-    const offset =
-      copy.offset ?? (from.deleted || to.deleted ? copy.from - state.selection.from : undefined)
-    return { ...copy, from: Math.min(from.pos, to.pos), to: Math.max(from.pos, to.pos), offset }
+    if (from === copy.from && to === copy.to) return copy
+    if (beforeDelete === undefined && (left.deleted || right.deleted)) beforeDelete = copy.from
+    if (beforeDelete !== undefined && tr.getMeta('addToHistory') === false)
+      beforeDelete += from - copy.from
+    return { ...copy, from, to, beforeDelete }
   },
 }
 
-export class ClipboardSerializer extends DOMSerializer {
-  constructor(private readonly editor: Editor) {
-    const { nodes, marks } = DOMSerializer.fromSchema(editor.schema)
-    super(nodes, marks)
-  }
-
-  override serializeFragment(...args: Parameters<DOMSerializer['serializeFragment']>) {
-    const dom = super.serializeFragment(...args)
-    if (args[2] || !dom.firstElementChild) return dom
-    const { state, view } = this.editor
-    const { $from, $to, from, to } = state.selection
-    if (!$from.sameParent($to) && (inList($from) || inList($to))) {
-      let copy = listCopyKey.getState(state)
-      const slice = state.doc.slice(from, to)
-      if (copy?.from !== from || copy.to !== to || !copy.slice.eq(slice)) {
-        copy = { from, to, slice, id: crypto.getRandomValues(new Uint32Array(4)).join('-') }
-        view.dispatch(state.tr.setMeta(listCopyKey, copy))
-      }
-      dom.firstElementChild.setAttribute('data-qivo-list-edge', copy.id)
-    }
-    return dom
-  }
+export function copyListRange(view: EditorView, event: ClipboardEvent) {
+  const cut = event.type === 'cut'
+  const data = event.clipboardData
+  if (!data || (cut && !view.editable)) return false
+  const { state } = view
+  const { $from, $to, from, to } = state.selection
+  if ($from.sameParent($to) || (!inList($from) && !inList($to))) return false
+  const { dom, text } = view.serializeForClipboard(state.selection.content())
+  if (!dom.firstElementChild) return false
+  const id = crypto.getRandomValues(new Uint32Array(4)).join('-')
+  dom.firstElementChild.setAttribute('data-qivo-list-edge', id)
+  const html = dom.innerHTML
+  event.preventDefault()
+  data.clearData()
+  data.setData('text/html', html)
+  data.setData('text/plain', text)
+  const copy: ListCopy = { id, html, from, to, slice: state.doc.slice(from, to) }
+  const tr = state.tr.setMeta(listCopyKey, copy)
+  if (cut) tr.deleteSelection().scrollIntoView().setMeta('uiEvent', 'cut')
+  view.dispatch(tr)
+  return true
 }
 
 // Only the DOM event has the original HTML. ProseMirror tells us whether
@@ -120,9 +124,8 @@ export function checkListPaste(view: EditorView, event: ClipboardEvent) {
   const html = event.clipboardData?.getData('text/html')
   if (!html?.includes(copy.id) || !doc.slice(selection.from, selection.to).eq(copy.slice))
     return false
-  const { dom } = view.serializeForClipboard(selection.content())
   const { body } = new window.DOMParser().parseFromString(html, 'text/html')
-  if (body.innerHTML.replace(/<!--(?:Start|End)Fragment-->/g, '').trim() === dom.innerHTML) {
+  if (body.innerHTML.replace(/<!--(?:Start|End)Fragment-->/g, '').trim() === copy.html) {
     pasteBack.set(state, copy.slice)
     queueMicrotask(() => pasteBack.delete(state))
   }

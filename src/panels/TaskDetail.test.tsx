@@ -1301,6 +1301,119 @@ describe('an image pasted into a description shown from its answer', { timeout: 
 
   const uploadStatus = () => document.querySelector('[data-task-description] [role="status"]')
 
+  async function pasteOverDraft() {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () =>
+      description.chain().focus('end').insertContent(' Twice.').selectAll().run(),
+    )
+    await paste(description, image(), image())
+    await upload.asked()
+    return upload
+  }
+
+  it('saves the selected draft intact when every replacement image fails', async () => {
+    const upload = await pasteOverDraft()
+    await click(buttonNamed('Save'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    expect(descriptions()).toEqual([])
+    await upload.fail()
+    expect(descriptions()).toEqual(['Measure the gain at **three** heights. Twice.'])
+    expect(uploadStatus()).toBeNull()
+  })
+
+  it('keeps a failed replacement across checklist items out of Undo and Redo', async () => {
+    await load()
+    const task = far({ description: '- [x] Alpha\n- [ ] Beta' })
+    await openWindow(await noteTask(task))
+    await answer('taskWindow:task', okAnswer(task))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    const { view } = description
+    const [alpha, beta] = view.dom.querySelectorAll('li p')
+    const from = view.posAtDOM(alpha, 0) + 2
+    const to = view.posAtDOM(beta, 0) + 2
+    await act(async () => description.commands.setTextSelection({ from, to }))
+    await paste(description, image())
+    expect(buttonNamed('Save')?.disabled).toBe(false)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await act(async () => description.commands.undo())
+    await act(async () => description.commands.redo())
+    expect(Array.from(view.dom.querySelectorAll('li p'), (p) => p.textContent)).toEqual([
+      'Alpha',
+      'Beta',
+    ])
+    expect(view.state.selection).toMatchObject({ from, to })
+    expect(document.querySelector('[data-task-description] .mdactions')?.textContent).toBe('Done')
+  })
+
+  it('replaces a selection only with successful images and undoes the replacement in one step', async () => {
+    const upload = await pasteOverDraft()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([])
+    const id = await upload.finish()
+    expect(descriptions()).toEqual([`![photo.png](att:${id})`])
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.undo())
+    await click(buttonNamed('Save'))
+    expect(descriptions()[1]).toBe('Measure the gain at **three** heights. Twice.')
+  })
+
+  it('saves an upload example in a code block without waiting for a file', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const description = await editorOf('Task description')
+    const example = '![preview](uploading:12345678)'
+    await act(async () => description.commands.setContent(`<pre><code>${example}</code></pre>`))
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([['```', example, '```'].join('\n')])
+    expect(sentArgs('files:uploadUrl')).toEqual([])
+  })
+
+  it('saves the Inbox pane’s image after closing the same task’s pop-out editor', async () => {
+    await load()
+    const { IssueDetail } = await import('./IssueDetail')
+    const props = { issueId: await noteTask(far()), onOpen, onClose }
+    const render = (popOut: boolean) =>
+      act(async () =>
+        root.render(
+          <TooltipProvider>
+            <IssueDetail {...props} embedded />
+            {popOut && <IssueDetail {...props} holdThread />}
+          </TooltipProvider>,
+        ),
+      )
+    await render(false)
+    await answer('taskWindow:task', okAnswer(far()))
+    await click(document.querySelector('[data-desc-toggle]'))
+    const description = await editorOf('Task description')
+    await render(true)
+    await click(document.querySelector('[role="dialog"] [aria-label="Edit description"]'))
+    await click(buttonNamed('Done', document.querySelector('[role="dialog"]')!))
+    await render(false)
+    const upload = holdUpload()
+    await act(async () => description.commands.focus('end'))
+    await paste(description, image())
+    await upload.asked()
+    await click(buttonNamed('Save'))
+    const id = await upload.finish()
+    expect(descriptions()).toEqual([
+      `Measure the gain at **three** heights.![photo.png](att:${id})`,
+    ])
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    expect(uploadStatus()).toBeNull()
+  })
+
   it('locks only the description until the last image settles and leaves focus in the comment', async () => {
     await load()
     const task = far({ description: '- [ ] Log' })
