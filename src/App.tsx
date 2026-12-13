@@ -2296,11 +2296,12 @@ function App() {
   // a step or a scope from the page; the address follows in place (the
   // router's sync rule), and a new scope is the person's pick, the only
   // thing that saves one
-  const placeSync = (next: SyncPlace, closes?: UnsentScope[]) => {
+  const placeSync = (next: SyncPlace, closes?: UnsentScope[], onPlaced?: () => void) => {
     if (sync && next.scope === sync.scope && next.step === sync.step) return
     const apply = () => {
       if (next.scope && next.scope !== sync?.scope) P.saveUINow({ teamSyncScope: next.scope })
       correctSync(next)
+      onPlaced?.()
     }
     // a scope switch names the cards it asks about, and drops every open
     // that waits and startup's check once accepted, as move does

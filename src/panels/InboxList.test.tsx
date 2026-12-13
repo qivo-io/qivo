@@ -927,6 +927,33 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     expect(store.P.inboxBulk?.done).toBe(3)
   })
 
+  it('keeps current rows and actions up to date if only Snoozed fails to refresh', async () => {
+    await openInbox(() => {
+      project('work', 'Work')
+      group(1, 'work', { message: { snoozed_until: minute(-100) } })
+    })
+    await press(button('[data-inbox-snoozed]'))
+    await until(() => expect(titles()).toEqual(['Task 1']))
+    await setVisibility('hidden')
+    await act(async () => double.live?.forceInbox('failedSnoozed', 'inbox:page'))
+    await setVisibility('visible')
+    expect(container.querySelector('[data-snoozed-page-end="failed"]')).not.toBeNull()
+    await rowMenu(key('task-a-0001'))
+    await press(document.querySelector('[data-msg-menu-unsnooze]'))
+    await until(() =>
+      expect(container.querySelector('.inbox-list-scroll [data-unread]')).not.toBeNull(),
+    )
+    await press(button('[data-inbox-actions]'))
+    const remove = document.querySelector<HTMLButtonElement>('[data-displayed-action="remove"]')
+    expect(remove?.disabled).toBe(false)
+    expect(remove?.textContent).toContain('1')
+    snap.messages[0].read_at = minute(-1)
+    await act(async () => publishWhole())
+    await settle()
+    expect(titles()).toEqual(['Task 1'])
+    expect(rows()[0].hasAttribute('data-unread')).toBe(false)
+  })
+
   it('starts the next page of Snoozed at the focused first row', async () => {
     await openInbox(() => {
       project('work', 'Work')

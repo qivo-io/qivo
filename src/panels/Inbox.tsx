@@ -536,15 +536,22 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
   // the rows as the person's own writes in flight show them, which only
   // ever turn a row read, unread, snoozed or woken, or hide it
   const marks = P.inboxMarks
+  const markFor = (key: string, current: boolean) => {
+    const mark = marks.get(key)
+    return current && mark?.settled ? undefined : mark
+  }
   const rows = noKinds
     ? []
     : shaped.flatMap((row) => {
-        const shown = markedRow(row, marks.get(row.key), { unreadOnly, showSnoozed })
+        const shown = markedRow(row, markFor(row.key, page.current), { unreadOnly, showSnoozed })
         return shown ? [shown] : []
       })
   const sleeping = reminders.rows.flatMap((item) => {
     const row = shapeInboxRow(item)
-    const shown = markedRow(row, marks.get(row.key), { unreadOnly: false, showSnoozed: true })
+    const shown = markedRow(row, markFor(row.key, reminders.current), {
+      unreadOnly: false,
+      showSnoozed: true,
+    })
     return shown?.snoozedUntil != null ? [shown] : []
   })
   const reminderCount = reminders.hasPrevious
@@ -646,7 +653,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     (noKinds || page.current) &&
     !tooLong &&
     typed === settled &&
-    rows.every((row) => row.revision && !marks.has(row.key))
+    rows.every((row) => row.revision && !markFor(row.key, page.current))
   const counts = ready
     ? { read: rows.filter((row) => !row.read).length, remove: rows.length }
     : null
@@ -1179,6 +1186,14 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           className="inbox-list-scroll"
           data-inbox-page-state={
             filtersFailed && !hasChoices ? 'failed' : noKinds ? 'ready' : state
+          }
+          data-inbox-page-saved={
+            page.current &&
+            page.phase === 'ready' &&
+            !notes.length &&
+            ![...marks.values()].some((mark) => !mark.settled)
+              ? ''
+              : undefined
           }
           aria-busy={
             (!filtersFailed &&

@@ -8608,6 +8608,8 @@ async function hiddenTaskWindowCheck() {
         ? after.answer.unread_more
         : after.answer.unread_count === before.answer.unread_count + 1 ||
           (before.answer.unread_count === 99 && after.answer.unread_more)
+    let mentioned = false
+    let failed = false
     app.on('websocket', record)
     try {
       await app.goto(taskAddress, { waitUntil: 'domcontentloaded' })
@@ -8630,6 +8632,7 @@ async function hiddenTaskWindowCheck() {
       const comment = await restOk(s, 'POST', `/tasks/${t0.key}/comments`, {
         body: `${run.tag} hidden window for @[${nora.name}](user:${nora.id})`,
       })
+      mentioned = true
       let after = null
       expect(
         await until(async () => {
@@ -8673,10 +8676,17 @@ async function hiddenTaskWindowCheck() {
       )
       eq(reads(shownAt), 1, 'reads of the item sent on return')
       return `the hidden page removed ${HIDDEN_WINDOW_READS.join(', ')}, the badge counted the mention with no read for 15 s, and the return added them again, drew New above the comment and sent one read`
+    } catch (error) {
+      failed = true
+      throw error
     } finally {
       app.off('websocket', record)
       await setHidden(false).catch(() => {})
-      await removeInboxRow(app, t0)
+      if (mentioned)
+        await removeInboxRow(app, t0).catch((error) => {
+          if (!failed) throw error
+          say('NOTE', HIDDEN_TASK_WINDOW_STEP, `Inbox cleanup failed: ${describe(error)}`)
+        })
     }
   })
 }
@@ -8695,6 +8705,7 @@ export const INBOX_LIST_MARKS = {
   until: 'data-msg-until',
   search: 'data-inbox-search',
   pageState: 'data-inbox-page-state',
+  saved: 'data-inbox-page-saved',
   snoozed: 'data-inbox-snoozed',
   snoozedList: 'data-snoozed-list',
   menu: 'data-msg-menu',
@@ -8918,7 +8929,7 @@ async function inboxListCheck() {
       }
       const removed = await fromMenu(byText('Remove notification'), 'messages:removeItem')
       expect(Number.isFinite(removed.through), 'Remove notification sent no cutoff')
-      expect(await until(async () => (await row.count()) === 0, 30_000), "t0's row stayed")
+      await checkInboxRemoval(app, t0)
       return `listed ${t0.key} on the deployment's pages with ${M.name} and ${A.name}, searched it by key and project, acted on it by organization and task, opened it on ${A.name}'s Board and paged with ${paging}`
     } finally {
       app.off('websocket', record)
@@ -9208,6 +9219,14 @@ async function inApp(fn, arg, ms) {
   return await evaluate(app, fn, arg, ms)
 }
 
+async function checkInboxRemoval(page, task) {
+  const saved = page.locator(`.inbox-list-scroll[${INBOX_LIST_MARKS.saved}]`)
+  expect(
+    await evaluate(saved, (list, id) => !list.querySelector(`[data-message="${id}"]`), task.id),
+    `${task.key}'s row stayed in the Inbox`,
+  )
+}
+
 /** Removes task `task`'s item from the Inbox page `page` shows, with its
  *  row's Remove notification, so Nora's Inbox is as a step found it. */
 async function removeInboxRow(page, task) {
@@ -9218,10 +9237,7 @@ async function removeInboxRow(page, task) {
     await row.waitFor({ timeout: 60_000 })
     await row.click({ button: 'right' })
     await page.locator('[data-msg-menu] button', { hasText: 'Remove notification' }).click()
-    expect(
-      await until(async () => (await row.count()) === 0, 30_000),
-      `${task.key}'s row stayed in the Inbox`,
-    )
+    await checkInboxRemoval(page, task)
   } finally {
     await restoreFilters?.()
   }

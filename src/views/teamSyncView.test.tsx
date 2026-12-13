@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { getFunctionName } from 'convex/server'
-import { act, useState } from 'react'
+import { Activity, act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
@@ -119,7 +119,7 @@ type Calls = {
 async function open(
   prepare: (snap: Snapshot) => void,
   place: (snap: Snapshot) => SyncPlace,
-  options: Parameters<typeof loadBoard>[2] & { desktop?: boolean } = {},
+  options: Parameters<typeof loadBoard>[2] & { desktop?: boolean; leave?: () => boolean } = {},
   setup: (board: Awaited<ReturnType<typeof loadBoard>>) => void | Promise<void> = () => {},
 ) {
   const board = await loadBoard(network, prepare, options)
@@ -132,9 +132,11 @@ async function open(
     return (
       <TeamSync
         place={at}
-        onPlace={(next, closes) => {
+        onPlace={(next, closes, onPlaced) => {
           calls.places.push({ next, closes })
+          if (options.leave?.() === false) return
           setAt(next)
+          onPlaced?.()
         }}
         onCorrect={setAt}
         onClose={() => {}}
@@ -146,17 +148,21 @@ async function open(
     )
   }
   const { WorkspaceShell } = await import('../components/WorkspaceShell')
-  await board.renderView(root, () =>
-    options.desktop ? (
-      <WorkspaceShell header={null}>
+  const show = (active: boolean) =>
+    board.renderView(root, () =>
+      options.desktop ? (
+        <Activity mode={active ? 'visible' : 'hidden'}>
+          <WorkspaceShell header={null}>
+            <Page />
+          </WorkspaceShell>
+        </Activity>
+      ) : (
         <Page />
-      </WorkspaceShell>
-    ) : (
-      <Page />
-    ),
-  )
+      ),
+    )
+  await show(true)
   await settle()
-  return { board, calls, P: board.P, snapshot: board.snapshot }
+  return { board, calls, P: board.P, snapshot: board.snapshot, show }
 }
 
 /** A few turns for the store's paint timer and React. */
@@ -815,7 +821,12 @@ describe('a card only the agenda brings', () => {
 })
 
 describe("a person's page and the agents'", () => {
-  const desktopMeeting = (humans: string[], agents: string[] = [], step = 'team') =>
+  const desktopMeeting = (
+    humans: string[],
+    agents: string[] = [],
+    step = 'team',
+    leave?: () => boolean,
+  ) =>
     open(
       (snap) => {
         const names = [...humans, ...agents]
@@ -831,7 +842,7 @@ describe("a person's page and the agents'", () => {
         })
       },
       (snap) => ({ scope: `project:${meta(snap)}`, step }),
-      { desktop: true },
+      { desktop: true, leave },
     )
   const bar = () => document.querySelector('[data-workspace-bar="sync"]')
   const more = () => bar()?.querySelector<HTMLElement>('[data-sync-more]')
@@ -876,6 +887,42 @@ describe("a person's page and the agents'", () => {
     expect(current()).toBe('Nova')
     const expanded = page()?.querySelectorAll('[data-sync-agent-toggle][aria-expanded="true"]')
     expect(expanded).toHaveLength(2)
+  })
+
+  it('keeps the reading position on return until the agent is picked again', async () => {
+    const { show } = await desktopMeeting(['Ada'], ['Atlas'])
+    await click(portrait('Atlas'))
+    const agent = page()?.querySelector('[data-sync-agent="Atlas"]')
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    await show(false)
+    await show(true)
+    expect(current()).toBe('Atlas')
+    expect(scroll.mock.contexts).toEqual([])
+    await click(portrait('Atlas'))
+    expect(scroll.mock.contexts).toEqual([agent])
+  })
+
+  it('leaves the selected portrait in place when a move is cancelled', async () => {
+    const { calls } = await desktopMeeting(['Ada'], ['Atlas'], 'agents', () => false)
+    await click(portrait('Atlas'))
+    expect(current()).toBe('Atlas')
+    await click(bar()?.querySelector('[data-sync-prev]'))
+    expect(calls.places.at(-1)?.next.step).toBe('Ada')
+    expect(current()).toBe('Atlas')
+  })
+
+  it('opens another scope at the top without carrying over the selected agent', async () => {
+    const { calls } = await desktopMeeting(['Ada'], ['Atlas'])
+    await click(portrait('Atlas'))
+    expect(current()).toBe('Atlas')
+    await click(bar()?.querySelector('[data-sync-scope-trigger]'))
+    const top = vi.spyOn(Element.prototype, 'scrollTo')
+    await click(document.querySelector('[data-sync-scope-choice="all"]'))
+    await settle()
+    expect(calls.places.at(-1)?.next.scope).toBe('all')
+    expect(page()?.querySelector('[data-sync-agents]')).not.toBeNull()
+    expect(current()).toBeUndefined()
+    expect(top.mock.contexts).toContain(page())
   })
 
   it('keeps keyboard focus on the desktop bar when a new participant pushes a portrait into More', async () => {

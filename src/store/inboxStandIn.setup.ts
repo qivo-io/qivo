@@ -61,7 +61,8 @@
    (`notReady`), whose items then answer `building` and whose rows the page
    leaves out and names in `not_ready`, or a summary whose read budget
    stopped it before its last seat (`budget`), which it leaves out of
-   `seats` and the count. For the page alone: a page stopped after
+   `seats` and the count. For the page alone: a failure of only the
+   Snoozed list (`failedSnoozed`), a page stopped after
    STOPPED_AFTER items (`stopped`), the same with `checked_to` null
    (`blind`), as when no item it examined passed the kind filter and the
    access check, the first shown group left out by a check that could not
@@ -98,6 +99,7 @@ export type InboxWorkspace = Pick<Whole, 'myProfileIds' | 'profiles'> &
 export type ForcedInbox =
   | 'loading'
   | 'failed'
+  | 'failedSnoozed'
   | 'incomplete'
   | 'more'
   | 'notReady'
@@ -408,9 +410,9 @@ function countsOf(item: Item): KindCounts {
 /**
  * The page of `w`'s Inbox that `args` asks for (convex/inbox.ts page), or
  * INBOX_NO_ANSWER under `loading`, on the rule in the file comment. Throws
- * under `failed`, the server's refusals of a kind named twice, a search
- * past LIMITS.search and a cursor of another list, and a refusal of every
- * cursor under `badCursor`.
+ * under `failed` or `failedSnoozed` for Snoozed, the server's refusals of
+ * a kind named twice, a search past LIMITS.search and a cursor of another
+ * list, and a refusal of every cursor under `badCursor`.
  */
 export function inboxPageStandIn(
   w: InboxWorkspace,
@@ -418,7 +420,8 @@ export function inboxPageStandIn(
   force?: ForcedInbox,
 ): PageAnswer | typeof INBOX_NO_ANSWER {
   if (force === 'loading') return INBOX_NO_ANSWER
-  if (force === 'failed') throw new Error('the Inbox page fails, as the test forces')
+  if (force === 'failed' || (force === 'failedSnoozed' && args.snoozed_only))
+    throw new Error('the Inbox page fails, as the test forces')
   if (new Set(args.kinds).size !== args.kinds.length)
     throw new ConvexError({
       code: 'bad_request',

@@ -425,7 +425,7 @@ export function TeamSync({
   /** App stores it, saves a new scope as the person's pick, and REPLACES
       the URL; it asks first while the step holds unsent text, or while
       `closes`, the windows the move takes away, holds some */
-  onPlace: (next: SyncPlace, closes?: UnsentScope[]) => void
+  onPlace: (next: SyncPlace, closes?: UnsentScope[], onPlaced?: () => void) => void
   /** as onPlace, without asking or saving, for a step the walk cannot show */
   onCorrect?: (next: SyncPlace) => void
   /** Done on the last step: App returns to the scope and view underneath */
@@ -459,10 +459,12 @@ export function TeamSync({
   const reviewed = useReviewed()
   const [prompt, setPrompt] = useState<string | null>(null)
   const [openAgents, setOpenAgents] = useState(() => new Set<string>())
-  const [pickedAgent, setPickedAgent] = useState<{ id: string } | null>(null)
+  const [pickedAgent, setPickedAgent] = useState<{ id: string; scope: string } | null>(null)
+  if (pickedAgent && (pickedAgent.scope !== place.scope || place.step !== 'agents'))
+    setPickedAgent(null)
   const pickAgent = (id: string) => {
     setOpenAgents((s) => new Set(s).add(id))
-    setPickedAgent({ id })
+    setPickedAgent({ id, scope: place.scope })
   }
   const [laterOpen, setLaterOpen] = useState(() => new Set<string>())
   // the scope of each card on the page, with its task and section's person
@@ -595,18 +597,18 @@ export function TeamSync({
   useEffect(() => {
     if (meeting.shows) shown.current = { step, idx, scope: scopeKey }
   })
-  const scrolledFor = useRef<string | null>(null)
+  const scrolledFor = useRef<{ at: string; picked: typeof pickedAgent } | null>(null)
   const picked = inBar && step === 'agents' ? pickedAgent : null
   useLayoutEffect(() => {
     const at = `${scopeKey}\n${step}`
-    if (picked) {
+    if (picked && picked !== scrolledFor.current?.picked) {
       scroller.current
         ?.querySelector(`[data-sync-agent="${picked.id}"]`)
         ?.scrollIntoView({ block: 'start', behavior: 'instant' })
-    } else if (scrolledFor.current !== at) {
+    } else if (scrolledFor.current?.at !== at) {
       scroller.current?.scrollTo({ top: 0, behavior: 'instant' })
     }
-    scrolledFor.current = at
+    scrolledFor.current = { at, picked }
   }, [step, scopeKey, picked])
   // correct a step the walk cannot show, in place (App replaces the URL);
   // only once a current ok answer for the scope came, so a deep link to a
@@ -622,10 +624,9 @@ export function TeamSync({
   const go = (next: string) => {
     flushWalkInput()
     setPrompt(null)
-    const isAgent = agents.some((agent) => agent.id === next)
-    if (isAgent) pickAgent(next)
-    else setPickedAgent(null)
-    onPlace({ scope: scopeKey, step: isAgent ? 'agents' : next })
+    if (!agents.some((agent) => agent.id === next)) onPlace({ scope: scopeKey, step: next })
+    else if (step === 'agents') pickAgent(next)
+    else onPlace({ scope: scopeKey, step: 'agents' }, undefined, () => pickAgent(next))
   }
   /* Another scope keeps the step (the phone's own page included), and asks
      about every card that holds unsent text, as the new scope's walk is not
