@@ -71,11 +71,12 @@ these defaults. For plain text, omit all Markdown, including code fences.
   returns `project_name`. On REST, use `project_id` to look up the
   sub-project's `name` if needed.
 - Highlight unfinished tasks with a `due_date` before today as **Overdue**.
-  **Late** can be a forecast. Use the organization's date format when
+  Keep the delay verdict separate. A `delay.status` of `late` (**Late**)
+  can predict a future miss. Use the organization's date format when
   known (`organization.date_format` from `get_me` or `GET /v1/me`).
 - For open work, put overdue tasks first. Within each set, sort by priority
   (**Urgent**, **High**, **Medium**, **Low**), then by earliest due date,
-  undated last. Group by project and indent subtasks under listed parents
+  undated last. Group by sub-project and indent subtasks under listed parents
   when that helps and preserves the order.
 - When a list mixes your assignments and reviews, add a **Your role**
   column. Distinguish **Assigned to you** from **Waiting on your review**
@@ -357,15 +358,16 @@ Useful field rules:
   the task to see the value; MCP `updated` lists only the fields you sent.
 - Reporter is set only when creating a task. Any update containing
   `reporter_id` is refused in full, including its other requested changes.
-- `remaining_hours` means work left, not the original estimate, from 0 to
-  99999.9 hours on both interfaces. A task with
-  `is_group: true` derives its progress, remaining work and planned weeks from
-  active subtasks, which share its sub-project. Setting its status, dates, a
-  non-null `remaining_hours` or `paused: true` is refused, as is clearing
-  its dates;
-  `remaining_hours: null` and `paused: false` pass, so a stored value can be
-  cleared. Inspect the subtasks to determine which changes match the user's
-  request.
+- `remaining_hours` is work left, from 0 to 99999.9 hours on both interfaces.
+  A group's progress, planned weeks and remaining work come from its
+  subtasks. An active group counts only active subtasks. An archived
+  group counts all attached subtasks. Only unfinished subtasks contribute
+  hours to `group_remaining_hours`.
+- A group refuses changes to its status or planned weeks, including
+  clearing the weeks, and refuses `paused: true`. A task with active
+  subtasks also refuses a non-null `remaining_hours`. You can clear a
+  stored value with `remaining_hours: null` or `paused: false`. Inspect
+  the subtasks to determine which changes match the user's request.
 - `start_week` and `end_week` plan a task, as `YYYY-MM-DD` on both
   interfaces. Send both to schedule, or both as `null` to clear. After a
   change, both dates must exist or both be absent, with start no later than

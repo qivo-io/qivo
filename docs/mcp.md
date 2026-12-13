@@ -623,7 +623,7 @@ They receive it at the next `initialize` on `2025-11-25` or when they
 refresh `server/discover` or `tools/list` on `2026-07-28`. A client can
 cache either of those responses for an hour.
 
-The [server instructions](#protocol-revision) now include defaults for
+The [server instructions](#protocol-revision) include defaults for
 presenting tasks in chat. Tool arguments, results and list order stay the
 same, so clients need no changes. Clients receive the new text at the next
 `initialize` or when they refresh `server/discover`, which they can cache
@@ -2635,6 +2635,10 @@ a task without a parent. A parent is in its subtask's own sub-project, so
 if you can read a subtask you can read its parent. Tasks no longer have
 `has_hidden_parent`, which was always `false`, so a client that reads it
 must stop. A group's `start_week` and `end_week` come from its subtasks.
+
+Both `list_tasks` and `get_task` include `project_name`, the name of the
+task's sub-project. MCP and REST both return `project_id`, `project_key`
+and `project_num`. REST task results omit `project_name`.
 
 `progress` is `null` for a task without subtasks. For a group it is the
 **Progress** of the app's task window, `done` of `total` of its subtasks,
