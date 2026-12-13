@@ -1679,7 +1679,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
       attachments: { [id]: { url, exp: Date.now() / 1000 + 600 } },
       avatars: {},
     })
-    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Cross-origin image'))
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Cross-origin image'))
     await reply()
     const mints = network.query.mock.calls
       .filter(([ref]) => getFunctionName(ref) === 'files:mintUrls')
