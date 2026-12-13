@@ -38,8 +38,8 @@ collapses or expands its rows.
 
 ## Board layouts
 
-The layout switcher uses short labels, **Project**, **Assignee**, **Pooled**
-and **Separated**. Its menu offers:
+The layout switcher shows **By project**, **By assignee**, **Pooled** or
+**Separated**. Its menu offers:
 
 - **Swimlanes by project**. One lane per sub-project that holds a task, or
   per project in My view.

@@ -304,12 +304,11 @@ export async function swimlanesByProject(page) {
     await focus.click()
     await page.locator('[data-filter-focus][aria-pressed="false"]').waitFor()
   }
-  // the closed switcher names the layout in a word
   const layout = page.locator('[data-group-menu]')
-  if (!(await layout.innerText()).includes('Project')) {
+  if (!(await layout.innerText()).includes('By project')) {
     await layout.click()
     await page.getByRole('button', { name: 'Swimlanes by project', exact: true }).click()
-    await page.locator('[data-group-menu]', { hasText: 'Project' }).waitFor()
+    await page.locator('[data-group-menu]', { hasText: 'By project' }).waitFor()
   }
 }
 
