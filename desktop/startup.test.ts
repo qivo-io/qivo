@@ -46,6 +46,8 @@ function setup(platform: NodeJS.Platform = 'linux') {
     packaged: true,
     executablePath: '/opt/Qivo/qivo',
     configDirectory: directory,
+    userDataDirectory: path.join(directory, 'Qivo'),
+    iconPath: path.resolve('desktop/assets/qivo.png'),
     loginItems,
   }
   return {
@@ -64,6 +66,7 @@ describe('desktop logon startup', () => {
     const entry = fs.readFileSync(filePath, 'utf8')
     expect(entry).toContain('Exec="/opt/Qivo/qivo" --start-minimized')
     expect(entry).toMatch(/^Icon=qivo-desktop$/m)
+    expect(fs.existsSync(options.userDataDirectory)).toBe(false)
     const otherApp = path.join(path.dirname(filePath), 'other.desktop')
     fs.writeFileSync(otherApp, 'other app')
     setStartup(false)
@@ -94,16 +97,47 @@ describe('desktop logon startup', () => {
       expect(appImagePath(executable, env), executable).toBeUndefined()
   })
 
-  it('registers the stable AppImage path instead of its temporary mount', () => {
+  it('keeps the AppImage executable and icon available after the temporary mount is gone', () => {
+    const { options, filePath } = setup()
+    const userDataDirectory = path.join(directory, 'Qivo \\portable')
+    const startup = createLoginStartup({
+      ...options,
+      userDataDirectory,
+      executablePath: '/tmp/.mount_Qivo/qivo',
+      appImagePath: '/home/user/Applications/Qivo portable.AppImage',
+    })
+    startup.set(false)
+    expect(fs.existsSync(userDataDirectory)).toBe(false)
+    startup.set(true)
+    const entry = fs.readFileSync(filePath, 'utf8')
+    expect(entry).toContain(
+      'Exec="/home/user/Applications/Qivo portable.AppImage" --start-minimized',
+    )
+    const icon = path.join(userDataDirectory, 'startup-icon.png')
+    expect(entry.split('\n')).toContain(`Icon=${icon.replaceAll('\\', '\\\\')}`)
+    expect(fs.readFileSync(icon)).toEqual(fs.readFileSync(options.iconPath))
+  })
+
+  it('keeps AppImage logon enabled when the icon cannot be saved', () => {
+    const { options, filePath } = setup()
+    fs.writeFileSync(options.userDataDirectory, 'existing file')
+    createLoginStartup({ ...options, appImagePath: '/opt/Qivo.AppImage' }).set(true)
+    const entry = fs.readFileSync(filePath, 'utf8')
+    expect(entry).toContain('Exec="/opt/Qivo.AppImage" --start-minimized')
+    expect(entry).toMatch(/^Icon=qivo-desktop$/m)
+    expect(fs.readFileSync(options.userDataDirectory, 'utf8')).toBe('existing file')
+  })
+
+  it.each(['\r', '\n', '\0'])('keeps %j out of the AppImage icon field', (character) => {
     const { options, filePath } = setup()
     createLoginStartup({
       ...options,
-      executablePath: '/tmp/.mount_Qivo/qivo',
-      appImagePath: '/home/user/Applications/Qivo portable.AppImage',
+      appImagePath: '/opt/Qivo.AppImage',
+      userDataDirectory: path.join(directory, `Qivo${character}Hidden=true`),
     }).set(true)
-    expect(fs.readFileSync(filePath, 'utf8')).toContain(
-      'Exec="/home/user/Applications/Qivo portable.AppImage" --start-minimized',
-    )
+    const entry = fs.readFileSync(filePath, 'utf8')
+    expect(entry).toMatch(/^Icon=qivo-desktop$/m)
+    expect(entry).not.toContain('Hidden=true')
   })
 
   it('quotes reserved Exec characters', () => {

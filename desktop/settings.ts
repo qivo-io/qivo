@@ -42,8 +42,7 @@ function validatePatch(value: unknown): Partial<DesktopSettings> {
   return patch
 }
 
-/** Replace a local settings file without leaving a partly written document. */
-export function writeFileAtomically(filePath: string, contents: string): void {
+export function writeFileAtomically(filePath: string, contents: string | Uint8Array): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true })
   const temporaryPath = `${filePath}.${randomUUID()}.tmp`
   try {

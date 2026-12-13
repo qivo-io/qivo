@@ -139,9 +139,15 @@ register themselves to start at logon.
 Windows uses the current user's login startup entry. Linux uses an XDG
 autostart entry. Keep an AppImage at a stable path without `%` so its startup
 entry can find it. Linux launchers do not reliably support `%` in executable
-paths, so Qivo reports a startup error for those paths. Linux tray visibility
-depends on the desktop environment's tray support. If Qivo cannot create a
-tray, closing the window minimizes it to the taskbar instead of hiding it.
+paths, so Qivo reports a startup error for those paths. With logon startup
+enabled, the AppImage saves `startup-icon.png` in Qivo's per-user data folder
+so the icon remains available when the AppImage is unmounted. If the copy
+fails, startup still works and the entry requests the `qivo-desktop` icon
+that the Debian and RPM packages install.
+
+Linux tray visibility depends on the desktop environment's tray support.
+If Qivo cannot create a tray, closing the window minimizes it to the taskbar
+instead of hiding it.
 
 ## Development
 

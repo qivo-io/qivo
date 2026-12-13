@@ -278,16 +278,19 @@ function initializeSettings(): void {
   settingsError = null
   settingsStore = null
   try {
+    const userDataDirectory = app.getPath('userData')
     const startup = createLoginStartup({
       platform: process.platform,
       packaged: app.isPackaged,
       executablePath: process.execPath,
       appImagePath: appImagePath(process.execPath, process.env),
       configDirectory: app.getPath('appData'),
+      userDataDirectory,
+      iconPath,
       loginItems: app,
     })
     settingsStore = createDesktopSettingsStore({
-      filePath: path.join(app.getPath('userData'), 'desktop-settings.json'),
+      filePath: path.join(userDataDirectory, 'desktop-settings.json'),
       getStartAtLogin: startup.get,
       setStartAtLogin: startup.set,
     })
