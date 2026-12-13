@@ -42,6 +42,7 @@ import { LegalLink, LegalLinks } from './components/LegalLink'
 import { LimitedInput } from './components/LimitedField'
 import { OAuthConnect } from './components/OAuthConnect'
 import { Icon } from './components/qivo'
+import { Wordmark } from './components/Wordmark'
 import { authClient, signOut as authSignOut, handleOAuthReturn, signOutIfHeld } from './lib/auth'
 import { NO_QUERY, refusesSession, withinRequestBudget } from './lib/authSession'
 import { billingError, billingMoney } from './lib/billingDisplay'
@@ -148,7 +149,9 @@ function AuthShell({
           data-floating-surface
           className={`animate-in fade-in slide-in-from-bottom-1 w-full ${wide ? 'max-w-[480px]' : 'max-w-[340px]'} p-5 [border-radius:var(--r-lg)] [background:var(--surface-1)] [border:1px_solid_var(--border)] [box-shadow:var(--qivo-shadow-pop)]`}
         >
-          <div className="wordmark [font-size:var(--fs-xl)] [margin-bottom:24px]">Qivo</div>
+          <div className="[font-size:var(--fs-xl)] [margin-bottom:24px]">
+            <Wordmark />
+          </div>
           {children}
           {legal && <LegalLinks className="mt-6 justify-center" />}
         </div>

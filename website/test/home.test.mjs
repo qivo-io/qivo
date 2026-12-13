@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { homepage } from '../scripts/build.mjs'
-import { CSS } from '../site/theme.mjs'
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
 
@@ -56,16 +55,9 @@ describe('homepage', () => {
     )
   })
 
-  // The wordmark must never wait for a request, or it shows in a fallback
-  // font after each click wherever caching is off.
-  it('embeds the wordmark font in the stylesheet', () => {
-    const face = /@font-face\s*\{[^}]*font-family:\s*"Qivo Wordmark"[^}]*\}/.exec(CSS)?.[0]
-    expect(face).toBeDefined()
-    expect(face).toContain('font-weight: 700')
-    const data = /url\("data:font\/woff2;base64,([A-Za-z0-9+/=]+)"\)/.exec(face)?.[1]
-    expect(Buffer.from(data, 'base64')).toEqual(
-      readFileSync(new URL('../../src/assets/fonts/rubik-700-qivo.woff2', import.meta.url)),
-    )
-    expect(CSS).toMatch(/\.brand\s*\{[^}]*font-family:\s*"Qivo Wordmark"/)
+  it('embeds the shared Qivo wordmark in the stylesheet', () => {
+    const wordmark = new URL('../../public/qivo-wordmark-white.svg', import.meta.url)
+    const mask = /\.brand[^{]*\{[^}]*mask(?:-image)?:\s*url\("([^"]+)"\)/.exec(homepage(html))?.[1]
+    expect(mask).toBe(`data:image/svg+xml;base64,${readFileSync(wordmark, 'base64')}`)
   })
 })

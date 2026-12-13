@@ -3,7 +3,7 @@
 The application, Qivo Admin and the demo serve their fonts from
 their own origin. `src/styles/tokens.css` declares them. Vite publishes the
 Instrument Sans and Geist Mono files under `/assets/` with a content hash in
-their names, and embeds the 1.2 KB Rubik wordmark file in the stylesheet.
+their names.
 
 Instrument Sans and Geist Mono are the files Google Fonts served the
 application for
@@ -32,6 +32,6 @@ licence travels with the fonts. License sources:
 https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentsans/OFL.txt
 and https://raw.githubusercontent.com/google/fonts/main/ofl/geistmono/OFL.txt.
 
-`rubik-700-qivo.woff2` sets the "Qivo" wordmark under
-`public/fonts/rubik-OFL.txt`. Its source is listed in
-`website/public/marketing/README.md`.
+The application and website share the Qivo wordmark in
+`public/qivo-wordmark-white.svg`. Vite embeds it in the application
+stylesheet as a mask so the mark can follow the theme.

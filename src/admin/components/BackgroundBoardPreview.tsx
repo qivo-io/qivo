@@ -1,5 +1,6 @@
 import { ImageIcon, MailIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Wordmark } from '@/components/Wordmark'
 import { decodeCanvasImage } from '@/lib/appearance'
 
 const columns = [
@@ -56,7 +57,9 @@ export function BackgroundBoardPreview({
       )}
       <div className="flex h-full min-h-0 gap-3 overflow-auto p-3 text-xs">
         <aside className="hidden w-36 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--workspace-panel)] p-3 [backdrop-filter:var(--workspace-panel-blur)] sm:block">
-          <div className="wordmark mb-7 text-base">Qivo</div>
+          <div className="mb-7 text-base">
+            <Wordmark />
+          </div>
           <div className="mb-5 text-[var(--text-2)]">My view</div>
           <div className="mb-3 font-semibold text-[var(--text-3)]">Projects</div>
           <div className="mb-3 font-semibold">Product launch</div>
