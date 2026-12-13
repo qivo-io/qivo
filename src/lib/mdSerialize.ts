@@ -393,8 +393,8 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
   const tables = new Scan(out)
   let start = 0
   let saved = ''
-  for (const [at, end] of underlines) {
-    if (!cppProse(tables, at, end)) continue
+  for (const [i, [at, end]] of underlines.entries()) {
+    if (!cppProse(tables, at, end, underlines[i - 1]?.[1])) continue
     saved += `${out.slice(start, at)}++`
     start = at
   }

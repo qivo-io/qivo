@@ -354,6 +354,26 @@ describe('astToMd goldens', () => {
     expect(roundTrip(saved)).toBe(saved)
   })
 
+  it.each([
+    ['Use C', '17 and C', '20'],
+    ['Compile C', '17 with clang', '-16'],
+    ['see Appendix C', '20 minutes then ', 'later'],
+  ])('keeps "%s" and "%s" separate from the next selection', (first, middle, last) => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'underline', children: [{ t: 'text', text: first }] },
+          { t: 'text', text: middle },
+          { t: 'underline', children: [{ t: 'text', text: last }] },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
   it('serializes bare autolinks as explicit links', () => {
     expect(roundTrip('see https://a.io/x, ok')).toBe('see [https://a.io/x](https://a.io/x), ok')
   })
@@ -424,6 +444,7 @@ describe('astToMd goldens', () => {
 
   it.each([
     ['Use C', '17 and C', '20'],
+    ['Edit C', '17 in Notepad', ''],
     ['Compile C', '17 with clang', '-16'],
     ['C', '1 C', '20'],
     ['g', '- C', ''],

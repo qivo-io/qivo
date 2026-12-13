@@ -92,6 +92,8 @@ describe('parseInline', () => {
     'Install g++-12 and g++-13',
     'Compile C++17 with clang++',
     'Compile C++17 with clang++-16',
+    'Edit C++17 in Notepad++',
+    'Edit C++20 in notepad++.',
     'C++/WinRT and C++/CX',
     'libstdc++-dev and libc++-dev',
     'I like C++. C++ is great',
@@ -106,6 +108,36 @@ describe('parseInline', () => {
         { t: 'link', href: url, children: [{ t: 'text', text: address === url ? url : 'docs' }] },
       ])
     }
+  })
+
+  it.each([
+    'Use C++17 and C++20',
+    'Use C++17, C++20 and C++23',
+    'Compile C++17 with clang++-16',
+    'Edit C++17 in Notepad++',
+    'Use Notepad++ for C++17',
+  ])('keeps the whole phrase "%s" underlined', (text) => {
+    expect(parseInline(`++${text}++`)).toEqual([
+      { t: 'underline', children: [{ t: 'text', text }] },
+    ])
+  })
+
+  it.each([
+    ['**', 'bold', 'C++17', 'C++20'],
+    ['*', 'italic', 'i++ loop', 'C++20 and C++23'],
+    ['~~', 'strike', 'g++-12', 'g++-13'],
+    ['**', 'bold', 'C++17', 'libc++abi'],
+  ])('keeps %s for %s on "%s" before "%s" inside an underline', (marker, t, a, b) => {
+    expect(parseInline(`++Use ${marker}${a}${marker} and ${b}++`)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'Use ' },
+          { t, children: [{ t: 'text', text: a }] },
+          { t: 'text', text: ` and ${b}` },
+        ],
+      },
+    ])
   })
 
   it.each([
