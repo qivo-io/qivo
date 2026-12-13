@@ -59,9 +59,10 @@ To paste a line exactly as written, switch on inline code with Ctrl/Cmd+E.
 While the code button is active, even at the end of a word, Qivo uses
 the plain text from the clipboard and ignores a final line break. A
 pattern such as `.*C\+\+.*` keeps its asterisks and backslashes.
-One spreadsheet row keeps its tabs. If you select only inline code,
-even across paragraphs, the pasted line keeps the formatting shared
-by the whole selection. A web address replaces the selected code.
+One spreadsheet row keeps its tabs, even if the clipboard also includes
+an image of the row. If you select only inline code, even across
+paragraphs, the pasted line keeps the formatting shared by the whole
+selection. A web address replaces the selected code.
 In ordinary text, pasting a plain web address turns the selected words
 into a link.
 
@@ -69,6 +70,8 @@ into a link.
   page or Markdown. The first row contains the headings. Click a cell to
   see the **Table** menu for adding or deleting rows and columns. Scroll
   sideways inside a wide table. Cells support formatting, links and mentions.
+  When you select whole cells and paste a spreadsheet row, each value
+  goes into its own cell, even if a selected cell contains code.
 - Choose **Checklist** or paste a list using `- [ ]` and `- [x]`. If you can
   edit the text, ticking a box while reading saves the change immediately.
   While editing, ticks are part of the draft. A checklist does not change
@@ -93,7 +96,8 @@ into a link.
   with their original checkboxes. If you copy the selection in Qivo
   and paste it back in place in the same editor, the list stays intact.
   This also works if the selection extends into a neighboring paragraph
-  or you edit text above it before pasting.
+  or you edit text above it before pasting. If you cut the selection
+  and then undo the cut, you can still paste it back in place.
 - If you paste a single line over parts of two list items, the line
   follows the first fragment and the second stays in its own item.
   The same applies when the selection spans a paragraph and a list

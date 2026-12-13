@@ -660,7 +660,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           if (text && view.state.selection.$from.parent.type.spec.code) return false
           const html = event.clipboardData?.getData('text/html')
           const line = text && html && inlineCodeLine(view.state, text)
-          if (slice.content.firstChild?.type.name === 'table' && !line) return false
+          if (slice.content.firstChild?.type.name === 'table')
+            return line ? pasteBlocks(view, event, slice, line) : false
           const files = Array.from(event.clipboardData?.files || []).filter((f) =>
             f.type.startsWith('image/'),
           )

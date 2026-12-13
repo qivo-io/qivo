@@ -9,8 +9,8 @@ import {
   type Schema,
   Slice,
 } from '@tiptap/pm/model'
-import type { EditorState, Selection } from '@tiptap/pm/state'
-import type { Mapping } from '@tiptap/pm/transform'
+import type { EditorState, Selection, Transaction } from '@tiptap/pm/state'
+import { CellSelection } from '@tiptap/pm/tables'
 import type { EditorView } from '@tiptap/pm/view'
 import { MAX_DEPTH, MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
 import { astToDoc } from './descDoc'
@@ -55,7 +55,7 @@ export function copiedListInfo(list: PMNode) {
 const richListPastes = new WeakSet<Fragment>()
 
 export class ClipboardSerializer extends DOMSerializer {
-  private copy?: { from: number; to: number; id: string }
+  private copy?: { from: number; to: number; id: string; beforeDeletion?: PMNode }
 
   constructor(private readonly editor: Editor) {
     const { nodes, marks } = DOMSerializer.fromSchema(editor.schema)
@@ -67,7 +67,7 @@ export class ClipboardSerializer extends DOMSerializer {
     if (args[2] || !dom.firstElementChild) return dom
     const { $from, $to, from, to } = this.editor.state.selection
     if (!$from.sameParent($to) && (inList($from) || inList($to))) {
-      if (this.copy?.from !== from || this.copy.to !== to) {
+      if (this.copy?.from !== from || this.copy.to !== to || this.copy.beforeDeletion) {
         this.copy = { from, to, id: crypto.getRandomValues(new Uint32Array(4)).join('-') }
       }
       dom.firstElementChild.setAttribute('data-qivo-list-edge', this.copy.id)
@@ -75,17 +75,29 @@ export class ClipboardSerializer extends DOMSerializer {
     return dom
   }
 
-  mapCopy(mapping: Mapping) {
-    if (!this.copy) return
-    this.copy.from = mapping.map(this.copy.from, 1)
-    this.copy.to = mapping.map(this.copy.to, -1)
+  mapCopy(tr: Transaction) {
+    const { copy } = this
+    if (!copy || !tr.docChanged) return
+    if (copy.beforeDeletion) {
+      if (tr.doc.eq(copy.beforeDeletion)) copy.beforeDeletion = undefined
+      return
+    }
+    const from = tr.mapping.mapResult(copy.from, 1)
+    const to = tr.mapping.mapResult(copy.to, -1)
+    if ((from.deleted || to.deleted) && !tr.doc.eq(tr.before)) {
+      copy.beforeDeletion = tr.before
+      return
+    }
+    copy.from = from.pos
+    copy.to = to.pos
   }
 
   isListPasteBack(event: ClipboardEvent, content: Fragment) {
     if (!richListPastes.has(content)) return false
     const { selection } = this.editor.state
     const { copy } = this
-    if (copy?.from !== selection.from || copy.to !== selection.to) return false
+    if (copy?.from !== selection.from || copy.to !== selection.to || copy.beforeDeletion)
+      return false
     const html = event.clipboardData?.getData('text/html')
     if (!html?.includes(copy.id)) return false
     // Compare the HTML before ProseMirror drops trailing breaks or overlapping marks.
@@ -151,12 +163,13 @@ function clipboardLine(text: string) {
 }
 
 export function inlineCodeMarks(state: EditorState) {
+  if (state.selection instanceof CellSelection) return null
   const { $from, $to, empty } = state.selection
   let marks = state.storedMarks ?? $from.marks()
   if (!empty) {
     let shared: PMNode['marks'] | undefined
     state.doc.nodesBetween($from.pos, $to.pos, (node) => {
-      if (node.isText || node.marks.length)
+      if (node.isInline)
         shared = shared ? shared.filter((mark) => mark.isInSet(node.marks)) : node.marks
     })
     marks = shared ?? []

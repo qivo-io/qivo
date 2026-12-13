@@ -412,7 +412,7 @@ export const descBlocks = [
       return [
         new Plugin({
           appendTransaction(transactions) {
-            for (const tr of transactions) serializer.mapCopy(tr.mapping)
+            for (const tr of transactions) serializer.mapCopy(tr)
             return null
           },
           props: {

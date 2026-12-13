@@ -72,11 +72,11 @@ async function select(editor: Editor, first: string, last = first, start = 0, en
   })
 }
 
-function paste(text: string, html = '') {
+function paste(text: string, html = '', files: File[] = []) {
   const event = new Event('paste', { bubbles: true, cancelable: true })
   Object.defineProperty(event, 'clipboardData', {
     value: {
-      files: [],
+      files,
       getData: (type: string) => (type === 'text/html' ? html : type === 'text/plain' ? text : ''),
     },
   })
@@ -283,6 +283,39 @@ it('pastes a spreadsheet row as literal tab-separated text inside code', async (
   await select(editor, 'Test ()', 'Test ()', 6, 6)
   await act(async () => paste('name\tvalue', '<table><tr><td>name</td><td>value</td></tr></table>'))
   expect(editorRef.current!.getText()).toBe('Test `(name\tvalue)`')
+})
+
+it('formats a pasted line as Markdown when the selected code also spans an image', async () => {
+  const editor = await open(
+    '`npm run a`\n\n![shot](att:4ae550bd-f6e3-48a5-b44f-98b72c7c5554)\n\n`npm run b`',
+  )
+  await select(editor, 'npm run a', 'npm run b')
+  await act(async () => paste('**Note** see logs'))
+  expect(container.querySelector('strong')?.textContent).toBe('Note')
+  expect(editorRef.current!.getText()).toBe('**Note** see logs')
+})
+
+it('uses a spreadsheet row in inline code even when it also has an image preview', async () => {
+  const editor = await open('Test `()`')
+  await select(editor, 'Test ()', 'Test ()', 6, 6)
+  const preview = new File(['preview'], 'cells.png', { type: 'image/png' })
+  await act(async () => {
+    paste('name\tvalue', '<table><tr><td>name</td><td>value</td></tr></table>', [preview])
+  })
+  expect(editorRef.current!.getText()).toBe('Test `(name\tvalue)`')
+})
+
+it('fills all selected cells when the last cell contains only inline code', async () => {
+  const editor = await open('|A|B|\n|-|-|\n|first|`second`|')
+  const [anchorCell, headCell] = Array.from(
+    container.querySelectorAll('td'),
+    (cell) => editor.view.posAtDOM(cell, 0) - 1,
+  )
+  await act(async () => {
+    editor.commands.setCellSelection({ anchorCell, headCell })
+    paste('name\tvalue', '<table><tr><td>name</td><td>value</td></tr></table>')
+  })
+  expect(editorRef.current!.getText()).toBe('|A|B|\n|-|-|\n|name|value|')
 })
 
 it('keeps both list items when a rich line replaces parts of two code spans', async () => {
@@ -519,6 +552,22 @@ it('keeps a copied list boundary in place after an edit earlier in the document'
   await select(editor, 'Error', ': Unknown', 5)
   await act(async () => pasteCopy())
   expect(editorRef.current!.getText()).toBe('An earlier note\n\n401. Error\n\n: Unknown')
+})
+
+it('keeps two list items when pasting back after undoing deletion of the copied range', async () => {
+  const before = '- Alpha\n- Beta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await act(async () => {
+    editor.commands.deleteSelection()
+  })
+  expect(editorRef.current!.getText()).toBe('- Alta')
+  await act(async () => {
+    editor.commands.undo()
+    pasteCopy()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
 })
 
 it('preserves the copied list boundary when pasting again after undo', async () => {
