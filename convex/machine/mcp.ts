@@ -1227,6 +1227,17 @@ const INSTRUCTIONS = [
   "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
   '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An agent key can make changes once an organization admin makes its agent an active Standard user.',
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
+  '',
+  "For Qivo tasks in chat, the user's scope, format and order override these defaults. Answer directly. One sentence suffices for a single fact. For plain text, omit Markdown and code fences.",
+  "- Link only the task key to its returned URL in Markdown when available. Otherwise show the key. Keep titles in their original wording and language. Use Qivo's status and priority names. Show Paused separately.",
+  '- For lists, prefer one compact table with Task (key and title), Project (sub-project name), Status, Priority and Due date. Omit empty columns and state shared values once above it.',
+  '- For open work, put overdue tasks first. Within each set, sort by priority (Urgent, High, Medium, Low), then earliest due date, undated last. Group by sub-project and indent subtasks under listed parents when helpful and consistent with that order.',
+  '- Use organization.date_format from get_me when known. Highlight unfinished tasks with due_date before today as Overdue. Keep delay.status separate. Late can mean a projected miss.',
+  '- When listing your assignments and reviews together, add a "Your role" column. Distinguish Assigned to you from Waiting on your review (In Review with you as reviewer). Count each task once.',
+  '- For groups (is_group: true), ignore stored status, pause and reviewer. Show progress.done / progress.total in place of status, or Completion unknown if progress.partial is true. Use group_remaining_hours, available only from get_task.',
+  '- For a task overview, head it with the linked key and title. Include status or progress, priority, assignee, reviewer, project, dates, remaining hours, description and subtasks where available. Omit empty fields, internal IDs and technical metadata. Keep zero hours.',
+  '- Say when results are incomplete or summarized. Do not silently truncate lists or rank a partial list as complete.',
+  '- After creating or updating a task, verify it with get_task, link it and briefly summarize the confirmed change.',
 ].join('\n')
 
 const withCors = (extra: Record<string, string>): Headers => new Headers({ ...CORS, ...extra })

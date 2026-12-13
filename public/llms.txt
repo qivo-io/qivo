@@ -14,7 +14,7 @@ Use the operating guide to choose between MCP, REST and the browser. Authenticat
 
 ## Start here
 
-- [Qivo operating skill](https://qivo.io/skill.md): Find, create, assign, update, move, link and label tasks, attach files, read task history and check workload, follow tasks and work through the inbox, manage projects, access, milestones and teams; choose an interface and verify the result.
+- [Qivo operating skill](https://qivo.io/skill.md): Find, create, assign, update, move, link and label tasks. Attach files, read task history, check workload, follow tasks and work through the inbox. Manage projects, access, milestones and teams. Includes advice on choosing an interface and verifying changes, plus defaults and examples for presenting tasks in chat.
 - [Authentication and connection](https://qivo.io/auth.md): Connect a person's assistant using OAuth (preferred), use a personal token as a compatibility fallback or for REST as that person, or use an administrator-created agent key for automation.
 - [Microsoft sign-in and administrator approval](https://qivo.io/docs/microsoft-sign-in-and-administrator-approval/): Help Microsoft 365 and Entra organizations approve Qivo using its admin consent link when sign-in says "Need admin approval". Microsoft approval is separate from Qivo membership, project access and assistant connection approval.
 - [Qivo in one minute](https://qivo.io/docs/qivo-in-one-minute/): Understand the product and its main views.
@@ -37,6 +37,6 @@ Use the operating guide to choose between MCP, REST and the browser. Authenticat
 ## Optional
 
 - [Automation and AI](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/): Overview of the REST and MCP interfaces and attributed writes.
-- [Organization and team settings](https://qivo.io/docs/organization-and-team-settings/): Manage people, agents and teams; export organization data, including `data/tasks.json` and related task records.
+- [Organization and team settings](https://qivo.io/docs/organization-and-team-settings/): Manage people, agents and teams. Export organization data and use `manifest.json` to find numbered files such as `data/tasks/0001.json`.
 - [Limits](https://qivo.io/docs/limits/): Every limit on text, files, counts, numbers and REST and MCP requests, and the sentence a request past one is refused with.
 - [Pricing](https://qivo.io/pricing/): Published pricing and included usage.

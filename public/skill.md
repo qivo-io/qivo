@@ -56,6 +56,57 @@ page, so pass `next_cursor` back as `cursor` until it is `null`. Over MCP,
 `include_description: true`, so read the task with `get_task` when its
 description matters.
 
+## Present tasks in chat
+
+Answer the question directly. The user's scope, format and order override
+these defaults. For plain text, omit all Markdown, including code fences.
+
+- Link only the task's `key` to its returned `url` in Markdown. If there's no
+  URL, show the key as plain text. Keep titles in their original wording
+  and language. Use Qivo's status and priority names. For a task without
+  subtasks, show **Paused** separately when `paused` is true.
+- For lists, prefer a compact table with **Task** (key and title),
+  **Project** (sub-project name), **Status**, **Priority** and **Due date**.
+  Omit empty columns and state shared values once above the table. MCP
+  returns `project_name`. On REST, use `project_id` to look up the
+  sub-project's `name` if needed.
+- Highlight unfinished tasks with a `due_date` before today as **Overdue**.
+  Keep the delay verdict separate. A `delay.status` of `late` (**Late**)
+  can predict a future miss. Use the organization's date format when
+  known (`organization.date_format` from `get_me` or `GET /v1/me`).
+- For open work, put overdue tasks first. Within each set, sort by priority
+  (**Urgent**, **High**, **Medium**, **Low**), then by earliest due date,
+  undated last. Group by sub-project and indent subtasks under listed parents
+  when that helps and preserves the order.
+- When a list mixes your assignments and reviews, add a **Your role**
+  column. Distinguish **Assigned to you** from **Waiting on your review**
+  (tasks **In Review** with you as reviewer). Count each task once.
+- For a group (`is_group: true`), replace status with `progress.done` /
+  `progress.total`, or **Completion unknown** if `progress.partial` is true.
+  Ignore the group's stored status, pause and reviewer. Use
+  `group_remaining_hours` from the single-task read for its hours.
+- Head a task overview with the linked key and title. Include status or
+  progress, priority, assignee, reviewer, project, planned weeks, due date,
+  remaining hours, description and subtasks where available. Keep zero
+  hours. Omit empty fields, internal IDs and technical metadata.
+- Say when results are incomplete or summarized. Never silently cut a list
+  short or rank a partial list as if it were complete.
+
+In this fictional example, today is 2026-05-12 and the links are placeholders.
+
+```markdown
+You have two open tasks in Checkout.
+
+| Task | Status | Priority | Due date |
+| --- | --- | --- | --- |
+| [QN-42](https://qivo.example/app/shop/tasks/qn-42) Fix duplicate receipts | In Progress | High | 2026-05-11 **Overdue** |
+| [QN-57](https://qivo.example/app/shop/tasks/qn-57) Test card refunds | To Do | Urgent | 2026-05-13 |
+```
+
+For a question about the second task's deadline, one sentence is enough.
+
+`[QN-57](https://qivo.example/app/shop/tasks/qn-57) is due on 2026-05-13.`
+
 ## Learn who you are
 
 Call `get_me` over MCP, or `GET /v1/me` over REST, when you need one of its
@@ -237,9 +288,11 @@ like the app's task filter. MCP treats `*` literally; REST supports
 it as a wildcard. Resolve multiple plausible matches before editing.
 
 Call `update_task` with `ref` and only the requested changes, or
-`create_task` for new work. Re-read the task to verify the saved result and
-report its actual ID or browser link. If a creation request loses its
-response, search for the task before retrying to avoid duplicates.
+`create_task` for new work. After either change, verify the saved result
+with `get_task` or `GET /v1/tasks/{ref}`. Link the task key to the returned
+`url` when available and briefly summarize the confirmed change. If a
+creation request loses its response, search for the task before retrying
+to avoid duplicates.
 
 A change that collided with other changes made at the same moment, such as
 several agents commenting at once on one task, or creating tasks at once in
@@ -305,15 +358,16 @@ Useful field rules:
   the task to see the value; MCP `updated` lists only the fields you sent.
 - Reporter is set only when creating a task. Any update containing
   `reporter_id` is refused in full, including its other requested changes.
-- `remaining_hours` means work left, not the original estimate, from 0 to
-  99999.9 hours on both interfaces. A task with
-  `is_group: true` derives its progress, remaining work and planned weeks from
-  active subtasks, which share its sub-project. Setting its status, dates, a
-  non-null `remaining_hours` or `paused: true` is refused, as is clearing
-  its dates;
-  `remaining_hours: null` and `paused: false` pass, so a stored value can be
-  cleared. Inspect the subtasks to determine which changes match the user's
-  request.
+- `remaining_hours` is work left, from 0 to 99999.9 hours on both interfaces.
+  A group's progress, planned weeks and remaining work come from its
+  subtasks. An active group counts only active subtasks. An archived
+  group counts all attached subtasks. Only unfinished subtasks contribute
+  hours to `group_remaining_hours`.
+- A group refuses changes to its status or planned weeks, including
+  clearing the weeks, and refuses `paused: true`. A task with active
+  subtasks also refuses a non-null `remaining_hours`. You can clear a
+  stored value with `remaining_hours: null` or `paused: false`. Inspect
+  the subtasks to determine which changes match the user's request.
 - `start_week` and `end_week` plan a task, as `YYYY-MM-DD` on both
   interfaces. Send both to schedule, or both as `null` to clear. After a
   change, both dates must exist or both be absent, with start no later than

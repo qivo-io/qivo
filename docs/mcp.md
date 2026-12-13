@@ -623,6 +623,12 @@ They receive it at the next `initialize` on `2025-11-25` or when they
 refresh `server/discover` or `tools/list` on `2026-07-28`. A client can
 cache either of those responses for an hour.
 
+The [server instructions](#protocol-revision) include defaults for
+presenting tasks in chat. Tool arguments, results and list order stay the
+same, so clients need no changes. Clients receive the new text at the next
+`initialize` or when they refresh `server/discover`, which they can cache
+for an hour.
+
 ## Access model: the credential is a user
 
 MCP authenticates as **one user**, with three connection options. **OAuth is
@@ -1448,9 +1454,19 @@ model. It is plain text in short lines. The first line says what Qivo
 is and how to list your own tasks in one call, and the lines after it give
 the rules that span tools, such as the statuses and the names the app shows
 for them, when `get_me` is needed, how lists page, which refusals are safe
-to send again and how each kind of read-only credential gets to make changes. The first line holds at most 250
-characters, because Codex shows only that much of it until the tools load,
-and the whole text stays well under the 4,096 characters Claude Code keeps.
+to send again and how each kind of read-only credential gets to make changes.
+The first line holds at most 250 characters, because Codex shows only that
+much of it until the tools load, and the whole text stays under the 4,096
+characters Claude Code keeps.
+
+For chat, the instructions ask the model to follow the user's scope, format
+and order. By default, the model should link task keys, keep titles in their
+original language and wording, and show open work in a compact table with
+overdue tasks first, then by priority and due date. A group's progress takes
+the place of its status. Its stored pause and reviewer do not apply. The
+instructions also cover task overviews, distinguishing assignments from
+**Waiting on your review**, flagging incomplete or summarized results and
+checking a created or updated task with `get_task` before confirming it.
 
 ## Task events and webhook delivery
 
@@ -2619,6 +2635,10 @@ a task without a parent. A parent is in its subtask's own sub-project, so
 if you can read a subtask you can read its parent. Tasks no longer have
 `has_hidden_parent`, which was always `false`, so a client that reads it
 must stop. A group's `start_week` and `end_week` come from its subtasks.
+
+Both `list_tasks` and `get_task` include `project_name`, the name of the
+task's sub-project. MCP and REST both return `project_id`, `project_key`
+and `project_num`. REST task results omit `project_name`.
 
 `progress` is `null` for a task without subtasks. For a group it is the
 **Progress** of the app's task window, `done` of `total` of its subtasks,
