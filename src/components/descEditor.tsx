@@ -215,6 +215,7 @@ type LinkPop = {
 export type DescEditorHandle = {
   getText: () => string
   focus: () => void
+  savingImages: () => boolean
 }
 
 export type DescriptionHistory = {
@@ -329,7 +330,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // this editor's own scope of unsent text, which Escape asks about
   const draft = useUnsentScope()
   const sendingRef = useRef(false)
-  const pendingDescription = useRef<{ saved: Promise<boolean>; discarded: boolean } | null>(null)
+  const pendingDescription = useRef<{
+    saved: Promise<boolean>
+    discarded: boolean
+    draftImages: boolean
+  } | null>(null)
   // Tiptap's isDestroyed reports unmount only a tick later.
   const closedRef = useRef(false)
   const linkUrlRef = useRef<HTMLInputElement | null>(null)
@@ -888,6 +893,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       // Protect uploads from discard while the save is in flight. On
       // refusal only a file already taken by saved text stays protected.
       const entering = sessionUploadsRef.current.filter((id) => text.includes(id))
+      const draftImages = entering.length > 0
       sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => !text.includes(id))
       const keepRefusedDraft = (shown: unknown) => {
         const saved = typeof shown === 'string' ? shown : keep.seen
@@ -909,6 +915,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         { description: text || null },
         {
           seen: { description: keep.seen },
+          draftImages,
           keepDraft: (shown) => keepRefusedDraft(shown) && keep.keepDraft(shown),
           keepUnsaved: () => {
             if (keepRefusedDraft(P.taskShown(taskUuid ?? issueKey)?.description)) keep.keepUnsaved()
@@ -919,7 +926,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         sendingRef.current = false
         setSending(false)
       })
-      pendingDescription.current = { saved, discarded: false }
+      pendingDescription.current = { saved, discarded: false, draftImages }
     }
     // the save is the new baseline; undo may cross it freely — an image the
     // save took out stays, uncounted, for a day, and a save that shows it
@@ -978,10 +985,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       // comment truth is the value prop (held echoes included — the parent
       // re-renders it from the store, this editor may just not have applied it)
       latest = valueRef.current
+    } else if (pendingDescription.current) {
+      pendingDescription.current.discarded = true
     } else if (issueKey !== null) {
       const it = P.taskShown(issueKey)
       latest = it && typeof it.description === 'string' ? it.description : ''
-      if (pendingDescription.current) pendingDescription.current.discarded = true
     }
     resetDraft(ed, latest)
     reapSessionUploads()
@@ -994,6 +1002,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     refHandle,
     () => ({
       getText: () => (editorRef.current ? serialize(editorRef.current) : rawRef.current),
+      savingImages: () => !!pendingDescription.current?.draftImages,
       focus: () => {
         const ed = editorRef.current
         if (ed?.isEditable) ed.commands.focus('end')
@@ -1011,8 +1020,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const reconcile = () => {
     const ed = editorRef.current
     const val = valueRef.current
-    // a commit in flight paints its text optimistically, and a refusal
-    // rolls it back; neither echo may move the baseline under the draft
+    // Neither a pending save's echo nor the previous text the store
+    // keeps while saving draft images may move the baseline under the draft.
     if (
       !ed ||
       ed.isDestroyed ||

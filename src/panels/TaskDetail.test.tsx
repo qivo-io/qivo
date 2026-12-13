@@ -1468,7 +1468,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     expect(sentArgs('files:uploadUrl')).toEqual([])
   })
 
-  it('saves the Inbox pane’s image after closing the same task’s pop-out editor', async () => {
+  async function openInboxPane() {
     await load()
     const { IssueDetail } = await import('./IssueDetail')
     const props = { issueId: await noteTask(far()), onOpen, onClose }
@@ -1484,6 +1484,11 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     await render(false)
     await answer('taskWindow:task', okAnswer(far()))
     await click(document.querySelector('[data-desc-toggle]'))
+    return render
+  }
+
+  it('saves the Inbox pane’s image after closing the same task’s pop-out editor', async () => {
+    const render = await openInboxPane()
     const description = await editorOf('Task description')
     await render(true)
     await click(document.querySelector('[role="dialog"] [aria-label="Edit description"]'))
@@ -1638,6 +1643,50 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     await click(buttonNamed('Save'))
     return (error?: Error) => act(async () => reply(error))
   }
+
+  it('keeps the image for retry when opening the description window during a refused save', async () => {
+    const { upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    await click(document.querySelector('[data-desc-popout]'))
+    const editor = await editorOf('Task description')
+    await act(async () => editor.chain().focus('end').insertContent(' Again.').run())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    await click(buttonNamed('Save'))
+    const text = `- Log![photo.png](att:${id})`
+    expect(descriptions()).toEqual([text, `${text} Again.`])
+    await click(document.querySelector('[data-desc-popout]'))
+    const saved = document.querySelector('[data-focus-window="Description"] [data-att]')
+    expect(saved?.getAttribute('data-att')).toBe(id)
+  })
+
+  it('shows the Inbox pane’s new image in a second task window only once saved', async () => {
+    const render = await openInboxPane()
+    const description = await editorOf('Task description')
+    const upload = holdUpload()
+    await act(async () => description.commands.focus('end'))
+    await paste(description, image())
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    await render(true)
+    const other = document.querySelector('[role="dialog"] [data-task-description]')!
+    expect(other.textContent).toContain('Measure the gain at three heights.')
+    expect(other.querySelector('[data-att]')).toBeNull()
+    const url = `https://files.test/files/${id}`
+    network.query.mockClear().mockResolvedValueOnce({
+      attachments: { [id]: { url, exp: Date.now() / 1000 + 600 } },
+      avatars: {},
+    })
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Cross-origin image'))
+    await reply()
+    const mints = network.query.mock.calls
+      .filter(([ref]) => getFunctionName(ref) === 'files:mintUrls')
+      .map(([, args]) => args)
+    expect(mints).toEqual([{ org_id: snap.orgs[0].id, attachment_ids: [id] }])
+    expect(other.querySelector('img')?.src).toBe(url)
+  })
 
   it('can discard an upload started while the previous description save is pending', async () => {
     await load()

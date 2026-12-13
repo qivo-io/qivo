@@ -2914,6 +2914,9 @@ function rebuildSections(): boolean {
   PLANNER.reference = keep(refBefore, refStateNow())
   drawnAnswer = PLANNER.detail ? paintedAnswer() : null
   syncWindowLoad()
+  // The task can start naming an image already on screen in an editor
+  // without a workspace update. Recheck the file when its rows change.
+  inlineImages.retain(attachmentGate())
   return (
     PLANNER.sections !== before ||
     PLANNER.detail !== detailBefore ||
@@ -8511,9 +8514,6 @@ function rebuild(now = new Date(), full = false) {
   // and those the open views name prime, in that order, and while the page
   // is hidden the pictures hold and nothing primes.
   wantPictures()
-  // the inline images out of reach whose files the rows no longer hold
-  // drop their bytes, and near ones a clear left waiting ask again
-  inlineImages.retain(attachmentGate())
 }
 
 /* Whether `person` is someone whose name has not loaded: on its way or
@@ -9354,6 +9354,9 @@ type UpdateOptions = {
   seen?: Partial<Row<'issues'>>
   keepDraft?: (shown: unknown) => boolean
   keepUnsaved?: () => void
+  /** A refused save can delete a draft upload. Other editors must not
+      take that description as their baseline until the server accepts it. */
+  draftImages?: boolean
   /** for a `parent`, the row the Parent picker showed for it (convex/lib/relationPicker.ts RelationCandidate). It
       names the parent by its uuid, and the window paints its Parent row
       from it at once. */
@@ -9896,7 +9899,9 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
     },
     view: viewPart,
   }
-  return send(api.issues.update, { org_id: a.org, id: uuid, patch: wire }, view, {
+  const target = opts.draftImages ? 'none' : view
+  return send(api.issues.update, { org_id: a.org, id: uuid, patch: wire }, target, {
+    keep: opts.draftImages ? () => view : undefined,
     over: overOf('issues', row, Object.keys(wire), opts.seen),
     keepDraft: opts.keepDraft,
     keepUnsaved: opts.keepUnsaved,
@@ -12952,8 +12957,9 @@ export const PLANNER = {
     return PLANNER.openTask(uuid, row.org_id, row.num)
   },
 
-  /* Paints the change at once and sends it. Resolves true when the server
-     accepts it or nothing needed sending, false when it is refused here or
+  /* Sends the change and paints it at once, or on acceptance for draft
+     images. Resolves true when the server accepts it or nothing needed
+     sending, false when it is refused here or
      by the server (both toast the reason). Callers that only paint can
      ignore it; removeAccess waits on it before taking a grant away. Only
      the fields that differ from what the person saw go out, each with that

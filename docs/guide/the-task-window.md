@@ -168,6 +168,11 @@ Review the result and press **Save** to keep your changes.
 **Discard changes** cancels the upload and discards the entire description
 draft, including edits you made before adding the images.
 
+When you save a description with new images, wait for the save to finish
+before opening the description in a separate window. Other views show the
+last saved version until then. If the save fails, you can retry in the
+original editor.
+
 Hover over an image for Copy or Download, or double-click for full size.
 Inline images cannot be pasted across tasks.
 Images load as you scroll near them, a few at a time, and show "Loading
