@@ -501,12 +501,10 @@ function TopBar({
                       title="Arrange tasks on the board"
                     >
                       <Icon name="layers" size={16} />
-                      {/* the closed trigger says the choice in a word; the
-                          menu below spells each layout out */}
                       {
                         {
-                          swimlanes: 'Project',
-                          assignees: 'Assignee',
+                          swimlanes: 'By project',
+                          assignees: 'By assignee',
                           pool: 'Pooled',
                           sideboards: 'Separated',
                         }[tweaks.metaViz]
