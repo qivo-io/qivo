@@ -43,9 +43,8 @@
     center / 100% 100% no-repeat;
 }
 
-/* The delay banner's block (kanbanCards.tsx DelayBanner): 30px of the
-   roadmap's yellow (Behind plan) or red (Late) at the band's end, carrying
-   Lucide's clock-8 in white at stroke 2.4, 14px square. */
+/* Keep Lucide's clock-8 in the background so each banner needs only one
+   element, even on a Board with thousands of cards. */
 .delay-banner {
   position: relative;
 }

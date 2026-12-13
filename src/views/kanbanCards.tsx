@@ -27,16 +27,10 @@ type CardActions = {
 }
 
 /** Delay is still a per-task exception, including inside a sibling group.
- * A neutral band names the state and ends in a block of the roadmap's
- * yellow or red carrying a clock (tokens.css, deviation #312), the band's
- * ::after (styles/glyphs.css), so a card's banner is one element. A task
- * only the Board's answer brings whose owner's load could not be read gets
- * the same band, muted, saying Delay unknown (P.delayUnknown), so it never
- * reads as on track; while that load is on its way it shows nothing. The
- * Team sync page draws the same banner on its rows from the verdict its
- * agenda gives (`verdict`): given, it alone decides, and null draws
- * nothing whatever the store would say; left out, the banner reads the
- * store, as on the Board. */
+ * If the Board cannot read an owner's load, Delay unknown keeps the task
+ * from looking on track. The banner stays hidden while the load is pending.
+ * Team sync supplies its own verdict. Only an omitted verdict reads the
+ * store, since null means the agenda explicitly has no banner to show. */
 function DelayBanner({ it, id, verdict }: { it: IssueVM; id?: string; verdict?: SyncVerdict }) {
   const shown: SyncVerdict =
     verdict !== undefined

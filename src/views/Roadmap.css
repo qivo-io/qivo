@@ -314,6 +314,16 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
   background: var(--roadmap-due);
 }
 
+@media (forced-colors: none) {
+  :root[data-appearance="dark"] [data-edge-filled="true"][data-bar-paint="behind"] svg {
+    background: var(--roadmap-bar-ground);
+    border-radius: 3px;
+  }
+  :root[data-appearance="dark"] .roadmap-due {
+    box-shadow: 0 0 0 1px var(--roadmap-bar-ground);
+  }
+}
+
 /* Forced colors drop fills and gradients, which would leave a bar's past,
    its run-on and its stripes looking alike, or not at all. */
 @media (forced-colors: active) {
