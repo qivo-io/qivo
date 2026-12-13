@@ -12,8 +12,11 @@ import type { BrowserWindowConstructorOptions } from 'electron'
 export function windowOptions(
   startHidden: boolean,
   preload: string,
+  icon: string,
+  platform = process.platform,
 ): BrowserWindowConstructorOptions {
   return {
+    ...(platform === 'linux' ? { icon } : {}),
     width: 1440,
     height: 900,
     minWidth: 960,

@@ -42,7 +42,7 @@ export function linuxAutostartEntry(executablePath: string): string {
     'Type=Application',
     'Name=Qivo',
     `Exec="${argument}" ${startupArgument}`,
-    'Icon=io.qivo.desktop',
+    'Icon=qivo-desktop',
     'Terminal=false',
     'StartupNotify=false',
     '',
