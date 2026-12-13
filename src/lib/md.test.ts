@@ -142,6 +142,52 @@ describe('parseInline', () => {
   })
 
   it.each([
+    [
+      '[1](https://a.io)',
+      { t: 'link', href: 'https://a.io', children: [{ t: 'text', text: '1' }] },
+      'C++23',
+    ],
+    ['**1**', { t: 'bold', children: [{ t: 'text', text: '1' }] }, 'clang++-16'],
+    ['*1*', { t: 'italic', children: [{ t: 'text', text: '1' }] }, 'libc++abi'],
+    ['~~1~~', { t: 'strike', children: [{ t: 'text', text: '1' }] }, 'C++'],
+  ] as const)('ends an underlined version before the reference %s', (reference, node, name) => {
+    const source = `++C++17++${reference}. See ${name}`
+    const version = { t: 'underline', children: [{ t: 'text', text: 'C++17' }] }
+    expect(parseInline(`${source}.`)).toEqual([
+      version,
+      node,
+      { t: 'text', text: `. See ${name}.` },
+    ])
+    expect(parseInline(`${source}. ++Now++`)).toEqual([
+      version,
+      node,
+      { t: 'text', text: `. See ${name}. ` },
+      { t: 'underline', children: [{ t: 'text', text: 'Now' }] },
+    ])
+    expect(parseInline(`${source} (++**Now**++)`)).toEqual([
+      version,
+      node,
+      { t: 'text', text: `. See ${name} (` },
+      { t: 'underline', children: [{ t: 'bold', children: [{ t: 'text', text: 'Now' }] }] },
+      { t: 'text', text: ')' },
+    ])
+  })
+
+  it('keeps a second underline that closes after a formatted note and a version', () => {
+    expect(parseInline('++C++17++**note** for C++20++')).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'C' }] },
+      { t: 'text', text: '17' },
+      {
+        t: 'underline',
+        children: [
+          { t: 'bold', children: [{ t: 'text', text: 'note' }] },
+          { t: 'text', text: ' for C++20' },
+        ],
+      },
+    ])
+  })
+
+  it.each([
     ['Use C++17 and C++20', '. See C++ for details.'],
     ['Use C++17', ', see also clang++.'],
     ['Use g++-12 and clang++-16', ', see libc++ for details.'],
@@ -251,6 +297,57 @@ describe('parseInline', () => {
       { t: 'text', text: ')' },
     ])
   })
+
+  it.each([
+    ['Group C', 'https://a.io and '],
+    ['Section C', ''],
+    ['Appendix C', ''],
+  ])('keeps /c++ in the address when the underline ends on %s', (label, before) => {
+    const url = 'https://b.io/c++'
+    const source = `++See ${before}${url} for ${label}++`
+    const phrase = {
+      t: 'underline',
+      children: [
+        { t: 'text', text: 'See ' },
+        ...(before
+          ? [
+              { t: 'link', href: 'https://a.io', children: [{ t: 'text', text: 'https://a.io' }] },
+              { t: 'text', text: ' and ' },
+            ]
+          : []),
+        { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+        { t: 'text', text: ` for ${label}` },
+      ],
+    }
+    expect(parseInline(source)).toEqual([phrase])
+    expect(parseInline(`${source} (++Important++)`)).toEqual([
+      phrase,
+      { t: 'text', text: ' (' },
+      { t: 'underline', children: [{ t: 'text', text: 'Important' }] },
+      { t: 'text', text: ')' },
+    ])
+  })
+
+  it.each(['for C++', 'to learn C++', 'in C++', 'for Visual C++'])(
+    'ends the underline on /c before "%s" with or without a note',
+    (words) => {
+      const url = 'https://a.io/c'
+      const source = `++See ${url}++ ${words}.`
+      const phrase = {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+        ],
+      }
+      expect(parseInline(source)).toEqual([phrase, { t: 'text', text: ` ${words}.` }])
+      expect(parseInline(`${source} ++Important++`)).toEqual([
+        phrase,
+        { t: 'text', text: ` ${words}. ` },
+        { t: 'underline', children: [{ t: 'text', text: 'Important' }] },
+      ])
+    },
+  )
 
   it.each(['C++', 'clang++', 'libc++'])(
     'keeps the link ending in /c and a literal %s before a separate underline',
@@ -657,6 +754,24 @@ describe('parseInline', () => {
       },
       { t: 'text', text: ',' },
       { t: 'underline', children: [{ t: 'text', text: 'read this' }] },
+    ])
+  })
+
+  it('closes on /c before a formatted underline ending in a lettered group', () => {
+    const url = 'https://a.io/c'
+    expect(parseInline(`++${url}++,++**note** for Group C++`)).toEqual([
+      {
+        t: 'underline',
+        children: [{ t: 'link', href: url, children: [{ t: 'text', text: url }] }],
+      },
+      { t: 'text', text: ',' },
+      {
+        t: 'underline',
+        children: [
+          { t: 'bold', children: [{ t: 'text', text: 'note' }] },
+          { t: 'text', text: ' for Group C' },
+        ],
+      },
     ])
   })
 

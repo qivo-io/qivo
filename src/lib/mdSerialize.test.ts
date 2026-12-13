@@ -525,6 +525,23 @@ describe('astToMd goldens', () => {
     expect(roundTrip(saved)).toBe(saved)
   })
 
+  it('keeps a selected reference and the following words separate from an underlined C', () => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'underline', children: [{ t: 'text', text: 'C' }] },
+          { t: 'text', text: '17' },
+          { t: 'underline', children: [{ t: 'text', text: '[1]. See C' }] },
+          { t: 'text', text: '23.' },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
   it.each(['. (', ', then ('])('keeps "%s" selected beside a plain parenthetical word', (gap) => {
     const blocks: MdBlock[] = [
       {

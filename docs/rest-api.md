@@ -2447,6 +2447,10 @@ In `++See https://example.org and https://example.org/c++ for details++`,
 the second address ends in `/c++` and the underline ends after “details”.
 In `++See https://example.org/c++ and C++. ++Important++`, the first
 underline ends at `/c`. The language name `C++` stays plain.
+In `++See https://example.org/c++ for Group C++`, the link ends
+at `/c++` and the underline continues through “Group C”.
+The same applies to “Section C” and “Appendix C”.
+If the group is called “Group C++”, write `Group C\+\+`.
 To end an underline with a link to `/c++`, make the link explicit,
 as in `++See [C++](https://example.org/c++)++`.
 Qivo reads `Use C++17 and C++20` and `C++17/C++20` as ordinary text.
@@ -2455,6 +2459,8 @@ In `Use C++17 (++required++) and C++20`, only “required” is underlined.
 In `++Use **C++17** and C++20++. See C++23.`, the underline ends
 after “C++20” and “C++17” is also bold. The underline ends in
 the same place if the next sentence starts with `See C++ for details`.
+In `++C++17++[1](https://example.org). See C++23.`, only “C++17”
+is underlined. The linked reference “1” follows the underline.
 To underline both versions and leave the slash plain, write
 `++C++17++/++C++20++`.
 If two pairs of plus signs could look like an underline, escape both
