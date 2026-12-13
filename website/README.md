@@ -59,8 +59,9 @@ sends `/` to the app. The tests run with the rest of the suite:
 ## Wordmark and font
 
 The shared stylesheet embeds the application's `public/qivo-wordmark-white.svg`
-as a mask. The header and footer use the link color for the wordmark and need
-no extra request.
+as a mask, so the logo needs no extra request. The header and footer use
+the navy text color (`--text-1`) for the wordmark. In forced-colors mode,
+the wordmark uses the system link color (`LinkText`).
 
 Manrope sets the text. The build gives the font a name that contains a hash
 of its contents and preloads it at the top of every page. `vercel.json` lets
