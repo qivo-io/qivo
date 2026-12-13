@@ -1549,7 +1549,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                 aria-label="Text style"
                 align="start"
                 collisionPadding={8}
-                className="z-[120] flex max-h-[var(--radix-popover-content-available-height)] w-max flex-col overflow-y-auto p-1"
+                className="z-[120] flex max-h-[var(--popover-available-height)] w-max flex-col overflow-y-auto p-1"
                 onCloseAutoFocus={(event) => {
                   if (applyingStyle.current) event.preventDefault()
                   applyingStyle.current = false

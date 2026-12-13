@@ -88,7 +88,7 @@ export function DescBlockMenu({
         aria-label={label}
         align="end"
         collisionPadding={8}
-        className="z-[120] flex max-h-[var(--radix-popover-content-available-height)] w-max flex-col overflow-y-auto p-1"
+        className="z-[120] flex max-h-[var(--popover-available-height)] w-max flex-col overflow-y-auto p-1"
         onCloseAutoFocus={(event) => {
           if (editing.current) event.preventDefault()
           editing.current = false

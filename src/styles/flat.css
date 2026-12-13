@@ -93,10 +93,8 @@
   }
   /* In a short window the tree keeps the 272px the rail's fixed rows leave
      it at 601px, so it does not jump at the switch (appearance.css). */
-  @media (max-height: 600px) {
-    html[data-layout="flat"] .planner-project-list {
-      max-height: 272px;
-    }
+  html[data-layout="flat"] .planner-project-list {
+    --short-project-list-height: 272px;
   }
   /* A rail list that goes on below the edge that cuts it fades out over
      the last 24px above that edge into the rail's fill. MoreBelow

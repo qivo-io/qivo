@@ -156,7 +156,7 @@ export function ProjectAccessSelect({
         align="start"
         sideOffset={6}
         collisionPadding={12}
-        className="z-[120] flex max-h-[min(420px,var(--radix-popover-content-available-height))] w-[calc(var(--radix-popover-trigger-width)/var(--app-scale,1))] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg bg-surface-1 p-0 shadow-pop"
+        className="z-[120] flex max-h-[min(420px,var(--popover-available-height))] w-[calc(var(--radix-popover-trigger-width)/var(--app-scale,1))] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg bg-surface-1 p-0 shadow-pop"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           document.querySelector<HTMLInputElement>('[data-project-access-search]')?.focus()

@@ -21,6 +21,13 @@
   zoom: var(--app-scale, 1);
 }
 
+[data-slot="popover-content"] {
+  --popover-available-height: calc(
+    var(--radix-popover-content-available-height) /
+    var(--app-scale, 1)
+  );
+}
+
 @custom-variant dark (&:is(.dark *));
 /* Match the handwritten focus rules in tokens.css, including Radix portals. */
 @custom-variant focus-visible (&:focus-visible:where(html:not([data-focus-modality="pointer"]) *));

@@ -225,8 +225,9 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
    reveals scrolls into the rail's view too (components/SidebarProjects.tsx
    intoTreeView). A short tree keeps its own height. A longer tree scrolls
    within the space the rail's fixed rows leave it at 601px, so the rail
-   does not jump at the switch. */
-@media (max-height: 600px) {
+   does not jump at the switch. While the 1400px desktop scales to fit,
+   the aspect ratio gives the same 600px limit in layout coordinates. */
+@media (max-height: 600px) and (min-aspect-ratio: 1400 / 600) {
   html[data-appearance] .planner-navigation {
     overflow-y: auto;
     scrollbar-width: none;
@@ -236,7 +237,7 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
   }
   html[data-appearance] .planner-project-list {
     flex-shrink: 0;
-    max-height: 120px;
+    max-height: var(--short-project-list-height, 120px);
     overscroll-behavior: auto;
   }
 }

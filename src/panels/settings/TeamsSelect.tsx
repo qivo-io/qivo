@@ -202,7 +202,7 @@ function TeamChoiceList({
           list shorter than the floor keeps its own height either way. */}
       <div
         style={{ '--list-floor': `${Math.min(132, Math.round(visible / 4))}px` } as CSSProperties}
-        className="max-h-[max(var(--list-floor),min(300px,calc(var(--radix-popover-content-available-height)_-_var(--ctl-md)_-_16px)))] overflow-y-auto overscroll-contain"
+        className="max-h-[max(var(--list-floor),min(300px,calc(var(--popover-available-height)_-_var(--ctl-md)_-_16px)))] overflow-y-auto overscroll-contain"
       >
         {selected && (
           <fieldset
