@@ -11,6 +11,7 @@ import {
   Scan,
   sanitizeHref,
 } from './md'
+import { UUID } from './md.arb'
 import { astToMd } from './mdSerialize'
 
 describe('the parse limit', () => {
@@ -69,8 +70,47 @@ describe('parseInline', () => {
     expect(parseInline('[evil](javascript:alert(1))')[0].t).toBe('link')
   })
 
+  it('ignores a destination inside code but keeps escaped delimiters literal', () => {
+    const text = '[\\`one](a) [**``x`](other)``\\]**](https://a.io/p_(q))'
+    expect(parseInline(text)).toEqual([
+      { t: 'link', href: 'a', children: [{ t: 'text', text: '`one' }] },
+      { t: 'text', text: ' ' },
+      {
+        t: 'link',
+        href: 'https://a.io/p_(q)',
+        children: [
+          {
+            t: 'bold',
+            children: [
+              { t: 'code', text: 'x`](other)' },
+              { t: 'text', text: ']' },
+            ],
+          },
+        ],
+      },
+    ])
+  })
+
+  it('keeps an unmatched backtick in a link separate from later code', () => {
+    expect(parseInline('[a`b](https://a.io) and `x`')).toEqual([
+      { t: 'link', href: 'https://a.io', children: [{ t: 'text', text: 'a`b' }] },
+      { t: 'text', text: ' and ' },
+      { t: 'code', text: 'x' },
+    ])
+  })
+
   it('parses images, including att: sources', () => {
     expect(parseInline('![shot](att:0f4b)')).toEqual([{ t: 'image', alt: 'shot', src: 'att:0f4b' }])
+  })
+
+  it('keeps backticks in image and mention names separate from later code', () => {
+    expect(parseInline(`![a\`b](att:0f4b) **@[A\`B](user:${UUID})** \`x\``)).toEqual([
+      { t: 'image', alt: 'a`b', src: 'att:0f4b' },
+      { t: 'text', text: ' ' },
+      { t: 'bold', children: [{ t: 'mention', name: 'A`B', id: UUID }] },
+      { t: 'text', text: ' ' },
+      { t: 'code', text: 'x' },
+    ])
   })
 
   it('autolinks bare URLs and trims trailing punctuation', () => {
@@ -490,7 +530,7 @@ describe('parseMd', () => {
    Scan), one index at a time, kept as the definition the tables must meet. */
 const ESCAPABLE = '\\`*_~+[]()!#<>-.@'
 
-function naiveLink(src: string, at: number) {
+function naiveLink(src: string, at: number, literal = false): ReturnType<Scan['link']> {
   let j = at + 1
   let depth = 1
   while (j < src.length) {
@@ -499,7 +539,14 @@ function naiveLink(src: string, at: number) {
       j += 2
       continue
     }
-    if (c === '\n') return null
+    if (c === '\n') break
+    if (c === '`' && !literal) {
+      const [, end] = naiveCode(src, j)
+      if (end && !src.slice(j, end).includes('\n')) {
+        j = end
+        continue
+      }
+    }
     if (c === '[') depth++
     else if (c === ']') {
       depth--
@@ -507,6 +554,7 @@ function naiveLink(src: string, at: number) {
     }
     j++
   }
+  if (depth !== 0 && !literal) return naiveLink(src, at, true)
   if (depth !== 0 || src[j + 1] !== '(') return null
   let k = j + 2
   let pdepth = 1
@@ -568,7 +616,7 @@ function naiveClose(src: string, from: number, marker: string): number {
       continue
     }
     if (c === '[' || (c === '!' && src[i + 1] === '[')) {
-      const m = naiveLink(src, c === '[' ? i : i + 1)
+      const m = c === '[' ? naiveLink(src, i) : naiveLink(src, i + 1, true)
       if (m) {
         i = m.end
         continue

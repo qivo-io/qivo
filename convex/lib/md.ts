@@ -53,37 +53,7 @@ const MARKS = [
 /** A `[label](dest)` construct: its label, its trimmed destination and the
     index after its closing parenthesis. */
 type LinkLike = { label: string; dest: string; end: number }
-
-/* The partner of each opening `open` in `src`: the index of the `close`
-   that brings its depth back to zero, or -1 when a line break or the end
-   comes first. A character after an odd run of backslashes is escaped and
-   counts for nothing, as a backslash escapes any character inside a link. */
-function partners(src: string, escaped: Uint8Array, open: string, close: string): Int32Array {
-  const partner = new Int32Array(src.length).fill(-1)
-  const stack: number[] = []
-  for (let p = 0; p < src.length; p++) {
-    if (escaped[p]) continue
-    const c = src[p]
-    if (c === '\n') stack.length = 0
-    else if (c === open) stack.push(p)
-    else if (c === close) {
-      const opener = stack.pop()
-      if (opener !== undefined) partner[opener] = p
-    }
-  }
-  return partner
-}
-
-/* Whether each character of `src` follows an odd run of backslashes. */
-function escapes(src: string): Uint8Array {
-  const escaped = new Uint8Array(src.length)
-  let run = 0
-  for (let p = 0; p < src.length; p++) {
-    escaped[p] = run % 2
-    run = src[p] === '\\' ? run + 1 : 0
-  }
-  return escaped
-}
+type LinkLabel = 'inline' | 'literal'
 
 /** One text's links, code spans and mark closers, each read from a table
     built in one pass the first time it is asked. Scanning ahead for them
@@ -93,8 +63,7 @@ function escapes(src: string): Uint8Array {
     depth. Exported for src/lib/md.test.ts, which checks every answer
     against a scan ahead from the same index. */
 export class Scan {
-  private escaped?: Uint8Array
-  private brackets?: Int32Array
+  private brackets: Partial<Record<LinkLabel, Int32Array>> = {}
   private parens?: Int32Array
   private runEnd?: Int32Array
   private runClose?: Int32Array
@@ -102,18 +71,42 @@ export class Scan {
 
   constructor(readonly src: string) {}
 
+  /* The first unmatched closer from each index, or -1 at a line break
+     or the end. Working backwards lets a label skip a code span in one
+     step without hiding brackets from scans starting inside that span. */
+  private nextClose(kind: LinkLabel | 'destination'): Int32Array {
+    const { src } = this
+    const [open, close] = kind === 'destination' ? '()' : '[]'
+    const next = new Int32Array(src.length + 2).fill(-1)
+    let lineEnd = src.length
+    for (let i = src.length - 1; i >= 0; i--) {
+      const c = src[i]
+      if (c === '\n') lineEnd = i
+      else if (c === '\\') next[i] = next[i + 2]
+      else if (c === close) next[i] = i
+      else if (c === open) {
+        const nested = next[i + 1]
+        if (nested >= 0) next[i] = next[nested + 1]
+      } else if (kind === 'inline' && c === '`') {
+        const { runEnd, runClose } = this.codeTables()
+        const j = runClose[i]
+        next[i] = next[j >= 0 && j < lineEnd ? j + runEnd[i] - i : i + 1]
+      } else next[i] = next[i + 1]
+    }
+    return next
+  }
+
   /** The `[label](dest)` whose opening bracket is at `at`, or null. Inside
-      it a backslash escapes any character and a line break ends it; the
-      brackets of the label and the parentheses of the destination nest.
-      `at` must be an unescaped bracket (one after an even run of
-      backslashes, if any), as every parse asks. */
-  link(at: number): LinkLike | null {
-    this.escaped ??= escapes(this.src)
-    this.brackets ??= partners(this.src, this.escaped, '[', ']')
-    const j = this.brackets[at]
+      it a backslash escapes any character and a line break ends it. Label
+      brackets nest outside code. Destination parentheses always nest. */
+  link(at: number, label: LinkLabel = 'inline'): LinkLike | null {
+    this.brackets[label] ??= this.nextClose(label)
+    const j = this.brackets[label][at + 1]
+    // A lone backtick in a link can pair with one after it and hide the only closing bracket.
+    if (j < 0 && label === 'inline' && this.runEnd) return this.link(at, 'literal')
     if (j < 0 || this.src[j + 1] !== '(') return null
-    this.parens ??= partners(this.src, this.escaped, '(', ')')
-    const k = this.parens[j + 1]
+    this.parens ??= this.nextClose('destination')
+    const k = this.parens[j + 2]
     if (k < 0) return null
     return { label: this.src.slice(at + 1, j), dest: this.src.slice(j + 2, k).trim(), end: k + 1 }
   }
@@ -180,7 +173,7 @@ export class Scan {
       return runClose[i] < 0 ? runEnd[i] : runClose[i] + runEnd[i] - i
     }
     if (c === '[' || (c === '!' && src[i + 1] === '[')) {
-      const m = this.link(c === '[' ? i : i + 1)
+      const m = c === '[' ? this.link(i) : this.link(i + 1, 'literal')
       if (m) return m.end
     }
     return i + 1
@@ -311,7 +304,7 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
       }
     }
     if (ch === '!' && src[i + 1] === '[') {
-      const m = tables.link(i + 1)
+      const m = tables.link(i + 1, 'literal')
       if (m) {
         flush()
         out.push({ t: 'image', alt: m.label, src: m.dest })
@@ -320,7 +313,7 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
       }
     }
     if (ch === '@' && src[i + 1] === '[') {
-      const m = tables.link(i + 1)
+      const m = tables.link(i + 1, 'literal')
       const u = m && MENTION_DEST.exec(m.dest)
       // a non-user: dest (or a bracketed label) falls through: the "@"
       // stays text, the link parses

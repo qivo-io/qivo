@@ -308,6 +308,12 @@ describe('astToMd goldens', () => {
     expect(roundTrip('see https://a.io/x, ok')).toBe('see [https://a.io/x](https://a.io/x), ok')
   })
 
+  it.each(["s.split(']')", "s.split('[')"])('reopens %s as linked inline code', (text) => {
+    const link: MdInline = { t: 'link', href: 'https://a.io', children: [{ t: 'code', text }] }
+    const draft: MdBlock[] = [{ t: 'p', children: [link] }]
+    expect(parseMd(astToMd(draft))).toEqual(draft)
+  })
+
   it('keeps plus signs in link text and destinations across saves', () => {
     const url = 'https://a.io/++guide++'
     const link = '[++C++Builder++](https://b.io/c++)'
