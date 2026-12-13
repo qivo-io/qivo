@@ -4,6 +4,7 @@ import { grouped, TEXT_MAX } from '../../convex/lib/limits'
 import {
   MAX_PARSE,
   type MdList,
+  MENTION_DEST,
   parseInline,
   parseMd,
   parseMdWithChecks,
@@ -103,13 +104,14 @@ describe('parseInline', () => {
     expect(parseInline('![shot](att:0f4b)')).toEqual([{ t: 'image', alt: 'shot', src: 'att:0f4b' }])
   })
 
-  it('keeps backticks in image and mention names separate from later code', () => {
-    expect(parseInline(`![a\`b](att:0f4b) **@[A\`B](user:${UUID})** \`x\``)).toEqual([
+  it('keeps backticks in image and mention names separate from later linked code', () => {
+    const text = `![a\`b](att:0f4b) **@[A\`B](user:${UUID})** [\`x\`](https://a.io)`
+    expect(parseInline(text)).toEqual([
       { t: 'image', alt: 'a`b', src: 'att:0f4b' },
       { t: 'text', text: ' ' },
       { t: 'bold', children: [{ t: 'mention', name: 'A`B', id: UUID }] },
       { t: 'text', text: ' ' },
-      { t: 'code', text: 'x' },
+      { t: 'link', href: 'https://a.io', children: [{ t: 'code', text: 'x' }] },
     ])
   })
 
@@ -615,9 +617,9 @@ function naiveClose(src: string, from: number, marker: string): number {
       while (src[i] === '`') i++
       continue
     }
-    if (c === '[' || (c === '!' && src[i + 1] === '[')) {
+    if (c === '[' || ((c === '!' || c === '@') && src[i + 1] === '[')) {
       const m = c === '[' ? naiveLink(src, i) : naiveLink(src, i + 1, true)
-      if (m) {
+      if (m && (c !== '@' || (MENTION_DEST.test(m.dest) && !/[\][]/.test(m.label)))) {
         i = m.end
         continue
       }

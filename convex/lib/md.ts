@@ -55,6 +55,11 @@ const MARKS = [
 type LinkLike = { label: string; dest: string; end: number }
 type LinkLabel = 'inline' | 'literal'
 
+function mentionId(m: LinkLike) {
+  const id = MENTION_DEST.exec(m.dest)?.[1]
+  return id && !/[\][]/.test(m.label) ? id.toLowerCase() : undefined
+}
+
 /** One text's links, code spans and mark closers, each read from a table
     built in one pass the first time it is asked. Scanning ahead for them
     at each bracket, backtick or mark costs up to the rest of the text a
@@ -161,9 +166,6 @@ export class Scan {
     return [content, j + n]
   }
 
-  /* Where the closer search (close) moves on from `i`: past an escape, a
-     code span or backtick run, or a link or image, else to the next
-     character. */
   private step(i: number): number {
     const { src } = this
     const c = src[i]
@@ -172,17 +174,16 @@ export class Scan {
       const { runEnd, runClose } = this.codeTables()
       return runClose[i] < 0 ? runEnd[i] : runClose[i] + runEnd[i] - i
     }
-    if (c === '[' || (c === '!' && src[i + 1] === '[')) {
+    if (c === '[' || ((c === '!' || c === '@') && src[i + 1] === '[')) {
       const m = c === '[' ? this.link(i) : this.link(i + 1, 'literal')
-      if (m) return m.end
+      if (m && (c !== '@' || mentionId(m))) return m.end
     }
     return i + 1
   }
 
-  /** The first `marker` from `from`, skipping backslash escapes, complete
-      code spans, and link/image constructs — the same atoms the main scan
-      consumes — so a delimiter inside them ("**a\***", "**`a**b`**") never
-      closes an outer mark. Returns -1 when no closer exists. */
+  /** The first `marker` from `from`, skipping escapes, code, links, images
+      and mentions so a delimiter inside them never closes an outer mark.
+      Returns -1 when no closer exists. */
   close(from: number, marker: string): number {
     let known = this.closers.get(marker)
     if (known === undefined) {
@@ -314,12 +315,12 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
     }
     if (ch === '@' && src[i + 1] === '[') {
       const m = tables.link(i + 1, 'literal')
-      const u = m && MENTION_DEST.exec(m.dest)
+      const id = m && mentionId(m)
       // a non-user: dest (or a bracketed label) falls through: the "@"
       // stays text, the link parses
-      if (m && u && !/[\][]/.test(m.label)) {
+      if (m && id) {
         flush()
-        out.push({ t: 'mention', id: u[1].toLowerCase(), name: m.label })
+        out.push({ t: 'mention', id, name: m.label })
         i = m.end
         continue
       }

@@ -2443,6 +2443,8 @@ or to keep formatting characters in the address, as in
 `[Logs](https://logs.example/search?q=*timeout*)`.
 In a link label, square brackets inside inline code are literal, as in
 ``[Match `]` in a pattern](https://example.org/ref)``.
+To show a literal backtick in a link label, escape it with a backslash,
+as in ``[a\`b](https://example.org/ref)``.
 
 Qivo treats `++` and `++++` as literal text, including in web addresses.
 Saved text such as `++word++` shows all four plus signs. A line that
