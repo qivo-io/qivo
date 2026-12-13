@@ -3722,7 +3722,11 @@ after “C++20” and “C++17” is also bold. The underline ends in
 the same place if the next sentence starts with `See C++ for details`.
 In `++C++17++[1](https://example.org). (++Important++) See C++23.`,
 “C++17” and “Important” have separate underlines. The linked reference
-“1” sits between them.
+“1” sits between them. A reference can also follow a longer phrase.
+In `++Use *C++17*, then test++*1*. See C++23.`, “C++17” and “1” are
+italic. The underline ends after “test”. In
+`++Use C++17 with C++Builder++[1](https://example.org). See C++23.`
+it ends after “C++Builder”, before the linked “1”.
 To underline both versions and leave the slash plain, write
 `++C++17++/++C++20++`.
 If two pairs of plus signs could look like an underline, escape both

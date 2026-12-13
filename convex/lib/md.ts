@@ -54,7 +54,7 @@ const MARKS = [
 /** A `[label](dest)` construct: its label, its trimmed destination and the
     index after its closing parenthesis. */
 type LinkLike = { label: string; dest: string; end: number }
-type UnderlineMode = 'underline' | 'skipMarks' | 'skipVersions' | 'skipNames'
+type UnderlineMode = 'underline' | 'skipMarks' | 'skipVersions' | 'skipNames' | 'version'
 
 /* The partner of each opening `open` in `src`: the index of the `close`
    that brings its depth back to zero, or -1 when a line break or the end
@@ -220,7 +220,7 @@ export class Scan {
     let lastAddressEnd = -1
     let i = from
     while (known[i] === -2) {
-      if (mode !== 'close' && '*~'.includes(this.src[i])) {
+      if (mode !== 'close' && mode !== 'version' && '*~'.includes(this.src[i])) {
         const span = markAt(this, i)
         const skipMarks = mode !== 'underline' && mode !== 'address'
         if (span && (skipMarks || this.insideUnderline(i, span.end))) {
@@ -250,6 +250,7 @@ export class Scan {
         }
       } else if (this.src.startsWith(marker, i)) {
         if (
+          (mode === 'version' && !cppVersion(this.src, i)) ||
           (mode === 'skipVersions' && cppVersion(this.src, i)) ||
           (mode === 'skipNames' && cppName(this.src, i))
         ) {
@@ -274,7 +275,7 @@ export class Scan {
     const later = this.underline(end, 'skipMarks')
     if (later < 0 || /\s/.test(this.src[later - 1])) return false
     // A separate underline after a formula or glob cannot supply its closer.
-    return later === end || !separateUnderline(this, later, closer)
+    return later === end || !separateUnderline(this, later, { scanFrom: end, previous: closer })
   }
 }
 
@@ -372,7 +373,6 @@ function gapBetweenUnderlines(
   mode: GapMode,
 ) {
   const { src } = tables
-  if (mode === 'ordinary' && tables.underline(previous + 2, 'skipMarks') !== at) return false
   const from = at + (mode === 'explicit' ? 4 : 2)
   GAP_START.lastIndex = from
   if (GAP_START.test(src)) return cppName(src, end) || underlineAfterPunctuation(tables, end, mode)
@@ -393,15 +393,21 @@ function gapBetweenUnderlines(
   return underlineAfterPunctuation(tables, end, mode)
 }
 
-function separateUnderline(tables: Scan, at: number, name: number, fallback = name) {
+function separateUnderline(
+  tables: Scan,
+  at: number,
+  context: { scanFrom: number; previous: number; fallback?: number },
+) {
   const { src } = tables
+  const { scanFrom, previous, fallback = previous } = context
   const explicit = src.startsWith('++++', at)
   if (!explicit && cppStart(src, at)) return false
   const from = at + (explicit ? 4 : 2)
   const end = pairedClose(tables, from, '++', 'skipMarks')
   if (end < 0) return false
   if (explicit) return cppProse(tables, at, end, fallback, from)
-  return !gapBetweenUnderlines(tables, name, at, end, 'ordinary')
+  if (tables.underline(scanFrom, 'skipMarks') !== at) return true
+  return !gapBetweenUnderlines(tables, previous, at, end, 'ordinary')
 }
 
 const LETTERED_LABEL = /\b(?:Group|Section|Appendix) [A-Z]$/
@@ -409,26 +415,34 @@ const LETTERED_LABEL = /\b(?:Group|Section|Appendix) [A-Z]$/
 function underlineClose(tables: Scan, at: number, end: number) {
   const { src } = tables
   if (!cppName(src, end) || cppName(src, at)) return end
-  const version = cppVersion(src, end)
-  const preferLater = version || tables.lastAddressEndBeforeUnderline(at + 2) === end
+  const firstVersion = cppVersion(src, end)
+  const preferLater = firstVersion || tables.lastAddressEndBeforeUnderline(at + 2) === end
   let fallback = end
   let proseEnd = end
   let from = at + 2
   let name = end
+  let versionOrCloser = end
   for (;;) {
-    const next = tables.underline(name + 2)
+    const version = cppVersion(src, name)
+    const canClose = !version && canCloseUnderline(src, name)
+    if (version || canClose) versionOrCloser = name
+    else {
+      const markedVersion = tables.underline(from, 'version')
+      if (markedVersion >= 0 && markedVersion < name) versionOrCloser = markedVersion
+    }
+    if (preferLater && canClose) {
+      fallback = name
+      if (firstVersion || LETTERED_LABEL.test(src.slice(from, name))) proseEnd = name
+    }
+    const scanFrom = name + 2
+    const next = tables.underline(scanFrom)
     if (next < 0) return proseEnd
-    if (separateUnderline(tables, next, name, fallback)) {
-      if (tables.lastAddressEndBeforeUnderline(from) !== name)
-        return cppVersion(src, name) ? fallback : proseEnd
-      if (name === fallback && !/[\p{L}\p{N}]/u.test(src.slice(name + 2, next))) return fallback
+    if (separateUnderline(tables, next, { scanFrom, previous: versionOrCloser, fallback })) {
+      if (tables.lastAddressEndBeforeUnderline(from) !== name) return version ? fallback : proseEnd
+      if (name === fallback && !/[\p{L}\p{N}]/u.test(src.slice(scanFrom, next))) return fallback
     }
     if (!cppName(src, next)) return canCloseUnderline(src, next) ? next : fallback
-    if (preferLater && !cppVersion(src, next) && canCloseUnderline(src, next)) {
-      fallback = next
-      if (version || LETTERED_LABEL.test(src.slice(name + 2, next))) proseEnd = next
-    }
-    from = name + 2
+    from = scanFrom
     name = next
   }
 }

@@ -141,6 +141,67 @@ describe('parseInline', () => {
     ])
   })
 
+  it('keeps the italic version inside the underline and the italic reference outside', () => {
+    expect(parseInline('++Use *C++17*, then test++*1*. See C++23.')).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'Use ' },
+          { t: 'italic', children: [{ t: 'text', text: 'C++17' }] },
+          { t: 'text', text: ', then test' },
+        ],
+      },
+      { t: 'italic', children: [{ t: 'text', text: '1' }] },
+      { t: 'text', text: '. See C++23.' },
+    ])
+  })
+
+  it('keeps C++Builder underlined with the version before a linked reference', () => {
+    expect(parseInline('++Use C++17 with C++Builder++[1](https://r.io). See C++23.')).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'Use C++17 with C++Builder' }] },
+      { t: 'link', href: 'https://r.io', children: [{ t: 'text', text: '1' }] },
+      { t: 'text', text: '. See C++23.' },
+    ])
+  })
+
+  it('keeps /c++ and both names underlined before a reference and a separate note', () => {
+    const url = 'https://a.io/c++'
+    const source = `++See ${url} for C++17 with C++CLI++**1**. (++Important++) See C++23.`
+    expect(parseInline(source)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ' for C++17 with C++CLI' },
+        ],
+      },
+      { t: 'bold', children: [{ t: 'text', text: '1' }] },
+      { t: 'text', text: '. (' },
+      { t: 'underline', children: [{ t: 'text', text: 'Important' }] },
+      { t: 'text', text: ') See C++23.' },
+    ])
+  })
+
+  it('keeps a formatted version between /c++ and C++Builder inside the underline', () => {
+    const url = 'https://a.io/c++'
+    const source = `++See ${url} for *C++17* with C++Builder++[1](https://r.io). See C++23.`
+    expect(parseInline(source)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ' for ' },
+          { t: 'italic', children: [{ t: 'text', text: 'C++17' }] },
+          { t: 'text', text: ' with C++Builder' },
+        ],
+      },
+      { t: 'link', href: 'https://r.io', children: [{ t: 'text', text: '1' }] },
+      { t: 'text', text: '. See C++23.' },
+    ])
+  })
+
   it('keeps the full address and version underlined before a linked reference', () => {
     const first = 'https://a.io'
     const last = 'https://b.io/c++'
