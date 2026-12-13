@@ -63,8 +63,10 @@ One spreadsheet row keeps its tabs, even if the clipboard also includes
 an image of the row. If you select only inline code, even across line
 breaks or paragraphs, the pasted line keeps the formatting shared by
 the whole selection. A web address replaces the selected code.
-In ordinary text, pasting a plain web address turns the selected words
-into a link.
+In ordinary text, paste a web address on its own to turn the selected
+words into a link. If you paste Markdown such as
+`https://a.io/c++20**Guide**`, the address and the bold word replace
+the selection.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web
   page or Markdown. The first row contains the headings. Click a cell to
@@ -159,8 +161,8 @@ description blurs and shows **Uploading file**. You can still use the
 rest of the task window. Editing resumes when the last upload finishes
 or fails. If you press **Save** before then, Qivo waits for the last
 upload. Only images that upload successfully replace your selection.
-If all uploads fail, the selected content stays intact, even if you
-pressed **Save**.
+If all uploads fail, the description and its Undo and Redo history stay
+intact, even if you pressed **Save**.
 
 Hover over an image for Copy or Download, or double-click for full size.
 Inline images cannot be pasted across tasks.

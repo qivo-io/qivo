@@ -619,23 +619,28 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           const text = event.clipboardData?.getData('text/plain') || ''
           if (text && view.state.selection.$from.parent.type.spec.code) return false
           const html = event.clipboardData?.getData('text/html')
-          const line = text && html && inlineCodeLine(view.state, text)
-          if (slice.content.firstChild?.type.name === 'table')
-            return line ? pasteBlocks(view, event, slice, line) : false
           const files = Array.from(event.clipboardData?.files || []).filter((f) =>
             f.type.startsWith('image/'),
           )
+          if (text && (html || files.length)) {
+            const line = inlineCodeLine(view.state, text)
+            if (line) return pasteBlocks(view, event, slice, line)
+          }
+          if (slice.content.firstChild?.type.name === 'table') return false
           if (files.length) {
             event.preventDefault()
             addImagesRef.current(files)
             return true
           }
-          if (!text || view.state.selection instanceof CellSelection) return false
-          if (html) return line ? pasteBlocks(view, event, slice, line) : false
+          if (!text || html || view.state.selection instanceof CellSelection) return false
           const url = text.trim()
           if (/^https?:\/\/\S+$/.test(url) && !view.state.selection.empty) {
             if (inlineCodeMarks(view.state)) return false
-            editorRef.current?.chain().focus().setLink({ href: url }).run()
+            const [block] = parseMd(url)
+            if (block?.t !== 'p' || block.children.length !== 1) return false
+            const [link] = block.children
+            if (link.t !== 'link') return false
+            editorRef.current?.chain().focus().setLink({ href: link.href }).run()
             return true
           }
           return false
@@ -889,10 +894,14 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       rebaseRef.current = false
       rawRef.current = text
       canonRef.current = text
-      // ids entering committed text are the server's from here on — its
-      // description saves decide their lifetime, never this editor's reap
+      // Protect uploads from discard while the save is in flight. On
+      // refusal only a file already taken by saved text stays protected.
       const entering = sessionUploadsRef.current.filter((id) => text.includes(id))
       sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => !text.includes(id))
+      const restoreUploads = (shown: unknown) => {
+        const saved = typeof shown === 'string' ? shown : keep.seen
+        sessionUploadsRef.current.push(...entering.filter((id) => !saved.includes(id)))
+      }
       sendingRef.current = true
       setSending(true)
       saved = P.updateIssue(
@@ -900,11 +909,12 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         { description: text || null },
         {
           seen: { description: keep.seen },
-          keepDraft: keep.keepDraft,
-          // a refused save leaves its uploads to this draft again, so a
-          // discard still deletes the ones no saved text took
+          keepDraft: (shown) => {
+            restoreUploads(shown)
+            return keep.keepDraft(shown)
+          },
           keepUnsaved: () => {
-            sessionUploadsRef.current = [...new Set([...sessionUploadsRef.current, ...entering])]
+            restoreUploads(P.taskShown(issueKey)?.description)
             keep.keepUnsaved()
           },
         },
@@ -1032,6 +1042,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       rawRef.current = val
       canonRef.current = canon
       committedDocRef.current = ed.schema.nodeFromJSON(astToDoc(parseMd(val)))
+      sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => !val.includes(id))
       refreshDirty()
       return
     }
@@ -1203,7 +1214,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       return
     }
     if (issueKey !== null && P.refuseStaleEdit(issueKey)) return
-    const { doc, selection } = ed.state
+    const before = ed.state
+    const { doc, selection } = before
     const sources = files.map(() => `uploading:${crypto.randomUUID().slice(0, 8)}`)
     const batch: UploadBatch = {
       sources: new Set(sources),
@@ -1228,11 +1240,16 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     if (batch.replacing) refreshDirty()
     else insertPlaceholders()
 
+    // At a caret even a temporary image can split a code block and clear
+    // Redo. Restore the whole state only while every change is our own
+    // placeholder cleanup. A command can still edit a locked document.
+    let untouched = selection.empty ? ed.state.doc : null
     const finishUpload = (src: string, image: UploadedImage | null) => {
       if (pendingUpload.current !== batch || ed.isDestroyed) {
         if (image) void P.removeAttachment(image.attId, { deferWhilePaused: true, task: uuid, org })
         return
       }
+      if (image || ed.state.doc !== untouched) untouched = null
       if (batch.replacing && image && ed.state.doc === doc) insertPlaceholders()
       batch.sources.delete(src)
       const tr = !batch.replacing && settleImages(ed.state, new Map([[src, image]]))
@@ -1243,8 +1260,16 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       } else if (image) {
         void P.removeAttachment(image.attId, { deferWhilePaused: true, task: uuid, org })
       }
-      if (tr) ed.view.dispatch(tr.setMeta('addToHistory', false))
+      if (tr) {
+        if (untouched) untouched = tr.doc
+        ed.view.dispatch(tr.setMeta('addToHistory', false))
+      }
       if (batch.sources.size) return
+      if (ed.state.doc === untouched) {
+        for (const source of sources) imageChanges.current.delete(source)
+        ed.view.updateState(before)
+        ed.view.dispatch(before.tr)
+      }
       pendingUpload.current = null
       lockForUpload(ed, false)
       refreshDirtyRef.current()

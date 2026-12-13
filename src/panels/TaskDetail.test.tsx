@@ -1327,6 +1327,48 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     expect(uploadStatus()).toBeNull()
   })
 
+  it('saves the entire code block when an image fails at a caret inside it', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () =>
+      description.chain().setContent('<pre><code>gain = 3</code></pre>').setTextSelection(5).run(),
+    )
+    await paste(description, image())
+    await upload.asked()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    expect(descriptions()).toEqual([['```', 'gain = 3', '```'].join('\n')])
+  })
+
+  it('keeps the caret and both Undo and Redo when every image fails', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
+    await act(async () => description.commands.insertContentAt(1, 'First, '))
+    await act(async () => description.commands.undo())
+    await act(async () => description.commands.setTextSelection(7))
+    await paste(description, image(), image())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    await upload.fail()
+    expect(description.state.selection).toMatchObject({ from: 7, to: 7 })
+    await act(async () => description.commands.undo())
+    expect(description.getText()).toBe('Measure the gain at three heights.')
+    await act(async () => description.commands.redo())
+    expect(description.getText()).toBe('Measure the gain at three heights. Twice.')
+    await act(async () => description.commands.redo())
+    expect(description.getText()).toBe('First, Measure the gain at three heights. Twice.')
+  })
+
   it('keeps a failed replacement across checklist items out of Undo and Redo', async () => {
     await load()
     const task = far({ description: '- [x] Alpha\n- [ ] Beta' })
@@ -1515,6 +1557,57 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     await upload.asked()
     return { description, upload }
   }
+
+  async function refuseSaveOver(text: string) {
+    await answer('taskWindow:task', okAnswer(far({ description: text })))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    network.mutation.mockRejectedValueOnce(
+      new ConvexError({
+        code: 'conflict',
+        reason: 'field_changed',
+        message: 'description of QN-40 changed since you read it',
+        changes: [{ record: 'task', id: FAR, field: 'description', by: 'leo', at: AT }],
+      }),
+    )
+    await click(buttonNamed('Save'))
+  }
+
+  it('discards only the image no saved description took after a save conflict', async () => {
+    const { description, upload } = await pasteIntoList()
+    const saved = await upload.finish()
+    await paste(description, image())
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    const draft = await upload.finish()
+    await refuseSaveOver(`Their log ![photo.png](att:${saved})`)
+    expect(descriptions()).toEqual([`- Log![photo.png](att:${saved})![photo.png](att:${draft})`])
+    await answer('taskWindow:task', okAnswer(far({ description: 'Updated log' })))
+    await click(buttonNamed('Discard changes'))
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id: draft }])
+  })
+
+  it('keeps a copied draft image through a save conflict, another refusal and a retry', async () => {
+    const { description, upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const text = `- Log![photo.png](att:${id})`
+    await refuseSaveOver('Their log')
+    const copy = description.getHTML()
+    const pasteBack = () =>
+      act(async () => {
+        description.commands.selectAll()
+        description.view.pasteHTML(copy, new Event('paste') as ClipboardEvent)
+      })
+    await pasteBack()
+    network.mutation.mockRejectedValueOnce(new ConvexError({ code: 'rule', message: 'Refused' }))
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([text, text])
+    await pasteBack()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([text, text, text])
+    expect(sentArgs('issues:update')[2].expected).toEqual({
+      description: printOf(descriptionForm('Their log')),
+    })
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+  })
 
   it('keeps the uploaded image when undoing a list conversion after saving and reopening', async () => {
     const { description, upload } = await pasteIntoList()

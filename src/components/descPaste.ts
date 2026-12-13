@@ -11,6 +11,7 @@ import {
 } from '@tiptap/pm/model'
 import { type EditorState, PluginKey, type Selection, type StateField } from '@tiptap/pm/state'
 import { CellSelection } from '@tiptap/pm/tables'
+import { ReplaceStep } from '@tiptap/pm/transform'
 import type { EditorView } from '@tiptap/pm/view'
 import { MAX_DEPTH, MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
 import { astToDoc } from './descDoc'
@@ -58,7 +59,14 @@ type ListCopy = {
   from: number
   to: number
   slice: Slice
-  beforeDelete?: number
+  deleted?: { from: number; left: boolean; right: boolean }
+}
+
+function sameListRange(doc: PMNode, from: number, to: number, slice: Slice) {
+  if (from < 0 || to > doc.content.size || to - from !== slice.size) return false
+  // An open slice includes unselected ancestors, such as a list that now
+  // starts at a different number. Compare only what replacing it would change.
+  return new ReplaceStep(from, to, slice).apply(doc).doc?.eq(doc)
 }
 
 export const listCopyKey = new PluginKey<ListCopy | null>('listCopy')
@@ -67,24 +75,30 @@ export const listCopyState: StateField<ListCopy | null> = {
   apply(tr, previous) {
     const copy: ListCopy | null = tr.getMeta(listCopyKey) ?? previous
     if (!copy || !tr.docChanged) return copy
-    // Undo may restore a deleted edge a few letters at a time, or in one
-    // larger insertion. Keep the original start until the whole slice is back.
-    let { beforeDelete } = copy
-    const restoring = beforeDelete !== undefined && isHistoryTransaction(tr)
-    const left = tr.mapping.mapResult(copy.from, restoring ? -1 : 1)
-    const right = tr.mapping.mapResult(copy.to, restoring ? 1 : -1)
+    const restoring = isHistoryTransaction(tr) ? copy.deleted : undefined
+    const left = tr.mapping.mapResult(copy.from, restoring?.left ? -1 : 1)
+    const right = tr.mapping.mapResult(copy.to, restoring?.right ? 1 : -1)
     const from = Math.min(left.pos, right.pos)
     const to = Math.max(left.pos, right.pos)
-    if (beforeDelete !== undefined && restoring) {
-      const end = beforeDelete + copy.slice.size
-      if (beforeDelete >= from && end <= to && tr.doc.slice(beforeDelete, end).eq(copy.slice))
-        return { ...copy, from: beforeDelete, to: end, beforeDelete: undefined }
+    if (restoring) {
+      // Undo can group changes across an edge. Anchor the original length
+      // at the surviving edge, or use the saved position if both were lost.
+      const start = !restoring.left ? from : !restoring.right ? to - copy.slice.size : restoring.from
+      const end = start + copy.slice.size
+      if (start < to && end > from && sameListRange(tr.doc, start, end, copy.slice))
+        return { ...copy, from: start, to: end, deleted: undefined }
     }
     if (from === copy.from && to === copy.to) return copy
-    if (beforeDelete === undefined && (left.deleted || right.deleted)) beforeDelete = copy.from
-    if (beforeDelete !== undefined && tr.getMeta('addToHistory') === false)
-      beforeDelete += from - copy.from
-    return { ...copy, from, to, beforeDelete }
+    let { deleted } = copy
+    if (left.deleted || right.deleted)
+      deleted = {
+        from: deleted?.from ?? copy.from,
+        left: left.deleted || !!deleted?.left,
+        right: right.deleted || !!deleted?.right,
+      }
+    if (deleted && tr.getMeta('addToHistory') === false)
+      deleted = { ...deleted, from: deleted.from + from - copy.from }
+    return { ...copy, from, to, deleted }
   },
 }
 
@@ -122,8 +136,7 @@ export function checkListPaste(view: EditorView, event: ClipboardEvent) {
   const copy = listCopyKey.getState(state)
   if (copy?.from !== selection.from || copy.to !== selection.to) return false
   const html = event.clipboardData?.getData('text/html')
-  if (!html?.includes(copy.id) || !doc.slice(selection.from, selection.to).eq(copy.slice))
-    return false
+  if (!html?.includes(copy.id) || !sameListRange(doc, copy.from, copy.to, copy.slice)) return false
   const { body } = new window.DOMParser().parseFromString(html, 'text/html')
   if (body.innerHTML.replace(/<!--(?:Start|End)Fragment-->/g, '').trim() === copy.html) {
     pasteBack.set(state, copy.slice)

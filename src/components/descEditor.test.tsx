@@ -375,15 +375,16 @@ it('formats a pasted line as Markdown when the selected code also spans an image
   expect(editorRef.current!.getText()).toBe('**Note** see logs')
 })
 
-it('uses a spreadsheet row in inline code even when it also has an image preview', async () => {
-  const editor = await open('Test `()`')
-  await select(editor, 'Test ()', 'Test ()', 6, 6)
-  const preview = new File(['preview'], 'cells.png', { type: 'image/png' })
-  await act(async () => {
-    paste('name\tvalue', '<table><tr><td>name</td><td>value</td></tr></table>', [preview])
-  })
-  expect(editorRef.current!.getText()).toBe('Test `(name\tvalue)`')
-})
+it.each(['', '<table><tr><td>name</td><td>value</td></tr></table>'])(
+  'uses a spreadsheet row in inline code even with an image preview and HTML %j',
+  async (html) => {
+    const editor = await open('Test `()`')
+    await select(editor, 'Test ()', 'Test ()', 6, 6)
+    const preview = new File(['preview'], 'cells.png', { type: 'image/png' })
+    await act(async () => paste('name\tvalue', html, [preview]))
+    expect(editorRef.current!.getText()).toBe('Test `(name\tvalue)`')
+  },
+)
 
 it('fills all selected cells when the last cell contains only inline code', async () => {
   const editor = await open('|A|B|\n|-|-|\n|first|`second`|')
@@ -434,6 +435,20 @@ it('links selected prose when a URL is pasted', async () => {
   await select(editor, 'Use this', 'Use this', 4)
   await act(async () => paste('https://a.io/C++'))
   expect(editorRef.current!.getText()).toBe('Use [this](https://a.io/C++)')
+})
+
+it('decodes escaped pluses in a URL pasted over selected words', async () => {
+  const editor = await open('Read our guide')
+  await select(editor, 'Read our guide', 'Read our guide', 5)
+  await act(async () => paste('https://a.io/c\\+\\+20'))
+  expect(editorRef.current!.getText()).toBe('Read [our guide](https://a.io/c++20)')
+})
+
+it('replaces selected words with a pasted URL and the formatting that follows it', async () => {
+  const editor = await open('Read our guide')
+  await select(editor, 'Read our guide', 'Read our guide', 5)
+  await act(async () => paste('https://a.io/c++20**C++**'))
+  expect(editorRef.current!.getText()).toBe('Read [https://a.io/c++20](https://a.io/c++20)**C++**')
 })
 
 it('keeps a path and ignores blank lines around escaped pluses in a list item', async () => {
@@ -647,6 +662,67 @@ it('keeps both copied words intact after inserting an earlier numbered item', as
   await act(async () => pasteCopy())
   expect(editorRef.current!.getText()).toBe('1. Intro\n2. New\n3. Alpha\n4. Beta')
 })
+
+it('keeps the copied paragraph break after removing an earlier item’s number', async () => {
+  const editor = await open('400. Intro\n401. Error\n\n: Unknown')
+  await select(editor, 'Error', ': Unknown', 5)
+  const pasteCopy = copy(editor)
+  await select(editor, 'Intro')
+  await click('Numbered list')
+  const renumbered = 'Intro\n\n401. Error\n\n: Unknown'
+  expect(editorRef.current!.getText()).toBe(renumbered)
+  await select(editor, 'Error', ': Unknown', 5)
+  const { anchor, head } = editor.state.selection
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(renumbered)
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(renumbered)
+  expect(editor.state.selection).toMatchObject({ anchor, head })
+})
+
+it('keeps both copied words intact after undoing two forward deletes together', async () => {
+  const before = '- Alpha\n- Beta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await act(async () => {
+    const from = paragraphStart(editor, 'Alpha') + 1
+    editor.commands.setTextSelection(from)
+    for (let i = 0; i < 2; i++)
+      editor.view.dispatch(editor.state.tr.delete(from, from + 1).setTime(1000 + i))
+  })
+  expect(editorRef.current!.getText()).toBe('- Aha\n- Beta')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it.each([
+  ['Alpha', '- AZha\n- Beta'],
+  ['Beta', '- Alpha\n- BZa'],
+])(
+  'keeps both words after undoing a replacement across the copied edge in %s',
+  async (word, edited) => {
+    const before = '- Alpha\n- Beta'
+    const editor = await open(before)
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    const pasteCopy = copy(editor)
+    await select(editor, word, word, 1, 3)
+    await act(async () => typeText(editor, 'Z'))
+    expect(editorRef.current!.getText()).toBe(edited)
+    await act(async () => {
+      editor.commands.undo()
+    })
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    await act(async () => pasteCopy())
+    expect(editorRef.current!.getText()).toBe(before)
+  },
+)
 
 it.each([
   { start: 2, count: 2, undos: 2, remaining: 'ta' },
