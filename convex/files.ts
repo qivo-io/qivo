@@ -279,11 +279,8 @@ export const attach = orgMutation({
   },
 })
 
-/* ------------------------------------------------------- removeAttachment
- * ia_delete (LAST 0018:38-40): any project member may delete ANY attachment
- * on the issue, not only their own. The row goes and its file is held for a
- * restore (model/fileHolds.ts), through model/attachments.ts
- * removeAttachmentCore, which REST and MCP run too. */
+/** Removes a file or a draft image. A delayed discard succeeds without
+ * removing an image the saved description names or keeps for Undo. */
 export const removeAttachment = orgMutation({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {

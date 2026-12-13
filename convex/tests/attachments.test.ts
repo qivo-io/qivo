@@ -936,7 +936,7 @@ describe('files.removeAttachment', () => {
     return { t, fx, issue, sid, attId: result.attachment.id }
   }
 
-  it('any project member may delete any attachment (not uploader-only) — row, held bytes and verb', async () => {
+  it("lets a project member remove another person's file and holds its bytes", async () => {
     const { t, fx, sid, attId, issue } = await planted()
     // guest holds 'user' via the meta grant and did NOT upload this file
     await as(t, fx.guest).mutation(api.files.removeAttachment, { org_id: fx.org.id, id: attId })
@@ -960,6 +960,52 @@ describe('files.removeAttachment', () => {
     })
     const events = await activityFor(t, fx.org.id)
     expect(events[events.length - 1].verb).toBe('removed an image from')
+  })
+
+  const draft = async () => {
+    const { t, fx, issue } = await setup()
+    const org_id = fx.org.id
+    const editor = as(t, fx.admin)
+    const upload = async (name: string) => {
+      const sid = await storeBlob(t, 24, 'image/png')
+      const result = await attachAs(t, fx, fx.user, issue, sid, { name, inline: true })
+      if ('refused' in result) throw new Error(result.refused.message)
+      return result.attachment.id
+    }
+    const save = (description: string) =>
+      editor.mutation(api.issues.update, { org_id, id: issue.id, patch: { description } })
+    const discard = (id: string, by = fx.user) =>
+      as(t, by).mutation(api.files.removeAttachment, { org_id, id })
+    const available = async (...attachment_ids: string[]) => {
+      const urls = await editor.query(api.files.mintUrls, { org_id, attachment_ids })
+      return new Set(Object.keys(urls.attachments))
+    }
+    return { t, fx, upload, save, discard, available }
+  }
+
+  it('discards only images another editor has not saved in the description', async () => {
+    const { t, fx, upload, save, discard, available } = await draft()
+    const shown = await upload('plan.png')
+    const quoted = await upload('detail.png')
+    const unused = await upload('draft.png')
+    await save(`![Plan](att:${shown}) and \`ATT:${quoted.toUpperCase()}\``)
+    await expectRefusal(discard(shown, fx.viewer), 'forbidden')
+    for (const id of [shown, quoted, unused]) expect(await discard(id)).toBeNull()
+    expect(await available(shown, quoted, unused)).toEqual(new Set([shown, quoted]))
+    const events = await activityFor(t, fx.org.id)
+    const removed = events.filter((e) => e.verb === 'removed an image from')
+    expect(removed.map((e) => e.detail)).toEqual(['draft.png'])
+  })
+
+  it('lets another editor undo a saved image removal after a delayed discard', async () => {
+    const { upload, save, discard, available } = await draft()
+    const image = await upload('plan.png')
+    const plan = `See ![Plan](att:${image})`
+    await save(plan)
+    await save('Plan to follow')
+    expect(await discard(image)).toBeNull()
+    await save(plan)
+    expect(await available(image)).toEqual(new Set([image]))
   })
 
   it('viewer is refused, foreign org and missing ids read not_found', async () => {

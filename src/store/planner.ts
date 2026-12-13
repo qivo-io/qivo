@@ -14001,13 +14001,13 @@ export const PLANNER = {
     },
   ),
 
-  /** Delete an attachment (row + bytes, one server transaction); any
-      project member may remove any attachment on an issue they can write.
+  /** Request attachment removal. The server keeps an inline image that
+      a saved description references or that Undo can still bring back.
       With `deferWhilePaused`, for an upload only a discarded draft held, a
       paused delete says nothing and runs once edits resume
       (reapPausedUploads). `task` names the task of an upload no list
       holds, with `org` its organization, which the uploader kept (removeFile).
-      Resolves whether the server removed it. */
+      Resolves whether the server accepted the request. */
   removeAttachment: (
     attId: string,
     opts: { deferWhilePaused?: boolean; task?: string; org?: string } = {},

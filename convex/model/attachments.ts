@@ -59,9 +59,11 @@ import {
   mintFileToken,
 } from '../lib/fileTokens'
 import { badRequest, conflict, notFound, rule } from '../lib/functions'
+import { imageRefs } from '../lib/imageRefs'
 import { limitedText } from '../lib/limitRules'
 import { attachmentTooLarge, LIMITS, MIB } from '../lib/limits'
 import { logActivity, signedDetail } from './activity'
+import { descriptionOf } from './descriptions'
 import { eraseFile, releaseFile, storageIdInUse } from './fileHolds'
 import { assertCanEdit } from './issues'
 import { attachmentLimitMb, newUuid } from './orgs'
@@ -219,7 +221,9 @@ export async function attachFileCore(
  * with the app's activity row ('removed an attachment from', or 'removed an
  * image from' for an inline image), signed with `provenance` for a machine
  * caller.
- * Any member with Edit on the task's project may remove any attachment.
+ * Any member with Edit on the task's project may remove another person's
+ * file. Only the app calls this for inline images, to discard a draft.
+ * A save may have claimed the image or dropped it for Undo in the meantime.
  */
 export async function removeAttachmentCore(
   ctx: MutationCtx,
@@ -234,6 +238,11 @@ export async function removeAttachmentCore(
   const { me, attachment, issue } = a
   await assertCanEdit(ctx, me, issue.project_id)
   if (attachment.issue_id !== issue.id) throw notFound('attachment not found')
+  if (attachment.inline) {
+    if (attachment.dropped_at !== undefined) return
+    const description = await descriptionOf(ctx.db, issue)
+    if (imageRefs(description).has(attachment.id)) return
+  }
   await ctx.db.delete(attachment._id)
   await uncountFile(ctx, attachment, issue.num)
   await releaseFile(ctx, attachment.storage_id)
