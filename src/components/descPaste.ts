@@ -10,7 +10,7 @@ import {
 } from '@tiptap/pm/model'
 import type { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
-import { MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
+import { MAX_DEPTH, MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
 import { astToDoc } from './descDoc'
 
 function spreadsheet(text: string): MdBlock | null {
@@ -66,13 +66,26 @@ export class ClipboardParser extends DOMParser {
     const { selection } = this.editor.state
     if (!context || !listDestination(context, selection)) return super.parseSlice(dom, options)
     if (dom instanceof Element && dom.querySelector('[data-pm-slice]')) {
-      const slice = super.parseSlice(dom, options)
-      const copy = trimBlankParagraphs(slice.content).firstChild
-      const list = dom.querySelector(':scope > ol, :scope > ul')
-      if (list && copy?.type.isInGroup('list')) {
-        const children = Number(list.getAttribute('data-qivo-children'))
+      // Only the open path at the start of a copy carries hints. Track the
+      // actual lists before ProseMirror restores their enclosing nodes.
+      const lists = dom.querySelectorAll('ol[data-qivo-steps], :is(ol,ul)[data-qivo-children]')
+      if (!lists.length || lists.length > MAX_DEPTH) return super.parseSlice(dom, options)
+      const positions: NonNullable<ParseOptions['findPositions']> = Array.from(lists, (node) => ({
+        node,
+        offset: 0,
+      }))
+      const slice = super.parseSlice(dom, {
+        ...options,
+        findPositions: [...(options.findPositions ?? []), ...positions],
+      })
+      const parsed = this.schema.topNodeType.create(null, slice.content)
+      for (const [index, { pos }] of positions.entries()) {
+        if (pos === undefined) continue
+        const copy = parsed.resolve(pos).parent
+        if (!copy.type.isInGroup('list')) continue
+        const children = Number(lists[index].getAttribute('data-qivo-children'))
         copiedLists.set(copy.attrs, {
-          steps: list.getAttribute('data-qivo-steps') === 'true',
+          steps: lists[index].getAttribute('data-qivo-steps') === 'true',
           children: Number.isInteger(children) && children > 0 ? children : 0,
         })
       }

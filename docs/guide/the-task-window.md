@@ -72,13 +72,17 @@ address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
   single step. Press Enter where you want to add the steps and paste
   into the empty step. If both lists start at 1, the numbering continues.
   After step 3, the pasted steps start at 4 and later steps in that list
-  move down. Copied steps from a list starting at 0 or 401 keep their
-  original numbers.
+  move down. You can also copy steps from a collapsible section.
+  Copied steps from a list starting at 0 or 401 keep their original
+  numbers.
 - If you select from the middle of one item to the middle of another
   and paste a different list, the two ends stay in separate items
-  with their original checkboxes. If you paste a single line of text,
-  it follows the first fragment and the second stays in its own item.
-  Pasting the original selection back keeps the list intact.
+  with their original checkboxes. Pasting the original selection back
+  keeps the list intact.
+- If you paste a single line over parts of two list items, the line
+  follows the first fragment and the second stays in its own item.
+  The same applies when the selection spans a paragraph and a list
+  item. Each keeps its remaining text.
 - When you paste a single line of plain text into a list item, Qivo
   ignores blank lines around it. Paste a list after the last word of
   an item to nest it. A heading, table, paragraph with line breaks or

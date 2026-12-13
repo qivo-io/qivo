@@ -409,6 +409,35 @@ it('keeps a partial child checked when pasting one line from its parent', async 
 })
 
 it.each([
+  ['X', '401.', '\n402. Keep'],
+  ['**X**', '- [x]', '\n  - Detail\n- [ ] Keep'],
+])('keeps the item when pasting %s from a paragraph into %s Beta', async (line, marker, tail) => {
+  const before = `Intro\n\n${marker} Beta${tail}`
+  const editor = await open(before)
+  const anchor = paragraphStart(editor, 'Beta') + 2
+  const head = paragraphStart(editor, 'Intro') + 2
+  await act(async () => {
+    editor.commands.setTextSelection({ from: anchor, to: head })
+    paste(line)
+  })
+  expect(editorRef.current!.getText()).toBe(`In${line}\n\n${marker} ta${tail}`)
+  expect(editor.state.selection).toMatchObject({ anchor: head + 1, head: head + 1 })
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+  expect(editor.state.selection).toMatchObject({ anchor, head })
+})
+
+it('keeps the trailing paragraph separate when pasting one line from a checked item', async () => {
+  const editor = await open('- [x] Alpha\n\nOutro')
+  await select(editor, 'Alpha', 'Outro', 2, 3)
+  await act(async () => paste('**X**'))
+  expect(editorRef.current!.getText()).toBe('- [x] Al**X**\n\nro')
+  expect(editor.state.selection.$from.nodeBefore?.text).toBe('X')
+})
+
+it.each([
   ['- Child', 2, '- ild'],
   ['- Child', 0, '- Child'],
   ['1. Other\n  - [x] Child\n    - Detail', 2, '- [x] ild\n    - Detail'],
@@ -501,6 +530,28 @@ it.each([
       pasteCopy()
     })
     expect(editorRef.current!.getText()).toBe(`${steps}\n4. A\n5. B`)
+  },
+)
+
+it.each([
+  ['1. A\n2. B\n\nAfter', 'A', 'After', 0, 0, '4. A\n5. B'],
+  ['Before\n\n1. A\n2. B', 'Before', 'B', 6, 1, '4. A\n5. B'],
+  ['- Parent\n  1. A\n  2. B\n\nAfter', 'A', 'After', 0, 0, '4. A\n5. B'],
+  ['1. Parent\n  401. A\n  402. B\n\nAfter', 'A', 'After', 0, 0, '\n401. A\n402. B'],
+] as const)(
+  'uses the selected list’s numbering when copying to a blank edge in a section containing %s',
+  async (body, first, last, start, end, result) => {
+    const source = await open(sections(1, body))
+    await select(source, first, last, start, end)
+    const pasteCopy = copy(source)
+    const steps = '1. Plan\n2. Review\n3. Ship'
+    const editor = await open(steps)
+    await act(async () => {
+      editor.commands.focus('end')
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      pasteCopy()
+    })
+    expect(editorRef.current!.getText()).toBe(`${steps}\n${result}`)
   },
 )
 

@@ -185,7 +185,7 @@ export function pasteListBlocks(tr: Transaction, content: Fragment) {
   if (!first?.isBlock || (!inList($from) && !inList($to))) return false
   const same = $from.sameParent($to)
   const inline = content.childCount === 1 && isSingleLineParagraph(first)
-  if (inline && (same || !first.content.size || !inList($from) || !inList($to))) return false
+  if (inline && (same || !first.content.size)) return false
 
   const range = $from.blockRange(
     $to,
@@ -202,17 +202,22 @@ export function pasteListBlocks(tr: Transaction, content: Fragment) {
     return false
 
   closeHistory(tr)
+  const atEnd = $to.pos === $to.end()
   if (inline) {
     const edit = { from: $from.pos, to: $to.pos, label: first.content }
-    const lists = remainingList(start, $from.start(depth), edit)
-    if ($from.before(depth) !== $to.before(depth))
-      lists.push(...remainingList(end, $to.start(depth), edit))
-    tr.replaceWith(range.start, range.end, lists)
+    const kept = start.isTextblock
+      ? [start.copy(start.content.cut(0, $from.parentOffset).append(first.content))]
+      : remainingList(start, $from.start(depth), edit)
+    if (end.isTextblock) {
+      if (!atEnd) kept.push(end.cut($to.parentOffset))
+    } else if ($from.before(depth) !== $to.before(depth)) {
+      kept.push(...remainingList(end, $to.start(depth), edit))
+    }
+    tr.replaceWith(range.start, range.end, kept)
     tr.setSelection(Selection.near(tr.doc.resolve($from.pos + first.content.size), -1))
     return true
   }
   const atStart = $from.parentOffset === 0
-  const atEnd = $to.pos === $to.end()
   if ((!same || (atStart && atEnd)) && replaceListItems(tr, content)) return true
   if (same && !atStart && atEnd && content.childCount === 1 && first.type.isInGroup('list')) {
     tr.delete($from.pos, $to.pos)
