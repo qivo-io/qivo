@@ -542,6 +542,23 @@ describe('astToMd goldens', () => {
     expect(roundTrip(saved)).toBe(saved)
   })
 
+  it('keeps the original selections around an escaped reference on reopening', () => {
+    const saved = '++C++17++\\[1]. (++Important++)++'
+    expect(parseMd(saved)).toEqual([
+      {
+        t: 'p',
+        children: [
+          { t: 'underline', children: [{ t: 'text', text: 'C' }] },
+          { t: 'text', text: '17' },
+          { t: 'underline', children: [{ t: 'text', text: '[1]. (' }] },
+          { t: 'text', text: 'Important' },
+          { t: 'underline', children: [{ t: 'text', text: ')' }] },
+        ],
+      },
+    ])
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
   it.each([
     ['bold', '[1]. ('],
     ['italic', '(note)'],

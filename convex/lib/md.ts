@@ -382,12 +382,13 @@ function gapBetweenUnderlines(
     const next = tables.underline(end + 2, 'skipNames')
     return !canCloseUnderline(src, next) || underlineAfterPunctuation(tables, next, mode)
   }
-  if (mode === 'ordinary') {
-    GAP_START.lastIndex = end + 2
-    if (GAP_START.test(src)) {
-      const next = tables.underline(end + 2, 'skipVersions')
-      if (underlineAfterPunctuation(tables, next, mode)) return false
-    }
+  if (mode !== 'ordinary') return false
+  const reference = src[from] === '[' ? tables.link(from) : markAt(tables, from)
+  if (!reference || reference.end >= end) return false
+  GAP_START.lastIndex = end + 2
+  if (GAP_START.test(src)) {
+    const next = tables.underline(end + 2, 'skipVersions')
+    if (underlineAfterPunctuation(tables, next, mode)) return false
   }
   return underlineAfterPunctuation(tables, end, mode)
 }
