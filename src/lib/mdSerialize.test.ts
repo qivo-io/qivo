@@ -488,6 +488,25 @@ describe('astToMd goldens', () => {
     expect(roundTrip(saved)).toBe(saved)
   })
 
+  it('distinguishes three selections in C17/C20 from two underlined versions', () => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'underline', children: [{ t: 'text', text: 'C' }] },
+          { t: 'text', text: '17' },
+          { t: 'underline', children: [{ t: 'text', text: '/' }] },
+          { t: 'text', text: 'C' },
+          { t: 'underline', children: [{ t: 'text', text: '20' }] },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(saved).toBe('++C++17++/++C++++20++')
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
   it.each([
     ['Docs', ': ', 'https://example.org/ref', ' today'],
     ['', 'see ', 'https://a.io/x', 'now'],

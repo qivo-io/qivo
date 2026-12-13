@@ -3708,6 +3708,8 @@ It also keeps the plus signs in `Edit C++17 in Notepad++`.
 In `Use C++17 (++required++) and C++20`, only “required” is underlined.
 In `++Use **C++17** and C++20++`, the whole sentence is underlined
 and “C++17” is also bold.
+To underline both versions and leave the slash plain, write
+`++C++17++/++C++20++`.
 If two pairs of plus signs could look like an underline, escape both
 pairs in Markdown, as in `C\+\+17 and C\+\+20`.
 When an underline could look like part of a name or version, Qivo

@@ -115,10 +115,87 @@ describe('parseInline', () => {
     'Use C++17, C++20 and C++23',
     'Compile C++17 with clang++-16',
     'Edit C++17 in Notepad++',
+    'Edit C++17 in Windows Notepad',
+    'Use C++20 with option C',
+    'Compile g++-12 using clang',
+    'Use libc++abi and libc',
     'Use Notepad++ for C++17',
   ])('keeps the whole phrase "%s" underlined', (text) => {
     expect(parseInline(`++${text}++`)).toEqual([
       { t: 'underline', children: [{ t: 'text', text }] },
+    ])
+  })
+
+  it('closes after the last name before a separate underline', () => {
+    expect(parseInline('++Use C++17 and C++20 in Notepad++ then ++save++')).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'Use C++17 and C++20 in Notepad' }] },
+      { t: 'text', text: ' then ' },
+      { t: 'underline', children: [{ t: 'text', text: 'save' }] },
+    ])
+  })
+
+  it.each([
+    ['C++17 (', '**', 'bold', ')'],
+    ['C++17 and C++20 (', '*', 'italic', ') and C++23'],
+    ['g++-12,', '~~', 'strike', ''],
+  ])('leaves "%s" between an underline and a separate %s mark', (between, marker, t, after) => {
+    const source = `++Group C++ uses ${between}++${marker}required${marker}++${after}`
+    expect(parseInline(source)).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'Group C' }] },
+      { t: 'text', text: ` uses ${between}` },
+      {
+        t: 'underline',
+        children: [{ t, children: [{ t: 'text', text: 'required' }] }],
+      },
+      ...(after ? [{ t: 'text', text: after }] : []),
+    ])
+  })
+
+  it.each([
+    ['/', 'C++20'],
+    [',', 'C++20 draft'],
+    [':', 'g++-12'],
+    [';', 'libstdc++fs'],
+    ['/', 'Notepad++'],
+  ])('leaves %s plain between underlined C++17 and %s', (separator, second) => {
+    expect(parseInline(`++C++17++${separator}++${second}++`)).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'C++17' }] },
+      { t: 'text', text: separator },
+      { t: 'underline', children: [{ t: 'text', text: second }] },
+    ])
+  })
+
+  it('keeps an earlier link from extending the underline into a second one around code', () => {
+    const url = 'https://a.io/c++20'
+    expect(parseInline(`++Read ${url} for Group C++ uses C++17 (++\`x++\`++)`)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'Read ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ' for Group C' },
+        ],
+      },
+      { t: 'text', text: ' uses C++17 (' },
+      { t: 'underline', children: [{ t: 'code', text: 'x++' }] },
+      { t: 'text', text: ')' },
+    ])
+  })
+
+  it('keeps three adjacent versions underlined separately', () => {
+    expect(parseInline('++C++17++/++C++20++/++C++23++')).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'C++17' }] },
+      { t: 'text', text: '/' },
+      { t: 'underline', children: [{ t: 'text', text: 'C++20' }] },
+      { t: 'text', text: '/' },
+      { t: 'underline', children: [{ t: 'text', text: 'C++23' }] },
+    ])
+  })
+
+  it('ends an underline before versions that have no later closer', () => {
+    expect(parseInline('++Group C++ uses C++17 and C++20')).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'Group C' }] },
+      { t: 'text', text: ' uses C++17 and C++20' },
     ])
   })
 
