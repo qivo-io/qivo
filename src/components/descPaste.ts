@@ -43,11 +43,11 @@ function listDestination(context: ResolvedPos, { $from, $to }: Selection) {
 }
 
 // Closing the parsed slice and filtering images can copy its nodes.
-// Their attributes survive both operations without saving the hint in the document.
-const continuedSteps = new WeakMap<PMNode['attrs'], PMNode>()
+// Their attributes survive both operations without saving clipboard hints in the document.
+const copiedLists = new WeakMap<PMNode['attrs'], { steps: boolean; children: number }>()
 
-export function continuesSteps(copy: PMNode, list: PMNode) {
-  return continuedSteps.get(copy.attrs) === list
+export function copiedListInfo(list: PMNode) {
+  return copiedLists.get(list.attrs)
 }
 
 // ProseMirror fits clipboard siblings to the destination before handlePaste.
@@ -66,17 +66,16 @@ export class ClipboardParser extends DOMParser {
     const { selection } = this.editor.state
     if (!context || !listDestination(context, selection)) return super.parseSlice(dom, options)
     if (dom instanceof Element && dom.querySelector('[data-pm-slice]')) {
-      const steps =
-        selection.empty &&
-        inList(context) &&
-        !context.parent.content.size &&
-        context.node(-2).attrs.start === 1 &&
-        dom.querySelector(':scope > ol[data-qivo-steps="true"]:only-child')
-      if (steps) steps.setAttribute('start', String(context.index(-2) + 1))
       const slice = super.parseSlice(dom, options)
-      const copy = slice.content.firstChild
-      if (steps && copy?.type === context.node(-2).type)
-        continuedSteps.set(copy.attrs, context.node(-2))
+      const copy = trimBlankParagraphs(slice.content).firstChild
+      const list = dom.querySelector(':scope > ol, :scope > ul')
+      if (list && copy?.type.isInGroup('list')) {
+        const children = Number(list.getAttribute('data-qivo-children'))
+        copiedLists.set(copy.attrs, {
+          steps: list.getAttribute('data-qivo-steps') === 'true',
+          children: Number.isInteger(children) && children > 0 ? children : 0,
+        })
+      }
       return slice
     }
     return new Slice(Fragment.from(this.parse(dom, options)), 1, 1)
@@ -137,7 +136,7 @@ export function listBoundary(pos: ResolvedPos, start: boolean) {
 // needs the original open edges to join text at the drop position.
 const dragSources = new WeakMap<Slice, Slice>()
 
-function listCopy(source: Slice, { $from, $to }: Selection, markSteps: boolean) {
+function listCopy(source: Slice, { $from, $to }: Selection, clipboard: boolean) {
   if (source.openStart !== $from.depth || source.openEnd !== $to.depth) return source
   const from = listBoundary($from, true)
   const to = listBoundary($to, false)
@@ -146,23 +145,34 @@ function listCopy(source: Slice, { $from, $to }: Selection, markSteps: boolean) 
   const slice = trimmed ? $from.doc.slice(from, to, true) : source
   const start = $from.doc.resolve(from)
   function numberLists(content: Fragment, depth: number): Fragment {
-    const node = content.firstChild
-    const open = depth <= slice.openStart
-    if (!node || (!open && content.childCount !== 1)) return content
+    const index = content.content.findIndex((child) => !blankParagraph(child))
+    if (index < 0) return content
+    const node = content.child(index)
+    const open = index === 0 && depth <= slice.openStart
     const inner = open ? numberLists(node.content, depth + 1) : node.content
-    if (node.type.name !== 'orderedList') return content.replaceChild(0, node.copy(inner))
+    if (node.type.name !== 'orderedList') return content.replaceChild(index, node.copy(inner))
     // An excerpt starting at 1 can also come from a list that started at 0.
+    const singleLabel = open && content.childCount === 1 && node.childCount === 1
     const attrs = {
       ...listAttrsAt(node, open ? start.index(depth) : 0),
-      'data-qivo-steps':
-        markSteps && node.attrs.start === 1 && (!open || node.childCount > 1) ? 'true' : null,
+      'data-qivo-steps': clipboard && node.attrs.start === 1 && !singleLabel ? 'true' : null,
     }
-    return content.replaceChild(0, node.type.create(attrs, inner))
+    return content.replaceChild(index, node.type.create(attrs, inner))
   }
   const content = numberLists(slice.content, 1)
   if (!trimmed && content === source.content) return source
   const numbered = new Slice(content, slice.openStart, slice.openEnd)
-  return trimmed ? new Slice(copiedBlocks(numbered, $from.doc.type.schema), 0, 0) : numbered
+  if (!trimmed) return numbered
+  let blocks = copiedBlocks(numbered, $from.doc.type.schema)
+  const first = blocks.firstChild
+  if (clipboard && inList($from) && from !== $from.pos && first?.type.isInGroup('list')) {
+    const children = $from.node(-1).childCount - 1
+    if (children && children < blocks.childCount) {
+      const attrs = { ...first.attrs, 'data-qivo-children': children }
+      blocks = blocks.replaceChild(0, first.type.create(attrs, first.content))
+    }
+  }
+  return new Slice(blocks, 0, 0)
 }
 
 export function copiedContent(source: Slice, view: EditorView) {
@@ -228,15 +238,20 @@ function copiedBlocks(slice: Slice, schema: Schema) {
   return Fragment.from(completeBlocks(blocks, schema))
 }
 
-function trimBlankParagraphs(blocks: Fragment) {
-  const blank = (node: PMNode) =>
+function blankParagraph(node: PMNode) {
+  return (
     node.type.name === 'paragraph' &&
     node.children.every((child) => child.isText && !child.text?.trim())
+  )
+}
+
+function trimBlankParagraphs(blocks: Fragment) {
   let start = 0
   let end = blocks.childCount
-  while (start < end && blank(blocks.child(start))) start++
-  while (end > start && blank(blocks.child(end - 1))) end--
-  return start < end ? Fragment.from(blocks.content.slice(start, end)) : blocks
+  while (start < end && blankParagraph(blocks.child(start))) start++
+  while (end > start && blankParagraph(blocks.child(end - 1))) end--
+  if (start === end || (start === 0 && end === blocks.childCount)) return blocks
+  return Fragment.from(blocks.content.slice(start, end))
 }
 
 export function pastedContent(slice: Slice, view: EditorView, plain: boolean): Slice {

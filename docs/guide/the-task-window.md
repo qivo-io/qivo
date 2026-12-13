@@ -62,17 +62,19 @@ link such as `[Logs](https://logs.example/search?q=*timeout*)`.
   `1.` for automatic numbering. A jump from `401.` to `403.` starts a
   new list at 403, so both numbers survive a save. To start over at 1
   under the same parent, switch from `1.` to `1)` or back.
-- Copy several steps from a numbered list in Qivo. If a description or
-  comment contains only one list, **Select All** copies the entire list,
-  even a single step. Press Enter where you want to add the steps and
-  paste into the empty step. If both lists start at 1, the numbering
-  continues. After step 3, the pasted steps start at 4 and later steps
-  in that list move down. Copied steps from a list starting at 0 or 401
-  keep their original numbers.
+- To continue a numbered list, copy several steps in Qivo without
+  selecting any surrounding text. If the description or comment contains
+  nothing but one numbered list, you can use **Select All**, even for a
+  single step. Press Enter where you want to add the steps and paste
+  into the empty step. If both lists start at 1, the numbering continues.
+  After step 3, the pasted steps start at 4 and later steps in that list
+  move down. Copied steps from a list starting at 0 or 401 keep their
+  original numbers.
 - If you select from the middle of one item to the middle of another
   and paste a different list, the two ends stay in separate items
-  with their original checkboxes. Pasting the original selection back
-  keeps the list intact.
+  with their original checkboxes. If you paste a single line of text,
+  it follows the first fragment and the second stays in its own item.
+  Pasting the original selection back keeps the list intact.
 - When you paste a single line of plain text into a list item, Qivo
   ignores blank lines around it. Paste a list after the last word of
   an item to nest it. A heading, table, paragraph with line breaks or

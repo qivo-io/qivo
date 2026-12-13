@@ -399,6 +399,14 @@ export const descBlocks = [
   Extension.create({
     name: 'listConversion',
     addCommands: () => ({ toggleList, sinkListItem }),
+    addGlobalAttributes() {
+      return [
+        {
+          types: ['orderedList', 'bulletList', 'taskList'],
+          attributes: { 'data-qivo-children': { default: null, parseHTML: () => null } },
+        },
+      ]
+    },
     addProseMirrorPlugins() {
       return [
         new Plugin({

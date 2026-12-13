@@ -3,7 +3,7 @@ import { Fragment, type Node as PMNode, type ResolvedPos, Slice } from '@tiptap/
 import { Selection, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
 import {
-  continuesSteps,
+  copiedListInfo,
   inList,
   isSingleLineParagraph,
   listAttrsAt,
@@ -76,7 +76,7 @@ function canContinue(left: PMNode, right: PMNode) {
 
 // Follow the last pasted item down to the cut. A ProseMirror open slice
 // can join two different list types or renumber the siblings after the cut.
-function keepListEnd(blocks: PMNode[], $to: ResolvedPos, depth: number) {
+function keepListEnd(blocks: PMNode[], $to: ResolvedPos, depth: number, continueSteps = false) {
   const list = $to.node(depth)
   const last = blocks.at(-1)
   const nested = $to.depth > depth + 2
@@ -96,7 +96,7 @@ function keepListEnd(blocks: PMNode[], $to: ResolvedPos, depth: number) {
   const index = blocks.length - 1
   const next = $to.index(depth) + 1
   if (next < list.childCount) {
-    const offset = continuesSteps(last, list) ? next + last.childCount - 1 : next
+    const offset = continueSteps ? next + last.childCount - 1 : next
     const rest = list.type.createChecked(listAttrsAt(list, offset), list.children.slice(next))
     if (canContinue(last, rest)) items = items.append(rest.content)
     else blocks.push(rest)
@@ -121,8 +121,13 @@ function replaceListItems(tr: Transaction, blocks: Fragment) {
   }
   if (!blocks.content.every((node) => node.type.isInGroup('list'))) return false
 
-  const $from = Selection.findFrom(doc.resolve(listBoundary(selection.$from, true)), 1)?.$from
-  const $to = Selection.findFrom(doc.resolve(listBoundary(selection.$to, false)), -1)?.$to
+  const label = selection.$from
+  const intoChildren = label.parentOffset > 0 && label.sharedDepth(selection.to) === label.depth - 1
+  const boundary = intoChildren ? label.after() : listBoundary(label, true)
+  const $from = Selection.findFrom(doc.resolve(boundary), 1)?.$from
+  const $to = intoChildren
+    ? selection.$to
+    : Selection.findFrom(doc.resolve(listBoundary(selection.$to, false)), -1)?.$to
   if (!$from || !$to || $from.pos > $to.pos || !inList($from) || !inList($to)) return false
   const shared = $from.sharedDepth($to.pos)
   const depth =
@@ -137,8 +142,28 @@ function replaceListItems(tr: Transaction, blocks: Fragment) {
     to: $from.end(depth),
     label: Fragment.empty,
   })
-  const lists = blocks.content.slice()
-  keepListEnd(lists, $to, depth)
+  const copy = copiedListInfo(blocks.firstChild)
+  const children =
+    copy &&
+    copy.children < blocks.childCount &&
+    label.parentOffset > 0 &&
+    label.pos === label.end() &&
+    label.depth >= depth + 2
+      ? copy.children
+      : 0
+  const lists = blocks.content.slice(children)
+  const continueSteps =
+    copy?.steps &&
+    blocks.childCount === 1 &&
+    selection.empty &&
+    !label.parent.content.size &&
+    label.node(-2).attrs.start === 1 &&
+    lists[0].type === label.node(-2).type
+  if (continueSteps) {
+    const steps = lists[0]
+    lists[0] = steps.type.create(listAttrsAt(label.node(-2), label.index(-2)), steps.content)
+  }
+  keepListEnd(lists, $to, depth, continueSteps)
   const from = $from.before(depth)
   let caret = from + Fragment.from(left).size + blocks.size - Slice.maxOpen(blocks).openEnd
   const previous = left.at(-1)
@@ -148,7 +173,9 @@ function replaceListItems(tr: Transaction, blocks: Fragment) {
     caret -= 2
   }
   tr.replaceWith(from, $to.after(depth), [...left, ...lists])
+  if (children) tr.insert(label.after(), blocks.content.slice(0, children))
   tr.setSelection(Selection.near(tr.doc.resolve(caret), -1))
+  if (intoChildren) tr.delete(label.pos, label.end())
   return true
 }
 
@@ -156,7 +183,9 @@ export function pasteListBlocks(tr: Transaction, content: Fragment) {
   const { $from, $to, empty } = tr.selection
   const first = content.firstChild
   if (!first?.isBlock || (!inList($from) && !inList($to))) return false
-  if (content.childCount === 1 && isSingleLineParagraph(first)) return false
+  const same = $from.sameParent($to)
+  const inline = content.childCount === 1 && isSingleLineParagraph(first)
+  if (inline && (same || !first.content.size || !inList($from) || !inList($to))) return false
 
   const range = $from.blockRange(
     $to,
@@ -173,7 +202,15 @@ export function pasteListBlocks(tr: Transaction, content: Fragment) {
     return false
 
   closeHistory(tr)
-  const same = $from.sameParent($to)
+  if (inline) {
+    const edit = { from: $from.pos, to: $to.pos, label: first.content }
+    const lists = remainingList(start, $from.start(depth), edit)
+    if ($from.before(depth) !== $to.before(depth))
+      lists.push(...remainingList(end, $to.start(depth), edit))
+    tr.replaceWith(range.start, range.end, lists)
+    tr.setSelection(Selection.near(tr.doc.resolve($from.pos + first.content.size), -1))
+    return true
+  }
   const atStart = $from.parentOffset === 0
   const atEnd = $to.pos === $to.end()
   if ((!same || (atStart && atEnd)) && replaceListItems(tr, content)) return true
