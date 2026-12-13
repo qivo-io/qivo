@@ -74,11 +74,12 @@ address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
   After step 3, the pasted steps start at 4 and later steps in that list
   move down. You can also copy steps from a collapsible section.
   Copied steps from a list starting at 0 or 401 keep their original
-  numbers.
+  numbers. A list pasted as plain Markdown keeps its starting number.
 - If you select from the middle of one item to the middle of another
   and paste a different list, the two ends stay in separate items
-  with their original checkboxes. Pasting the original selection back
-  keeps the list intact.
+  with their original checkboxes. If you copy the selection and paste
+  it back in place, the list stays intact, even when the selection
+  extends into a neighboring paragraph.
 - If you paste a single line over parts of two list items, the line
   follows the first fragment and the second stays in its own item.
   The same applies when the selection spans a paragraph and a list

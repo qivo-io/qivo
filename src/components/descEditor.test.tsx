@@ -250,6 +250,37 @@ it('keeps both partial labels and their checks when copying across checklist ite
   expect(editorRef.current!.getText()).toBe(before)
 })
 
+it.each([
+  ['Intro', 5, 'Beta', 4, 'Intro\n\n401. Beta\n  - [x] Check\n402. Keep'],
+  ['Intro', 2, 'Beta', 2, sections(2, 'Intro\n\n- [x] **Beta**\n  - Child')],
+  ['Outro', 3, 'Alpha', 2, '- [x] Alpha\n\nOutro'],
+  ['Beta', 2, 'Outro', 0, '1. Alpha\n2. Beta\n\nOutro'],
+  ['Alpha', 5, 'Outro', 3, '- [x] Alpha\n\nOutro'],
+  ['Alpha', 5, 'Outro', 0, '- [x] Alpha\n\nOutro'],
+  ['Intro', 2, 'Beta', 4, `Intro\n\n${sections(2, '401. Beta\n  - [x] Check\n402. Keep')}`],
+] as const)(
+  'keeps the paragraph and list intact when pasting back from %s at %i to %s at %i',
+  async (first, start, last, end, before) => {
+    const editor = await open(before)
+    const anchor = paragraphStart(editor, first) + start
+    const head = paragraphStart(editor, last) + end
+    await pasteBack(editor, anchor, head)
+    expect(editorRef.current!.getText()).toBe(before)
+    expect(editor.state.selection.empty).toBe(true)
+    await act(async () => {
+      editor.commands.undo()
+    })
+    expect(editor.state.selection).toMatchObject({ anchor, head })
+  },
+)
+
+it('keeps new Markdown numbering when only the number differs from a mixed selection', async () => {
+  const editor = await open('Intro\n\n401. Beta\n402. Keep')
+  await select(editor, 'Intro', 'Beta', 5)
+  await act(async () => paste('7. Beta'))
+  expect(editorRef.current!.getText()).toBe('Intro\n\n7. Beta\n\n402. Keep')
+})
+
 it.each(['1. Alpha', '- [x] Alpha'])(
   'keeps children on the next list when pasting back from the end of %s',
   async (first) => {

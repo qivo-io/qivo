@@ -106,19 +106,7 @@ function keepListEnd(blocks: PMNode[], $to: ResolvedPos, depth: number, continue
 
 function replaceListItems(tr: Transaction, blocks: Fragment) {
   const { selection, doc } = tr
-  if (
-    !inList(selection.$from) ||
-    !inList(selection.$to) ||
-    !blocks.firstChild?.type.isInGroup('list')
-  )
-    return false
-  if (!selection.empty && selectedListBlocks(selection).eq(blocks)) {
-    // Replacing with the original open edges leaves a history step for Undo.
-    const { from, to } = selection
-    tr.step(new ReplaceStep(from, to, doc.slice(from, to)))
-    tr.setSelection(Selection.near(tr.doc.resolve(to), -1))
-    return true
-  }
+  if (!inList(selection.$from) || !inList(selection.$to)) return false
   if (!blocks.content.every((node) => node.type.isInGroup('list'))) return false
 
   const label = selection.$from
@@ -142,7 +130,7 @@ function replaceListItems(tr: Transaction, blocks: Fragment) {
     to: $from.end(depth),
     label: Fragment.empty,
   })
-  const copy = copiedListInfo(blocks.firstChild)
+  const copy = copiedListInfo(blocks.child(0))
   const children =
     copy &&
     copy.children < blocks.childCount &&
@@ -184,6 +172,14 @@ export function pasteListBlocks(tr: Transaction, content: Fragment) {
   const first = content.firstChild
   if (!first?.isBlock || (!inList($from) && !inList($to))) return false
   const same = $from.sameParent($to)
+  if (!same && selectedListBlocks(tr.selection).eq(content)) {
+    // Replacing with the original open edges leaves a history step for Undo.
+    const { from, to } = tr.selection
+    closeHistory(tr)
+    tr.step(new ReplaceStep(from, to, tr.doc.slice(from, to)))
+    tr.setSelection(Selection.near(tr.doc.resolve(to), -1))
+    return true
+  }
   const inline = content.childCount === 1 && isSingleLineParagraph(first)
   if (inline && (same || !first.content.size)) return false
 
