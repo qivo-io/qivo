@@ -6,7 +6,7 @@
    the popover opened or the search last changed, before the server's rows,
    so a team past the loaded batches stays in view and a check never moves
    the rows under the pointer. */
-import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownChevron } from '@/components/ui/select'
@@ -15,7 +15,6 @@ import { ChoiceEnd, PickerSearch } from '../../components/pickerParts'
 import { escapeClearsFirst, TEAM_WORDS } from '../../components/pickerWords'
 import { Popover } from '../../components/qivo'
 import { TEAM_CAPS } from '../../lib/accessCaps'
-import { appScale } from '../../lib/appScale'
 import { restoreFocus } from '../../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../../lib/pagedList'
 import { P, type ScopeTeamChoice, type ScopeTeamChoices } from '../../store/planner'
@@ -48,6 +47,7 @@ export function TeamsSelect({
 }) {
   return (
     <Popover
+      pickerListHeight={300}
       width={280}
       label="Choose teams"
       backLayer
@@ -73,25 +73,6 @@ export function TeamsSelect({
   )
 }
 
-/* The height in view. A phone's keyboard shortens it and leaves vh as it
-   was, so a share of vh would reach under the keyboard. */
-const visibleHeight = () => (window.visualViewport?.height ?? window.innerHeight) / appScale()
-
-function useVisibleHeight() {
-  const [height, setHeight] = useState(visibleHeight)
-  useEffect(() => {
-    const viewport = window.visualViewport
-    const update = () => setHeight(visibleHeight())
-    window.addEventListener('resize', update)
-    viewport?.addEventListener('resize', update)
-    return () => {
-      window.removeEventListener('resize', update)
-      viewport?.removeEventListener('resize', update)
-    }
-  }, [])
-  return height
-}
-
 /* The open choice: the search, Selected while the search is empty, and the
    server's teams with their end line. It mounts with the popover's
    content, so a closed choice reads nothing. */
@@ -103,7 +84,6 @@ function TeamChoiceList({
   setChosen: SetChosen
 }) {
   const boxId = useId()
-  const visible = useVisibleHeight()
   const [text, setText] = useState('')
   const { typed, tooLong, settled: query } = useSettledSearch(text, LIMITS.search)
   const org = P.homeOrg
@@ -195,15 +175,7 @@ function TeamChoiceList({
         label="Search teams"
         probe={SEARCH}
       />
-      {/* The list takes the room Radix finds free on its side, less the
-          search box above it, but never less than a floor. On a side with
-          less room than the floor the list overflows, which makes Radix
-          move it to the other side, where the room then lets it grow. A
-          list shorter than the floor keeps its own height either way. */}
-      <div
-        style={{ '--list-floor': `${Math.min(132, Math.round(visible / 4))}px` } as CSSProperties}
-        className="max-h-[max(var(--list-floor),min(300px,calc(var(--popover-available-height)_-_var(--ctl-md)_-_16px)))] overflow-y-auto overscroll-contain"
-      >
+      <div className="max-h-[300px] overflow-y-auto overscroll-contain">
         {selected && (
           <fieldset
             data-add-teams-selected=""

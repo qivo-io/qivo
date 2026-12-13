@@ -902,6 +902,7 @@ function AddMember({
     <SettingsGroup legend="Add a member">
       <div className="[display:flex] [gap:8px]">
         <Popover
+          pickerListHeight={300}
           width={300}
           backLayer
           onEscapeKeyDown={escapeClearsFirst('data-team-member-picker-search')}

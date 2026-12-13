@@ -720,6 +720,7 @@ function PersonFilter({
     chosen === null ? 'Everyone' : `${name ?? 'Chosen account'}${chosen.id === me ? ' (you)' : ''}`
   return (
     <Popover
+      pickerListHeight={280}
       width={260}
       onEscapeKeyDown={(event) => {
         // Escape clears the people search first (PersonChoices), and closes

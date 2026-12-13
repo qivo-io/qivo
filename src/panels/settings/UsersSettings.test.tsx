@@ -1897,6 +1897,24 @@ describe('Add person: weekly hours and teams', () => {
     await click(teams())
   }
 
+  it('opens Teams on the roomier side when a full list would scroll below', async () => {
+    await load(withTeams(['Design', 'Platform', 'Sales', 'Support', 'Product', 'QA', 'Finance']))
+    await show()
+    vi.stubGlobal('innerHeight', 595)
+    const height = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(595)
+    const position = vi.spyOn(teams(), 'getBoundingClientRect')
+    position.mockReturnValue(new DOMRect(688, 369, 115, 26))
+    document.body.style.setProperty('--app-scale', '0.8')
+    onTestFinished(() => {
+      document.body.style.removeProperty('--app-scale')
+      position.mockRestore()
+      height.mockRestore()
+    })
+    await click(teams())
+    expect(options()).toHaveLength(7)
+    expect(option('team-6').closest('[data-side]')?.getAttribute('data-side')).toBe('top')
+  })
+
   it('sends the typed hours and the chosen teams in the one create, shows the hours on the added row, and resets both after it', async () => {
     await load(withTeams(['Design', 'Platform', 'Sales']))
     await show()

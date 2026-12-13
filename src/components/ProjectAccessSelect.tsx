@@ -6,9 +6,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { DropdownChevron } from '@/components/ui/select'
 import { LIMITS } from '../../convex/lib/limits'
 import { ACCESS_CAPS } from '../lib/accessCaps'
-import { appScale } from '../lib/appScale'
 import { restoreFocus } from '../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
+import { usePickerPlacement } from '../lib/usePickerPlacement'
 import { type AccessChoices, type AccessLevel, P, type TeamAccessLevel } from '../store/planner'
 import { ChoiceEnd, PickerSearch } from './pickerParts'
 import { ACCESS_WORDS, escapeClearsFirst } from './pickerWords'
@@ -46,7 +46,6 @@ type KeptNames = {
 const CREATOR_LEVELS: readonly GrantLevel[] = ['user', 'viewer']
 
 const MAX_LIST_HEIGHT = 420
-const SIDE_OFFSET = 6
 const EDGE_PADDING = 12
 
 /** The draft's checked teams and people, by id, in the order they were
@@ -93,32 +92,7 @@ export function ProjectAccessSelect({
   onUserChange: (id: string, level: AccessLevel | null) => void
 }) {
   const [open, setOpen] = useState(false)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const [side, setSide] = useState<'top' | 'bottom'>('bottom')
-  // Radix measures the loading row first. Once constrained to that side,
-  // the loaded list can scroll even when it would fit on the other side.
-  useLayoutEffect(() => {
-    const button = trigger.current
-    if (!open || !button) return
-    const viewport = window.visualViewport
-    const place = () => {
-      const rect = button.getBoundingClientRect()
-      const top = viewport?.offsetTop ?? 0
-      const above = rect.top - top
-      const below = top + (viewport?.height ?? window.innerHeight) - rect.bottom
-      const needed = MAX_LIST_HEIGHT * appScale() + SIDE_OFFSET + EDGE_PADDING
-      setSide(above > below && below < needed ? 'top' : 'bottom')
-    }
-    place()
-    window.addEventListener('resize', place)
-    viewport?.addEventListener('resize', place)
-    viewport?.addEventListener('scroll', place)
-    return () => {
-      window.removeEventListener('resize', place)
-      viewport?.removeEventListener('resize', place)
-      viewport?.removeEventListener('scroll', place)
-    }
-  }, [open])
+  const placement = usePickerPlacement(open, MAX_LIST_HEIGHT, EDGE_PADDING)
   const [search, setSearch] = useState('')
   const [names, setNames] = useState<KeptNames>({ teams: new Map(), people: new Map() })
   // the Selected group's members, taken as the popover opens and as the
@@ -168,7 +142,7 @@ export function ProjectAccessSelect({
     >
       <PopoverTrigger asChild>
         <Button
-          ref={trigger}
+          ref={placement.trigger}
           type="button"
           data-new-project-access
           data-field-trigger
@@ -186,8 +160,8 @@ export function ProjectAccessSelect({
         data-new-project-access-popup
         aria-label="Select project teams and users"
         align="start"
-        side={side}
-        sideOffset={SIDE_OFFSET}
+        side={placement.side}
+        sideOffset={placement.sideOffset}
         collisionPadding={EDGE_PADDING}
         className="z-[120] flex max-h-[min(420px,var(--popover-available-height))] w-[calc(var(--radix-popover-trigger-width)/var(--app-scale,1))] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg bg-surface-1 p-0 shadow-pop"
         onOpenAutoFocus={(event) => {

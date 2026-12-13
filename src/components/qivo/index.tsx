@@ -43,6 +43,7 @@ import { type StaticControls, useStaticControls } from '@/lib/liveControls'
 import { followed, type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { hasTooltip } from '@/lib/passEscapeOn'
 import { useMenuBackLayer } from '@/lib/useMobile'
+import { usePickerPlacement } from '@/lib/usePickerPlacement'
 import { usePopoverShown } from '@/lib/usePopoverShown'
 import { cn } from '@/lib/utils'
 import { useViewHidden } from '@/lib/viewHidden'
@@ -297,6 +298,7 @@ type PopoverProps = {
   onEscapeKeyDown?: (event: KeyboardEvent) => void
   modal?: boolean
   collisionPadding?: number
+  pickerListHeight?: number
   label?: string
 }
 
@@ -411,11 +413,19 @@ function LivePopover({
   backLayer = false,
   onEscapeKeyDown,
   modal = false,
-  collisionPadding,
+  pickerListHeight,
+  collisionPadding = pickerListHeight ? 12 : undefined,
   label,
 }: PopoverProps) {
   const [open, setOpen] = useState(false)
   const shown = usePopoverShown()
+  // The search and its gap, the padding and the border need up to 48px
+  // above the scrollable choices.
+  const placement = usePickerPlacement(
+    open,
+    pickerListHeight && pickerListHeight + 48,
+    collisionPadding,
+  )
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
   return (
     <ShadcnPopover
@@ -424,15 +434,21 @@ function LivePopover({
       onOpenChange={(next) => (next ? setOpen(true) : close())}
     >
       <div style={wrapStyle} data-popover-wrap data-popover-shown={shown.shown || undefined}>
-        <PopoverTrigger asChild>{button(() => undefined, open)}</PopoverTrigger>
+        <PopoverTrigger asChild ref={pickerListHeight ? placement.trigger : undefined}>
+          {button(() => undefined, open)}
+        </PopoverTrigger>
       </div>
       <PopoverContent
         ref={shown.content}
         align={align === 'right' ? 'end' : 'start'}
-        sideOffset={6}
+        side={placement.side}
+        sideOffset={placement.sideOffset}
         collisionPadding={collisionPadding}
         aria-label={label}
-        className="z-[120] rounded-lg p-1 shadow-pop"
+        className={cn(
+          'z-[120] rounded-lg p-1 shadow-pop',
+          pickerListHeight && 'flex max-h-[var(--popover-available-height)] flex-col [&>*]:min-h-0',
+        )}
         style={{ width }}
         onEscapeKeyDown={onEscapeKeyDown}
         onCloseAutoFocus={shown.closed}

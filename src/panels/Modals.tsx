@@ -990,6 +990,7 @@ function ParentPicker({
   const label = loading ? 'Loading…' : (named ?? 'Choose a project…')
   return (
     <Popover
+      pickerListHeight={280}
       width={300}
       backLayer
       modal
@@ -1663,6 +1664,7 @@ function ReassignPicker({
   useOrgPeople(change.orgId ?? P.homeOrg, [to?.id])
   return (
     <Popover
+      pickerListHeight={280}
       width={280}
       backLayer
       onEscapeKeyDown={(event) => {
