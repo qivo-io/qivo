@@ -1415,11 +1415,13 @@ function KanbanBoard({
        mouse-wheel gesture at an oversized lane's edge and ignore later ticks,
        even when no application listener prevents their default action. */
     <div className="[display:flex] [flex-direction:column] [flex:1] [min-height:0] [overflow:hidden]">
+      {/* Match the pane's scrollbar even when it has no thumb. WebKit skips
+          the stable gutter on a hidden scroller with a custom scrollbar. */}
       <div
         style={{
           padding: `${CANVAS_PAD_T}px ${CANVAS_PAD_X}px ${fused ? '0px' : 'var(--panel-gap)'}`,
         }}
-        className="board-status-band shrink-0 overflow-hidden [scrollbar-gutter:stable] [background:var(--bg)]"
+        className="board-status-band shrink-0 overflow-y-scroll [background:var(--bg)]"
       >
         <div
           style={{ gridTemplateColumns: gridCols }}
