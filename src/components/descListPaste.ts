@@ -4,12 +4,12 @@ import { Selection, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
 import type { EditorView } from '@tiptap/pm/view'
 import {
-  ClipboardSerializer,
   copiedListInfo,
   inList,
   isSingleLineParagraph,
   listAttrsAt,
   listBoundary,
+  listCopyKey,
 } from './descPaste'
 
 type Edit = { from: number; to: number; label: Fragment }
@@ -168,30 +168,27 @@ function replaceListItems(tr: Transaction, blocks: Fragment) {
   return true
 }
 
-export function pasteBlocks(view: EditorView, event: ClipboardEvent, slice: Slice, line?: PMNode) {
+export function pasteBlocks(view: EditorView, _event: ClipboardEvent, slice: Slice, line?: PMNode) {
   const { tr, schema } = view.state
-  const serializer = view.someProp('clipboardSerializer')
-  const pasteBack =
-    serializer instanceof ClipboardSerializer && serializer.isListPasteBack(event, slice.content)
-  const blocks = line ? Fragment.from(schema.nodes.paragraph.create(null, line)) : slice.content
-  if (!pasteListBlocks(tr, blocks, pasteBack)) {
-    if (!line) return false
-    tr.replaceSelectionWith(line, false)
+  if (slice === listCopyKey.getState(view.state)?.slice) {
+    // Replacing with the original open edges leaves a history step for Undo.
+    const { from, to } = tr.selection
+    closeHistory(tr)
+    tr.step(new ReplaceStep(from, to, slice))
+    tr.setSelection(Selection.near(tr.doc.resolve(to), -1))
+  } else {
+    const blocks = line ? Fragment.from(schema.nodes.paragraph.create(null, line)) : slice.content
+    if (!pasteListBlocks(tr, blocks)) {
+      if (!line) return false
+      tr.replaceSelectionWith(line, false)
+    }
   }
   view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
   return true
 }
 
-function pasteListBlocks(tr: Transaction, content: Fragment, pasteBack: boolean) {
+function pasteListBlocks(tr: Transaction, content: Fragment) {
   const { $from, $to, empty } = tr.selection
-  if (pasteBack) {
-    // Replacing with the original open edges leaves a history step for Undo.
-    const { from, to } = tr.selection
-    closeHistory(tr)
-    tr.step(new ReplaceStep(from, to, tr.doc.slice(from, to)))
-    tr.setSelection(Selection.near(tr.doc.resolve(to), -1))
-    return true
-  }
   const first = content.firstChild
   if (!first?.isBlock || (!inList($from) && !inList($to))) return false
   const same = $from.sameParent($to)

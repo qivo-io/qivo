@@ -18,7 +18,15 @@ import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/s
 import { canJoin, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
 import { MAX_DEPTH } from '../lib/md'
 import { pasteBlocks } from './descListPaste'
-import { ClipboardParser, ClipboardSerializer, copiedContent, listAttrsAt } from './descPaste'
+import {
+  ClipboardParser,
+  ClipboardSerializer,
+  checkListPaste,
+  copiedContent,
+  listAttrsAt,
+  listCopyKey,
+  listCopyState,
+} from './descPaste'
 import { toast } from './imgActions'
 
 const Details = Node.create({
@@ -408,17 +416,15 @@ export const descBlocks = [
       ]
     },
     addProseMirrorPlugins() {
-      const serializer = new ClipboardSerializer(this.editor)
       return [
         new Plugin({
-          appendTransaction(transactions) {
-            for (const tr of transactions) serializer.mapCopy(tr)
-            return null
-          },
+          key: listCopyKey,
+          state: listCopyState,
           props: {
             clipboardParser: new ClipboardParser(this.editor),
-            clipboardSerializer: serializer,
+            clipboardSerializer: new ClipboardSerializer(this.editor),
             transformCopied: copiedContent,
+            handleDOMEvents: { paste: checkListPaste },
             handlePaste: pasteBlocks,
           },
           filterTransaction(tr) {

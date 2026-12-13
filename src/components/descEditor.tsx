@@ -52,7 +52,15 @@ import {
 } from '@tiptap/react'
 import { ListChecks, ListIndentDecrease, ListIndentIncrease } from 'lucide-react'
 import type React from 'react'
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -81,6 +89,8 @@ import {
   clipboardText,
   inlineCodeLine,
   inlineCodeMarks,
+  isSingleLineParagraph,
+  originalListSlice,
   pastedContent,
 } from './descPaste'
 import { toast } from './imgActions'
@@ -141,8 +151,7 @@ function linkTypedUrls(state: EditorState, from: number) {
 type UploadedImage = { attId: string; alt: string }
 type ImageChanges = Map<string, UploadedImage | null>
 
-// Undo can restore a whole block copied while an image was uploading.
-// Apply the same result to every copy, before the editor displays it.
+// Undo can restore an upload placeholder. Apply its result before the editor displays it.
 function settleImages(state: EditorState, changes: ImageChanges) {
   const tr = state.tr
   state.doc.descendants((node, pos) => {
@@ -364,6 +373,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // shows from its own answer, which waits for the upload (commit)
   const saveAfterUploadRef = useRef(false)
   const uploadPlaceholders = useRef(new Set<string>())
+  const [uploading, setUploading] = useState(false)
+  const uploadStatus = useRef<HTMLDivElement>(null)
+  const moveUploadFocus = useRef(false)
   const imageChanges = useRef<ImageChanges>(new Map())
   const sessionUploadsRef = useRef<string[]>([])
   // the organization of each of them by its id, which their removal
@@ -385,6 +397,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const dirtyRef = useRef(false)
   const [sending, setSending] = useState(false)
   const commentLocked = isComment && sending
+  const formattingLocked = commentLocked || uploading
   // this editor's own scope of unsent text, which Escape asks about
   const draft = useUnsentScope()
   const sendingRef = useRef(false)
@@ -420,7 +433,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   const openLinkPopover = () => {
     const editor = editorRef.current
-    if (!editor) return false
+    if (!editor?.isEditable) return false
     const { state, view } = editor
     // VIEWPORT coordinates: the popover is portaled to <body> and fixed, so it
     // is no longer measured against the wrapper — and no longer clipped by the
@@ -656,6 +669,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         clipboardTextParser: clipboardText,
         transformPastedHTML: clipboardHTML,
         handlePaste: (view, event, slice) => {
+          if (!view.editable) return true
           const text = event.clipboardData?.getData('text/plain') || ''
           if (text && view.state.selection.$from.parent.type.spec.code) return false
           const html = event.clipboardData?.getData('text/html')
@@ -670,7 +684,18 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             addImagesRef.current(files)
             return true
           }
-          if (!text || view.state.selection instanceof CellSelection) return false
+          if (!text) return false
+          const { selection } = view.state
+          if (selection instanceof CellSelection) {
+            const value = slice.content.firstChild
+            if (!value || slice.content.childCount !== 1 || !isSingleLineParagraph(value))
+              return false
+            const tr = view.state.tr
+            const cells = [...selection.ranges].sort((a, b) => b.$from.pos - a.$from.pos)
+            for (const { $from, $to } of cells) tr.replaceWith($from.pos, $to.pos, value)
+            view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste'))
+            return true
+          }
           if (html) return line ? pasteBlocks(view, event, slice, line) : false
           const url = text.trim()
           if (/^https?:\/\/\S+$/.test(url) && !view.state.selection.empty) {
@@ -680,7 +705,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           }
           return false
         },
-        handleDrop: (_view, event) => {
+        handleDrop: (view, event) => {
+          if (!view.editable) return true
           const files = Array.from(event.dataTransfer?.files || []).filter((f) =>
             f.type.startsWith('image/'),
           )
@@ -703,6 +729,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           return true
         },
         transformPasted: (slice, view, plain) => {
+          const original = originalListSlice(view.state, plain)
+          if (original) return original
           // an att: image pasted from another issue would die with that
           // issue's image, and the server refuses it, so strip it and say so
           // (uploading: placeholders are meaningless outside their source
@@ -734,6 +762,22 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     [taskUuid],
   )
   editorRef.current = editor
+
+  const lockForUpload = (ed: Editor, lock: boolean) => {
+    const from = lock ? ed.view.dom : uploadStatus.current
+    moveUploadFocus.current = !!from?.contains(document.activeElement)
+    ed.setEditable(!lock, false)
+    setUploading(lock)
+  }
+  useLayoutEffect(() => {
+    if (!moveUploadFocus.current || !editor) return
+    moveUploadFocus.current = false
+    const active = document.activeElement
+    if (active && active !== document.body && !editor.view.dom.contains(active)) return
+    if (uploading) uploadStatus.current?.focus({ preventScroll: true })
+    else editor.view.focus()
+  }, [editor, uploading])
+
   // Tiptap mounts synchronously in the browser, so this includes any restored
   // empty paragraphs that have no equivalent in the saved Markdown.
   if (editor && !committedDocRef.current) committedDocRef.current = editor.state.doc
@@ -768,7 +812,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // redo can't resurrect nodes whose attachments a revert just reaped
     const doc = ed.schema.nodeFromJSON(astToDoc(parseMd(text)))
     ed.view.updateState(EditorState.create({ doc, plugins: ed.state.plugins }))
-    uploadPlaceholders.current.clear()
+    if (uploadPlaceholders.current.size) {
+      uploadPlaceholders.current.clear()
+      lockForUpload(ed, false)
+    }
     imageChanges.current.clear()
     committedDocRef.current = ed.state.doc
     setCount(trimMarkdown(text).length)
@@ -1019,7 +1066,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     () => ({
       getText: () => (editorRef.current ? serialize(editorRef.current) : rawRef.current),
       focus: () => {
-        editorRef.current?.commands.focus('end')
+        const ed = editorRef.current
+        if (ed?.isEditable) ed.commands.focus('end')
       },
     }),
     [],
@@ -1190,10 +1238,12 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         if (org) uploadOrgsRef.current.set(repl.attId, org)
       }
       if (tr) ed.view.dispatch(tr.setMeta('addToHistory', false))
-      // a save that waited for its images goes once the last one finished
-      if (saveAfterUploadRef.current && !holdsUpload(serialize(ed))) {
-        saveAfterUploadRef.current = false
-        void saveAndClose()
+      if (!uploadPlaceholders.current.size) {
+        lockForUpload(ed, false)
+        if (saveAfterUploadRef.current) {
+          saveAfterUploadRef.current = false
+          void saveAndClose()
+        }
       }
       return !!tr
     }
@@ -1227,7 +1277,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   const addImages = (files: File[]) => {
     const ed = editorRef.current
-    if (!ed) return
+    if (!ed?.isEditable || uploadPlaceholders.current.size) return
     if (isComment) {
       toast('Attach images to the task instead of the comment.')
       return
@@ -1260,17 +1310,14 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     for (const f of files) {
       const src = `uploading:${crypto.randomUUID().slice(0, 8)}`
       uploadPlaceholders.current.add(src)
-      ed.chain()
-        .focus()
-        .insertContent({ type: 'image', attrs: { src, alt: 'Uploading image…' } })
-        .run()
+      ed.commands.insertContent({ type: 'image', attrs: { src, alt: 'Uploading image…' } })
       // the placeholder goes in FIRST: re-encoding a large paste takes a
       // moment and the caret should not wait on it. Naming happens after, so
       // the name and the alt text describe the file that is actually stored
       // (a pasted PNG leaves here as .webp) rather than the clipboard's.
       queue = queue
         .then(() => compressImage(f))
-        .then((c) => {
+        .then(async (c) => {
           // clipboard images are all called "image.png" — give them a real name
           const generic = !c.name || /^image\.\w+$/i.test(c.name)
           const ext = (c.type.split('/')[1] || 'png').replace(/[^\w]/g, '')
@@ -1282,15 +1329,20 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           // description's length
           const alt = [...name.replace(/[[\]()\n\\]/g, '_')].slice(0, 60).join('')
           const key = P.shownHandleOf(uuid, org)
-          if (!key) return finishUpload(uuid, org, src, null, alt)
-          return P.addAttachment(key, file, { inline: true, org }).then(
-            (attId: string | null) => finishUpload(uuid, org, src, attId, alt),
-            () => finishUpload(uuid, org, src, null, alt),
-          )
-          // and one image failing must never strand the rest of the queue
+          const attId = key ? await P.addAttachment(key, file, { inline: true, org }) : null
+          return { attId, alt }
         })
-        .catch(() => {})
+        .then(
+          ({ attId, alt }) => finishUpload(uuid, org, src, attId, alt),
+          () => {
+            finishUpload(uuid, org, src, null, '')
+            toast("Couldn't upload the image. Please try again.")
+          },
+        )
     }
+    setLinkPop(null)
+    setHeadMenu(false)
+    lockForUpload(ed, true)
     void queue.finally(releaseUpdate)
   }
   const addImagesRef = useRef(addImages)
@@ -1423,7 +1475,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       title={title}
       aria-label={title}
       aria-pressed={on}
-      disabled={commentLocked || disabled}
+      disabled={formattingLocked || disabled}
       onMouseDown={swallow}
       onClick={onClick}
     >
@@ -1504,11 +1556,16 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     }
   }
 
-  // .mdwrap stacks the three parts — row, text, bar — as a flex column; in a
-  // capped field (.descfield-capped) the text (.mdscroll) is the scroll box
-  // between the two rows, so neither ever covers a line.
+  const preventDrop = uploading ? (event: React.DragEvent) => event.preventDefault() : undefined
   return (
-    <div ref={wrapRef} className="mdwrap" onBlur={onFocusOut} onKeyDown={onKeyDown}>
+    <div
+      ref={wrapRef}
+      className="mdwrap"
+      onBlur={onFocusOut}
+      onKeyDown={onKeyDown}
+      onDragOver={preventDrop}
+      onDrop={preventDrop}
+    >
       {/* The formatting row is permanent and sits above the text — it
           replaced the selection bubble (deviation #71), so it has to work with
           nothing selected at all. It lives INSIDE wrapRef on purpose: onFocusOut
@@ -1545,7 +1602,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   title="Text style"
                   aria-label="Text style"
                   aria-pressed={active?.h1 || active?.h2 || active?.h3 || active?.codeBlock}
-                  disabled={commentLocked || inlineOnly}
+                  disabled={formattingLocked || inlineOnly}
                 >
                   <span className="[font-size:var(--fs-sm)]">Aa</span>
                   <DropdownChevron />
@@ -1575,7 +1632,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             </Popover>
             <DescBlockMenu
               editor={editor}
-              disabled={commentLocked}
+              disabled={formattingLocked}
               onOpen={() => {
                 setHeadMenu(false)
                 setLinkPop(null)
@@ -1662,7 +1719,23 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           )}
         </div>
       )}
-      <EditorContent editor={editor} className="mdscroll" />
+      <div className={uploading ? 'relative flex min-h-0 flex-1 flex-col' : 'contents'}>
+        <EditorContent
+          editor={editor}
+          className={cn('mdscroll', uploading && 'blur-xs')}
+          inert={uploading}
+        />
+        {uploading && (
+          <div
+            ref={uploadStatus}
+            role="status"
+            tabIndex={-1}
+            className="absolute inset-0 -mx-(--mdpad-x) grid cursor-default select-none place-items-center bg-background/80 text-base font-semibold text-text-1"
+          >
+            Uploading file
+          </div>
+        )}
+      </div>
       {onCloseDescription && !dirty && !sending && (
         <div className="mdactions">
           <Button
@@ -1712,7 +1785,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             // save of a text counted before the last keystrokes
             disabled={sending || count > limit.max}
             onClick={() => {
-              if (onCloseDescription) focusEditor()
+              if (onCloseDescription && !uploading) focusEditor()
               void saveAndClose()
             }}
           >

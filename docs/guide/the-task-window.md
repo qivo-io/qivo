@@ -72,7 +72,8 @@ into a link.
   sideways inside a wide table. Cells support formatting, links and mentions.
   When you select whole cells and paste a spreadsheet row, each value
   goes into its own cell, even if a selected cell contains code. Pasting
-  a single plain web address fills each selected cell with the address.
+  a single plain web address fills each selected cell with the address
+  and keeps the column alignment, even in the headings.
 - Choose **Checklist** or paste a list using `- [ ]` and `- [x]`. If you can
   edit the text, ticking a box while reading saves the change immediately.
   While editing, ticks are part of the draft. A checklist does not change
@@ -151,8 +152,14 @@ organization the list can say **Showing the people found so far.**, and
 typing. Mentions in descriptions and comments notify other people in Inbox
 and make them follow the task.
 
-Paste or drag images into descriptions. Hover for Copy or Download, or
-double-click for full size. Inline images cannot be pasted across tasks.
+Paste or drag images into descriptions. While the images upload, the
+description blurs and shows **Uploading file**. You can still use the
+rest of the task window. Editing resumes when the last upload finishes
+or fails. If you press **Save** during the upload, Qivo waits and then
+saves your text and the images that uploaded successfully.
+
+Hover over an image for Copy or Download, or double-click for full size.
+Inline images cannot be pasted across tasks.
 Images load as you scroll near them, a few at a time, and show "Loading
 image…" in a box of their size until then.
 **Save / Discard** appears when the draft changes. Press **Save** to save.

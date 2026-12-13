@@ -1220,11 +1220,10 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
 describe('an image pasted into a description shown from its answer', { timeout: 30_000 }, () => {
   const STILL_UPLOADING = 'An image is still uploading. The description saves once it has finished.'
   const image = () => new File(['png'], 'photo.png', { type: 'image/png' })
-  /* Pastes `file` into the description `editor`, as a person does. */
-  const paste = (editor: Awaited<ReturnType<typeof editorOf>>, file: File) =>
+  const paste = (editor: Awaited<ReturnType<typeof editorOf>>, ...files: File[]) =>
     act(async () => {
       editor.view.pasteHTML('', {
-        clipboardData: { files: [file], getData: () => '' },
+        clipboardData: { files, getData: () => '' },
         preventDefault: () => {},
       } as unknown as ClipboardEvent)
     })
@@ -1299,6 +1298,97 @@ describe('an image pasted into a description shown from its answer', { timeout: 
      with it, and no placeholder. */
   const holdsImage = (text: string | undefined, attId: string) =>
     !!text?.includes(`(att:${attId})`) && text.includes('Twice.') && !text.includes('uploading:')
+
+  const uploadStatus = () => document.querySelector('[data-task-description] [role="status"]')
+
+  it('locks only the description until the last image settles and leaves focus in the comment', async () => {
+    await load()
+    const task = far({ description: '- [ ] Log' })
+    await openWindow(await noteTask(task))
+    await answer('taskWindow:task', okAnswer(task))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    const text = description.view.dom
+    const bold = document.querySelector<HTMLButtonElement>(
+      '[data-task-description] button[aria-label^="Bold"]',
+    )!
+    await act(async () => {
+      description.commands.focus('end')
+      description.view.focus()
+    })
+    await paste(description, image(), image())
+    await upload.asked()
+    expect(uploadStatus()?.textContent).toBe('Uploading file')
+    expect(document.activeElement).toBe(uploadStatus())
+    expect(text.getAttribute('contenteditable')).toBe('false')
+    expect(bold.disabled).toBe(true)
+    await click(text.querySelector('input[type="checkbox"]'))
+    await paste(description, image())
+    await act(async () =>
+      description.view.pasteText('Replacement', new Event('paste') as ClipboardEvent),
+    )
+    const id = await upload.finish()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    expect(uploadStatus()?.textContent).toBe('Uploading file')
+    expect(text.getAttribute('contenteditable')).toBe('false')
+    const composer = await editorOf('Leave a comment')
+    await act(async () => {
+      composer.view.focus()
+      composer.view.pasteText('Check again.', new Event('paste') as ClipboardEvent)
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    expect(uploadStatus()).toBeNull()
+    expect(text.getAttribute('contenteditable')).toBe('true')
+    expect(bold.disabled).toBe(false)
+    expect(document.activeElement).toBe(composer.view.dom)
+    expect(composer.getText()).toBe('Check again.')
+    await click(buttonNamed('Save', document.querySelector('[data-task-description]')!))
+    expect(descriptions()).toEqual([`- [ ] Log![photo.png](att:${id})`])
+  })
+
+  it('saves the draft and the next image when preparing the first image fails', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
+    const broken = image()
+    vi.spyOn(broken, 'size', 'get').mockImplementation(() => {
+      throw new DOMException('Cannot read this file', 'NotReadableError')
+    })
+    await paste(description, broken, image())
+    await upload.asked()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([])
+    const id = await upload.finish()
+    expect(descriptions()).toEqual([
+      `Measure the gain at **three** heights. Twice.![photo.png](att:${id})`,
+    ])
+    expect(uploadStatus()).toBeNull()
+  })
+
+  it('keeps a new draft locked when an upload from the discarded draft finishes', async () => {
+    const { upload: old } = await pasteIntoList()
+    await click(buttonNamed('Discard changes'))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => {
+      description.commands.focus('end')
+      description.view.focus()
+    })
+    await paste(description, image())
+    await upload.asked()
+    const discarded = await old.finish()
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id: discarded }])
+    expect(uploadStatus()?.textContent).toBe('Uploading file')
+    expect(description.view.dom.getAttribute('contenteditable')).toBe('false')
+    const id = await upload.finish()
+    expect(document.activeElement).toBe(description.view.dom)
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([`- Log![photo.png](att:${id})`])
+  })
 
   async function pasteIntoList() {
     await load()

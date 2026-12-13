@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import type { Editor, TiptapEditorHTMLElement } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
 import { act, createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { currentQuestion, discardAndClose } from '@/lib/discardQuestion'
 import DescEditor, { type DescEditorHandle } from './descEditor'
 import { TooltipProvider } from './ui/tooltip'
 
@@ -303,6 +305,23 @@ it('pastes a plain URL into every selected cell even when the cells contain code
   ])
 })
 
+it('keeps column alignment when filling selected headings with a web address', async () => {
+  const editor = await open('|Item|Cost|\n|-|-:|\n|Tea|5|')
+  const [anchorCell, headCell] = Array.from(
+    container.querySelectorAll('th'),
+    (cell) => editor.view.posAtDOM(cell, 0) - 1,
+  )
+  await act(async () => {
+    editor.commands.setCellSelection({ anchorCell, headCell })
+    paste('https://a.io/c++20')
+  })
+  expect(Array.from(container.querySelectorAll('th'), (cell) => cell.textContent)).toEqual([
+    'https://a.io/c++20',
+    'https://a.io/c++20',
+  ])
+  expect(editorRef.current!.getText()).toContain('|-|-:|\n|Tea|5|')
+})
+
 it('pastes a spreadsheet row as literal tab-separated text inside code', async () => {
   const editor = await open('Test `()`')
   await select(editor, 'Test ()', 'Test ()', 6, 6)
@@ -593,6 +612,87 @@ it('keeps two list items when pasting back after undoing deletion of the copied 
     pasteCopy()
   })
   expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('allows deleting the original text after discarding a draft with a copied list', async () => {
+  const editor = await open('Original')
+  await select(editor, 'Original')
+  await act(async () => paste('- Alpha\n- Beta'))
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  copy(editor)
+  await act(async () => {
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  const question = await vi.waitFor(() => {
+    const ask = currentQuestion()
+    if (!ask) throw new Error('Missing discard question')
+    return ask
+  })
+  await act(async () => discardAndClose(question))
+  await select(editor, 'Original')
+  await act(async () => {
+    editor.commands.deleteSelection()
+  })
+  expect(editorRef.current!.getText()).toBe('')
+})
+
+it('keeps both words intact after undoing a backspace and a list cut separately', async () => {
+  const before = '- Alpha\n- Beta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await act(async () => {
+    editor.commands.deleteSelection()
+    const { from } = editor.state.selection
+    editor.view.dispatch(closeHistory(editor.state.tr.delete(from - 1, from)))
+  })
+  expect(editorRef.current!.getText()).toBe('- Ata')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe('- Alta')
+  await act(async () => {
+    editor.commands.undo()
+    pasteCopy()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('recognizes the copied words after undoing a wider deletion across list items', async () => {
+  const before = '- Alpha\n- Beta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await select(editor, 'Alpha', 'Beta', 1, 3)
+  await act(async () => {
+    editor.commands.deleteSelection()
+  })
+  expect(editorRef.current!.getText()).toBe('- Aa')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('keeps an uploading image only when pasting the unchanged list boundary back', async () => {
+  const before = '401. Error\n\n: Unknown'
+  const editor = await open(before)
+  const from = paragraphStart(editor, 'Error') + 5
+  await act(async () => {
+    editor.commands.setTextSelection(paragraphStart(editor, ': Unknown') + 9)
+    editor.commands.setImage({ src: 'uploading:12345678', alt: 'Uploading image…' })
+    editor.commands.setTextSelection({ from, to: editor.state.selection.to })
+  })
+  const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content())
+  await act(async () => paste(text, dom.innerHTML))
+  expect(editorRef.current!.getText()).toBe(`${before}![Uploading image…](uploading:12345678)`)
+  await act(async () => {
+    editor.commands.undo()
+    paste(text, dom.innerHTML.replace('Unknown', 'Denied'))
+  })
+  expect(editorRef.current!.getText()).toBe('401. Error: Denied ')
 })
 
 it('preserves the list when a copied selection starts inside a code block', async () => {
