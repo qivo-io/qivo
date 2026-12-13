@@ -75,7 +75,14 @@ import { descBlocks, outdent } from './descBlocks'
 import type { PMNode } from './descDoc'
 import { astToDoc, docToAst } from './descDoc'
 import { descImage, filterPastedImages } from './descImage'
-import { clipboardHTML, clipboardText, inlineCodeLine, pastedContent } from './descPaste'
+import { pasteBlocks } from './descListPaste'
+import {
+  clipboardHTML,
+  clipboardText,
+  inlineCodeLine,
+  inlineCodeMarks,
+  pastedContent,
+} from './descPaste'
 import { toast } from './imgActions'
 import { InlineImageBody } from './inlineImage'
 import { Markdown } from './markdown'
@@ -649,9 +656,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         clipboardTextParser: clipboardText,
         transformPastedHTML: clipboardHTML,
         handlePaste: (view, event, slice) => {
-          if (slice.content.firstChild?.type.name === 'table') return false
           const text = event.clipboardData?.getData('text/plain') || ''
           if (text && view.state.selection.$from.parent.type.spec.code) return false
+          const html = event.clipboardData?.getData('text/html')
+          const line = text && html && inlineCodeLine(view.state, text)
+          if (slice.content.firstChild?.type.name === 'table' && !line) return false
           const files = Array.from(event.clipboardData?.files || []).filter((f) =>
             f.type.startsWith('image/'),
           )
@@ -661,16 +670,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             return true
           }
           if (!text) return false
-          if (event.clipboardData?.getData('text/html')) {
-            const line = inlineCodeLine(view.state, text)
-            if (!line) return false
-            const tr = view.state.tr.replaceSelectionWith(line, false)
-            view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
-            return true
-          }
+          if (html) return line ? pasteBlocks(view, event, slice, line) : false
           const url = text.trim()
           if (/^https?:\/\/\S+$/.test(url) && !view.state.selection.empty) {
-            if (inlineCodeLine(view.state, url)) return false
+            if (inlineCodeMarks(view.state)) return false
             editorRef.current?.chain().focus().setLink({ href: url }).run()
             return true
           }

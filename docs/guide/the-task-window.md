@@ -59,9 +59,11 @@ To paste a line exactly as written, switch on inline code with Ctrl/Cmd+E.
 While the code button is active, even at the end of a word, Qivo uses
 the plain text from the clipboard and ignores a final line break. A
 pattern such as `.*C\+\+.*` keeps its asterisks and backslashes.
-Pasting over selected inline code keeps formatting shared by the whole
-selection. A web address replaces the selected code. In ordinary text,
-pasting a plain web address turns the selected words into a link.
+One spreadsheet row keeps its tabs. If you select only inline code,
+even across paragraphs, the pasted line keeps the formatting shared
+by the whole selection. A web address replaces the selected code.
+In ordinary text, pasting a plain web address turns the selected words
+into a link.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web
   page or Markdown. The first row contains the headings. Click a cell to
@@ -89,8 +91,9 @@ pasting a plain web address turns the selected words into a link.
 - If you select from the middle of one item to the middle of another
   and paste a different list, the two ends stay in separate items
   with their original checkboxes. If you copy the selection in Qivo
-  and paste it back in place, the list stays intact, even when the
-  selection extends into a neighboring paragraph.
+  and paste it back in place in the same editor, the list stays intact.
+  This also works if the selection extends into a neighboring paragraph
+  or you edit text above it before pasting.
 - If you paste a single line over parts of two list items, the line
   follows the first fragment and the second stays in its own item.
   The same applies when the selection spans a paragraph and a list

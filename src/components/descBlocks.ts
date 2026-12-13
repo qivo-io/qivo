@@ -17,7 +17,7 @@ import { Fragment, NodeRange, type NodeType, type Node as PMNode } from '@tiptap
 import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { canJoin, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
 import { MAX_DEPTH } from '../lib/md'
-import { pasteListBlocks } from './descListPaste'
+import { pasteBlocks } from './descListPaste'
 import { ClipboardParser, ClipboardSerializer, copiedContent, listAttrsAt } from './descPaste'
 import { toast } from './imgActions'
 
@@ -411,17 +411,15 @@ export const descBlocks = [
       const serializer = new ClipboardSerializer(this.editor)
       return [
         new Plugin({
+          appendTransaction(transactions) {
+            for (const tr of transactions) serializer.mapCopy(tr.mapping)
+            return null
+          },
           props: {
             clipboardParser: new ClipboardParser(this.editor),
             clipboardSerializer: serializer,
             transformCopied: copiedContent,
-            handlePaste(view, event, slice) {
-              const tr = view.state.tr
-              const pasteBack = serializer.isListPasteBack(event, slice.content)
-              if (!pasteListBlocks(tr, slice.content, pasteBack)) return false
-              view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
-              return true
-            },
+            handlePaste: pasteBlocks,
           },
           filterTransaction(tr) {
             if (

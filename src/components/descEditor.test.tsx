@@ -271,6 +271,35 @@ it('keeps inline code when replacing a code-only paragraph with Select All', asy
   expect(editorRef.current!.getText()).toBe('`**x**`')
 })
 
+it('replaces code across two paragraphs with a URL and keeps only shared formatting', async () => {
+  const editor = await open('**`first`**\n\n`second`')
+  await select(editor, 'first', 'second')
+  await act(async () => paste('https://a.io/C++'))
+  expect(editorRef.current!.getText()).toBe('`https://a.io/C++`')
+})
+
+it('pastes a spreadsheet row as literal tab-separated text inside code', async () => {
+  const editor = await open('Test `()`')
+  await select(editor, 'Test ()', 'Test ()', 6, 6)
+  await act(async () => paste('name\tvalue', '<table><tr><td>name</td><td>value</td></tr></table>'))
+  expect(editorRef.current!.getText()).toBe('Test `(name\tvalue)`')
+})
+
+it('keeps both list items when a rich line replaces parts of two code spans', async () => {
+  const editor = await open('1. `abc`\n2. `def`')
+  await select(editor, 'abc', 'def', 1, 2)
+  await act(async () => paste('++', '<b>++</b>'))
+  expect(editorRef.current!.getText()).toBe('1. `a++`\n2. `f`')
+})
+
+it('reads a line with a final newline as prose when replacing text just after code', async () => {
+  const editor = await open('`old` text')
+  await select(editor, 'old text', 'old text', 3)
+  await act(async () => paste(' C\\+\\+17\n'))
+  expect(editor.view.dom.textContent).toBe('old C++17')
+  expect(container.querySelector('code')?.textContent).toBe('old')
+})
+
 it('unescapes pasted pluses when replacing prose just after inline code', async () => {
   const editor = await open('`old` text')
   await select(editor, 'old text', 'old text', 3)
@@ -478,6 +507,19 @@ it.each(['before', 'after'])(
     expect(editorRef.current!.getText()).toBe(`401. Error: Unknown\n\n${tail}`)
   },
 )
+
+it('keeps a copied list boundary in place after an edit earlier in the document', async () => {
+  const editor = await open('A note\n\n401. Error\n\n: Unknown')
+  await select(editor, 'Error', ': Unknown', 5)
+  const pasteCopy = copy(editor)
+  await select(editor, 'A note', 'A note', 1, 1)
+  await act(async () => {
+    editor.commands.insertContent('n earlier')
+  })
+  await select(editor, 'Error', ': Unknown', 5)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe('An earlier note\n\n401. Error\n\n: Unknown')
+})
 
 it('preserves the copied list boundary when pasting again after undo', async () => {
   const before = '401. Error\n\n: Unknown'

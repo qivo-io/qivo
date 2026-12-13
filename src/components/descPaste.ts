@@ -10,6 +10,7 @@ import {
   Slice,
 } from '@tiptap/pm/model'
 import type { EditorState, Selection } from '@tiptap/pm/state'
+import type { Mapping } from '@tiptap/pm/transform'
 import type { EditorView } from '@tiptap/pm/view'
 import { MAX_DEPTH, MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
 import { astToDoc } from './descDoc'
@@ -72,6 +73,12 @@ export class ClipboardSerializer extends DOMSerializer {
       dom.firstElementChild.setAttribute('data-qivo-list-edge', this.copy.id)
     }
     return dom
+  }
+
+  mapCopy(mapping: Mapping) {
+    if (!this.copy) return
+    this.copy.from = mapping.map(this.copy.from, 1)
+    this.copy.to = mapping.map(this.copy.to, -1)
   }
 
   isListPasteBack(event: ClipboardEvent, content: Fragment) {
@@ -138,24 +145,30 @@ function clipboardBlocks(text: string) {
   return table ? [table] : parseMd(text)
 }
 
-export function inlineCodeLine(state: EditorState, text: string) {
+function clipboardLine(text: string) {
   const line = text.replace(/(?:\r\n?|\n)$/, '')
-  if (!line || /[\r\n]/.test(line)) return null
+  return line && !/[\r\n]/.test(line) ? line : null
+}
+
+export function inlineCodeMarks(state: EditorState) {
   const { $from, $to, empty } = state.selection
   let marks = state.storedMarks ?? $from.marks()
   if (!empty) {
-    if (!$from.sameParent($to)) return null
-    const parent = $from.parent
-    if (!parent.inlineContent && !(parent.childCount === 1 && parent.firstChild?.isTextblock))
-      return null
     let shared: PMNode['marks'] | undefined
     state.doc.nodesBetween($from.pos, $to.pos, (node) => {
-      if (node.isInline)
+      if (node.isText || node.marks.length)
         shared = shared ? shared.filter((mark) => mark.isInSet(node.marks)) : node.marks
     })
     marks = shared ?? []
   }
-  return state.schema.marks.code.isInSet(marks) ? state.schema.text(line, marks) : null
+  return state.schema.marks.code.isInSet(marks) ? marks : null
+}
+
+export function inlineCodeLine(state: EditorState, text: string) {
+  const line = clipboardLine(text)
+  if (!line) return null
+  const marks = inlineCodeMarks(state)
+  return marks ? state.schema.text(line, marks) : null
 }
 
 export function clipboardText(
@@ -167,17 +180,18 @@ export function clipboardText(
   const schema = context.doc.type.schema
   const { selection, storedMarks } = view.state
   const list = listDestination(context, selection)
-  const singleLine = !/[\r\n]/.test(text)
+  const line = clipboardLine(text)
   const atSelection = context === selection.$from
-  const literalCode = atSelection && inlineCodeLine(view.state, text)
-  if (literalCode) {
+  const shared = atSelection && line && inlineCodeMarks(view.state)
+  if (line && shared) {
+    const literalCode = schema.text(line, shared)
     return new Slice(Fragment.from(schema.nodes.paragraph.create(null, literalCode)), 1, 1)
   }
   let marks = (atSelection ? storedMarks : null) ?? context.marks()
   const { code } = schema.marks
-  if (singleLine && atSelection && !selection.empty) marks = code.removeFromSet(marks)
+  if (line && atSelection && !selection.empty) marks = code.removeFromSet(marks)
   const inCode = code.isInSet(marks)
-  const blocks = singleLine && inCode ? [] : clipboardBlocks(text)
+  const blocks = line && inCode ? [] : clipboardBlocks(text)
   const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
   if (!blocks.length || paragraph?.children.every((node) => node.t === 'text')) {
     const literal =

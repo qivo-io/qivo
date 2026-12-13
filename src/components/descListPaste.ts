@@ -2,7 +2,9 @@ import { closeHistory } from '@tiptap/pm/history'
 import { Fragment, type Node as PMNode, type ResolvedPos, Slice } from '@tiptap/pm/model'
 import { Selection, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
+import type { EditorView } from '@tiptap/pm/view'
 import {
+  ClipboardSerializer,
   copiedListInfo,
   inList,
   isSingleLineParagraph,
@@ -166,7 +168,21 @@ function replaceListItems(tr: Transaction, blocks: Fragment) {
   return true
 }
 
-export function pasteListBlocks(tr: Transaction, content: Fragment, pasteBack: boolean) {
+export function pasteBlocks(view: EditorView, event: ClipboardEvent, slice: Slice, line?: PMNode) {
+  const { tr, schema } = view.state
+  const serializer = view.someProp('clipboardSerializer')
+  const pasteBack =
+    serializer instanceof ClipboardSerializer && serializer.isListPasteBack(event, slice.content)
+  const blocks = line ? Fragment.from(schema.nodes.paragraph.create(null, line)) : slice.content
+  if (!pasteListBlocks(tr, blocks, pasteBack)) {
+    if (!line) return false
+    tr.replaceSelectionWith(line, false)
+  }
+  view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
+  return true
+}
+
+function pasteListBlocks(tr: Transaction, content: Fragment, pasteBack: boolean) {
   const { $from, $to, empty } = tr.selection
   const first = content.firstChild
   if (!first?.isBlock || (!inList($from) && !inList($to))) return false
