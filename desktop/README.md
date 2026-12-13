@@ -2,7 +2,9 @@
 
 **Desktop builds are paused.** The `desktop:compile`, `desktop:dev`,
 `desktop:build`, `desktop:package` and `desktop:package:linux` npm scripts
-stop before building. The **Desktop test build** workflow is disabled.
+stop before building. Running TypeScript with `desktop/tsconfig.build.json`
+checks the desktop entry points without writing files.
+The **Desktop test build** workflow is disabled.
 Its [definition](../.github/disabled-workflows/desktop-test-build.yml) is
 kept outside the active workflows directory.
 
