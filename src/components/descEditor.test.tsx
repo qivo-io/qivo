@@ -764,22 +764,51 @@ it.each([
   },
 )
 
-it('keeps the original copy when Undo restores matching words in later items', async () => {
-  const before = '- Alpha\n- Beta\n- Project Alpha\n- Best'
+it.each([
+  { last: 'Best', end: 2, remaining: '- Alst' },
+  { last: 'Project Alpha', end: 13, remaining: '- Al\n- Best' },
+])(
+  'keeps the original copy when Undo restores matching words through $last',
+  async ({ last, end, remaining }) => {
+    const before = '- Alpha\n- Beta\n- Project Alpha\n- Best'
+    const editor = await open(before)
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    const pasteCopy = copy(editor)
+    await select(editor, 'Alpha', 'Alpha', 2, 3)
+    await act(async () => {
+      editor.commands.deleteSelection()
+    })
+    await select(editor, 'Alha', last, 2, end)
+    await act(async () => {
+      editor.view.dispatch(closeHistory(editor.state.tr.deleteSelection()))
+    })
+    expect(editorRef.current!.getText()).toBe(remaining)
+    await act(async () => {
+      editor.commands.undo()
+      editor.commands.undo()
+    })
+    expect(editorRef.current!.getText()).toBe(before)
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    await act(async () => pasteCopy())
+    expect(editorRef.current!.getText()).toBe(before)
+  },
+)
+
+it('keeps the copied words after undoing two list joins together', async () => {
+  const before = '- Intro\n- Alpha\n- Beta'
   const editor = await open(before)
   await select(editor, 'Alpha', 'Beta', 2, 2)
   const pasteCopy = copy(editor)
-  await select(editor, 'Alpha', 'Alpha', 2, 3)
+  await select(editor, 'Intro', 'Alpha', 1, 2)
   await act(async () => {
-    editor.commands.deleteSelection()
+    editor.view.dispatch(editor.state.tr.deleteSelection().setTime(1000))
   })
-  await select(editor, 'Alha', 'Best', 2, 2)
+  await select(editor, 'Ipha', 'Beta', 1, 1)
   await act(async () => {
-    editor.view.dispatch(closeHistory(editor.state.tr.deleteSelection()))
+    editor.view.dispatch(editor.state.tr.deleteSelection().setTime(1001))
   })
-  expect(editorRef.current!.getText()).toBe('- Alst')
+  expect(editorRef.current!.getText()).toBe('- Ieta')
   await act(async () => {
-    editor.commands.undo()
     editor.commands.undo()
   })
   expect(editorRef.current!.getText()).toBe(before)

@@ -81,20 +81,19 @@ export const listCopyState: StateField<ListCopy | null> = {
     const right = tr.mapping.mapResult(copy.to, savedFrom === undefined ? -1 : 1)
     const from = Math.min(left.pos, right.pos)
     const to = Math.max(left.pos, right.pos)
-    if (savedFrom !== undefined) {
-      // Grouped deletes can join the first copied paragraph to the one
-      // before it. Undo puts that paragraph after the restored break.
-      for (const pos of [savedFrom, tr.mapping.map(copy.from, 1)]) {
-        if (pos < 0 || pos > tr.doc.content.size) continue
-        const start = tr.doc.resolve(pos).end() - copy.firstBlockTail
-        const end = start + copy.slice.size
-        if (start < to && end > from && sameListRange(tr.doc, start, end, copy.slice))
-          return { ...copy, from: start, to: end, beforeDelete: undefined }
-      }
+    if (savedFrom !== undefined && savedFrom >= 0 && savedFrom <= tr.doc.content.size) {
+      const start = tr.doc.resolve(savedFrom).end() - copy.firstBlockTail
+      const end = start + copy.slice.size
+      if (start < to && end > from && sameListRange(tr.doc, start, end, copy.slice))
+        return { ...copy, from: start, to: end, beforeDelete: undefined }
     }
     if (from === copy.from && to === copy.to) return copy
     let { beforeDelete } = copy
-    if (left.deleted || right.deleted) beforeDelete ??= copy.from
+    // Undo can restore a paragraph join and the following deletes together.
+    // Save the position before the join, while it still identifies that paragraph.
+    const blockStart = tr.before.resolve(copy.from).start()
+    if (left.deleted || right.deleted || tr.mapping.mapResult(blockStart, -1).deleted)
+      beforeDelete ??= copy.from
     if (beforeDelete !== undefined && tr.getMeta('addToHistory') === false)
       beforeDelete += from - copy.from
     return { ...copy, from, to, beforeDelete }
