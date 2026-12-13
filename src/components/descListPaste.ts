@@ -1,8 +1,15 @@
 import { closeHistory } from '@tiptap/pm/history'
-import { Fragment, type Node as PMNode, Slice } from '@tiptap/pm/model'
+import { Fragment, type Node as PMNode, type ResolvedPos, Slice } from '@tiptap/pm/model'
 import { Selection, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
-import { inList, isSingleLineParagraph, listAttrsAt, listBoundary } from './descPaste'
+import {
+  continuesSteps,
+  inList,
+  isSingleLineParagraph,
+  listAttrsAt,
+  listBoundary,
+  selectedListBlocks,
+} from './descPaste'
 
 type Edit = { from: number; to: number; label: Fragment }
 
@@ -60,52 +67,88 @@ function remainingList(
   return result
 }
 
-function replaceListItems(tr: Transaction, blocks: Fragment) {
-  const { $from, $to, empty } = tr.selection
-  if (!inList($from) || !inList($to) || !blocks.firstChild?.type.isInGroup('list')) return false
+function canContinue(left: PMNode, right: PMNode) {
+  return (
+    right.hasMarkup(left.type, listAttrsAt(left, left.childCount), left.marks) &&
+    left.canAppend(right)
+  )
+}
 
-  // Include the first item's marker but stop after the last label so
-  // its unselected child lists remain inside the item.
-  const from = $from.parentOffset ? listBoundary($from, true) : $from.before(-1)
-  const to = $to.pos === $to.end() ? $to.after() : listBoundary($to, false)
-  if (from >= to) return false
-  const start = tr.doc.resolve(from)
-  const end = tr.doc.resolve(to)
-  const range = start.blockRange(end, (node) => node.type.isInGroup('list'))
-  if (!range) return false
-  const { parent, depth } = range
-  const base = start.start(depth)
-  let nextBlock = 0
-  function matchingItems(list: PMNode, level: number): Fragment | null {
-    const offset = nextBlock === 0 && level <= start.depth ? start.index(level) : 0
-    let prefix = Fragment.empty
-    const first = list.firstChild
-    // A copy beginning below a label puts the selected child lists
-    // before the following items as separate clipboard blocks.
-    if (first?.firstChild?.type.isInGroup('list')) {
-      const children: PMNode[] = []
-      for (const child of first.children) {
-        const items = matchingItems(child, level + 2)
-        if (!items) return null
-        children.push(child.copy(items))
-      }
-      prefix = Fragment.from(first.copy(Fragment.from(children)))
-      if (list.childCount === 1) return prefix
-    }
-    const block = blocks.maybeChild(nextBlock++)
-    if (block?.type !== list.type) return null
-    if (block.attrs.start !== listAttrsAt(list, offset + prefix.childCount).start) return null
-    const continuing = empty && list.attrs.start === 1
-    if (!continuing && block.childCount !== list.childCount - prefix.childCount) return null
-    return prefix.append(block.content)
+// Follow the last pasted item down to the cut. A ProseMirror open slice
+// can join two different list types or renumber the siblings after the cut.
+function keepListEnd(blocks: PMNode[], $to: ResolvedPos, depth: number) {
+  const list = $to.node(depth)
+  const last = blocks.at(-1)
+  const nested = $to.depth > depth + 2
+  const item = last?.lastChild
+  if (!item?.firstChild?.isTextblock || (!nested && $to.pos !== $to.end())) {
+    const start = $to.start(depth)
+    blocks.push(...remainingList(list, start, { from: start, to: $to.pos, label: Fragment.empty }))
+    return
   }
 
-  const items = matchingItems(parent.cut(from - base, to - base), depth)
-  if (!items || nextBlock !== blocks.childCount) return false
-  const slice = new Slice(items, start.depth - depth, end.depth - depth)
-  if (slice.openEnd > Slice.maxOpen(items).openEnd) return false
-  if (tr.maybeStep(new ReplaceStep(from, to, slice)).failed) return false
-  tr.setSelection(Selection.near(tr.doc.resolve(from + slice.size), -1))
+  const children = item.children.slice(1)
+  if (nested) keepListEnd(children, $to, depth + 2)
+  const parent = $to.node(depth + 1)
+  children.push(...parent.children.slice($to.index(depth + 1) + 1))
+  const kept = item.copy(Fragment.from([item.child(0), ...children]))
+  let items = last.content.replaceChild(last.childCount - 1, kept)
+  const index = blocks.length - 1
+  const next = $to.index(depth) + 1
+  if (next < list.childCount) {
+    const offset = continuesSteps(last, list) ? next + last.childCount - 1 : next
+    const rest = list.type.createChecked(listAttrsAt(list, offset), list.children.slice(next))
+    if (canContinue(last, rest)) items = items.append(rest.content)
+    else blocks.push(rest)
+  }
+  blocks[index] = last.copy(items)
+}
+
+function replaceListItems(tr: Transaction, blocks: Fragment) {
+  const { selection, doc } = tr
+  if (
+    !inList(selection.$from) ||
+    !inList(selection.$to) ||
+    !blocks.firstChild?.type.isInGroup('list')
+  )
+    return false
+  if (!selection.empty && selectedListBlocks(selection).eq(blocks)) {
+    // Replacing with the original open edges leaves a history step for Undo.
+    const { from, to } = selection
+    tr.step(new ReplaceStep(from, to, doc.slice(from, to)))
+    tr.setSelection(Selection.near(tr.doc.resolve(to), -1))
+    return true
+  }
+  if (!blocks.content.every((node) => node.type.isInGroup('list'))) return false
+
+  const $from = Selection.findFrom(doc.resolve(listBoundary(selection.$from, true)), 1)?.$from
+  const $to = Selection.findFrom(doc.resolve(listBoundary(selection.$to, false)), -1)?.$to
+  if (!$from || !$to || $from.pos > $to.pos || !inList($from) || !inList($to)) return false
+  const shared = $from.sharedDepth($to.pos)
+  const depth =
+    shared < $from.depth && $from.node(shared + 1).type.isInGroup('list')
+      ? shared + 1
+      : $from.blockRange($to, (node) => node.type.isInGroup('list'))?.depth
+  if (!depth || !$to.node(depth).type.isInGroup('list')) return false
+  if (shared > depth && $from.parentOffset) return false
+
+  const left = remainingList($from.node(depth), $from.start(depth), {
+    from: $from.pos,
+    to: $from.end(depth),
+    label: Fragment.empty,
+  })
+  const lists = blocks.content.slice()
+  keepListEnd(lists, $to, depth)
+  const from = $from.before(depth)
+  let caret = from + Fragment.from(left).size + blocks.size - Slice.maxOpen(blocks).openEnd
+  const previous = left.at(-1)
+  if (previous && !$from.parentOffset && canContinue(previous, lists[0])) {
+    left.pop()
+    lists[0] = previous.copy(previous.content.append(lists[0].content))
+    caret -= 2
+  }
+  tr.replaceWith(from, $to.after(depth), [...left, ...lists])
+  tr.setSelection(Selection.near(tr.doc.resolve(caret), -1))
   return true
 }
 

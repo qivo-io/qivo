@@ -42,6 +42,14 @@ function listDestination(context: ResolvedPos, { $from, $to }: Selection) {
   return inList(context) || (context === $from && inList($to))
 }
 
+// Closing the parsed slice and filtering images can copy its nodes.
+// Their attributes survive both operations without saving the hint in the document.
+const continuedSteps = new WeakMap<PMNode['attrs'], PMNode>()
+
+export function continuesSteps(copy: PMNode, list: PMNode) {
+  return continuedSteps.get(copy.attrs) === list
+}
+
 // ProseMirror fits clipboard siblings to the destination before handlePaste.
 // In a list it can turn a second paragraph into a bullet. Keep the document
 // wrapper until transformPasted, except for copies with their own slice data.
@@ -58,16 +66,18 @@ export class ClipboardParser extends DOMParser {
     const { selection } = this.editor.state
     if (!context || !listDestination(context, selection)) return super.parseSlice(dom, options)
     if (dom instanceof Element && dom.querySelector('[data-pm-slice]')) {
-      if (
+      const steps =
         selection.empty &&
         inList(context) &&
         !context.parent.content.size &&
-        context.node(-2).attrs.start === 1
-      )
-        dom
-          .querySelector(':scope > ol[data-qivo-steps]:only-child')
-          ?.setAttribute('start', String(context.index(-2) + 1))
-      return super.parseSlice(dom, options)
+        context.node(-2).attrs.start === 1 &&
+        dom.querySelector(':scope > ol[data-qivo-steps="true"]:only-child')
+      if (steps) steps.setAttribute('start', String(context.index(-2) + 1))
+      const slice = super.parseSlice(dom, options)
+      const copy = slice.content.firstChild
+      if (steps && copy?.type === context.node(-2).type)
+        continuedSteps.set(copy.attrs, context.node(-2))
+      return slice
     }
     return new Slice(Fragment.from(this.parse(dom, options)), 1, 1)
   }
@@ -127,8 +137,7 @@ export function listBoundary(pos: ResolvedPos, start: boolean) {
 // needs the original open edges to join text at the drop position.
 const dragSources = new WeakMap<Slice, Slice>()
 
-export function copiedContent(source: Slice, view: EditorView) {
-  const { $from, $to } = view.state.selection
+function listCopy(source: Slice, { $from, $to }: Selection, markSteps: boolean) {
   if (source.openStart !== $from.depth || source.openEnd !== $to.depth) return source
   const from = listBoundary($from, true)
   const to = listBoundary($to, false)
@@ -145,16 +154,26 @@ export function copiedContent(source: Slice, view: EditorView) {
     // An excerpt starting at 1 can also come from a list that started at 0.
     const attrs = {
       ...listAttrsAt(node, open ? start.index(depth) : 0),
-      'data-qivo-steps': node.attrs.start === 1 && node.childCount > 1 ? 'true' : null,
+      'data-qivo-steps':
+        markSteps && node.attrs.start === 1 && (!open || node.childCount > 1) ? 'true' : null,
     }
     return content.replaceChild(0, node.type.create(attrs, inner))
   }
   const content = numberLists(slice.content, 1)
   if (!trimmed && content === source.content) return source
   const numbered = new Slice(content, slice.openStart, slice.openEnd)
-  const copy = trimmed ? new Slice(copiedBlocks(numbered, view.state.schema), 0, 0) : numbered
-  dragSources.set(copy, source)
+  return trimmed ? new Slice(copiedBlocks(numbered, $from.doc.type.schema), 0, 0) : numbered
+}
+
+export function copiedContent(source: Slice, view: EditorView) {
+  const copy = listCopy(source, view.state.selection, true)
+  if (copy !== source) dragSources.set(copy, source)
   return copy
+}
+
+export function selectedListBlocks(selection: Selection) {
+  const copy = listCopy(selection.content(), selection, false)
+  return trimBlankParagraphs(copiedBlocks(copy, selection.$from.doc.type.schema))
 }
 
 // A selection can start below a parent or end in a section title. Keep

@@ -63,11 +63,11 @@ function paragraphStart(editor: Editor, text: string) {
   return editor.view.posAtDOM(paragraph, 0)
 }
 
-async function select(editor: Editor, first: string, last = first) {
+async function select(editor: Editor, first: string, last = first, start = 0, end = last.length) {
   await act(async () => {
     editor.commands.setTextSelection({
-      from: paragraphStart(editor, first),
-      to: paragraphStart(editor, last) + last.length,
+      from: paragraphStart(editor, first) + start,
+      to: paragraphStart(editor, last) + end,
     })
   })
 }
@@ -86,6 +86,14 @@ function paste(text: string, html = '') {
 function copy(editor: Editor) {
   const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content())
   return () => paste(text, dom.innerHTML)
+}
+
+async function copyAll(value: string) {
+  const editor = await open(value)
+  await act(async () => {
+    editor.commands.selectAll()
+  })
+  return copy(editor)
 }
 
 async function pasteBack(editor: Editor, from: number, to: number) {
@@ -242,6 +250,90 @@ it('keeps both partial labels and their checks when copying across checklist ite
   expect(editorRef.current!.getText()).toBe(before)
 })
 
+it.each(['1. Alpha', '- [x] Alpha'])(
+  'keeps children on the next list when pasting back from the end of %s',
+  async (first) => {
+    const editor = await open(`${first}\n401. Beta\n  - Child`)
+    const anchor = paragraphStart(editor, 'Alpha') + 5
+    const head = paragraphStart(editor, 'Beta') + 4
+    await pasteBack(editor, anchor, head)
+    expect(editorRef.current!.getText()).toBe(`${first}\n\n401. Beta\n  - Child`)
+    await act(async () => {
+      editor.commands.undo()
+    })
+    expect(editor.state.selection).toMatchObject({ anchor, head })
+  },
+)
+
+it('keeps the original child number after replacing a parent and its first child', async () => {
+  const before = '1. A\n2. B\n  401. Foo\n  402. Keep'
+  const editor = await open(before)
+  await select(editor, 'B', 'Foo')
+  await act(async () => paste('2. X\n  5. Y'))
+  expect(editorRef.current!.getText()).toBe('1. A\n2. X\n  5. Y\n  402. Keep')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it.each([
+  ['Foo', 3, '\n  402. Keep'],
+  ['Next', 0, ''],
+] as const)('pastes below a parent when the selection ends at %s', async (last, offset, tail) => {
+  const editor = await open('- Parent\n  401. Foo\n  402. Keep\n- Next')
+  await select(editor, 'Parent', last, 6, offset)
+  await act(async () => paste('5. Y'))
+  expect(editorRef.current!.getText()).toBe(`- Parent\n  5. Y${tail}\n- Next`)
+})
+
+it.each([
+  ['401.', '402.'],
+  ['-', '-'],
+  ['- [ ]', '- [x]'],
+])('keeps %s siblings nested when a copied step has different children', async (first, next) => {
+  const source = await open('1. Alpha\n2. Beta\n  1. B1\n  2. B2\n3. Gamma')
+  await select(source, 'Alpha', 'B1', 5)
+  const pasteCopy = copy(source)
+  const editor = await open(`1. One\n2. Two\n  ${first} C1\n  ${next} C2\n3. Three`)
+  await select(editor, 'One', 'C1', 3)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(`1. One\n2. Beta\n  1. B1\n  ${next} C2\n3. Three`)
+})
+
+it('preserves checks, children and numbers after a partial label several levels deep', async () => {
+  const editor = await open(
+    '1. Parent\n  9. Mid\n    - [x] Finish\n      - Detail\n  10. Keep\n2. End',
+  )
+  await select(editor, 'Parent', 'Finish', 0, 3)
+  await act(async () => paste('1. New\n  3. A\n  4. B\n    - [ ] X'))
+  expect(editorRef.current!.getText()).toBe(
+    '1. New\n  3. A\n  4. B\n    - [ ] X\n    - [x] ish\n      - Detail\n  10. Keep\n2. End',
+  )
+})
+
+it.each(['', '<ul><li>X</li><li>Y</li><li>Z</li></ul>'])(
+  'keeps a pasted list separate from partial labels with matching item counts and HTML %j',
+  async (html) => {
+    const editor = await open('- Alpha\n- Beta\n- Gamma')
+    await select(editor, 'Alpha', 'Gamma', 2, 3)
+    await act(async () => paste('- X\n- Y\n- Z', html))
+    expect(editorRef.current!.getText()).toBe('- Al\n\n- X\n- Y\n- Z\n\n- ma')
+  },
+)
+
+it('keeps the original checks and children around a different partial checklist copy', async () => {
+  const source = await open('- [x] Alpha\n- [ ] Beta')
+  await select(source, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(source)
+  const editor = await open('- [ ] One\n- [x] Two\n  - [x] T1')
+  await select(editor, 'One', 'Two', 1, 1)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(
+    '- [ ] O\n\n- [x] pha\n- [ ] Be\n\n- [x] wo\n  - [x] T1',
+  )
+})
+
 it.each([0, 4])(
   'keeps selected checks under their parent when pasting through offset %i of the next step',
   async (offset) => {
@@ -283,6 +375,33 @@ it('continues steps copied with Select All into an empty fourth step', async () 
   expect(saved).toBe(`${steps}\n4. Alpha\n5. Beta`)
   await open(saved)
   expect(container.querySelector('ol')?.children).toHaveLength(5)
+})
+
+it('continues a single step copied with Select All in an empty fourth step', async () => {
+  const pasteCopy = await copyAll('1. Deploy')
+  const steps = '1. Plan\n2. Review\n3. Ship'
+  const target = await open(steps)
+  await act(async () => {
+    target.commands.focus('end')
+    target.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    pasteCopy()
+  })
+  expect(editorRef.current!.getText()).toBe(`${steps}\n4. Deploy`)
+})
+
+it('continues copied steps in the middle of a list without renumbering a separate list', async () => {
+  const pasteCopy = await copyAll('1. A\n2. B')
+  const editor = await open('1. First\n2. Last\n\n401. Keep')
+  await act(async () => {
+    editor.commands.setTextSelection(paragraphStart(editor, 'First') + 5)
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    pasteCopy()
+  })
+  expect(editorRef.current!.getText()).toBe('1. First\n2. A\n3. B\n4. Last\n\n401. Keep')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe('1. First\n2. \n3. Last\n\n401. Keep')
 })
 
 it('continues ordinary steps in an empty step without absorbing later references', async () => {
