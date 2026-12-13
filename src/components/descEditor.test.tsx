@@ -757,6 +757,38 @@ it.each([
   },
 )
 
+it.each([
+  { deletes: 2, backspaces: 1, edited: '- Aha\n- Bta' },
+  { deletes: 3, backspaces: 2, edited: '- ha\n- Ba' },
+])(
+  'keeps both copied words after undoing edits to both items in $edited',
+  async ({ deletes, backspaces, edited }) => {
+    const before = '- Alpha\n- Beta'
+    const editor = await open(before)
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    const pasteCopy = copy(editor)
+    await act(async () => {
+      const start = paragraphStart(editor, 'Alpha') + 3 - deletes
+      editor.commands.setTextSelection(start)
+      for (let i = 0; i < deletes; i++)
+        editor.view.dispatch(editor.state.tr.delete(start, start + 1).setTime(1000 + i))
+      editor.commands.setTextSelection(paragraphStart(editor, 'Beta') + 1 + backspaces)
+      for (let i = 0; i < backspaces; i++) {
+        const { from } = editor.state.selection
+        editor.view.dispatch(editor.state.tr.delete(from - 1, from).setTime(2000 + i))
+      }
+    })
+    expect(editorRef.current!.getText()).toBe(edited)
+    await act(async () => {
+      editor.commands.undo()
+      editor.commands.undo()
+    })
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    await act(async () => pasteCopy())
+    expect(editorRef.current!.getText()).toBe(before)
+  },
+)
+
 it('keeps two list items when pasting back after undoing deletion of the copied range', async () => {
   const before = '- Alpha\n- Beta'
   const editor = await open(before)
