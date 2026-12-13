@@ -3101,8 +3101,10 @@ Uploading a file takes three steps, the same as on REST:
    together, so a 21st start is refused with `you already have 20 uploads in
    progress, the most one person can have at once. Try again once one has
    finished. An upload that is never finished stops counting an hour after
-   it started.` An upload counts from its start until it is confirmed, or
-   until its ticket expires, also when no file was sent. It answers
+   it started.` An upload started over MCP counts until confirmation
+   or ticket expiry, even if no file was sent. In the app, discarding a
+   description draft cancels its pending image upload and frees its place
+   once Qivo receives the cancellation. The start request answers
    `{ "ticket": "…uuid…", "upload_url": "…", "expires_at": "…" }`.
 2. `POST` the file's bytes, exactly `size` of them, to `upload_url`, with
    the file's type as `Content-Type` and no Authorization header, for example

@@ -83,7 +83,11 @@ export const listCopyState: StateField<ListCopy | null> = {
     if (restoring) {
       // Undo can group changes across an edge. Anchor the original length
       // at the surviving edge, or use the saved position if both were lost.
-      const start = !restoring.left ? from : !restoring.right ? to - copy.slice.size : restoring.from
+      const start = !restoring.left
+        ? from
+        : !restoring.right
+          ? to - copy.slice.size
+          : restoring.from
       const end = start + copy.slice.size
       if (start < to && end > from && sameListRange(tr.doc, start, end, copy.slice))
         return { ...copy, from: start, to: end, deleted: undefined }

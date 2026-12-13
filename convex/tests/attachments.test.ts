@@ -283,6 +283,38 @@ describe('app uploads on tickets', () => {
     }
   })
 
+  it("cancels only the writer's ticket for this task and keeps committed images", async () => {
+    const { t, fx, issue } = await setup()
+    await quietWatch(t)
+    const other = await plantIssue(t, { org_id: fx.org.id, project_id: fx.sub.id })
+    const user = as(t, fx.user)
+    const sid = await uploaded(t, fx, fx.user, issue, 8)
+    const [ticket] = await ticketRows(t)
+    const args = { org_id: fx.org.id, issue_id: issue.id, id: ticket.id }
+    const cancel = api.files.cancelAttachmentUpload
+    await expectRefusal(as(t, fx.viewer).mutation(cancel, args), 'forbidden')
+    await expectRefusal(
+      as(t, fx.otherAdmin).mutation(cancel, { ...args, org_id: fx.otherOrg.id }),
+      'not_found',
+    )
+    expect(await as(t, fx.admin).mutation(cancel, args)).toBeNull()
+    expect(await user.mutation(cancel, { ...args, issue_id: other.id })).toBeNull()
+    expect(await ticketRows(t)).toEqual([ticket])
+    expect(await fileState(t, sid)).toBe('kept')
+
+    expect(await user.mutation(cancel, args)).toBeNull()
+    expect(await user.mutation(cancel, args)).toBeNull()
+    expect(await ticketRows(t)).toEqual([])
+    expect(await fileState(t, sid)).toBe('gone')
+
+    const image = await uploaded(t, fx, fx.user, issue, 16)
+    const [{ id }] = await ticketRows(t)
+    const committed = await attach(t, fx, fx.user, issue, image, { id, inline: true })
+    expect(await user.mutation(cancel, { ...args, id })).toBeNull()
+    expect(await attach(t, fx, fx.user, issue, image, { id, inline: true })).toEqual(committed)
+    expect(await fileState(t, image)).toBe('kept')
+  })
+
   it('refuses a file no live ticket of the caller for the task stored, with one sentence', async () => {
     const { t, fx, issue } = await setup()
     const other = await plantIssue(t, { org_id: fx.org.id, project_id: fx.sub.id })
@@ -430,6 +462,25 @@ describe('uploads in progress', () => {
       size: 8,
       name: 'spec.pdf',
     })
+
+  it('releases a cancelled upload in progress and erases bytes that arrive later', async () => {
+    const { t, fx, issue } = await setup()
+    const url = await start(t, fx, fx.user, issue)
+    const [{ id }] = await ticketRows(t)
+    const attempt = { ticket: id, minter: fx.user.id, attempt: uuid() }
+    await t.mutation(internal.machine.uploads.begin, attempt)
+    await as(t, fx.user).mutation(api.files.cancelAttachmentUpload, {
+      org_id: fx.org.id,
+      issue_id: issue.id,
+      id,
+    })
+    expect(await ticketRows(t)).toEqual([])
+    const storage_id = await storeBlob(t, 8)
+    const kept = await t.mutation(internal.machine.uploads.finish, { ...attempt, storage_id })
+    expect(kept).toBe(false)
+    expect(await fileState(t, storage_id)).toBe('gone')
+    expect((await postTo(t, url, new Uint8Array(8))).status).toBe(404)
+  })
 
   it('refuses the 21st start until an attach spends a ticket or one expires', async () => {
     const { t, fx, issue } = await setup()

@@ -157,12 +157,15 @@ typing. Mentions in descriptions and comments notify other people in Inbox
 and make them follow the task.
 
 Paste or drag images into descriptions. While the images upload, the
-description blurs and shows **Uploading file**. You can still use the
-rest of the task window. Editing resumes when the last upload finishes
-or fails. If you press **Save** before then, Qivo waits for the last
-upload. Only images that upload successfully replace your selection.
-If all uploads fail, the description and its Undo and Redo history stay
-intact, even if you pressed **Save**.
+description blurs and shows **Uploading file**. Editing and **Save**
+are disabled until the last upload finishes or fails. You can still
+use the rest of the task window.
+
+Only images that upload successfully replace your selection. If all
+uploads fail, the description and its Undo and Redo history stay intact.
+Review the result and press **Save** to keep your changes.
+**Discard changes** cancels the upload and discards the entire description
+draft, including edits you made before adding the images.
 
 Hover over an image for Copy or Download, or double-click for full size.
 Inline images cannot be pasted across tasks.
@@ -222,8 +225,9 @@ the text stays for another try. A refused edit stays open with your text too.
 If you close the task while Qivo saves a comment and Qivo then refuses it,
 Qivo says the comment was discarded. Closing the task, or opening another task
 in its window, while a comment, a description edit or a title edit is still
-unsent asks first, and offers **Save** when it asks only about comments and the
-description ([App updates](./qivo-in-one-minute.md#app-updates)). With **Save**,
+unsent asks first. Qivo offers **Save** when it asks only about comments
+and the description and no description image is uploading
+([App updates](./qivo-in-one-minute.md#app-updates)). With **Save**,
 the text is saved before the task closes or the other task opens. If the comments cannot load, for example
 after you are signed out or lose access to the organization, the thread says
 so with **Retry** instead of looking empty, and the comments already on screen
@@ -361,13 +365,14 @@ a task can have. Remove one first.**,
 and the label picker only takes labels off. A file you drop or paste on a
 full task is refused before it uploads. Outside the private demo, one person
 can have at most 20 uploads in progress in an organization at once, in the
-app, over the REST API and over MCP together. An upload counts until its
-file is attached, and one never finished stops counting an hour after it
-started. Outside the private demo, a file must also arrive within 5
+app, over the REST API and over MCP together. An upload stops counting
+when the file is attached or Qivo receives a cancellation after you
+discard a description draft. Otherwise it stops counting an hour after
+it started. Outside the private demo, a file must also arrive within 5
 minutes, plus a second for every 32 KiB of it and at most 8 minutes, so a
 20 MiB file needs a connection of about 350 kbit/s. In the private demo a
-file must arrive within 30 seconds. When an upload does not finish, Qivo
-says so. Check your connection and try again, or attach a smaller file. A
+file must arrive within 30 seconds. If an upload fails, Qivo tells you.
+Check your connection and try again, or attach a smaller file. A
 link also needs room on the other task, so picking a task that has 100
 links is refused with a sentence that names it. The window counts only the links whose other task you can see, so
 Qivo can also refuse a link when you make it, naming the task that is full.
