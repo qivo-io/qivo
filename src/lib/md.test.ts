@@ -141,6 +141,64 @@ describe('parseInline', () => {
     ])
   })
 
+  it('keeps the full address and version underlined before a linked reference', () => {
+    const first = 'https://a.io'
+    const last = 'https://b.io/c++'
+    const source = `++See ${first} and ${last} for C++17++[1](https://r.io). See C++23.`
+    expect(parseInline(source)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: first, children: [{ t: 'text', text: first }] },
+          { t: 'text', text: ' and ' },
+          { t: 'link', href: last, children: [{ t: 'text', text: last }] },
+          { t: 'text', text: ' for C++17' },
+        ],
+      },
+      { t: 'link', href: 'https://r.io', children: [{ t: 'text', text: '1' }] },
+      { t: 'text', text: '. See C++23.' },
+    ])
+  })
+
+  it('keeps a version list after /c++ separate from a reference and an underlined note', () => {
+    const url = 'https://a.io/c++'
+    const source = `++See ${url} for C++17 and C++20++**1**, see also [++Important++]`
+    expect(parseInline(source)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ' for C++17 and C++20' },
+        ],
+      },
+      { t: 'bold', children: [{ t: 'text', text: '1' }] },
+      { t: 'text', text: ', see also [' },
+      { t: 'underline', children: [{ t: 'text', text: 'Important' }] },
+      { t: 'text', text: ']' },
+    ])
+  })
+
+  it.each([
+    [
+      '[1](https://a.io)',
+      { t: 'link', href: 'https://a.io', children: [{ t: 'text', text: '1' }] },
+      '. (',
+      ') See C++23.',
+    ],
+    ['*1*', { t: 'italic', children: [{ t: 'text', text: '1' }] }, '. “', '”'],
+    ['~~1~~', { t: 'strike', children: [{ t: 'text', text: '1' }] }, ' (', ')'],
+  ] as const)('leaves %s between the underlined version and note', (reference, node, gap, tail) => {
+    expect(parseInline(`++C++17++${reference}${gap}++Important++${tail}`)).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'C++17' }] },
+      node,
+      { t: 'text', text: gap },
+      { t: 'underline', children: [{ t: 'text', text: 'Important' }] },
+      { t: 'text', text: tail },
+    ])
+  })
+
   it.each([
     [
       '[1](https://a.io)',
@@ -184,6 +242,17 @@ describe('parseInline', () => {
           { t: 'text', text: ' for C++20' },
         ],
       },
+    ])
+  })
+
+  it('keeps an underlined reference before another formatted underline in parentheses', () => {
+    expect(parseInline('++C++17++**1**++(++**now**++)')).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'C' }] },
+      { t: 'text', text: '17' },
+      { t: 'underline', children: [{ t: 'bold', children: [{ t: 'text', text: '1' }] }] },
+      { t: 'text', text: '(' },
+      { t: 'underline', children: [{ t: 'bold', children: [{ t: 'text', text: 'now' }] }] },
+      { t: 'text', text: ')' },
     ])
   })
 

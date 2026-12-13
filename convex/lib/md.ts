@@ -352,44 +352,55 @@ function canCloseUnderline(src: string, at: number, from = at + 2) {
 }
 
 const GAP_START = /(?![!@]?\[|[*\\])\p{P}/uy
+type GapMode = 'ordinary' | 'explicit' | 'selection'
+
+function underlineAfterPunctuation(tables: Scan, at: number, mode: GapMode) {
+  const { src } = tables
+  if (!/\p{P}/u.test(src[at - 1])) return false
+  const search = mode === 'ordinary' ? 'skipVersions' : 'skipMarks'
+  const later = pairedClose(tables, at + 2, '++', search)
+  if (mode === 'explicit') return later >= 0
+  const after = later + (src.startsWith('++++', later) ? 4 : 2)
+  return canCloseUnderline(src, later, after) && !cppVersion(src, later, after)
+}
 
 function gapBetweenUnderlines(
   tables: Scan,
   previous: number,
   at: number,
   end: number,
-  mode: 'ordinary' | 'explicit' | 'selection',
+  mode: GapMode,
 ) {
   const { src } = tables
+  if (mode === 'ordinary' && tables.underline(previous + 2, 'skipMarks') !== at) return false
   const from = at + (mode === 'explicit' ? 4 : 2)
-  let next = end
   GAP_START.lastIndex = from
-  if (GAP_START.test(src)) {
-    if (cppName(src, end)) return true
-  } else {
-    if (!cppVersion(src, previous) || !cppName(src, end) || !canCloseUnderline(src, at, from))
-      return false
+  if (GAP_START.test(src)) return cppName(src, end) || underlineAfterPunctuation(tables, end, mode)
+  if (!cppVersion(src, previous) || !canCloseUnderline(src, at, from)) return false
+  if (cppName(src, end)) {
     if (mode !== 'ordinary') return true
-    next = tables.underline(end + 2, 'skipNames')
-    if (!canCloseUnderline(src, next)) return true
+    const next = tables.underline(end + 2, 'skipNames')
+    return !canCloseUnderline(src, next) || underlineAfterPunctuation(tables, next, mode)
   }
-  if (!/\p{P}/u.test(src[next - 1])) return false
-  const search = mode === 'ordinary' ? 'skipVersions' : 'skipMarks'
-  const later = pairedClose(tables, next + 2, '++', search)
-  if (mode === 'explicit') return later >= 0
-  const after = later + (src.startsWith('++++', later) ? 4 : 2)
-  return canCloseUnderline(src, later, after) && !cppVersion(src, later, after)
+  if (mode === 'ordinary') {
+    GAP_START.lastIndex = end + 2
+    if (GAP_START.test(src)) {
+      const next = tables.underline(end + 2, 'skipVersions')
+      if (underlineAfterPunctuation(tables, next, mode)) return false
+    }
+  }
+  return underlineAfterPunctuation(tables, end, mode)
 }
 
-function separateUnderline(tables: Scan, at: number, previous: number) {
+function separateUnderline(tables: Scan, at: number, name: number, fallback = name) {
   const { src } = tables
   const explicit = src.startsWith('++++', at)
   if (!explicit && cppStart(src, at)) return false
   const from = at + (explicit ? 4 : 2)
   const end = pairedClose(tables, from, '++', 'skipMarks')
   if (end < 0) return false
-  if (explicit) return cppProse(tables, at, end, previous, from)
-  return !gapBetweenUnderlines(tables, previous, at, end, 'ordinary')
+  if (explicit) return cppProse(tables, at, end, fallback, from)
+  return !gapBetweenUnderlines(tables, name, at, end, 'ordinary')
 }
 
 const LETTERED_LABEL = /\b(?:Group|Section|Appendix) [A-Z]$/
@@ -406,7 +417,7 @@ function underlineClose(tables: Scan, at: number, end: number) {
   for (;;) {
     const next = tables.underline(name + 2)
     if (next < 0) return proseEnd
-    if (separateUnderline(tables, next, fallback)) {
+    if (separateUnderline(tables, next, name, fallback)) {
       if (tables.lastAddressEndBeforeUnderline(from) !== name)
         return cppVersion(src, name) ? fallback : proseEnd
       if (name === fallback && !/[\p{L}\p{N}]/u.test(src.slice(name + 2, next))) return fallback

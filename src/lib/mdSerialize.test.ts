@@ -542,6 +542,27 @@ describe('astToMd goldens', () => {
     expect(roundTrip(saved)).toBe(saved)
   })
 
+  it.each([
+    ['bold', '[1]. ('],
+    ['italic', '(note)'],
+  ] as const)('keeps %s punctuation underlined after C17', (t, selected) => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'underline', children: [{ t: 'text', text: 'C' }] },
+          { t: 'text', text: '17' },
+          { t, children: [{ t: 'underline', children: [{ t: 'text', text: selected }] }] },
+          { t: 'text', text: 'Important' },
+          { t: 'underline', children: [{ t: 'text', text: ')' }] },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
   it.each(['. (', ', then ('])('keeps "%s" selected beside a plain parenthetical word', (gap) => {
     const blocks: MdBlock[] = [
       {
