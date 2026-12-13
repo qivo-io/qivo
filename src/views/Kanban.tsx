@@ -68,8 +68,6 @@ const FRAME = '1px solid var(--border)'
    border lets body content continue through to the panel's rounded edge. */
 const FOOT_H = PANEL_R * 2
 
-/* The narrowest a status column gets, and a side-board's width. */
-const MIN_COLUMN_W = 220
 const SIDE_BOARD_W = 248
 /* A cell's padding and rule, inside its column, its top padding and its
    least height (DropCell). */
@@ -183,8 +181,7 @@ function useLaneWheelSnap(enabled: boolean) {
         const destination = appRect(panel)
         const headingOffset = destination.top - snapTop
         // Read a tall preceding lane from its bottom instead of skipping its
-        // lower tasks. A short lane fits in full at its heading. clientHeight
-        // keeps the bottom above any horizontal scrollbar.
+        // lower tasks. A short lane fits in full at its heading.
         return direction > 0
           ? headingOffset
           : Math.max(headingOffset, destination.bottom - (bounds.top + pane.clientHeight))
@@ -393,9 +390,8 @@ function bindSnapRoom(pane: HTMLDivElement) {
   const grid = pane.querySelector<HTMLElement>('[data-lane-grid]')
   if (!grid) return () => {}
   let fits = false
-  // The pane's content height as its resize entry gives it: without a
-  // horizontal scrollbar and in fractions of a pixel like the lanes' own,
-  // where clientHeight is rounded.
+  // The resize entry preserves fractional pixels like the lane measurements.
+  // clientHeight rounds them away.
   let paneHeight = 0
   const measure = () => {
     const last = grid.lastElementChild
@@ -758,7 +754,6 @@ function KanbanBoard({
     (byAssignee || (grouped && tweaks.metaViz === 'swimlanes')) && !dragId,
   )
   const { paneRef: bindClipping, materialRef } = useBoardPanelClipping()
-  const headerRef = React.useRef<HTMLDivElement>(null)
   const bodyRef = React.useRef<HTMLDivElement | null>(null)
   // A large Board mounts its first screen at once and the rest in slices.
   const [scheduler] = useStateK(createMountScheduler)
@@ -847,14 +842,8 @@ function KanbanBoard({
   // the sub-project still to say
   const sidePlace = (it: IssueVM) => (mine ? cardPlace(it, false) : null)
 
-  const minColumnWidth = MIN_COLUMN_W
-  // the width a card takes in a lane's cell and in a side-board
-  const laneCardWidth =
-    Math.max(
-      minColumnWidth,
-      ((lastBoardWidth ?? window.innerWidth / appScale() - 280) - CANVAS_PAD_X * 2 - 2) /
-        statuses.length,
-    ) - CELL_CHROME_X
+  const paneWidth = lastBoardWidth ?? window.innerWidth / appScale() - 280
+  const laneCardWidth = (paneWidth - CANVAS_PAD_X * 2 - 2) / statuses.length - CELL_CHROME_X
   const sideCardWidth = SIDE_BOARD_W - 2 - 8 * 2
 
   // ---- the layout's cells, worked out before anything renders -----------
@@ -1253,7 +1242,6 @@ function KanbanBoard({
   // on screen by the text typed so far, and while tasks the answer names
   // are missing, which may match. An answer's rows are all there.
   const noMatches = visible.length === 0 && clearable && view.state !== 'incomplete' && !view.busy
-  const gridCols = `repeat(${statuses.length}, minmax(${minColumnWidth}px, 1fr))`
 
   // ---- side-boards layout (each group its own mini board) ----------------
   if (sideBoards) {
@@ -1418,65 +1406,29 @@ function KanbanBoard({
      carry their own heading even when only one remains after filtering. */
   const fused = lanes.length === 1 && !headed(lanes[0])
   const foot = `0 0 ${PANEL_R}px ${PANEL_R}px`
+  const gridCols = `repeat(${statuses.length}, minmax(0, 1fr))`
 
   return (
-    /* Chromium shortens the horizontal scroll range by the width of an empty
-       scrollbar gutter when all lanes fit vertically. Keeping the vertical
-       scrollbar reserves the same space and lets the last column scroll
-       fully into view at any height.
-
-       The wheel handler stops at each lane's corresponding edge, then enters
+    /* The wheel handler stops at each lane's corresponding edge, then enters
        the next heading going down or the previous lane's last tasks going up.
        Native CSS snapping must stay off: its compositor can latch a discrete
        mouse-wheel gesture at an oversized lane's edge and ignore later ticks,
        even when no application listener prevents their default action. */
     <div className="[display:flex] [flex-direction:column] [flex:1] [min-height:0] [overflow:hidden]">
-      {/* Chromium counts a hidden scroller's gutter as usable width when it
-          limits scrollLeft. Reserve the gutter outside that scroller so the
-          header can travel as far as the columns below it. */}
-      <div className="shrink-0 overflow-hidden [scrollbar-gutter:stable]">
+      <div
+        style={{
+          padding: `${CANVAS_PAD_T}px ${CANVAS_PAD_X}px ${fused ? '0px' : 'var(--panel-gap)'}`,
+        }}
+        className="board-status-band shrink-0 overflow-hidden [scrollbar-gutter:stable] [background:var(--bg)]"
+      >
         <div
-          ref={headerRef}
-          onScroll={(event) => {
-            if (bodyRef.current && bodyRef.current.scrollLeft !== event.currentTarget.scrollLeft) {
-              bodyRef.current.scrollLeft = event.currentTarget.scrollLeft
-            }
-          }}
-          className="overflow-hidden"
+          style={{ gridTemplateColumns: gridCols }}
+          className={`board-status-panel grid overflow-hidden border border-border bg-surface-1 ${
+            fused ? 'rounded-t-[12px] shadow-none' : 'rounded-[12px] shadow-card'
+          }`}
+          data-board-fused={fused}
         >
-          <div
-            style={{
-              minWidth: statuses.length * minColumnWidth + CANVAS_PAD_X * 2,
-              padding: `${CANVAS_PAD_T}px ${CANVAS_PAD_X}px ${fused ? '0px' : 'var(--panel-gap)'}`,
-            }}
-            className="board-status-band [background:var(--bg)]"
-          >
-            {/* `hidden` is allowed HERE, unlike on a lane (see below): nothing
-                inside this card is sticky, so there is no pinning for it to
-                break. It aligns with the lanes below only because both are a
-                1px-bordered box inside the same 20px of padding — the header
-                draws its sides on the same element as its grid, a lane draws
-                them on the grid inside a border-less wrapper, and the two arrive
-                at the same content width by different routes. Padding added to
-                either one desynchronises the column dividers, which are the only
-                thing carrying the column structure at 4/255 of fill contrast. */}
-            <div
-              style={{
-                gridTemplateColumns: gridCols,
-              }}
-              className={`board-status-panel grid overflow-hidden border border-border bg-surface-1 ${
-                fused ? 'rounded-t-[12px] shadow-none' : 'rounded-[12px] shadow-card'
-              }`}
-              data-board-fused={fused}
-            >
-              <ColHeaderRow
-                statuses={statuses}
-                counts={counts}
-                counted={view.counted}
-                onAdd={addTo}
-              />
-            </div>
-          </div>
+          <ColHeaderRow statuses={statuses} counts={counts} counted={view.counted} onAdd={addTo} />
         </div>
       </div>
       {view.state === 'incomplete' && (
@@ -1489,21 +1441,10 @@ function KanbanBoard({
         ref={scrollRef}
         data-scroll
         {...followFocus}
-        onScroll={(event) => {
-          if (
-            headerRef.current &&
-            headerRef.current.scrollLeft !== event.currentTarget.scrollLeft
-          ) {
-            headerRef.current.scrollLeft = event.currentTarget.scrollLeft
-          }
-        }}
-        className="[flex:1] [min-height:0] overflow-x-auto overflow-y-scroll [container-type:size] [scroll-padding-top:0]"
+        className="[flex:1] [min-height:0] overflow-y-scroll [container-type:size] [scroll-padding-top:0]"
       >
         <BoardPanelMaterial materialRef={materialRef} />
-        <div
-          style={{ minWidth: statuses.length * minColumnWidth + CANVAS_PAD_X * 2 }}
-          className="[position:relative]"
-        >
+        <div className="[position:relative]">
           {/* "pool" keys the unlabelled lane below — it is not a scope id */}
           <div
             data-lane-grid
@@ -1519,7 +1460,7 @@ function KanbanBoard({
                 ? `${lanes.length > 1 ? `repeat(${lanes.length - 1}, auto) ` : ''}minmax(var(${SNAP_ROOM}, max(0px, calc(100cqh - ${CANVAS_PAD_B}px))), auto)`
                 : undefined,
             }}
-            className="[display:grid] [align-items:start] [gap:var(--panel-gap)]"
+            className="grid grid-cols-1 [align-items:start] [gap:var(--panel-gap)]"
           >
             {lanes.map((lane, li) => (
               /* The box's corners live on this wrapper, not on either of the two

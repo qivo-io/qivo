@@ -1,5 +1,8 @@
-Board has five status columns with pinned headers and live counts. On a
-Board that shows one sub-project, each column's **+** creates a task there
+On the desktop layout, all five Board columns fit across the window. Each
+has a pinned status heading and a live count. **Focus** hides Backlog and
+Done, so the other three columns expand to fill the space.
+
+On a Board that shows one sub-project, each column's **+** creates a task there
 in that status, and an empty one offers **New task**. A project's
 **Side-by-side boards** have no status columns, so there the sub-project
 heading's **+** creates the task, in Backlog. On a Board of several

@@ -45,6 +45,7 @@ const panel = (name) =>
 const UPPER = 'Testing & Compliance'
 const LOWER = 'Manufacturing'
 const BOUNDARY = { width: 1556, height: 450 }
+const NARROW_WIDTHS = [1120, 1400, 1422]
 
 async function geometry(name) {
   return panel(name).evaluate((lane) => {
@@ -61,7 +62,6 @@ async function geometry(name) {
       scrollTop: scroll.scrollTop,
       offset: rect.top - line,
       bottomOffset: rect.bottom - paneBottom,
-      horizontalOverflow: scroll.scrollWidth > scroll.clientWidth,
       headingOffset: lane.querySelector('[data-lane]').getBoundingClientRect().top - line,
       cards: cards.length,
       firstCardTop: Math.min(...cards.map((card) => card.top)),
@@ -78,12 +78,13 @@ async function geometry(name) {
 async function assertPanelPaint() {
   const proof = await page.locator(SCROLL).evaluate((scroll) => {
     const pane = scroll.getBoundingClientRect()
+    const paneRight = Math.min(innerWidth, pane.left + scroll.clientWidth * scroll.currentCSSZoom)
+    const paneBottom = pane.top + scroll.clientHeight * scroll.currentCSSZoom
     const band = scroll.parentElement.querySelector('.board-status-band')
     const status = band.querySelector('.board-status-panel').getBoundingClientRect()
     const bandRect = band.getBoundingClientRect()
-    const bodies = [...scroll.querySelectorAll('.board-lane-body')].map((body) =>
-      body.getBoundingClientRect(),
-    )
+    const lanes = [...scroll.querySelectorAll('.board-lane-body')]
+    const bodies = lanes.map((body) => body.getBoundingClientRect())
     const fragments = [
       ...scroll.querySelectorAll('.board-panel-heading, .board-lane-body, [data-lane-foot]'),
     ].map((fragment) => fragment.getBoundingClientRect())
@@ -97,22 +98,38 @@ async function assertPanelPaint() {
     if (Math.abs(pane.top - bandRect.bottom) > 1) {
       proof.failures.push('The board scrollbar and body must begin below the status header')
     }
-    for (const count of band.querySelectorAll('[data-status-count]')) {
+    const fits = (rect, frame) =>
+      rect.width > 0 && rect.left >= frame.left - 1 && rect.right <= frame.right + 1
+    const viewport = { left: Math.max(0, pane.left), right: paneRight }
+    if (![status, ...bodies].every((rect) => fits(rect, viewport))) {
+      proof.failures.push('The status panel and lane edges must fit inside the Board')
+    }
+    const counts = band.querySelectorAll('[data-status-count]')
+    if (counts.length !== 5 || !lanes.length) {
+      proof.failures.push('The Board must show all five statuses and at least one lane')
+    }
+    for (const count of counts) {
+      const id = count.dataset.statusCount
       const heading = count.parentElement.getBoundingClientRect()
-      const cell = scroll.querySelector(
-        `[data-board-cell][data-status="${count.dataset.statusCount}"]`,
-      )
-      if (!cell) continue
-      const column = cell.getBoundingClientRect()
-      if (Math.abs(heading.left - column.left) > 1 || Math.abs(heading.right - column.right) > 1) {
-        proof.failures.push('Status headers and task columns must stay horizontally aligned')
+      if (!fits(heading, status)) proof.failures.push(`The ${id} header is clipped`)
+      for (const [i, lane] of lanes.entries()) {
+        const cell = lane.querySelector(`[data-board-cell][data-status="${id}"]`)
+        const column = cell?.getBoundingClientRect()
+        if (!column || !fits(column, bodies[i])) {
+          proof.failures.push(`The ${id} column is missing or clipped in lane ${i}`)
+        } else if (
+          Math.abs(heading.left - column.left) > 1 ||
+          Math.abs(heading.right - column.right) > 1
+        ) {
+          proof.failures.push(`The ${id} header and column are misaligned in lane ${i}`)
+        }
       }
     }
     const contains = (rect, x, y) =>
       x > rect.left && x < rect.right && y > rect.top && y < rect.bottom
     const sampleXs = (rect) => {
       const left = Math.max(rect.left, pane.left)
-      const right = Math.min(rect.right, pane.left + scroll.clientWidth)
+      const right = Math.min(rect.right, paneRight)
       return right - left > 4 ? [0.2, 0.5, 0.8].map((part) => left + (right - left) * part) : []
     }
 
@@ -122,7 +139,7 @@ async function assertPanelPaint() {
     for (const chrome of scroll.querySelectorAll('.board-panel-heading')) {
       const rect = chrome.getBoundingClientRect()
       const top = Math.max(rect.top, pane.top)
-      const bottom = Math.min(rect.bottom, pane.top + scroll.clientHeight)
+      const bottom = Math.min(rect.bottom, paneBottom)
       if (bottom - top <= 2) continue
       const y = (top + bottom) / 2
       for (const x of sampleXs(rect)) {
@@ -144,7 +161,7 @@ async function assertPanelPaint() {
       const body = lane.querySelector('.board-lane-body')
       const bodyRect = body.getBoundingClientRect()
       const rect = foot.getBoundingClientRect()
-      const y = Math.min(rect.bottom, pane.top + scroll.clientHeight) - 4
+      const y = Math.min(rect.bottom, paneBottom) - 4
       if (y <= Math.max(rect.top, pane.top)) continue
       for (const x of sampleXs(rect)) {
         if (!contains(bodyRect, x, y)) continue
@@ -155,9 +172,9 @@ async function assertPanelPaint() {
         }
       }
       const cornerY = rect.bottom - 4
-      if (cornerY <= pane.top || cornerY >= pane.top + scroll.clientHeight) continue
+      if (cornerY <= pane.top || cornerY >= paneBottom) continue
       for (const x of [rect.left + 0.5, rect.right - 0.5]) {
-        if (x <= pane.left || x >= pane.left + scroll.clientWidth) continue
+        if (x <= pane.left || x >= paneRight) continue
         if (!contains(bodyRect, x, cornerY)) continue
         proof.roundedCorners++
         if (document.elementsFromPoint(x, cornerY).some((element) => body.contains(element))) {
@@ -185,7 +202,8 @@ async function assertPanelPaint() {
     }
     return proof
   })
-  assert.deepEqual(proof.failures, [], 'Board panels overlap pinned chrome or the clear status gap')
+  const { width, height } = page.viewportSize()
+  assert.deepEqual(proof.failures, [], `Board clipping or alignment failed at ${width}×${height}`)
   for (const key of Object.keys(paintProof)) paintProof[key] += proof[key]
 }
 
@@ -267,20 +285,40 @@ async function wheel(deltaY) {
   await settle()
 }
 
-async function assertRightEdge(width, height) {
+async function assertColumnsFit(width, height, scrollsVertically) {
   await page.setViewportSize({ width, height })
   const pane = page.locator(SCROLL)
   await pane.hover()
+  const done = pane.locator('[data-board-cell][data-status="done"] [data-card]').first()
+  await done.evaluate((card) => card.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await page.mouse.wheel(180, 0)
   await settle()
-  const { left, end } = await pane.evaluate((scroll) => ({
+  const { left, horizontal, vertical } = await pane.evaluate((scroll) => ({
     left: scroll.scrollLeft,
-    end: scroll.scrollWidth - scroll.clientWidth,
+    horizontal: scroll.scrollWidth - scroll.clientWidth,
+    vertical: scroll.scrollHeight - scroll.clientHeight,
   }))
-  assert.ok(
-    left > 0 && Math.abs(left - end) <= 1,
-    `Horizontal wheel input reached ${left}px of ${end}px at ${width}×${height}`,
-  )
+  const size = `${width}×${height}`
+  assert.equal(left, 0, `Horizontal wheel input moved the Board at ${size}`)
+  assert.equal(horizontal, 0, `The Board overflows horizontally at ${size}`)
+  assert.equal(vertical > 0, scrollsVertically, `Unexpected vertical scroll range at ${size}`)
+  const edges = await done.evaluate((card) => {
+    const board = card.closest('[data-scroll]').parentElement
+    const header = board.querySelector('[data-status-count="done"]').parentElement
+    const cell = card.closest('[data-board-cell]')
+    const middle = (element) => {
+      const rect = element.getBoundingClientRect()
+      return rect.top + rect.height / 2
+    }
+    const visible = (element, y) =>
+      element.contains(document.elementFromPoint(element.getBoundingClientRect().right - 2, y))
+    return {
+      header: visible(header, middle(header)),
+      cell: visible(cell, middle(card)),
+      card: visible(card, middle(card)),
+    }
+  })
+  assert.deepEqual(edges, { header: true, cell: true, card: true }, `Done is clipped at ${size}`)
 }
 
 async function reverseDuringSnap(direction) {
@@ -650,24 +688,18 @@ try {
     'Steady ticks and 30ms momentum remain responsive after arrival without skipping unread tasks',
   )
 
-  const narrowWidth = 1400
-  await page.setViewportSize({ width: narrowWidth, height: BOUNDARY.height })
+  for (const width of NARROW_WIDTHS) await assertColumnsFit(width, BOUNDARY.height, true)
+  log('All five columns fit and stay aligned after horizontal wheel input in a short pane')
+
+  await page.setViewportSize({ width: 1400, height: BOUNDARY.height })
   await positionAt(LOWER)
-  assert.ok((await geometry(LOWER)).horizontalOverflow, 'Narrow board must overflow horizontally')
   await wheel(-120)
   await assertAtBottom(UPPER)
   await wheel(120)
   await assertAt(LOWER)
   await wheel(-120)
   await assertAtBottom(UPPER)
-  log('Narrow boards align the previous panel above the horizontal scrollbar')
-  // Leave less than a scrollbar's width to scroll with either sidebar size.
-  const almostFits = await page.locator(SCROLL).evaluate((scroll) => {
-    return innerWidth + scroll.scrollWidth - scroll.clientWidth - 10
-  })
-  await assertRightEdge(almostFits, BOUNDARY.height)
-  await assertRightEdge(narrowWidth, BOUNDARY.height)
-  log('Horizontal scrolling keeps the separate status header aligned with every task column')
+  log('Narrow boards align the previous panel with the bottom of the pane')
 
   // the sub-project legs start on a freshly loaded Board at full height
   await page.setViewportSize({ width: 1556, height: 1286 })
@@ -863,9 +895,8 @@ try {
   await page.setViewportSize({ width: 1556, height: 1286 })
   await settle()
   assert.equal((await lanesInPane()).range, 0, 'Lanes that fit again must stop scrolling')
-  await assertRightEdge(almostFits, 1286)
-  assert.equal((await lanesInPane()).range, 0, 'All lanes must still fit above the horizontal bar')
-  log('Lanes that fit scroll only sideways. Shorter panes let the last heading reach the top')
+  for (const width of NARROW_WIDTHS) await assertColumnsFit(width, 1286, false)
+  log('Lanes that fit do not scroll. Shorter panes let the last heading reach the top')
 
   for (const [kind, samples] of Object.entries(paintProof)) {
     assert.ok(samples > 0, `Panel clipping checks must exercise actual ${kind}`)
