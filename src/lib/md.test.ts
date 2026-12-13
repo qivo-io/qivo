@@ -82,6 +82,42 @@ describe('parseInline', () => {
     ])
   })
 
+  it.each(['Use C++17 and C++20', 'Requires C++20 and libc++ 17', 'C++, Rust and C++ again'])(
+    'keeps the names in "%s" literal regardless of a later link',
+    (text) => {
+      const url = 'https://a.io/docs'
+      expect(parseInline(text)).toEqual([{ t: 'text', text }])
+      for (const address of [url, `[docs](${url})`]) {
+        expect(parseInline(`${text}: ${address}`)).toEqual([
+          { t: 'text', text: `${text}: ` },
+          { t: 'link', href: url, children: [{ t: 'text', text: address === url ? url : 'docs' }] },
+        ])
+      }
+    },
+  )
+
+  it('keeps an underline within a word when a later address follows its last letter', () => {
+    const url = 'https://example.org/report'
+    expect(parseInline(`G++roup C++: ${url}`)).toEqual([
+      { t: 'text', text: 'G' },
+      { t: 'underline', children: [{ t: 'text', text: 'roup C' }] },
+      { t: 'text', text: ': ' },
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+    ])
+  })
+
+  it.each([
+    ['c++20', '**', 'bold'],
+    ['c++', '*', 'italic'],
+    ['?q=c++20', '~~', 'strike'],
+  ])('keeps %s in the address before %s formatted C++ text', (path, marker, t) => {
+    const url = `https://a.io/${path}`
+    expect(parseInline(`${url}${marker}C++ guide${marker}`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t, children: [{ t: 'text', text: 'C++ guide' }] },
+    ])
+  })
+
   it.each(['c++/ref', 'c++', 'c++-ref', 'c++20', 'c++dev/guide'])(
     'keeps %s in a URL separate from C++ later in the paragraph',
     (path) => {
@@ -256,6 +292,24 @@ describe('parseInline', () => {
       },
       { t: 'text', text: ',' },
       { t: 'underline', children: [{ t: 'text', text: 'read this' }] },
+    ])
+  })
+
+  it.each([
+    ['**important**', { t: 'bold', children: [{ t: 'text', text: 'important' }] }],
+    [
+      '[guide](https://b.io)',
+      { t: 'link', href: 'https://b.io', children: [{ t: 'text', text: 'guide' }] },
+    ],
+  ] as const)('closes on /c before a separate underline starting with %s', (next, child) => {
+    const url = 'https://a.io/c'
+    expect(parseInline(`++${url}++,++${next}++`)).toEqual([
+      {
+        t: 'underline',
+        children: [{ t: 'link', href: url, children: [{ t: 'text', text: url }] }],
+      },
+      { t: 'text', text: ',' },
+      { t: 'underline', children: [child] },
     ])
   })
 

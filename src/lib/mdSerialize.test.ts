@@ -403,6 +403,45 @@ describe('astToMd goldens', () => {
     ])
   })
 
+  it('keeps a partial word underlined before an address typed without a trailing space', () => {
+    const url = 'https://example.org/report'
+    const first: MdInline[] = [
+      { t: 'text', text: 'G' },
+      { t: 'underline', children: [{ t: 'text', text: 'roup C' }] },
+    ]
+    const typed = astToMd([{ t: 'p', children: [...first, { t: 'text', text: `: ${url}` }] }])
+    expect(parseMd(roundTrip(typed))).toEqual([
+      {
+        t: 'p',
+        children: [
+          ...first,
+          { t: 'text', text: ': ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+        ],
+      },
+    ])
+  })
+
+  it.each([
+    ['Use C', '17 and C', '20'],
+    ['C', '1 C', '20'],
+    ['g', '- C', ''],
+  ])('keeps the selection in "%s" followed by underlined "%s" and "%s"', (before, text, after) => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'text', text: before },
+          { t: 'underline', children: [{ t: 'text', text }] },
+          { t: 'text', text: after },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(normalize(parseMd(saved))).toEqual(normalize(blocks))
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
   it.each([
     ['Docs', ': ', 'https://example.org/ref', ' today'],
     ['', 'see ', 'https://a.io/x', 'now'],

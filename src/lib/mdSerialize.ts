@@ -19,7 +19,14 @@
    shapes the parser's greedy left-to-right scan reads back correctly.
    ========================================================================= */
 
-import { autoLinkAt, type MdBlock, type MdInline, type MdList, orderedListStart } from './md'
+import {
+  autoLinkAt,
+  cppProseSplit,
+  type MdBlock,
+  type MdInline,
+  type MdList,
+  orderedListStart,
+} from './md'
 
 const BOLD = 1,
   ITALIC = 2,
@@ -334,6 +341,7 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
   }
   let out = ''
   let lineStart = true
+  let previous = ''
   for (let g = 0; g < groups.length; g++) {
     const { link, m, atoms: group } = groups[g]
     let open = ''
@@ -362,6 +370,10 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
       else inner += `![${sanitizeAlt(a.alt)}](${encodeDest(a.src)})`
       innerLineStart = false
     }
+    if (m === UNDERLINE && link === null) {
+      const split = cppProseSplit(previous, inner)
+      if (split) inner = inner.slice(0, split) + close + open + inner.slice(split)
+    }
     let piece = open + inner + close
     if (link !== null) piece = `[${piece}](${encodeDest(link)})`
     // a trailing literal "!" would fuse with a following link's "[" into
@@ -376,6 +388,7 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
     )
       piece = `${piece.slice(0, -1)}\\${piece[piece.length - 1]}`
     out += piece
+    previous = piece
     lineStart = piece.endsWith('\n')
   }
   return out

@@ -194,16 +194,19 @@ export class Scan {
     return this.inLabel ? -1 : this.find(from, '++', 'address')
   }
 
+  underline(from: number, skipCpp = false): number {
+    return this.find(from, '++', skipCpp ? 'skipCpp' : 'underline')
+  }
+
   /** The first `marker` from `from`, skipping backslash escapes, complete
       code spans, and link/image constructs — the same atoms the main scan
       consumes — so a delimiter inside them ("**a\***", "**`a**b`**") never
       closes an outer mark. Returns -1 when no closer exists. */
-  close(from: number, marker: string, skipCpp = false): number {
-    return this.find(from, marker, skipCpp ? 'skipCpp' : 'close')
+  close(from: number, marker: string): number {
+    return this.find(from, marker, 'close')
   }
 
-  private find(from: number, marker: string, mode: 'close' | 'skipCpp' | 'address') {
-    const underline = marker === '++' && !this.inLabel
+  private find(from: number, marker: string, mode: 'close' | 'underline' | 'skipCpp' | 'address') {
     const key = mode === 'close' ? marker : mode
     let known = this.closers.get(key)
     if (known === undefined) {
@@ -215,7 +218,15 @@ export class Scan {
     const path: number[] = []
     let i = from
     while (known[i] === -2) {
-      if (underline && this.src[i] === 'h') {
+      if (mode !== 'close' && '*~'.includes(this.src[i])) {
+        const span = markAt(this, i)
+        if (span) {
+          path.push(i)
+          i = span.end
+          continue
+        }
+      }
+      if (mode !== 'close' && !this.inLabel && this.src[i] === 'h') {
         const url = autoLinkAt(this.src, i, this, true)
         if (url) {
           if (mode === 'address') {
@@ -237,7 +248,7 @@ export class Scan {
           known[i] = i
           break
         }
-      } else if (this.src.startsWith(marker, i) && (mode === 'close' || !cppName(this.src, i))) {
+      } else if (this.src.startsWith(marker, i) && (mode !== 'skipCpp' || !cppName(this.src, i))) {
         known[i] = mode === 'address' ? -1 : i
         break
       }
@@ -249,12 +260,23 @@ export class Scan {
   }
 }
 
-const CPP_NAME = /(?<=\b(?:[cg]|lib(?:std)?c))\+\+/iy
+const CPP_NAME = /(?<=\b(?:[cg]|lib(?:std)?c))/iy
 const CPP_CONTINUATION = /[\d-]|abi\b/iy
 
 function cppName(src: string, at: number) {
   CPP_NAME.lastIndex = at
   return CPP_NAME.test(src)
+}
+
+// Only prefer two names over an underline if the writer can put two adjacent
+// underlines inside a word to express the same selection unambiguously.
+export function cppProseSplit(before: string, inner: string) {
+  if (!cppName(before, before.length) || !cppName(inner, inner.length) || !/\s/.test(inner))
+    return 0
+  const afterPunctuation = /^\p{P}\s+/u.exec(inner)?.[0].length ?? 0
+  if (!afterPunctuation && !/^(?:\d|\p{Lu}|abi\b)/u.test(inner)) return 0
+  const word = /^[\p{L}\p{N}](?=[\p{L}\p{N}])/u.exec(inner.slice(afterPunctuation))
+  return word ? afterPunctuation + word[0].length : 0
 }
 
 function cppSuffix(src: string, at: number, closer?: number) {
@@ -267,20 +289,21 @@ function cppSuffix(src: string, at: number, closer?: number) {
 }
 
 function pairedClose(tables: Scan, from: number, marker: string) {
-  const end = tables.close(from, marker)
+  const end = marker === '++' ? tables.underline(from) : tables.close(from, marker)
   return end > from && !/\s/.test(tables.src[from]) && !/\s/.test(tables.src[end - 1]) ? end : -1
 }
 
 function underlineClose(tables: Scan, at: number, end: number) {
   const { src } = tables
   if (!cppName(src, end) || cppName(src, at)) return end
-  const next = tables.close(end + 2, '++')
+  const next = tables.underline(end + 2)
   if (next < 0) return end
-  if (pairedClose(tables, next + 2, '++') >= 0) {
-    const address = tables.addressBeforeUnderline(at + 2)
-    if (address < 0 || address > end) return end
-  }
-  const later = tables.close(end + 2, '++', true)
+  if (
+    pairedClose(tables, next + 2, '++') >= 0 &&
+    (!/[\p{L}\p{N}]/u.test(src.slice(end + 2, next)) || tables.addressBeforeUnderline(at + 2) < 0)
+  )
+    return end
+  const later = tables.underline(end + 2, true)
   return later >= 0 && !/\s/.test(src[later - 1]) && !/[\p{L}\p{N}]/u.test(src[later + 2] ?? '')
     ? later
     : end
@@ -297,10 +320,8 @@ function markAt(tables: Scan, at: number, inUrl = false) {
     if (t === 'underline') end = underlineClose(tables, at, end)
     const inner = src.slice(from, end)
     if (t === 'underline' && cppSuffix(src, at, end) && /\s/.test(inner)) {
-      if (inUrl) continue
-      const address = tables.addressBeforeUnderline(from)
-      const continuedName = cppSuffix(src, at) || !/\s/.test(src[end + 2])
-      if (address >= 0 && (address < end || continuedName)) continue
+      if (inUrl || tables.addressBeforeUnderline(from) >= 0) continue
+      if (cppProseSplit(src.slice(0, at), inner)) continue
     }
     return { t, inner, end: end + marker.length }
   }
