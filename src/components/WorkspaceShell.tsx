@@ -1,9 +1,32 @@
-import { createContext, type ReactNode, useContext, useState } from 'react'
+import { type ReactNode, useContext, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useRootMark } from '@/lib/rootMark'
+import { useHiddenViewMark } from '@/lib/viewHidden'
 import { Icon } from './qivo'
+import { ToolbarHost } from './useWorkspaceBar'
 
-const ToolbarHost = createContext<HTMLElement | null>(null)
+export function WorkspaceBar({
+  kind,
+  children,
+}: {
+  kind: 'overview' | 'inbox' | 'sync'
+  children: ReactNode
+}) {
+  const bar = useRef<HTMLDivElement>(null)
+  useHiddenViewMark(bar, kind)
+  return (
+    <WorkspaceToolbar>
+      <div ref={bar} data-workspace-bar={kind}>
+        <div
+          data-filter-well
+          className="flex w-max items-center gap-1 rounded-md border border-border bg-background p-1 whitespace-nowrap"
+        >
+          {children}
+        </div>
+      </div>
+    </WorkspaceToolbar>
+  )
+}
 
 /** Controls retain their view's state while sharing a row above the view. */
 export function WorkspaceToolbar({ children }: { children: ReactNode }) {

@@ -15,6 +15,7 @@ import {
   mintFileToken,
 } from './lib/fileTokens'
 import { authedMutation, authedQuery, badRequest, conflict, notFound, rule } from './lib/functions'
+import { vInboxFilters } from './lib/inboxFilters'
 import { limitedText } from './lib/limitRules'
 import { LIMITS } from './lib/limits'
 import { validateManualImageFile, validatePanoramaDimensions } from './lib/panoramaImage'
@@ -118,6 +119,16 @@ export const setRoadmapHideDone = authedMutation({
     await requireAppearanceAccount(ctx, ctx.authUserId)
     const settings = await ensureSettings(ctx, ctx.authUserId)
     await ctx.db.patch(settings._id, { roadmap_hide_done, updated_at: new Date().toISOString() })
+    return appearanceSettings(ctx, ctx.authUserId)
+  },
+})
+
+export const setInboxFilters = authedMutation({
+  args: { inbox_filters: vInboxFilters },
+  handler: async (ctx, { inbox_filters }): Promise<AppearanceSettings> => {
+    await requireAppearanceAccount(ctx, ctx.authUserId)
+    const settings = await ensureSettings(ctx, ctx.authUserId)
+    await ctx.db.patch(settings._id, { inbox_filters, updated_at: new Date().toISOString() })
     return appearanceSettings(ctx, ctx.authUserId)
   },
 })

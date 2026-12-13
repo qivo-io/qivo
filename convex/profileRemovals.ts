@@ -48,7 +48,7 @@ import {
   TASK_HOLDERS,
 } from './model/cascade'
 import { estimateDocumentBytes } from './model/demoMetrics'
-import { recipientItems, stateRows } from './model/inboxItems'
+import { itemEdits, recipientItems, stateRows } from './model/inboxItems'
 import { ownerRows } from './model/overviewCounts'
 import { countingOrgOf } from './model/teamCounts'
 import { revokeConnectionTokens } from './oauthConnectionEnd'
@@ -128,6 +128,9 @@ const oauthEdge: Edge = {
   remains: async (ctx, profileId) => (await connectionsOf(ctx, profileId).first()) !== null,
 }
 
+const sentMessagesOf = (ctx: MutationCtx, profileId: string) =>
+  ctx.db.query('messages').withIndex('by_actor', (q) => q.eq('actor_id', profileId))
+
 /* The ranges each phase clears, in order. The SET NULLs keep their rows;
  * the access rows, inbox, subscriptions and connections are deleted. The
  * inbox goes with its items and build state after the messages
@@ -189,11 +192,17 @@ const PHASE_EDGES: Record<Exclude<RemovalPhase, 'finish'>, Edge[]> = {
     }),
   ],
   sent_messages: [
-    edge({
-      range: (ctx, profileId) =>
-        ctx.db.query('messages').withIndex('by_actor', (q) => q.eq('actor_id', profileId)),
-      clear: (ctx, message) => ctx.db.patch(message._id, { actor_id: undefined }),
-    }),
+    {
+      sweep: async (ctx, profileId, budget) => {
+        const edits = itemEdits(ctx)
+        const done = await sweep(budget, sentMessagesOf(ctx, profileId), (message) =>
+          edits.patch(message, { actor_id: undefined }),
+        )
+        await edits.flush()
+        return done
+      },
+      remains: async (ctx, profileId) => (await sentMessagesOf(ctx, profileId).first()) !== null,
+    },
   ],
   inbox: [
     edge({

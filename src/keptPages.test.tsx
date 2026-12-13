@@ -422,7 +422,10 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     // Done on the last step ends the sitting
     for (;;) {
       const next = await waitFor(
-        () => sync.querySelector<HTMLElement>('[data-sync-next]'),
+        () =>
+          document.querySelector<HTMLElement>(
+            '[data-workspace-bar="sync"]:not([data-hidden-view]) [data-sync-next]',
+          ),
         'Next or Done',
       )
       const done = next.textContent?.includes('Done')

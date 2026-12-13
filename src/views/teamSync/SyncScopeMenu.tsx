@@ -135,10 +135,12 @@ export function SyncScopeMenu({
   scope,
   named,
   onPick,
+  inBar = false,
 }: {
   scope: SyncPlaceScope
   named: boolean
   onPick: (key: string) => void
+  inBar?: boolean
 }) {
   usePlannerVersion()
   // a project scope is named through the project cache while it shows
@@ -149,7 +151,13 @@ export function SyncScopeMenu({
   const team = useTeamSettings(foreign && scope.kind === 'team' ? scope.id : null)
   const shown = scopeName(scope, named, team)
   return (
-    <span data-sync-scope className="inline-flex min-w-0 items-center gap-2">
+    <span
+      data-sync-scope
+      className={cn(
+        'inline-flex min-w-0 items-center gap-2',
+        inBar && '[&>[data-popover-wrap]]:min-w-0 [&>[data-popover-wrap]]:max-w-[230px]',
+      )}
+    >
       <Popover
         width={260}
         align="left"
@@ -162,10 +170,14 @@ export function SyncScopeMenu({
             data-fieldselect
             data-sync-scope-trigger={shown.label}
             aria-label="Sync scope"
+            aria-description={shown.label}
             aria-haspopup="dialog"
             aria-expanded={open}
             className={cn(
-              'flex h-control w-fit max-w-[260px] cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-surface-1 py-0 pr-2 pl-2.5 text-left text-sm whitespace-nowrap text-text-1 shadow-xs outline-none transition-[color,box-shadow]',
+              'flex h-control w-fit cursor-pointer items-center justify-between gap-2 rounded-md border py-0 pr-2 pl-2.5 text-left whitespace-nowrap text-text-1 outline-none transition-[color,box-shadow]',
+              inBar
+                ? 'max-w-full border-transparent bg-transparent text-base font-[550] hover:bg-hover aria-expanded:bg-hover'
+                : 'max-w-[260px] border-input bg-surface-1 text-sm shadow-xs',
               shown.label === SCOPE_WORDS.choose && 'text-muted-foreground',
             )}
           >

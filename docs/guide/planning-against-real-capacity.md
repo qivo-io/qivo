@@ -230,6 +230,13 @@ The owner is the assignee, or the reviewer for In Review tasks with one.
 Inactive people remain listed while they own open work. Backlog tasks are
 excluded from people's pages.
 
+On wide screens, the bar above the meeting shows the scope, today's date
+and up to five portraits. Choose the **+** count beside the portraits to
+see the other names. When you select someone from that list, their
+portrait takes the fifth spot and the person it replaces moves into the list.
+Selecting an agent brings that agent's tasks into view. When you reach the
+shared **Agents** page with **Next**, no individual agent is selected.
+
 **The team summary** shows how many tasks are overdue, projected to miss
 their due date, behind plan, blocked and paused, plus upcoming milestones.
 The **Projected to miss** and **Behind plan** counts include only projects
@@ -385,11 +392,13 @@ clear so tasks remain visible; Focus stays unchanged.
 Projects where you have Viewer access disable edits and mentions. On phones,
 Back closes an open menu or picker before leaving Team sync.
 
-**Review progress.** Row changes also mark a task reviewed. The footer counts
+**Review progress.** Row changes also mark a task reviewed. The count includes
 reviewed rows across people and agents, excluding Done since and Waiting on
 review. A portrait gets a checkmark when all its rows are reviewed, once
-every task of the meeting has loaded. Use
-**Previous**, **Next** or the people list to navigate. The last **Done** button
+every task of the meeting has loaded. The count and the **Previous** and
+**Next** buttons sit in the bar above the meeting on wide screens and below
+the meeting on smaller screens. You can also jump to anyone in the people
+list. The last **Done** button
 returns to where you opened Team sync. Review ticks, open **Later** lists and
 expanded agents last until that **Done**, also while you visit other pages.
 The next Team sync starts without them, as it does after 30 minutes without

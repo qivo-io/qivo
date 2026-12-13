@@ -34,7 +34,7 @@
      number and live title, its project and the project above it, and its
      newest message's actor named by the seat's own organization's
      profiles, in list time order, then task id, then the seat, newest or
-     oldest first, with Unread only, Show snoozed, the kind filter and the
+     oldest first, with Unread only, snooze state, the kind filter and the
      search (convex/lib/inbox.ts inboxSearchText) applied before it cuts
      INBOX_PAGE_ROWS rows, as convex/model/inboxPage.ts readInboxPage does.
      Its cursor is its own text, which it refuses with the server's
@@ -61,7 +61,8 @@
    (`notReady`), whose items then answer `building` and whose rows the page
    leaves out and names in `not_ready`, or a summary whose read budget
    stopped it before its last seat (`budget`), which it leaves out of
-   `seats` and the count. For the page alone: a page stopped after
+   `seats` and the count. For the page alone: a failure of just one
+   list (`failedMain` or `failedSnoozed`), a page stopped after
    STOPPED_AFTER items (`stopped`), the same with `checked_to` null
    (`blind`), as when no item it examined passed the kind filter and the
    access check, the first shown group left out by a check that could not
@@ -98,6 +99,8 @@ export type InboxWorkspace = Pick<Whole, 'myProfileIds' | 'profiles'> &
 export type ForcedInbox =
   | 'loading'
   | 'failed'
+  | 'failedMain'
+  | 'failedSnoozed'
   | 'incomplete'
   | 'more'
   | 'notReady'
@@ -273,6 +276,7 @@ export type PageArgs = {
   order: 'newest' | 'oldest'
   unread_only: boolean
   include_snoozed: boolean
+  snoozed_only?: boolean
   kinds: readonly Message['kind'][]
   search?: string
   after?: string
@@ -297,6 +301,7 @@ export type PageRow = {
     id: string
     kind: Message['kind']
     detail: string
+    dropped: number
     actor_id: string | null
     actor_name: string | null
   }
@@ -308,6 +313,7 @@ export type PageRow = {
   first_unread_at: string | null
   unread_change: boolean
   through: number
+  revision: string
 }
 
 /** What inbox.page answers (convex/model/inboxPage.ts InboxPage). */
@@ -406,9 +412,9 @@ function countsOf(item: Item): KindCounts {
 /**
  * The page of `w`'s Inbox that `args` asks for (convex/inbox.ts page), or
  * INBOX_NO_ANSWER under `loading`, on the rule in the file comment. Throws
- * under `failed`, the server's refusals of a kind named twice, a search
- * past LIMITS.search and a cursor of another list, and a refusal of every
- * cursor under `badCursor`.
+ * on a forced failure of the requested list, the server's refusals of
+ * a kind named twice, a search past LIMITS.search and a cursor of another
+ * list, and a refusal of every cursor under `badCursor`.
  */
 export function inboxPageStandIn(
   w: InboxWorkspace,
@@ -416,7 +422,12 @@ export function inboxPageStandIn(
   force?: ForcedInbox,
 ): PageAnswer | typeof INBOX_NO_ANSWER {
   if (force === 'loading') return INBOX_NO_ANSWER
-  if (force === 'failed') throw new Error('the Inbox page fails, as the test forces')
+  if (
+    force === 'failed' ||
+    (force === 'failedMain' && !args.snoozed_only) ||
+    (force === 'failedSnoozed' && args.snoozed_only)
+  )
+    throw new Error('the Inbox page fails, as the test forces')
   if (new Set(args.kinds).size !== args.kinds.length)
     throw new ConvexError({
       code: 'bad_request',
@@ -426,7 +437,8 @@ export function inboxPageStandIn(
   if (search.length > LIMITS.search.max)
     throw new ConvexError({ code: 'rule', message: LIMITS.search.refusal })
   const kinds = [...args.kinds].sort()
-  const scope = JSON.stringify([args.order, args.unread_only, args.include_snoozed, kinds, search])
+  const snoozed = args.snoozed_only ? 'only' : args.include_snoozed
+  const scope = JSON.stringify([args.order, args.unread_only, snoozed, kinds, search])
   if (force === 'badCursor' && (args.after !== undefined || args.through !== undefined))
     throw new ConvexError({ code: 'bad_request', message: NOT_INBOX_CURSOR })
   const after = args.after === undefined ? null : openCursor(args.after, scope)
@@ -456,7 +468,11 @@ export function inboxPageStandIn(
     seats.filter((seat) => !notReady.includes(seat)),
   )
     .filter((item) => !args.unread_only || item.unread.length > 0)
-    .filter((item) => args.include_snoozed || item.latest.snoozed_until === undefined)
+    .filter((item) =>
+      snoozed === 'only'
+        ? item.latest.snoozed_until !== undefined
+        : snoozed || item.latest.snoozed_until === undefined,
+    )
     .sort((a, b) => (desc ? compare(b.at, a.at) : compare(a.at, b.at)))
     .filter(
       (item) =>
@@ -534,6 +550,7 @@ export function inboxPageStandIn(
         id: latest.id,
         kind: latest.kind,
         detail: latest.detail,
+        dropped: latest.dropped ?? 0,
         actor_id: latest.actor_id ?? null,
         actor_name: actorName,
       },
@@ -545,6 +562,9 @@ export function inboxPageStandIn(
       first_unread_at: item.unread.at(-1)?.created_at ?? null,
       unread_change: item.unread.some(tellsChange),
       through: Math.max(...item.messages.map((m) => m._creationTime ?? Date.parse(m.created_at))),
+      revision: JSON.stringify(
+        item.messages.map((m) => [m.id, m.read_at, m.snoozed_until, m.woke_at, m.dropped]),
+      ),
     }
   }
 

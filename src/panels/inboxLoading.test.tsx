@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import type { TiptapEditorHTMLElement } from '@tiptap/core'
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
@@ -10,6 +11,7 @@ import { TooltipProvider } from '../components/ui/tooltip'
 import { MOBILE_QUERY } from '../lib/useMobile'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
 import { answerProjectNav, isProjectNavRead } from '../store/projectNavStandIn.setup'
+import { Appearance } from '../views/appearanceStandIn.setup'
 
 /* An Inbox item whose task the workspace does not hold, while every task
    loads (store/liveParts.ts) or in a session that never asked for them:
@@ -161,6 +163,8 @@ async function loadingInbox(
   const store = await import('../store/planner')
   await store.initStore()
   const { Inbox } = await import('./Inbox')
+  const appearance = await import('../lib/appearanceContext')
+  const { WorkspaceShell } = await import('../components/WorkspaceShell')
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
   const opened: (string | null)[] = []
   const onExit = vi.fn()
@@ -200,7 +204,11 @@ async function loadingInbox(
   await act(async () =>
     root.render(
       <TooltipProvider>
-        <Host />
+        <Appearance context={appearance}>
+          <WorkspaceShell header={null}>
+            <Host />
+          </WorkspaceShell>
+        </Appearance>
       </TooltipProvider>,
     ),
   )

@@ -1,11 +1,4 @@
-/* A project or sub-project's Overview: what is left and what needs
-   attention. One row on top states the problem in a sentence beside Tasks
-   left, Hours left and the lead. Under it, Needs attention ranks every task
-   that needs someone, by kind, with filter tabs, and beside it a project's
-   Sub-projects, the people's Load this week and the Milestones. Nothing
-   finished is counted or drawn.
-
-   Every figure is the server's (convex/overview.ts): the summary's counts
+/* Every figure is the server's (convex/overview.ts): the summary's counts
    for Tasks left and Hours left, and the Needs attention list's kinds,
    counts, people and Late tasks by due date (overview.needs), whose answer
    for a project also holds its health table, sorted by Late, for
@@ -66,24 +59,21 @@ import {
 } from './overviewFacts'
 import {
   given,
-  narrower,
   type OverviewActions,
   type OverviewState,
   onePersonAtATime,
-  placeholder,
   shownOf,
   useOverviewRead,
 } from './overviewParts'
 import {
-  Fact,
   LoadMore,
   MilestonesPanel,
   NeedFlag,
   ProjectsPanel,
   type ProjectsView,
-  Sentence,
   type SentenceFacts,
 } from './overviewRows'
+import { useOverviewSummary } from './useOverviewSummary'
 import './ProjectOverview.css'
 import '../Overview.css'
 import '../../styles/mobile-views.css'
@@ -108,25 +98,6 @@ const KIND_NONE_FOUND: Record<'all' | 'projected' | 'behind', string> = {
 }
 
 type Filter = 'all' | NeedsKind
-
-function LeadFact({ info }: { info: ScopeInfo }) {
-  const proj = info.proj
-  const leadId = proj ? P.leadOf(proj.id) : null
-  const [u] = useOrgPeople(proj?.org ?? '', [leadId])
-  if (!u || u.state === 'gone') return null
-  const inherited = !!proj && !proj.lead && !!info.meta && info.meta.id !== proj.id
-  return (
-    <div className="pov-fact pov-lead" data-ov-lead={u.id}>
-      <Avatar id={u.id} size={28} />
-      <span className="flex min-w-0 flex-col">
-        <span className="pov-fact-label">
-          {inherited ? `Lead, from ${info.meta?.name}` : 'Lead'}
-        </span>
-        <span className="pov-lead-name">{personLabel(u, 'No lead')}</span>
-      </span>
-    </div>
-  )
-}
 
 type Tab = { id: Filter; label: string; count: number | null }
 
@@ -324,6 +295,7 @@ function NeedRow({
 
 function NeedsPanel({
   info,
+  reading,
   needs,
   filter,
   setFilter,
@@ -331,6 +303,7 @@ function NeedsPanel({
   onOpen,
 }: {
   info: ScopeInfo
+  reading: ReactNode
   needs: NeedsView
   filter: Filter
   setFilter: (f: Filter) => void
@@ -462,6 +435,7 @@ function NeedsPanel({
           </span>
         </>
       }
+      reading={reading}
     >
       <Tabs tabs={tabs} active={filter} onChange={setFilter} panel={panel} idOf={idOf} />
       {unknown && (
@@ -703,7 +677,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
   else if (summaryAnswer?.state === 'over_budget') state = 'over_budget'
   else state = read.summary.current ? 'ok' : 'refreshing'
   const ok = summaryAnswer?.state === 'ok' ? summaryAnswer : null
-  const counts = shownOf(read.summary, (s) => s.counts)
+  const summary = useOverviewSummary(info, read.summary, sentenceFacts(read.needs))
   const anyTask = shownOf(read.summary, (s) => s.any_task)
   // the scope's sub-projects as the summary names them; while it holds no
   // task, the first LIST_BATCH are named, so the project cache answers
@@ -717,10 +691,6 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
   const onlySub = subs.length === 1 ? subs[0] : null
   // where the phone and the desktop list every project
   const rest = mobile ? 'The Projects tab lists the rest.' : 'The sidebar lists the rest.'
-  const c = given(counts)
-  const tasksLeft = c
-    ? c.leaves.backlog + c.leaves.todo + c.leaves.progress + c.leaves.review
-    : null
   const day = read.request.base.clock.day
   const needsAnswer = read.needs?.value?.state === 'ok' ? read.needs.value : null
   // a project that tracks no delay has no Projected to miss or Behind plan
@@ -850,7 +820,6 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
   const replaced = note ?? emptyNote
   const alone = replaced !== null && !ms.stands
   const busy = state === 'loading' || state === 'refreshing'
-  const factState = counts.state
   const canAdd = P.canAddMilestone(info.id)
 
   const lateDays = needsAnswer?.late_due.state === 'ok' ? needsAnswer.late_due.days : null
@@ -897,32 +866,13 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
         replaced
       ) : (
         <div className="pov-page">
-          {replaced ?? (
-            <>
-              <section className="pov-head" data-ov-head aria-label="Summary">
-                <Sentence facts={sentenceFacts(read.needs)} tasksLeft={tasksLeft} />
-                <div className="pov-facts" data-ov-facts>
-                  <Fact label="Tasks left" name="tasks-left" state={factState}>
-                    {tasksLeft ?? placeholder(counts)}
-                  </Fact>
-                  <Fact label="Hours left" name="hours-left" state={factState}>
-                    {c ? `${fmtHours(c.left_tenths / 10)}h` : placeholder(counts)}
-                  </Fact>
-                  <LeadFact info={info} />
-                </div>
-              </section>
-              {counts.state === 'unavailable' && (
-                <p className="pov-page-note" data-ov-counts-note>
-                  Qivo could not count the tasks here in one request.{narrower(info)}
-                </p>
-              )}
-            </>
-          )}
+          {replaced ?? summary.panel}
           <div className="pov-cols">
             {replaced === null && (
               <div className="pov-col">
                 <NeedsPanel
                   info={info}
+                  reading={summary.reading}
                   needs={read.needs}
                   filter={filter}
                   setFilter={setFilter}

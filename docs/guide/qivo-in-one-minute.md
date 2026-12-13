@@ -5,11 +5,17 @@ access, your favorites first ([All projects](./finding-your-way-around.md#all-pr
 a project opens on the one you used last, the **Board** at first
 ([The three views](./finding-your-way-around.md#the-three-views)):
 
-- **Overview** shows what is left and what needs attention: overdue,
-  late, blocked and paused tasks, each person's load and the milestones.
+- **Overview** shows overdue, late, blocked and paused tasks, each person's
+  load and the milestones. On desktop, check **Tasks left** and **Hours left**
+  in the bar above the list.
 - **Board** groups tasks by status.
 - **Roadmap** schedules tasks by week and shows each person's workload in
   the **Team** strip.
+
+On desktop, use the bar above [your Inbox](./working-together.md#your-inbox)
+to find messages and act on the current page. In
+[Team sync](./planning-against-real-capacity.md#team-sync), use the bar to
+choose whose work to review and see how many tasks you've covered.
 
 To plan work, create a task, add an assignee, remaining hours and a due date,
 then drag its bar on the Roadmap. The assignee can be a person or an agent

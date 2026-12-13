@@ -1,7 +1,7 @@
 /* The Inbox as pages of task groups (inbox.page): one row a group, a
  * person's messages about one task, read from its inbox_items row
  * (schema.ts) across every seat of the login, with the order, Unread only,
- * Show snoozed, the kind filter and the search applied before the page is
+ * snooze state, the kind filter and the search applied before the page is
  * cut, so a page holds up to INBOX_PAGE.rows groups whatever the filters
  * leave out. The app's Inbox list (src/panels/Inbox.tsx) reads one page at
  * a time, open, and moves Next at the shown page's live `next`, so it never
@@ -27,10 +27,10 @@
  * The order. A page reads each ready seat's items in list time order
  * (sort_at, the newest message's time or a later wake), newest or oldest
  * first, from inbox_items.by_recipient_list, or by_recipient_unread_list
- * for Unread only, one stream for the unsnoozed range and, with Show
- * snoozed, one for the snoozed range, merged by lib/namedPages.ts in the
- * page's direction. A position is the list time, then the task id, then
- * the seat's profile id, which no two items share even where two
+ * for Unread only, one stream for each requested snooze state, merged by
+ * lib/namedPages.ts in the page's direction. A position is the list time,
+ * then the task id, then the seat's profile id. No two items share a
+ * position even where two
  * organizations hold one task id. Equal list times come in task id order,
  * descending newest first, the index's order, where the app sorted by id
  * ascending and reversed the list for Oldest first. A position is a value,
@@ -102,7 +102,7 @@ import {
 } from '../lib/namedPages'
 import { allWordsMatcher } from '../lib/search'
 import { issueKey } from '../lib/taskRefs'
-import { seatReady } from './inboxItems'
+import { itemRevision, seatReady } from './inboxItems'
 import { inboxScope, unreadChange } from './inboxReads'
 
 /**
@@ -236,6 +236,7 @@ export type InboxAsk = {
   order: NamedOrder
   unread_only: boolean
   include_snoozed: boolean
+  snoozed_only?: boolean
   /** the kinds a group must hold one of, empty for every kind */
   kinds: readonly MessageKind[]
   /** the trimmed search, '' for none */
@@ -344,7 +345,7 @@ export async function inboxWalk<Out>(
     if (await seatReady(ctx, seat.id)) sights.set(seat.id, sightOf(ctx, seat))
     else notReady.push(seat.org_id)
   }
-  const snoozed = ask.include_snoozed ? [false, true] : [false]
+  const snoozed = ask.snoozed_only ? [true] : ask.include_snoozed ? [false, true] : [false]
   const streams = [...sights.values()].flatMap(({ seat }) =>
     snoozed.map((s) =>
       indexAfter(
@@ -576,6 +577,7 @@ export type InboxRow = {
     id: string
     kind: MessageKind
     detail: string
+    dropped: number
     actor_id: string | null
     /** null where Qivo cannot name the actor, which the line writes as
      * "Someone" */
@@ -597,6 +599,7 @@ export type InboxRow = {
   /** the newest message's _creationTime, the cutoff readItem and
    * removeItem take */
   through: number
+  revision?: string
 }
 
 /** What inbox.page answers (model/inboxPage.ts header). */
@@ -616,6 +619,7 @@ export type InboxPageArgs = {
   order: 'newest' | 'oldest'
   unread_only: boolean
   include_snoozed: boolean
+  snoozed_only?: boolean
   kinds: MessageKind[]
   search?: string
   after?: string
@@ -656,6 +660,7 @@ async function inboxRow(ctx: QueryCtx, group: InboxGroup, guard: ReadGuard): Pro
       id: latest.id,
       kind: latest.kind,
       detail: latest.detail,
+      dropped: latest.dropped ?? 0,
       actor_id: latest.actor_id ?? null,
       actor_name: group.actor_name,
     },
@@ -667,15 +672,16 @@ async function inboxRow(ctx: QueryCtx, group: InboxGroup, guard: ReadGuard): Pro
     first_unread_at: firstUnread?.created_at ?? null,
     unread_change: await unreadChange(ctx, pair, item, guard),
     through: group.through,
+    revision: itemRevision(item),
   }
 }
 
 /**
  * inbox.page for login `authUserId`, whose active seats are `seats`: one
  * page of at most INBOX_PAGE.rows task groups across every ready seat, in
- * `a.order` by list time, with Unread only, Show snoozed (without it a
- * snoozed group is left out), the kind filter (a group holding a message
- * of any kind named) and the search (lib/search.ts allWordsMatcher over
+ * `a.order` by list time, with Unread only, snooze state (`snoozed_only`
+ * takes precedence over `include_snoozed`), the kind filter (a group holding
+ * a message of any kind named) and the search (lib/search.ts allWordsMatcher over
  * lib/inbox.ts inboxSearchText) applied before the page is cut
  * (inboxWalk), under INBOX_PAGE.reads.
  *
@@ -708,7 +714,7 @@ export async function readInboxPage(
     a.order,
     await filtersKey({
       unread_only: a.unread_only,
-      include_snoozed: a.include_snoozed,
+      include_snoozed: a.snoozed_only ? 'only' : a.include_snoozed,
       kinds,
       search: search === '' ? null : search,
     }),
@@ -725,6 +731,7 @@ export async function readInboxPage(
       order,
       unread_only: a.unread_only,
       include_snoozed: a.include_snoozed,
+      snoozed_only: a.snoozed_only,
       kinds,
       search,
     },

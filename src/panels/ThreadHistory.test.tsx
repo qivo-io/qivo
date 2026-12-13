@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { getFunctionName } from 'convex/server'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -7,6 +8,7 @@ import { MENTION_DETAILS } from '../../convex/lib/messageDetails'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
 import type { Row } from '../store/rows'
+import { Appearance } from '../views/appearanceStandIn.setup'
 
 /* The task window's Comments and All filters on the real store. Comments
    asks for the task's comments alone (threadComments); All asks for its
@@ -362,6 +364,7 @@ describe('the Inbox pane and its pop-out', { timeout: 20_000 }, () => {
   /* Renders the Inbox as App holds it, with no task open. */
   async function openInbox() {
     const { Inbox } = await import('./Inbox')
+    const appearance = await import('../lib/appearanceContext')
     const { usePlannerVersion } = await import('../store/usePlannerVersion')
     function InboxHost() {
       usePlannerVersion()
@@ -379,7 +382,9 @@ describe('the Inbox pane and its pop-out', { timeout: 20_000 }, () => {
     await act(async () =>
       root.render(
         <TooltipProvider>
-          <InboxHost />
+          <Appearance context={appearance}>
+            <InboxHost />
+          </Appearance>
         </TooltipProvider>,
       ),
     )

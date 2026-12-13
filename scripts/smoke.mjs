@@ -31,6 +31,7 @@ import {
   loadBrowserDemo,
   navProject,
   navRows,
+  openSyncParticipant,
   restorePreferences,
   savedPreferences,
   signInDemo,
@@ -2922,26 +2923,12 @@ try {
   // (P.syncTask).
   await pageA.goto(`${BASE}/app/${demo.orgSlug}/sync/all`, { waitUntil: 'domcontentloaded' })
   await pageA.locator('[data-sync-page][data-sync-state="ok"]').waitFor({ timeout: 30000 })
-  const syncKey = await pageA.evaluate(
-    async ({ id, agent }) => {
-      const P = window.PLANNER
-      const deadline = Date.now() + 30000
-      for (;;) {
-        const it = P.syncTask(id)
-        // the agenda names the agent on its own rows, as the store holds
-        // nobody but the signed-in person
-        if (it && document.querySelector(`[data-sync-rail] [data-sync-jump="${agent}"]`))
-          return it.id
-        if (Date.now() > deadline) return null
-        await new Promise((resolve) => setTimeout(resolve, 250))
-      }
-    },
-    { id: syncTaskId, agent: syncAgentId },
-  )
-  if (!syncKey) await fail('The temporary Team sync task or agent never reached the page')
-  // An agent in the rail opens the agents step with that agent expanded.
+  const taskKey = await pageA.waitForFunction((id) => window.PLANNER.syncTask(id)?.id, syncTaskId, {
+    timeout: 30000,
+  })
+  const syncKey = await taskKey.jsonValue()
   const depth = await pageA.evaluate(() => history.length)
-  await pageA.locator(`[data-sync-rail] [data-sync-jump="${syncAgentId}"]`).click()
+  await openSyncParticipant(pageA, syncAgentId)
   const syncAgent = pageA.locator(`[data-sync-agent="${syncAgentId}"]`)
   await syncAgent
     .locator(`[data-sync-agent-toggle][aria-expanded="true"]`)
@@ -2953,7 +2940,7 @@ try {
   await syncCard.waitFor({ timeout: 15000 })
   if (!(await syncCard.getByText('no estimate', { exact: true }).count()))
     await fail('A task with Remaining unset is not marked "no estimate" on the sync')
-  log(`A: the rail opened the agents step in place, ${SYNC_AGENT} open; ${syncKey} is On it`)
+  log(`A: Team sync opened the agents step in place with ${SYNC_AGENT} open and ${syncKey} On it`)
   const syncInput = syncCard.locator('[data-sync-input]')
   await syncInput.fill('4')
   await syncInput.press('Enter')
@@ -2999,7 +2986,7 @@ try {
     await fail('Editing Remaining on the sync did not tick the row')
   const syncProgress = ((await pageA.locator('[data-sync-progress]').textContent()) || '').trim()
   if (!/^1 of \d+ tasks? reviewed$/.test(syncProgress))
-    await fail(`The sync footer reads "${syncProgress}" after one edited row`)
+    await fail(`Team sync shows "${syncProgress}" after one edited row`)
   log('A: the row saved Remaining 4 h, ticked itself and stamped only the agent')
   // Delete the task from its window, which its card's title opens over
   // Team sync, then remove the agent and its stamp with it.

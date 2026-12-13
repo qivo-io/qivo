@@ -63,6 +63,7 @@ import {
   vTrashPhase,
   vUsedIdTable,
 } from './lib/enums'
+import { vInboxFilters } from './lib/inboxFilters'
 import { vExportProgress, vExportStep } from './lib/orgExport'
 import { vPanoramaStatus } from './lib/panorama'
 import { vEventFilters, vEventName, vEventOwner } from './lib/taskEvents'
@@ -663,6 +664,7 @@ export default defineSchema({
     custom_image_id: v.optional(v.string()),
     // Hide Done in Roadmap; absent reads as on (model/appearance.ts)
     roadmap_hide_done: v.optional(v.boolean()),
+    inbox_filters: v.optional(vInboxFilters),
     revision: v.string(), // upload replacement/removal fence, not a theme version
     updated_at: v.string(),
   }).index('by_auth_user', ['auth_user_id']),
@@ -2934,11 +2936,11 @@ export default defineSchema({
 
   // One row per inbox item, the (recipient, task) pair of messages the app
   // lists as one row, holding what a page of items, its filters and the
-  // capped unread count need without reading the messages. Every field is
-  // a function of the pair's messages (model/inboxItems.ts itemOf), and
-  // every message write keeps it so once the recipient's inbox_state says
-  // the pair is built. The row goes when the item's last message goes, and
-  // never comes back with a restore, as messages do not. convex/inbox.ts
+  // capped unread count need without reading the messages. Apart from the
+  // revision, the fields come from the pair's messages (model/inboxItems.ts
+  // itemOf). Every message write keeps them in sync once the recipient's
+  // inbox_state says the pair is built. The row goes with its last message
+  // and never comes back with a restore, as messages do not. convex/inbox.ts
   // reads the rows for the capped unread summary and one task's item
   // (model/inboxReads.ts) and for the Inbox's pages of task groups, newest
   // or oldest first over the two list indexes (model/inboxPage.ts), and
@@ -2954,6 +2956,7 @@ export default defineSchema({
   inbox_items: defineTable({
     recipient_id: v.string(),
     issue_id: v.string(),
+    revision: v.optional(v.string()),
     // The task's project at the item's last arrival, build or re-key, absent
     // when a build found the task not live. Other writes keep it. A move
     // re-keys it, inline up to a budget and then in background steps

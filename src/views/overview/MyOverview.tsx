@@ -1,7 +1,4 @@
-/* My view's Overview: the person's own work that is left, beside their
-   status, the milestones of their projects and those projects.
-
-   Your work is the server's (overview.work, convex/lib/overviewWork.ts),
+/* Your work is the server's (overview.work, convex/lib/overviewWork.ts),
    in three groups with their order and kinds; the status's figures are the
    summary's counts, the projects My view's health table with only the
    projects that hold work left (overview.health with open_only), and the
@@ -61,19 +58,17 @@ import {
   narrower,
   type OverviewActions,
   type OverviewState,
-  placeholder,
   shownOf,
   useOverviewRead,
 } from './overviewParts'
 import {
-  Fact,
   LoadMore,
   MilestonesPanel,
   NeedFlag,
   ProjectsPanel,
-  Sentence,
   type SentenceFacts,
 } from './overviewRows'
+import { useOverviewSummary } from './useOverviewSummary'
 import './ProjectOverview.css'
 import './MyOverview.css'
 import '../Overview.css'
@@ -628,6 +623,7 @@ function WorkGroupList({
 
 function WorkPanel({
   info,
+  reading,
   work,
   day,
   edits,
@@ -635,6 +631,7 @@ function WorkPanel({
   onBoard,
 }: {
   info: ScopeInfo
+  reading: ReactNode
   work: WorkView
   day: string
   edits: WorkEdits
@@ -723,6 +720,7 @@ function WorkPanel({
           Your work
         </>
       }
+      reading={reading}
       action={
         <Button type="button" variant="quiet" className="mov-board" data-ov-board onClick={onBoard}>
           Open on the Board
@@ -815,12 +813,8 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
   else if (summaryAnswer?.state === 'unavailable') state = 'unavailable'
   else if (summaryAnswer?.state === 'over_budget') state = 'over_budget'
   else state = answers.summary.current ? 'ok' : 'refreshing'
-  const counts = shownOf(answers.summary, (s) => s.counts)
+  const summary = useOverviewSummary(info, answers.summary, sentenceFacts(answers.work))
   const anyTask = shownOf(answers.summary, (s) => s.any_task)
-  const c = given(counts)
-  const tasksLeft = c
-    ? c.leaves.backlog + c.leaves.todo + c.leaves.progress + c.leaves.review
-    : null
   const day = read.request.base.clock.day
 
   // why My view has no task to summarize, once the answer that decides it
@@ -922,27 +916,6 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
     return lateLine(late.days, m, before ?? null, P.orgWeekStart(P.project(m.project)?.org ?? ''))
   }
 
-  const status = (
-    <OvSection title="Your status">
-      <div className="mov-status-panel" data-ov-status>
-        <Sentence facts={sentenceFacts(answers.work)} tasksLeft={tasksLeft} />
-        <div className="pov-facts" data-ov-facts>
-          <Fact label="Tasks left" name="tasks-left" state={counts.state}>
-            {tasksLeft ?? placeholder(counts)}
-          </Fact>
-          <Fact label="Hours left" name="hours-left" state={counts.state}>
-            {c ? `${fmtHours(c.left_tenths / 10)}h` : placeholder(counts)}
-          </Fact>
-        </div>
-        {counts.state === 'unavailable' && (
-          <p className="pov-note" data-ov-counts-note>
-            Qivo could not count your tasks in one request.{narrower(info)}
-          </p>
-        )}
-      </div>
-    </OvSection>
-  )
-
   return (
     <div
       ref={pageRef}
@@ -966,6 +939,7 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
               {replaced ?? (
                 <WorkPanel
                   info={info}
+                  reading={summary.reading}
                   work={answers.work}
                   day={day}
                   edits={edits}
@@ -975,7 +949,7 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
               )}
             </div>
             <div className="pov-col">
-              {replaced === null && status}
+              {replaced === null && summary.panel}
               <MilestonesPanel
                 ms={ms}
                 mine

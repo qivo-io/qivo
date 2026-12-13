@@ -77,7 +77,7 @@ import { NO_QUERY } from '../lib/authSession'
 import { avatarCacheScope, createAvatarImageCache } from '../lib/avatarImageCache'
 import { createAvatarSources } from '../lib/avatarSources'
 import { browserBackendUrl, configuredConvexDeploymentUrl } from '../lib/backendUrl'
-import { LANE_POOL, type LaneStop, runLanes } from '../lib/batchRunner'
+import { LANE_POOL, type LaneStop, roundsOf, runLanes } from '../lib/batchRunner'
 import { convex, live } from '../lib/convex'
 import {
   clampBarDrag,
@@ -517,14 +517,9 @@ function heldBack(hold: ReturnType<typeof freeHold>): boolean {
   return false
 }
 
-/* The marks of the person's Inbox writes by `${org}:${task}`
-   (inboxMarkKey), which P.inboxMarks shows. A write sets its mark as it
-   goes out, replacing any before, and settles only its own. A refusal or a
-   failure ends it at once, and an acceptance keeps it until an Inbox shows
-   an answer that is current after the settle (P.endInboxMarks), since a
-   list that waits for a fresh answer, as after a hidden tab, a kept Inbox
-   shown again or a reconnect, still shows one from before the write. So
-   they are bounded by the session's writes. */
+/* Only the latest choice paints a pending change. A read can still prune
+   messages after Mark as unread replaces it, so cached lists also need
+   every confirmation in order (P.inboxConfirmed). */
 const inboxMarks = new Map<string, InboxMark>()
 
 /* How many answers of the open task's inbox item arrived, so the read on
@@ -1828,30 +1823,39 @@ function setInboxMarks(
   return set
 }
 
-/* Settles `mark` of the item of task `task` in organization `org` once its
-   write was answered. An accepted one stays until an Inbox shows a current
-   answer (P.endInboxMarks), a refused or failed one ends at once. A mark a
-   later write replaced is not touched. */
 function settleInboxMark(org: string, task: string, mark: InboxMark, accepted: boolean) {
   settleInboxMarks([{ org, task, mark }], accepted)
 }
 
 /* settleInboxMark for several marks at once, with one repaint. */
 function settleInboxMarks(marks: readonly MarkOf[], accepted: boolean) {
+  if (!marks.length) return
+  const confirmed = accepted ? new Map(PLANNER.inboxConfirmed) : null
   let changed = false
   for (const { org, task, mark } of marks) {
     const key = inboxMarkKey(org, task)
-    if (inboxMarks.get(key) !== mark) continue
-    if (accepted) inboxMarks.set(key, { ...mark, settled: true })
-    else inboxMarks.delete(key)
+    if (confirmed) {
+      const change = { ...mark, settled: true }
+      confirmed.set(key, [...(confirmed.get(key) ?? []), change])
+      if (inboxMarks.get(key) === mark) inboxMarks.set(key, change)
+    } else {
+      if (inboxMarks.get(key) !== mark) continue
+      inboxMarks.delete(key)
+    }
     changed = true
   }
+  if (confirmed) PLANNER.inboxConfirmed = confirmed
   if (changed) showInboxMarks()
 }
 
 /* Publishes the marks to the Inbox (P.inboxMarks). */
 function showInboxMarks() {
   PLANNER.inboxMarks = new Map(inboxMarks)
+  if (countDisplayed && PLANNER.inboxBulk) {
+    const displayed = countDisplayed()
+    PLANNER.inboxBulk = { ...PLANNER.inboxBulk, displayed }
+    if (!displayed) displayedAnswer?.(false)
+  }
   emit('inbox')
 }
 
@@ -10197,6 +10201,9 @@ function refusedBehind(about: WriteAbout | undefined, args: unknown): boolean {
   return task !== undefined && refusedCreates.has(task)
 }
 
+let countDisplayed: (() => number) | null = null
+let displayedAnswer: ((save: boolean) => void) | null = null
+
 /* The person's answer the keep-open notice waits for
    (P.answerInboxNotice), while a bulk Inbox action shows it. */
 let noticeAnswer: ((go: boolean) => void) | null = null
@@ -10315,9 +10322,9 @@ function dropStopToast(key: string) {
    that the action changes in a planned seat, the unread ones that are not
    snoozed for Mark all as read and the read ones that are not snoozed for
    Remove all read, take a read or removed mark at their cutoff
-   (P.inboxMarks). A seat's marks settle when its lane ends, a stop ends
-   them at once, so a refused seat's rows come back, and a fault ends them
-   all. The seats run on the shared runner
+   (P.inboxMarks). Settle a seat's marks on its final successful answer,
+   before the runner resumes, so a later row action answered at the same
+   time still takes effect last. The seats run on the shared runner
    (lib/batchRunner.ts runLanes), at most BULK_SEATS at once, a long action
    on the app's shared lanes: each sends `batch` until an answer has no
    more, every Mark all as read batch with its seat's cutoff from the
@@ -10342,7 +10349,7 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
     ref: FunctionReference<'mutation'>
     count: (answer: R) => number
   },
-  batch: (seat: BulkSeat, previous: R | null) => Promise<R>,
+  batch: (seat: BulkSeat, previous: R | null, onOk: (answer: R) => void) => Promise<R>,
   shown: readonly ShownInboxRow[] = [],
 ): Promise<void> {
   if (bulkBusy(PLANNER.inboxBulk) || refusePausedWrite(a.ref)) return
@@ -10355,8 +10362,11 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
   // the marks of the shown rows the action changes, by seat
   const marked = new Map<string, MarkOf[]>()
   const endMarks = (org: string | null, accepted: boolean) => {
-    for (const [seat, marks] of marked)
-      if (org === null || seat === org) settleInboxMarks(marks, accepted)
+    for (const [seat, marks] of marked) {
+      if (org !== null && seat !== org) continue
+      marked.delete(seat)
+      settleInboxMarks(marks, accepted)
+    }
   }
   try {
     let bulk: InboxBulk = {
@@ -10429,7 +10439,10 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
       // a long action shares the app's lanes with every other large action
       pool: plan.long ? LANE_POOL : undefined,
       live,
-      send: (seat, previous) => batch(seat, previous),
+      send: (seat, previous) =>
+        batch(seat, previous, (answer) => {
+          if (!answer.hasMore) endMarks(seat.org, true)
+        }),
       more: (_seat, answer) => answer.hasMore,
       pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
       reasonOf: refusalSentence,
@@ -10450,9 +10463,6 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
         stops.push({ org: seat.org, done: doneIn.get(seat.org) ?? 0, reason, paused })
         bulk = { ...bulk, stops: [...stops] }
         setInboxBulk(bulk)
-      },
-      onLaneEnd: (seat) => {
-        endMarks(seat.org, true)
       },
     })
     if (ran === null) return endMarks(null, false)
@@ -11012,9 +11022,8 @@ export const PLANNER = {
   rootStale: (): boolean => hasSnapshot && (!snapshotCurrent || syncStatus.down()),
   // the bulk action running or last run, with its progress (store/inboxBulk.ts)
   inboxBulk: null as InboxBulk | null,
-  // the marks of the person's own Inbox writes by inboxMarkKey, which the
-  // Inbox shows its rows by until its page answers them (inboxMarks)
   inboxMarks: new Map() as ReadonlyMap<string, InboxMark>,
+  inboxConfirmed: new Map() as ReadonlyMap<string, readonly InboxMark[]>,
   // the Deleted items restore or Delete now running or last run, with its
   // progress (runDeletedItems), and the deferred items it watches
   deletedAction: null as DeletedAction | null,
@@ -14975,11 +14984,12 @@ export const PLANNER = {
       'read',
       ask,
       { ref: api.messages.markAllRead, count: (answer) => answer.marked },
-      (seat, previous) =>
+      (seat, previous, onOk) =>
         sendAwaited(
           api.messages.markAllRead,
           { org_id: seat.org, before: previous?.before ?? seat.before },
           'none',
+          { onOk },
         ),
       shown,
     )
@@ -14995,9 +15005,158 @@ export const PLANNER = {
       'remove',
       ask,
       { ref: api.messages.removeRead, count: (answer) => answer.removed },
-      (seat) => sendAwaited(api.messages.removeRead, { org_id: seat.org }, 'none'),
+      (seat, _previous, onOk) =>
+        sendAwaited(api.messages.removeRead, { org_id: seat.org }, 'none', { onOk }),
       shown,
     )
+  },
+  finishDisplayed: (save: boolean) => displayedAnswer?.(save),
+  actOnDisplayed: async (
+    action: BulkAction,
+    shown: readonly (ShownInboxRow & { revision?: string })[],
+  ): Promise<void> => {
+    const ref = api.messages.actOnDisplayed
+    if (bulkBusy(PLANNER.inboxBulk) || refusePausedWrite(ref)) return
+    const selected = shown.filter((row) => !row.snoozed && (action === 'remove' || !row.read))
+    const targets = selected.flatMap((row) =>
+      row.revision ? [{ ...row, revision: row.revision }] : [],
+    )
+    if (targets.length !== selected.length)
+      return toast('Refresh your Inbox before changing these notifications.')
+    if (!targets.length) return
+    const epoch = storeEpoch
+    const live = () => epoch === storeEpoch
+    const seats = new Map<string, typeof targets>()
+    for (const row of targets) {
+      const group = seats.get(row.org)
+      if (group) group.push(row)
+      else seats.set(row.org, [row])
+    }
+    const lanes = [...seats.values()]
+    const many = lanes.some((rows) => rows.length > 1)
+    const long = roundsOf(lanes.map((lane) => lane.length)) > 1
+    let bulk: InboxBulk = {
+      action,
+      displayed: targets.length,
+      state: 'notice',
+      long,
+      why: many ? 'many' : long ? 'seats' : null,
+      done: 0,
+      seats: seats.size,
+      seatsDone: 0,
+      stops: [],
+    }
+    if (long) {
+      if (!noticeHost?.prepare()) return
+      const press = { host: noticeHost }
+      asking = press
+      setInboxBulk(bulk)
+      const go = await new Promise<boolean>((resolve) => {
+        noticeAnswer = resolve
+      })
+      if (!live() || asking !== press) return
+      asking = null
+      if (!go || refusePausedWrite(ref)) return setInboxBulk(null)
+    }
+    const marks = setInboxMarks(
+      targets.map(({ org, task, through, revision }) => ({
+        org,
+        task,
+        mark: {
+          through,
+          revision,
+          ...(action === 'read' ? { read: true } : { removed: true as const }),
+        },
+      })),
+    )
+    const queued = new Map(targets.map((row, i) => [row, marks[i]]))
+    const current = ({ org, task, mark }: MarkOf) =>
+      inboxMarks.get(inboxMarkKey(org, task)) === mark
+    let sent = 0
+    const displayed = () => sent + [...queued.values()].filter(current).length
+    countDisplayed = displayed
+    const clearPending = () => {
+      countDisplayed = null
+      settleInboxMarks(marks, false)
+    }
+    setInboxBulk({ ...bulk, state: 'undo' })
+    const save = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => displayedAnswer?.(true), 6000)
+      displayedAnswer = (go) => {
+        clearTimeout(timer)
+        displayedAnswer = null
+        resolve(go)
+      }
+    })
+    if (!live()) return
+    const remaining = displayed()
+    if (!save || !remaining || refusePausedWrite(ref)) {
+      clearPending()
+      return setInboxBulk(null)
+    }
+    bulk = { ...bulk, displayed: remaining, state: 'running' }
+    setInboxBulk(bulk)
+    try {
+      type Answer = { index: number; changed: boolean }
+      const ran = await runLanes<typeof targets, Answer>({
+        lanes,
+        pool: long ? LANE_POOL : undefined,
+        live,
+        send: async (lane, previous) => {
+          const index = previous ? previous.index + 1 : 0
+          const row = lane[index]
+          const mark = queued.get(row)
+          queued.delete(row)
+          if (!mark || !current(mark)) return { index, changed: false }
+          sent += 1
+          const changed = await sendAwaited(
+            api.messages.actOnDisplayed,
+            {
+              org_id: row.org,
+              issue_id: row.task,
+              through: row.through,
+              revision: row.revision,
+              action,
+            },
+            'none',
+            { onOk: (accepted) => settleInboxMarks([mark], accepted) },
+          )
+          return { index, changed }
+        },
+        more: (lane, { index }) => index + 1 < lane.length,
+        pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
+        reasonOf: refusalSentence,
+        onAnswer: (lane, { index, changed }) => {
+          bulk = {
+            ...bulk,
+            displayed: displayed(),
+            done: bulk.done + Number(changed),
+            seatsDone: bulk.seatsDone + Number(index === lane.length - 1),
+          }
+          setInboxBulk(bulk)
+        },
+      })
+      if (!ran) return
+      const total = displayed()
+      clearPending()
+      const left = total - bulk.done
+      setInboxBulk({ ...bulk, displayed: total, state: left ? 'stopped' : 'finished' })
+      const key = 'inbox-displayed'
+      dropStopToast(key)
+      const result = `${action === 'read' ? 'Marked' : 'Removed'} ${bulk.done} notification${bulk.done === 1 ? '' : 's'}${action === 'read' ? ' as read' : ''}.`
+      if (left)
+        showStopToast(
+          key,
+          `${result} ${left} left unchanged. ${ran.stops[0]?.reason ?? 'The notifications changed while saving.'}`,
+        )
+      else if (long && bulk.done) toast(result, 'success')
+    } catch (fault) {
+      if (!live()) return
+      clearPending()
+      reportFault(fault)
+      setInboxBulk(null)
+      toast('Saving stopped. Changes already saved will stay in your Inbox.')
+    }
   },
   /* The person's answer to the keep-open notice of the bulk action that
      waits for it (bulkInboxAction): true starts it, false sends nothing. A
@@ -15092,19 +15251,19 @@ export const PLANNER = {
     )
     return true
   },
-  /** Ends the settled marks `marks` (P.inboxMarks), which an Inbox passes
-      once it shows an answer that is current after they settled, so its
-      rows show as the server keeps them. A mark that a later write
-      replaced, or that is not settled, stays. */
+  /** Only accepted marks from this render can end. A later write on the
+      same task may already have replaced one. */
   endInboxMarks: (marks: readonly InboxMark[]) => {
     const ended = new Set(marks.filter((mark) => mark.settled))
-    let changed = false
-    for (const [key, mark] of inboxMarks)
-      if (ended.has(mark)) {
-        inboxMarks.delete(key)
-        changed = true
-      }
-    if (changed) showInboxMarks()
+    if (!ended.size) return
+    const remaining = new Map<string, InboxMark[]>()
+    for (const [key, changes] of PLANNER.inboxConfirmed) {
+      const kept = changes.filter((change) => !ended.has(change))
+      if (kept.length) remaining.set(key, kept)
+    }
+    PLANNER.inboxConfirmed = remaining
+    for (const [key, mark] of inboxMarks) if (ended.has(mark)) inboxMarks.delete(key)
+    showInboxMarks()
   },
 
   /* How long this person keeps a message they have read (0110); null = for
@@ -15143,6 +15302,10 @@ export const PLANNER = {
   ) => watchLive<AppearancePreferences>(api.appearance.get, {}, take, seen, sharing),
   setAppearance: (preferences: Pick<AppearancePreferences, 'mode' | 'image_source'>) =>
     sendAwaited(api.appearance.save, preferences, 'none', {
+      onError: (e) => toastWriteError(e, false),
+    }),
+  setInboxFilters: (inbox_filters: NonNullable<AppearancePreferences['inbox_filters']>) =>
+    sendAwaited(api.appearance.setInboxFilters, { inbox_filters }, 'none', {
       onError: (e) => toastWriteError(e, false),
     }),
   /** Saves Hide Done in Roadmap for the account. The appearance watch, not
@@ -17198,6 +17361,8 @@ export function disposeDemoStore() {
   // a bulk Inbox action, and the notice it waits on, end with the store,
   // and a press in the next demo waits on none of this demo's writes
   asking = null
+  countDisplayed = null
+  displayedAnswer?.(false)
   noticeAnswer?.(false)
   noticeAnswer = null
   PLANNER.inboxBulk = null
@@ -17205,6 +17370,7 @@ export function disposeDemoStore() {
   stopToasts.clear()
   inboxMarks.clear()
   PLANNER.inboxMarks = new Map()
+  PLANNER.inboxConfirmed = new Map()
   // a Deleted items action and its deferred items' watches end with it too
   PLANNER.deletedAction = null
   stopDeferredWatches()

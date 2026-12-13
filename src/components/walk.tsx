@@ -1,81 +1,156 @@
 /* The pieces of Team sync's person-by-person walk (src/views/TeamSync.tsx,
    deviation #316). Their data hooks read `data-sync-*`, which
    scripts/smoke.mjs, scripts/phone-layout-smoke.mjs and the tests select. */
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { DropdownChevron } from '@/components/ui/select'
+import { restoreFocus } from '@/lib/focusVisibility'
 import { useFieldUnsaved } from '@/lib/leaveGuard'
 import { remainingPatchFromInput, remainingValue } from '@/lib/remaining'
+import type { SyncUser } from '@/lib/teamSync'
 import { cn } from '@/lib/utils'
-import { type IssueVM, P, type UserVM } from '@/store/planner'
+import { type IssueVM, P } from '@/store/planner'
 import { LIMITS } from '../../convex/lib/limits'
-import { Avatar, Icon } from './qivo'
+import { Avatar, Icon, MenuItem, Popover } from './qivo'
 
 /* One data hook of the walk, e.g. `data-sync-jump="<profile uuid>"`. */
 function hook(name: string, value = '') {
   return { [`data-sync-${name}`]: value }
 }
 
-/** The person rail: jump anywhere, the current person ringed, a check on
-    everyone whose rows are all ticked. `lead` renders before the people (the
-    sync's team button); `gapAt` opens a gap before that index (the sync's
-    agents). */
+const BAR_PORTRAITS = 5
+
 export function WalkRail({
   people,
-  isCurrent,
+  current,
   allDone,
   onPick,
-  label,
-  lead,
-  gapAt,
+  inBar,
   className,
 }: {
-  people: readonly Pick<UserVM, 'id' | 'name'>[]
-  isCurrent: (id: string) => boolean
+  people: readonly SyncUser[]
+  current: string
   allDone: (id: string) => boolean
-  onPick: (id: string, index: number) => void
-  /** the button's accessible name, from the person's name */
-  label: (name: string) => string
-  lead?: ReactNode
-  gapAt?: number
+  onPick: (id: string) => void
+  inBar: boolean
   className?: string
 }) {
+  const limit = inBar ? BAR_PORTRAITS : people.length
+  const visible = people.slice(0, limit)
+  const more = people.slice(limit)
+  const index = more.findIndex((person) => person.id === current)
+  if (index !== -1) {
+    visible[BAR_PORTRAITS - 1] = more[index]
+    more.splice(index, 1)
+    more.unshift(people[BAR_PORTRAITS - 1])
+  }
+  const rail = useRef<HTMLDivElement>(null)
+  const focused = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (!inBar || !focused.current || focused.current.isConnected) return
+    focused.current = null
+    if (document.activeElement !== document.body) return
+    const buttons = rail.current?.querySelectorAll('button')
+    restoreFocus(buttons?.item(buttons.length - 1))
+  })
+  const portrait = (id: string) => (
+    <span className="relative grid size-8 shrink-0 place-items-center">
+      <Avatar id={id} size={28} />
+      {allDone(id) && (
+        <span
+          {...hook('done', id)}
+          className="absolute -right-0.5 -bottom-0.5 grid size-[11px] place-items-center rounded-full border-[1.5px] border-background bg-success"
+        >
+          <Icon name="check" size={7} color="#fff" strokeWidth={3.5} />
+        </span>
+      )}
+    </span>
+  )
   return (
     <div
+      ref={rail}
+      onFocus={(event) => {
+        focused.current = event.target
+      }}
+      onBlur={(event) => {
+        if (document.activeElement !== event.target) focused.current = null
+      }}
       {...hook('rail')}
       className={cn(
-        '[display:flex] [gap:4px] [flex-wrap:wrap] [justify-content:flex-end]',
+        'flex items-center',
+        inBar ? 'shrink-0 gap-1.5 px-1' : 'flex-wrap justify-end gap-1',
         className,
       )}
     >
-      {lead}
-      {people.map((u, i) => (
+      <Button
+        type="button"
+        variant="unstyled"
+        data-sync-jump="team"
+        onClick={() => onPick('team')}
+        title="Team"
+        aria-label="Team opening"
+        aria-current={current === 'team' ? 'true' : undefined}
+        className="mr-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-sm border-none bg-transparent p-0 aria-[current=true]:shadow-[0_0_0_2px_var(--primary)]"
+      >
+        <span className="grid size-7 place-items-center rounded-[5px] border border-border bg-surface-1">
+          <Icon name="people" size={15} color="var(--text-2)" />
+        </span>
+      </Button>
+      {visible.map((u, i) => (
         <Button
           type="button"
           key={u.id}
           {...hook('jump', u.id)}
-          onClick={() => onPick(u.id, i)}
+          onClick={() => onPick(u.id)}
           title={u.name}
-          aria-label={label(u.name)}
-          aria-current={isCurrent(u.id) ? 'true' : undefined}
+          aria-label={`Open ${u.name}'s page`}
+          aria-current={
+            u.id === current || (!inBar && current === 'agents' && u.isAgent) ? 'true' : undefined
+          }
           className={cn(
-            'relative grid size-8 shrink-0 place-items-center p-0 border-none bg-transparent cursor-pointer rounded-sm aria-[current=true]:shadow-[0_0_0_2px_var(--primary)]',
-            i > 0 && i === gapAt && 'ml-2',
+            'size-8 shrink-0 cursor-pointer rounded-sm border-none bg-transparent p-0 aria-[current=true]:shadow-[0_0_0_2px_var(--primary)]',
+            i > 0 && u.isAgent && !visible[i - 1].isAgent && 'ml-2',
           )}
           variant="unstyled"
         >
-          <Avatar id={u.id} size={28} />
-          {/* the done badge's ring knocks it out of the page panel it sits on */}
-          {allDone(u.id) && (
-            <span
-              {...hook('done', u.id)}
-              className="[position:absolute] [right:-2px] [bottom:-2px] [width:11px] [height:11px] [border-radius:50%] [background:var(--success)] [border:1.5px_solid_var(--background)] [display:grid] [place-items:center]"
-            >
-              <Icon name="check" size={7} color="#fff" strokeWidth={3.5} />
-            </span>
-          )}
+          {portrait(u.id)}
         </Button>
       ))}
+      {more.length > 0 && (
+        <Popover
+          label="More participants"
+          width={260}
+          collisionPadding={12}
+          button={() => (
+            <Button
+              type="button"
+              variant="quiet"
+              data-sync-more
+              aria-label={`${more.length} more participant${more.length === 1 ? '' : 's'}`}
+              className="gap-1.5 border-none px-1.5 text-base has-[>svg]:px-1.5"
+            >
+              +{more.length}
+              <DropdownChevron />
+            </Button>
+          )}
+        >
+          {(close) => (
+            <div className="max-h-[min(320px,calc(var(--radix-popover-content-available-height)_-_12px))] overflow-y-auto overscroll-contain">
+              {more.map((u) => (
+                <MenuItem
+                  key={u.id}
+                  {...hook('jump', u.id)}
+                  onClick={() => close(() => onPick(u.id))}
+                >
+                  {portrait(u.id)}
+                  <span className="min-w-0 wrap-anywhere whitespace-normal">{u.name}</span>
+                </MenuItem>
+              ))}
+            </div>
+          )}
+        </Popover>
+      )}
     </div>
   )
 }
@@ -182,9 +257,8 @@ export function ReviewTick({
   )
 }
 
-/** The walk's foot: "n of m tasks reviewed", Previous, Next or Done. The
-    caller supplies the row it sits in. */
-export function WalkFooter({
+export function WalkNavigation({
+  inBar,
   reviewed,
   total,
   atStart,
@@ -192,6 +266,7 @@ export function WalkFooter({
   onPrev,
   onNext,
 }: {
+  inBar: boolean
   reviewed: number
   total: number
   atStart: boolean
@@ -202,10 +277,16 @@ export function WalkFooter({
 }) {
   return (
     <>
-      <span {...hook('progress')} className="[font-size:var(--fs-sm)] [color:var(--text-1)]">
-        {total ? `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed` : ''}
-      </span>
-      <div className="[flex:1]" />
+      {inBar && total > 0 && <span className="workspace-bar-divider" />}
+      {(!inBar || total > 0) && (
+        <span
+          {...hook('progress')}
+          className={cn('text-sm text-text-1', inBar && 'px-2 tabular-nums')}
+        >
+          {total ? `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed` : ''}
+        </span>
+      )}
+      {inBar ? <span className="workspace-bar-divider" /> : <div className="[flex:1]" />}
       <Button
         type="button"
         variant="ghost"
@@ -219,9 +300,10 @@ export function WalkFooter({
       </Button>
       <Button
         type="button"
+        variant="primary"
         {...hook('next')}
         onClick={onNext}
-        className="[background:var(--primary)] [border-color:var(--primary)] [color:#fff] [font-weight:600]"
+        className="font-semibold"
       >
         {last ? (
           <>

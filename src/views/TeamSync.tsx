@@ -36,7 +36,9 @@ import { Avatar, Icon } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { useHolds } from '@/components/useHolds'
 import { usePeople } from '@/components/usePeople'
-import { WalkFooter, WalkRail } from '@/components/walk'
+import { useWorkspaceBar } from '@/components/useWorkspaceBar'
+import { WorkspaceBar } from '@/components/WorkspaceShell'
+import { WalkNavigation, WalkRail } from '@/components/walk'
 import { flushWalkInput, useReviewed } from '@/components/walkRows'
 import type { UnsentScope } from '@/lib/leaveGuard'
 import { syncNoProjectsHint } from '@/lib/noProjects'
@@ -423,7 +425,7 @@ export function TeamSync({
   /** App stores it, saves a new scope as the person's pick, and REPLACES
       the URL; it asks first while the step holds unsent text, or while
       `closes`, the windows the move takes away, holds some */
-  onPlace: (next: SyncPlace, closes?: UnsentScope[]) => void
+  onPlace: (next: SyncPlace, closes?: UnsentScope[], onPlaced?: () => void) => void
   /** as onPlace, without asking or saving, for a step the walk cannot show */
   onCorrect?: (next: SyncPlace) => void
   /** Done on the last step: App returns to the scope and view underneath */
@@ -442,6 +444,7 @@ export function TeamSync({
   const onOpenTask = useLatest((handle: string) => openTask(P.openTarget(handle)))
   const onShowTask = useLatest(showTask)
   const mobile = useMobile()
+  const inBar = useWorkspaceBar()
   const { visible } = useViewVisibility()
   const { paneRef } = useOverviewPanelClipping(!mobile)
   // the page's scroller, which the clipping hook also measures
@@ -456,6 +459,13 @@ export function TeamSync({
   const reviewed = useReviewed()
   const [prompt, setPrompt] = useState<string | null>(null)
   const [openAgents, setOpenAgents] = useState(() => new Set<string>())
+  const [pickedAgent, setPickedAgent] = useState<{ id: string; scope: string } | null>(null)
+  if (pickedAgent && (pickedAgent.scope !== place.scope || place.step !== 'agents'))
+    setPickedAgent(null)
+  const pickAgent = (id: string) => {
+    setOpenAgents((s) => new Set(s).add(id))
+    setPickedAgent({ id, scope: place.scope })
+  }
   const [laterOpen, setLaterOpen] = useState(() => new Set<string>())
   // the scope of each card on the page, with its task and section's person
   // (PageCtx.cards)
@@ -535,8 +545,6 @@ export function TeamSync({
   ])
   const steps = ['team', ...humans.map((u) => u.id), ...(agents.length ? ['agents'] : [])]
   const walkers = new Set([...humans, ...agents].map((u) => u.id))
-  // the footer's total: every row on some page of the walk (the Waiting on
-  // review foot and the Done column are not rows)
   const walked = meeting.rows.filter((it) => walkers.has(it.owner))
 
   /* The step `place` asks for, as the walk can show it: an agent's id opens
@@ -589,16 +597,19 @@ export function TeamSync({
   useEffect(() => {
     if (meeting.shows) shown.current = { step, idx, scope: scopeKey }
   })
-  // each step opens at its top, header first (Next sits at the bottom of a
-  // long page); instant, since the page never animates. A kept page shown
-  // again (components/KeptView) stays where it was.
-  const scrolledFor = useRef<string | null>(null)
+  const scrolledFor = useRef<{ at: string; picked: typeof pickedAgent } | null>(null)
+  const picked = inBar && step === 'agents' ? pickedAgent : null
   useLayoutEffect(() => {
     const at = `${scopeKey}\n${step}`
-    if (scrolledFor.current === at) return
-    scrolledFor.current = at
-    scroller.current?.scrollTo({ top: 0, behavior: 'instant' })
-  }, [step, scopeKey])
+    if (picked && picked !== scrolledFor.current?.picked) {
+      scroller.current
+        ?.querySelector(`[data-sync-agent="${picked.id}"]`)
+        ?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    } else if (scrolledFor.current?.at !== at) {
+      scroller.current?.scrollTo({ top: 0, behavior: 'instant' })
+    }
+    scrolledFor.current = { at, picked }
+  }, [step, scopeKey, picked])
   // correct a step the walk cannot show, in place (App replaces the URL);
   // only once a current ok answer for the scope came, so a deep link to a
   // person keeps its step while the meeting loads. The scope is never
@@ -606,14 +617,18 @@ export function TeamSync({
   const ready = meeting.state === 'ok'
   useEffect(() => {
     if (!ready) return
-    if (agents.some((u) => u.id === place.step)) setOpenAgents((s) => new Set(s).add(place.step))
+    if (agents.some((u) => u.id === place.step)) pickAgent(place.step)
     if (step !== place.step) onCorrectRef.current({ scope: place.scope, step })
   }, [ready, step, place.scope, place.step])
 
   const go = (next: string) => {
     flushWalkInput()
     setPrompt(null)
-    onPlace({ scope: scopeKey, step: next })
+    if (!agents.some((agent) => agent.id === next)) onPlace({ scope: scopeKey, step: next })
+    else if (step === 'agents') {
+      if (place.step !== 'agents') onCorrect({ scope: scopeKey, step: 'agents' })
+      pickAgent(next)
+    } else onPlace({ scope: scopeKey, step: 'agents' }, undefined, () => pickAgent(next))
   }
   /* Another scope keeps the step (the phone's own page included), and asks
      about every card that holds unsent text, as the new scope's walk is not
@@ -622,12 +637,6 @@ export function TeamSync({
     flushWalkInput()
     setPrompt(null)
     onPlace({ scope: key, step: meeting.shows ? step : place.step }, [...cards.keys()])
-  }
-  const pick = (id: string) => {
-    if (agents.some((u) => u.id === id)) {
-      setOpenAgents((s) => new Set(s).add(id))
-      go('agents')
-    } else go(id)
   }
   const close = () => {
     flushWalkInput()
@@ -682,6 +691,45 @@ export function TeamSync({
   const last = idx >= steps.length - 1
   // the scope the menu names: none where the page asks to choose
   const named = meeting.state !== 'choose' && meeting.state !== 'unavailable'
+
+  const controls = (
+    <>
+      <SyncScopeMenu scope={scope} named={named} onPick={pickScope} inBar={inBar} />
+      <span
+        data-sync-today
+        className={cn(
+          'whitespace-nowrap text-sm',
+          inBar ? 'pr-1.5 pl-[3px] text-text-2' : 'text-text-3',
+        )}
+      >
+        {P.WEEKDAYS[today.getDay()].slice(0, 3)} {P.fmtDate(today)}
+      </span>
+      {meeting.shows && (
+        <>
+          {inBar ? <span className="workspace-bar-divider" /> : <div className="flex-1" />}
+          <WalkRail
+            people={[...humans, ...agents]}
+            current={picked?.id ?? step}
+            inBar={inBar}
+            allDone={allDone}
+            onPick={go}
+            className={cn(mobile && 'w-full flex-nowrap justify-start overflow-x-auto p-0.5')}
+          />
+        </>
+      )}
+    </>
+  )
+  const navigation = meeting.shows && (
+    <WalkNavigation
+      inBar={inBar}
+      reviewed={reviewed.count(walked)}
+      total={meeting.counted ? walked.length : 0}
+      atStart={idx <= 0}
+      last={last}
+      onPrev={() => go(steps[Math.max(0, idx - 1)])}
+      onNext={() => (last ? close() : go(steps[idx + 1]))}
+    />
+  )
 
   let body: ReactNode
   // with no project of the home organization to see, no step has anything
@@ -784,45 +832,14 @@ export function TeamSync({
       <div className="[padding:0_20px_40px] [display:flex] [flex-direction:column]">
         <section className="overview-section">
           <div className="overview-section-body [&>.qivo-empty-state]:slide-in-from-bottom-1">
-            <div className="mb-6 flex flex-wrap items-center gap-3">
-              <SyncScopeMenu scope={scope} named={named} onPick={pickScope} />
-              <span data-sync-today className="whitespace-nowrap text-sm text-text-3">
-                {P.WEEKDAYS[today.getDay()].slice(0, 3)} {P.fmtDate(today)}
-              </span>
-              <div className="flex-1" />
-              <WalkRail
-                people={meeting.shows ? [...humans, ...agents] : []}
-                gapAt={humans.length}
-                isCurrent={(id) =>
-                  id === step || (step === 'agents' && agents.some((u) => u.id === id))
-                }
-                allDone={allDone}
-                onPick={pick}
-                label={(name) => `Open ${name}'s page`}
-                className={cn(
-                  mobile &&
-                    'w-full [flex-wrap:nowrap] [justify-content:flex-start] overflow-x-auto p-0.5',
-                )}
-                lead={
-                  meeting.shows ? (
-                    <Button
-                      type="button"
-                      variant="unstyled"
-                      data-sync-jump="team"
-                      onClick={() => go('team')}
-                      title="Team"
-                      aria-label="Team opening"
-                      aria-current={step === 'team' ? 'true' : undefined}
-                      className="mr-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-sm border-none bg-transparent p-0 aria-[current=true]:shadow-[0_0_0_2px_var(--primary)]"
-                    >
-                      <span className="grid size-7 place-items-center rounded-[5px] border border-border bg-surface-1">
-                        <Icon name="people" size={15} color="var(--text-2)" />
-                      </span>
-                    </Button>
-                  ) : undefined
-                }
-              />
-            </div>
+            {inBar ? (
+              <WorkspaceBar kind="sync">
+                {controls}
+                {navigation}
+              </WorkspaceBar>
+            ) : (
+              <div className="mb-6 flex flex-wrap items-center gap-3">{controls}</div>
+            )}
             {!noProject && (
               <>
                 <StaleNote
@@ -840,18 +857,9 @@ export function TeamSync({
                 {marksCutLine(marksCut)}
               </p>
             )}
-            {meeting.shows && (
+            {!inBar && meeting.shows && (
               <div className="mt-6 flex items-center gap-2 border-t border-border pt-4">
-                {/* no total while tasks the answer names have not arrived:
-                    a total of 0 shows none */}
-                <WalkFooter
-                  reviewed={reviewed.count(walked)}
-                  total={meeting.counted ? walked.length : 0}
-                  atStart={idx <= 0}
-                  last={last}
-                  onPrev={() => go(steps[Math.max(0, idx - 1)])}
-                  onNext={() => (last ? close() : go(steps[idx + 1]))}
-                />
+                {navigation}
               </div>
             )}
           </div>

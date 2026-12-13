@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { getFunctionName } from 'convex/server'
-import { act, useState } from 'react'
+import { Activity, act, useLayoutEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
@@ -119,7 +119,7 @@ type Calls = {
 async function open(
   prepare: (snap: Snapshot) => void,
   place: (snap: Snapshot) => SyncPlace,
-  options: Parameters<typeof loadBoard>[2] = {},
+  options: Parameters<typeof loadBoard>[2] & { desktop?: boolean; leave?: () => boolean } = {},
   setup: (board: Awaited<ReturnType<typeof loadBoard>>) => void | Promise<void> = () => {},
 ) {
   const board = await loadBoard(network, prepare, options)
@@ -127,14 +127,20 @@ async function open(
   const { TeamSync } = await import('./TeamSync')
   const calls: Calls = { places: [], opened: [], shown: [], boards: [] }
   const first = place(board.snapshot)
+  let followStep: (step: string) => void
   function Page() {
     const [at, setAt] = useState(first)
+    useLayoutEffect(() => {
+      followStep = (step) => setAt((was) => ({ ...was, step }))
+    }, [])
     return (
       <TeamSync
         place={at}
-        onPlace={(next, closes) => {
+        onPlace={(next, closes, onPlaced) => {
           calls.places.push({ next, closes })
+          if (options.leave?.() === false) return
           setAt(next)
+          onPlaced?.()
         }}
         onCorrect={setAt}
         onClose={() => {}}
@@ -145,9 +151,29 @@ async function open(
       />
     )
   }
-  await board.renderView(root, () => <Page />)
+  const { WorkspaceShell } = await import('../components/WorkspaceShell')
+  const show = (active: boolean) =>
+    board.renderView(root, () =>
+      options.desktop ? (
+        <Activity mode={active ? 'visible' : 'hidden'}>
+          <WorkspaceShell header={null}>
+            <Page />
+          </WorkspaceShell>
+        </Activity>
+      ) : (
+        <Page />
+      ),
+    )
+  await show(true)
   await settle()
-  return { board, calls, P: board.P, snapshot: board.snapshot }
+  return {
+    board,
+    calls,
+    P: board.P,
+    snapshot: board.snapshot,
+    show,
+    followStep: (step: string) => act(async () => followStep(step)),
+  }
 }
 
 /** A few turns for the store's paint timer and React. */
@@ -806,6 +832,147 @@ describe('a card only the agenda brings', () => {
 })
 
 describe("a person's page and the agents'", () => {
+  const desktopMeeting = (
+    humans: string[],
+    agents: string[] = [],
+    step = 'team',
+    leave?: () => boolean,
+  ) =>
+    open(
+      (snap) => {
+        const names = [...humans, ...agents]
+        names.forEach((name, i) => {
+          snap.profiles.push({
+            ...snap.profiles[0],
+            id: name,
+            name,
+            kind: i < humans.length ? 'person' : 'agent',
+            auth_user_id: undefined,
+          })
+          snap.issues.push({ ...taskRow(snap, `t${i}`, 'todo', i + 1), assignee_id: name })
+        })
+      },
+      (snap) => ({ scope: `project:${meta(snap)}`, step }),
+      { desktop: true, leave },
+    )
+  const bar = () => document.querySelector('[data-workspace-bar="sync"]')
+  const more = () => bar()?.querySelector<HTMLElement>('[data-sync-more]')
+  const portrait = (id: string) => bar()?.querySelector<HTMLElement>(`[data-sync-jump="${id}"]`)
+  const current = () =>
+    bar()?.querySelector('[aria-current="true"]')?.getAttribute('data-sync-jump')
+
+  it('keeps a person or agent picked from the desktop menu visible and the displaced person reachable', async () => {
+    await desktopMeeting(['Ada', 'Ben', 'Cam', 'Dan', 'Eve', 'Fin'], ['Atlas', 'Nova'])
+    const menu = () => document.querySelector('[role="dialog"][aria-label="More participants"]')
+    expect(more()?.textContent).toBe('+3')
+    await click(more())
+    expect(menu()?.textContent).toContain('Fin')
+    await click(menu()?.querySelector('[data-sync-jump="Fin"]'))
+    expect(page()?.querySelector<HTMLElement>('[data-sync-person]')?.dataset.syncPerson).toBe('Fin')
+    expect(current()).toBe('Fin')
+    await click(more())
+    expect(menu()?.textContent).toContain('Eve')
+    await click(menu()?.querySelector('[data-sync-jump="Nova"]'))
+    expect(
+      page()?.querySelector('[data-sync-agent-toggle="Nova"]')?.getAttribute('aria-expanded'),
+    ).toBe('true')
+    expect(current()).toBe('Nova')
+    await click(bar()?.querySelector('[data-sync-prev]'))
+    expect(current()).toBe('Fin')
+    await click(bar()?.querySelector('[data-sync-next]'))
+    expect(page()?.querySelector('[data-sync-agents]')).not.toBeNull()
+    expect(current()).toBeUndefined()
+  })
+
+  it('opens the shared Agents step with Next and scrolls to each portrait pick, including repeats', async () => {
+    await desktopMeeting(['Ada'], ['Atlas', 'Nova'], 'Ada')
+    await click(bar()?.querySelector('[data-sync-next]'))
+    expect(current()).toBeUndefined()
+    const atlas = page()?.querySelector('[data-sync-agent="Atlas"]')
+    const nova = page()?.querySelector('[data-sync-agent="Nova"]')
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    await click(portrait('Atlas'))
+    await click(portrait('Nova'))
+    await click(portrait('Nova'))
+    expect(scroll.mock.contexts).toEqual([atlas, nova, nova])
+    expect(current()).toBe('Nova')
+    const expanded = page()?.querySelectorAll('[data-sync-agent-toggle][aria-expanded="true"]')
+    expect(expanded).toHaveLength(2)
+  })
+
+  it('keeps a portrait pick made on an agent link while the meeting is stale', async () => {
+    const { board, followStep } = await desktopMeeting(['Ada'], ['Atlas', 'Nova'])
+    board.server.sync.fail = new Error('offline')
+    await board.answer()
+    await settle()
+    await followStep('Atlas')
+    expect(state()).toBe('stale')
+    expect(page()?.querySelector('[data-sync-agents]')).not.toBeNull()
+    await click(portrait('Nova'))
+    expect(current()).toBe('Nova')
+    board.server.sync.fail = undefined
+    await board.answer()
+    await settle()
+    expect(state()).toBe('ok')
+    expect(current()).toBe('Nova')
+  })
+
+  it('keeps the reading position on return until the agent is picked again', async () => {
+    const { show } = await desktopMeeting(['Ada'], ['Atlas'])
+    await click(portrait('Atlas'))
+    const agent = page()?.querySelector('[data-sync-agent="Atlas"]')
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    await show(false)
+    await show(true)
+    expect(current()).toBe('Atlas')
+    expect(scroll.mock.contexts).toEqual([])
+    await click(portrait('Atlas'))
+    expect(scroll.mock.contexts).toEqual([agent])
+  })
+
+  it('leaves the selected portrait in place when a move is cancelled', async () => {
+    const { calls } = await desktopMeeting(['Ada'], ['Atlas'], 'agents', () => false)
+    await click(portrait('Atlas'))
+    expect(current()).toBe('Atlas')
+    await click(bar()?.querySelector('[data-sync-prev]'))
+    expect(calls.places.at(-1)?.next.step).toBe('Ada')
+    expect(current()).toBe('Atlas')
+  })
+
+  it('opens another scope at the top without carrying over the selected agent', async () => {
+    const { calls } = await desktopMeeting(['Ada'], ['Atlas'])
+    await click(portrait('Atlas'))
+    expect(current()).toBe('Atlas')
+    await click(bar()?.querySelector('[data-sync-scope-trigger]'))
+    const top = vi.spyOn(Element.prototype, 'scrollTo')
+    await click(document.querySelector('[data-sync-scope-choice="all"]'))
+    await settle()
+    expect(calls.places.at(-1)?.next.scope).toBe('all')
+    expect(page()?.querySelector('[data-sync-agents]')).not.toBeNull()
+    expect(current()).toBeUndefined()
+    expect(top.mock.contexts).toContain(page())
+  })
+
+  it('keeps keyboard focus on the desktop bar when a new participant pushes a portrait into More', async () => {
+    const { board, snapshot } = await desktopMeeting(['Ben', 'Cam', 'Dan', 'Eve', 'Zoe'])
+    await act(async () => portrait('Zoe')?.focus())
+    snapshot.issues.push(taskRow(snapshot, 'new', 'todo', 6))
+    await board.answer()
+    await settle()
+    expect(portrait('Zoe')).toBeNull()
+    expect(document.activeElement).toBe(more())
+  })
+
+  it('returns keyboard focus to the last portrait when the desktop More button disappears', async () => {
+    const { board, snapshot } = await desktopMeeting(['Ada', 'Ben', 'Cam', 'Dan', 'Eve', 'Fin'])
+    await act(async () => more()?.focus())
+    snapshot.issues.shift()
+    await board.answer()
+    await settle()
+    expect(more()).toBeNull()
+    expect(document.activeElement).toBe(portrait('Fin'))
+  })
+
   it(
     "reads Done since from the agenda's stamp, not the people part's",
     async () => {

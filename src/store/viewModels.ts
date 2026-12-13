@@ -2,9 +2,11 @@
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '../../convex/_generated/api'
 import type { ArchivedPageRow } from '../../convex/lib/archivedTasks'
-import { messageLine } from '../../convex/lib/inbox'
+import { inboxSearchText, messageLine } from '../../convex/lib/inbox'
 import { LIMITS } from '../../convex/lib/limits'
 import { reviewerOwns, taskOwnerId } from '../../convex/lib/review'
+import { matchesAllWords } from '../../convex/lib/search'
+import { issueKey } from '../../convex/lib/taskRefs'
 import type { PersonFaceRow } from '../../convex/model/peopleSettings'
 import type { NavByIdRow } from '../../convex/model/projectNavReads'
 import type { PersonRow } from '../../convex/model/projectSettings'
@@ -503,6 +505,7 @@ export const inboxMarkKey = (org: string, task: string) => `${org}:${task}`
     (`snoozedUntil`, null), for the row whose cutoff was `through` at the
     press. `settled` says the server accepted the write. */
 export type InboxMark = {
+  revision?: string
   through: number
   read?: boolean
   removed?: true
@@ -526,46 +529,57 @@ export const shapeInboxRow = (row: InboxPageRow) => ({
   project: { id: row.project.id, name: row.project.name },
   parent: row.parent === null ? null : { id: row.parent.id, name: row.parent.name },
   line: messageLine(row.latest, row.latest.actor_name),
+  latest: row.latest,
   kind: row.latest.kind,
   kinds: row.kinds,
   ts: Date.parse(row.sort_at),
+  latestTs: Date.parse(row.latest_at),
   unreadCount: row.unread_count,
   count: row.count,
   dropped: row.dropped,
   read: row.unread_count === 0,
   snoozedUntil: row.snoozed_until === null ? null : Date.parse(row.snoozed_until),
   through: row.through,
+  revision: row.revision,
 })
 export type InboxRowVM = ReturnType<typeof shapeInboxRow>
 
-/**
- * Inbox row `row` as `mark` says while the person's write waits for the
- * page to answer it, or null for a row it hides. A mark counts only while
- * the row's cutoff is the mark's, so news that arrived after the press
- * shows as the server keeps it. A read mark turns the row read, and hides
- * it under Unread only (`unreadOnly`); an unread mark, a snooze and its
- * end turn it unread, as the server leaves every message of the item
- * unread; a snooze hides it without Show snoozed (`showSnoozed`); a
- * removed mark hides it.
- */
-export function markedRow(
-  row: InboxRowVM,
-  mark: InboxMark | undefined,
-  shown: { unreadOnly: boolean; showSnoozed: boolean },
-): InboxRowVM | null {
-  if (mark === undefined || mark.through !== row.through) return row
+/** A read leaves only the newest message. A cached hit may have matched
+    an older message that is gone, including its author's name. */
+export function lastMessageMatches(row: InboxRowVM, search: string) {
+  return matchesAllWords(
+    inboxSearchText({
+      title: row.title,
+      key: issueKey(row.num),
+      line: row.line,
+      places: [row.parent?.name, row.project.name],
+      messages: [row.latest],
+    }),
+    search,
+  )
+}
+
+/** Keep filtered rows for later writes. Snoozing clears a previous wake,
+    so a row ordered by that wake needs a new page to place it. */
+export function markedRow(row: InboxRowVM, mark: InboxMark): InboxRowVM | null {
+  if (mark.through !== row.through) return row
+  if (mark.revision !== undefined && mark.revision !== row.revision) return row
   if (mark.removed) return null
+  if (mark.settled && mark.snoozedUntil && row.ts !== row.latestTs) return null
   let next = row
-  if (mark.read === true) next = { ...next, read: true, unreadCount: 0 }
-  if (mark.read === false || mark.snoozedUntil !== undefined)
-    next = { ...next, read: false, unreadCount: Math.max(next.count, 1) }
+  if (mark.read === true) {
+    next = { ...next, read: true, unreadCount: 0 }
+    if (mark.settled) next = { ...next, count: 1, kinds: [row.kind], dropped: 0 }
+  }
+  if (mark.read === false || mark.snoozedUntil !== undefined) {
+    const reopened = next.unreadCount < next.count ? next.latest.dropped : 0
+    next = { ...next, read: false, unreadCount: next.count, dropped: next.dropped + reopened }
+  }
   if (mark.snoozedUntil !== undefined)
     next = {
       ...next,
       snoozedUntil: mark.snoozedUntil === null ? null : Date.parse(mark.snoozedUntil),
     }
-  if (shown.unreadOnly && next.read) return null
-  if (!shown.showSnoozed && next.snoozedUntil !== null) return null
   return next
 }
 

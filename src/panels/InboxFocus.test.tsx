@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { getFunctionName } from 'convex/server'
 import { act, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -6,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { MOBILE_QUERY } from '../lib/useMobile'
 import { plannerFixture, type Snapshot, underProgram } from '../store/plannerFixture.setup'
+import { Appearance } from '../views/appearanceStandIn.setup'
 
 /* Where keyboard focus goes in the Inbox when a row leaves the list: after
    the pane's Archive or delete window takes its task away, after a row's
@@ -123,8 +125,10 @@ async function openInbox(
   await store.initStore()
   const handle = (n: number) => store.P.openTask(uuids[n], store.P.homeOrg, null)
   const { Inbox } = await import('./Inbox')
+  const appearance = await import('../lib/appearanceContext')
   const { NewProjectModal } = await import('./Modals')
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
+  const { WorkspaceShell } = await import('../components/WorkspaceShell')
   const { KeptView } = await import('../components/KeptView')
   onClose = vi.fn<() => void>()
   onExit = vi.fn<() => void>()
@@ -166,7 +170,13 @@ async function openInbox(
     )
   }
   await act(async () =>
-    root.render(<TooltipProvider>{kept ? <KeptHost /> : <InboxHost />}</TooltipProvider>),
+    root.render(
+      <TooltipProvider>
+        <Appearance context={appearance}>
+          <WorkspaceShell header={null}>{kept ? <KeptHost /> : <InboxHost />}</WorkspaceShell>
+        </Appearance>
+      </TooltipProvider>,
+    ),
   )
   return uuids
 }
@@ -355,6 +365,7 @@ describe('Inbox focus when a row leaves', { timeout: 20_000 }, () => {
   })
 
   it('gives focus to the first row still listed after the row menu removes all read', async () => {
+    onPhone()
     const uuids = await openInbox(3, null, [0])
     network.mutation.mockImplementation(async (ref) => {
       if (getFunctionName(ref) !== 'messages:removeRead') return null
@@ -399,6 +410,7 @@ describe('Inbox focus when a row leaves', { timeout: 20_000 }, () => {
   }
 
   it('gives focus back to the toolbar button once its refused action ends', async () => {
+    onPhone()
     await openInbox(3)
     const button = await markAllReadFromToolbar((held) => held.refuse(new Error('offline')))
     expect(button?.disabled).toBe(false)
@@ -406,6 +418,7 @@ describe('Inbox focus when a row leaves', { timeout: 20_000 }, () => {
   })
 
   it('gives focus to the first row after the toolbar button stays disabled', async () => {
+    onPhone()
     const uuids = await openInbox(3)
     const button = await markAllReadFromToolbar((held) => {
       // the summary answers before the batch does, with nothing unread
@@ -473,7 +486,8 @@ const progress = () => document.querySelector<HTMLElement>('[data-inbox-progress
 const sentMarks = () =>
   network.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'messages:markAllRead')
 
-describe('Inbox bulk actions that take more than one round', { timeout: 20_000 }, () => {
+describe('Phone Inbox bulk actions that take more than one round', { timeout: 20_000 }, () => {
+  beforeEach(onPhone)
   it('asks first, sends nothing on Cancel and gives focus back to the button', async () => {
     await openInbox(3)
     reach = 'many'
@@ -649,8 +663,9 @@ describe('Inbox bulk actions that take more than one round', { timeout: 20_000 }
       open = resolve
     })
     await press(markAllButton())
-    const search = document.querySelector<HTMLInputElement>('[data-inbox-search]')
-    await act(async () => search?.focus())
+    const search = document.createElement('input')
+    document.body.append(search)
+    await act(async () => search.focus())
     await act(async () => open())
     await settle()
     expect(notice()).toBeNull()
@@ -798,15 +813,19 @@ describe("The Inbox's task when the screen's width crosses a phone's", { timeout
     expect(inert(copy)).toBe(false)
   })
 
-  it("makes the list's open Filter inert and gives Back focus as the pane becomes the phone's window", async () => {
+  it("closes the desktop actions menu and gives Back focus as the pane becomes the phone's window", async () => {
     resizableScreen(false)
     await openInbox(2, 0)
-    await press(document.querySelector<HTMLElement>('[data-inbox-filter]'))
-    const unread = menuItem('Unread only')
-    await act(async () => unread?.focus())
+    await press(document.querySelector<HTMLElement>('[data-inbox-actions]'))
+    const removeAction = document.querySelector<HTMLButtonElement>(
+      '[data-displayed-action="remove"]',
+    )
+    await act(async () => vi.waitFor(() => expect(removeAction?.disabled).toBe(false)))
+    await act(async () => removeAction?.focus())
+    expect(document.activeElement).toBe(removeAction)
     await resize(true)
     expect(document.activeElement).toBe(back())
-    expect(inert(unread)).toBe(true)
+    expect(removeAction?.isConnected).toBe(false)
   })
 
   it("keeps the Lead picker of New project above the pane usable and focused as the pane becomes the phone's window", async () => {

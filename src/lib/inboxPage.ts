@@ -19,8 +19,12 @@ export type InboxPageRow = InboxPageAnswer['rows'][number]
 /** A kind of message, as the kind filter names it. */
 export type InboxKind = InboxPageRow['kinds'][number]
 
-/** What the Inbox list is filtered by: the order, Unread only, Show
-    snoozed, the kinds and the settled search text, '' for none. */
+export const KIND_LABELS: Record<InboxKind, string> = {
+  mention: 'Mentions',
+  comment: 'Comment',
+  change: 'Changes',
+}
+
 export type InboxFilters = {
   order: 'newest' | 'oldest'
   unreadOnly: boolean

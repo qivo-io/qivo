@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import type { TiptapEditorHTMLElement } from '@tiptap/core'
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
@@ -11,6 +12,7 @@ import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
 import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, type Snapshot, underProgram } from './store/plannerFixture.setup'
 import { queryProjectNav } from './store/projectNavStandIn.setup'
+import { Appearance } from './views/appearanceStandIn.setup'
 
 /* A task picked in Search while the Board shows, and a task an Inbox row
    or the Inbox pane's Task actions open with Open task in board, on App
@@ -250,10 +252,13 @@ describe("an Inbox row's Open task in board", { timeout: 30_000 }, () => {
     const { syncStatus } = await import('./lib/syncStatus')
     syncStatus.setSocket({ connected: true, everConnected: true })
     const { default: App } = await import('./App')
+    const appearance = await import('./lib/appearanceContext')
     await act(async () =>
       root.render(
         <TooltipProvider>
-          <App />
+          <Appearance context={appearance}>
+            <App />
+          </Appearance>
         </TooltipProvider>,
       ),
     )
@@ -339,10 +344,13 @@ describe("the Inbox pane's Open task in board", { timeout: 30_000 }, () => {
     const { syncStatus } = await import('./lib/syncStatus')
     syncStatus.setSocket({ connected: true, everConnected: true })
     const { default: App } = await import('./App')
+    const appearance = await import('./lib/appearanceContext')
     await act(async () =>
       root.render(
         <TooltipProvider>
-          <App />
+          <Appearance context={appearance}>
+            <App />
+          </Appearance>
         </TooltipProvider>,
       ),
     )
@@ -517,10 +525,13 @@ async function twoOrganizations({ homeFile, homeRead }: { homeFile: boolean; hom
   const { syncStatus } = await import('./lib/syncStatus')
   syncStatus.setSocket({ connected: true, everConnected: true })
   const { default: App } = await import('./App')
+  const appearance = await import('./lib/appearanceContext')
   await act(async () =>
     root.render(
       <TooltipProvider>
-        <App />
+        <Appearance context={appearance}>
+          <App />
+        </Appearance>
       </TooltipProvider>,
     ),
   )
