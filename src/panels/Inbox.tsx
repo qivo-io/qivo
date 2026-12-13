@@ -437,10 +437,7 @@ function usePageScroll(starts: readonly (string | null)[]) {
   return list
 }
 
-function useInboxRows(
-  { rows, current }: { rows: readonly InboxPageRow[]; current: boolean },
-  { unreadOnly, showSnoozed }: Pick<InboxFilters, 'unreadOnly' | 'showSnoozed'>,
-) {
+function useInboxRows({ rows, current }: { rows: readonly InboxPageRow[]; current: boolean }) {
   const marks = P.inboxMarks
   const shaped = useMemo(() => rows.map(shapeInboxRow), [rows])
   const [saved, setSaved] = useState<{
@@ -451,7 +448,7 @@ function useInboxRows(
   const apply = (row: InboxRowVM, settledOnly: boolean) => {
     const mark = marks.get(row.key)
     if (!mark || (current && mark.settled) || (settledOnly && !mark.settled)) return row
-    return markedRow(row, mark, { unreadOnly, showSnoozed }) ?? []
+    return markedRow(row, mark) ?? []
   }
   useLayoutEffect(() => {
     if (!current && base.some((row) => marks.get(row.key)?.settled))
@@ -557,11 +554,11 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     () => toggleRef.current,
   )
   const marks = P.inboxMarks
-  const main = useInboxRows(page, filters)
-  const rows = noKinds ? [] : main
-  const sleeping = useInboxRows(reminders, { unreadOnly: false, showSnoozed: true }).filter(
-    (row) => row.snoozedUntil !== null,
-  )
+  const main = useInboxRows(page)
+  const rows = noKinds
+    ? []
+    : main.filter((row) => (!unreadOnly || !row.read) && (showSnoozed || row.snoozedUntil === null))
+  const sleeping = useInboxRows(reminders).filter((row) => row.snoozedUntil !== null)
   const reminderCount = reminders.hasPrevious
     ? `Page ${reminders.starts.length}`
     : !reminders.answer

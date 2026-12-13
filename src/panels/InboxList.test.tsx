@@ -926,6 +926,29 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     expect(store.P.inboxBulk?.done).toBe(3)
   })
 
+  it('returns an unsnoozed row to the main list when only its refresh failed', async () => {
+    await openInbox(() => {
+      project('work', 'Work')
+      group(1, 'work', { message: { read_at: minute(-1) } })
+    })
+    await press(button('[data-inbox-snoozed]'))
+    await until(() => expect(titles()).toEqual(['Task 1']))
+    await setVisibility('hidden')
+    await act(async () => double.live?.forceInbox('failedMain', 'inbox:page'))
+    await setVisibility('visible')
+    expect(fold()?.dataset.inboxPageEnd).toBe('failed')
+    await rowMenu(key('task-a-0001'))
+    await press(document.querySelector('[data-msg-snooze-go]'))
+    await until(() => expect(row('task-a-0001')?.closest('[data-snoozed-list]')).toBeTruthy())
+    expect(titles()).toEqual(['Task 1'])
+    await rowMenu(key('task-a-0001'))
+    await press(document.querySelector('[data-msg-menu-unsnooze]'))
+    await until(() => expect(titles()).toEqual(['Task 1']))
+    expect(row('task-a-0001')?.closest('.inbox-list-scroll')).toBeTruthy()
+    expect(row('task-a-0001')?.hasAttribute('data-unread')).toBe(true)
+    expect(fold()?.dataset.inboxPageEnd).toBe('failed')
+  })
+
   it('keeps current rows and actions up to date if only Snoozed fails to refresh', async () => {
     await openInbox(() => {
       project('work', 'Work')

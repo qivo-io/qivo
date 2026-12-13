@@ -540,22 +540,10 @@ export const shapeInboxRow = (row: InboxPageRow) => ({
 })
 export type InboxRowVM = ReturnType<typeof shapeInboxRow>
 
-/**
- * Inbox row `row` as `mark` says while the person's write waits for the
- * page to answer it, or null for a row it hides. A mark counts only while
- * the row's cutoff is the mark's, so news that arrived after the press
- * shows as the server keeps it. A read mark turns the row read, and hides
- * it under Unread only (`unreadOnly`); an unread mark, a snooze and its
- * end turn it unread, as the server leaves every message of the item
- * unread; a snooze hides it without Show snoozed (`showSnoozed`); a
- * removed mark hides it.
- */
-export function markedRow(
-  row: InboxRowVM,
-  mark: InboxMark | undefined,
-  shown: { unreadOnly: boolean; showSnoozed: boolean },
-): InboxRowVM | null {
-  if (mark === undefined || mark.through !== row.through) return row
+/** Only removal drops a cached row. A later write can make a filtered
+    row visible again before the page refreshes. */
+export function markedRow(row: InboxRowVM, mark: InboxMark): InboxRowVM | null {
+  if (mark.through !== row.through) return row
   if (mark.revision !== undefined && mark.revision !== row.revision) return row
   if (mark.removed) return null
   let next = row
@@ -567,8 +555,6 @@ export function markedRow(
       ...next,
       snoozedUntil: mark.snoozedUntil === null ? null : Date.parse(mark.snoozedUntil),
     }
-  if (shown.unreadOnly && next.read) return null
-  if (!shown.showSnoozed && next.snoozedUntil !== null) return null
   return next
 }
 
