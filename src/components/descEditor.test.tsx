@@ -733,21 +733,51 @@ it('preserves both words after a grouped delete starting in a previous item', as
   expect(editorRef.current!.getText()).toBe(before)
 })
 
-it('recovers the copied end after undoing a join with the previous item and a backspace', async () => {
-  const before = '- Intro\n- Alpha\n- Beta'
+it.each([
+  { length: 1, remaining: 'Bta' },
+  { length: 3, remaining: 'B' },
+])(
+  'recovers the copy after undoing a join with the previous item and deleting $length letters',
+  async ({ length, remaining }) => {
+    const before = '- Intro\n- Alpha\n- Beta'
+    const editor = await open(before)
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    const pasteCopy = copy(editor)
+    await select(editor, 'Intro', 'Alpha', 1, 2)
+    await act(async () => {
+      editor.view.dispatch(editor.state.tr.deleteSelection().setTime(1000))
+      const { from } = editor.state.selection
+      editor.view.dispatch(editor.state.tr.delete(from, from + 1).setTime(1001))
+      const start = paragraphStart(editor, 'Beta') + 1
+      editor.commands.setTextSelection({ from: start, to: start + length })
+      editor.view.dispatch(editor.state.tr.deleteSelection().setTime(2000))
+    })
+    expect(editorRef.current!.getText()).toBe(`- Iha\n- ${remaining}`)
+    await act(async () => {
+      editor.commands.undo()
+      editor.commands.undo()
+    })
+    expect(editorRef.current!.getText()).toBe(before)
+    await select(editor, 'Alpha', 'Beta', 2, 2)
+    await act(async () => pasteCopy())
+    expect(editorRef.current!.getText()).toBe(before)
+  },
+)
+
+it('keeps the original copy when Undo restores matching words in later items', async () => {
+  const before = '- Alpha\n- Beta\n- Project Alpha\n- Best'
   const editor = await open(before)
   await select(editor, 'Alpha', 'Beta', 2, 2)
   const pasteCopy = copy(editor)
-  await select(editor, 'Intro', 'Alpha', 1, 2)
+  await select(editor, 'Alpha', 'Alpha', 2, 3)
   await act(async () => {
-    editor.view.dispatch(editor.state.tr.deleteSelection().setTime(1000))
-    const { from } = editor.state.selection
-    editor.view.dispatch(editor.state.tr.delete(from, from + 1).setTime(1001))
-    const end = paragraphStart(editor, 'Beta') + 2
-    editor.commands.setTextSelection(end)
-    editor.view.dispatch(editor.state.tr.delete(end - 1, end).setTime(2000))
+    editor.commands.deleteSelection()
   })
-  expect(editorRef.current!.getText()).toBe('- Iha\n- Bta')
+  await select(editor, 'Alha', 'Best', 2, 2)
+  await act(async () => {
+    editor.view.dispatch(closeHistory(editor.state.tr.deleteSelection()))
+  })
+  expect(editorRef.current!.getText()).toBe('- Alst')
   await act(async () => {
     editor.commands.undo()
     editor.commands.undo()

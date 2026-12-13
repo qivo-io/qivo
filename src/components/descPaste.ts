@@ -61,7 +61,6 @@ type ListCopy = {
   slice: Slice
   firstBlockTail: number
   beforeDelete?: number
-  rightDeleted?: boolean
 }
 
 function sameListRange(doc: PMNode, from: number, to: number, slice: Slice) {
@@ -79,20 +78,18 @@ export const listCopyState: StateField<ListCopy | null> = {
     if (!copy || !tr.docChanged) return copy
     const savedFrom = isHistoryTransaction(tr) ? copy.beforeDelete : undefined
     const left = tr.mapping.mapResult(copy.from, savedFrom === undefined ? 1 : -1)
-    const restoreEnd = savedFrom !== undefined && copy.rightDeleted
-    const right = tr.mapping.mapResult(copy.to, restoreEnd ? 1 : -1)
+    const right = tr.mapping.mapResult(copy.to, savedFrom === undefined ? -1 : 1)
     const from = Math.min(left.pos, right.pos)
     const to = Math.max(left.pos, right.pos)
     if (savedFrom !== undefined) {
-      // Undo can restore the end before the start. A grouped deletion
-      // may have moved the saved start into the preceding paragraph.
-      const starts = [to - copy.slice.size]
-      if (restoreEnd && savedFrom >= 0 && savedFrom <= tr.doc.content.size)
-        starts.unshift(tr.doc.resolve(savedFrom).end() - copy.firstBlockTail)
-      for (const start of starts) {
+      // Grouped deletes can join the first copied paragraph to the one
+      // before it. Undo puts that paragraph after the restored break.
+      for (const pos of [savedFrom, tr.mapping.map(copy.from, 1)]) {
+        if (pos < 0 || pos > tr.doc.content.size) continue
+        const start = tr.doc.resolve(pos).end() - copy.firstBlockTail
         const end = start + copy.slice.size
         if (start < to && end > from && sameListRange(tr.doc, start, end, copy.slice))
-          return { ...copy, from: start, to: end, beforeDelete: undefined, rightDeleted: false }
+          return { ...copy, from: start, to: end, beforeDelete: undefined }
       }
     }
     if (from === copy.from && to === copy.to) return copy
@@ -100,7 +97,7 @@ export const listCopyState: StateField<ListCopy | null> = {
     if (left.deleted || right.deleted) beforeDelete ??= copy.from
     if (beforeDelete !== undefined && tr.getMeta('addToHistory') === false)
       beforeDelete += from - copy.from
-    return { ...copy, from, to, beforeDelete, rightDeleted: copy.rightDeleted || right.deleted }
+    return { ...copy, from, to, beforeDelete }
   },
 }
 
