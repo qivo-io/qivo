@@ -8,8 +8,9 @@ import { LIMITS } from '../../convex/lib/limits'
 import { ACCESS_CAPS } from '../lib/accessCaps'
 import { restoreFocus } from '../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
+import { usePickerPlacement } from '../lib/usePickerPlacement'
 import { type AccessChoices, type AccessLevel, P, type TeamAccessLevel } from '../store/planner'
-import { ChoiceEnd, PickerSearch } from './pickerParts'
+import { ChoiceEnd, PickerList, PickerSearch } from './pickerParts'
 import { ACCESS_WORDS, escapeClearsFirst } from './pickerWords'
 import { Avatar } from './qivo'
 import { usePeople } from './usePeople'
@@ -43,6 +44,8 @@ type KeptNames = {
 /* The levels the creator may be given, an organization admin's or a
    standard user's, as only they may create a project. */
 const CREATOR_LEVELS: readonly GrantLevel[] = ['user', 'viewer']
+
+const MAX_LIST_HEIGHT = 420
 
 /** The draft's checked teams and people, by id, in the order they were
     checked. */
@@ -88,6 +91,7 @@ export function ProjectAccessSelect({
   onUserChange: (id: string, level: AccessLevel | null) => void
 }) {
   const [open, setOpen] = useState(false)
+  const placement = usePickerPlacement(open, 12, MAX_LIST_HEIGHT)
   const [search, setSearch] = useState('')
   const [names, setNames] = useState<KeptNames>({ teams: new Map(), people: new Map() })
   // the Selected group's members, taken as the popover opens and as the
@@ -137,6 +141,7 @@ export function ProjectAccessSelect({
     >
       <PopoverTrigger asChild>
         <Button
+          ref={placement.trigger}
           type="button"
           data-new-project-access
           data-field-trigger
@@ -154,9 +159,10 @@ export function ProjectAccessSelect({
         data-new-project-access-popup
         aria-label="Select project teams and users"
         align="start"
-        sideOffset={6}
-        collisionPadding={12}
-        className="z-[120] flex max-h-[min(420px,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg bg-surface-1 p-0 shadow-pop"
+        side={placement.side}
+        sideOffset={placement.sideOffset}
+        collisionPadding={placement.collisionPadding}
+        className="z-[120] flex max-h-[min(420px,var(--popover-available-height))] w-[calc(var(--radix-popover-trigger-width)/var(--app-scale,1))] max-w-[calc(100vw-24px)] flex-col overflow-y-auto overscroll-contain rounded-lg bg-surface-1 p-0 shadow-pop"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           document.querySelector<HTMLInputElement>('[data-project-access-search]')?.focus()
@@ -371,7 +377,7 @@ function AccessChoiceList({
           probe="data-project-access-search"
         />
       </div>
-      <div className="min-h-0 overflow-y-auto overscroll-contain p-1">
+      <PickerList className="overflow-y-auto p-1">
         {selected && (
           <fieldset
             className="mb-1 min-w-0 border-0 border-b border-solid border-b-border p-0 pb-1"
@@ -447,7 +453,7 @@ function AccessChoiceList({
           moreHook="data-new-project-access-more"
           onMore={more}
         />
-      </div>
+      </PickerList>
     </>
   )
 }

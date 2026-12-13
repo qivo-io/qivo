@@ -97,7 +97,7 @@ export function SnapshotNotice() {
             !reloadOnly && (
               <div
                 id={detailsId}
-                className="mt-2 max-h-[min(160px,25dvh)] overflow-y-auto rounded-sm bg-surface-3 px-2 py-1.5 font-mono text-xs leading-normal whitespace-pre-wrap text-text-2 [overflow-wrap:anywhere]"
+                className="mt-2 max-h-[min(160px,25dvh/var(--app-scale,1))] overflow-y-auto rounded-sm bg-surface-3 px-2 py-1.5 font-mono text-xs leading-normal whitespace-pre-wrap text-text-2 [overflow-wrap:anywhere]"
               >
                 {trouble.detail}
               </div>

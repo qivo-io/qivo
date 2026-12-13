@@ -169,7 +169,7 @@ at its own lower edge or at the window's, until its end is in view.
 
 The main views share the same width, even when a project has no sub-projects
 or a sub-project has no tasks. Settings keeps its own width across all its
-pages. In windows narrower than 1,400 pixels, all Canvas choices use the
+pages. In windows narrower than 1,120 pixels, all Canvas choices use the
 [phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone).
 
 The settings page shows a preview of the chosen image, the small copy Qivo

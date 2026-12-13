@@ -101,6 +101,7 @@ import {
 import { useMobile } from '../lib/useMobile'
 import { P } from '../store/planner'
 import { duplicateNameTags, type TaggableProject } from '../store/viewModels'
+import { PickerList } from './pickerParts'
 import { foreignOrg } from './projectNavRows'
 import { Icon, Popover } from './qivo'
 
@@ -756,12 +757,12 @@ export function ProjectPickerPanel({
           )}
         </div>
       )}
-      <div
+      <PickerList
         id={`${id}-list`}
         data-project-picker-list=""
         className={cn(
           'flex min-h-0 flex-col gap-px overflow-y-auto overscroll-contain p-1',
-          fill ? 'flex-1' : 'max-h-[min(360px,55vh)]',
+          fill ? 'flex-1' : 'max-h-[min(360px,55vh/var(--app-scale,1))]',
         )}
       >
         {fixed.map(rowView)}
@@ -815,7 +816,7 @@ export function ProjectPickerPanel({
             if (main.phase !== 'more') main.more()
           }}
         />
-      </div>
+      </PickerList>
     </div>
   )
 }
@@ -860,6 +861,7 @@ export function ProjectPicker({
   const text = busyLabel ?? pickLabel(panel.pick, orgName, none)
   return (
     <Popover
+      picker
       width={width}
       // a phone keeps its 16 px gutters whatever the trigger's place
       collisionPadding={16}

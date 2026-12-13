@@ -7,7 +7,6 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../../components/ui/tooltip'
-import { MOBILE_QUERY } from '../../lib/useMobile'
 import { plannerFixture, type Snapshot } from '../../store/plannerFixture.setup'
 import {
   type ForcedProjectLists,
@@ -1125,27 +1124,17 @@ describe('Archived projects', () => {
     )
   })
 
-  it('puts the text of every archived row on a line of its own over its buttons on a phone', async () => {
-    // the phone rules of styles/mobile-settings.css, which the page reads
-    // inside the settings page's scroller
+  it('puts the text of every archived row on a line of its own over its buttons on a phone', async ({
+    onTestFinished,
+  }) => {
     const style = document.createElement('style')
     style.textContent = readFileSync(join(__dirname, '../../styles/mobile-settings.css'), 'utf8')
     document.head.append(style)
-    const phoneRules = [...(style.sheet?.cssRules ?? [])]
-      .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule)
-      .filter((rule) => rule.media.mediaText === MOBILE_QUERY)
-      .flatMap((rule) => [...rule.cssRules])
-      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
-      .filter((rule) => /\[data-(archived|restore)/.test(rule.selectorText))
-    style.remove()
-    /** The phone value of `property` on `el`: the last of these rules that
-        matches it and sets it, as they share one specificity. */
-    const phone = (el: Element, property: string) =>
-      phoneRules
-        .filter((r) => el.matches(r.selectorText))
-        .map((r) => r.style.getPropertyValue(property))
-        .filter(Boolean)
-        .at(-1)
+    document.documentElement.setAttribute('data-phone', '')
+    onTestFinished(() => {
+      document.documentElement.removeAttribute('data-phone')
+      style.remove()
+    })
     container.className = 'settings-content-scroll'
     await archived()
     await type(find('[data-archived-projects-search]'), 'old')
@@ -1154,13 +1143,15 @@ describe('Archived projects', () => {
     // a hit beneath an archived project and a top-level entry alike: the
     // text takes the whole line and the buttons wrap below it
     for (const id of ['old-api', 'old']) {
-      expect(phone(line(id), 'flex-wrap'), id).toBe('wrap')
+      expect(getComputedStyle(line(id)).flexWrap, id).toBe('wrap')
       const textColumn = line(id).firstElementChild
-      expect(textColumn && phone(textColumn, 'flex-basis'), id).toBe('100%')
+      expect(textColumn && getComputedStyle(textColumn).flexBasis, id).toBe('100%')
     }
     expect(has('[data-archived-project="old"] [data-restore-project="old"]')).toBe(true)
     // the project's Restore wraps its label, which names the project
-    expect(phone(find('[data-restore-parent="old-api"]'), 'white-space')).toBe('normal')
+    expect(getComputedStyle(find('[data-restore-parent="old-api"]')).whiteSpace).toBe('normal')
+    document.documentElement.removeAttribute('data-phone')
+    expect(getComputedStyle(line('old')).flexWrap).not.toBe('wrap')
   })
 
   it('lists the home organization once the chosen one’s seat goes while it shows, and keeps a typed deletion reason to copy', async () => {

@@ -10,7 +10,7 @@ button ([Following tasks](./working-together.md#your-inbox)), permanent ID and a
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
 
-At 1,400 pixels and wider, the full task window leaves the same gap on
+In the desktop layout, the full task window leaves the same gap on
 all four sides. The discussion on the left expands to fill the available
 space. The details on the right keep their width. Use **Close** to return.
 In the desktop Inbox, the right pane shows only the discussion.
@@ -19,7 +19,8 @@ see the details too, or **Open task in board** in the menu to open the full
 window over the Board with the task's card behind it
 ([Your inbox](./working-together.md#your-inbox)).
 
-In narrower windows, tasks open in the phone layout, even in Inbox. Switch
+In the [phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone), tasks
+open as pages, even in Inbox. Switch
 between **Activity** and **Details** without losing unsent drafts.
 **Details** holds the description, properties, attachments and relationships.
 When there is enough height, **Activity** also shows Assignee and, on

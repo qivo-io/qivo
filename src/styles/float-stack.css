@@ -49,7 +49,7 @@
   flex-shrink: 0;
   box-sizing: border-box;
   width: calc(100% + 32px);
-  max-height: 50dvh;
+  max-height: calc(50dvh / var(--app-scale, 1));
   margin: 0 -16px calc(-1 * var(--float-room-below));
   padding: 0 16px var(--float-room-below);
   overflow-y: auto;
@@ -74,24 +74,14 @@
 /* Toasts are as wide as their text, up to half the window (their width
    before they joined the column). */
 .float-stack .planner-toast-host > * {
-  max-width: min(100%, 50vw);
+  max-width: min(100%, 50vw / var(--app-scale, 1));
 }
 .float-stack :is([data-app-update], [data-snapshot-notice]) {
   width: 100%;
   max-width: 512px;
   margin: 8px auto 0;
 }
-/* The landscape phone Roadmap covers the window while the workspace stays
-   mounted behind it, so the column keeps the window's axis there. The two
-   marks on <html> say a workspace shell or that Roadmap is mounted
-   (lib/rootMark), because an html:has() rule restyles the whole page on
-   every change. */
-@media (min-width: 1400px) {
-  html[data-workspace-shell]:not([data-landscape-roadmap]) .float-stack {
-    left: var(--sidebar-w);
-  }
-}
-/* That Roadmap is a phone's screen at any width, so it keeps a phone's
+/* The landscape Roadmap is a phone's screen at any width, so it keeps a phone's
    room below the column. */
 html[data-landscape-roadmap] .float-stack {
   --float-room-below: 16px;
@@ -110,8 +100,14 @@ html[data-landscape-roadmap] .float-stack {
   }
 }
 /* The workspace has a bottom navigation bar even in a wider window. */
-@media not all and (min-width: 1400px) {
-  html[data-workspace-shell] .float-stack {
-    padding-bottom: calc(76px + env(safe-area-inset-bottom));
-  }
+html[data-workspace-shell]:where([data-phone]) .float-stack {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+/* The landscape phone Roadmap covers the window while the workspace stays
+   mounted behind it, so the column keeps the window's axis there. The two
+   marks on <html> say a workspace shell or that Roadmap is mounted
+   (lib/rootMark), because an html:has() rule restyles the whole page on
+   every change. */
+html[data-workspace-shell]:not([data-landscape-roadmap]):where(:not([data-phone])) .float-stack {
+  left: var(--sidebar-w);
 }

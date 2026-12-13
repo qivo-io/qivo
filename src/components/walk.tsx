@@ -136,7 +136,7 @@ export function WalkRail({
           )}
         >
           {(close) => (
-            <div className="max-h-[min(320px,calc(var(--radix-popover-content-available-height)_-_12px))] overflow-y-auto overscroll-contain">
+            <div className="max-h-[min(320px,calc(var(--popover-available-height)_-_12px))] overflow-y-auto overscroll-contain">
               {more.map((u) => (
                 <MenuItem
                   key={u.id}

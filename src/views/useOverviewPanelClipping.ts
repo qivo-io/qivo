@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from 'react'
+import { appRect, appScale } from '@/lib/appScale'
 
 type PaintProperty = 'clip-path' | '--overview-panel-clip'
 type ClipStyle = { original: string; priority: string; applied: string }
@@ -68,7 +69,8 @@ export function useOverviewPanelClipping(enabled: boolean) {
 
     const update = () => {
       frame = 0
-      const paneRect = pane.getBoundingClientRect()
+      const scale = appScale()
+      const paneRect = appRect(pane, scale)
       const viewportTop = paneRect.top + pane.clientTop
       const viewportBottom = viewportTop + pane.clientHeight
       const updates: ClipUpdate[] = []
@@ -78,9 +80,9 @@ export function useOverviewPanelClipping(enabled: boolean) {
         const foot = panel.querySelector<HTMLElement>(':scope > .overview-section-foot')
         if (!body || !foot) continue
 
-        const panelRect = panel.getBoundingClientRect()
-        const bodyRect = body.getBoundingClientRect()
-        const footRect = foot.getBoundingClientRect()
+        const panelRect = appRect(panel, scale)
+        const bodyRect = appRect(body, scale)
+        const footRect = appRect(foot, scale)
         const bottom = Math.min(panelRect.bottom, footRect.bottom, viewportBottom)
         const visible = bottom > Math.max(panelRect.top, viewportTop)
         const panelClip = Math.max(0, panelRect.bottom - Math.max(panelRect.top, bottom))

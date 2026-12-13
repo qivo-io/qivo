@@ -35,6 +35,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { appScale } from '@/lib/appScale'
 import { questionOpen } from '@/lib/discardQuestion'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { LandscapeContext, landscapeBottomAnchor } from '@/lib/landscape'
@@ -42,6 +43,7 @@ import { type StaticControls, useStaticControls } from '@/lib/liveControls'
 import { followed, type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { hasTooltip } from '@/lib/passEscapeOn'
 import { useMenuBackLayer } from '@/lib/useMobile'
+import { usePickerPlacement } from '@/lib/usePickerPlacement'
 import { usePopoverShown } from '@/lib/usePopoverShown'
 import { cn } from '@/lib/utils'
 import { useViewHidden } from '@/lib/viewHidden'
@@ -268,10 +270,8 @@ function ProjectNameOf({ id, withOwner }: { id: string | null | undefined; withO
   const place = P.projectPlace(id, !!withOwner)
   return place ? <ProjectName {...place} /> : null
 }
-/* Button-anchored portal with a transparent backdrop. It consumes outside
-   clicks and the first Escape so dismissal cannot also close a parent modal.
-   Portaling avoids transformed/scrolling ancestors; the backdrop stops wheel
-   scrolling and resize closes the menu to preserve trigger alignment.
+/* Button-anchored portal. A picker keeps its search and choices together
+   on the roomier side of the button as the visible viewport changes.
    wrapStyle controls the measured trigger box; flex rows may need display:flex
    and flexShrink:0. With backLayer the open menu holds a phone Back entry,
    and close(then) closes it before a callback changes the page.
@@ -296,6 +296,7 @@ type PopoverProps = {
   onEscapeKeyDown?: (event: KeyboardEvent) => void
   modal?: boolean
   collisionPadding?: number
+  picker?: boolean
   label?: string
 }
 
@@ -410,11 +411,13 @@ function LivePopover({
   backLayer = false,
   onEscapeKeyDown,
   modal = false,
+  picker = false,
   collisionPadding,
   label,
 }: PopoverProps) {
   const [open, setOpen] = useState(false)
   const shown = usePopoverShown()
+  const placement = usePickerPlacement(open && picker, collisionPadding)
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
   return (
     <ShadcnPopover
@@ -423,14 +426,18 @@ function LivePopover({
       onOpenChange={(next) => (next ? setOpen(true) : close())}
     >
       <div style={wrapStyle} data-popover-wrap data-popover-shown={shown.shown || undefined}>
-        <PopoverTrigger asChild>{button(() => undefined, open)}</PopoverTrigger>
+        <PopoverTrigger asChild ref={picker ? placement.trigger : undefined}>
+          {button(() => undefined, open)}
+        </PopoverTrigger>
       </div>
       <PopoverContent
         ref={shown.content}
         align={align === 'right' ? 'end' : 'start'}
-        sideOffset={6}
-        collisionPadding={collisionPadding}
+        side={placement.side}
+        sideOffset={placement.sideOffset}
+        collisionPadding={picker ? placement.collisionPadding : collisionPadding}
         aria-label={label}
+        data-picker-popover={picker || undefined}
         className="z-[120] rounded-lg p-1 shadow-pop"
         style={{ width }}
         onEscapeKeyDown={onEscapeKeyDown}
@@ -782,10 +789,12 @@ function AnchoredPopLayer({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const landscape = useContext(LandscapeContext)
-  const viewportWidth = landscape?.width ?? window.innerWidth
-  const viewportHeight = landscape?.height ?? window.innerHeight
+  const scale = appScale()
+  const viewportWidth = landscape?.width ?? window.innerWidth / scale
+  const viewportHeight = landscape?.height ?? window.innerHeight / scale
   const popupWidth = landscape ? Math.min(width, Math.max(0, viewportWidth - 20)) : width
-  const anchor = landscape ? landscape.toLocal(x, y) : { x, y }
+  const toLocal = landscape?.toLocal ?? ((x: number, y: number) => ({ x: x / scale, y: y / scale }))
+  const anchor = toLocal(x, y)
   // No hidden-until-measured state: the pop must be focusable while mount
   // effects run (autoFocus and friends fire before the reposition flushes),
   // and the layout effect below corrects the position before first paint.
@@ -811,7 +820,7 @@ function AnchoredPopLayer({
       const box = atPointer ? null : openerBox.current
       const ys = box
         ? [box.left, box.right].flatMap((px) =>
-            [box.top, box.bottom].map((py) => (landscape ? landscape.toLocal(px, py).y : py)),
+            [box.top, box.bottom].map((py) => toLocal(px, py).y),
           )
         : []
       // as far above the opener as it would have stood below it
@@ -1363,7 +1372,7 @@ function DateCtl({
           setPop({
             ...(landscape
               ? landscapeBottomAnchor(r, landscape)
-              : { x: r.left + r.width / 2, y: r.bottom - 4 }),
+              : { x: r.left + r.width / 2, y: r.bottom - 4 * appScale() }),
             opener: e.currentTarget,
           })
         }}

@@ -5,7 +5,7 @@
   grid-template-rows: auto auto minmax(0, 1fr);
   width: 100%;
   max-width: calc(var(--sidebar-w) + var(--workspace-content-max));
-  height: 100dvh;
+  height: calc(100dvh / var(--app-scale, 1));
   margin-inline: auto;
   overflow: hidden;
 }
@@ -19,6 +19,10 @@
   grid-row: 2;
   min-width: 0;
   min-height: 12px;
+}
+:where(:root[data-phone]) .workspace-toolbar {
+  grid-column: 1;
+  grid-row: 3;
 }
 .settings-shell > .workspace-toolbar {
   min-height: 24px;
@@ -94,7 +98,7 @@
   font-size: var(--fs-sm);
   font-weight: 600;
 }
-@media (min-width: 1400px) {
+:where(:root:not([data-phone])) {
   .planner-shell > .workspace-toolbar {
     --toolbar-height: calc(12px + 44px + var(--panel-gap));
     height: var(--toolbar-height);
@@ -178,7 +182,7 @@
     padding-bottom: var(--workspace-bottom-gap);
   }
 }
-@media not all and (min-width: 1400px) {
+:where(:root[data-phone]) {
   /* A non-overlay scrollbar fits inside the right inset of a full-width phone page. */
   .planner-shell
     :is(.mobile-task-list, .mobile-roadmap-agenda, [data-project-directory], .overview-view) {
@@ -210,10 +214,6 @@
   .workspace-header {
     grid-column: 1;
     grid-row: 2;
-  }
-  .workspace-toolbar {
-    grid-column: 1;
-    grid-row: 3;
   }
   .workspace-shell > main {
     grid-column: 1;

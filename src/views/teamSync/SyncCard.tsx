@@ -465,7 +465,7 @@ function MentionPeople({
         data-sync-mention-list=""
         data-picker-state={list.phase}
         aria-busy={list.phase === 'first' || list.phase === 'more' || undefined}
-        className="flex max-h-[min(232px,40dvh)] flex-col overflow-y-auto"
+        className="flex max-h-[min(232px,40dvh/var(--app-scale,1))] flex-col overflow-y-auto"
       >
         {who && row(who, true)}
         {rows.map((person) => row(person, false))}
@@ -708,7 +708,7 @@ export function MentionCtl({
           value={text}
           onChange={(e) => setText(e.target.value)}
           wrapperClassName="mb-2"
-          className="max-h-[min(48dvh,260px)] min-h-0 resize-none overflow-y-auto bg-surface-1 text-sm"
+          className="max-h-[min(48dvh/var(--app-scale,1),260px)] min-h-0 resize-none overflow-y-auto bg-surface-1 text-sm"
         />
         {line && (
           <p role="status" data-sync-mention-line="" className="mb-2 text-sm text-text-2">

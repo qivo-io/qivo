@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { DESKTOP_QUERY } from './appScale'
 import { type BackLayer, closeLayer, finishLayer, openLayer } from './pageHistory'
 
-export const DESKTOP_QUERY = '(min-width: 1400px)'
 export const MOBILE_QUERY = `not all and ${DESKTOP_QUERY}`
 
 /* One media query list for the phone breakpoint, and one listener on it,

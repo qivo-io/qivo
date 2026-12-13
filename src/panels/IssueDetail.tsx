@@ -49,6 +49,7 @@ import {
   UnreadDivider,
 } from '../components/qivo'
 import { ViewBoundary } from '../components/ViewBoundary'
+import { appRect, appScale } from '../lib/appScale'
 import { fmtSize, useWindowDropGuard } from '../lib/attachments'
 import { copyText } from '../lib/clipboard'
 import { DELAY_MARK, DELAY_UNKNOWN } from '../lib/delay'
@@ -429,12 +430,12 @@ function FocusWindow({
       data-modal-shell
       data-focus-window={name}
       onMouseDown={onClose}
-      className="[position:fixed] [inset:0] [z-index:100] [display:grid] [place-items:start_center] [padding:8vh_6vw]"
+      className="[position:fixed] [inset:0] [z-index:100] [display:grid] [place-items:start_center] [padding:calc(8vh/var(--app-scale,1))_calc(6vw/var(--app-scale,1))]"
     >
       <div
         data-issue-design="alignment"
         data-floating-surface
-        className="animate-in fade-in zoom-in-95 [width:980px] [max-width:88vw] [height:84vh] [display:flex] [flex-direction:column] [background:var(--background)] [border:1px_solid_var(--border)] [border-radius:var(--r-lg)] [box-shadow:var(--qivo-shadow-pop)] [overflow:hidden]"
+        className="animate-in fade-in zoom-in-95 [width:980px] [max-width:calc(88vw/var(--app-scale,1))] [height:calc(84vh/var(--app-scale,1))] [display:flex] [flex-direction:column] [background:var(--background)] [border:1px_solid_var(--border)] [border-radius:var(--r-lg)] [box-shadow:var(--qivo-shadow-pop)] [overflow:hidden]"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <UnsentScopeContext.Provider value={scope}>{children}</UnsentScopeContext.Provider>
@@ -739,23 +740,6 @@ function AttachmentsSection({
       )}
     </section>
   )
-}
-
-function useNarrow() {
-  const [narrow, setNarrow] = useStateID(
-    () =>
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(max-width: 1150px)').matches,
-  )
-  useEffectID(() => {
-    if (typeof window.matchMedia !== 'function') return
-    const mq = window.matchMedia('(max-width: 1150px)')
-    const h = () => setNarrow(mq.matches)
-    mq.addEventListener('change', h)
-    return () => mq.removeEventListener('change', h)
-  }, [])
-  return narrow
 }
 
 /* Spine node glyph per activity verb — only verbs the store actually logs
@@ -1223,7 +1207,7 @@ function TaskGone({
           <p
             ref={reasonRef}
             id={reasonId}
-            className="max-h-[min(12rem,30dvh)] w-full overflow-y-auto rounded-md border border-border bg-surface-1 px-2.5 py-2 whitespace-pre-wrap break-words text-text-1 select-text"
+            className="max-h-[min(12rem,30dvh/var(--app-scale,1))] w-full overflow-y-auto rounded-md border border-border bg-surface-1 px-2.5 py-2 whitespace-pre-wrap break-words text-text-1 select-text"
           >
             {unusedReason}
           </p>
@@ -1379,8 +1363,8 @@ function scrollerOf(el: Element): Element {
    description opens above it, does not count. */
 function topInScroller(el: Element): number {
   const scroller = scrollerOf(el)
-  const top = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top
-  return el.getBoundingClientRect().top - top
+  const top = scroller === document.scrollingElement ? 0 : appRect(scroller).top
+  return appRect(el).top - top
 }
 
 const DETAILS_ROW = '.task-field, [data-related-task], [data-task-description]'
@@ -1798,8 +1782,6 @@ function IssueDetail({
     onClose()
   }
   const [editingComment, setEditingComment] = useStateID<string | null>(null) // comment id being edited in place
-  const winNarrow = useNarrow()
-  const narrow = (!embedded || mobile) && winNarrow
   const descRef = useRefID<DescEditorHandle>(null)
   const composerRef = useRefID<DescEditorHandle>(null)
   const bodyRef = useRefID<HTMLDivElement>(null) // details card scroll body
@@ -1863,7 +1845,7 @@ function IssueDetail({
     const el = ref.current
     const head = el?.firstElementChild ? el.firstElementChild : el
     if (!head) {
-      set({ x: window.innerWidth / 2, y: 140 })
+      set({ x: window.innerWidth / 2, y: 140 * appScale() })
       return
     }
     // A heading scrolled partly out of a long panel: bring it on screen
@@ -1874,7 +1856,8 @@ function IssueDetail({
     head.scrollIntoView({ block: 'nearest', behavior: 'instant' })
     requestAnimationFrame(() => {
       const r = head.getBoundingClientRect()
-      set({ x: r.left + width / 2, y: r.bottom - 4, opener: head })
+      const scale = appScale()
+      set({ x: r.left + (width * scale) / 2, y: r.bottom - 4 * scale, opener: head })
     })
   }
   /* Puts the window's own state back as it is when a task opens in it: no
@@ -2950,14 +2933,14 @@ function IssueDetail({
   // thread without it, so scrolling while it loaded is kept as well.
   const pending = earlierFrom.current
   if (pending?.row?.isConnected && earlier !== 'loading') {
-    pending.top = pending.row.getBoundingClientRect().top
+    pending.top = appRect(pending.row).top
   }
   useLayoutEffectID(() => {
     const pressed = earlierFrom.current
     if (!pressed || earlier === 'loading') return
     earlierFrom.current = null
     if (pressed.row?.isConnected) {
-      const shift = pressed.row.getBoundingClientRect().top - pressed.top
+      const shift = appRect(pressed.row).top - pressed.top
       if (shift !== 0) scrollerOf(pressed.row).scrollTop += shift
     }
     const active = document.activeElement
@@ -2995,14 +2978,14 @@ function IssueDetail({
   }
   const newerPending = newerFrom.current
   if (newerPending?.row?.isConnected && newer !== 'loading') {
-    newerPending.top = newerPending.row.getBoundingClientRect().top
+    newerPending.top = appRect(newerPending.row).top
   }
   useLayoutEffectID(() => {
     const pressed = newerFrom.current
     if (!pressed || newer === 'loading') return
     newerFrom.current = null
     if (pressed.row?.isConnected) {
-      const shift = pressed.row.getBoundingClientRect().top - pressed.top
+      const shift = appRect(pressed.row).top - pressed.top
       if (shift !== 0) scrollerOf(pressed.row).scrollTop += shift
     }
     const active = document.activeElement
@@ -3125,7 +3108,7 @@ function IssueDetail({
     // reading scrollHeight now would use the pre-append height.
     setTimeout(() => {
       const el = actScrollRef.current
-      if (narrow && focus !== 'activity') {
+      if (mobile && focus !== 'activity') {
         el?.querySelector('[data-composer]')?.scrollIntoView({ block: 'nearest' })
       } else if (el) el.scrollTop = el.scrollHeight
     }, 0)
@@ -3148,9 +3131,7 @@ function IssueDetail({
       ? {
           maxHeight: mobile
             ? Math.max(180, Math.min(400, mobileViewport.height * 0.55))
-            : narrow
-              ? '22vh'
-              : '32vh',
+            : 'calc(32vh / var(--app-scale, 1))',
         }
       : { flex: 1, minHeight: 0 }
     return answerEditorOn && (editingDescription || descriptionTooLong) ? (
@@ -3359,7 +3340,7 @@ function IssueDetail({
           </span>
           <div className="[flex:1] [min-width:0]">
             <div
-              className="descfield descfield-capped max-h-[26vh]"
+              className="descfield descfield-capped max-h-[calc(26vh/var(--app-scale,1))]"
               onClick={(e) => {
                 if (e.target === e.currentTarget && composerRef.current) composerRef.current.focus()
               }}
@@ -3727,7 +3708,7 @@ function IssueDetail({
         className={cn(
           embedded
             ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
-            : 'fixed inset-0 z-[60] grid items-start justify-items-center overflow-y-auto p-[4vh]',
+            : 'fixed inset-0 z-[60] grid items-start justify-items-center overflow-y-auto p-[calc(4vh/var(--app-scale,1))]',
           // Override the mobile stylesheet's inset so the measured visual
           // viewport, including its keyboard offset, determines the frame.
           mobile && '!bottom-auto',
@@ -3788,9 +3769,7 @@ function IssueDetail({
           aria-busy={windowRefreshing ? true : undefined}
           aria-label="Task"
           data-issue-design="alignment"
-          data-issue-layout={
-            mobile ? 'mobile' : embedded ? 'embedded' : narrow ? 'stacked' : 'columns'
-          }
+          data-issue-layout={mobile ? 'mobile' : embedded ? 'embedded' : 'columns'}
           data-mobile-task={mobile ? '' : undefined}
           data-mobile-task-compact={compact ? '' : undefined}
           data-mobile-tab={mobile ? mobileTab : undefined}
@@ -3799,7 +3778,7 @@ function IssueDetail({
           className={`flex flex-col overflow-hidden bg-background !outline-none ${
             embedded
               ? 'min-h-0 min-w-0 flex-1 rounded-none border-0 shadow-none'
-              : 'min-w-0 w-full h-[92vh] rounded-xl border border-border shadow-pop'
+              : 'min-w-0 w-full h-[calc(92vh/var(--app-scale,1))] rounded-xl border border-border shadow-pop'
           }`}
           onClick={embedded ? undefined : (e) => e.stopPropagation()}
           style={
@@ -4041,11 +4020,8 @@ function IssueDetail({
 
               <div
                 ref={contentRef}
-                className={`task-body flex min-h-0 flex-1 ${narrow ? 'flex-col' : 'flex-row'}`}
+                className={`task-body flex min-h-0 flex-1 ${mobile ? 'flex-col' : 'flex-row'}`}
               >
-                {/* No rule between the columns and none under this one when they
-                stack (deviation #65) — what parts them is the 20px of padding
-                each side already carries, doubled across the seam. */}
                 <div
                   data-discussion-card
                   className="min-w-0 min-h-0 flex flex-1 flex-col overflow-hidden"

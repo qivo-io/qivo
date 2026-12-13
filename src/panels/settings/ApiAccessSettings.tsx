@@ -27,6 +27,7 @@ import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../../convex/lib/limits'
 import { LimitedInput } from '../../components/LimitedField'
+import { PickerList } from '../../components/pickerParts'
 import { Avatar, Icon, MenuItem, Popover, Seg } from '../../components/qivo'
 import { PageTitle } from '../../components/settingsPage'
 import { usePeople } from '../../components/usePeople'
@@ -720,6 +721,7 @@ function PersonFilter({
     chosen === null ? 'Everyone' : `${name ?? 'Chosen account'}${chosen.id === me ? ' (you)' : ''}`
   return (
     <Popover
+      picker
       width={260}
       onEscapeKeyDown={(event) => {
         // Escape clears the people search first (PersonChoices), and closes
@@ -807,7 +809,7 @@ function PersonChoices({
         }}
         className="h-control text-sm"
       />
-      <div className="max-h-[280px] overflow-y-auto">
+      <PickerList className="max-h-[280px] overflow-y-auto">
         <MenuItem active={chosen === null} onClick={() => onPick(null)}>
           Everyone
         </MenuItem>
@@ -878,7 +880,7 @@ function PersonChoices({
         ) : end === 'none' ? (
           <p className="px-2 py-1 text-sm text-text-2">No people match.</p>
         ) : null}
-      </div>
+      </PickerList>
     </div>
   )
 }

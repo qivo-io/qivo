@@ -460,7 +460,10 @@ export const mentionSuggestion: Omit<
         command = props.command
         reset()
         update(props.query)
-        unmount = props.mount(el)
+        const positioner = document.createElement('div')
+        positioner.className = 'mention-positioner'
+        positioner.append(el)
+        unmount = props.mount(positioner)
         // a picture that arrives while the popup is open shows without a
         // keystroke: each store change builds the rows again when one of
         // their pictures changed

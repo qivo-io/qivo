@@ -36,7 +36,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { navCursors, navTags, seedNavRow } from '@/components/projectNavRows'
 import { Icon, Popover } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
-import { Command, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
+import { Command, CommandInput, CommandItem } from '@/components/ui/command'
 import { DropdownChevron } from '@/components/ui/select'
 import { useProjects } from '@/components/useProjects'
 import { TEAM_CAPS } from '@/lib/accessCaps'
@@ -57,7 +57,7 @@ import type {
   NavProject,
   NavSearch,
 } from '../../../convex/model/projectNavReads'
-import { CommandChoiceEnd } from '../../components/pickerParts'
+import { CommandChoiceEnd, PickerCommandList } from '../../components/pickerParts'
 import {
   type ChoiceWords,
   ESCAPE_CLEARS,
@@ -159,6 +159,7 @@ export function SyncScopeMenu({
       )}
     >
       <Popover
+        picker
         width={260}
         align="left"
         backLayer
@@ -351,7 +352,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
           if (event.key === 'Escape' && text !== '') setText('')
         }}
       />
-      <CommandList className="max-h-72">
+      <PickerCommandList className="max-h-72">
         {showAll && (
           <CommandItem
             value={ALL}
@@ -413,7 +414,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
           list={projectList}
           words={SCOPE_PROJECT_WORDS}
         />
-      </CommandList>
+      </PickerCommandList>
     </Command>
   )
 }

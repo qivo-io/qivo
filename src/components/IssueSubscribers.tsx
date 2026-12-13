@@ -213,7 +213,7 @@ export function IssueSubscribers({
         align="end"
         sideOffset={6}
         collisionPadding={12}
-        className="z-[120] flex max-h-[min(420px,var(--radix-popover-content-available-height))] w-72 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg border-border p-1 shadow-pop"
+        className="z-[120] flex max-h-[min(420px,var(--popover-available-height))] w-72 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg border-border p-1 shadow-pop"
         onPointerDownOutside={(event) => {
           // Keep the transparent backdrop through the whole click, like
           // AnchoredPop. It consumes dismissal before the task scrim can.

@@ -23,7 +23,7 @@ import { LimitedInput, LimitedTextarea } from '../components/LimitedField'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
 import { LeadPicker } from '../components/ProjectAccessEditor'
 import { ProjectAccessSelect } from '../components/ProjectAccessSelect'
-import { ChoiceEnd, PickerSearch } from '../components/pickerParts'
+import { ChoiceEnd, PickerList, PickerSearch } from '../components/pickerParts'
 import { type ChoiceWords, escapeClearsFirst, TARGET_WORDS } from '../components/pickerWords'
 import { Avatar, DateSelect, Icon, MenuItem, Popover, ProjectName } from '../components/qivo'
 import { WAITS_FOR_SAVE } from '../components/rowElements'
@@ -208,7 +208,7 @@ function ModalShell({
         aria-describedby={undefined}
         overlayClassName="z-[100]"
         className={cn(
-          'top-[4vh] z-[101] flex max-h-[92vh] max-w-[94vw] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl bg-background p-0 shadow-pop',
+          'top-[4%] z-[101] flex max-h-[92%] max-w-[94%] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl bg-background p-0 shadow-pop',
           danger && 'border-[color-mix(in_oklab,var(--danger)_45%,var(--border))]',
         )}
         style={{ width: mobile ? '100%' : width }}
@@ -990,6 +990,7 @@ function ParentPicker({
   const label = loading ? 'Loading…' : (named ?? 'Choose a project…')
   return (
     <Popover
+      picker
       width={300}
       backLayer
       modal
@@ -1063,7 +1064,7 @@ function ParentChoiceList({
         label="Search projects"
         probe="data-new-subproject-parent-search"
       />
-      <div className="max-h-[280px] overflow-y-auto">
+      <PickerList className="max-h-[280px] overflow-y-auto">
         {list.rows.map((row) => {
           const tag = tags.get(row.id)
           return (
@@ -1079,7 +1080,7 @@ function ParentChoiceList({
           )
         })}
         <ChoiceEnd end={end} tooLong={tooLong} list={list} words={PARENT_WORDS} />
-      </div>
+      </PickerList>
     </div>
   )
 }
@@ -1663,6 +1664,7 @@ function ReassignPicker({
   useOrgPeople(change.orgId ?? P.homeOrg, [to?.id])
   return (
     <Popover
+      picker
       width={280}
       backLayer
       onEscapeKeyDown={(event) => {
@@ -1763,7 +1765,7 @@ function ReassignChoiceList({
         }}
         className="h-control text-sm"
       />
-      <div className="max-h-[280px] overflow-y-auto">
+      <PickerList className="max-h-[280px] overflow-y-auto">
         <MenuItem active={to === null} onClick={() => onPick(null)} data-reassign-choice="">
           Unassigned
         </MenuItem>
@@ -1821,7 +1823,7 @@ function ReassignChoiceList({
         ) : end === 'none' ? (
           <p className="px-2 py-1 text-sm text-text-2">No one matches.</p>
         ) : null}
-      </div>
+      </PickerList>
     </div>
   )
 }
@@ -2558,7 +2560,7 @@ function UnusedReason({
       <p
         ref={box}
         id={id}
-        className="max-h-[min(12rem,30dvh)] w-full overflow-y-auto rounded-md border border-border bg-surface-1 px-2.5 py-2 whitespace-pre-wrap break-words text-text-1 select-text"
+        className="max-h-[min(12rem,30dvh/var(--app-scale,1))] w-full overflow-y-auto rounded-md border border-border bg-surface-1 px-2.5 py-2 whitespace-pre-wrap break-words text-text-1 select-text"
       >
         {reason}
       </p>

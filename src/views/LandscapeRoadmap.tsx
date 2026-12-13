@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
+import { appScale } from '@/lib/appScale'
 import { LandscapeContext } from '@/lib/landscape'
 import { useRootMark } from '@/lib/rootMark'
 import { useHideOthers } from '@/lib/useHideOthers'
@@ -40,8 +41,9 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
   const closeRef = useRef(closeLayer)
   closeRef.current = closeLayer
   const rotated = narrow.matches && size.height > size.width
-  const width = rotated ? size.height : size.width
-  const height = rotated ? size.width : size.height
+  const scale = appScale()
+  const width = (rotated ? size.height : size.width) / scale
+  const height = (rotated ? size.width : size.height) / scale
 
   useEffect(() => {
     const resize = () => setSize({ width: innerWidth, height: innerHeight })
@@ -63,7 +65,8 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
         rotated,
         width,
         height,
-        toLocal: (x, y) => (rotated ? { x: y, y: size.width - x } : { x, y }),
+        toLocal: (x, y) =>
+          rotated ? { x: y / scale, y: (size.width - x) / scale } : { x: x / scale, y: y / scale },
       }}
     >
       <div
@@ -78,7 +81,7 @@ function LandscapeLayer({ children, title, onClose, planning }: LandscapeProps) 
             height,
             '--landscape-width': `${width}px`,
             '--landscape-height': `${height}px`,
-            transform: rotated ? `translateX(${size.width}px) rotate(90deg)` : 'none',
+            transform: rotated ? `translateX(${height}px) rotate(90deg)` : 'none',
           } as CSSProperties
         }
         onKeyDown={(event) => {

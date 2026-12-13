@@ -8,7 +8,7 @@ import {
   WAITS_FOR_SAVE,
 } from '@/components/rowElements'
 import { Button } from '@/components/ui/button'
-import { Command, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
+import { Command, CommandInput, CommandItem } from '@/components/ui/command'
 import { DropdownChevron } from '@/components/ui/select'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '@/lib/pagedList'
@@ -25,7 +25,7 @@ import {
 import { LIMITS } from '../../convex/lib/limits'
 import { nameKey } from '../../convex/lib/nameKey'
 import { allWordsMatcher } from '../../convex/lib/search'
-import { CommandChoiceEnd } from './pickerParts'
+import { CommandChoiceEnd, PickerCommandList } from './pickerParts'
 import { ESCAPE_CLEARS, escapeClearsFirst, OWNER_WORDS, REVIEWER_WORDS } from './pickerWords'
 import { personLabel, useOrgPeople, usePeople } from './usePeople'
 
@@ -318,7 +318,7 @@ export function OwnerPickList({
           if (event.key === 'Escape' && text !== '') setText('')
         }}
       />
-      <CommandList
+      <PickerCommandList
         className="max-h-60"
         onPointerMoveCapture={() => {
           moved.current = true
@@ -403,7 +403,7 @@ export function OwnerPickList({
           onMore={more}
           off={off}
         />
-      </CommandList>
+      </PickerCommandList>
     </Command>
   )
 }
@@ -447,6 +447,7 @@ export function OwnerField({
   const named = field === 'reviewer' ? 'Reviewer' : 'Assignee'
   return (
     <Popover
+      picker
       width={260}
       align="left"
       backLayer
@@ -595,6 +596,7 @@ export function AssigneeAvatar({
   return (
     <span {...OWNER_WRAP}>
       <Popover
+        picker
         width={260}
         align="right"
         backLayer={backLayer}

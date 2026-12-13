@@ -4,7 +4,7 @@
   display: contents;
 }
 
-@media not all and (min-width: 1400px) {
+:where(:root[data-phone]) {
   [data-mobile-task-frame] {
     position: fixed;
     inset: 0;
@@ -21,7 +21,7 @@
 
   /* Over a photo the task window supplies the glass. An opaque outer frame
      would hide the photograph before the window can sample it. */
-  html[data-appearance][data-background-state="ready"] [data-mobile-task-frame] {
+  &:is(html)[data-appearance][data-background-state="ready"] [data-mobile-task-frame] {
     background: transparent;
   }
 

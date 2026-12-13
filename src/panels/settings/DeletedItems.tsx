@@ -50,7 +50,7 @@ import { LimitedInput } from '../../components/LimitedField'
 import { PickChips, ProjectPicker } from '../../components/ProjectPicker'
 import { PageFold } from '../../components/pageFold'
 import { pagesState, useMoveFocus } from '../../components/pageMoves'
-import { ChoiceEnd, PickerSearch } from '../../components/pickerParts'
+import { ChoiceEnd, PickerList, PickerSearch } from '../../components/pickerParts'
 import { type ChoiceWords, escapeClearsFirst, heldLine } from '../../components/pickerWords'
 import { Icon, MenuItem, Popover, Seg, StatusDot } from '../../components/qivo'
 import { ACCESS_CAPS } from '../../lib/accessCaps'
@@ -1233,6 +1233,7 @@ function PeoplePicker({
     return <HoverTooltip content={why ?? undefined}>{trigger(() => undefined, false)}</HoverTooltip>
   return (
     <Popover
+      picker
       width={280}
       backLayer
       collisionPadding={16}
@@ -1296,7 +1297,7 @@ function PeopleChoices({
           data-deleted-people-fixed={row.id}
           onClick={() => onFixed(row.id)}
         >
-          {row.label}
+          <span className="min-w-0 whitespace-normal">{row.label}</span>
         </MenuItem>
       ))}
       <PickerSearch
@@ -1305,7 +1306,7 @@ function PeopleChoices({
         label="Search people"
         probe="data-deleted-people-search"
       />
-      <div className="max-h-[280px] overflow-y-auto">
+      <PickerList className="max-h-[280px] overflow-y-auto">
         {shown.map((person) => (
           <MenuItem
             key={person.id}
@@ -1336,7 +1337,7 @@ function PeopleChoices({
         ) : (
           <ChoiceEnd end={end} tooLong={tooLong} list={list} words={PEOPLE_WORDS} />
         )}
-      </div>
+      </PickerList>
     </div>
   )
 }

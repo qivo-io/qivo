@@ -211,7 +211,7 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
    above its first row, so the 3px focus ring shows whole at that edge.
    The scroll into view (lib/intoView.ts) and the browser's own focus
    scroll both keep the scroll padding. */
-@media (min-width: 1400px) {
+:where(:root:not([data-phone])) {
   :is(.planner-project-list, .settings-nav-scroll, .planner-navigation) {
     scroll-padding-top: 4px;
   }
@@ -223,10 +223,12 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
    phone on its side: the rail scrolls as a whole, also without a
    scrollbar, so the tree and Settings stay in reach, and a row the tree
    reveals scrolls into the rail's view too (components/SidebarProjects.tsx
-   intoTreeView). A short tree keeps its own height. A longer tree scrolls
-   within the space the rail's fixed rows leave it at 601px, so the rail
-   does not jump at the switch. */
-@media (max-height: 600px) {
+   intoTreeView). A short tree keeps its own height. A longer tree keeps
+   the space left at 601px, including the space of the Team sync button
+   and its padding or the organization control when those rows are
+   absent. While the 1400px desktop scales to fit,
+   the aspect ratio gives the same 600px limit in layout coordinates. */
+@media (max-height: 600px) and (min-aspect-ratio: 1400 / 600) {
   html[data-appearance] .planner-navigation {
     overflow-y: auto;
     scrollbar-width: none;
@@ -234,10 +236,20 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
   html[data-appearance] .planner-navigation::-webkit-scrollbar {
     display: none;
   }
+  html[data-appearance] .planner-navigation:not(:has([data-sync-nav])) {
+    --unused-sync-height: calc(var(--ctl-md) + 4px);
+  }
   html[data-appearance] .planner-project-list {
     flex-shrink: 0;
-    max-height: 120px;
+    max-height: calc(
+      var(--short-project-list-height, 120px) +
+      var(--unused-sync-height, 0px) +
+      var(--unused-org-height, 0px)
+    );
     overscroll-behavior: auto;
+  }
+  .planner-org:empty ~ .planner-project-list {
+    --unused-org-height: 32px;
   }
 }
 html[data-appearance] :is(.planner-topbar, .roadmap-view, [data-roadmap-toolbar], .settings-shell) {
@@ -373,7 +385,7 @@ html[data-appearance] .overview-section {
   padding: 20px;
   max-width: none;
 }
-@media not all and (min-width: 1400px) {
+:where(:root[data-phone]) {
   .planner-shell [data-view-switch] > [data-slot="toggle-group"] {
     flex-wrap: nowrap;
   }
@@ -381,11 +393,11 @@ html[data-appearance] .overview-section {
     padding-inline: 6px;
     gap: 4px;
   }
-  html[data-appearance] [data-view-switch] > * {
+  &:is(html)[data-appearance] [data-view-switch] > * {
     gap: 4px;
     padding-inline: 4px;
   }
-  html[data-appearance] .planner-mobile-navigation {
+  &:is(html)[data-appearance] .planner-mobile-navigation {
     margin: 8px 12px 0;
   }
 }

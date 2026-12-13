@@ -1,8 +1,8 @@
 import * as React from 'react'
 
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { DESKTOP_QUERY } from '@/lib/appScale'
 import { lastInputWasPointer } from '@/lib/focusVisibility'
-import { DESKTOP_QUERY } from '@/lib/useMobile'
 import { cn } from '@/lib/utils'
 
 /* Only the desktop rules in tokens.css give a select appearance base-select.
@@ -92,6 +92,7 @@ const NativeSelect = React.forwardRef<
       <select
         ref={select}
         data-slot="native-select"
+        data-customizable={labelled || undefined}
         data-size={size}
         className={cn(
           // The active look (focus, open list) is the one field rule in

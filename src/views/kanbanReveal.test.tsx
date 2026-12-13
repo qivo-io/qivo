@@ -100,6 +100,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  document.body.style.removeProperty('--app-scale')
   far = ''
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -141,6 +142,24 @@ const lanesOf = (count: number) => (snap: Snapshot) => {
 const lanes = lanesOf(10)
 
 describe('a jump to the Board', { timeout: BOARD_TEST_TIMEOUT * 2 }, () => {
+  it('centres an offscreen card in both directions on a scaled desktop', async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push(taskRow(snap, 'target', 'todo', 1))
+    })
+    await board.render(root)
+    const id = handleOf(board, 'target')
+    const pane = container.querySelector<HTMLElement>('[data-scroll]')!
+    const target = card(id)!.closest<HTMLElement>('.board-card')!
+    document.body.style.setProperty('--app-scale', '0.8')
+    vi.spyOn(pane, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(pane, 'scrollWidth', 'get').mockReturnValue(2000)
+    pane.getBoundingClientRect = () => new DOMRect(200, 80, 800, 640)
+    target.getBoundingClientRect = () => new DOMRect(1080, 880, 160, 80)
+    await board.reveal(id)
+    await run(() => scrolled.mock.calls.length > 0)
+    expect(scrolled).toHaveBeenCalledWith({ left: 700, top: 650, behavior: 'smooth' })
+  })
+
   it('scrolls a Team sync jump to task 900 in lane 9 into view and rings its card', async () => {
     const board = await loadBoard(network, lanes, { scope: 'plan' })
     await board.render(root)

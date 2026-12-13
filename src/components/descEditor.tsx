@@ -58,6 +58,7 @@ import { createPortal } from 'react-dom'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownChevron } from '@/components/ui/select'
+import { appScale } from '@/lib/appScale'
 import { closeOrAsk, currentQuestion } from '@/lib/discardQuestion'
 import { countText, limitSentence, nearLimit } from '@/lib/fieldLimits'
 import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
@@ -426,8 +427,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     const coords = view.coordsAtPos(linkAt.current)
     const viewing = editor.isActive('link')
     const h = !viewing && state.selection.empty ? 82 : 46
-    const x = Math.max(8, Math.min(coords.left, window.innerWidth - 254))
-    const y = Math.min(coords.bottom + 6, window.innerHeight - 8 - h)
+    const scale = appScale()
+    const x = Math.max(8, Math.min(coords.left / scale, window.innerWidth / scale - 254))
+    const y = Math.min(coords.bottom / scale + 6, window.innerHeight / scale - 8 - h)
     // the position the pop is placed from, not the caret of the moment: the
     // caret may move within a link while its pop stays where it opened
     const opened = openedFrom(view.dom, () => {
@@ -1091,7 +1093,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     }
     if (!n) return
     const over = box.getBoundingClientRect().bottom - n.getBoundingClientRect().bottom
-    if (over > 0) n.scrollBy(0, over + 8)
+    if (over > 0) n.scrollBy(0, over / appScale() + 8)
   }
   const keepFloorRef = useRef(keepFloorInView)
   keepFloorRef.current = keepFloorInView
@@ -1547,7 +1549,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                 aria-label="Text style"
                 align="start"
                 collisionPadding={8}
-                className="z-[120] flex max-h-[var(--radix-popover-content-available-height)] w-max flex-col overflow-y-auto p-1"
+                className="z-[120] flex max-h-[var(--popover-available-height)] w-max flex-col overflow-y-auto p-1"
                 onCloseAutoFocus={(event) => {
                   if (applyingStyle.current) event.preventDefault()
                   applyingStyle.current = false
