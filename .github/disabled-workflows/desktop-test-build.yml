@@ -1,11 +1,7 @@
 name: Desktop test build
 
-# Builds unsigned Windows and Linux desktop installers for testing. Run it by hand.
-# It never creates or changes a GitHub Release and builds no update feed into the
-# installers, so test installs never update themselves. It holds no signing
-# credentials, because it can build any ref, including code that is not reviewed.
-# Desktop installers are not published yet. Artifacts are kept for 7 days, the
-# repository's limit.
+# Never give this workflow signing credentials. The requested ref can contain
+# unreviewed code.
 on:
   workflow_dispatch:
     inputs:

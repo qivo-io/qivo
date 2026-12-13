@@ -2,8 +2,7 @@
 
 Work orchestration and capacity-aware planning for people and AI agents.
 Qivo includes boards, roadmaps, team sync, tasks, comments, file attachments,
-organization/project access controls, REST and MCP interfaces, and an Electron
-shell for Windows and Linux.
+organization/project access controls, and REST and MCP interfaces.
 
 - Hosted application: https://qivo.io/app
 - Public demo: https://demo.qivo.io
@@ -39,6 +38,10 @@ npm ci
 npm run desktop:install
 cp .env.example .env.local
 ```
+
+Desktop builds are paused. The desktop type checks and unit tests still
+require `npm run desktop:install`. Only the Electron packaging and downloader
+tests are paused.
 
 Fill the two `VITE_CONVEX_*` placeholders with your own development backend
 URLs. External contributors should provision their own Convex development
@@ -194,10 +197,9 @@ Setup, validation, failure handling and rollback are described in
 `docs/deployment.md` of the private qivo-internal repository. Never expose
 server secrets as `VITE_*`.
 
-Desktop packaging is described in [desktop/README.md](desktop/README.md).
-Desktop installers are not published yet. The manual **Desktop test build**
-workflow builds unsigned Windows and Linux test installers as workflow
-artifacts.
+The manual **Desktop test build** workflow is disabled. See
+[desktop/README.md](desktop/README.md) for the Windows and Linux packaging
+instructions to use when desktop builds resume.
 
 ## Contributing
 
