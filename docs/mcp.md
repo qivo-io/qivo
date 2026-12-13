@@ -3683,6 +3683,8 @@ before the underline or use an explicit link, as in
 `[Ref](https://example.org/ref)++API/SDK++`. An explicit link also
 distinguishes a final `++` in an address from the end of an underline,
 as in `++See [C++](https://example.org/c++) for details++`.
+In ordinary text, write `C\+\+` to keep both plus signs even when
+another pair follows in the same paragraph.
 To keep paired formatting characters in the address, use an explicit link
 such as `[Logs](https://logs.example/search?q=*timeout*)`.
 Outside code, `\<` in Markdown displays a literal `<`. Use inline code for

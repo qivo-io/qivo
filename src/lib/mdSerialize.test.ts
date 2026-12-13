@@ -320,6 +320,40 @@ describe('astToMd goldens', () => {
     expect(roundTrip('**`a**b`**')).toBe('**`a**b`**')
   })
 
+  it.each([
+    ['c', { t: 'mention', id: UUID, name: 'Maya Lindqvist' }],
+    ['g', { t: 'code', text: 'git status' }],
+    ['g', { t: 'text', text: '2026 plan' }],
+    ['c', { t: 'text', text: '(current version)' }],
+    ['libc', { t: 'strike', children: [{ t: 'text', text: 'old text' }] }],
+    ['Topic c', { t: 'text', text: 'see Appendix C' }],
+  ] satisfies [string, MdInline][])('keeps the underline after "%s" on %o', (text, child) => {
+    const children: MdInline[] = [
+      { t: 'text', text },
+      { t: 'underline', children: [child] },
+    ]
+    const blocks: MdBlock[] = [{ t: 'p', children }]
+    const saved = astToMd(blocks)
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
+  it('ends an underline on a single letter before other formatted spans', () => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'underline', children: [{ t: 'text', text: 'see Appendix C' }] },
+          { t: 'bold', children: [{ t: 'text', text: 'draft' }] },
+          { t: 'underline', children: [{ t: 'text', text: '(current version)' }] },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
   it('serializes bare autolinks as explicit links', () => {
     expect(roundTrip('see https://a.io/x, ok')).toBe('see [https://a.io/x](https://a.io/x), ok')
   })

@@ -52,6 +52,8 @@ and underlines “read this”. Some text after `++` can look like part of
 the address. Leave a space before the underline, as in
 `https://example.org/ref ++API/SDK++`, or use an explicit link to keep
 the text next to it, as in `[Ref](https://example.org/ref)++API/SDK++`.
+In ordinary text, write `C\+\+` to keep both plus signs even when
+another pair follows in the same paragraph.
 Qivo reads `*timeout*` as italic text. To keep the asterisks in an
 address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
 

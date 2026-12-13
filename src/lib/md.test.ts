@@ -112,6 +112,20 @@ describe('parseInline', () => {
     ])
   })
 
+  it('underlines bold text and a link immediately after single letters', () => {
+    expect(parseInline('c++**two words**++g++[more notes](https://a.io/c++)++')).toEqual([
+      { t: 'text', text: 'c' },
+      { t: 'underline', children: [{ t: 'bold', children: [{ t: 'text', text: 'two words' }] }] },
+      { t: 'text', text: 'g' },
+      {
+        t: 'underline',
+        children: [
+          { t: 'link', href: 'https://a.io/c++', children: [{ t: 'text', text: 'more notes' }] },
+        ],
+      },
+    ])
+  })
+
   it.each([
     ['**', 'bold', 'Q&A notes'],
     ['**', 'bold', 'API/SDK summary'],
@@ -137,6 +151,7 @@ describe('parseInline', () => {
     ['', 'https://example.org/c++20', ' for libc++ users'],
     ['libc++: ', 'https://example.org/c++/ref', ' for C++ users'],
     ['C++17 and libc++: ', 'https://example.org/libc++abi', ' for C++20'],
+    ['C++Builder, C++17 and C++20 docs: ', 'https://example.org/c++/ref', ' for C++ examples'],
     ['', 'https://www.google.com/search?q=c++20+modules', ' for C++ notes'],
     ['', 'https://en.wikipedia.org/wiki/C++Builder', ' for C++ examples'],
     ['C++Builder: ', 'https://example.org/C++Builder', ' and C++ examples'],

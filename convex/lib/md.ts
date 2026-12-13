@@ -190,13 +190,21 @@ export class Scan {
     return i + 1
   }
 
+  addressBeforeUnderline(from: number): number {
+    return this.inLabel ? -1 : this.find(from, '++', 'address')
+  }
+
   /** The first `marker` from `from`, skipping backslash escapes, complete
       code spans, and link/image constructs — the same atoms the main scan
       consumes — so a delimiter inside them ("**a\***", "**`a**b`**") never
       closes an outer mark. Returns -1 when no closer exists. */
   close(from: number, marker: string, skipCpp = false): number {
+    return this.find(from, marker, skipCpp ? 'skipCpp' : 'close')
+  }
+
+  private find(from: number, marker: string, mode: 'close' | 'skipCpp' | 'address') {
     const underline = marker === '++' && !this.inLabel
-    const key = skipCpp ? 'skipCpp' : marker
+    const key = mode === 'close' ? marker : mode
     let known = this.closers.get(key)
     if (known === undefined) {
       // -2: not known yet; the end of the text has no closer
@@ -210,6 +218,10 @@ export class Scan {
       if (underline && this.src[i] === 'h') {
         const url = autoLinkAt(this.src, i, this, true)
         if (url) {
+          if (mode === 'address') {
+            known[i] = i
+            break
+          }
           path.push(i)
           i += url.length
           continue
@@ -225,8 +237,8 @@ export class Scan {
           known[i] = i
           break
         }
-      } else if (this.src.startsWith(marker, i) && !(skipCpp && cppName(this.src, i))) {
-        known[i] = i
+      } else if (this.src.startsWith(marker, i) && (mode === 'close' || !cppName(this.src, i))) {
+        known[i] = mode === 'address' ? -1 : i
         break
       }
       path.push(i)
@@ -254,21 +266,42 @@ function cppSuffix(src: string, at: number, closer?: number) {
   )
 }
 
-function markAt(tables: Scan, at: number) {
+function pairedClose(tables: Scan, from: number, marker: string) {
+  const end = tables.close(from, marker)
+  return end > from && !/\s/.test(tables.src[from]) && !/\s/.test(tables.src[end - 1]) ? end : -1
+}
+
+function underlineClose(tables: Scan, at: number, end: number) {
+  const { src } = tables
+  if (!cppName(src, end) || cppName(src, at)) return end
+  const next = tables.close(end + 2, '++')
+  if (next < 0) return end
+  if (pairedClose(tables, next + 2, '++') >= 0) {
+    const address = tables.addressBeforeUnderline(at + 2)
+    if (address < 0 || address > end) return end
+  }
+  const later = tables.close(end + 2, '++', true)
+  return later >= 0 && !/\s/.test(src[later - 1]) && !/[\p{L}\p{N}]/u.test(src[later + 2] ?? '')
+    ? later
+    : end
+}
+
+function markAt(tables: Scan, at: number, inUrl = false) {
   const { src } = tables
   for (const [marker, t] of MARKS) {
     if (!src.startsWith(marker, at)) continue
     const from = at + marker.length
     if (marker === '***' && src[from] === '*') continue
-    let end = tables.close(from, marker)
-    if (end <= from || /\s/.test(src[from]) || /\s/.test(src[end - 1])) continue
-    if (t === 'underline' && cppName(src, end) && !cppName(src, at)) {
-      const later = tables.close(end + 2, marker, true)
-      if (later >= 0 && !/\s/.test(src[later - 1]) && !/[\p{L}\p{N}]/u.test(src[later + 2] ?? ''))
-        end = later
-    }
+    let end = pairedClose(tables, from, marker)
+    if (end < 0) continue
+    if (t === 'underline') end = underlineClose(tables, at, end)
     const inner = src.slice(from, end)
-    if (t === 'underline' && cppSuffix(src, at, end) && /\s/.test(inner)) continue
+    if (t === 'underline' && cppSuffix(src, at, end) && /\s/.test(inner)) {
+      if (inUrl) continue
+      const address = tables.addressBeforeUnderline(from)
+      const continuedName = cppSuffix(src, at) || !/\s/.test(src[end + 2])
+      if (address >= 0 && (address < end || continuedName)) continue
+    }
     return { t, inner, end: end + marker.length }
   }
   return null
@@ -287,18 +320,18 @@ function underlineBoundary(tables: Scan, at: number, underlined: boolean) {
   URL_WORD.test(src)
   const next = URL_WORD.lastIndex
   if (src.startsWith('++', next)) {
-    if (next === at + 2 || underlined || markAt(tables, next)) return false
+    if (next === at + 2 || underlined || markAt(tables, next, true)) return false
   } else {
     QUERY_PARAMETER.lastIndex = next
     if (/[=+]/.test(src[next]) || QUERY_PARAMETER.test(src)) return false
     if (src[next] === '?' && next + 1 < src.length && !/\s/.test(src[next + 1])) return false
     if (/[/#]/.test(src[next])) {
       if (underlined || next === at + 2 || cppName(src, at)) return false
-      return /\s/.test(markAt(tables, at)?.inner ?? '')
+      return /\s/.test(markAt(tables, at, true)?.inner ?? '')
     }
     if (underlined && cppSuffix(src, at)) return false
   }
-  return underlined || !!markAt(tables, at)
+  return underlined || !!markAt(tables, at, true)
 }
 
 export function autoLinkAt(
