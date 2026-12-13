@@ -1,4 +1,4 @@
-import type { Editor } from '@tiptap/core'
+import { type Editor, isMarkActive } from '@tiptap/core'
 import {
   DOMParser,
   DOMSerializer,
@@ -128,6 +128,11 @@ export class ClipboardParser extends DOMParser {
   }
 }
 
+function clipboardBlocks(text: string) {
+  const table = spreadsheet(text)
+  return table ? [table] : parseMd(text)
+}
+
 export function clipboardText(
   text: string,
   context: ResolvedPos,
@@ -135,15 +140,21 @@ export function clipboardText(
   view: EditorView,
 ): Slice {
   const schema = context.doc.type.schema
-  const list = listDestination(context, view.state.selection)
-  const table = spreadsheet(text)
-  const blocks = table ? [table] : parseMd(text)
+  const { selection, storedMarks } = view.state
+  const list = listDestination(context, selection)
+  const singleLine = !/[\r\n]/.test(text)
+  const atSelection = context === selection.$from
+  let marks = (atSelection ? storedMarks : null) ?? context.marks()
+  const { code } = schema.marks
+  if (singleLine && atSelection && !selection.empty) {
+    marks = isMarkActive(view.state, code) ? [code.create()] : code.removeFromSet(marks)
+  }
+  const inCode = code.isInSet(marks)
+  const blocks = singleLine && inCode ? [] : clipboardBlocks(text)
   const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
   if (!blocks.length || paragraph?.children.every((node) => node.t === 'text')) {
-    const stored = context === view.state.selection.$from ? view.state.storedMarks : null
-    const marks = stored ?? context.marks()
     const literal =
-      text.length > MAX_PARSE || schema.marks.code.isInSet(marks)
+      text.length > MAX_PARSE || inCode
         ? text
         : text.replace(/\\\\|(?:\\?\+){2,}/g, (run) => run.replaceAll('\\+', '+'))
     const lines = literal.split(/[\r\n]+/)

@@ -168,6 +168,52 @@ it('reads escaped plus pairs as prose after turning inline code off', async () =
   expect(container.querySelector('code')?.textContent).toBe('Use')
 })
 
+it('keeps a pasted regular expression intact inside inline code', async () => {
+  const editor = await open('`/^$/`')
+  await select(editor, '/^$/', '/^$/', 2, 2)
+  await act(async () => paste(String.raw`.*C\+\+.*`))
+  expect(container.querySelector('code')?.textContent).toBe(String.raw`/^.*C\+\+.*$/`)
+})
+
+it.each(['# name', 'name\tvalue'])('pastes %j literally in new inline code', async (line) => {
+  const editor = await open()
+  await act(async () => {
+    editor.commands.toggleCode()
+    paste(line)
+  })
+  expect(container.querySelector('code')?.textContent).toBe(line)
+})
+
+it('replaces a selected code span with a pasted URL as literal code', async () => {
+  const editor = await open('Use `old`')
+  await select(editor, 'Use old', 'Use old', 4)
+  await act(async () => paste('https://a.io/C++'))
+  expect(container.querySelector('code')?.textContent).toBe('https://a.io/C++')
+})
+
+it('unescapes pasted pluses when replacing prose just after inline code', async () => {
+  const editor = await open('`old` text')
+  await select(editor, 'old text', 'old text', 3)
+  await act(async () => paste(String.raw` C\+\+`))
+  expect(editor.view.dom.textContent).toBe('old C++')
+  expect(container.querySelector('code')?.textContent).toBe('old')
+})
+
+it('formats pasted Markdown when the selection includes both code and prose', async () => {
+  const editor = await open('`old` text')
+  await select(editor, 'old text', 'old text', 2)
+  await act(async () => paste(' **new**'))
+  expect(container.querySelector('strong')?.textContent).toBe('new')
+  expect(container.querySelector('code')?.textContent).toBe('ol')
+})
+
+it('links selected prose when a URL is pasted', async () => {
+  const editor = await open('Use this')
+  await select(editor, 'Use this', 'Use this', 4)
+  await act(async () => paste('https://a.io/C++'))
+  expect(editorRef.current!.getText()).toBe('Use [this](https://a.io/C++)')
+})
+
 it('keeps a path and ignores blank lines around escaped pluses in a list item', async () => {
   const editor = await open('7. Check')
   const path = String.raw`\\share\+Tools\_drafts\*.txt`

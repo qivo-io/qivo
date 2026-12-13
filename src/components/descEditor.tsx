@@ -667,6 +667,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           if (!text || hasHtml) return false // rich HTML paste → parseDOM rules
           const url = text.trim()
           if (/^https?:\/\/\S+$/.test(url) && !view.state.selection.empty) {
+            if (!/[\r\n]/.test(text) && editorRef.current?.isActive('code')) return false
             editorRef.current?.chain().focus().setLink({ href: url }).run()
             return true
           }

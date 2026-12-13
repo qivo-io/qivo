@@ -56,10 +56,15 @@ the text next to it, as in `[Ref](https://example.org/ref)++API/SDK++`.
 Qivo reads `Use C++17 and C++20` and `C++17/C++20` as ordinary text.
 To underline part of a version number, select it and press Ctrl/Cmd+U.
 If two pairs of plus signs could look like an underline, escape both
-pairs, as in `C\+\+17 and C\+\+20`. Pasting `\+\+` inside inline
-code keeps both backslashes.
+pairs, as in `C\+\+17 and C\+\+20`.
 Qivo reads `*timeout*` as italic text. To keep the asterisks in an
 address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
+
+To paste a line of plain text exactly as written, switch on inline code
+with Ctrl/Cmd+E first. A pattern such as `.*C\+\+.*` keeps its asterisks
+and backslashes. Pasting a web address over selected inline code replaces
+the selection with the address. In ordinary text, the same paste turns
+the selected words into a link.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web
   page or Markdown. The first row contains the headings. Click a cell to
