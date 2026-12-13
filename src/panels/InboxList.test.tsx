@@ -981,6 +981,52 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     expect(store.P.inboxBulk?.done).toBe(3)
   })
 
+  it.each(['desktop', 'phone'])(
+    'keeps a later Mark as unread when both answers arrive together on a stale %s page',
+    async (layout) => {
+      if (layout === 'phone') phone()
+      await openInbox(() => {
+        project('work', 'Work')
+        group(1, 'work')
+      })
+      holding = true
+      if (layout === 'phone') await press(button('[data-inbox-mark-all-read]'))
+      else {
+        await press(button('[data-inbox-actions]'))
+        await press(document.querySelector('[data-displayed-action="read"]'))
+        await press(button('[data-inbox-save]'))
+      }
+      expect(held[0]?.name).toBe(
+        layout === 'phone' ? 'messages:markAllRead' : 'messages:actOnDisplayed',
+      )
+      await failMainRefresh()
+      await rowMenu(key('task-a-0001'))
+      await press(item('Mark as unread'))
+      expect(held[1]?.name).toBe('messages:unreadItem')
+      await act(async () => {
+        held[0].answer()
+        held[1].answer()
+      })
+      await until(() => expect(store.P.inboxBulk?.state).toBe('finished'))
+      expect(fold()?.dataset.inboxPageEnd).toBe('failed')
+      expect(row('task-a-0001')?.dataset.count).toBe('1')
+    },
+  )
+
+  it('restores a cached phone notification when Remove all read notifications is refused', async () => {
+    phone()
+    await openInbox(five)
+    await failMainRefresh()
+    holding = true
+    await press(button('[data-inbox-remove-read]'))
+    expect(held[0]?.name).toBe('messages:removeRead')
+    expect(titles()).toEqual(['Task 0', 'Task 1', 'Task 3', 'Task 4'])
+    await act(async () => held[0].refuse())
+    await until(() => expect(store.P.inboxBulk?.state).toBe('stopped'))
+    expect(fold()?.dataset.inboxPageEnd).toBe('failed')
+    expect(titles()).toEqual(['Task 0', 'Task 1', 'Task 2', 'Task 3', 'Task 4'])
+  })
+
   it('returns an unsnoozed row to the main list when only its refresh failed', async () => {
     await openInbox(() => {
       project('work', 'Work')

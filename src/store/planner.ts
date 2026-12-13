@@ -10322,9 +10322,9 @@ function dropStopToast(key: string) {
    that the action changes in a planned seat, the unread ones that are not
    snoozed for Mark all as read and the read ones that are not snoozed for
    Remove all read, take a read or removed mark at their cutoff
-   (P.inboxMarks). A seat's marks settle when its lane ends, a stop ends
-   them at once, so a refused seat's rows come back, and a fault ends them
-   all. The seats run on the shared runner
+   (P.inboxMarks). Settle a seat's marks on its final successful answer,
+   before the runner resumes, so a later row action answered at the same
+   time still takes effect last. The seats run on the shared runner
    (lib/batchRunner.ts runLanes), at most BULK_SEATS at once, a long action
    on the app's shared lanes: each sends `batch` until an answer has no
    more, every Mark all as read batch with its seat's cutoff from the
@@ -10349,7 +10349,7 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
     ref: FunctionReference<'mutation'>
     count: (answer: R) => number
   },
-  batch: (seat: BulkSeat, previous: R | null) => Promise<R>,
+  batch: (seat: BulkSeat, previous: R | null, onOk: (answer: R) => void) => Promise<R>,
   shown: readonly ShownInboxRow[] = [],
 ): Promise<void> {
   if (bulkBusy(PLANNER.inboxBulk) || refusePausedWrite(a.ref)) return
@@ -10362,8 +10362,11 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
   // the marks of the shown rows the action changes, by seat
   const marked = new Map<string, MarkOf[]>()
   const endMarks = (org: string | null, accepted: boolean) => {
-    for (const [seat, marks] of marked)
-      if (org === null || seat === org) settleInboxMarks(marks, accepted)
+    for (const [seat, marks] of marked) {
+      if (org !== null && seat !== org) continue
+      marked.delete(seat)
+      settleInboxMarks(marks, accepted)
+    }
   }
   try {
     let bulk: InboxBulk = {
@@ -10436,7 +10439,10 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
       // a long action shares the app's lanes with every other large action
       pool: plan.long ? LANE_POOL : undefined,
       live,
-      send: (seat, previous) => batch(seat, previous),
+      send: (seat, previous) =>
+        batch(seat, previous, (answer) => {
+          if (!answer.hasMore) endMarks(seat.org, true)
+        }),
       more: (_seat, answer) => answer.hasMore,
       pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
       reasonOf: refusalSentence,
@@ -10457,9 +10463,6 @@ async function bulkInboxAction<R extends { ids: string[]; hasMore: boolean }>(
         stops.push({ org: seat.org, done: doneIn.get(seat.org) ?? 0, reason, paused })
         bulk = { ...bulk, stops: [...stops] }
         setInboxBulk(bulk)
-      },
-      onLaneEnd: (seat) => {
-        endMarks(seat.org, true)
       },
     })
     if (ran === null) return endMarks(null, false)
@@ -14981,11 +14984,12 @@ export const PLANNER = {
       'read',
       ask,
       { ref: api.messages.markAllRead, count: (answer) => answer.marked },
-      (seat, previous) =>
+      (seat, previous, onOk) =>
         sendAwaited(
           api.messages.markAllRead,
           { org_id: seat.org, before: previous?.before ?? seat.before },
           'none',
+          { onOk },
         ),
       shown,
     )
@@ -15001,7 +15005,8 @@ export const PLANNER = {
       'remove',
       ask,
       { ref: api.messages.removeRead, count: (answer) => answer.removed },
-      (seat) => sendAwaited(api.messages.removeRead, { org_id: seat.org }, 'none'),
+      (seat, _previous, onOk) =>
+        sendAwaited(api.messages.removeRead, { org_id: seat.org }, 'none', { onOk }),
       shown,
     )
   },
@@ -15092,7 +15097,7 @@ export const PLANNER = {
     bulk = { ...bulk, displayed: remaining, state: 'running' }
     setInboxBulk(bulk)
     try {
-      type Answer = { index: number; changed: boolean; mark?: MarkOf }
+      type Answer = { index: number; changed: boolean }
       const ran = await runLanes<typeof targets, Answer>({
         lanes,
         pool: long ? LANE_POOL : undefined,
@@ -15114,14 +15119,14 @@ export const PLANNER = {
               action,
             },
             'none',
+            { onOk: (accepted) => settleInboxMarks([mark], accepted) },
           )
-          return { index, changed, mark }
+          return { index, changed }
         },
         more: (lane, { index }) => index + 1 < lane.length,
         pauseOf: (error) => (refusedAsPaused(error) ? refusalPauseText(error) : null),
         reasonOf: refusalSentence,
-        onAnswer: (lane, { index, changed, mark }) => {
-          if (mark) settleInboxMarks([mark], changed)
+        onAnswer: (lane, { index, changed }) => {
           bulk = {
             ...bulk,
             displayed: displayed(),
