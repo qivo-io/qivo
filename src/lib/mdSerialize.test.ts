@@ -545,6 +545,29 @@ describe('astToMd goldens', () => {
   })
 
   it.each([
+    ['x', ', then (', 'Group C', 'Group C'],
+    ['1', ', then (', 'export C', 'SV for Group C'],
+    ['1', ', then (', 'test C', '2 and C'],
+    ['17', '(', 'required', ')'],
+  ])('keeps "%s" plain and "%s" selected before "%s"', (part, gap, plain, last) => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'underline', children: [{ t: 'text', text: 'Use C' }] },
+          { t: 'text', text: part },
+          { t: 'underline', children: [{ t: 'text', text: gap }] },
+          { t: 'text', text: plain },
+          { t: 'underline', children: [{ t: 'text', text: last }] },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
+  it.each([
     ['Docs', ': ', 'https://example.org/ref', ' today'],
     ['', 'see ', 'https://a.io/x', 'now'],
   ])('saves "%s" beside an underlined "%s%s" before "%s"', (before, words, url, after) => {

@@ -304,18 +304,12 @@ function cppVersion(src: string, at: number, from = at + 2) {
 export function cppProse(tables: Scan, at: number, end: number, previous?: number, from = at + 2) {
   const { src } = tables
   const afterName = previous !== undefined && cppName(src, previous)
-  if (
-    afterName &&
-    (closesBeforeVersion(src, at, end, from) ||
-      (end > from + 1 && punctuationBetweenUnderlines(tables, from, end)))
-  )
-    return true
+  const mode = from === at + 4 ? 'explicit' : 'selection'
+  if (afterName && punctuationBetweenUnderlines(tables, from, end, mode)) return true
   if (!cppStart(src, at, from)) return false
   return (
     afterName ||
-    (previous !== undefined &&
-      cppVersion(src, at, from) &&
-      /^\+\+\p{P}$/u.test(src.slice(previous - 3, previous))) ||
+    (previous !== undefined && cppVersion(src, at, from) && /\p{P}/u.test(src[previous - 1])) ||
     (cppName(src, end) && /\W/.test(src.slice(from, end))) ||
     (/[\p{P}~]/u.test(src[end - 1]) && pairedClose(tables, end + 2, '++', 'skipMarks') >= 0)
   )
@@ -354,21 +348,24 @@ function canCloseUnderline(src: string, at: number, from = at + 2) {
   return at >= 0 && !/\s/.test(src[at - 1]) && !/[\p{L}\p{N}]/u.test(src[from] ?? '')
 }
 
-function closesBeforeVersion(src: string, at: number, end: number, from = at + 2) {
-  return cppVersion(src, end) && canCloseUnderline(src, at, from)
-}
-
 const GAP_START = /(?![!@]?\[|[*\\])\p{P}/uy
 
-function punctuationBetweenUnderlines(tables: Scan, from: number, end: number) {
+function punctuationBetweenUnderlines(
+  tables: Scan,
+  from: number,
+  end: number,
+  mode: 'ordinary' | 'explicit' | 'selection',
+) {
   const { src } = tables
   GAP_START.lastIndex = from
-  if (!GAP_START.test(src) || !/\p{P}/u.test(src[end - 1])) return false
-  const later = pairedClose(tables, end + 2, '++', 'skipVersions')
-  return (
-    canCloseUnderline(src, later) &&
-    !(src.startsWith('++++', later) && cppVersion(src, later, later + 4))
-  )
+  if (!GAP_START.test(src)) return false
+  if (cppName(src, end)) return true
+  if (!/\p{P}/u.test(src[end - 1])) return false
+  const search = mode === 'ordinary' ? 'skipVersions' : 'skipMarks'
+  const later = pairedClose(tables, end + 2, '++', search)
+  if (mode === 'explicit') return later >= 0
+  const after = later + (src.startsWith('++++', later) ? 4 : 2)
+  return canCloseUnderline(src, later, after) && !cppVersion(src, later, after)
 }
 
 function separateUnderline(tables: Scan, at: number, previous: number) {
@@ -379,7 +376,7 @@ function separateUnderline(tables: Scan, at: number, previous: number) {
   const end = pairedClose(tables, from, '++', 'skipMarks')
   if (end < 0) return false
   if (explicit) return cppProse(tables, at, end, previous, from)
-  return !closesBeforeVersion(src, at, end) && !punctuationBetweenUnderlines(tables, from, end)
+  return !punctuationBetweenUnderlines(tables, from, end, 'ordinary')
 }
 
 function underlineClose(tables: Scan, at: number, end: number) {
@@ -393,12 +390,11 @@ function underlineClose(tables: Scan, at: number, end: number) {
   for (;;) {
     const next = tables.underline(name + 2)
     if (next < 0) return version ? fallback : end
-    if (
-      separateUnderline(tables, next, fallback) &&
-      (tables.lastAddressEndBeforeUnderline(from) !== name ||
-        (name === fallback && !/[\p{L}\p{N}]/u.test(src.slice(name + 2, next))))
-    )
-      return fallback
+    if (separateUnderline(tables, next, fallback)) {
+      if (tables.lastAddressEndBeforeUnderline(from) !== name)
+        return version || cppVersion(src, name) ? fallback : end
+      if (name === fallback && !/[\p{L}\p{N}]/u.test(src.slice(name + 2, next))) return fallback
+    }
     if (!cppName(src, next)) return canCloseUnderline(src, next) ? next : fallback
     if (preferLater && !cppVersion(src, next) && canCloseUnderline(src, next)) fallback = next
     from = name + 2
