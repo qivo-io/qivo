@@ -108,21 +108,65 @@ const scroll = (selector: string) =>
     document.querySelector(selector)?.dispatchEvent(new Event('scroll'))
   })
 
+function typeText(text: TiptapEditorHTMLElement, value: string) {
+  const { view } = text.editor
+  for (const char of value) {
+    const { from, to } = view.state.selection
+    const insert = () => view.state.tr.insertText(char)
+    if (!view.someProp('handleTextInput', (handle) => handle(view, from, to, char, insert)))
+      view.dispatch(insert())
+  }
+}
+
 it('links a typed URL through its closing parenthesis but leaves surrounding punctuation outside', async () => {
   const text = await editorWith('')
   const url = 'http://example.com/Plan_(2026)'
-  await act(async () => {
-    const { view } = text.editor
-    view.dispatch(view.state.tr.insertText(`See (${url}).`))
-    const { from, to } = view.state.selection
-    const insert = () => view.state.tr.insertText(' ')
-    if (!view.someProp('handleTextInput', (handle) => handle(view, from, to, ' ', insert)))
-      view.dispatch(insert())
-  })
+  await act(async () => typeText(text, `See (${url}). `))
   const link = text.querySelector('a')
   expect(link?.textContent).toBe(url)
   expect(link?.getAttribute('href')).toBe(url)
   expect(text.textContent).toBe(`See (${url}). `)
+})
+
+it.each([
+  ['bold', 'strong'],
+  ['code', 'code'],
+])('ends a typed link before adjacent %s text', async (mark, tag) => {
+  const text = await editorWith('')
+  const url = 'https://a.io/'
+  await act(async () => {
+    typeText(text, url)
+    text.editor.commands.setMark(mark)
+    typeText(text, 'note ')
+  })
+  const link = text.querySelector('a')
+  expect(link?.getAttribute('href')).toBe(url)
+  expect(link?.textContent).toBe(url)
+  expect(text.querySelector(tag)?.textContent.trim()).toBe('note')
+})
+
+it('keeps literal wildcards in a typed URL when Space makes it a link', async () => {
+  const text = await editorWith('')
+  const url = 'https://logs.example/search?q=*timeout*'
+  await act(async () => typeText(text, `${url} `))
+  const link = text.querySelector('a')
+  expect(link?.getAttribute('href')).toBe(url)
+  expect(link?.textContent).toBe(url)
+})
+
+it('links a bold URL beside an existing link and keeps both destinations', async () => {
+  const text = await editorWith('[docs](https://a.io/docs)')
+  const url = 'https://b.io/guide'
+  await act(async () => {
+    text.editor.commands.selectTextblockEnd()
+    text.editor.commands.setBold()
+    typeText(text, `${url} `)
+  })
+  expect([...text.querySelectorAll('a')].map((link) => [link.textContent, link.href])).toEqual([
+    ['docs', 'https://a.io/docs'],
+    [url, url],
+  ])
+  expect(text.querySelector('strong')?.textContent.trim()).toBe(url)
 })
 
 it('keeps the link popover open through scrolls that leave its caret in place, also as the text moves around it, and closes once a scroll moved the caret', async () => {

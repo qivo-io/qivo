@@ -104,6 +104,33 @@ const serialize = (editor: Editor) => {
   return md.length > MAX_PARSE ? md : canonical(md)
 }
 
+function linkTypedUrls(state: EditorState, from: number) {
+  const $from = state.doc.resolve(from)
+  if (!$from.parent.isTextblock || $from.parent.type.spec.code) return
+  const link = state.schema.marks.link
+  const tr = state.tr
+  let offset = from
+  for (let i = $from.indexAfter() - 1; i >= 0; i--) {
+    const node = $from.parent.child(i)
+    if (!node.isText) break
+    const text =
+      i === $from.index() ? node.textContent.slice(0, $from.textOffset) : node.textContent
+    offset -= text.length
+    let start = text.length
+    while (start > 0 && !/\s/.test(text[start - 1])) start--
+    if (!node.marks.some((mark) => mark.type.excludes(link))) {
+      for (let at = start; at < text.length; at++) {
+        const href = autoLinkAt(text, at)
+        if (!href) continue
+        tr.addMark(offset + at, offset + at + href.length, link.create({ href }))
+        at += href.length - 1
+      }
+    }
+    if (start > 0) break
+  }
+  return tr.docChanged ? tr : undefined
+}
+
 type UploadedImage = { attId: string; alt: string }
 type ImageChanges = Map<string, UploadedImage | null>
 
@@ -616,22 +643,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         },
         handleTextInput: (view, from, _to, text) => {
           if (text !== ' ') return false
-          const { state } = view
-          const $from = state.doc.resolve(from)
-          if (!$from.parent.isTextblock || $from.parent.type.spec.code) return false
-          const before = state.doc.textBetween($from.start(), from, ' ', ' ')
-          let start = before.length
-          while (start > 0 && !/\s/.test(before[start - 1])) start--
-          for (; start < before.length; start++) {
-            const href = autoLinkAt(before, start)
-            if (!href) continue
-            const urlFrom = $from.start() + start
-            const urlTo = urlFrom + href.length
-            const linkType = state.schema.marks.link
-            if (state.doc.rangeHasMark(urlFrom, urlTo, linkType)) return false
-            view.dispatch(state.tr.addMark(urlFrom, urlTo, linkType.create({ href })))
-            break
-          }
+          const tr = linkTypedUrls(view.state, from)
+          if (tr) view.dispatch(tr)
           return false
         },
         clipboardTextParser: clipboardText,

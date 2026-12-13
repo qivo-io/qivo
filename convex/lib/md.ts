@@ -234,17 +234,24 @@ function markAt(tables: Scan, at: number) {
     if (marker === '***' && src[from] === '*') continue
     const end = tables.close(from, marker)
     if (end <= from || /\s/.test(src[from]) || /\s/.test(src[end - 1])) continue
-    return { t, inner: src.slice(from, end), end: end + marker.length }
+    return { t, from, inner: src.slice(from, end), end: end + marker.length }
   }
   return null
 }
 
 const QUERY_BRACKETS = /\\?\[[^\s<>"'[\]()]*\]/y
 
-export function autoLinkAt(src: string, start: number, tables?: Scan): string | null {
+function continuesUrl(before: string, inner: string) {
+  const space = inner.search(/\s/)
+  if (space < 0) return false
+  const first = inner.slice(0, space)
+  if (/[/?#&=]/.test(first)) return true
+  return /\w/.test(before) && (/^[.,;:!%-]/.test(first) || /^\d+[.,;:!]$/.test(first))
+}
+
+export function autoLinkAt(src: string, start: number, markdown?: Scan): string | null {
   if (!src.startsWith('http://', start) && !src.startsWith('https://', start)) return null
   if (start > 0 && /\w/.test(src[start - 1])) return null
-  const scan = tables ?? new Scan(src)
   let end = start
   let depth = 0
   let query = false
@@ -252,21 +259,29 @@ export function autoLinkAt(src: string, start: number, tables?: Scan): string | 
     const c = src[i]
     if (/[\s<>"'\]]/.test(c) || src.startsWith('@[', i)) break
     if (c === '?') query = true
-    if (c === '[' || src.startsWith('\\[', i)) {
-      if (!query || (c === '[' && scan.link(i))) break
+    if (c === '[' || (markdown && src.startsWith('\\[', i))) {
+      if (!query || (c === '[' && markdown?.link(i))) break
       QUERY_BRACKETS.lastIndex = i
       if (!QUERY_BRACKETS.test(src)) break
       end = QUERY_BRACKETS.lastIndex
       i = end - 1
       continue
     }
-    if (c === '\\' && ESCAPABLE.includes(src[i + 1])) {
+    if (markdown && c === '\\' && ESCAPABLE.includes(src[i + 1])) {
       i++
       end = i + 1
       continue
     }
-    if (c === '`' && scan.code(i)[0] !== null) break
-    if ('*~+'.includes(c) && markAt(scan, i)) break
+    if (markdown && c === '`' && markdown.code(i)[0] !== null) break
+    if (markdown && '*~+'.includes(c)) {
+      const mark = markAt(markdown, i)
+      if (mark) {
+        if (!continuesUrl(src[i - 1], mark.inner)) break
+        end = mark.from
+        i = end - 1
+        continue
+      }
+    }
     if (c === '(') depth++
     if (c === ')') {
       if (depth === 0) break

@@ -82,6 +82,27 @@ describe('parseInline', () => {
     ])
   })
 
+  it.each(['c++/ref', 'c++', 'c++-ref', 'c++20', 'c++dev/guide'])(
+    'keeps %s in a URL separate from C++ later in the paragraph',
+    (path) => {
+      const url = `https://example.org/${path}`
+      expect(parseInline(`C++ docs: ${url}, see also C++ notes`)).toEqual([
+        { t: 'text', text: 'C++ docs: ' },
+        { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+        { t: 'text', text: ', see also C++ notes' },
+      ])
+    },
+  )
+
+  it('keeps a query with its URL and formats the words immediately after it', () => {
+    const url = 'https://example.org/c++?topic=api'
+    expect(parseInline(`${url}**2026 plan** and C++`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t: 'bold', children: [{ t: 'text', text: '2026 plan' }] },
+      { t: 'text', text: ' and C++' },
+    ])
+  })
+
   it('never autolinks inside a link label (links cannot nest)', () => {
     expect(parseInline('[https://a.io](https://b.io)')).toEqual([
       { t: 'link', href: 'https://b.io', children: [{ t: 'text', text: 'https://a.io' }] },

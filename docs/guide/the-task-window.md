@@ -32,11 +32,17 @@ same formatting row. You can paste Markdown, use the buttons or type
 shortcuts for headings, lists, quotes and code. Formatting
 keys include Ctrl/Cmd+B/I/U/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
 Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph.
-Include `https://` or `http://` to make a web address a link. Qivo keeps
-paired parentheses and query parameters such as `?filter[status]=open`
-in the link. Bold text or inline code immediately after the address
-stays outside the link.
+
+Type a web address starting with `https://` or `http://` and press Space
+to make it a link. Keep the same formatting throughout the address.
+If you switch to bold or inline code for the next word, that word stays
+outside the link. Qivo keeps paired parentheses and query parameters
+such as `?filter[status]=open` and `?q=*timeout*` in a typed address.
 Click a link while editing to open, edit or remove it.
+
+When you paste Markdown, Qivo reads `*timeout*` as italic text. To keep
+the asterisks in the address, paste an explicit link such as
+`[Logs](https://logs.example/search?q=*timeout*)`.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web
   page or Markdown. The first row contains the headings. Click a cell to
