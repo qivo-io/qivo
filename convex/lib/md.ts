@@ -194,14 +194,15 @@ export class Scan {
       code spans, and link/image constructs — the same atoms the main scan
       consumes — so a delimiter inside them ("**a\***", "**`a**b`**") never
       closes an outer mark. Returns -1 when no closer exists. */
-  close(from: number, marker: string): number {
+  close(from: number, marker: string, skipCpp = false): number {
     const underline = marker === '++' && !this.inLabel
-    let known = this.closers.get(marker)
+    const key = skipCpp ? 'skipCpp' : marker
+    let known = this.closers.get(key)
     if (known === undefined) {
       // -2: not known yet; the end of the text has no closer
       known = new Int32Array(this.src.length + 1).fill(-2)
       known[this.src.length] = -1
-      this.closers.set(marker, known)
+      this.closers.set(key, known)
     }
     const path: number[] = []
     let i = from
@@ -224,7 +225,7 @@ export class Scan {
           known[i] = i
           break
         }
-      } else if (this.src.startsWith(marker, i)) {
+      } else if (this.src.startsWith(marker, i) && !(skipCpp && cppName(this.src, i))) {
         known[i] = i
         break
       }
@@ -244,10 +245,13 @@ function cppName(src: string, at: number) {
   return CPP_NAME.test(src)
 }
 
-function cppSuffix(src: string, at: number, underlined = false) {
+function cppSuffix(src: string, at: number, closer?: number) {
   if (!cppName(src, at)) return false
   CPP_CONTINUATION.lastIndex = at + 2
-  return CPP_CONTINUATION.test(src) || (!underlined && !/\p{L}/u.test(src[at + 2]))
+  return (
+    CPP_CONTINUATION.test(src) ||
+    (closer !== undefined && (!/\p{L}/u.test(src[at + 2]) || cppName(src, closer)))
+  )
 }
 
 function markAt(tables: Scan, at: number) {
@@ -256,10 +260,15 @@ function markAt(tables: Scan, at: number) {
     if (!src.startsWith(marker, at)) continue
     const from = at + marker.length
     if (marker === '***' && src[from] === '*') continue
-    const end = tables.close(from, marker)
+    let end = tables.close(from, marker)
     if (end <= from || /\s/.test(src[from]) || /\s/.test(src[end - 1])) continue
+    if (t === 'underline' && cppName(src, end) && !cppName(src, at)) {
+      const later = tables.close(end + 2, marker, true)
+      if (later >= 0 && !/\s/.test(src[later - 1]) && !/[\p{L}\p{N}]/u.test(src[later + 2] ?? ''))
+        end = later
+    }
     const inner = src.slice(from, end)
-    if (t === 'underline' && cppSuffix(src, at) && /\s/.test(inner)) continue
+    if (t === 'underline' && cppSuffix(src, at, end) && /\s/.test(inner)) continue
     return { t, inner, end: end + marker.length }
   }
   return null
@@ -287,7 +296,7 @@ function underlineBoundary(tables: Scan, at: number, underlined: boolean) {
       if (underlined || next === at + 2 || cppName(src, at)) return false
       return /\s/.test(markAt(tables, at)?.inner ?? '')
     }
-    if (underlined && cppSuffix(src, at, true)) return false
+    if (underlined && cppSuffix(src, at)) return false
   }
   return underlined || !!markAt(tables, at)
 }

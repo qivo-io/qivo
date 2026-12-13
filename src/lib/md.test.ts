@@ -138,6 +138,10 @@ describe('parseInline', () => {
     ['libc++: ', 'https://example.org/c++/ref', ' for C++ users'],
     ['C++17 and libc++: ', 'https://example.org/libc++abi', ' for C++20'],
     ['', 'https://www.google.com/search?q=c++20+modules', ' for C++ notes'],
+    ['', 'https://en.wikipedia.org/wiki/C++Builder', ' for C++ examples'],
+    ['C++Builder: ', 'https://example.org/C++Builder', ' and C++ examples'],
+    ['C++: ', 'https://example.org/libstdc++fs', ', used with g++'],
+    ['', 'https://example.org/search?q=c++dev', ' and libc++ notes'],
   ])('keeps plus signs literal in "%s%s%s"', (before, url, after) => {
     expect(parseInline(before + url + after)).toEqual([
       ...(before ? [{ t: 'text', text: before }] : []),
@@ -146,7 +150,7 @@ describe('parseInline', () => {
     ])
   })
 
-  it.each(['c++20', '?q=c++20', 'libc++abi'])(
+  it.each(['c++20', '?q=c++20', 'libc++abi', 'c++', '?q=c++', 'C++Builder'])(
     'keeps %s in the link when the underline continues past it',
     (path) => {
       const url = `https://example.org/${path}`
@@ -162,6 +166,83 @@ describe('parseInline', () => {
       ])
     },
   )
+
+  it('keeps a comma and bold text after a C++ address inside the underline', () => {
+    const url = 'https://example.org/C++'
+    expect(parseInline(`++See ${url}, then click **Next**++`)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ', then click ' },
+          { t: 'bold', children: [{ t: 'text', text: 'Next' }] },
+        ],
+      },
+    ])
+  })
+
+  it('keeps both C++ links in an underline and the next underline separate', () => {
+    const first = 'https://a.io/c++'
+    const second = 'https://b.io/?q=C++'
+    expect(parseInline(`++Read ${first} and ${second} now++ or ++later++`)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'Read ' },
+          { t: 'link', href: first, children: [{ t: 'text', text: first }] },
+          { t: 'text', text: ' and ' },
+          { t: 'link', href: second, children: [{ t: 'text', text: second }] },
+          { t: 'text', text: ' now' },
+        ],
+      },
+      { t: 'text', text: ' or ' },
+      { t: 'underline', children: [{ t: 'text', text: 'later' }] },
+    ])
+  })
+
+  it('skips C++ in prose, escapes, code and link destinations before a later closer', () => {
+    const url = 'https://a.io/c++'
+    const input = `++Read ${url} for C++ with \\++ \`x++\` [notes](https://b.io/x++) now++`
+    expect(parseInline(input)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'Read ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ' for C++ with ++ ' },
+          { t: 'code', text: 'x++' },
+          { t: 'text', text: ' ' },
+          { t: 'link', href: 'https://b.io/x++', children: [{ t: 'text', text: 'notes' }] },
+          { t: 'text', text: ' now' },
+        ],
+      },
+    ])
+  })
+
+  it('keeps C++ in the prose after an explicit link inside an underline', () => {
+    expect(parseInline('++[Ref](https://a.io/c++) for C++ users++')).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'link', href: 'https://a.io/c++', children: [{ t: 'text', text: 'Ref' }] },
+          { t: 'text', text: ' for C++ users' },
+        ],
+      },
+    ])
+  })
+
+  it('closes on /c before a second underline even when punctuation joins them', () => {
+    const url = 'https://a.io/c'
+    expect(parseInline(`++${url}++,++read this++`)).toEqual([
+      {
+        t: 'underline',
+        children: [{ t: 'link', href: url, children: [{ t: 'text', text: url }] }],
+      },
+      { t: 'text', text: ',' },
+      { t: 'underline', children: [{ t: 'text', text: 'read this' }] },
+    ])
+  })
 
   it.each([
     ['https://example.org/guide', 'read the guide'],
@@ -196,6 +277,8 @@ describe('parseInline', () => {
     ['Open “', '', 'https://a.io/x', '” first'],
     ['See ', 'the guide at ', 'https://a.io/guide', '—it covers setup'],
     ['', 'see ', 'https://a.io/x', 'now'],
+    ['', '', 'https://a.io/c', ''],
+    ['', 'See ', 'https://example.org/c', ' and C++'],
   ])('keeps the link inside "%s++%s%s++%s"', (before, words, url, after) => {
     expect(parseInline(`${before}++${words}${url}++${after}`)).toEqual([
       ...(before ? [{ t: 'text', text: before }] : []),

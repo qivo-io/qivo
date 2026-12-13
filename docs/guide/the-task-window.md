@@ -43,7 +43,10 @@ such as `?filter[status]=open` and `?q=*timeout*` in a typed address.
 Click a link while editing to open, edit or remove it.
 
 When you paste Markdown, Qivo keeps paths such as `/c++/ref` and
-`/c++20` intact. You can also underline words after an address.
+`/c++20` intact. To underline a sentence that includes an address
+ending in `++`, you can make the destination explicit, as in
+`++See [C++](https://example.org/c++) for details++`.
+You can also underline words after an address.
 `https://example.org/ref++read this++` links to `https://example.org/ref`
 and underlines “read this”. Some text after `++` can look like part of
 the address. Leave a space before the underline, as in

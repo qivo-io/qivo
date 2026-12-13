@@ -2442,7 +2442,9 @@ code can follow an address without a space. In the following example,
 and underlines “read this”. Qivo can also read `++` as part of the
 address, as in `/c++20`. To make the boundary clear, leave a space
 before the underline or use an explicit link, as in
-`[Ref](https://example.org/ref)++API/SDK++`.
+`[Ref](https://example.org/ref)++API/SDK++`. An explicit link also
+distinguishes a final `++` in an address from the end of an underline,
+as in `++See [C++](https://example.org/c++) for details++`.
 To keep paired formatting characters in the address, use an explicit link
 such as `[Logs](https://logs.example/search?q=*timeout*)`.
 Outside code, `\<` in Markdown displays a literal `<`. Use inline code for
