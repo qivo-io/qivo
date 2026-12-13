@@ -223,9 +223,10 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
    phone on its side: the rail scrolls as a whole, also without a
    scrollbar, so the tree and Settings stay in reach, and a row the tree
    reveals scrolls into the rail's view too (components/SidebarProjects.tsx
-   intoTreeView). A short tree keeps its own height. A longer tree scrolls
-   within the space the rail's fixed rows leave it at 601px, so the rail
-   does not jump at the switch. While the 1400px desktop scales to fit,
+   intoTreeView). A short tree keeps its own height. A longer tree keeps
+   the space left at 601px, including the space of the Team sync button
+   and its padding or the organization control when those rows are
+   absent. While the 1400px desktop scales to fit,
    the aspect ratio gives the same 600px limit in layout coordinates. */
 @media (max-height: 600px) and (min-aspect-ratio: 1400 / 600) {
   html[data-appearance] .planner-navigation {
@@ -235,10 +236,20 @@ html[data-appearance] .planner-navigation > :not(.planner-project-list) {
   html[data-appearance] .planner-navigation::-webkit-scrollbar {
     display: none;
   }
+  html[data-appearance] .planner-navigation:not(:has([data-sync-nav])) {
+    --unused-sync-height: calc(var(--ctl-md) + 4px);
+  }
   html[data-appearance] .planner-project-list {
     flex-shrink: 0;
-    max-height: var(--short-project-list-height, 120px);
+    max-height: calc(
+      var(--short-project-list-height, 120px) +
+      var(--unused-sync-height, 0px) +
+      var(--unused-org-height, 0px)
+    );
     overscroll-behavior: auto;
+  }
+  .planner-org:empty ~ .planner-project-list {
+    --unused-org-height: 32px;
   }
 }
 html[data-appearance] :is(.planner-topbar, .roadmap-view, [data-roadmap-toolbar], .settings-shell) {

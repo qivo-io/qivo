@@ -300,6 +300,30 @@ const popoverIsModal = () => find('[data-modal-shell]').closest('[aria-hidden="t
 describe('New project for a standard user', () => {
   beforeEach(() => load('user'))
 
+  it('opens Project access above the button when the list would scroll below it', async () => {
+    await render(<dialogs.NewProjectModal onClose={vi.fn()} onCreate={vi.fn()} />)
+    const trigger = find<HTMLButtonElement>('[data-new-project-access]')
+    const position = vi.spyOn(trigger, 'getBoundingClientRect')
+    position.mockReturnValue(new DOMRect(380, 292, 360, 26))
+    vi.stubGlobal('innerHeight', 480)
+    const height = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(480)
+    document.body.style.setProperty('--app-scale', '0.8')
+    try {
+      await click(trigger)
+      const popup = find('[data-new-project-access-popup]')
+      expect(popup.getAttribute('data-side')).toBe('top')
+
+      position.mockReturnValue(new DOMRect(380, 502, 360, 26))
+      height.mockReturnValue(900)
+      vi.stubGlobal('innerHeight', 900)
+      await act(async () => window.dispatchEvent(new Event('resize')))
+      await settle()
+      expect(popup.getAttribute('data-side')).toBe('bottom')
+    } finally {
+      document.body.style.removeProperty('--app-scale')
+    }
+  })
+
   it('adds the creator to access when someone else leads, and names the lead', async () => {
     await render(<dialogs.NewProjectModal onClose={vi.fn()} onCreate={vi.fn()} />)
     expect(note()).toBeNull()

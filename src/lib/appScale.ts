@@ -18,7 +18,7 @@ export function installAppScale() {
   const desktop = window.matchMedia(DESKTOP_QUERY)
   const { style } = document.body
   function update() {
-    const width = window.innerWidth
+    const width = Math.max(desktopWidth, document.documentElement.clientWidth)
     document.documentElement.toggleAttribute('data-phone', !desktop.matches)
     if (desktop.matches && width < FULL_WIDTH)
       style.setProperty('--app-scale', String(width / FULL_WIDTH))

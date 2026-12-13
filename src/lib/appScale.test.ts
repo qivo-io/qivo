@@ -19,9 +19,12 @@ async function planner(measuresZoom: boolean) {
     return new DOMRect(0, 0, Number.parseFloat(this.style.width) * zoom, 0)
   })
   const desktop = new EventTarget()
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(
+    () => window.innerWidth,
+  )
   vi.stubGlobal('matchMedia', (query: string) =>
     Object.defineProperty(desktop, 'matches', {
-      get: () => window.innerWidth >= Number(query.match(/\d+/)?.[0]),
+      get: () => document.documentElement.clientWidth >= Number(query.match(/\d+/)?.[0]),
     }),
   )
   vi.stubGlobal('innerWidth', 1260)
@@ -69,6 +72,25 @@ it('keeps the phone layout until the desktop fits when zoom leaves measurements 
     dispose()
   }
 })
+
+it.each([
+  { supported: true, width: 1260, scale: 0.9 },
+  { supported: false, width: 1400, scale: 1 },
+])(
+  'keeps the desktop scale during pinch zoom at $width pixels',
+  async ({ supported, width, scale }) => {
+    const { dispose } = await planner(supported)
+    try {
+      vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(width)
+      vi.stubGlobal('innerWidth', width / 2)
+      window.dispatchEvent(new Event('resize'))
+      expect(appScale()).toBe(scale)
+      expect(layout().phone).toBe(false)
+    } finally {
+      dispose()
+    }
+  },
+)
 
 it('measures a scaled element in the same units as its layout and scroll offsets', () => {
   document.body.style.setProperty('--app-scale', '0.8')
