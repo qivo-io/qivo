@@ -134,6 +134,44 @@ describe('parseInline', () => {
     ])
   })
 
+  it('ends an underlined version list before a later version in prose', () => {
+    expect(parseInline('++Use C++17 and C++20++. See C++23.')).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'Use C++17 and C++20' }] },
+      { t: 'text', text: '. See C++23.' },
+    ])
+  })
+
+  it.each(['! (', '. See also ('])(
+    'leaves "%s" plain between a version list and a parenthetical underline',
+    (gap) => {
+      expect(parseInline(`++Use C++17 and C++20++${gap}++**required**++)`)).toEqual([
+        { t: 'underline', children: [{ t: 'text', text: 'Use C++17 and C++20' }] },
+        { t: 'text', text: gap },
+        {
+          t: 'underline',
+          children: [{ t: 'bold', children: [{ t: 'text', text: 'required' }] }],
+        },
+        { t: 'text', text: ')' },
+      ])
+    },
+  )
+
+  it('keeps a formatted version inside an underline before another compiler version', () => {
+    expect(parseInline('++Use **C++17** for now++, then try g++-12 (++optional++)')).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'Use ' },
+          { t: 'bold', children: [{ t: 'text', text: 'C++17' }] },
+          { t: 'text', text: ' for now' },
+        ],
+      },
+      { t: 'text', text: ', then try g++-12 (' },
+      { t: 'underline', children: [{ t: 'text', text: 'optional' }] },
+      { t: 'text', text: ')' },
+    ])
+  })
+
   it.each([
     ['C++17 (', '**', 'bold', ')'],
     ['C++17 and C++20 (', '*', 'italic', ') and C++23'],
@@ -178,6 +216,26 @@ describe('parseInline', () => {
       },
       { t: 'text', text: ' uses C++17 (' },
       { t: 'underline', children: [{ t: 'code', text: 'x++' }] },
+      { t: 'text', text: ')' },
+    ])
+  })
+
+  it('keeps the last C++ link intact when an underline ends on a later group name', () => {
+    const first = 'https://a.io'
+    const url = 'https://b.io/c++'
+    expect(parseInline(`++See ${first} and ${url} for Group C++ uses C++17 (++apply++)`)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: first, children: [{ t: 'text', text: first }] },
+          { t: 'text', text: ' and ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ' for Group C' },
+        ],
+      },
+      { t: 'text', text: ' uses C++17 (' },
+      { t: 'underline', children: [{ t: 'text', text: 'apply' }] },
       { t: 'text', text: ')' },
     ])
   })
@@ -488,6 +546,26 @@ describe('parseInline', () => {
       },
       { t: 'text', text: ' or ' },
       { t: 'underline', children: [{ t: 'text', text: 'later' }] },
+    ])
+  })
+
+  it.each(['. (', '. See also ('])('keeps the plus signs on the second link before "%s"', (gap) => {
+    const first = 'https://a.io'
+    const second = 'https://b.io/c++'
+    expect(parseInline(`++See ${first} and ${second} for details++${gap}++Important++)`)).toEqual([
+      {
+        t: 'underline',
+        children: [
+          { t: 'text', text: 'See ' },
+          { t: 'link', href: first, children: [{ t: 'text', text: first }] },
+          { t: 'text', text: ' and ' },
+          { t: 'link', href: second, children: [{ t: 'text', text: second }] },
+          { t: 'text', text: ' for details' },
+        ],
+      },
+      { t: 'text', text: gap },
+      { t: 'underline', children: [{ t: 'text', text: 'Important' }] },
+      { t: 'text', text: ')' },
     ])
   })
 

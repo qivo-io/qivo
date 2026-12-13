@@ -507,6 +507,43 @@ describe('astToMd goldens', () => {
     expect(roundTrip(saved)).toBe(saved)
   })
 
+  it('distinguishes two selections ending in C from a version followed by another version', () => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'underline', children: [{ t: 'text', text: 'Use C' }] },
+          { t: 'text', text: '17' },
+          { t: 'underline', children: [{ t: 'text', text: '. See C' }] },
+          { t: 'text', text: '23.' },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(saved).toBe('++Use C++17++++. See C++23.')
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
+  it.each(['. (', ', then ('])('keeps "%s" selected beside a plain parenthetical word', (gap) => {
+    const blocks: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'underline', children: [{ t: 'text', text: 'Use C' }] },
+          { t: 'text', text: '17' },
+          { t: 'underline', children: [{ t: 'text', text: gap }] },
+          { t: 'text', text: 'Important' },
+          { t: 'underline', children: [{ t: 'text', text: ')' }] },
+        ],
+      },
+    ]
+    const saved = astToMd(blocks)
+    expect(saved).toBe(`++Use C++17++++${gap}++Important++)++`)
+    expect(parseMd(saved)).toEqual(blocks)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
   it.each([
     ['Docs', ': ', 'https://example.org/ref', ' today'],
     ['', 'see ', 'https://a.io/x', 'now'],

@@ -3700,14 +3700,16 @@ code can follow an address without a space. In the following example,
 and underlines “read this”. Qivo can also read `++` as part of the
 address, as in `/c++20`. To make the boundary clear, leave a space
 before the underline or use an explicit link, as in
-`[Ref](https://example.org/ref)++API/SDK++`. An explicit link also
-distinguishes a final `++` in an address from the end of an underline,
-as in `++See [C++](https://example.org/c++) for details++`.
+`[Ref](https://example.org/ref)++API/SDK++`.
+In `++See https://example.org and https://example.org/c++ for details++`,
+the second address ends in `/c++` and the underline ends after “details”.
+When the address itself ends the underline, make the link explicit,
+as in `++See [C++](https://example.org/c++)++`.
 Qivo reads `Use C++17 and C++20` and `C++17/C++20` as ordinary text.
 It also keeps the plus signs in `Edit C++17 in Notepad++`.
 In `Use C++17 (++required++) and C++20`, only “required” is underlined.
-In `++Use **C++17** and C++20++`, the whole sentence is underlined
-and “C++17” is also bold.
+In `++Use **C++17** and C++20++. See C++23.`, the underline ends
+after “C++20” and “C++17” is also bold.
 To underline both versions and leave the slash plain, write
 `++C++17++/++C++20++`.
 If two pairs of plus signs could look like an underline, escape both

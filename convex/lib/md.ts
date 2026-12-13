@@ -191,7 +191,7 @@ export class Scan {
     return i + 1
   }
 
-  addressEndBeforeUnderline(from: number): number {
+  lastAddressEndBeforeUnderline(from: number): number {
     return this.inLabel ? -1 : this.find(from, '++', 'address')
   }
 
@@ -217,6 +217,7 @@ export class Scan {
       this.closers.set(key, known)
     }
     const path: number[] = []
+    let lastAddressEnd = -1
     let i = from
     while (known[i] === -2) {
       if (mode !== 'close' && '*~'.includes(this.src[i])) {
@@ -231,12 +232,9 @@ export class Scan {
       if (mode !== 'close' && !this.inLabel && this.src[i] === 'h') {
         const url = autoLinkAt(this.src, i, this, true)
         if (url) {
-          if (mode === 'address') {
-            known[i] = i + url.length
-            break
-          }
           path.push(i)
           i += url.length
+          if (mode === 'address') lastAddressEnd = i
           continue
         }
       }
@@ -262,8 +260,9 @@ export class Scan {
       path.push(i)
       i = this.step(i)
     }
-    for (const p of path) known[p] = known[i]
-    return known[i]
+    const found = known[i]
+    for (const p of path) known[p] = found < 0 && p < lastAddressEnd ? lastAddressEnd : found
+    return known[from]
   }
 
   private insideUnderline(start: number, end: number) {
@@ -304,11 +303,19 @@ function cppVersion(src: string, at: number, from = at + 2) {
 
 export function cppProse(tables: Scan, at: number, end: number, previous?: number, from = at + 2) {
   const { src } = tables
+  const afterName = previous !== undefined && cppName(src, previous)
+  if (
+    afterName &&
+    (closesBeforeVersion(src, at, end, from) ||
+      (end > from + 1 && punctuationBetweenUnderlines(tables, from, end)))
+  )
+    return true
   if (!cppStart(src, at, from)) return false
   return (
+    afterName ||
     (previous !== undefined &&
-      (cppName(src, previous) ||
-        (cppVersion(src, at, from) && /^\+\+\p{P}$/u.test(src.slice(previous - 3, previous))))) ||
+      cppVersion(src, at, from) &&
+      /^\+\+\p{P}$/u.test(src.slice(previous - 3, previous))) ||
     (cppName(src, end) && /\W/.test(src.slice(from, end))) ||
     (/[\p{P}~]/u.test(src[end - 1]) && pairedClose(tables, end + 2, '++', 'skipMarks') >= 0)
   )
@@ -335,7 +342,6 @@ function pairedClose(
 
 function cppUnderline(tables: Scan, at: number, previous?: number) {
   const { src } = tables
-  if (!src.startsWith('++++', at) || !cppName(src, at)) return null
   const from = at + 4
   const end = pairedClose(tables, from, '++')
   if (end < 0) return null
@@ -344,8 +350,25 @@ function cppUnderline(tables: Scan, at: number, previous?: number) {
     : null
 }
 
-function canCloseUnderline(src: string, at: number) {
-  return at >= 0 && !/\s/.test(src[at - 1]) && !/[\p{L}\p{N}]/u.test(src[at + 2] ?? '')
+function canCloseUnderline(src: string, at: number, from = at + 2) {
+  return at >= 0 && !/\s/.test(src[at - 1]) && !/[\p{L}\p{N}]/u.test(src[from] ?? '')
+}
+
+function closesBeforeVersion(src: string, at: number, end: number, from = at + 2) {
+  return cppVersion(src, end) && canCloseUnderline(src, at, from)
+}
+
+const GAP_START = /(?![!@]?\[|[*\\])\p{P}/uy
+
+function punctuationBetweenUnderlines(tables: Scan, from: number, end: number) {
+  const { src } = tables
+  GAP_START.lastIndex = from
+  if (!GAP_START.test(src) || !/\p{P}/u.test(src[end - 1])) return false
+  const later = pairedClose(tables, end + 2, '++', 'skipVersions')
+  return (
+    canCloseUnderline(src, later) &&
+    !(src.startsWith('++++', later) && cppVersion(src, later, later + 4))
+  )
 }
 
 function separateUnderline(tables: Scan, at: number, previous: number) {
@@ -355,32 +378,29 @@ function separateUnderline(tables: Scan, at: number, previous: number) {
   const from = at + (explicit ? 4 : 2)
   const end = pairedClose(tables, from, '++', 'skipMarks')
   if (end < 0) return false
-  if (end === from + 1 && /\p{P}/u.test(src[from])) {
-    const later = pairedClose(tables, end + 2, '++', 'skipVersions')
-    if (canCloseUnderline(src, later))
-      return src.startsWith('++++', later) && cppVersion(src, later, later + 4)
-  }
-  return !explicit || cppProse(tables, at, end, previous, from)
+  if (explicit) return cppProse(tables, at, end, previous, from)
+  return !closesBeforeVersion(src, at, end) && !punctuationBetweenUnderlines(tables, from, end)
 }
 
 function underlineClose(tables: Scan, at: number, end: number) {
   const { src } = tables
   if (!cppName(src, end) || cppName(src, at)) return end
   const version = cppVersion(src, end)
+  const preferLater = version || tables.lastAddressEndBeforeUnderline(at + 2) === end
   let fallback = end
   let from = at + 2
   let name = end
   for (;;) {
     const next = tables.underline(name + 2)
-    if (next < 0) return fallback
+    if (next < 0) return version ? fallback : end
     if (
       separateUnderline(tables, next, fallback) &&
-      (tables.addressEndBeforeUnderline(from) !== name ||
+      (tables.lastAddressEndBeforeUnderline(from) !== name ||
         (name === fallback && !/[\p{L}\p{N}]/u.test(src.slice(name + 2, next))))
     )
       return fallback
     if (!cppName(src, next)) return canCloseUnderline(src, next) ? next : fallback
-    if (version && !cppVersion(src, next) && canCloseUnderline(src, next)) fallback = next
+    if (preferLater && !cppVersion(src, next) && canCloseUnderline(src, next)) fallback = next
     from = name + 2
     name = next
   }
@@ -404,7 +424,7 @@ function markAt(tables: Scan, at: number, inUrl = false, previous?: number) {
       if (
         cppSuffix(src, at, end) &&
         /\s/.test(inner) &&
-        (inUrl || tables.addressEndBeforeUnderline(from) >= 0)
+        (inUrl || tables.lastAddressEndBeforeUnderline(from) >= 0)
       )
         continue
     }
