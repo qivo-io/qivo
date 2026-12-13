@@ -408,15 +408,17 @@ export const descBlocks = [
       ]
     },
     addProseMirrorPlugins() {
+      const serializer = new ClipboardSerializer(this.editor)
       return [
         new Plugin({
           props: {
             clipboardParser: new ClipboardParser(this.editor),
-            clipboardSerializer: new ClipboardSerializer(this.editor),
+            clipboardSerializer: serializer,
             transformCopied: copiedContent,
-            handlePaste(view, _event, slice) {
+            handlePaste(view, event, slice) {
               const tr = view.state.tr
-              if (!pasteListBlocks(tr, slice.content)) return false
+              const pasteBack = serializer.isListPasteBack(event, slice.content)
+              if (!pasteListBlocks(tr, slice.content, pasteBack)) return false
               view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
               return true
             },

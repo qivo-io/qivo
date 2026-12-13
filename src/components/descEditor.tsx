@@ -75,7 +75,7 @@ import { descBlocks, outdent } from './descBlocks'
 import type { PMNode } from './descDoc'
 import { astToDoc, docToAst } from './descDoc'
 import { descImage, filterPastedImages } from './descImage'
-import { clipboardHTML, clipboardText, pastedContent } from './descPaste'
+import { clipboardHTML, clipboardText, inlineCodeLine, pastedContent } from './descPaste'
 import { toast } from './imgActions'
 import { InlineImageBody } from './inlineImage'
 import { Markdown } from './markdown'
@@ -660,11 +660,17 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             addImagesRef.current(files)
             return true
           }
-          const hasHtml = !!event.clipboardData?.getData('text/html')
-          if (!text || hasHtml) return false // rich HTML paste → parseDOM rules
+          if (!text) return false
+          if (event.clipboardData?.getData('text/html')) {
+            const line = inlineCodeLine(view.state, text)
+            if (!line) return false
+            const tr = view.state.tr.replaceSelectionWith(line, false)
+            view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
+            return true
+          }
           const url = text.trim()
           if (/^https?:\/\/\S+$/.test(url) && !view.state.selection.empty) {
-            if (!/[\r\n]/.test(text) && editorRef.current?.isActive('code')) return false
+            if (inlineCodeLine(view.state, url)) return false
             editorRef.current?.chain().focus().setLink({ href: url }).run()
             return true
           }

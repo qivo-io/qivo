@@ -218,6 +218,59 @@ it('replaces a selected code span with a pasted URL as literal code', async () =
   expect(container.querySelector('code')?.textContent).toBe('https://a.io/C++')
 })
 
+it('keeps the formatting shared by selected inline code when pasting part of a version', async () => {
+  const editor = await open('**`C++17`**')
+  await select(editor, 'C++17', 'C++17', 3)
+  await act(async () => paste('20'))
+  expect(editorRef.current!.getText()).toBe('**`C++20`**')
+})
+
+it('keeps a link on inline code when pasting over the entire label', async () => {
+  const editor = await open('See [`read`](https://a.io)')
+  await select(editor, 'See read', 'See read', 4)
+  await act(async () => paste('write'))
+  expect(editorRef.current!.getText()).toBe('See [`write`](https://a.io)')
+})
+
+it('uses the text of a rich clipboard line when pasting into new inline code', async () => {
+  const editor = await open()
+  await act(async () => {
+    editor.commands.toggleCode()
+    paste('**x**', '<strong>**x**</strong>')
+  })
+  expect(editorRef.current!.getText()).toBe('`**x**`')
+})
+
+it('keeps a line copied with its final newline literal in inline code', async () => {
+  const editor = await open('`run`')
+  await select(editor, 'run', 'run', 1, 1)
+  await act(async () => paste('**x**\n'))
+  expect(editorRef.current!.getText()).toBe('`r**x**un`')
+})
+
+it('replaces selected inline code with a URL copied with a final CRLF', async () => {
+  const editor = await open('Use `old`')
+  await select(editor, 'Use old', 'Use old', 4)
+  await act(async () => paste('https://a.io/C++\r\n'))
+  expect(editorRef.current!.getText()).toBe('Use `https://a.io/C++`')
+})
+
+it('inserts a URL copied between blank lines instead of trying to link selected code', async () => {
+  const editor = await open('Use `old`')
+  await select(editor, 'Use old', 'Use old', 4)
+  await act(async () => paste('\nhttps://a.io/C++\n'))
+  expect(editor.view.dom.textContent).toBe('Use https://a.io/C++')
+})
+
+it('keeps inline code when replacing a code-only paragraph with Select All', async () => {
+  const editor = await open('`old`')
+  await act(async () => {
+    editor.commands.selectAll()
+    paste('**x**')
+  })
+  expect(editorRef.current!.getText()).toBe('`**x**`')
+})
+
 it('unescapes pasted pluses when replacing prose just after inline code', async () => {
   const editor = await open('`old` text')
   await select(editor, 'old text', 'old text', 3)
@@ -388,6 +441,9 @@ it.each([
   ['Alpha', 5, 'Outro', 3, '- [x] Alpha\n\nOutro'],
   ['Alpha', 5, 'Outro', 0, '- [x] Alpha\n\nOutro'],
   ['Intro', 2, 'Beta', 4, `Intro\n\n${sections(2, '401. Beta\n  - [x] Check\n402. Keep')}`],
+  ['Error', 5, ': UnknownNext', 10, '401. Error\n\n: Unknown\nNext'],
+  ['Error', 5, 'ABC', 3, '401. Error\n\n**`ABC`**'],
+  ['Error', 5, 'XYZ', 3, '401. Error\n\n*`XYZ`*'],
 ] as const)(
   'keeps the paragraph and list intact when pasting back from %s at %i to %s at %i',
   async (first, start, last, end, before) => {
@@ -401,8 +457,48 @@ it.each([
       editor.commands.undo()
     })
     expect(editor.state.selection).toMatchObject({ anchor, head })
+    await act(async () => {
+      editor.commands.redo()
+    })
+    expect(editorRef.current!.getText()).toBe(before)
+    expect(editor.state.selection.empty).toBe(true)
   },
 )
+
+it.each(['before', 'after'])(
+  'joins matching text copied from a different range %s a list edge',
+  async (side) => {
+    const tail = side === 'before' ? '- Item' : '- Item\n\n: Unknown?'
+    const editor = await open(`401. Error\n\n: Unknown\n\n${tail}`)
+    if (side === 'before') await select(editor, ': Unknown', 'Item', 0, 0)
+    else await select(editor, 'Item', ': Unknown?', 4, 9)
+    const pasteCopy = copy(editor)
+    await select(editor, 'Error', ': Unknown', 5)
+    await act(async () => pasteCopy())
+    expect(editorRef.current!.getText()).toBe(`401. Error: Unknown\n\n${tail}`)
+  },
+)
+
+it('preserves the copied list boundary when pasting again after undo', async () => {
+  const before = '401. Error\n\n: Unknown'
+  const editor = await open(before)
+  await select(editor, 'Error', ': Unknown', 5)
+  const pasteCopy = copy(editor)
+  await act(async () => pasteCopy())
+  await act(async () => {
+    editor.commands.undo()
+  })
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('uses edited clipboard HTML when pasting over the same list edge', async () => {
+  const editor = await open('401. Error\n\n: Unknown')
+  await select(editor, 'Error', ': Unknown', 5)
+  const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content())
+  await act(async () => paste(text, dom.innerHTML.replace('Unknown', '<strong>Denied</strong>')))
+  expect(editorRef.current!.getText()).toBe('401. Error: **Denied**')
+})
 
 it.each(['plain text', 'HTML', 'a Qivo paragraph'])(
   'joins matching text from %s to the item when replacing the paragraph boundary',

@@ -45,8 +45,9 @@ Click a link while editing to open, edit or remove it.
 
 When you type or paste text or web addresses, Qivo keeps `++` and `++++`
 as written. Saved text such as `++word++` shows all four plus signs.
-When you paste formatted text, Qivo drops underlining and keeps the text
-and other supported formatting.
+When you paste formatted text into a paragraph, Qivo keeps the words,
+backslashes and supported formatting. It drops underlining. To have
+Qivo read the text as Markdown, paste without formatting.
 
 In Markdown, `+ Item` starts a bulleted list. Outside code, `C\+\+` and
 `C\++` both display as `C++`. Use an explicit link to show where an
@@ -54,11 +55,13 @@ address ends, as in `[Ref](https://example.org/ref)**new**`. Qivo reads
 `*timeout*` as italic text. To keep the asterisks in an address, paste
 a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
 
-To paste a line of plain text exactly as written, switch on inline code
-with Ctrl/Cmd+E first. A pattern such as `.*C\+\+.*` keeps its asterisks
-and backslashes. Pasting a web address over selected inline code replaces
-the selection with the address. In ordinary text, the same paste turns
-the selected words into a link.
+To paste a line exactly as written, switch on inline code with Ctrl/Cmd+E.
+While the code button is active, even at the end of a word, Qivo uses
+the plain text from the clipboard and ignores a final line break. A
+pattern such as `.*C\+\+.*` keeps its asterisks and backslashes.
+Pasting over selected inline code keeps formatting shared by the whole
+selection. A web address replaces the selected code. In ordinary text,
+pasting a plain web address turns the selected words into a link.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web
   page or Markdown. The first row contains the headings. Click a cell to

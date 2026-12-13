@@ -1,4 +1,4 @@
-import { type Editor, isMarkActive } from '@tiptap/core'
+import type { Editor } from '@tiptap/core'
 import {
   DOMParser,
   DOMSerializer,
@@ -9,7 +9,7 @@ import {
   type Schema,
   Slice,
 } from '@tiptap/pm/model'
-import type { Selection } from '@tiptap/pm/state'
+import type { EditorState, Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { MAX_DEPTH, MAX_PARSE, type MdBlock, type MdInline, parseMd } from '../lib/md'
 import { astToDoc } from './descDoc'
@@ -51,14 +51,11 @@ export function copiedListInfo(list: PMNode) {
   return copiedLists.get(list.attrs)
 }
 
-const boundaryParagraphs = new WeakSet<PMNode>()
-
-function oneLine(content: Fragment) {
-  const blocks = trimBlankParagraphs(content)
-  return blocks.childCount === 1 && isSingleLineParagraph(blocks.child(0)) ? blocks.child(0) : null
-}
+const richListPastes = new WeakSet<Fragment>()
 
 export class ClipboardSerializer extends DOMSerializer {
+  private copy?: { from: number; to: number; id: string }
+
   constructor(private readonly editor: Editor) {
     const { nodes, marks } = DOMSerializer.fromSchema(editor.schema)
     super(nodes, marks)
@@ -66,13 +63,28 @@ export class ClipboardSerializer extends DOMSerializer {
 
   override serializeFragment(...args: Parameters<DOMSerializer['serializeFragment']>) {
     const dom = super.serializeFragment(...args)
-    const [content, , target] = args
-    if (!target && oneLine(content)) {
-      const { $from, $to } = this.editor.state.selection
-      if (!$from.sameParent($to) && (inList($from) || inList($to)))
-        dom.firstElementChild?.setAttribute('data-qivo-list-edge', 'true')
+    if (args[2] || !dom.firstElementChild) return dom
+    const { $from, $to, from, to } = this.editor.state.selection
+    if (!$from.sameParent($to) && (inList($from) || inList($to))) {
+      if (this.copy?.from !== from || this.copy.to !== to) {
+        this.copy = { from, to, id: crypto.getRandomValues(new Uint32Array(4)).join('-') }
+      }
+      dom.firstElementChild.setAttribute('data-qivo-list-edge', this.copy.id)
     }
     return dom
+  }
+
+  isListPasteBack(event: ClipboardEvent, content: Fragment) {
+    if (!richListPastes.has(content)) return false
+    const { selection } = this.editor.state
+    const { copy } = this
+    if (copy?.from !== selection.from || copy.to !== selection.to) return false
+    const html = event.clipboardData?.getData('text/html')
+    if (!html?.includes(copy.id)) return false
+    // Compare the HTML before ProseMirror drops trailing breaks or overlapping marks.
+    const { dom } = this.editor.view.serializeForClipboard(selection.content())
+    const { body } = new window.DOMParser().parseFromString(html, 'text/html')
+    return body.innerHTML.replace(/<!--(?:Start|End)Fragment-->/g, '').trim() === dom.innerHTML
   }
 }
 
@@ -95,14 +107,7 @@ export class ClipboardParser extends DOMParser {
       // Only the open path at the start of a copy carries hints. Track the
       // actual lists before ProseMirror restores their enclosing nodes.
       const lists = dom.querySelectorAll('ol[data-qivo-steps], :is(ol,ul)[data-qivo-children]')
-      if (!lists.length || lists.length > MAX_DEPTH) {
-        const slice = super.parseSlice(dom, options)
-        if (dom.querySelector('p[data-pm-slice][data-qivo-list-edge="true"]')) {
-          const paragraph = oneLine(slice.content)
-          if (paragraph) boundaryParagraphs.add(paragraph)
-        }
-        return slice
-      }
+      if (!lists.length || lists.length > MAX_DEPTH) return super.parseSlice(dom, options)
       const positions: NonNullable<ParseOptions['findPositions']> = Array.from(lists, (node) => ({
         node,
         offset: 0,
@@ -133,6 +138,26 @@ function clipboardBlocks(text: string) {
   return table ? [table] : parseMd(text)
 }
 
+export function inlineCodeLine(state: EditorState, text: string) {
+  const line = text.replace(/(?:\r\n?|\n)$/, '')
+  if (!line || /[\r\n]/.test(line)) return null
+  const { $from, $to, empty } = state.selection
+  let marks = state.storedMarks ?? $from.marks()
+  if (!empty) {
+    if (!$from.sameParent($to)) return null
+    const parent = $from.parent
+    if (!parent.inlineContent && !(parent.childCount === 1 && parent.firstChild?.isTextblock))
+      return null
+    let shared: PMNode['marks'] | undefined
+    state.doc.nodesBetween($from.pos, $to.pos, (node) => {
+      if (node.isInline)
+        shared = shared ? shared.filter((mark) => mark.isInSet(node.marks)) : node.marks
+    })
+    marks = shared ?? []
+  }
+  return state.schema.marks.code.isInSet(marks) ? state.schema.text(line, marks) : null
+}
+
 export function clipboardText(
   text: string,
   context: ResolvedPos,
@@ -144,11 +169,13 @@ export function clipboardText(
   const list = listDestination(context, selection)
   const singleLine = !/[\r\n]/.test(text)
   const atSelection = context === selection.$from
+  const literalCode = atSelection && inlineCodeLine(view.state, text)
+  if (literalCode) {
+    return new Slice(Fragment.from(schema.nodes.paragraph.create(null, literalCode)), 1, 1)
+  }
   let marks = (atSelection ? storedMarks : null) ?? context.marks()
   const { code } = schema.marks
-  if (singleLine && atSelection && !selection.empty) {
-    marks = isMarkActive(view.state, code) ? [code.create()] : code.removeFromSet(marks)
-  }
+  if (singleLine && atSelection && !selection.empty) marks = code.removeFromSet(marks)
   const inCode = code.isInSet(marks)
   const blocks = singleLine && inCode ? [] : clipboardBlocks(text)
   const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
@@ -199,7 +226,7 @@ export function listBoundary(pos: ResolvedPos, start: boolean) {
 // needs the original open edges to join text at the drop position.
 const dragSources = new WeakMap<Slice, Slice>()
 
-function listCopy(source: Slice, { $from, $to }: Selection, clipboard: boolean) {
+function listCopy(source: Slice, { $from, $to }: Selection) {
   if (source.openStart !== $from.depth || source.openEnd !== $to.depth) return source
   const from = listBoundary($from, true)
   const to = listBoundary($to, false)
@@ -218,7 +245,7 @@ function listCopy(source: Slice, { $from, $to }: Selection, clipboard: boolean) 
     const singleLabel = open && content.childCount === 1 && node.childCount === 1
     const attrs = {
       ...listAttrsAt(node, open ? start.index(depth) : 0),
-      'data-qivo-steps': clipboard && node.attrs.start === 1 && !singleLabel ? 'true' : null,
+      'data-qivo-steps': node.attrs.start === 1 && !singleLabel ? 'true' : null,
     }
     return content.replaceChild(index, node.type.create(attrs, inner))
   }
@@ -228,7 +255,7 @@ function listCopy(source: Slice, { $from, $to }: Selection, clipboard: boolean) 
   if (!trimmed) return numbered
   let blocks = copiedBlocks(numbered, $from.doc.type.schema)
   const first = blocks.firstChild
-  if (clipboard && inList($from) && from !== $from.pos && first?.type.isInGroup('list')) {
+  if (inList($from) && from !== $from.pos && first?.type.isInGroup('list')) {
     const children = $from.node(-1).childCount - 1
     if (children && children < blocks.childCount) {
       const attrs = { ...first.attrs, 'data-qivo-children': children }
@@ -239,15 +266,9 @@ function listCopy(source: Slice, { $from, $to }: Selection, clipboard: boolean) 
 }
 
 export function copiedContent(source: Slice, view: EditorView) {
-  const copy = listCopy(source, view.state.selection, true)
+  const copy = listCopy(source, view.state.selection)
   if (copy !== source) dragSources.set(copy, source)
   return copy
-}
-
-export function isListPasteBack(selection: Selection, content: Fragment, inline: boolean) {
-  if (inline && !boundaryParagraphs.has(content.child(0))) return false
-  const copy = listCopy(selection.content(), selection, false)
-  return trimBlankParagraphs(copiedBlocks(copy, selection.$from.doc.type.schema)).eq(content)
 }
 
 // A selection can start below a parent or end in a section title. Keep
@@ -325,6 +346,7 @@ export function pastedContent(slice: Slice, view: EditorView, plain: boolean): S
     const blocks = trimBlankParagraphs(copiedBlocks(slice, $from.doc.type.schema))
     const first = blocks.firstChild
     if (first?.isInline) return slice
+    if (!plain) richListPastes.add(blocks)
     return blocks.childCount === 1 && first && isSingleLineParagraph(first)
       ? new Slice(blocks, 1, 1)
       : new Slice(blocks, 0, 0)

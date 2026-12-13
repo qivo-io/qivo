@@ -5,7 +5,6 @@ import { ReplaceStep } from '@tiptap/pm/transform'
 import {
   copiedListInfo,
   inList,
-  isListPasteBack,
   isSingleLineParagraph,
   listAttrsAt,
   listBoundary,
@@ -167,13 +166,13 @@ function replaceListItems(tr: Transaction, blocks: Fragment) {
   return true
 }
 
-export function pasteListBlocks(tr: Transaction, content: Fragment) {
+export function pasteListBlocks(tr: Transaction, content: Fragment, pasteBack: boolean) {
   const { $from, $to, empty } = tr.selection
   const first = content.firstChild
   if (!first?.isBlock || (!inList($from) && !inList($to))) return false
   const same = $from.sameParent($to)
   const inline = content.childCount === 1 && isSingleLineParagraph(first)
-  if (!same && isListPasteBack(tr.selection, content, inline)) {
+  if (pasteBack) {
     // Replacing with the original open edges leaves a history step for Undo.
     const { from, to } = tr.selection
     closeHistory(tr)
