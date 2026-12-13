@@ -59,9 +59,9 @@ type ListCopy = {
   from: number
   to: number
   slice: Slice
-  boundary: number
-  boundaryOffset: number
+  firstBlockTail: number
   beforeDelete?: number
+  rightDeleted?: boolean
 }
 
 function sameListRange(doc: PMNode, from: number, to: number, slice: Slice) {
@@ -79,43 +79,26 @@ export const listCopyState: StateField<ListCopy | null> = {
     if (!copy || !tr.docChanged) return copy
     const savedFrom = isHistoryTransaction(tr) ? copy.beforeDelete : undefined
     const left = tr.mapping.mapResult(copy.from, savedFrom === undefined ? 1 : -1)
-    const right = tr.mapping.mapResult(copy.to, savedFrom === undefined ? -1 : 1)
+    const restoreEnd = savedFrom !== undefined && copy.rightDeleted
+    const right = tr.mapping.mapResult(copy.to, restoreEnd ? 1 : -1)
     const from = Math.min(left.pos, right.pos)
     const to = Math.max(left.pos, right.pos)
-    const boundary = tr.mapping.map(copy.boundary)
     if (savedFrom !== undefined) {
-      // Undo may restore either edge first, or group deletes across both.
-      // The boundary between copied blocks can survive even when neither edge does.
-      const starts = new Set([
-        savedFrom,
-        boundary - copy.boundaryOffset,
-        from,
-        to - copy.slice.size,
-      ])
-      for (const start of starts) {
-        const end = start + copy.slice.size
-        if (start < to && end > from && sameListRange(tr.doc, start, end, copy.slice))
-          return {
-            ...copy,
-            from: start,
-            to: end,
-            boundary: start + copy.boundaryOffset,
-            beforeDelete: undefined,
-          }
-      }
+      // The end may survive even when a group of deletes joins several
+      // paragraphs. Otherwise use the break in the original paragraph.
+      let start = to - copy.slice.size
+      if (restoreEnd && savedFrom >= 0 && savedFrom <= tr.doc.content.size)
+        start = tr.doc.resolve(savedFrom).end() - copy.firstBlockTail
+      const end = start + copy.slice.size
+      if (start < to && end > from && sameListRange(tr.doc, start, end, copy.slice))
+        return { ...copy, from: start, to: end, beforeDelete: undefined, rightDeleted: false }
     }
-    // Pasting back over the same range replaces its interior for Undo without changing it.
-    if (
-      from === copy.from &&
-      to === copy.to &&
-      (boundary === copy.boundary || tr.doc.eq(tr.before))
-    )
-      return copy
+    if (from === copy.from && to === copy.to) return copy
     let { beforeDelete } = copy
     if (left.deleted || right.deleted) beforeDelete ??= copy.from
     if (beforeDelete !== undefined && tr.getMeta('addToHistory') === false)
       beforeDelete += from - copy.from
-    return { ...copy, from, to, boundary, beforeDelete }
+    return { ...copy, from, to, beforeDelete, rightDeleted: copy.rightDeleted || right.deleted }
   },
 }
 
@@ -135,15 +118,13 @@ export function copyListRange(view: EditorView, event: ClipboardEvent) {
   data.clearData()
   data.setData('text/html', html)
   data.setData('text/plain', text)
-  const boundary = $from.after($from.sharedDepth(to) + 1)
   const copy: ListCopy = {
     id,
     html,
     from,
     to,
     slice: state.doc.slice(from, to),
-    boundary,
-    boundaryOffset: boundary - from,
+    firstBlockTail: $from.end() - from,
   }
   const tr = state.tr.setMeta(listCopyKey, copy)
   if (cut) tr.deleteSelection().scrollIntoView().setMeta('uiEvent', 'cut')

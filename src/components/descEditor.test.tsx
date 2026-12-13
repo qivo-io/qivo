@@ -687,17 +687,21 @@ it('keeps the copied paragraph break after removing an earlier item’s number',
   expect(editor.state.selection).toMatchObject({ anchor, head })
 })
 
-it('keeps both copied words intact after undoing two forward deletes together', async () => {
-  const before = '- Alpha\n- Beta'
-  const editor = await open(before)
-  await select(editor, 'Alpha', 'Beta', 2, 2)
-  const pasteCopy = copy(editor)
+async function deleteTwiceAfterA(editor: Editor) {
   await act(async () => {
     const from = paragraphStart(editor, 'Alpha') + 1
     editor.commands.setTextSelection(from)
     for (let i = 0; i < 2; i++)
       editor.view.dispatch(editor.state.tr.delete(from, from + 1).setTime(1000 + i))
   })
+}
+
+it('keeps both copied words intact after undoing two forward deletes together', async () => {
+  const before = '- Alpha\n- Beta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await deleteTwiceAfterA(editor)
   expect(editorRef.current!.getText()).toBe('- Aha\n- Beta')
   await act(async () => {
     editor.commands.undo()
@@ -705,6 +709,65 @@ it('keeps both copied words intact after undoing two forward deletes together', 
   await select(editor, 'Alpha', 'Beta', 2, 2)
   await act(async () => pasteCopy())
   expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('preserves both words after a grouped delete starting in a previous item', async () => {
+  const before = '- Intro\n- Alpha\n- Beta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await select(editor, 'Intro', 'Alpha', 1, 1)
+  await act(async () => {
+    editor.view.dispatch(editor.state.tr.deleteSelection().setTime(1000))
+    const { from } = editor.state.selection
+    for (let i = 1; i <= 2; i++)
+      editor.view.dispatch(editor.state.tr.delete(from, from + 1).setTime(1000 + i))
+  })
+  expect(editorRef.current!.getText()).toBe('- Iha\n- Beta')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('keeps both words after undoing a list join and two forward deletes', async () => {
+  const before = '- Alpha\n- Beta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await deleteTwiceAfterA(editor)
+  expect(editorRef.current!.getText()).toBe('- Aha\n- Beta')
+  await select(editor, 'Aha', 'Beta', 1, 3)
+  await act(async () => {
+    editor.view.dispatch(closeHistory(editor.state.tr.deleteSelection()))
+  })
+  expect(editorRef.current!.getText()).toBe('- Aa')
+  await act(async () => {
+    editor.commands.undo()
+    editor.commands.undo()
+  })
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('distinguishes matching words in earlier items restored by the same undo', async () => {
+  const editor = await open('- Project Alpha\n- Best\n- Alpha\n- Beta')
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await deleteTwiceAfterA(editor)
+  await select(editor, 'Project Alpha', 'Beta', 1, 3)
+  await act(async () => {
+    editor.view.dispatch(closeHistory(editor.state.tr.deleteSelection()))
+    editor.commands.undo()
+    editor.commands.undo()
+  })
+  await select(editor, 'Project Alpha', 'Best', 10, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe('- Project Al\n\n- pha\n- Be\n\n- st\n- Alpha\n- Beta')
 })
 
 it.each([
