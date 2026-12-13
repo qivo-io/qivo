@@ -722,6 +722,7 @@ describe('the parser tables', () => {
       {
         numRuns: 3000,
         examples: [
+          ['[![](](x))'],
           ['[![a[b]\\]c](https://i.io/p_(q)\\)x]y)](z)'],
           ['[@[`x](bad)`](inner)](outer)'],
           [`[@[[x]\`a](user:${UUID})\`](inner)](outer)`],

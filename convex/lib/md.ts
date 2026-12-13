@@ -111,8 +111,8 @@ export class Scan {
   link(at: number, label: LinkLabel = 'inline'): LinkLike | null {
     this.brackets[label] ??= this.nextClose(label)
     const j = this.brackets[label][at + 1]
-    // A lone backtick in a link can pair with one after it and hide the only closing bracket.
-    if (j < 0 && label === 'inline' && this.runEnd) return this.link(at, 'literal')
+    // A code span or a nested image can hide the label's only closing bracket.
+    if (j < 0 && label === 'inline') return this.link(at, 'literal')
     if (j < 0 || this.src[j + 1] !== '(') return null
     this.parens ??= this.nextClose('destination')
     const k = this.parens[j + 2]

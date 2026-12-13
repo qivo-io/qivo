@@ -72,7 +72,7 @@ import { cn } from '@/lib/utils'
 import { LIMITS, trimMarkdown } from '../../convex/lib/limits'
 import { compressImage } from '../lib/images'
 import { useUnsaved, useUnsentScope } from '../lib/leaveGuard'
-import { autoLinkAt, MAX_PARSE, parseMd, sanitizeHref } from '../lib/md'
+import { autoLinkAt, MAX_PARSE, parseInline, parseMd, sanitizeHref } from '../lib/md'
 import { astToMd } from '../lib/mdSerialize'
 import { beginUpdateBlock, useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
@@ -618,12 +618,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           if (!text || html || view.state.selection instanceof CellSelection) return false
           const url = text.trim()
           if (/^https?:\/\/\S+$/.test(url) && !view.state.selection.empty) {
-            if (inlineCodeMarks(view.state)) return false
-            const [block] = parseMd(url)
-            if (block?.t !== 'p' || block.children.length !== 1) return false
-            const [link] = block.children
-            if (link.t !== 'link') return false
-            editorRef.current?.chain().focus().setLink({ href: link.href }).run()
+            if (url.length > MAX_PARSE || inlineCodeMarks(view.state)) return false
+            // Read escapes and formatting without shortening the address at prose punctuation.
+            const parts = parseInline(url, 0, true)
+            if (parts.length !== 1 || parts[0].t !== 'text') return false
+            editorRef.current?.chain().focus().setLink({ href: parts[0].text }).run()
             return true
           }
           return false

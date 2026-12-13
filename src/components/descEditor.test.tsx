@@ -430,11 +430,16 @@ it('formats pasted Markdown when the selection includes both code and prose', as
   expect(container.querySelector('code')?.textContent).toBe('ol')
 })
 
-it('links selected prose when a URL is pasted', async () => {
+it.each([
+  'https://a.io/C++',
+  "https://en.wikipedia.org/wiki/Occam's_razor",
+  'https://[2001:db8::1]/docs',
+  'https://a.io/docs.',
+])('links selected prose to the entire pasted URL %s', async (url) => {
   const editor = await open('Use this')
   await select(editor, 'Use this', 'Use this', 4)
-  await act(async () => paste('https://a.io/C++'))
-  expect(editorRef.current!.getText()).toBe('Use [this](https://a.io/C++)')
+  await act(async () => paste(url))
+  expect(editorRef.current!.getText()).toBe(`Use [this](${url})`)
 })
 
 it('decodes escaped pluses in a URL pasted over selected words', async () => {

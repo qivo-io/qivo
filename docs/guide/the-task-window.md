@@ -64,7 +64,8 @@ an image of the row. If you select only inline code, even across line
 breaks or paragraphs, the pasted line keeps the formatting shared by
 the whole selection. A web address replaces the selected code.
 In ordinary text, paste a web address on its own to turn the selected
-words into a link. If you paste Markdown such as
+words into a link. The whole address, including any final punctuation,
+becomes the destination. If you paste Markdown such as
 `https://a.io/c++20**Guide**`, the address and the bold word replace
 the selection.
 
@@ -171,7 +172,7 @@ Hover over an image for Copy or Download, or double-click for full size.
 Inline images cannot be pasted across tasks.
 Images load as you scroll near them, a few at a time, and show "Loading
 image…" in a box of their size until then.
-**Save / Discard** appears when the draft changes. Press **Save** to save.
+**Save** and **Discard changes** appear when the draft changes.
 Long drafts scroll between the formatting row and the save controls.
 When a phone has little vertical space, scroll the whole task window to
 move through **Details** and reach the save controls, even with the
