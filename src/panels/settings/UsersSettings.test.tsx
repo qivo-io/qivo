@@ -1898,7 +1898,7 @@ describe('Add person: weekly hours and teams', () => {
   }
 
   it('opens Teams on the roomier side when a full list would scroll below', async () => {
-    await load(withTeams(['Design', 'Platform', 'Sales', 'Support', 'Product', 'QA', 'Finance']))
+    await load(withTeams(['Design', 'Web', 'Sales', 'Support', 'UX', 'QA', 'Finance', 'Ops', 'IT']))
     await show()
     vi.stubGlobal('innerHeight', 595)
     const height = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(595)
@@ -1911,8 +1911,16 @@ describe('Add person: weekly hours and teams', () => {
       height.mockRestore()
     })
     await click(teams())
-    expect(options()).toHaveLength(7)
-    expect(option('team-6').closest('[data-side]')?.getAttribute('data-side')).toBe('top')
+    expect(options()).toHaveLength(9)
+    const popup = option('team-8').closest('[data-side]')
+    expect(popup?.getAttribute('data-side')).toBe('top')
+
+    document.body.style.removeProperty('--app-scale')
+    position.mockReturnValue(new DOMRect(33, 547, 244, 44))
+    height.mockReturnValue(960)
+    vi.stubGlobal('innerHeight', 960)
+    await act(async () => window.dispatchEvent(new Event('resize')))
+    expect(popup?.getAttribute('data-side')).toBe('top')
   })
 
   it('sends the typed hours and the chosen teams in the one create, shows the hours on the added row, and resets both after it', async () => {

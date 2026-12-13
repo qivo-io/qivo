@@ -125,11 +125,6 @@ const FilterMenuButton = forwardRef<
   )
 })
 
-/* The Assignee popover's body is capped and scrolls. A popover has no height
-   of its own and `Popover` only flips it above the trigger when it would cross
-   the bottom edge — with a fifty-person roster there is no side of the trigger
-   it fits on, and an unbounded list would simply run off the screen. */
-
 /* ── the rows behind the two pickers ──────────────────────────────────────
    The bodies of the Assignee and Priority popovers. Their own functions
    because a row is a different thing from the button that opens it: the hooks
@@ -434,6 +429,7 @@ function ViewFilters({
             click away on the rest of the button, and turning the filter off no
             longer means going into that menu to find `Anyone`. */}
           <Popover
+            picker
             width={240}
             align="right"
             button={(t: () => void, open: boolean) => {

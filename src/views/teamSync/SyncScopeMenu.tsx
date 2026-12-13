@@ -159,6 +159,7 @@ export function SyncScopeMenu({
       )}
     >
       <Popover
+        picker
         width={260}
         align="left"
         backLayer

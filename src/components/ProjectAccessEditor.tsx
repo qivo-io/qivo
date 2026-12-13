@@ -795,7 +795,7 @@ function AddPicker({
   const empty = canManageTeams ? 'Add team or user…' : 'Add user…'
   return (
     <Popover
-      pickerListHeight={300}
+      picker
       width={300}
       backLayer
       onEscapeKeyDown={escapeClearsFirst('data-project-access-picker-search')}
@@ -977,7 +977,7 @@ export function LeadPicker({
   const off = disabled || busy
   return (
     <Popover
-      pickerListHeight={280}
+      picker
       width={280}
       backLayer
       modal={modal}

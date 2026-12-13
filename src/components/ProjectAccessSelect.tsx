@@ -46,7 +46,6 @@ type KeptNames = {
 const CREATOR_LEVELS: readonly GrantLevel[] = ['user', 'viewer']
 
 const MAX_LIST_HEIGHT = 420
-const EDGE_PADDING = 12
 
 /** The draft's checked teams and people, by id, in the order they were
     checked. */
@@ -92,7 +91,7 @@ export function ProjectAccessSelect({
   onUserChange: (id: string, level: AccessLevel | null) => void
 }) {
   const [open, setOpen] = useState(false)
-  const placement = usePickerPlacement(open, MAX_LIST_HEIGHT, EDGE_PADDING)
+  const placement = usePickerPlacement(open, 12, MAX_LIST_HEIGHT)
   const [search, setSearch] = useState('')
   const [names, setNames] = useState<KeptNames>({ teams: new Map(), people: new Map() })
   // the Selected group's members, taken as the popover opens and as the
@@ -162,7 +161,7 @@ export function ProjectAccessSelect({
         align="start"
         side={placement.side}
         sideOffset={placement.sideOffset}
-        collisionPadding={EDGE_PADDING}
+        collisionPadding={placement.collisionPadding}
         className="z-[120] flex max-h-[min(420px,var(--popover-available-height))] w-[calc(var(--radix-popover-trigger-width)/var(--app-scale,1))] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg bg-surface-1 p-0 shadow-pop"
         onOpenAutoFocus={(event) => {
           event.preventDefault()

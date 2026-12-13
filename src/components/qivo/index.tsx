@@ -270,10 +270,8 @@ function ProjectNameOf({ id, withOwner }: { id: string | null | undefined; withO
   const place = P.projectPlace(id, !!withOwner)
   return place ? <ProjectName {...place} /> : null
 }
-/* Button-anchored portal with a transparent backdrop. It consumes outside
-   clicks and the first Escape so dismissal cannot also close a parent modal.
-   Portaling avoids transformed/scrolling ancestors; the backdrop stops wheel
-   scrolling and resize closes the menu to preserve trigger alignment.
+/* Button-anchored portal. A picker keeps its search and choices together
+   on the roomier side of the button as the visible viewport changes.
    wrapStyle controls the measured trigger box; flex rows may need display:flex
    and flexShrink:0. With backLayer the open menu holds a phone Back entry,
    and close(then) closes it before a callback changes the page.
@@ -298,7 +296,7 @@ type PopoverProps = {
   onEscapeKeyDown?: (event: KeyboardEvent) => void
   modal?: boolean
   collisionPadding?: number
-  pickerListHeight?: number
+  picker?: boolean
   label?: string
 }
 
@@ -413,19 +411,13 @@ function LivePopover({
   backLayer = false,
   onEscapeKeyDown,
   modal = false,
-  pickerListHeight,
-  collisionPadding = pickerListHeight ? 12 : undefined,
+  picker = false,
+  collisionPadding,
   label,
 }: PopoverProps) {
   const [open, setOpen] = useState(false)
   const shown = usePopoverShown()
-  // The search and its gap, the padding and the border need up to 48px
-  // above the scrollable choices.
-  const placement = usePickerPlacement(
-    open,
-    pickerListHeight && pickerListHeight + 48,
-    collisionPadding,
-  )
+  const placement = usePickerPlacement(open && picker, collisionPadding)
   const close = useMenuBackLayer(open, () => setOpen(false), backLayer)
   return (
     <ShadcnPopover
@@ -434,7 +426,7 @@ function LivePopover({
       onOpenChange={(next) => (next ? setOpen(true) : close())}
     >
       <div style={wrapStyle} data-popover-wrap data-popover-shown={shown.shown || undefined}>
-        <PopoverTrigger asChild ref={pickerListHeight ? placement.trigger : undefined}>
+        <PopoverTrigger asChild ref={picker ? placement.trigger : undefined}>
           {button(() => undefined, open)}
         </PopoverTrigger>
       </div>
@@ -443,11 +435,11 @@ function LivePopover({
         align={align === 'right' ? 'end' : 'start'}
         side={placement.side}
         sideOffset={placement.sideOffset}
-        collisionPadding={collisionPadding}
+        collisionPadding={picker ? placement.collisionPadding : collisionPadding}
         aria-label={label}
         className={cn(
           'z-[120] rounded-lg p-1 shadow-pop',
-          pickerListHeight && 'flex max-h-[var(--popover-available-height)] flex-col [&>*]:min-h-0',
+          picker && 'flex max-h-[var(--popover-available-height)] flex-col [&>*]:min-h-0',
         )}
         style={{ width }}
         onEscapeKeyDown={onEscapeKeyDown}

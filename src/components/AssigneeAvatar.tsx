@@ -447,6 +447,7 @@ export function OwnerField({
   const named = field === 'reviewer' ? 'Reviewer' : 'Assignee'
   return (
     <Popover
+      picker
       width={260}
       align="left"
       backLayer
@@ -595,6 +596,7 @@ export function AssigneeAvatar({
   return (
     <span {...OWNER_WRAP}>
       <Popover
+        picker
         width={260}
         align="right"
         backLayer={backLayer}

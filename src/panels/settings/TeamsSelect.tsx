@@ -47,11 +47,10 @@ export function TeamsSelect({
 }) {
   return (
     <Popover
-      pickerListHeight={300}
+      picker
       width={280}
       label="Choose teams"
       backLayer
-      collisionPadding={12}
       onEscapeKeyDown={escapeClearsFirst(SEARCH)}
       button={() => (
         <Button

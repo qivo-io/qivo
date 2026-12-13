@@ -860,6 +860,7 @@ export function ProjectPicker({
   const text = busyLabel ?? pickLabel(panel.pick, orgName, none)
   return (
     <Popover
+      picker
       width={width}
       // a phone keeps its 16 px gutters whatever the trigger's place
       collisionPadding={16}
