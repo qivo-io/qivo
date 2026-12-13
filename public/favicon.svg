@@ -1,8 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Qivo mark: a white ring with a blue dot on its line at 4:30. The dot's
-       stroke in the tile colour cuts a 21.6 unit gap around it. -->
-  <rect width="512" height="512" rx="112" fill="#0f1012"/>
-  <circle cx="256" cy="256" r="134.4" fill="none" stroke="#fff" stroke-width="52.8"/>
-  <circle cx="351" cy="351" r="55.2" fill="#3b82f6" stroke="#0f1012" stroke-width="43.2"
-          paint-order="stroke"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="10" fill="#347EDF"/>
+  <path fill="#fff" transform="translate(50 46.358) scale(.265) translate(-193.35 -534.9)" d="
+    M142 423.1 H229
+    C246 423.1 262 424 273.5 427.4
+    C300.7 435.6 316.6 457.4 316.6 488.9
+    V613.3 L256.7 569.75
+    Q253.3 567.28 253.3 563.1
+    V508.5 C253.3 495 244.5 486.2 231.5 486.2
+    H155.3 C142.5 486.2 133.6 494.8 133.6 507.7
+    V560.4 C133.6 573.4 142.1 581.5 154.7 581.5
+    H252.1 Q259.1 581.5 264.6 585.5
+    L342.45 642.1 A8.1 8.1 0 0 1 344 653.75
+    L316.03 688.6 A8.1 8.1 0 0 1 304.57 689.67
+    L256.8 649.55 Q253.4 646.7 249 646.7
+    H139.6 C97.1 646.7 70.1 618.5 70.1 577.5
+    V494.2 C70.1 454.8 101.8 423.1 142 423.1 Z"/>
 </svg>

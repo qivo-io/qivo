@@ -4,6 +4,9 @@ import { unsupportedStartupPathMessage, writeFileAtomically } from './settings.j
 
 export const startupArgument = '--start-minimized'
 const startupName = 'io.qivo.desktop'
+const installedIcon = 'qivo-desktop'
+
+type AppImageIcon = { source: string; destination: string }
 
 type LoginItemOptions = { path: string; args: string[] }
 
@@ -13,6 +16,8 @@ type StartupOptions = {
   executablePath: string
   appImagePath?: string
   configDirectory: string
+  userDataDirectory: string
+  iconPath: string
   loginItems: {
     getLoginItemSettings: (options: LoginItemOptions) => {
       openAtLogin: boolean
@@ -29,9 +34,23 @@ type StartupOptions = {
   }
 }
 
+function validDesktopPath(value: string) {
+  return path.isAbsolute(value) && !/[\r\n\0]/.test(value)
+}
+
+function saveStartupIcon(icon?: AppImageIcon): string {
+  if (!icon || !validDesktopPath(icon.destination)) return installedIcon
+  try {
+    writeFileAtomically(icon.destination, fs.readFileSync(icon.source))
+    return icon.destination.replaceAll('\\', '\\\\')
+  } catch {
+    return installedIcon
+  }
+}
+
 /** Quote both the desktop-entry string and its Exec argument expansion. */
-export function linuxAutostartEntry(executablePath: string): string {
-  if (!path.isAbsolute(executablePath) || /[\r\n\0]/.test(executablePath))
+export function linuxAutostartEntry(executablePath: string, icon?: AppImageIcon): string {
+  if (!validDesktopPath(executablePath))
     throw new Error('Qivo needs an absolute executable path for logon startup.')
   // GLib checks the executable before expanding escaped percent field codes.
   // Such a path can pass desktop-file validation but still fail at logon.
@@ -42,7 +61,7 @@ export function linuxAutostartEntry(executablePath: string): string {
     'Type=Application',
     'Name=Qivo',
     `Exec="${argument}" ${startupArgument}`,
-    'Icon=io.qivo.desktop',
+    `Icon=${saveStartupIcon(icon)}`,
     'Terminal=false',
     'StartupNotify=false',
     '',
@@ -137,8 +156,13 @@ export function createLoginStartup(options: StartupOptions) {
       fs.rmSync(filePath, { force: true })
       return
     }
-    const executablePath = options.appImagePath || options.executablePath
-    writeFileAtomically(filePath, linuxAutostartEntry(executablePath))
+    const entry = options.appImagePath
+      ? linuxAutostartEntry(options.appImagePath, {
+          source: options.iconPath,
+          destination: path.join(options.userDataDirectory, 'startup-icon.png'),
+        })
+      : linuxAutostartEntry(options.executablePath)
+    writeFileAtomically(filePath, entry)
   }
   return { get, set }
 }

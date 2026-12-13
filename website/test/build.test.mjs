@@ -159,6 +159,19 @@ describe('website build', () => {
     }
   })
 
+  it('links every website and application page to the same versioned tab icon', () => {
+    const files = new Map(defaultSite())
+    for (const name of ['app.html', 'admin.html'])
+      files.set(name, readFileSync(join(repository, name), 'utf8'))
+    for (const [name, html] of files) {
+      if (!name.endsWith('.html')) continue
+      const icons = [...html.matchAll(/<link\b[^>]*\brel="icon"[^>]*>/g)].map(
+        ([tag]) => /\bhref="([^"]*)"/.exec(tag)?.[1],
+      )
+      expect(icons, name).toEqual(['/favicon.svg?v=2'])
+    }
+  })
+
   // A file missing from ASSETS would leave a page with a broken image or
   // without its script, while the page itself still builds.
   it('publishes every local script, image and stylesheet resource its pages load', () => {
@@ -167,7 +180,7 @@ describe('website build', () => {
     for (const [name, body] of files) {
       if (!name.endsWith('.html')) continue
       for (const [, url] of body.matchAll(
-        /<(?:script|img|link)\b[^>]*?\b(?:src|href)="(\/[^"?#]*)"/g,
+        /<(?:script|img|link)\b[^>]*?\b(?:src|href)="(\/[^"?#]*)(?:[?#][^"]*)?"/g,
       ))
         loaded.add(url)
       for (const [, url] of body.matchAll(/url\("(\/[^"]+)"\)/g)) loaded.add(url)

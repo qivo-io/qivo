@@ -1,7 +1,7 @@
 import { expect } from 'vitest'
 
 export const SHA_TOOLS_LEGACY = '65fac8554f92611813519c4b84b7ca40be5b9f7ed4a9297c08e0e0946040fe9b'
-export const SHA_TOOLS_MODERN = 'db3a8e115939e51474aa8c0e6ac57d1c78c2017b9759ddaa7b9b341549e61719'
+export const SHA_TOOLS_MODERN = 'ef5e6b24f09977f8e9925269c9d285881bc9f2981d5e1b352f853bc81bff1fb0'
 
 export const INSTRUCTIONS = [
   'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',
@@ -18,7 +18,7 @@ export const INSTRUCTIONS = [
 
 export const SERVER_INFO = { name: 'qivo', version: '1.0.0' }
 export const SERVER_META = { 'io.modelcontextprotocol/serverInfo': SERVER_INFO }
-const SHA_QIVO_ICON = '6c78e74af42721d488f5b49a486cfdd5f3aaf6336df69a64da891aaaa11cfcf9'
+const SHA_QIVO_ICON = '080209af7ca45323d97dd1e638c67f24532179468fd62c2e5448fc680ea7b601'
 
 export async function serverInfoWithIcon(
   body: string,

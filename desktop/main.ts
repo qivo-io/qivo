@@ -35,6 +35,8 @@ import { windowOptions } from './windowOptions.js'
 const { autoUpdater } = electronUpdater
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const iconPath = path.join(__dirname, '../assets/qivo.png')
+const preloadPath = path.join(__dirname, 'preload.cjs')
 if (process.platform === 'linux') app.setDesktopName('io.qivo.desktop')
 if (process.platform === 'win32') app.setAppUserModelId('io.qivo.desktop')
 const appURL = resolveAppURL(app.isPackaged, process.env)
@@ -276,16 +278,19 @@ function initializeSettings(): void {
   settingsError = null
   settingsStore = null
   try {
+    const userDataDirectory = app.getPath('userData')
     const startup = createLoginStartup({
       platform: process.platform,
       packaged: app.isPackaged,
       executablePath: process.execPath,
       appImagePath: appImagePath(process.execPath, process.env),
       configDirectory: app.getPath('appData'),
+      userDataDirectory,
+      iconPath,
       loginItems: app,
     })
     settingsStore = createDesktopSettingsStore({
-      filePath: path.join(app.getPath('userData'), 'desktop-settings.json'),
+      filePath: path.join(userDataDirectory, 'desktop-settings.json'),
       getStartAtLogin: startup.get,
       setStartAtLogin: startup.set,
     })
@@ -340,7 +345,7 @@ function updateTrayMenu(): void {
 
 function createTray(): void {
   try {
-    const icon = nativeImage.createFromPath(path.join(__dirname, '../assets/qivo.png'))
+    const icon = nativeImage.createFromPath(iconPath)
     if (icon.isEmpty()) throw new Error('Qivo tray icon is unavailable.')
     appTray = new Tray(icon.resize({ width: 24, height: 24 }))
     appTray.setToolTip('Qivo')
@@ -355,7 +360,7 @@ function createTray(): void {
 function createWindow(startHidden = false): void {
   // a window started hidden at login reports itself hidden until it is
   // first shown (windowOptions.ts)
-  mainWindow = new BrowserWindow(windowOptions(startHidden, path.join(__dirname, 'preload.cjs')))
+  mainWindow = new BrowserWindow(windowOptions(startHidden, preloadPath, iconPath))
   mainWindow.setMenu(null)
   guardWindow(mainWindow.webContents, appURL, (url) => void shell.openExternal(url))
   const win = mainWindow

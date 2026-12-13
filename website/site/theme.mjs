@@ -648,7 +648,7 @@ ${FONT_PRELOADS}
 <meta name="description" content="${esc(description)}" />
 <link rel="canonical" href="${esc(url)}" />
 <link rel="describedby" href="/llms.txt" type="text/plain" />
-<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="${SITE_NAME}" />
 <meta property="og:url" content="${esc(url)}" />
