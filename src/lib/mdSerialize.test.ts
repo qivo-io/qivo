@@ -426,6 +426,8 @@ describe('astToMd goldens', () => {
     ['Use C', '17 and C', '20'],
     ['C', '1 C', '20'],
     ['g', '- C', ''],
+    ['Group C', ': QN-123 for team C', ''],
+    ['Group C', ': Review for team C', ''],
   ])('keeps the selection in "%s" followed by underlined "%s" and "%s"', (before, text, after) => {
     const blocks: MdBlock[] = [
       {
@@ -433,13 +435,16 @@ describe('astToMd goldens', () => {
         children: [
           { t: 'text', text: before },
           { t: 'underline', children: [{ t: 'text', text }] },
-          { t: 'text', text: after },
+          ...(after ? [{ t: 'text' as const, text: after }] : []),
         ],
       },
     ]
     const saved = astToMd(blocks)
-    expect(normalize(parseMd(saved))).toEqual(normalize(blocks))
+    expect(saved).toContain(text)
+    expect(parseMd(saved)).toEqual(blocks)
     expect(roundTrip(saved)).toBe(saved)
+    const literal: MdBlock[] = [{ t: 'p', children: [{ t: 'text', text: saved }] }]
+    expect(parseMd(astToMd(literal))).toEqual(literal)
   })
 
   it.each([

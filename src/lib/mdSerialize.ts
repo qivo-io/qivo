@@ -21,7 +21,7 @@
 
 import {
   autoLinkAt,
-  cppProseSplit,
+  cppProse,
   type MdBlock,
   type MdInline,
   type MdList,
@@ -370,10 +370,7 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
       else inner += `![${sanitizeAlt(a.alt)}](${encodeDest(a.src)})`
       innerLineStart = false
     }
-    if (m === UNDERLINE && link === null) {
-      const split = cppProseSplit(previous, inner)
-      if (split) inner = inner.slice(0, split) + close + open + inner.slice(split)
-    }
+    if (m === UNDERLINE && link === null && cppProse(previous, inner)) open = '++++'
     let piece = open + inner + close
     if (link !== null) piece = `[${piece}](${encodeDest(link)})`
     // a trailing literal "!" would fuse with a following link's "[" into

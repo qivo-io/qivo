@@ -43,8 +43,8 @@ outside the link. Qivo keeps paired parentheses and query parameters
 such as `?filter[status]=open` and `?q=*timeout*` in a typed address.
 Click a link while editing to open, edit or remove it.
 
-When you paste Markdown, Qivo keeps paths such as `/c++/ref` and
-`/c++20` intact. To underline a sentence that includes an address
+When you paste Markdown, Qivo keeps `/c++/ref` and `/c++20` intact
+in a web address. To underline a sentence that includes an address
 ending in `++`, you can make the destination explicit, as in
 `++See [C++](https://example.org/c++) for details++`.
 You can also underline words after an address.
@@ -53,9 +53,11 @@ and underlines “read this”. Some text after `++` can look like part of
 the address. Leave a space before the underline, as in
 `https://example.org/ref ++API/SDK++`, or use an explicit link to keep
 the text next to it, as in `[Ref](https://example.org/ref)++API/SDK++`.
-Qivo keeps both pairs of plus signs in `Use C++17 and C++20`.
-To keep a pair that would otherwise start or end an underline,
-write `\+\+`.
+Qivo reads `Use C++17 and C++20` and `C++17/C++20` as ordinary text.
+To underline part of a version number, select it and press Ctrl/Cmd+U.
+If two pairs of plus signs could look like an underline, escape both
+pairs, as in `C\+\+17 and C\+\+20`. Pasting `\+\+` inside inline
+code keeps both backslashes.
 Qivo reads `*timeout*` as italic text. To keep the asterisks in an
 address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
 

@@ -82,19 +82,58 @@ describe('parseInline', () => {
     ])
   })
 
-  it.each(['Use C++17 and C++20', 'Requires C++20 and libc++ 17', 'C++, Rust and C++ again'])(
-    'keeps the names in "%s" literal regardless of a later link',
-    (text) => {
-      const url = 'https://a.io/docs'
-      expect(parseInline(text)).toEqual([{ t: 'text', text }])
-      for (const address of [url, `[docs](${url})`]) {
-        expect(parseInline(`${text}: ${address}`)).toEqual([
-          { t: 'text', text: `${text}: ` },
-          { t: 'link', href: url, children: [{ t: 'text', text: address === url ? url : 'docs' }] },
-        ])
-      }
-    },
-  )
+  it.each([
+    'Use C++17 and C++20',
+    'Requires C++20 and libc++ 17',
+    'C++, Rust and C++ again',
+    'Use C++-based tools and C++20',
+    'Support C++17/C++20',
+    'Migrate C++/CLI code to C++',
+    'Install g++-12 and g++-13',
+    'C++/WinRT and C++/CX',
+    'libstdc++-dev and libc++-dev',
+    'I like C++. C++ is great',
+    "C++'s syntax vs C++'s",
+    '/c++/ref and /c++20',
+  ])('keeps the names in "%s" literal regardless of a later link', (text) => {
+    const url = 'https://a.io/docs'
+    expect(parseInline(text)).toEqual([{ t: 'text', text }])
+    for (const address of [url, `[docs](${url})`]) {
+      expect(parseInline(`${text}: ${address}`)).toEqual([
+        { t: 'text', text: `${text}: ` },
+        { t: 'link', href: url, children: [{ t: 'text', text: address === url ? url : 'docs' }] },
+      ])
+    }
+  })
+
+  it.each([
+    ['5*3', ' equals 15, and 2*4 = 8'],
+    ['5*C', ' equals 15, and 2*4 = 8'],
+    ['Do not delete *.log files', ' in /var/*/logs'],
+    ['a**b', ' then c**d'],
+    ['a~~b', ' then c~~d'],
+  ])('ends the underline on "%s" before a matching marker later in the line', (text, rest) => {
+    expect(parseInline(`++${text}++${rest}`)).toEqual([
+      { t: 'underline', children: [{ t: 'text', text }] },
+      { t: 'text', text: rest },
+    ])
+  })
+
+  it('distinguishes an explicit underline after C from adjacent marks and URL characters', () => {
+    const url = 'https://a.io/c++'
+    const source = `++Section C++ C++++17 and C++20 ++see Appendix C++++notes++ ${url}++read this++`
+    expect(parseInline(source)).toEqual([
+      { t: 'underline', children: [{ t: 'text', text: 'Section C' }] },
+      { t: 'text', text: ' C' },
+      { t: 'underline', children: [{ t: 'text', text: '17 and C' }] },
+      { t: 'text', text: '20 ' },
+      { t: 'underline', children: [{ t: 'text', text: 'see Appendix C' }] },
+      { t: 'underline', children: [{ t: 'text', text: 'notes' }] },
+      { t: 'text', text: ' ' },
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t: 'underline', children: [{ t: 'text', text: 'read this' }] },
+    ])
+  })
 
   it('keeps an underline within a word when a later address follows its last letter', () => {
     const url = 'https://example.org/report'
@@ -157,6 +196,19 @@ describe('parseInline', () => {
         t: 'underline',
         children: [
           { t: 'link', href: 'https://a.io/c++', children: [{ t: 'text', text: 'more notes' }] },
+        ],
+      },
+    ])
+  })
+
+  it('keeps a link and its trailing letter together in a word-adjacent underline', () => {
+    expect(parseInline('g++[more notes](https://a.io/c++) C++')).toEqual([
+      { t: 'text', text: 'g' },
+      {
+        t: 'underline',
+        children: [
+          { t: 'link', href: 'https://a.io/c++', children: [{ t: 'text', text: 'more notes' }] },
+          { t: 'text', text: ' C' },
         ],
       },
     ])
