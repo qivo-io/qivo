@@ -121,6 +121,33 @@ it('keeps inline formatting in pasted numbered items', async () => {
   expect(editorRef.current!.getText()).toBe(sequence)
 })
 
+it('keeps typed plus pairs visible and saves them literally', async () => {
+  const editor = await open()
+  await act(async () => typeText(editor, '++note++'))
+  expect(editor.view.dom.textContent).toBe('++note++')
+  expect(editorRef.current!.getText()).toBe('++note++')
+})
+
+it('keeps bold text and links without underlining when pasting HTML', async () => {
+  const editor = await open()
+  await act(async () =>
+    paste(
+      'Read notes',
+      '<u><strong>Read</strong></u> <a style="text-decoration: underline" href="https://a.io">notes</a>',
+    ),
+  )
+  expect(editorRef.current!.getText()).toBe('**Read** [notes](https://a.io)')
+  expect(editor.view.dom.querySelector('u')).toBeNull()
+})
+
+it('blocks native underlining while allowing text input', async () => {
+  const editor = await open()
+  const input = (inputType: string) =>
+    editor.view.dom.dispatchEvent(new InputEvent('beforeinput', { inputType, cancelable: true }))
+  expect(input('formatUnderline')).toBe(false)
+  expect(input('insertText')).toBe(true)
+})
+
 it('pastes escaped pluses as literal text in a plain paragraph', async () => {
   const editor = await open()
   await act(async () => paste(String.raw`Use C\+\+17 and C\+\+20`))

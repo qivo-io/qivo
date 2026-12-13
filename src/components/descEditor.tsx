@@ -38,7 +38,6 @@ import Mention from '@tiptap/extension-mention'
 import Paragraph from '@tiptap/extension-paragraph'
 import Strike from '@tiptap/extension-strike'
 import Text from '@tiptap/extension-text'
-import Underline from '@tiptap/extension-underline'
 import { Dropcursor, Gapcursor, Placeholder, UndoRedo } from '@tiptap/extensions'
 import { closeHistory, history, isHistoryTransaction } from '@tiptap/pm/history'
 import type { Node as PMDocNode } from '@tiptap/pm/model'
@@ -536,13 +535,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       }),
       Strike,
       Code,
-      Underline.extend({
-        addInputRules() {
-          return [
-            markInputRule({ find: /(?:^|\s)(\+\+(?!\s)((?:[^+]+))(?!\s)\+\+)$/, type: this.type }),
-          ]
-        },
-      }),
       Link.configure({
         autolink: false, // linkify bare domains never; the input rule below handles http(s)
         openOnClick: false,
@@ -642,6 +634,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           'data-qivo-org': org || P.homeOrg || '',
           'data-qivo-task': task || '',
           'aria-label': ariaLabel || 'Task description',
+        },
+        handleDOMEvents: {
+          beforeinput: (_view, event) => {
+            if (event.inputType === 'formatUnderline') event.preventDefault()
+          },
         },
         handleTextInput: (view, from, _to, text) => {
           if (text !== ' ') return false
@@ -1382,7 +1379,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         bold: ed.isActive('bold'),
         italic: ed.isActive('italic'),
         strike: ed.isActive('strike'),
-        underline: ed.isActive('underline'),
         code: ed.isActive('code'),
         link: ed.isActive('link'),
         quote: ed.isActive('blockquote'),
@@ -1584,12 +1580,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               active?.strike,
               () => chain().toggleStrike().run(),
               <s>S</s>,
-            )}
-            {btn(
-              `Underline (${MOD}U)`,
-              active?.underline,
-              () => chain().toggleUnderline().run(),
-              <u>U</u>,
             )}
           </span>
           <span className="mdgroup">

@@ -33,7 +33,7 @@ Choose **Add a description…** on an empty task or the pencil beside
 **Description** to edit saved text. Descriptions and comments share the
 same formatting row. You can paste Markdown, use the buttons or type
 shortcuts for headings, lists, quotes and code. Formatting
-keys include Ctrl/Cmd+B/I/U/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
+keys include Ctrl/Cmd+B/I/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
 Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph.
 
 Type a web address starting with `https://` or `http://` and press Space
@@ -43,22 +43,16 @@ outside the link. Qivo keeps paired parentheses and query parameters
 such as `?filter[status]=open` and `?q=*timeout*` in a typed address.
 Click a link while editing to open, edit or remove it.
 
-When you paste Markdown, Qivo keeps `/c++/ref` and `/c++20` intact
-in a web address. To underline a sentence that includes an address
-ending in `++`, you can make the destination explicit, as in
-`++See [C++](https://example.org/c++) for details++`.
-You can also underline words after an address.
-`https://example.org/ref++read this++` links to `https://example.org/ref`
-and underlines “read this”. Some text after `++` can look like part of
-the address. Leave a space before the underline, as in
-`https://example.org/ref ++API/SDK++`, or use an explicit link to keep
-the text next to it, as in `[Ref](https://example.org/ref)++API/SDK++`.
-Qivo reads `Use C++17 and C++20` and `C++17/C++20` as ordinary text.
-To underline part of a version number, select it and press Ctrl/Cmd+U.
-If two pairs of plus signs could look like an underline, escape both
-pairs, as in `C\+\+17 and C\+\+20`.
-Qivo reads `*timeout*` as italic text. To keep the asterisks in an
-address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
+When you type or paste text or web addresses, Qivo keeps `++` and `++++`
+as written. Saved text such as `++word++` shows all four plus signs.
+When you paste formatted text, Qivo drops underlining and keeps the text
+and other supported formatting.
+
+In Markdown, `+ Item` starts a bulleted list. Outside code, `C\+\+` and
+`C\++` both display as `C++`. Use an explicit link to show where an
+address ends, as in `[Ref](https://example.org/ref)**new**`. Qivo reads
+`*timeout*` as italic text. To keep the asterisks in an address, paste
+a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
 
 To paste a line of plain text exactly as written, switch on inline code
 with Ctrl/Cmd+E first. A pattern such as `.*C\+\+.*` keeps its asterisks

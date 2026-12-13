@@ -3695,50 +3695,17 @@ links to that task in the same organization. It creates no dependency.
 Web addresses starting with `https://` or `http://` become links. The link
 includes paired parentheses, paths such as `/c++/ref` and query parameters
 such as `?filter[status]=open`. Bold, italic, strikethrough and inline
-code can follow an address without a space. In the following example,
-`https://example.org/ref++read this++` links to `https://example.org/ref`
-and underlines “read this”. Qivo can also read `++` as part of the
-address, as in `/c++20`. To make the boundary clear, leave a space
-before the underline or use an explicit link, as in
-`[Ref](https://example.org/ref)++API/SDK++`.
-In `++See https://example.org and https://example.org/c++ for details++`,
-the second address ends in `/c++` and the underline ends after “details”.
-In `++See https://example.org/c++ and C++. ++Important++`, the first
-underline ends at `/c`. The language name `C++` stays plain.
-In `++See https://example.org/c++ for Group C++`, the link ends
-at `/c++` and the underline continues through “Group C”.
-The same applies to “Section C” and “Appendix C”.
-If the group is called “Group C++”, escape the two plus signs in
-its name and add a separate `++` to close the underline.
-Write `++See https://example.org/c++ for Group C\+\+++` to keep
-the link at `/c++` and underline the full name.
-To end an underline with a link to `/c++`, make the link explicit,
-as in `++See [C++](https://example.org/c++)++`.
-Qivo reads `Use C++17 and C++20` and `C++17/C++20` as ordinary text.
-It also keeps the plus signs in `Edit C++17 in Notepad++`.
-In `Use C++17 (++required++) and C++20`, only “required” is underlined.
-In `++Use **C++17** and C++20++. See C++23.`, the underline ends
-after “C++20” and “C++17” is also bold. The underline ends in
-the same place if the next sentence starts with `See C++ for details`.
-In `++C++17++[1](https://example.org). (++Important++) See C++23.`,
-“C++17” and “Important” have separate underlines. The linked reference
-“1” sits between them. A reference can also follow a longer phrase.
-In `++Use *C++17*, then test++*1*. See C++23.`, “C++17” and “1” are
-italic. The underline ends after “test”. In
-`++Use C++17 with C++Builder++[1](https://example.org). See C++23.`
-it ends after “C++Builder”, before the linked “1”.
-To underline both versions and leave the slash plain, write
-`++C++17++/++C++20++`.
-If two pairs of plus signs could look like an underline, escape both
-pairs in Markdown, as in `C\+\+17 and C\+\+20`.
-When an underline could look like part of a name or version, Qivo
-can save it with four opening plus signs. For example,
-`C++++17 and C++20` displays `C17 and C20` with “17 and C” underlined.
-Preserve this spelling when editing the returned Markdown.
-To keep paired formatting characters in the address, use an explicit link
-such as `[Logs](https://logs.example/search?q=*timeout*)`.
-Outside code, `\<` in Markdown displays a literal `<`. Use inline code for
-paths such as `C:\Users\<name>\AppData` to keep every backslash visible.
+code can follow an address without a space. Use an explicit link to
+show where the address ends, as in `[Ref](https://example.org/ref)**new**`,
+or to keep formatting characters in the address, as in
+`[Logs](https://logs.example/search?q=*timeout*)`.
+
+Qivo treats `++` and `++++` as literal text, including in web addresses.
+Saved text such as `++word++` shows all four plus signs. A line that
+begins with a single `+` and a space starts a bulleted list.
+Outside code, `C\+\+` and `C\++` both display as `C++`, and `\<` displays
+a literal `<`. Use inline code for paths such as `C:\Users\<name>\AppData`
+to keep every backslash visible.
 
 Mentions (0074/0075/0114): description and comment markdown may carry the
 app's mention form — `@[Display Name](user:<profile uuid>)` (uuids from
