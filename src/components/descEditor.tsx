@@ -329,7 +329,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // this editor's own scope of unsent text, which Escape asks about
   const draft = useUnsentScope()
   const sendingRef = useRef(false)
-  const pendingDescription = useRef<Promise<boolean> | null>(null)
+  const pendingDescription = useRef<{ saved: Promise<boolean>; discarded: boolean } | null>(null)
   // Tiptap's isDestroyed reports unmount only a tick later.
   const closedRef = useRef(false)
   const linkUrlRef = useRef<HTMLInputElement | null>(null)
@@ -706,6 +706,15 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   /* ---- committed-text plumbing ------------------------------------------- */
 
+  const removeUpload = (id: string) => {
+    void P.removeAttachment(id, {
+      deferWhilePaused: true,
+      task: taskUuid,
+      org: uploadOrgsRef.current.get(id),
+    })
+    uploadOrgsRef.current.delete(id)
+  }
+
   const reapSessionUploads = () => {
     // Draft-only uploads die with their draft (revert, unmount).
     // Ids that ever reached committed text are pruned at commit/reconcile
@@ -714,16 +723,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // behind the store, so check both texts before deleting anything.
     const it = issueKey !== null ? P.taskShown(issueKey) : null
     const storeDesc = it && typeof it.description === 'string' ? it.description : ''
-    sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => {
-      if (!rawRef.current.includes(id) && !storeDesc.includes(id))
-        void P.removeAttachment(id, {
-          deferWhilePaused: true,
-          task: it?.uuid ?? taskUuid,
-          org: uploadOrgsRef.current.get(id),
-        })
-      uploadOrgsRef.current.delete(id)
-      return false
-    })
+    for (const id of sessionUploadsRef.current) {
+      if (!rawRef.current.includes(id) && !storeDesc.includes(id)) removeUpload(id)
+    }
+    sessionUploadsRef.current = []
   }
   const reapRef = useRef(reapSessionUploads)
   reapRef.current = reapSessionUploads
@@ -745,6 +748,14 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     imageChanges.current.clear()
     committedDocRef.current = ed.state.doc
     setCount(trimMarkdown(text).length)
+  }
+
+  const resetDraft = (ed: Editor, text: string) => {
+    rawRef.current = text
+    canonRef.current = canonical(text)
+    setDocFromText(ed, text)
+    rebaseRef.current = false
+    refreshDirtyRef.current()
   }
 
   /* The DraftKeep of a save from baseline `seen`. Its keepDraft gets the
@@ -878,9 +889,18 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       // refusal only a file already taken by saved text stays protected.
       const entering = sessionUploadsRef.current.filter((id) => text.includes(id))
       sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => !text.includes(id))
-      const restoreUploads = (shown: unknown) => {
+      const keepRefusedDraft = (shown: unknown) => {
         const saved = typeof shown === 'string' ? shown : keep.seen
-        sessionUploadsRef.current.push(...entering.filter((id) => !saved.includes(id)))
+        const open = !closedRef.current && !ed.isDestroyed && editorRef.current === ed
+        // Escape can discard in place. Keep any edits made since that discard.
+        const retry = open && (!pendingDescription.current?.discarded || dirtyRef.current)
+        for (const id of entering) {
+          if (saved.includes(id)) continue
+          if (retry) sessionUploadsRef.current.push(id)
+          else removeUpload(id)
+        }
+        if (open && !retry) resetDraft(ed, saved)
+        return retry
       }
       sendingRef.current = true
       setSending(true)
@@ -889,13 +909,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         { description: text || null },
         {
           seen: { description: keep.seen },
-          keepDraft: (shown) => {
-            restoreUploads(shown)
-            return keep.keepDraft(shown)
-          },
+          keepDraft: (shown) => keepRefusedDraft(shown) && keep.keepDraft(shown),
           keepUnsaved: () => {
-            restoreUploads(P.taskShown(issueKey)?.description)
-            keep.keepUnsaved()
+            if (keepRefusedDraft(P.taskShown(taskUuid ?? issueKey)?.description)) keep.keepUnsaved()
           },
         },
       ).finally(() => {
@@ -903,7 +919,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         sendingRef.current = false
         setSending(false)
       })
-      pendingDescription.current = saved
+      pendingDescription.current = { saved, discarded: false }
     }
     // the save is the new baseline; undo may cross it freely — an image the
     // save took out stays, uncounted, for a day, and a save that shows it
@@ -934,7 +950,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // asks before it throws the draft away.
   const save = useLatest(async () => {
     if (pendingUpload.current) return false
-    const pending = pendingDescription.current
+    const pending = pendingDescription.current?.saved
     if (pending) {
       const question = currentQuestion()
       const ed = editorRef.current
@@ -957,23 +973,18 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const revert = () => {
     const ed = editorRef.current
     if (!ed || (sendingRef.current && !pendingUpload.current)) return
+    let latest = rawRef.current
     if (commentRef.current) {
       // comment truth is the value prop (held echoes included — the parent
       // re-renders it from the store, this editor may just not have applied it)
-      const latest = valueRef.current
-      rawRef.current = latest
-      canonRef.current = canonical(latest)
+      latest = valueRef.current
     } else if (issueKey !== null) {
       const it = P.taskShown(issueKey)
-      const latest = it && typeof it.description === 'string' ? it.description : ''
-      rawRef.current = latest
-      canonRef.current = canonical(latest)
+      latest = it && typeof it.description === 'string' ? it.description : ''
+      if (pendingDescription.current) pendingDescription.current.discarded = true
     }
-    setDocFromText(ed, rawRef.current)
-    // a discarded draft keeps no claim on the next text the server shows
-    rebaseRef.current = false
+    resetDraft(ed, latest)
     reapSessionUploads()
-    refreshDirty()
     ed.commands.blur()
     const cm = commentRef.current
     if (cm?.onClose) cm.onClose() // edit-in-place closes on discard
@@ -1163,7 +1174,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // (modal closed, comment deleted remotely), so say so, unless the person
   // chose Discard in the close's question. A draft still being sent may yet
   // be saved, so commit says so only after a refusal.
-  useEffect(() => {
+  useLayoutEffect(() => {
     closedRef.current = false
     return () => {
       closedRef.current = true

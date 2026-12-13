@@ -1627,6 +1627,18 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     expect(reopened.getText()).toBe('Measure the gain at three heights.')
   })
 
+  async function holdDescriptionSave() {
+    let reply!: (error?: Error) => void
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          reply = (error) => (error ? reject(error) : resolve(null))
+        }),
+    )
+    await click(buttonNamed('Save'))
+    return (error?: Error) => act(async () => reply(error))
+  }
+
   it('can discard an upload started while the previous description save is pending', async () => {
     await load()
     await openWindow(await noteTask(far()))
@@ -1634,23 +1646,21 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     const upload = holdUpload()
     const description = await editorOf('Task description')
     await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
-    let saved!: () => void
-    network.mutation.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          saved = () => resolve(null)
-        }),
-    )
-    await click(buttonNamed('Save'))
+    await paste(description, image())
+    const saved = await upload.finish()
+    const reply = await holdDescriptionSave()
     await act(async () => description.commands.insertContent(' Then report.'))
     await paste(description, image())
-    await upload.asked()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
     await click(buttonNamed('Discard changes'))
     expect(uploadStatus()).toBeNull()
     await upload.post()
-    expect(fetch).not.toHaveBeenCalled()
-    await act(async () => saved())
-    expect(descriptions()).toEqual(['Measure the gain at **three** heights. Twice.'])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await reply()
+    expect(descriptions()).toEqual([
+      `Measure the gain at **three** heights. Twice.![photo.png](att:${saved})`,
+    ])
+    expect(sentArgs('files:removeAttachment')).toEqual([])
     const reopened = await editorOf('Task description')
     expect(reopened.getText()).toBe('Measure the gain at three heights. Twice.')
   })
@@ -1691,19 +1701,75 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     return { description, upload }
   }
 
+  const descriptionConflict = () =>
+    new ConvexError({
+      code: 'conflict',
+      reason: 'field_changed',
+      message: 'description of QN-40 changed since you read it',
+      changes: [{ record: 'task', id: FAR, field: 'description', by: 'leo', at: AT }],
+    })
+
   async function refuseSaveOver(text: string) {
     await answer('taskWindow:task', okAnswer(far({ description: text })))
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    network.mutation.mockRejectedValueOnce(
-      new ConvexError({
-        code: 'conflict',
-        reason: 'field_changed',
-        message: 'description of QN-40 changed since you read it',
-        changes: [{ record: 'task', id: FAR, field: 'description', by: 'leo', at: AT }],
-      }),
-    )
+    network.mutation.mockRejectedValueOnce(descriptionConflict())
     await click(buttonNamed('Save'))
   }
+
+  it('removes a refused image when a save conflict arrives after discarding the next upload', async () => {
+    const { description, upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    expect(descriptions()).toEqual([`- Log![photo.png](att:${id})`])
+    await paste(description, image())
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    await click(buttonNamed('Discard changes'))
+    await upload.post()
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    await answer('taskWindow:task', okAnswer(far({ description: 'Their log' })))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(descriptionConflict())
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id }])
+    expect((await editorOf('Task description')).getText()).toBe('Their log')
+  })
+
+  it('removes an image in its original organization when the save fails after the task window closes', async () => {
+    const { upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    await act(async () => root.render(<TooltipProvider>{null}</TooltipProvider>))
+    expect(open('taskWindow:task')).toEqual([])
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id }])
+  })
+
+  it('does not bring back a discarded draft when a pending save fails with the editor still open', async () => {
+    const { description, upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    await paste(description, image())
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    const { currentQuestion, discardAndClose } = await import('../lib/discardQuestion')
+    await act(async () => {
+      uploadStatus()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    const question = await vi.waitFor(() => {
+      const ask = currentQuestion()
+      if (!ask) throw new Error('Missing discard question')
+      return ask
+    })
+    await act(async () => discardAndClose(question))
+    await upload.post()
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id }])
+    expect(description.view.dom.querySelector('img, [data-att]')).toBeNull()
+    expect(description.view.dom.querySelector('li')?.textContent).toBe('Log')
+    expect(buttonNamed('Save')).toBeUndefined()
+  })
 
   it('discards only the image no saved description took after a save conflict', async () => {
     const { description, upload } = await pasteIntoList()
