@@ -314,6 +314,23 @@ describe('astToMd goldens', () => {
     expect(parseMd(astToMd(draft))).toEqual(draft)
   })
 
+  it.each([
+    { t: 'image', alt: 'a`b.png', src: 'https://i.io' },
+    { t: 'mention', name: 'A`B', id: UUID },
+  ] as const)('keeps the link on the $t separate from the next linked code span', (node) => {
+    const draft: MdBlock[] = [
+      {
+        t: 'p',
+        children: [
+          { t: 'link', href: 'https://a.io', children: [node] },
+          { t: 'text', text: ' ' },
+          { t: 'link', href: 'https://b.io', children: [{ t: 'code', text: ']' }] },
+        ],
+      },
+    ]
+    expect(parseMd(astToMd(draft))).toEqual(draft)
+  })
+
   it('keeps plus signs in link text and destinations across saves', () => {
     const url = 'https://a.io/++guide++'
     const link = '[++C++Builder++](https://b.io/c++)'

@@ -115,6 +115,19 @@ describe('parseInline', () => {
     ])
   })
 
+  it('keeps the link on an image when later code contains a closing bracket', () => {
+    expect(parseInline('[![it`s](att:abc)](https://z) see `a]` or b]')).toEqual([
+      {
+        t: 'link',
+        href: 'https://z',
+        children: [{ t: 'image', alt: 'it`s', src: 'att:abc' }],
+      },
+      { t: 'text', text: ' see ' },
+      { t: 'code', text: 'a]' },
+      { t: 'text', text: ' or b]' },
+    ])
+  })
+
   it('autolinks bare URLs and trims trailing punctuation', () => {
     expect(parseInline('see https://a.io/x, ok')).toEqual([
       { t: 'text', text: 'see ' },
@@ -532,6 +545,13 @@ describe('parseMd', () => {
    Scan), one index at a time, kept as the definition the tables must meet. */
 const ESCAPABLE = '\\`*_~+[]()!#<>-.@'
 
+function naiveImageOrMention(src: string, at: number) {
+  if ((src[at] !== '!' && src[at] !== '@') || src[at + 1] !== '[') return null
+  const m = naiveLink(src, at + 1, true)
+  if (m && src[at] === '@' && (!MENTION_DEST.test(m.dest) || /[\][]/.test(m.label))) return null
+  return m
+}
+
 function naiveLink(src: string, at: number, literal = false): ReturnType<Scan['link']> {
   let j = at + 1
   let depth = 1
@@ -542,6 +562,11 @@ function naiveLink(src: string, at: number, literal = false): ReturnType<Scan['l
       continue
     }
     if (c === '\n') break
+    const atom = !literal && naiveImageOrMention(src, j)
+    if (atom) {
+      j = atom.end
+      continue
+    }
     if (c === '`' && !literal) {
       const [, end] = naiveCode(src, j)
       if (end && !src.slice(j, end).includes('\n')) {
@@ -617,12 +642,10 @@ function naiveClose(src: string, from: number, marker: string): number {
       while (src[i] === '`') i++
       continue
     }
-    if (c === '[' || ((c === '!' || c === '@') && src[i + 1] === '[')) {
-      const m = c === '[' ? naiveLink(src, i) : naiveLink(src, i + 1, true)
-      if (m && (c !== '@' || (MENTION_DEST.test(m.dest) && !/[\][]/.test(m.label)))) {
-        i = m.end
-        continue
-      }
+    const m = c === '[' ? naiveLink(src, i) : naiveImageOrMention(src, i)
+    if (m) {
+      i = m.end
+      continue
     }
     if (src.startsWith(marker, i)) return i
     i++
@@ -648,6 +671,8 @@ describe('the parser tables', () => {
     ')',
     '![',
     '@[',
+    '![a`b](i)',
+    `@[A\`B](user:${UUID})`,
     '`',
     '``',
     '```',
@@ -694,7 +719,14 @@ describe('the parser tables', () => {
           }
         }
       }),
-      { numRuns: 3000 },
+      {
+        numRuns: 3000,
+        examples: [
+          ['[![a[b]\\]c](https://i.io/p_(q)\\)x]y)](z)'],
+          ['[@[`x](bad)`](inner)](outer)'],
+          [`[@[[x]\`a](user:${UUID})\`](inner)](outer)`],
+        ],
+      },
     )
   })
 })

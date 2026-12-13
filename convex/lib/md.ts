@@ -96,14 +96,18 @@ export class Scan {
         const { runEnd, runClose } = this.codeTables()
         const j = runClose[i]
         next[i] = next[j >= 0 && j < lineEnd ? j + runEnd[i] - i : i + 1]
+      } else if (kind === 'inline' && (c === '!' || c === '@')) {
+        // At ! and @, step consults only literal labels, never this unfinished table.
+        next[i] = next[this.step(i)]
       } else next[i] = next[i + 1]
     }
     return next
   }
 
-  /** The `[label](dest)` whose opening bracket is at `at`, or null. Inside
-      it a backslash escapes any character and a line break ends it. Label
-      brackets nest outside code. Destination parentheses always nest. */
+  /** The `[label](dest)` whose opening bracket is at `at`, or null. A
+      backslash escapes any character and a line break ends it. Brackets
+      nest, skipping code, images and mentions in inline labels only.
+      Destination parentheses always nest. */
   link(at: number, label: LinkLabel = 'inline'): LinkLike | null {
     this.brackets[label] ??= this.nextClose(label)
     const j = this.brackets[label][at + 1]
