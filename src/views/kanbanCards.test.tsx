@@ -169,7 +169,8 @@ describe('static Board cards', { timeout: BOARD_TEST_TIMEOUT }, () => {
       text().dispatchEvent(pointer('pointerover'))
     })
     const span = text()
-    let fullHeight = 76
+    // At fractional zoom the browser can round the two heights differently.
+    let fullHeight = 77
     Object.defineProperties(span, {
       clientHeight: { value: 76 },
       scrollHeight: { get: () => fullHeight },
@@ -192,6 +193,21 @@ describe('static Board cards', { timeout: BOARD_TEST_TIMEOUT }, () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('omit the tooltip when focus returns to a fully visible title', async () => {
+    const title = 'Review release notes'
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push({ ...taskRow(snap, 'review', 'todo', 1), title })
+    })
+    await board.render(root)
+    const text = () => container.querySelector<HTMLElement>('.board-card .line-clamp-4')!
+    await act(async () => {
+      text().dispatchEvent(pointer('pointerover'))
+    })
+    await act(async () => text().focus())
+    expect(document.activeElement?.textContent).toBe(title)
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
   })
 
   it('keep keyboard focus on the same title node when a card goes live', async () => {

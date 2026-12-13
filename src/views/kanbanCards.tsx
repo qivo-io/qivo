@@ -1,4 +1,4 @@
-import { memo, type PointerEvent, useId, useRef } from 'react'
+import { memo, type SyntheticEvent, useId, useRef } from 'react'
 import { AssigneeAvatar } from '@/components/AssigneeAvatar'
 import { PausedMark } from '@/components/qivo'
 import {
@@ -118,11 +118,11 @@ function dueDate(statics: StaticControls | null, it: IssueVM, inButton = false) 
   )
 }
 
-// Radix opens on pointer movement. Measure just the hovered title, at its
-// current width, instead of tracking resizes on every card on the Board.
-function skipTipWhenTitleFits(event: PointerEvent<HTMLSpanElement>) {
+// Measure only when Radix could open the tooltip. At fractional scale
+// the heights can round a pixel apart, well short of a hidden line.
+function skipTipWhenTitleFits(event: SyntheticEvent<HTMLSpanElement>) {
   const text = event.currentTarget
-  if (text.scrollHeight <= text.clientHeight) event.preventDefault()
+  if (text.scrollHeight <= text.clientHeight + 1) event.preventDefault()
 }
 
 function clampedTitle(statics: StaticControls | null, title: string, className: string) {
@@ -135,6 +135,7 @@ function clampedTitle(statics: StaticControls | null, title: string, className: 
       tabIndex={-1}
       className={className}
       onPointerMove={statics ? undefined : skipTipWhenTitleFits}
+      onFocus={statics ? undefined : skipTipWhenTitleFits}
     >
       {title}
     </span>,
