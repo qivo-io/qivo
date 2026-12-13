@@ -103,6 +103,15 @@ describe('parseInline', () => {
     ])
   })
 
+  it('keeps a trailing C++ in a URL before bold text and another C++', () => {
+    const url = 'https://example.org/c++'
+    expect(parseInline(`${url}**new docs** for C++`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t: 'bold', children: [{ t: 'text', text: 'new docs' }] },
+      { t: 'text', text: ' for C++' },
+    ])
+  })
+
   it.each([
     ['**', 'bold', 'Q&A notes'],
     ['**', 'bold', 'API/SDK summary'],
@@ -125,12 +134,45 @@ describe('parseInline', () => {
     ['(', 'https://example.org/c++', ') and C++'],
     ['Docs: ', 'https://example.org/c++20', ' and C++ notes'],
     ['See ', 'https://example.org/libc++abi', ' and libc++ docs'],
+    ['', 'https://example.org/c++20', ' for libc++ users'],
+    ['libc++: ', 'https://example.org/c++/ref', ' for C++ users'],
+    ['C++17 and libc++: ', 'https://example.org/libc++abi', ' for C++20'],
     ['', 'https://www.google.com/search?q=c++20+modules', ' for C++ notes'],
   ])('keeps plus signs literal in "%s%s%s"', (before, url, after) => {
     expect(parseInline(before + url + after)).toEqual([
       ...(before ? [{ t: 'text', text: before }] : []),
       { t: 'link', href: url, children: [{ t: 'text', text: url }] },
       { t: 'text', text: after },
+    ])
+  })
+
+  it.each(['c++20', '?q=c++20', 'libc++abi'])(
+    'keeps %s in the link when the underline continues past it',
+    (path) => {
+      const url = `https://example.org/${path}`
+      expect(parseInline(`++See ${url} for details++`)).toEqual([
+        {
+          t: 'underline',
+          children: [
+            { t: 'text', text: 'See ' },
+            { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+            { t: 'text', text: ' for details' },
+          ],
+        },
+      ])
+    },
+  )
+
+  it.each([
+    ['https://example.org/guide', 'read the guide'],
+    ['https://a.io/report', 'Q3/Q4 numbers'],
+    ['https://a.io/ref', 'Plan B'],
+    ['https://a.io/ref', 'Option A'],
+    ['https://a.io/ref', 'see Appendix C'],
+  ])('ends %s before the underlined phrase "%s"', (url, text) => {
+    expect(parseInline(`${url}++${text}++`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t: 'underline', children: [{ t: 'text', text }] },
     ])
   })
 

@@ -196,17 +196,12 @@ export class Scan {
       closes an outer mark. Returns -1 when no closer exists. */
   close(from: number, marker: string): number {
     const underline = marker === '++' && !this.inLabel
-    const suffix =
-      underline &&
-      singleLetterSuffix(this.src, from - marker.length) &&
-      !/\p{L}/u.test(this.src[from])
-    const key = suffix ? 'suffix++' : marker
-    let known = this.closers.get(key)
+    let known = this.closers.get(marker)
     if (known === undefined) {
       // -2: not known yet; the end of the text has no closer
       known = new Int32Array(this.src.length + 1).fill(-2)
       known[this.src.length] = -1
-      this.closers.set(key, known)
+      this.closers.set(marker, known)
     }
     const path: number[] = []
     let i = from
@@ -214,10 +209,6 @@ export class Scan {
       if (underline && this.src[i] === 'h') {
         const url = autoLinkAt(this.src, i, this, true)
         if (url) {
-          if (suffix) {
-            known[i] = -1
-            break
-          }
           path.push(i)
           i += url.length
           continue
@@ -245,6 +236,20 @@ export class Scan {
   }
 }
 
+const CPP_NAME = /(?<=\b(?:[cg]|lib(?:std)?c))\+\+/iy
+const CPP_CONTINUATION = /[\d-]|abi\b/iy
+
+function cppName(src: string, at: number) {
+  CPP_NAME.lastIndex = at
+  return CPP_NAME.test(src)
+}
+
+function cppSuffix(src: string, at: number, underlined = false) {
+  if (!cppName(src, at)) return false
+  CPP_CONTINUATION.lastIndex = at + 2
+  return CPP_CONTINUATION.test(src) || (!underlined && !/\p{L}/u.test(src[at + 2]))
+}
+
 function markAt(tables: Scan, at: number) {
   const { src } = tables
   for (const [marker, t] of MARKS) {
@@ -253,7 +258,9 @@ function markAt(tables: Scan, at: number) {
     if (marker === '***' && src[from] === '*') continue
     const end = tables.close(from, marker)
     if (end <= from || /\s/.test(src[from]) || /\s/.test(src[end - 1])) continue
-    return { t, inner: src.slice(from, end), end: end + marker.length }
+    const inner = src.slice(from, end)
+    if (t === 'underline' && cppSuffix(src, at) && /\s/.test(inner)) continue
+    return { t, inner, end: end + marker.length }
   }
   return null
 }
@@ -261,26 +268,6 @@ function markAt(tables: Scan, at: number) {
 const QUERY_BRACKETS = /\\?\[[^\s<>"'[\]()]*\]/y
 const URL_WORD = /[\p{L}\p{M}\p{N}_.%-]*/uy
 const QUERY_PARAMETER = /&[\w-]+=/y
-
-function singleLetterSuffix(src: string, at: number) {
-  return at > 0 && /[a-z]/i.test(src[at - 1]) && (at === 1 || !/\w/.test(src[at - 2]))
-}
-
-function wordBefore(src: string, at: number) {
-  let start = at
-  while (start > 0 && /\w/.test(src[start - 1])) start--
-  return src.slice(start, at)
-}
-
-function opensAfterUrl(tables: Scan, at: number) {
-  const mark = markAt(tables, at)
-  if (!mark) return false
-  if (!/\s/.test(mark.inner)) return !/[/#?=]/.test(mark.inner)
-  const { src } = tables
-  const close = mark.end - 2
-  const word = wordBefore(src, close)
-  return !singleLetterSuffix(src, close) && (!word || word !== wordBefore(src, at))
-}
 
 /* In a bare address, prefer path and query syntax to an underline.
    For ++word++ prefer the second pair if it closes an existing mark
@@ -291,14 +278,18 @@ function underlineBoundary(tables: Scan, at: number, underlined: boolean) {
   URL_WORD.test(src)
   const next = URL_WORD.lastIndex
   if (src.startsWith('++', next)) {
-    if (next === at + 2 || underlined || opensAfterUrl(tables, next)) return false
+    if (next === at + 2 || underlined || markAt(tables, next)) return false
   } else {
     QUERY_PARAMETER.lastIndex = next
     if (/[=+]/.test(src[next]) || QUERY_PARAMETER.test(src)) return false
     if (src[next] === '?' && next + 1 < src.length && !/\s/.test(src[next + 1])) return false
-    if ((underlined || next === at + 2) && /[/#]/.test(src[next])) return false
+    if (/[/#]/.test(src[next])) {
+      if (underlined || next === at + 2 || cppName(src, at)) return false
+      return /\s/.test(markAt(tables, at)?.inner ?? '')
+    }
+    if (underlined && cppSuffix(src, at, true)) return false
   }
-  return underlined || opensAfterUrl(tables, at)
+  return underlined || !!markAt(tables, at)
 }
 
 export function autoLinkAt(
