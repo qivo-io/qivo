@@ -290,6 +290,10 @@ async function assertColumnsFit(width, height, scrollsVertically) {
   const pane = page.locator(SCROLL)
   await pane.hover()
   const done = pane.locator('[data-board-cell][data-status="done"] [data-card]').first()
+  assert.ok(
+    await done.count(),
+    'Checking the right edge requires a visible Done task. Check whether the demo tasks have been archived.',
+  )
   await done.evaluate((card) => card.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await page.mouse.wheel(180, 0)
   await settle()

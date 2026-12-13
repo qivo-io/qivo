@@ -122,6 +122,12 @@
       scrollbar-width: thin;
       scrollbar-color: var(--border-strong) transparent;
     }
+    @supports (scrollbar-gutter: stable) {
+      .board-status-band {
+        overflow-y: hidden;
+        scrollbar-gutter: stable;
+      }
+    }
   }
   .workspace-toolbar :is([data-filter-well], [data-filter-group]) {
     flex-wrap: nowrap;
