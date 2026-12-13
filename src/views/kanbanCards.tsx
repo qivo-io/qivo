@@ -1,4 +1,4 @@
-import { memo, useId, useRef } from 'react'
+import { memo, type SyntheticEvent, useId, useRef } from 'react'
 import { AssigneeAvatar } from '@/components/AssigneeAvatar'
 import { PausedMark } from '@/components/qivo'
 import {
@@ -11,7 +11,6 @@ import { buttonElement } from '@/components/ui/button-element'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { personLabel } from '@/components/usePeople'
 import type { BoardCellGroup } from '@/lib/boardGroups'
-import { clampedTitleTip } from '@/lib/clampedTitle'
 import { type StaticControls, StaticControlsContext, useLiveControls } from '@/lib/liveControls'
 import type { SyncVerdict } from '@/lib/teamSync'
 import { type IssueVM, P, type ProjectPlace } from '@/store/planner'
@@ -119,18 +118,28 @@ function dueDate(statics: StaticControls | null, it: IssueVM, inButton = false) 
   )
 }
 
-/** A card title clamped to four lines. Only a title long enough to be cut
-    gets a tooltip with its whole text, so a card adds no tooltip root for a
-    short title. The span takes no tab stop: its button already names the
-    whole title. */
+// Measure only when Radix could open the tooltip. At fractional scale
+// the heights can round a pixel apart, well short of a hidden line.
+function skipTipWhenTitleFits(event: SyntheticEvent<HTMLSpanElement>) {
+  const text = event.currentTarget
+  if (text.scrollHeight <= text.clientHeight + 1) event.preventDefault()
+}
+
 function clampedTitle(statics: StaticControls | null, title: string, className: string) {
-  const tip = clampedTitleTip(title)
-  const text = (
-    <span tabIndex={tip ? -1 : undefined} className={className}>
+  // Even a paused subtask has room for four wide characters per line.
+  if (title.length <= 16) return <span className={className}>{title}</span>
+  return hoverTooltip(
+    statics,
+    title,
+    <span
+      tabIndex={-1}
+      className={className}
+      onPointerMove={statics ? undefined : skipTipWhenTitleFits}
+      onFocus={statics ? undefined : skipTipWhenTitleFits}
+    >
       {title}
-    </span>
+    </span>,
   )
-  return tip ? hoverTooltip(statics, tip, text) : text
 }
 
 /** Parent context uses a small inline portrait, leaving the larger right-hand

@@ -154,6 +154,62 @@ describe('static Board cards', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(roots).toEqual(before)
   })
 
+  it('show the whole subtask title on hover when a narrower column cuts it off', async () => {
+    const title = 'Implement automated deployment progress summaries'
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push(taskRow(snap, 'parent', 'todo', 1), {
+        ...taskRow(snap, 'child', 'todo', 2),
+        parent_id: 'parent',
+        title,
+      })
+    })
+    await board.render(root)
+    const text = () => container.querySelector<HTMLElement>('[data-child-row] .line-clamp-4')!
+    await act(async () => {
+      text().dispatchEvent(pointer('pointerover'))
+    })
+    const span = text()
+    // At fractional zoom the browser can round the two heights differently.
+    let fullHeight = 77
+    Object.defineProperties(span, {
+      clientHeight: { value: 76 },
+      scrollHeight: { get: () => fullHeight },
+    })
+    const hover = () =>
+      act(async () => {
+        span.dispatchEvent(pointer('pointermove'))
+        await vi.advanceTimersByTimeAsync(400)
+      })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await hover()
+      expect(document.querySelector('[role="tooltip"]')).toBeNull()
+      await act(async () => {
+        span.dispatchEvent(pointer('pointerout'))
+      })
+      fullHeight = 94
+      await hover()
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(title)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('omit the tooltip when focus returns to a fully visible title', async () => {
+    const title = 'Review release notes'
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push({ ...taskRow(snap, 'review', 'todo', 1), title })
+    })
+    await board.render(root)
+    const text = () => container.querySelector<HTMLElement>('.board-card .line-clamp-4')!
+    await act(async () => {
+      text().dispatchEvent(pointer('pointerover'))
+    })
+    await act(async () => text().focus())
+    expect(document.activeElement?.textContent).toBe(title)
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
   it('keep keyboard focus on the same title node when a card goes live', async () => {
     const board = await loadBoard(network, twenty)
     await board.render(root)
