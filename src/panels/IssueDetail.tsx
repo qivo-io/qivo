@@ -431,8 +431,6 @@ function FocusWindow({
       onMouseDown={onClose}
       className="[position:fixed] [inset:0] [z-index:100] [display:grid] [place-items:start_center] [padding:8vh_6vw]"
     >
-      {/* 980 × 84vh against the task window's 1110 × 92vh, and 8vh down its
-          4vh: a clear inset on every side, whichever frame it came from */}
       <div
         data-issue-design="alignment"
         data-floating-surface
@@ -3717,11 +3715,6 @@ function IssueDetail({
   }
   return (
     <>
-      {/* Two frames, one window. Floating, it uses the theme's window material,
-          sized and animated like the create dialogs. Embedded, there is no
-          scrim to float over and nothing to animate in: it simply IS the pane
-          it was handed, so the card loses the border, radius and shadow that
-          only ever said "this is standing off the page". */}
       <div
         ref={frameRef}
         inert={!!it && !!focus}
@@ -3734,7 +3727,7 @@ function IssueDetail({
         className={cn(
           embedded
             ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
-            : 'fixed inset-0 z-[60] grid items-start justify-items-center overflow-y-auto px-[3vw] py-[4vh]',
+            : 'fixed inset-0 z-[60] grid items-start justify-items-center overflow-y-auto p-[4vh]',
           // Override the mobile stylesheet's inset so the measured visual
           // viewport, including its keyboard offset, determines the frame.
           mobile && '!bottom-auto',
@@ -3806,7 +3799,7 @@ function IssueDetail({
           className={`flex flex-col overflow-hidden bg-background !outline-none ${
             embedded
               ? 'min-h-0 min-w-0 flex-1 rounded-none border-0 shadow-none'
-              : 'w-[1110px] h-[92vh] max-w-[94vw] rounded-xl border border-border shadow-pop'
+              : 'min-w-0 w-full h-[92vh] rounded-xl border border-border shadow-pop'
           }`}
           onClick={embedded ? undefined : (e) => e.stopPropagation()}
           style={
