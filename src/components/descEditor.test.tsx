@@ -866,6 +866,26 @@ it('recognizes the copied words after undoing a wider deletion across list items
   expect(editorRef.current!.getText()).toBe(before)
 })
 
+it('keeps the copied words on a second paste after moving and restoring the range', async () => {
+  const editor = await open('- Intro\n- Alpha\n- Beta')
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await act(async () => pasteCopy())
+  await select(editor, 'Intro', 'Intro', 5)
+  await act(async () => typeText(editor, '!'))
+  await select(editor, 'Alpha', 'Beta', 1, 3)
+  await act(async () => {
+    editor.commands.deleteSelection()
+  })
+  expect(editorRef.current!.getText()).toBe('- Intro!\n- Aa')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe('- Intro!\n- Alpha\n- Beta')
+})
+
 it('keeps an uploading image only when pasting the unchanged list boundary back', async () => {
   const before = '401. Error\n\n: Unknown'
   const editor = await open(before)

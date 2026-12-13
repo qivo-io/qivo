@@ -104,7 +104,13 @@ export const listCopyState: StateField<ListCopy | null> = {
           }
       }
     }
-    if (from === copy.from && to === copy.to && boundary === copy.boundary) return copy
+    // Pasting back over the same range replaces its interior for Undo without changing it.
+    if (
+      from === copy.from &&
+      to === copy.to &&
+      (boundary === copy.boundary || tr.doc.eq(tr.before))
+    )
+      return copy
     let { beforeDelete } = copy
     if (left.deleted || right.deleted) beforeDelete ??= copy.from
     if (beforeDelete !== undefined && tr.getMeta('addToHistory') === false)
