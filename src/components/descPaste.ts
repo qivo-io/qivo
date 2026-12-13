@@ -84,14 +84,16 @@ export const listCopyState: StateField<ListCopy | null> = {
     const from = Math.min(left.pos, right.pos)
     const to = Math.max(left.pos, right.pos)
     if (savedFrom !== undefined) {
-      // The end may survive even when a group of deletes joins several
-      // paragraphs. Otherwise use the break in the original paragraph.
-      let start = to - copy.slice.size
+      // Undo can restore the end before the start. A grouped deletion
+      // may have moved the saved start into the preceding paragraph.
+      const starts = [to - copy.slice.size]
       if (restoreEnd && savedFrom >= 0 && savedFrom <= tr.doc.content.size)
-        start = tr.doc.resolve(savedFrom).end() - copy.firstBlockTail
-      const end = start + copy.slice.size
-      if (start < to && end > from && sameListRange(tr.doc, start, end, copy.slice))
-        return { ...copy, from: start, to: end, beforeDelete: undefined, rightDeleted: false }
+        starts.unshift(tr.doc.resolve(savedFrom).end() - copy.firstBlockTail)
+      for (const start of starts) {
+        const end = start + copy.slice.size
+        if (start < to && end > from && sameListRange(tr.doc, start, end, copy.slice))
+          return { ...copy, from: start, to: end, beforeDelete: undefined, rightDeleted: false }
+      }
     }
     if (from === copy.from && to === copy.to) return copy
     let { beforeDelete } = copy

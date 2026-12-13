@@ -733,6 +733,31 @@ it('preserves both words after a grouped delete starting in a previous item', as
   expect(editorRef.current!.getText()).toBe(before)
 })
 
+it('recovers the copied end after undoing a join with the previous item and a backspace', async () => {
+  const before = '- Intro\n- Alpha\n- Beta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  const pasteCopy = copy(editor)
+  await select(editor, 'Intro', 'Alpha', 1, 2)
+  await act(async () => {
+    editor.view.dispatch(editor.state.tr.deleteSelection().setTime(1000))
+    const { from } = editor.state.selection
+    editor.view.dispatch(editor.state.tr.delete(from, from + 1).setTime(1001))
+    const end = paragraphStart(editor, 'Beta') + 2
+    editor.commands.setTextSelection(end)
+    editor.view.dispatch(editor.state.tr.delete(end - 1, end).setTime(2000))
+  })
+  expect(editorRef.current!.getText()).toBe('- Iha\n- Bta')
+  await act(async () => {
+    editor.commands.undo()
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+  await select(editor, 'Alpha', 'Beta', 2, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
 it('keeps both words after undoing a list join and two forward deletes', async () => {
   const before = '- Alpha\n- Beta'
   const editor = await open(before)
