@@ -43,9 +43,10 @@ such as `?filter[status]=open` and `?q=*timeout*` in a typed address.
 Click a link while editing to open, edit or remove it.
 
 When you paste Markdown, Qivo keeps paths such as `/c++/ref` intact.
-Leave a space before an underlined phrase such as `++read this++` so
-the plus signs stay outside the address. Qivo reads `*timeout*` as
-italic text. To keep the asterisks in the address, paste an explicit
+You can underline text next to an address. For example,
+`https://example.org/ref++read this++` links to `https://example.org/ref`
+and underlines “read this”. Qivo reads `*timeout*` as italic text.
+To keep paired formatting characters in an address, paste an explicit
 link such as `[Logs](https://logs.example/search?q=*timeout*)`.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web

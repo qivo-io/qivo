@@ -109,6 +109,8 @@ describe('parseInline', () => {
     ['~~', 'strike', '#12 and #13'],
     ['**', 'bold', '2026: Q1 plan'],
     ['*', 'italic', ', the draft'],
+    ['++', 'underline', 'read this'],
+    ['++', 'underline', 'Q&A notes'],
   ])('ends the URL before %s marks for %s text "%s"', (marker, t, text) => {
     const url = 'https://example.org/ref'
     expect(parseInline(`${url}${marker}${text}${marker}`)).toEqual([
@@ -145,6 +147,38 @@ describe('parseInline', () => {
       { t: 'underline', children: [{ t: 'text', text: 'more words' }] },
     ])
   })
+
+  it.each([
+    ['Docs', ': ', 'https://example.org/ref', ''],
+    ['See', 'the docs at ', 'https://a.io/x', ''],
+    ['Open “', '', 'https://a.io/x', '” first'],
+    ['See ', 'the guide at ', 'https://a.io/guide', '—it covers setup'],
+    ['', 'see ', 'https://a.io/x', 'now'],
+  ])('keeps the link inside "%s++%s%s++%s"', (before, words, url, after) => {
+    expect(parseInline(`${before}++${words}${url}++${after}`)).toEqual([
+      ...(before ? [{ t: 'text', text: before }] : []),
+      {
+        t: 'underline',
+        children: [
+          ...(words ? [{ t: 'text', text: words }] : []),
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+        ],
+      },
+      ...(after ? [{ t: 'text', text: after }] : []),
+    ])
+  })
+
+  it.each(['c', 'c++20', 'g++/ref', 'libc++abi', 'search?q=c++20+modules'])(
+    'keeps %s in the address before a separate underlined phrase',
+    (path) => {
+      const url = `https://example.org/${path}`
+      expect(parseInline(`${url}++read this++ and C++`)).toEqual([
+        { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+        { t: 'underline', children: [{ t: 'text', text: 'read this' }] },
+        { t: 'text', text: ' and C++' },
+      ])
+    },
+  )
 
   it('never autolinks inside a link label (links cannot nest)', () => {
     expect(parseInline('[https://a.io](https://b.io)')).toEqual([

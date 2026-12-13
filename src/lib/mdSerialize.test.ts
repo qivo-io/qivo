@@ -370,6 +370,48 @@ describe('astToMd goldens', () => {
   })
 
   it.each([
+    ['Docs', ': ', 'https://example.org/ref', ' today'],
+    ['', 'see ', 'https://a.io/x', 'now'],
+  ])('saves "%s" beside an underlined "%s%s" before "%s"', (before, words, url, after) => {
+    const saved = astToMd([
+      {
+        t: 'p',
+        children: [
+          { t: 'text', text: before },
+          { t: 'underline', children: [{ t: 'text', text: words + url }] },
+          { t: 'text', text: after },
+        ],
+      },
+    ])
+    expect(saved).toBe(`${before}++${words.trim()}++ [++${url}++](${url})${after}`)
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
+  it('links literal underlined addresses without changing marks or the next explicit link', () => {
+    const url = 'https://a.io/search?filter[lang]=c++&name=*lib*'
+    const next: MdInline = {
+      t: 'link',
+      href: 'https://other.example',
+      children: [{ t: 'text', text: 'https://other.example/label' }],
+    }
+    const underlined = (children: MdInline[]): MdBlock[] => [
+      { t: 'p', children: [{ t: 'bold', children: [{ t: 'underline', children }] }] },
+    ]
+    const saved = astToMd(underlined([{ t: 'text', text: `*See*  ${url}, ` }, next]))
+    expect(normalize(parseMd(saved))).toEqual(
+      normalize(
+        underlined([
+          { t: 'text', text: '*See*  ' },
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ', ' },
+          next,
+        ]),
+      ),
+    )
+    expect(roundTrip(saved)).toBe(saved)
+  })
+
+  it.each([
     ['https://a.io/items?filter[status]=open', 'https://a.io/items?filter[status]=open'],
     ['https://a.io/Plan_(2026)/items?q=*', 'https://a.io/Plan_%282026%29/items?q=*'],
   ])('saves %s typed without a trailing space without adding backslashes', (text, href) => {

@@ -19,7 +19,7 @@
    shapes the parser's greedy left-to-right scan reads back correctly.
    ========================================================================= */
 
-import { type MdBlock, type MdInline, type MdList, orderedListStart, parseInline } from './md'
+import { autoLinkAt, type MdBlock, type MdInline, type MdList, orderedListStart } from './md'
 
 const BOLD = 1,
   ITALIC = 2,
@@ -91,6 +91,33 @@ function mergeText(atoms: Atom[]): Atom[] {
       continue
     }
     out.push({ ...a })
+  }
+  return out
+}
+
+function linkAddresses(atoms: Atom[]): Atom[] {
+  const out: Atom[] = []
+  for (const [i, a] of atoms.entries()) {
+    const next = atoms[i + 1]
+    const underlined = a.m & UNDERLINE
+    const before = next?.link === null && next.m & UNDERLINE
+    if (a.k !== 'text' || a.link !== null || !(underlined || before)) {
+      out.push(a)
+      continue
+    }
+    let start = 0
+    let at = underlined ? 0 : a.text.length
+    while (at > 0 && !/\s/.test(a.text[at - 1])) at--
+    for (; at < a.text.length; at++) {
+      const link = autoLinkAt(a.text, at)
+      if (!link) continue
+      if (at > start) out.push({ ...a, text: a.text.slice(start, at) })
+      out.push({ ...a, text: link, link })
+      start = at + link.length
+      at += link.length - 1
+    }
+    if (!start) out.push(a)
+    else if (start < a.text.length) out.push({ ...a, text: a.text.slice(start) })
   }
   return out
 }
@@ -180,7 +207,7 @@ function canonicalAtoms(nodes: MdInline[], ctx: 'p' | 'quote' | 'line'): Atom[] 
         )
     })
   }
-  atoms = mergeText(atoms)
+  atoms = linkAddresses(mergeText(atoms))
   const trimmed: Atom[] = []
   let i = 0
   while (i < atoms.length) {
@@ -188,20 +215,8 @@ function canonicalAtoms(nodes: MdInline[], ctx: 'p' | 'quote' | 'line'): Atom[] 
     let j = i
     while (j < atoms.length && atoms[j].link === link && atoms[j].m === m) j++
     const group = atoms.slice(i, j)
-    const last = group.at(-1)
-    const next = atoms[j]
     if (m) trimGroup(group, trimmed)
-    else if (
-      link === null &&
-      next?.link === null &&
-      next.m & UNDERLINE &&
-      last?.k === 'text' &&
-      last.text.includes('http')
-    ) {
-      // Resolve bare links before the following ++ can become part of the address.
-      trimmed.push(...group.slice(0, -1))
-      flatten(parseInline(escapeText(last.text, false, false)), null, 0, trimmed)
-    } else trimmed.push(...group)
+    else trimmed.push(...group)
     i = j
   }
   return mergeText(trimmed)

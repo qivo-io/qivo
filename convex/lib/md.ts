@@ -193,15 +193,14 @@ export class Scan {
   /** The first `marker` from `from`, skipping backslash escapes, complete
       code spans, and link/image constructs — the same atoms the main scan
       consumes — so a delimiter inside them ("**a\***", "**`a**b`**") never
-      closes an outer mark. A ++ attached to a word cannot reach across
-      prose into a URL. An underline wrapping a URL can close at its end.
-      Cache each search separately because these two openers can disagree
-      about the same suffix. Returns -1 when no closer exists. */
+      closes an outer mark. Returns -1 when no closer exists. */
   close(from: number, marker: string): number {
     const underline = marker === '++' && !this.inLabel
-    const attached =
-      underline && from > marker.length && /\w/.test(this.src[from - marker.length - 1])
-    const key = attached ? 'attached++' : marker
+    const suffix =
+      underline &&
+      singleLetterSuffix(this.src, from - marker.length) &&
+      !/\p{L}/u.test(this.src[from])
+    const key = suffix ? 'suffix++' : marker
     let known = this.closers.get(key)
     if (known === undefined) {
       // -2: not known yet; the end of the text has no closer
@@ -215,20 +214,9 @@ export class Scan {
       if (underline && this.src[i] === 'h') {
         const url = autoLinkAt(this.src, i, this, true)
         if (url) {
-          if (attached && i !== from) {
+          if (suffix) {
             known[i] = -1
             break
-          }
-          const closer = url.lastIndexOf('++')
-          if (
-            closer >= 0 &&
-            (url.endsWith('++') || (i === from && WORD.test(url.slice(closer + 2))))
-          ) {
-            this.escaped ??= escapes(this.src)
-            if (!this.escaped[i + closer]) {
-              known[i] = i + closer
-              break
-            }
           }
           path.push(i)
           i += url.length
@@ -271,8 +259,47 @@ function markAt(tables: Scan, at: number) {
 }
 
 const QUERY_BRACKETS = /\\?\[[^\s<>"'[\]()]*\]/y
-const WORD = /^[\p{L}\p{M}\p{N}_-]+$/u
-const ADJACENT_UNDERLINE = /\+\+[\p{L}\p{M}\p{N}_-]+\+\+/uy
+const URL_WORD = /[\p{L}\p{M}\p{N}_.%-]*/uy
+const QUERY_PARAMETER = /&[\w-]+=/y
+
+function singleLetterSuffix(src: string, at: number) {
+  return at > 0 && /[a-z]/i.test(src[at - 1]) && (at === 1 || !/\w/.test(src[at - 2]))
+}
+
+function wordBefore(src: string, at: number) {
+  let start = at
+  while (start > 0 && /\w/.test(src[start - 1])) start--
+  return src.slice(start, at)
+}
+
+function opensAfterUrl(tables: Scan, at: number) {
+  const mark = markAt(tables, at)
+  if (!mark) return false
+  if (!/\s/.test(mark.inner)) return !/[/#?=]/.test(mark.inner)
+  const { src } = tables
+  const close = mark.end - 2
+  const word = wordBefore(src, close)
+  return !singleLetterSuffix(src, close) && (!word || word !== wordBefore(src, at))
+}
+
+/* In a bare address, prefer path and query syntax to an underline.
+   For ++word++ prefer the second pair if it closes an existing mark
+   or starts a complete one. Otherwise ++word++ is itself the mark. */
+function underlineBoundary(tables: Scan, at: number, underlined: boolean) {
+  const { src } = tables
+  URL_WORD.lastIndex = at + 2
+  URL_WORD.test(src)
+  const next = URL_WORD.lastIndex
+  if (src.startsWith('++', next)) {
+    if (next === at + 2 || underlined || opensAfterUrl(tables, next)) return false
+  } else {
+    QUERY_PARAMETER.lastIndex = next
+    if (/[=+]/.test(src[next]) || QUERY_PARAMETER.test(src)) return false
+    if (src[next] === '?' && next + 1 < src.length && !/\s/.test(src[next + 1])) return false
+    if ((underlined || next === at + 2) && /[/#]/.test(src[next])) return false
+  }
+  return underlined || opensAfterUrl(tables, at)
+}
 
 export function autoLinkAt(
   src: string,
@@ -304,12 +331,11 @@ export function autoLinkAt(
     }
     if (markdown && c === '`' && markdown.code(i)[0] !== null) break
     if (markdown && '*~'.includes(c) && markAt(markdown, i)) break
-    if (markdown && c === '+') {
-      ADJACENT_UNDERLINE.lastIndex = i
-      if (ADJACENT_UNDERLINE.test(src)) {
-        if (underlined && !src.startsWith('++', i - 2)) end = ADJACENT_UNDERLINE.lastIndex
-        break
-      }
+    if (markdown && src.startsWith('++', i)) {
+      if (underlineBoundary(markdown, i, underlined)) break
+      end = i + 2
+      i++
+      continue
     }
     if (c === '(') depth++
     if (c === ')') {
