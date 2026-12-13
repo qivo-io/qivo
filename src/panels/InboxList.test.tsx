@@ -4,6 +4,7 @@ import { ConvexError } from 'convex/values'
 import { act, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { newestFirst } from '../../convex/lib/inbox'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { MOBILE_QUERY } from '../lib/useMobile'
 import type { ForcedInbox } from '../store/inboxStandIn.setup'
@@ -176,9 +177,13 @@ function serverWrite(name: string, args: Record<string, unknown>) {
     publishWhole()
     return true
   }
-  if (name === 'messages:readItem')
-    change((m) => (upTo(m) ? { ...m, read_at: m.read_at ?? minute(-1) } : m))
-  else if (name === 'messages:unreadItem') change((m) => ({ ...m, read_at: undefined }))
+  if (name === 'messages:readItem') {
+    const newest = [...snap.messages, ...beyondCut].filter(ofItem).sort(newestFirst)[0]
+    change((m) => {
+      if (!upTo(m)) return m
+      return m === newest ? { ...m, read_at: m.read_at ?? minute(-1) } : null
+    })
+  } else if (name === 'messages:unreadItem') change((m) => ({ ...m, read_at: undefined }))
   else if (name === 'messages:removeItem') change((m) => (upTo(m) ? null : m))
   else if (name === 'messages:snoozeItem')
     change((m) => ({
@@ -948,6 +953,75 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     expect(row('task-a-0001')?.hasAttribute('data-unread')).toBe(true)
     expect(fold()?.dataset.inboxPageEnd).toBe('failed')
   })
+
+  it('retries a failed page after waking a notification snoozed before opening Inbox', async () => {
+    await openInbox(() => {
+      project('work', 'Work')
+      group(1, 'work', { message: { snoozed_until: minute(-100) } })
+      group(2, 'work')
+    })
+    await press(button('[data-inbox-snoozed]'))
+    await setVisibility('hidden')
+    await act(async () => double.live?.forceInbox('failedMain', 'inbox:page'))
+    await setVisibility('visible')
+    const reads = () => pageWatches.filter((w) => !w.args.snoozed_only).length
+    const before = reads()
+    holding = true
+    await rowMenu(key('task-a-0001'))
+    await press(document.querySelector('[data-msg-menu-unsnooze]'))
+    expect(reads()).toBe(before)
+    await act(async () => held.at(-1)?.answer())
+    await settle()
+    expect(reads()).toBe(before + 1)
+    expect(fold()?.textContent).toContain('Unsnoozed notifications may be missing.')
+    expect(fold()?.closest('.inbox-list-scroll')).toBeNull()
+    expect(titles()).toEqual(['Task 2'])
+    await act(async () => double.live?.forceInbox(null))
+    await until(() => expect(titles()).toEqual(['Task 1', 'Task 2']))
+    expect(row('task-a-0001')?.hasAttribute('data-unread')).toBe(true)
+    expect(container.querySelector('[data-inbox-page-saved]')).not.toBeNull()
+  })
+
+  it.each(['Mentions', 'Search', 'Comment'])(
+    'checks %s against the remaining message when Unsnooze restores a cached row',
+    async (filter) => {
+      await openInbox(() => {
+        project('work', 'Work')
+        group(1, 'work')
+        snap.messages.push({
+          ...snap.messages[0],
+          id: 'older-mention',
+          created_at: minute(2),
+          kind: 'mention',
+          detail: 'mentioned you',
+        })
+      })
+      if (filter === 'Search') await search('mentioned')
+      else {
+        await press(item('Changes'))
+        await press(item(filter === 'Mentions' ? 'Comment' : 'Mentions'))
+      }
+      await press(button('[data-inbox-snoozed]'))
+      await setVisibility('hidden')
+      await act(async () => double.live?.forceInbox('failedMain', 'inbox:page'))
+      await setVisibility('visible')
+      expect(row('task-a-0001')?.dataset.count).toBe('2')
+      await rowMenu(key('task-a-0001'))
+      await press(document.querySelector('[data-msg-snooze-go]'))
+      expect(row('task-a-0001')?.closest('[data-snoozed-list]')).toBeTruthy()
+      await rowMenu(key('task-a-0001'))
+      await press(item('Mark as read'))
+      expect(row('task-a-0001')?.dataset.kinds).toBe('comment')
+      await rowMenu(key('task-a-0001'))
+      await press(document.querySelector('[data-msg-menu-unsnooze]'))
+      expect(fold()?.dataset.inboxPageEnd).toBe('failed')
+      expect(titles()).toEqual(filter === 'Comment' ? ['Task 1'] : [])
+      if (filter === 'Comment') {
+        expect(row('task-a-0001')?.dataset.count).toBe('1')
+        expect(row('task-a-0001')?.dataset.kinds).toBe('comment')
+      }
+    },
+  )
 
   it('keeps current rows and actions up to date if only Snoozed fails to refresh', async () => {
     await openInbox(() => {

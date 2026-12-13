@@ -89,7 +89,13 @@ import {
 } from '../store/inboxBulk'
 import { P } from '../store/planner'
 import { usePlannerVersion } from '../store/usePlannerVersion'
-import { type InboxRowVM, inboxMarkKey, markedRow, shapeInboxRow } from '../store/viewModels'
+import {
+  type InboxRowVM,
+  inboxMarkKey,
+  lastMessageMatches,
+  markedRow,
+  shapeInboxRow,
+} from '../store/viewModels'
 import { type InboxChoices, InboxToolbar } from './InboxToolbar'
 import { IssueDetail } from './IssueDetail'
 import { useTaskKey } from './taskKey'
@@ -437,24 +443,34 @@ function usePageScroll(starts: readonly (string | null)[]) {
   return list
 }
 
-function useInboxRows({ rows, current }: { rows: readonly InboxPageRow[]; current: boolean }) {
+type InboxList = { rows: readonly InboxPageRow[]; current: boolean }
+
+function useInboxRows({ rows, current }: InboxList, other: InboxList) {
   const marks = P.inboxMarks
   const shaped = useMemo(() => rows.map(shapeInboxRow), [rows])
+  const liveRows = !current && other.current && other.rows.length ? other.rows : null
+  const latest = useMemo(
+    () => new Map(liveRows?.map(shapeInboxRow).map((row) => [row.key, row])),
+    [liveRows],
+  )
   const [saved, setSaved] = useState<{
     source: readonly InboxPageRow[]
     rows: InboxRowVM[]
   } | null>(null)
   const base = !current && saved?.source === rows ? saved.rows : shaped
-  const apply = (row: InboxRowVM, settledOnly: boolean) => {
+  const apply = (cached: InboxRowVM, settledOnly: boolean) => {
+    const live = latest.get(cached.key)
+    if (live && live.through !== cached.through) return []
+    const row = live ?? cached
     const mark = marks.get(row.key)
-    if (!mark || (current && mark.settled) || (settledOnly && !mark.settled)) return row
+    if (!mark || ((current || live) && mark.settled) || (settledOnly && !mark.settled)) return row
     return markedRow(row, mark) ?? []
   }
   useLayoutEffect(() => {
-    if (!current && base.some((row) => marks.get(row.key)?.settled))
+    if (!current && base.some((row) => latest.has(row.key) || marks.get(row.key)?.settled))
       setSaved({ source: rows, rows: base.flatMap((row) => apply(row, true)) })
     else if (saved && (current || saved.source !== rows)) setSaved(null)
-  }, [rows, current, marks])
+  }, [rows, current, marks, latest])
   return base.flatMap((row) => apply(row, false))
 }
 
@@ -554,11 +570,17 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     () => toggleRef.current,
   )
   const marks = P.inboxMarks
-  const main = useInboxRows(page)
+  const main = useInboxRows(page, reminders)
   const rows = noKinds
     ? []
-    : main.filter((row) => (!unreadOnly || !row.read) && (showSnoozed || row.snoozedUntil === null))
-  const sleeping = useInboxRows(reminders).filter((row) => row.snoozedUntil !== null)
+    : main.filter(
+        (row) =>
+          (!unreadOnly || !row.read) &&
+          (showSnoozed || row.snoozedUntil === null) &&
+          (!kinds.length || row.kinds.some((kind) => kinds.includes(kind))) &&
+          (page.current || !settled || row.count > 1 || lastMessageMatches(row, settled)),
+      )
+  const sleeping = useInboxRows(reminders, page).filter((row) => row.snoozedUntil !== null)
   const reminderCount = reminders.hasPrevious
     ? `Page ${reminders.starts.length}`
     : !reminders.answer
@@ -571,9 +593,22 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           ? `${sleeping.length}+`
           : '…'
         : sleeping.length
+  const [wakePending, setWakePending] = useState(false)
+  const showFailure = !mobile && page.phase === 'failed' && !tooLong && !noKinds
+  if (wakePending && !showFailure) setWakePending(false)
   useEffect(() => {
-    if (!marks.size) return
-    P.endInboxMarks([...marks.values()])
+    if (!marks.size || marks !== P.inboxMarks) return
+    const changes = [...marks.values()]
+    P.endInboxMarks(changes)
+    if (
+      showFailure &&
+      !page.failedMove &&
+      !page.moving &&
+      changes.some((mark) => mark.settled && mark.snoozedUntil === null)
+    ) {
+      setWakePending(true)
+      page.retry()
+    }
   }, [marks])
 
   // a search or a filter that narrows the list, which pageEnd answers
@@ -633,6 +668,40 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     () => listScrollRef.current?.querySelector<HTMLElement>('.inbox-message-open') ?? null,
     () =>
       searchRef.current ?? listScrollRef.current?.querySelector<HTMLElement>('[data-inbox-empty]'),
+  )
+  const failureRef = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return
+    return () => {
+      if (element.contains(document.activeElement)) searchRef.current?.focus()
+    }
+  }, [])
+  const pageFooter = (
+    <div
+      ref={showFailure ? failureRef : undefined}
+      data-inbox-empty={emptyEnd ? '' : undefined}
+      tabIndex={emptyEnd ? -1 : undefined}
+      className="inbox-page-fold [padding:4px_10px_10px] outline-none"
+    >
+      {filtersFailed && !hasChoices ? null : noKinds ? (
+        <p className="text-sm text-text-2">
+          Turn on Mentions, Changes or Comment to see notifications.
+        </p>
+      ) : (
+        <PageFold
+          page={page}
+          end={foldEnd}
+          hook="inbox-page"
+          words={
+            wakePending
+              ? { ...words, failed: "Couldn't refresh. Unsnoozed notifications may be missing." }
+              : words
+          }
+          held={(answer) => heldLine(answer, orgName)}
+          tooLong={tooLong}
+          focus={move}
+        />
+      )}
+    </div>
   )
 
   /** The rows on screen at a bulk press, which its marks follow. */
@@ -1220,32 +1289,9 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
               onMenu={openMenu}
             />
           ))}
-          {/* the line that ends the page, with Previous and Next, which says
-              how far a stopped page looked and calls the Inbox empty only
-              on a complete first page; its empty sentences take focus when
-              a phone's list lost its last row */}
-          <div
-            data-inbox-empty={emptyEnd ? '' : undefined}
-            tabIndex={emptyEnd ? -1 : undefined}
-            className="inbox-page-fold [padding:4px_10px_10px] outline-none"
-          >
-            {filtersFailed && !hasChoices ? null : noKinds ? (
-              <p className="text-sm text-text-2">
-                Turn on Mentions, Changes or Comment to see notifications.
-              </p>
-            ) : (
-              <PageFold
-                page={page}
-                end={foldEnd}
-                hook="inbox-page"
-                words={words}
-                held={(answer) => heldLine(answer, orgName)}
-                tooLong={tooLong}
-                focus={move}
-              />
-            )}
-          </div>
+          {!showFailure && pageFooter}
         </div>
+        {showFailure && pageFooter}
         {!mobile && (
           <div className="inbox-snoozed">
             <Button

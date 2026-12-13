@@ -1,11 +1,9 @@
 /* The order of a recipient's inbox messages (newestFirst) and the rules of
  * an Inbox row's text and kinds (messageDetail, messageLine,
  * inboxSearchText, itemKinds, kindsMatch), which the Inbox page
- * (model/inboxPage.ts) applies on the server. The app's list shows the
- * page's rows and applies none of them itself; the app's stand-in of the
- * page (src/store/inboxStandIn.setup.ts) applies the same ones, so the two
- * find and show alike. src/ imports this module for these rules, so it must
- * stay free of server runtime, and its imports are types. */
+ * (model/inboxPage.ts) applies on the server. The app's cached rows and
+ * the page stand-in reuse these rules, so this module must stay free of
+ * the server runtime. */
 
 import type { Doc } from '../_generated/dataModel'
 import type { MessageKind } from './enums'

@@ -455,9 +455,14 @@ and sort order. It starts collapsed each time you open the Inbox. On a
 phone, open the filter menu and choose **Show snoozed**.
 
 Opening a snoozed row leaves it unread. Choose **Unsnooze** in **Message
-actions** to bring it back immediately. Otherwise the row returns unread at
-the chosen time with a desktop notification if enabled. A new task update
-brings it back early. Automatic retention leaves snoozed rows alone.
+actions** to end the snooze immediately. The notification returns unread
+and appears on the page where it matches your search, filters and sort
+order. If the desktop list can't refresh, choose **Try again** above
+**Snoozed** to load the latest messages.
+
+If you leave the notification snoozed, it returns unread at the chosen
+time with a desktop notification if enabled. A new task update brings
+it back early. Automatic retention leaves snoozed rows alone.
 
 **Retention.** In **Settings → Your preferences → Inbox → Remove read messages**,
 choose 1, 7, 30 or 90 days, or **Never**. New users start at **7 days**. The

@@ -2,9 +2,11 @@
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '../../convex/_generated/api'
 import type { ArchivedPageRow } from '../../convex/lib/archivedTasks'
-import { messageLine } from '../../convex/lib/inbox'
+import { inboxSearchText, messageLine } from '../../convex/lib/inbox'
 import { LIMITS } from '../../convex/lib/limits'
 import { reviewerOwns, taskOwnerId } from '../../convex/lib/review'
+import { matchesAllWords } from '../../convex/lib/search'
+import { issueKey } from '../../convex/lib/taskRefs'
 import type { PersonFaceRow } from '../../convex/model/peopleSettings'
 import type { NavByIdRow } from '../../convex/model/projectNavReads'
 import type { PersonRow } from '../../convex/model/projectSettings'
@@ -527,6 +529,7 @@ export const shapeInboxRow = (row: InboxPageRow) => ({
   project: { id: row.project.id, name: row.project.name },
   parent: row.parent === null ? null : { id: row.parent.id, name: row.parent.name },
   line: messageLine(row.latest, row.latest.actor_name),
+  latest: row.latest,
   kind: row.latest.kind,
   kinds: row.kinds,
   ts: Date.parse(row.sort_at),
@@ -540,6 +543,21 @@ export const shapeInboxRow = (row: InboxPageRow) => ({
 })
 export type InboxRowVM = ReturnType<typeof shapeInboxRow>
 
+/** A read leaves only the newest message. A cached hit may have matched
+    an older message that is gone, including its author's name. */
+export function lastMessageMatches(row: InboxRowVM, search: string) {
+  return matchesAllWords(
+    inboxSearchText({
+      title: row.title,
+      key: issueKey(row.num),
+      line: row.line,
+      places: [row.parent?.name, row.project.name],
+      messages: [row.latest],
+    }),
+    search,
+  )
+}
+
 /** Only removal drops a cached row. A later write can make a filtered
     row visible again before the page refreshes. */
 export function markedRow(row: InboxRowVM, mark: InboxMark): InboxRowVM | null {
@@ -547,7 +565,10 @@ export function markedRow(row: InboxRowVM, mark: InboxMark): InboxRowVM | null {
   if (mark.revision !== undefined && mark.revision !== row.revision) return row
   if (mark.removed) return null
   let next = row
-  if (mark.read === true) next = { ...next, read: true, unreadCount: 0 }
+  if (mark.read === true) {
+    next = { ...next, read: true, unreadCount: 0 }
+    if (mark.settled) next = { ...next, count: 1, kinds: [row.kind], dropped: 0 }
+  }
   if (mark.read === false || mark.snoozedUntil !== undefined)
     next = { ...next, read: false, unreadCount: Math.max(next.count, 1) }
   if (mark.snoozedUntil !== undefined)
