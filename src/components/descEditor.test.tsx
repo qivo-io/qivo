@@ -278,6 +278,31 @@ it('replaces code across two paragraphs with a URL and keeps only shared formatt
   expect(editorRef.current!.getText()).toBe('`https://a.io/C++`')
 })
 
+it('keeps pasted Markdown literal across a line break between code spans', async () => {
+  const editor = await open('`first`\n`second`')
+  await act(async () => {
+    editor.commands.selectAll()
+    paste('**x**')
+  })
+  expect(editorRef.current!.getText()).toBe('`**x**`')
+})
+
+it('pastes a plain URL into every selected cell even when the cells contain code', async () => {
+  const editor = await open('|A|B|\n|-|-|\n|`first`|`second`|')
+  const [anchorCell, headCell] = Array.from(
+    container.querySelectorAll('td'),
+    (cell) => editor.view.posAtDOM(cell, 0) - 1,
+  )
+  await act(async () => {
+    editor.commands.setCellSelection({ anchorCell, headCell })
+    paste('https://a.io/c++20')
+  })
+  expect(Array.from(container.querySelectorAll('td'), (cell) => cell.textContent)).toEqual([
+    'https://a.io/c++20',
+    'https://a.io/c++20',
+  ])
+})
+
 it('pastes a spreadsheet row as literal tab-separated text inside code', async () => {
   const editor = await open('Test `()`')
   await select(editor, 'Test ()', 'Test ()', 6, 6)
@@ -568,6 +593,47 @@ it('keeps two list items when pasting back after undoing deletion of the copied 
     pasteCopy()
   })
   expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('preserves the list when a copied selection starts inside a code block', async () => {
+  const before = '```js\ndisplay\n```\n\n401. Error\n402. Next'
+  const editor = await open(before)
+  const start = editor.view.posAtDOM(container.querySelector('pre code')!, 0) + 2
+  await pasteBack(editor, start, paragraphStart(editor, 'Error') + 2)
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('recognizes the restored list after an unrelated image changes outside undo history', async () => {
+  const before = '![shot](att:4ae550bd-f6e3-48a5-b44f-98b72c7c5554)\n\n401. Error\n\n: Unknown'
+  const editor = await open(before)
+  await select(editor, 'Error', ': Unknown', 5)
+  const pasteCopy = copy(editor)
+  await act(async () => {
+    editor.commands.deleteSelection()
+    const image = editor.state.doc.nodeAt(1)!
+    const tr = editor.state.tr.setNodeMarkup(1, undefined, { ...image.attrs, alt: 'Photo' })
+    editor.view.dispatch(tr.setMeta('addToHistory', false))
+    editor.commands.undo()
+    pasteCopy()
+  })
+  expect(editorRef.current!.getText()).toBe(
+    '![Photo](att:4ae550bd-f6e3-48a5-b44f-98b72c7c5554)\n\n401. Error\n\n: Unknown',
+  )
+})
+
+it('tracks a cut list selection when a failed upload removes an earlier image', async () => {
+  const editor = await open(
+    '![shot](att:4ae550bd-f6e3-48a5-b44f-98b72c7c5554)Intro\n\n401. Error\n\n: Unknown',
+  )
+  await select(editor, 'Error', ': Unknown', 5)
+  const pasteCopy = copy(editor)
+  await act(async () => {
+    editor.commands.deleteSelection()
+    editor.view.dispatch(editor.state.tr.delete(1, 2).setMeta('addToHistory', false))
+    editor.commands.undo()
+    pasteCopy()
+  })
+  expect(editorRef.current!.getText()).toBe('Intro\n\n401. Error\n\n: Unknown')
 })
 
 it('preserves the copied list boundary when pasting again after undo', async () => {

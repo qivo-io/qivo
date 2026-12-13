@@ -184,10 +184,6 @@ export function pasteBlocks(view: EditorView, event: ClipboardEvent, slice: Slic
 
 function pasteListBlocks(tr: Transaction, content: Fragment, pasteBack: boolean) {
   const { $from, $to, empty } = tr.selection
-  const first = content.firstChild
-  if (!first?.isBlock || (!inList($from) && !inList($to))) return false
-  const same = $from.sameParent($to)
-  const inline = content.childCount === 1 && isSingleLineParagraph(first)
   if (pasteBack) {
     // Replacing with the original open edges leaves a history step for Undo.
     const { from, to } = tr.selection
@@ -196,6 +192,10 @@ function pasteListBlocks(tr: Transaction, content: Fragment, pasteBack: boolean)
     tr.setSelection(Selection.near(tr.doc.resolve(to), -1))
     return true
   }
+  const first = content.firstChild
+  if (!first?.isBlock || (!inList($from) && !inList($to))) return false
+  const same = $from.sameParent($to)
+  const inline = content.childCount === 1 && isSingleLineParagraph(first)
   if (inline && (same || !first.content.size)) return false
 
   const range = $from.blockRange(

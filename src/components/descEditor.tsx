@@ -42,7 +42,7 @@ import { Dropcursor, Gapcursor, Placeholder, UndoRedo } from '@tiptap/extensions
 import { closeHistory, history, isHistoryTransaction } from '@tiptap/pm/history'
 import type { Node as PMDocNode } from '@tiptap/pm/model'
 import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
-import { isInTable } from '@tiptap/pm/tables'
+import { CellSelection, isInTable } from '@tiptap/pm/tables'
 import {
   EditorContent,
   NodeViewWrapper,
@@ -670,7 +670,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             addImagesRef.current(files)
             return true
           }
-          if (!text) return false
+          if (!text || view.state.selection instanceof CellSelection) return false
           if (html) return line ? pasteBlocks(view, event, slice, line) : false
           const url = text.trim()
           if (/^https?:\/\/\S+$/.test(url) && !view.state.selection.empty) {
