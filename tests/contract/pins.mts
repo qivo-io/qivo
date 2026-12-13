@@ -18,7 +18,7 @@ export const INSTRUCTIONS = [
 
 export const SERVER_INFO = { name: 'qivo', version: '1.0.0' }
 export const SERVER_META = { 'io.modelcontextprotocol/serverInfo': SERVER_INFO }
-const SHA_QIVO_ICON = '6c78e74af42721d488f5b49a486cfdd5f3aaf6336df69a64da891aaaa11cfcf9'
+const SHA_QIVO_ICON = '155a534e4adb8678b62f3930d6c9bd9e5a36b4eb2462b006c6f8bd94de3c5f58'
 
 export async function serverInfoWithIcon(
   body: string,
