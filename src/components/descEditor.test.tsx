@@ -127,6 +127,47 @@ it('pastes escaped pluses as literal text in a plain paragraph', async () => {
   expect(editor.view.dom.textContent).toBe('Use C++17 and C++20')
 })
 
+it('keeps spaces, bold text and paths when pasting Markdown with escaped plus pairs', async () => {
+  const editor = await open('**()**')
+  const paths = String.raw`C:\+Tools\_drafts\*.txt and \\++files`
+  await select(editor, '()', '()', 1, 1)
+  await act(async () => paste(String.raw` Use C\++17 and C\++20 in ${paths} `))
+  expect(container.querySelector('strong')?.textContent).toBe(`( Use C++17 and C++20 in ${paths} )`)
+})
+
+it('accepts a second escaped plus and repeated pairs when pasting plain text', async () => {
+  const editor = await open()
+  await act(async () => paste(String.raw`C+\+17 and \+\+\++`))
+  expect(editor.view.dom.textContent).toBe('C++17 and ++++')
+})
+
+it('keeps backslashes when pasting into the middle of inline code', async () => {
+  const editor = await open('`sed  file`')
+  await select(editor, 'sed  file', 'sed  file', 4, 4)
+  await act(async () => paste(String.raw`s/a\+\+/b/`))
+  expect(container.querySelector('code')?.textContent).toBe(String.raw`sed s/a\+\+/b/ file`)
+})
+
+it('pastes literally when inline code has just been turned on', async () => {
+  const editor = await open()
+  await act(async () => {
+    editor.commands.toggleCode()
+    paste(String.raw`s/a\+\+/b/`)
+  })
+  expect(container.querySelector('code')?.textContent).toBe(String.raw`s/a\+\+/b/`)
+})
+
+it('reads escaped plus pairs as prose after turning inline code off', async () => {
+  const editor = await open('`Use`')
+  await act(async () => {
+    editor.commands.setTextSelection('Use'.length + 1)
+    editor.commands.toggleCode()
+    paste(String.raw` C\++17`)
+  })
+  expect(editor.view.dom.textContent).toBe('Use C++17')
+  expect(container.querySelector('code')?.textContent).toBe('Use')
+})
+
 it('keeps a path and ignores blank lines around escaped pluses in a list item', async () => {
   const editor = await open('7. Check')
   const path = String.raw`\\share\+Tools\_drafts\*.txt`

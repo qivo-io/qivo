@@ -140,14 +140,16 @@ export function clipboardText(
   const blocks = table ? [table] : parseMd(text)
   const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
   if (!blocks.length || paragraph?.children.every((node) => node.t === 'text')) {
+    const stored = context === view.state.selection.$from ? view.state.storedMarks : null
+    const marks = stored ?? context.marks()
     const literal =
-      text.length > MAX_PARSE
+      text.length > MAX_PARSE || schema.marks.code.isInSet(marks)
         ? text
-        : text.replace(/\\\\|(?:\\\+){2}/g, (pair) => (pair === '\\\\' ? pair : '++'))
+        : text.replace(/\\\\|(?:\\?\+){2,}/g, (run) => run.replaceAll('\\+', '+'))
     const lines = literal.split(/[\r\n]+/)
     const plain = list ? [lines.filter((line) => line.trim()).join(' ') || lines.join('')] : lines
     const paragraphs = plain.map((line) =>
-      schema.nodes.paragraph.create(null, line ? schema.text(line, context.marks()) : null),
+      schema.nodes.paragraph.create(null, line ? schema.text(line, marks) : null),
     )
     return new Slice(Fragment.fromArray(paragraphs), 1, 1)
   }
