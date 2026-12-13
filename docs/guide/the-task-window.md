@@ -83,13 +83,15 @@ address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
   numbers. A list pasted as plain Markdown keeps its starting number.
 - If you select from the middle of one item to the middle of another
   and paste a different list, the two ends stay in separate items
-  with their original checkboxes. If you copy the selection and paste
-  it back in place, the list stays intact, even when the selection
-  extends into a neighboring paragraph.
+  with their original checkboxes. If you copy the selection in Qivo
+  and paste it back in place, the list stays intact, even when the
+  selection extends into a neighboring paragraph.
 - If you paste a single line over parts of two list items, the line
   follows the first fragment and the second stays in its own item.
   The same applies when the selection spans a paragraph and a list
-  item. Each keeps its remaining text.
+  item. Each keeps its remaining text. For example, select from the end
+  of `401. Error` through the next paragraph, `: Unknown`. Pasting
+  `: Unknown` as plain text gives you one item, `401. Error: Unknown`.
 - When you paste a single line of plain text into a list item, Qivo
   ignores blank lines around it. Paste a list after the last word of
   an item to nest it. A heading, table, paragraph with line breaks or

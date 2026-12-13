@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import {
   DOMParser,
+  DOMSerializer,
   Fragment,
   type ParseOptions,
   type Node as PMNode,
@@ -50,6 +51,31 @@ export function copiedListInfo(list: PMNode) {
   return copiedLists.get(list.attrs)
 }
 
+const boundaryParagraphs = new WeakSet<PMNode>()
+
+function oneLine(content: Fragment) {
+  const blocks = trimBlankParagraphs(content)
+  return blocks.childCount === 1 && isSingleLineParagraph(blocks.child(0)) ? blocks.child(0) : null
+}
+
+export class ClipboardSerializer extends DOMSerializer {
+  constructor(private readonly editor: Editor) {
+    const { nodes, marks } = DOMSerializer.fromSchema(editor.schema)
+    super(nodes, marks)
+  }
+
+  override serializeFragment(...args: Parameters<DOMSerializer['serializeFragment']>) {
+    const dom = super.serializeFragment(...args)
+    const [content, , target] = args
+    if (!target && oneLine(content)) {
+      const { $from, $to } = this.editor.state.selection
+      if (!$from.sameParent($to) && (inList($from) || inList($to)))
+        dom.firstElementChild?.setAttribute('data-qivo-list-edge', 'true')
+    }
+    return dom
+  }
+}
+
 // ProseMirror fits clipboard siblings to the destination before handlePaste.
 // In a list it can turn a second paragraph into a bullet. Keep the document
 // wrapper until transformPasted, except for copies with their own slice data.
@@ -69,7 +95,14 @@ export class ClipboardParser extends DOMParser {
       // Only the open path at the start of a copy carries hints. Track the
       // actual lists before ProseMirror restores their enclosing nodes.
       const lists = dom.querySelectorAll('ol[data-qivo-steps], :is(ol,ul)[data-qivo-children]')
-      if (!lists.length || lists.length > MAX_DEPTH) return super.parseSlice(dom, options)
+      if (!lists.length || lists.length > MAX_DEPTH) {
+        const slice = super.parseSlice(dom, options)
+        if (dom.querySelector('p[data-pm-slice][data-qivo-list-edge="true"]')) {
+          const paragraph = oneLine(slice.content)
+          if (paragraph) boundaryParagraphs.add(paragraph)
+        }
+        return slice
+      }
       const positions: NonNullable<ParseOptions['findPositions']> = Array.from(lists, (node) => ({
         node,
         offset: 0,
@@ -107,7 +140,11 @@ export function clipboardText(
   const blocks = table ? [table] : parseMd(text)
   const paragraph = blocks.length === 1 && blocks[0].t === 'p' ? blocks[0] : null
   if (!blocks.length || paragraph?.children.every((node) => node.t === 'text')) {
-    const lines = text.split(/[\r\n]+/)
+    const literal =
+      text.length > MAX_PARSE
+        ? text
+        : text.replace(/\\\\|(?:\\\+){2}/g, (pair) => (pair === '\\\\' ? pair : '++'))
+    const lines = literal.split(/[\r\n]+/)
     const plain = list ? [lines.filter((line) => line.trim()).join(' ') || lines.join('')] : lines
     const paragraphs = plain.map((line) =>
       schema.nodes.paragraph.create(null, line ? schema.text(line, context.marks()) : null),
@@ -194,9 +231,10 @@ export function copiedContent(source: Slice, view: EditorView) {
   return copy
 }
 
-export function selectedListBlocks(selection: Selection) {
+export function isListPasteBack(selection: Selection, content: Fragment, inline: boolean) {
+  if (inline && !boundaryParagraphs.has(content.child(0))) return false
   const copy = listCopy(selection.content(), selection, false)
-  return trimBlankParagraphs(copiedBlocks(copy, selection.$from.doc.type.schema))
+  return trimBlankParagraphs(copiedBlocks(copy, selection.$from.doc.type.schema)).eq(content)
 }
 
 // A selection can start below a parent or end in a section title. Keep

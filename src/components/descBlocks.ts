@@ -18,7 +18,7 @@ import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/s
 import { canJoin, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
 import { MAX_DEPTH } from '../lib/md'
 import { pasteListBlocks } from './descListPaste'
-import { ClipboardParser, copiedContent, listAttrsAt } from './descPaste'
+import { ClipboardParser, ClipboardSerializer, copiedContent, listAttrsAt } from './descPaste'
 import { toast } from './imgActions'
 
 const Details = Node.create({
@@ -412,6 +412,7 @@ export const descBlocks = [
         new Plugin({
           props: {
             clipboardParser: new ClipboardParser(this.editor),
+            clipboardSerializer: new ClipboardSerializer(this.editor),
             transformCopied: copiedContent,
             handlePaste(view, _event, slice) {
               const tr = view.state.tr

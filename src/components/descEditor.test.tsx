@@ -121,6 +121,22 @@ it('keeps inline formatting in pasted numbered items', async () => {
   expect(editorRef.current!.getText()).toBe(sequence)
 })
 
+it('pastes escaped pluses as literal text in a plain paragraph', async () => {
+  const editor = await open()
+  await act(async () => paste(String.raw`Use C\+\+17 and C\+\+20`))
+  expect(editor.view.dom.textContent).toBe('Use C++17 and C++20')
+})
+
+it('keeps a path and ignores blank lines around escaped pluses in a list item', async () => {
+  const editor = await open('7. Check')
+  const path = String.raw`\\share\+Tools\_drafts\*.txt`
+  await act(async () => {
+    editor.commands.focus('end')
+    paste(`\r\n C\\+\\+ in ${path}?\r\n`)
+  })
+  expect(container.querySelector('li p')?.textContent).toBe(`Check C++ in ${path}?`)
+})
+
 it.each(['- [x] Review', '```js\nrun()\n```'])(
   'pastes %s as a separate block after existing text',
   async (block) => {
@@ -270,6 +286,28 @@ it.each([
     await act(async () => {
       editor.commands.undo()
     })
+    expect(editor.state.selection).toMatchObject({ anchor, head })
+  },
+)
+
+it.each(['plain text', 'HTML', 'a Qivo paragraph'])(
+  'joins matching text from %s to the item when replacing the paragraph boundary',
+  async (source) => {
+    const text = ': Unknown'
+    const pasteLine =
+      source === 'a Qivo paragraph'
+        ? await copyAll(text)
+        : () => paste(text, source === 'HTML' ? `<p>${text}</p>` : '')
+    const before = `401. Error\n\n${text}`
+    const editor = await open(before)
+    await select(editor, 'Error', text, 5)
+    const { anchor, head } = editor.state.selection
+    await act(async () => pasteLine())
+    expect(editorRef.current!.getText()).toBe('401. Error: Unknown')
+    await act(async () => {
+      editor.commands.undo()
+    })
+    expect(editorRef.current!.getText()).toBe(before)
     expect(editor.state.selection).toMatchObject({ anchor, head })
   },
 )
