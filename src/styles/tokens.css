@@ -139,29 +139,20 @@
   --pressure-warn: var(--warn); /* behind plan · nearly booked */
   --pressure-over: var(--danger); /* deadline lost · overbooked */
 
-  /* The board's Behind plan and Late banners are a neutral band naming the
-     state, ending in a block of yellow or red that carries a white clock
-     (deviation #312), the same in every theme: white reads better on the
-     deeper amber than on a bright yellow, and the solid red holds its
-     strength on the dark grounds. */
+  /* Team sync and utilization keep these colours when the dark Board
+     overrides the banner blocks inside its cells. */
   --delay-banner: color-mix(in oklab, var(--text-1) 8%, transparent);
   --delay-banner-behind-block: #d49a00;
   --delay-banner-late-block: #e04448;
   /* An unknown delay (the owner's load could not be read) is the same band
      with a muted block, as the task window's Delay unknown is muted. */
   --delay-banner-unknown-block: color-mix(in oklab, var(--text-3) 70%, transparent);
-  /* Team utilization's load line: a lighter planner blue for ordinary load,
-     and the Board's Behind plan and Late blocks for a week near and over
-     capacity. */
   --load-line-normal: color-mix(in oklab, var(--primary) 88%, white);
   --load-line-near: var(--delay-banner-behind-block);
   --load-line-over: var(--delay-banner-late-block);
 
-  /* Roadmap bars (Roadmap.css). A task's planned time before the today line
-     is a quiet grey, and from it on a task on track takes its Board status
-     as a fill, a Behind plan or Late one the Board's delay blocks. A
-     finished bar steps back. Fills are mixed over the panel the timeline
-     sits on, so week lines do not show through a bar. The past and Done
+  /* Roadmap bars (Roadmap.css). Mix translucent colours over the timeline
+     panel so week lines do not show through a bar. The past and Done
      fills stay quiet, but their rims hold 3:1 on the panel and on the edge
      badges' tint, over any Canvas photo too (a white one at worst). */
   --roadmap-bar-ground: var(--workspace-panel);
@@ -178,9 +169,9 @@
   --roadmap-bar-review: color-mix(in oklab, var(--status-review) 62%, var(--roadmap-bar-ground));
   --roadmap-bar-review-rim: color-mix(in oklab, var(--status-review) 80%, white);
   --roadmap-bar-behind: var(--delay-banner-behind-block);
-  --roadmap-bar-behind-rim: color-mix(in oklab, var(--delay-banner-behind-block) 70%, white);
+  --roadmap-bar-behind-rim: color-mix(in oklab, var(--roadmap-bar-behind) 70%, white);
   --roadmap-bar-late: var(--delay-banner-late-block);
-  --roadmap-bar-late-rim: color-mix(in oklab, var(--delay-banner-late-block) 70%, white);
+  --roadmap-bar-late-rim: color-mix(in oklab, var(--roadmap-bar-late) 70%, white);
   /* a bar whose delay is unknown, its owner's load unread: no colour that
      reads as on track or under pressure, and a dashed rim */
   --roadmap-bar-unknown: color-mix(in oklab, var(--text-1) 20%, var(--roadmap-bar-ground));
@@ -271,7 +262,7 @@
    states as white ink at a fixed alpha, so hover, tracks, the lit chip and
    hairlines lift the same step on every fill. Over the photograph all but
    the lit chip do too; it turns opaque there (below). Primary, the semantic
-   inks, the roadmap palette and the shadows stay the bare :root values.
+   inks and the shadows stay the bare :root values.
    Operator Canvas previews, which always show a photo, share Dark's
    blocks. */
 :root[data-appearance="dark"],
@@ -302,8 +293,14 @@
   --text-2: #c4c9cf;
   --board-parent-text: var(--text-1);
   --board-hierarchy-line: var(--border-strong);
+  --board-frame-fill: rgba(0, 0, 0, 0.2);
   /* A loose card is transparent on the lane's panel fill. */
   --board-subtask-fill: var(--workspace-panel);
+  --roadmap-bar-todo: #5b6470;
+  --roadmap-bar-progress: #338ced;
+  --roadmap-bar-behind: #ffb900;
+  --roadmap-bar-late: #ff454b;
+  --roadmap-due: #fff;
 
   /* Component hooks (listed with Light's below). The checked theme card is
      the hover ink over the opaque control fill, a quiet lift; the primary
@@ -311,6 +308,10 @@
   --float-border: var(--border);
   --switch-off: rgba(230, 236, 244, 0.24);
   --theme-choice-checked: linear-gradient(var(--hover), var(--hover)), var(--surface-1);
+}
+:root[data-appearance="dark"] [data-board-cell] {
+  --delay-banner-behind-block: var(--roadmap-bar-behind);
+  --delay-banner-late-block: var(--roadmap-bar-late);
 }
 
 /* Light is a complete palette, including semantic states and floating surfaces.
@@ -444,11 +445,10 @@
 [data-canvas-preview] {
   --workspace-panel: color-mix(in srgb, #0e1015 90%, transparent);
   --lit: #3a3c40;
-  /* A subtask's card over the frame (30% black) gives what a loose card
-     (--board-card-fill, half of #1a1c1f) gives over the lane, whatever
-     the photo shows there: 2/7 of 1.75 times #1a1c1f. Change it with
-     either of them. */
-  --board-subtask-fill: rgb(45.5 49 54.25 / 0.2857);
+  /* Match a loose card over any photo. The 20% black frame transmits
+     80% of the lane, so the subtask must transmit 62.5% to keep half
+     the lane and contribute half of #1a1c1f with its 37.5% fill. */
+  --board-subtask-fill: rgb(34.667 37.333 41.333 / 0.375);
 }
 /* Light frosts at 90% white, which halves the photo's spread under the ink
    states while it still reads through. Group bands sit a step under the
