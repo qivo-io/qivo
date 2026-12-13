@@ -7,7 +7,7 @@
    (panels/Inbox.tsx) share them, each with its own data attributes and
    words; a later page shown a page at a time takes them from here, with
    the focus and state of pageMoves.ts. Nothing here reads the store. */
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../convex/lib/limits'
@@ -51,6 +51,7 @@ export function PageFold<A>({
   held,
   tooLong,
   focus,
+  retryRef,
 }: {
   page: PagedPages<A, unknown>
   end: PageEnd
@@ -59,6 +60,7 @@ export function PageFold<A>({
   held: (answer: A | null) => HeldLine
   tooLong: boolean
   focus: MoveFocus
+  retryRef?: Ref<HTMLButtonElement>
 }) {
   const running = page.moving
   const button = (to: 'next' | 'previous') => (
@@ -78,6 +80,7 @@ export function PageFold<A>({
   const retry = (
     <Button
       key="retry"
+      ref={page.failedMove === null ? retryRef : undefined}
       type="button"
       variant="ghost"
       className="h-control-sm text-sm"

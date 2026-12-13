@@ -707,7 +707,7 @@ describe("the Inbox page's notes", { timeout: 30_000 }, () => {
     expect(container.textContent).not.toContain('No messages yet.')
   })
 
-  it('keeps focus in Inbox when Retry fails while messages are being prepared', async () => {
+  async function retryWhilePreparing() {
     await openInbox(() => {})
     await act(async () => double.live?.forceInbox('notReady', 'inbox:page'))
     await until(() => expect(fold()?.dataset.inboxPageEnd).toBe('held'))
@@ -716,9 +716,37 @@ describe("the Inbox page's notes", { timeout: 30_000 }, () => {
     retry?.focus()
     expect(document.activeElement).toBe(retry)
     await press(retry)
+  }
+
+  it('keeps focus in Inbox when Retry fails while messages are being prepared', async () => {
+    await retryWhilePreparing()
     await act(async () => double.live?.forceInbox('failedMain', 'inbox:page'))
     await until(() => expect(fold()?.dataset.inboxPageEnd).toBe('failed'))
     expect(document.activeElement).toBe(container.querySelector('[data-inbox-search]'))
+  })
+
+  it('returns focus to Search when Retry succeeds after messages were being prepared', async () => {
+    await retryWhilePreparing()
+    await act(async () => double.live?.forceInbox(null))
+    await until(() => expect(fold()?.dataset.inboxPageEnd).toBe('empty'))
+    expect(document.activeElement).toBe(container.querySelector('[data-inbox-search]'))
+  })
+
+  it('returns focus to Snoozed when its Try again button disappears', async () => {
+    await openInbox(() => {})
+    await press(button('[data-inbox-snoozed]'))
+    await act(async () => double.live?.forceInbox('failedSnoozed', 'inbox:page'))
+    const retry = button('[data-snoozed-page-end="failed"] [data-page-retry]')
+    retry?.focus()
+    expect(document.activeElement).toBe(retry)
+    await press(retry)
+    await act(async () => double.live?.forceInbox(null))
+    await until(() =>
+      expect(container.querySelector('[data-snoozed-page-end]')?.textContent).toBe(
+        'No snoozed notifications.',
+      ),
+    )
+    expect(document.activeElement).toBe(button('[data-inbox-snoozed]'))
   })
 
   it('says a stop that cannot say how far it looked, and a page that cannot move on with Retry', async () => {
@@ -993,18 +1021,20 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     await until(() => expect(titles()).toEqual(['Check parts', 'Review drawings']))
   })
 
-  it('keeps focus in Inbox when a confirmed read removes the only mention after a failed refresh', async () => {
-    await openInbox(() => {
-      project('work', 'Work')
-      group(2, 'work', { message: { kind: 'mention', detail: 'Mentioned you in a comment' } })
-      snap.messages.push({
-        ...snap.messages[0],
-        id: 'reply',
-        kind: 'comment',
-        detail: 'New comment',
-        created_at: minute(1),
-      })
+  function mentionThenComment() {
+    project('work', 'Work')
+    group(2, 'work', { message: { kind: 'mention', detail: 'Mentioned you in a comment' } })
+    snap.messages.push({
+      ...snap.messages[0],
+      id: 'reply',
+      kind: 'comment',
+      detail: 'New comment',
+      created_at: minute(1),
     })
+  }
+
+  it('keeps focus in Inbox when a confirmed read removes the only mention after a failed refresh', async () => {
+    await openInbox(mentionThenComment)
     await press(item('Changes'))
     await press(item('Comment'))
     expect(lastAsk()).toMatchObject({ kinds: ['mention'], unread_only: false })
@@ -1040,6 +1070,25 @@ describe("the Inbox's row actions", { timeout: 30_000 }, () => {
     await press(item('Mark as unread'))
     expect(row('task-a-0002')?.dataset.count).toBe('1')
     expect(dropped()).toBe('2 earlier updates on this task are not listed')
+  })
+
+  it('keeps only the latest message when Mark as unread overlaps a slow read on a failed page', async () => {
+    await openInbox(mentionThenComment)
+    await failMainRefresh()
+    holding = true
+    await rowMenu(key('task-a-0002'))
+    await press(item('Mark as read'))
+    await rowMenu(key('task-a-0002'))
+    await press(item('Mark as unread'))
+    expect(held.map((write) => write.name)).toEqual(['messages:readItem', 'messages:unreadItem'])
+    await act(async () => {
+      held[0].answer()
+      held[1].answer()
+    })
+    await settle()
+    expect(row('task-a-0002')?.dataset.count).toBe('1')
+    expect(row('task-a-0002')?.dataset.kinds).toBe('comment')
+    expect(fold()?.dataset.inboxPageEnd).toBe('failed')
   })
 
   it('retries a failed page after waking a notification snoozed before opening Inbox', async () => {

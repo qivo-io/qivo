@@ -517,8 +517,9 @@ function heldBack(hold: ReturnType<typeof freeHold>): boolean {
   return false
 }
 
-/* A refresh can fail on just one Inbox list. Keep accepted writes until
-   the Inbox has applied them to any cached rows in each list. */
+/* Only the latest choice paints a pending change. A read can still prune
+   messages after Mark as unread replaces it, so cached lists also need
+   every confirmation in order (P.inboxConfirmed). */
 const inboxMarks = new Map<string, InboxMark>()
 
 /* How many answers of the open task's inbox item arrived, so the read on
@@ -1828,14 +1829,22 @@ function settleInboxMark(org: string, task: string, mark: InboxMark, accepted: b
 
 /* settleInboxMark for several marks at once, with one repaint. */
 function settleInboxMarks(marks: readonly MarkOf[], accepted: boolean) {
+  if (!marks.length) return
+  const confirmed = accepted ? new Map(PLANNER.inboxConfirmed) : null
   let changed = false
   for (const { org, task, mark } of marks) {
     const key = inboxMarkKey(org, task)
-    if (inboxMarks.get(key) !== mark) continue
-    if (accepted) inboxMarks.set(key, { ...mark, settled: true })
-    else inboxMarks.delete(key)
+    if (confirmed) {
+      const change = { ...mark, settled: true }
+      confirmed.set(key, [...(confirmed.get(key) ?? []), change])
+      if (inboxMarks.get(key) === mark) inboxMarks.set(key, change)
+    } else {
+      if (inboxMarks.get(key) !== mark) continue
+      inboxMarks.delete(key)
+    }
     changed = true
   }
+  if (confirmed) PLANNER.inboxConfirmed = confirmed
   if (changed) showInboxMarks()
 }
 
@@ -11011,6 +11020,7 @@ export const PLANNER = {
   // the bulk action running or last run, with its progress (store/inboxBulk.ts)
   inboxBulk: null as InboxBulk | null,
   inboxMarks: new Map() as ReadonlyMap<string, InboxMark>,
+  inboxConfirmed: new Map() as ReadonlyMap<string, readonly InboxMark[]>,
   // the Deleted items restore or Delete now running or last run, with its
   // progress (runDeletedItems), and the deferred items it watches
   deletedAction: null as DeletedAction | null,
@@ -15240,13 +15250,15 @@ export const PLANNER = {
       same task may already have replaced one. */
   endInboxMarks: (marks: readonly InboxMark[]) => {
     const ended = new Set(marks.filter((mark) => mark.settled))
-    let changed = false
-    for (const [key, mark] of inboxMarks)
-      if (ended.has(mark)) {
-        inboxMarks.delete(key)
-        changed = true
-      }
-    if (changed) showInboxMarks()
+    if (!ended.size) return
+    const remaining = new Map<string, InboxMark[]>()
+    for (const [key, changes] of PLANNER.inboxConfirmed) {
+      const kept = changes.filter((change) => !ended.has(change))
+      if (kept.length) remaining.set(key, kept)
+    }
+    PLANNER.inboxConfirmed = remaining
+    for (const [key, mark] of inboxMarks) if (ended.has(mark)) inboxMarks.delete(key)
+    showInboxMarks()
   },
 
   /* How long this person keeps a message they have read (0110); null = for
@@ -17353,6 +17365,7 @@ export function disposeDemoStore() {
   stopToasts.clear()
   inboxMarks.clear()
   PLANNER.inboxMarks = new Map()
+  PLANNER.inboxConfirmed = new Map()
   // a Deleted items action and its deferred items' watches end with it too
   PLANNER.deletedAction = null
   stopDeferredWatches()

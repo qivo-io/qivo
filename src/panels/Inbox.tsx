@@ -450,6 +450,7 @@ type InboxList = { rows: readonly InboxPageRow[]; current: boolean }
 
 function useInboxRows({ rows, current }: InboxList, other: InboxList) {
   const marks = P.inboxMarks
+  const confirmed = P.inboxConfirmed
   const shaped = useMemo(() => rows.map(shapeInboxRow), [rows])
   const liveRows = !current && other.current && other.rows.length ? other.rows : null
   const latest = useMemo(
@@ -464,16 +465,23 @@ function useInboxRows({ rows, current }: InboxList, other: InboxList) {
   const apply = (cached: InboxRowVM, settledOnly: boolean) => {
     const live = latest.get(cached.key)
     if (live && (live.through !== cached.through || live.ts !== cached.ts)) return []
-    const row = live ?? cached
+    let row = live ?? cached
+    if (!current && !live) {
+      for (const change of confirmed.get(row.key) ?? []) {
+        const next = markedRow(row, change)
+        if (!next) return []
+        row = next
+      }
+    }
     const mark = marks.get(row.key)
-    if (!mark || ((current || live) && mark.settled) || (settledOnly && !mark.settled)) return row
+    if (settledOnly || !mark || mark.settled) return row
     return markedRow(row, mark) ?? []
   }
   useLayoutEffect(() => {
-    if (!current && base.some((row) => latest.has(row.key) || marks.get(row.key)?.settled))
+    if (!current && base.some((row) => latest.has(row.key) || confirmed.has(row.key)))
       setSaved({ source: rows, rows: base.flatMap((row) => apply(row, true)) })
     else if (saved && (current || saved.source !== rows)) setSaved(null)
-  }, [rows, current, marks, latest])
+  }, [rows, current, confirmed, latest])
   return base.flatMap((row) => apply(row, false))
 }
 
@@ -573,6 +581,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     () => toggleRef.current,
   )
   const marks = P.inboxMarks
+  const confirmed = P.inboxConfirmed
   const main = useInboxRows(page, reminders)
   const rows = noKinds
     ? []
@@ -600,19 +609,19 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
   const showFailure = !mobile && page.phase === 'failed' && !tooLong && !noKinds
   if (wakePending && !showFailure) setWakePending(false)
   useEffect(() => {
-    if (!marks.size || marks !== P.inboxMarks) return
-    const changes = [...marks.values()]
+    if (!confirmed.size || confirmed !== P.inboxConfirmed) return
+    const changes = [...confirmed.values()].flat()
     P.endInboxMarks(changes)
     if (
       showFailure &&
       !page.failedMove &&
       !page.moving &&
-      changes.some((mark) => mark.settled && mark.snoozedUntil === null)
+      changes.some((mark) => mark.snoozedUntil === null)
     ) {
       setWakePending(true)
       page.retry()
     }
-  }, [marks])
+  }, [confirmed])
 
   // a search or a filter that narrows the list, which pageEnd answers
   // `none` for; Show snoozed widens it
@@ -672,16 +681,17 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     () =>
       searchRef.current ?? listScrollRef.current?.querySelector<HTMLElement>('[data-inbox-empty]'),
   )
-  const focusSearchOnRemoval = useCallback((element: HTMLDivElement | null) => {
+  const focusOnRemoval = useCallback((element: HTMLElement | null) => {
     if (!element) return
     return () => {
-      if (element.contains(document.activeElement) && !element.closest(OUT_OF_USE))
-        searchRef.current?.focus()
+      if (!element.contains(document.activeElement) || element.closest(OUT_OF_USE)) return
+      const target = element.closest('[data-snoozed-list]') ? toggleRef.current : searchRef.current
+      target?.focus()
     }
   }, [])
   const pageFooter = (
     <div
-      ref={focusSearchOnRemoval}
+      ref={focusOnRemoval}
       data-inbox-empty={emptyEnd ? '' : undefined}
       tabIndex={emptyEnd ? -1 : undefined}
       className="inbox-page-fold [padding:4px_10px_10px] outline-none"
@@ -703,6 +713,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           held={(answer) => heldLine(answer, orgName)}
           tooLong={tooLong}
           focus={move}
+          retryRef={focusOnRemoval}
         />
       )}
     </div>
@@ -1286,7 +1297,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           {rows.map((row) => (
             <MessageRow
               key={row.key}
-              ref={focusSearchOnRemoval}
+              ref={focusOnRemoval}
               row={row}
               selected={lit(row)}
               menuOpen={menu?.row?.key === row.key}
@@ -1326,7 +1337,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                 {sleeping.map((row) => (
                   <MessageRow
                     key={row.key}
-                    ref={focusSearchOnRemoval}
+                    ref={focusOnRemoval}
                     row={row}
                     reminderAt={now}
                     selected={lit(row)}
@@ -1349,6 +1360,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                   held={(answer) => heldLine(answer, orgName)}
                   tooLong={false}
                   focus={moveReminders}
+                  retryRef={focusOnRemoval}
                 />
               </div>
             )}
