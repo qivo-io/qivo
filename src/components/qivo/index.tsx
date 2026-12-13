@@ -35,6 +35,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { appScale } from '@/lib/appScale'
 import { questionOpen } from '@/lib/discardQuestion'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { LandscapeContext, landscapeBottomAnchor } from '@/lib/landscape'
@@ -782,10 +783,12 @@ function AnchoredPopLayer({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const landscape = useContext(LandscapeContext)
-  const viewportWidth = landscape?.width ?? window.innerWidth
-  const viewportHeight = landscape?.height ?? window.innerHeight
+  const scale = appScale()
+  const viewportWidth = landscape?.width ?? window.innerWidth / scale
+  const viewportHeight = landscape?.height ?? window.innerHeight / scale
   const popupWidth = landscape ? Math.min(width, Math.max(0, viewportWidth - 20)) : width
-  const anchor = landscape ? landscape.toLocal(x, y) : { x, y }
+  const toLocal = landscape?.toLocal ?? ((x: number, y: number) => ({ x: x / scale, y: y / scale }))
+  const anchor = toLocal(x, y)
   // No hidden-until-measured state: the pop must be focusable while mount
   // effects run (autoFocus and friends fire before the reposition flushes),
   // and the layout effect below corrects the position before first paint.
@@ -811,7 +814,7 @@ function AnchoredPopLayer({
       const box = atPointer ? null : openerBox.current
       const ys = box
         ? [box.left, box.right].flatMap((px) =>
-            [box.top, box.bottom].map((py) => (landscape ? landscape.toLocal(px, py).y : py)),
+            [box.top, box.bottom].map((py) => toLocal(px, py).y),
           )
         : []
       // as far above the opener as it would have stood below it
@@ -1363,7 +1366,7 @@ function DateCtl({
           setPop({
             ...(landscape
               ? landscapeBottomAnchor(r, landscape)
-              : { x: r.left + r.width / 2, y: r.bottom - 4 }),
+              : { x: r.left + r.width / 2, y: r.bottom - 4 * appScale() }),
             opener: e.currentTarget,
           })
         }}

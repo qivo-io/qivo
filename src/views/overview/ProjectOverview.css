@@ -263,7 +263,7 @@
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
-@media (min-width: 1400px) {
+@media (min-width: 1120px) {
   .pov-tabs {
     margin-inline: -5px;
   }

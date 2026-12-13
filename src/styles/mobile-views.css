@@ -1,7 +1,7 @@
 /* Phone views preserve the shared type, status colors and Canvas material.
    The timeline stays available as an explicit, scrollable planning layer. */
 
-@media not all and (min-width: 1400px) {
+@media not all and (min-width: 1120px) {
   .overview-view > div {
     padding: var(--mobile-content-inset) 16px 24px;
     gap: 16px;
@@ -240,7 +240,7 @@
   color: var(--text-3);
 }
 
-@media not all and (min-width: 1400px) {
+@media not all and (min-width: 1120px) {
   [data-plan-card] {
     bottom: calc(76px + env(safe-area-inset-bottom));
     max-height: min(460px, 60dvh);

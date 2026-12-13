@@ -10,7 +10,9 @@ import { cn } from '@/lib/utils'
    empty field. */
 const customizable =
   typeof CSS !== 'undefined' && CSS.supports('appearance', 'base-select')
-    ? window.matchMedia(DESKTOP_QUERY)
+    ? window.matchMedia(
+        document.body.hasAttribute('data-planner') ? DESKTOP_QUERY : '(min-width: 1400px)',
+      )
     : null
 const subscribeCustomizable = (change: () => void) => {
   customizable?.addEventListener('change', change)
@@ -92,6 +94,7 @@ const NativeSelect = React.forwardRef<
       <select
         ref={select}
         data-slot="native-select"
+        data-customizable={labelled || undefined}
         data-size={size}
         className={cn(
           // The active look (focus, open list) is the one field rule in

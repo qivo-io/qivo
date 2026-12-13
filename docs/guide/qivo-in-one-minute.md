@@ -232,8 +232,11 @@ tray icon. The Linux app does not check spelling.
 
 ## Using Qivo on a phone
 
-Qivo uses the phone layout whenever the window is narrower than 1,400 pixels.
-At 1,400 pixels and wider, the desktop layout has a sidebar and Board columns.
+Qivo uses the phone layout whenever the window is narrower than 1,120 pixels.
+At 1,120 pixels and wider, the desktop layout shows the sidebar and Board
+columns. As the window narrows from 1,400 to 1,120 pixels, the desktop
+layout shrinks from full size to 80% to keep the filters on one row.
+The phone layout uses full-size text and controls.
 
 The bottom navigation has **Inbox**, **My tasks**, **Projects** and **Sync**.
 Opening the app without a page link starts in Inbox. Direct links still open
@@ -294,7 +297,7 @@ utilization remain available.
 
 **Back to agenda** or browser Back returns to the same agenda section and
 planned/unplanned filter, even if you have widened the window. To see the
-desktop timeline at 1,400 pixels or wider, leave Roadmap and open it again.
+desktop timeline at 1,120 pixels or wider, leave Roadmap and open it again.
 Back cancels an active **Plan on roadmap** session
 and restores the dates from before your changes. Confirm the plan first to
 keep your changes.

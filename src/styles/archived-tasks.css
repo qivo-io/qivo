@@ -110,7 +110,7 @@
   }
 }
 
-@media not all and (min-width: 1400px) {
+@media not all and (min-width: 1120px) {
   .archived-filters {
     flex-direction: column;
     align-items: stretch;

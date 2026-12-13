@@ -208,7 +208,7 @@ function ModalShell({
         aria-describedby={undefined}
         overlayClassName="z-[100]"
         className={cn(
-          'top-[4vh] z-[101] flex max-h-[92vh] max-w-[94vw] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl bg-background p-0 shadow-pop',
+          'top-[4%] z-[101] flex max-h-[92%] max-w-[94%] translate-y-0 flex-col gap-0 overflow-hidden rounded-xl bg-background p-0 shadow-pop',
           danger && 'border-[color-mix(in_oklab,var(--danger)_45%,var(--border))]',
         )}
         style={{ width: mobile ? '100%' : width }}
@@ -2558,7 +2558,7 @@ function UnusedReason({
       <p
         ref={box}
         id={id}
-        className="max-h-[min(12rem,30dvh)] w-full overflow-y-auto rounded-md border border-border bg-surface-1 px-2.5 py-2 whitespace-pre-wrap break-words text-text-1 select-text"
+        className="max-h-[min(12rem,30dvh/var(--app-scale,1))] w-full overflow-y-auto rounded-md border border-border bg-surface-1 px-2.5 py-2 whitespace-pre-wrap break-words text-text-1 select-text"
       >
         {reason}
       </p>

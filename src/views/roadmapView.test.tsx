@@ -77,6 +77,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  document.body.style.zoom = ''
   Reflect.deleteProperty(document, 'visibilityState')
   vi.unstubAllGlobals()
 })
@@ -758,6 +759,26 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     two.project_id = 'two'
     await board.answer()
     expect(move()?.disabled).toBe(true)
+  })
+
+  it('saves the weeks a task bar crossed as the desktop changed scale during a drag', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    await renderRoadmap(board)
+    network.mutation.mockClear()
+    const bar = document.querySelector<HTMLElement>('[data-bar="QN-1"]')!
+    const point = (type: string, clientX: number) =>
+      act(async () =>
+        bar.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX, pointerId: 1 })),
+      )
+    const start = 500
+    const end = start + 3 * 36
+    document.body.style.zoom = '0.8'
+    await point('pointerdown', start * 0.8)
+    document.body.style.zoom = '0.9'
+    await point('pointermove', end * 0.9)
+    await point('pointerup', end * 0.9)
+    expect(datesSent('one-1')).toEqual([{ start_week: week(3), end_week: week(4) }])
   })
 
   it("draws a group's bar over its subtask's saved move before the answer runs again", async () => {
@@ -2365,6 +2386,30 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await act(async () => window.dispatchEvent(new Event('resize')))
     expect(timeline()?.style.width).toBe('1024px')
     expect(timeline()?.style.transform).toContain('rotate(90deg)')
+  })
+
+  it('fills a scaled desktop with the open timeline and keeps its menu by the button', async () => {
+    vi.stubGlobal('innerWidth', 390)
+    vi.stubGlobal('innerHeight', 844)
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    await renderRoadmap(board)
+    const open = document.querySelector<HTMLButtonElement>('.mobile-roadmap-open-timeline button')
+    await act(async () => open?.click())
+    vi.stubGlobal('innerWidth', 1120)
+    vi.stubGlobal('innerHeight', 640)
+    document.body.style.zoom = '0.8'
+    await act(async () => window.dispatchEvent(new Event('resize')))
+    const timeline = document.querySelector<HTMLElement>('[data-roadmap-landscape]')!
+    const button = timeline.querySelector<HTMLButtonElement>('[data-win="menu"]')!
+    button.getBoundingClientRect = () => new DOMRect(360, 120, 80, 32)
+    await act(async () => button.click())
+    const pop = timeline.querySelector<HTMLElement>('[data-floating-surface]')!
+    expect([timeline.style.width, timeline.style.height, pop.style.left, pop.style.top]).toEqual([
+      '1400px',
+      '800px',
+      '378px',
+      '200px',
+    ])
   })
 
   it("lists the answer's tasks with Planned and Unplanned, says why past the ceiling, and turns to the same timeline", async () => {

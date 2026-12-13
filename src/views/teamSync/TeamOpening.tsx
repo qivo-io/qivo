@@ -18,6 +18,7 @@ import { DeferredList } from '@/components/DeferredList'
 import { Avatar, Icon, IssueKey, ProjectNameOf } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { appScale } from '@/lib/appScale'
 import { SYNC_LIMIT } from '@/lib/boardGroups'
 import { relativeWeek, weekToISO } from '@/lib/dates'
 import { limitSentence } from '@/lib/fieldLimits'
@@ -363,7 +364,9 @@ export function TeamOpening({
     scheduler.setRoot(opening.current?.closest<HTMLElement>('[data-scroll]') ?? null)
     return () => scheduler.setRoot(null)
   }, [scheduler])
-  const [firstScreen] = useState(() => Math.ceil((window.innerHeight + 500) / ASK_MIN_PX))
+  const [firstScreen] = useState(() =>
+    Math.ceil((window.innerHeight / appScale() + 500) / ASK_MIN_PX),
+  )
   const initialOf = (count: number) =>
     count <= SYNC_LIMIT ? Number.POSITIVE_INFINITY : firstScreen
   const offTitle = frozen ?? undefined

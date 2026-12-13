@@ -92,7 +92,7 @@
    Overview's and Settings' panels. Every line shares one grid (the arrow,
    the name, the lead, the star and menu), so the Project and Lead header,
    the rows and the expanded sub-projects line up. */
-@media (min-width: 1400px) {
+@media (min-width: 1120px) {
   .mobile-project-directory {
     padding: 0 20px 24px;
   }
@@ -208,7 +208,7 @@
   }
 }
 
-@media not all and (min-width: 1400px) {
+@media not all and (min-width: 1120px) {
   :root {
     --ctl-xs: 44px;
     --ctl-sm: 44px;

@@ -199,7 +199,7 @@ function Sidebar({
   return (
     <aside
       aria-label="Workspace navigation"
-      className="planner-sidebar [width:var(--sidebar-w)] [flex-shrink:0] [background:var(--chrome)] [display:flex] [flex-direction:column] [height:100vh]"
+      className="planner-sidebar [width:var(--sidebar-w)] [flex-shrink:0] [background:var(--chrome)] [display:flex] [flex-direction:column] [height:100%]"
     >
       <KeptInPlace shown={!hidden}>
         <div className="planner-navigation">
@@ -2766,7 +2766,7 @@ function App() {
   if (addrMoved) {
     return (
       <>
-        <div className="[height:100vh] [display:grid] [place-items:center]">
+        <div className="[height:100%] [display:grid] [place-items:center]">
           <div
             data-floating-surface
             className="animate-in fade-in slide-in-from-bottom-1 [width:420px] [max-width:calc(100vw-40px)] [padding:20px] [border-radius:var(--r-lg)] [background:var(--surface-1)] [border:1px_solid_var(--border)] [box-shadow:var(--qivo-shadow-pop)]"

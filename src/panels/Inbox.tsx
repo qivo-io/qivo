@@ -1058,8 +1058,6 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     [],
   )
 
-  // MENU_W: AnchoredPop centers on x, so a cursor menu shifts by half its width
-  const MENU_W = 280
   const openMenu = (e: React.MouseEvent, row?: InboxRowVM) => {
     e.preventDefault()
     e.stopPropagation()
@@ -1069,7 +1067,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
     const atPointer = e.type === 'contextmenu'
     const r = opener.getBoundingClientRect()
     setMenu({
-      x: atPointer ? e.clientX + MENU_W / 2 : r.right,
+      x: atPointer ? e.clientX : r.right,
       y: atPointer ? e.clientY : r.bottom,
       atPointer,
       row: row ?? null,
@@ -1405,8 +1403,8 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
         <AnchoredPop
           x={menu.x}
           y={menu.y}
-          width={MENU_W}
-          align={menu.atPointer ? 'center' : 'right'}
+          width={280}
+          align={menu.atPointer ? 'left' : 'right'}
           gap={menu.atPointer ? 10 : 6}
           opener={menu.opener}
           atPointer={menu.atPointer}

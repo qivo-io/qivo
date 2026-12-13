@@ -50,7 +50,7 @@
   }
 }
 
-@media not all and (min-width: 1400px) {
+@media not all and (min-width: 1120px) {
   [data-mobile-task] .task-paused-tab {
     height: 16px;
     padding-inline: 10px;
@@ -137,7 +137,7 @@
   }
 }
 
-@media not all and (min-width: 1400px) {
+@media not all and (min-width: 1120px) {
   [data-mobile-task] .task-status-control {
     width: 100%;
   }
@@ -312,19 +312,6 @@
 
 [data-issue-design="alignment"] [data-slot="toggle-group-item"] {
   padding-inline: 10px;
-}
-
-/* Stacked mode retains section order in one scroll region below the header. */
-[data-issue-layout="stacked"] .task-body {
-  overflow-y: auto;
-}
-
-[data-issue-layout="stacked"] [data-discussion-card],
-[data-issue-layout="stacked"] [data-details-card],
-[data-issue-layout="stacked"] [data-spine-scroll],
-[data-issue-layout="stacked"] .task-details-scroll {
-  flex: none;
-  overflow: visible;
 }
 
 @container task-window (max-width: 600px) {

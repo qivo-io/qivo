@@ -10,6 +10,17 @@
 @import "./glyphs.css";
 @import "./flat.css";
 
+/* Floating UI measures and places its outer boxes in viewport pixels.
+   Only their contents use the planner's scale. */
+[data-radix-popper-content-wrapper],
+.mention-positioner {
+  zoom: calc(1 / var(--app-scale, 1));
+}
+[data-radix-popper-content-wrapper] > *,
+.mention-positioner > .mentionpop {
+  zoom: var(--app-scale, 1);
+}
+
 @custom-variant dark (&:is(.dark *));
 /* Match the handwritten focus rules in tokens.css, including Radix portals. */
 @custom-variant focus-visible (&:focus-visible:where(html:not([data-focus-modality="pointer"]) *));

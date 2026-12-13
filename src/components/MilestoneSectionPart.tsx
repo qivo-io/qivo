@@ -22,6 +22,7 @@ import {
 } from 'react'
 import { Button } from '@/components/ui/button'
 import { LIMITS } from '../../convex/lib/limits'
+import { appRect, appScale } from '../lib/appScale'
 import { limitSentence } from '../lib/fieldLimits'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
 import { SCROLL_ANCHORING } from '../lib/scrollAnchoring'
@@ -136,11 +137,12 @@ export function MilestoneSectionPart({
   useLayoutEffectS(() => {
     const pane = root.current?.closest<HTMLElement>(scroller)
     if (SCROLL_ANCHORING || !root.current || !pane) return
-    const top = pane.getBoundingClientRect().top - pane.scrollTop
+    const scale = appScale()
+    const top = appRect(pane, scale).top - pane.scrollTop
     const measure = () => {
       const now = new Map<string, number>()
       for (const element of root.current?.querySelectorAll<HTMLElement>(`[${rowMark}]`) ?? [])
-        now.set(element.getAttribute(rowMark) ?? '', element.getBoundingClientRect().top - top)
+        now.set(element.getAttribute(rowMark) ?? '', appRect(element, scale).top - top)
       return now
     }
     const now = measure()

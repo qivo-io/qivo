@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
 import { Avatar, Icon, StatusDot } from '../components/qivo'
+import { appScale } from '../lib/appScale'
 import { SYNC_LIMIT } from '../lib/boardGroups'
 import { focusAround } from '../lib/focusWhenGone'
 import { StaticControlsContext, useLiveControls } from '../lib/liveControls'
@@ -193,7 +194,7 @@ export function MobileRoadmap({
   useMountGuards(scheduler)
   useLayoutEffect(() => scheduler.setRoot(scroller.current), [scheduler])
   const eagerKey = `${info.id}:${section}:${taskState}`
-  const firstScreen = () => Math.ceil((window.innerHeight + 500) / ROW_MIN_PX)
+  const firstScreen = () => Math.ceil((window.innerHeight / appScale() + 500) / ROW_MIN_PX)
   const [eager, setEager] = useState(() => ({ key: eagerKey, rows: firstScreen() }))
   if (eager.key !== eagerKey) setEager({ key: eagerKey, rows: firstScreen() })
   const initial =

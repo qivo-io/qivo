@@ -65,6 +65,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   document.body.innerHTML = ''
+  document.body.style.zoom = ''
   vi.unstubAllGlobals()
 })
 
@@ -167,6 +168,24 @@ it('links a bold URL beside an existing link and keeps both destinations', async
     [url, url],
   ])
   expect(text.querySelector('strong')?.textContent.trim()).toBe(url)
+})
+
+it('keeps the link popover aligned to the caret and within a scaled viewport', async () => {
+  vi.stubGlobal('innerWidth', 1120)
+  vi.stubGlobal('innerHeight', 640)
+  document.body.style.zoom = '0.8'
+  caretTop = 600
+  const text = await editorWith('[Some words](https://example.com)')
+  await act(async () => {
+    text.editor.commands.focus()
+  })
+  await vi.waitFor(() => expect(document.activeElement).toBe(text))
+  await act(async () => {
+    text.editor.commands.setTextSelection(3)
+  })
+  const link = document.querySelector<HTMLElement>('[data-mdpop]')
+  expect(link?.style.left).toBe('67.5px')
+  expect(link?.style.top).toBe('746px')
 })
 
 it('keeps the link popover open through scrolls that leave its caret in place, also as the text moves around it, and closes once a scroll moved the caret', async () => {

@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { LIMITS } from '../../../convex/lib/limits'
 import { AnchoredPop, DateInput, Icon, MenuItem, Seg } from '../../components/qivo'
+import { appScale } from '../../lib/appScale'
 import { type RoadmapWin, type WinEndpoint, winWeeks } from '../../lib/dates'
 import { limitSentence } from '../../lib/fieldLimits'
 import { LandscapeContext, landscapeBottomAnchor } from '../../lib/landscape'
@@ -151,7 +152,7 @@ export function WinMenuButton({
         onOpen({
           ...(landscape
             ? landscapeBottomAnchor(r, landscape)
-            : { x: r.left + r.width / 2, y: r.bottom + 2 }),
+            : { x: r.left + r.width / 2, y: r.bottom + 2 * appScale() }),
           opener: e.currentTarget,
         })
       }}

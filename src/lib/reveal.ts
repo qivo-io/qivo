@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useRef } from 'react'
+import { appRect } from './appScale'
 import { useLatest } from './useLatest'
 
 /** How long a revealed task keeps its ring, on the Roadmap and the Board. */
@@ -65,8 +66,8 @@ export function revealTarget(pane: ParentNode, id: string): HTMLElement | null {
     into view across when it is not. A target taller than half the pane
     keeps its top a quarter down the pane, so its start shows. */
 function placeOf(pane: HTMLElement, target: HTMLElement) {
-  const view = pane.getBoundingClientRect()
-  const box = target.getBoundingClientRect()
+  const view = appRect(pane)
+  const box = appRect(target)
   const middle =
     box.height > pane.clientHeight / 2
       ? box.top - view.top - pane.clientHeight / 4

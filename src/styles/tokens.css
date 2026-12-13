@@ -505,7 +505,7 @@ body {
   overflow: hidden;
 }
 #root {
-  height: 100vh;
+  height: calc(100vh / var(--app-scale, 1));
 }
 /* Instrument Sans (--sans) and Geist Mono (--mono), served from this origin so
    no visitor's browser asks Google for them. These are the woff2 files and
@@ -713,21 +713,19 @@ textarea {
   background-size: 12px 12px;
 }
 @supports (appearance: base-select) {
-  @media (min-width: 1400px) {
-    [data-slot="native-select"],
-    [data-slot="native-select"]::picker(select) {
+  [data-slot="native-select"]:where([data-customizable]) {
+    align-items: center;
+    gap: 8px;
+    padding-inline: 10px 8px;
+    background-image: none;
+    &,
+    &::picker(select) {
       appearance: base-select;
-    }
-    [data-slot="native-select"] {
-      align-items: center;
-      gap: 8px;
-      padding-inline: 10px 8px;
-      background-image: none;
     }
     /* The label NativeSelect gives the closed field (native-select.tsx)
        shows the chosen value with an ellipsis, over hidden copies of every
        option that hold the field to its widest option's width. */
-    [data-slot="native-select"] > button[data-select-label] {
+    & > button[data-select-label] {
       display: grid;
       grid-template-columns: minmax(0, auto);
       flex: 1 1 auto;
@@ -750,7 +748,7 @@ textarea {
       height: 0;
       visibility: hidden;
     }
-    [data-slot="native-select"]::picker-icon {
+    &::picker-icon {
       content: "";
       flex: none;
       width: 12px;
@@ -763,7 +761,7 @@ textarea {
       rotate: none;
       transition: none;
     }
-    [data-slot="native-select"]::picker(select) {
+    &::picker(select) {
       margin-block: 6px;
       padding: 4px;
       border: 1px solid var(--float-border, var(--border));
@@ -775,16 +773,15 @@ textarea {
     }
     /* Over a photo the list is glass, as appearance.css paints
        FieldSelect's menu (a ::picker cannot sit in that rule's :is()). */
-    html[data-appearance][data-background-state="ready"]
-      [data-slot="native-select"]::picker(select) {
+    html[data-appearance][data-background-state="ready"] &::picker(select) {
       background: var(--float-material);
       -webkit-backdrop-filter: var(--float-blur);
       backdrop-filter: var(--float-blur);
     }
-    [data-slot="native-select"] :is(option, optgroup) {
+    & :is(option, optgroup) {
       font-size: var(--fs-base);
     }
-    [data-slot="native-select"] option {
+    & option {
       position: relative;
       text-indent: 0;
       display: flex;
@@ -797,19 +794,19 @@ textarea {
       color: var(--text-1);
       font-weight: 400;
     }
-    [data-slot="native-select"] option:is(:hover, :focus, :focus-visible) {
+    & option:is(:hover, :focus, :focus-visible) {
       background: var(--accent);
       color: var(--accent-foreground);
       outline: none;
     }
-    [data-slot="native-select"] option:checked {
+    & option:checked {
       font-weight: 600;
     }
-    [data-slot="native-select"] option:disabled {
+    & option:disabled {
       color: var(--text-2);
       background: transparent;
     }
-    [data-slot="native-select"] option::checkmark {
+    & option::checkmark {
       content: "";
       position: absolute;
       right: 8px;
@@ -824,7 +821,7 @@ textarea {
        its text 8px in like the rows'. The name is the browser's own box,
        padded 6px, so it takes the last 2px as inherited text-indent, which
        options reset. Padding on the group itself would indent its options. */
-    [data-slot="native-select"] optgroup {
+    & optgroup {
       padding: 4px 0 0;
       color: var(--text-2);
       font-size: var(--fs-xs);
@@ -1130,8 +1127,10 @@ textarea {
    it to document.body, so like .mdmenu it must stack above the modal) */
 /* Reads like every dropdown list (deviation #326): the float rim, 14px
    regular names and the --accent highlight. */
-.mentionpop {
+.mention-positioner {
   z-index: 120;
+}
+.mentionpop {
   min-width: 260px;
   max-width: 300px;
   max-height: 264px;

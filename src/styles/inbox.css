@@ -71,7 +71,7 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
   background: transparent;
 }
 
-@media (min-width: 1400px) {
+@media (min-width: 1120px) {
   [data-workspace-bar="inbox"] > [data-filter-well] {
     padding: 5px 8px;
   }
@@ -185,7 +185,7 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
   border-bottom: 1px solid var(--border);
 }
 
-@media not all and (min-width: 1400px) {
+@media not all and (min-width: 1120px) {
   .inbox-layout {
     flex-direction: column;
     padding: var(--mobile-content-inset) var(--mobile-content-inset) 12px;

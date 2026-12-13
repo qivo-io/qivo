@@ -5,7 +5,7 @@
    frame of their own: hairlines divide neighbours where a frame used to.
    AppearanceProvider and app.html's inline script set data-layout="flat".
    Phones keep their own layout. */
-@media (min-width: 1400px) {
+@media (min-width: 1120px) {
   /* :root, to beat Light's own panel shadow (tokens.css) and the Board's
      frames (appearance.css). */
   :root[data-layout="flat"] {

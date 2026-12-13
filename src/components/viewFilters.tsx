@@ -470,7 +470,7 @@ function ViewFilters({
             }}
           >
             {() => (
-              <div className="max-h-[min(70vh,520px)] overflow-y-auto">
+              <div className="max-h-[min(70vh/var(--app-scale,1),520px)] overflow-y-auto">
                 <PeopleRows filters={filters} setFilters={setFilters} org={org} project={info.id} />
               </div>
             )}

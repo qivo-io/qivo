@@ -145,8 +145,8 @@ function popup(org: string | null = 'org-task', task: string | null = 'task-1') 
       editor,
       command,
       mount: (node: HTMLElement) => {
-        el = node
         document.body.append(node)
+        el = node.querySelector('[data-mention-popup]')
         return () => node.remove()
       },
     }) as unknown as Props

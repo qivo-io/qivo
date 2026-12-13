@@ -150,7 +150,7 @@
   }
 }
 
-@media not all and (min-width: 1400px) {
+@media not all and (min-width: 1120px) {
   .deleted-filters-row {
     flex-direction: column;
     align-items: stretch;

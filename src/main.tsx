@@ -8,6 +8,7 @@ import { DiscardPrompt } from './components/DiscardPrompt'
 import { SnapshotNotice } from './components/SnapshotNotice'
 import { DemoGate } from './DemoGate'
 import { installAnnouncer } from './lib/announce'
+import { installAppScale } from './lib/appScale'
 import { convex } from './lib/convex'
 import { DEMO_MODE } from './lib/demoMode'
 import { installFocusVisibility } from './lib/focusVisibility'
@@ -24,6 +25,8 @@ import.meta.hot?.dispose(removePageHistory)
 // its first update after an error and its reload once it is back)
 for (const event of ['vite:beforeFullReload', 'vite:beforeUpdate', 'vite:ws:disconnect'] as const)
   import.meta.hot?.on(event, disarmReloadGuard)
+const disposeAppScale = installAppScale()
+import.meta.hot?.dispose(disposeAppScale)
 const disposeFocusVisibility = installFocusVisibility()
 import.meta.hot?.dispose(disposeFocusVisibility)
 // before any dialog can open, so modal layers leave the regions exposed

@@ -4,6 +4,7 @@ import React, { useState as useStateK } from 'react'
 import { DeferredList } from '@/components/DeferredList'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { appRect, appScale } from '@/lib/appScale'
 import {
   type BoardCellGroup,
   boardDropPatch,
@@ -177,9 +178,9 @@ function useLaneWheelSnap(enabled: boolean) {
          it: going down its heading at the snap line, going up its bottom at
          the pane's foot, or its heading if the lane fits. */
       const offsetTo = (panel: HTMLElement, direction: number) => {
-        const bounds = pane.getBoundingClientRect()
+        const bounds = appRect(pane)
         const snapTop = bounds.top + Number.parseFloat(getComputedStyle(pane).scrollPaddingTop)
-        const destination = panel.getBoundingClientRect()
+        const destination = appRect(panel)
         const headingOffset = destination.top - snapTop
         // Read a tall preceding lane from its bottom instead of skipping its
         // lower tasks. A short lane fits in full at its heading. clientHeight
@@ -238,14 +239,7 @@ function useLaneWheelSnap(enabled: boolean) {
           if (!pane.contains(panel)) {
             clearBoundary()
           } else {
-            const bounds = pane.getBoundingClientRect()
-            const rect = panel.getBoundingClientRect()
-            const heading =
-              rect.top - bounds.top - Number.parseFloat(getComputedStyle(pane).scrollPaddingTop)
-            const offset =
-              direction > 0
-                ? Math.max(heading, rect.bottom - bounds.top - pane.clientHeight)
-                : heading
+            const offset = offsetTo(panel, -direction)
             // Native wheel animation can carry even a modest tick past an edge.
             // Stop at the edge actually crossed, without accumulating or holding
             // ticks inside the lane. Keep the boundary until another input so an
@@ -276,7 +270,8 @@ function useLaneWheelSnap(enabled: boolean) {
           return
         const direction = Math.sign(event.deltaY)
         const now = performance.now()
-        const bounds = pane.getBoundingClientRect()
+        const scale = appScale()
+        const bounds = appRect(pane, scale)
         const snapTop = bounds.top + Number.parseFloat(getComputedStyle(pane).scrollPaddingTop)
         if (pendingSnap) {
           const arrived = pendingSnap.direction * (pane.scrollTop - pendingSnap.top) >= -1
@@ -309,7 +304,7 @@ function useLaneWheelSnap(enabled: boolean) {
         if (pane.scrollHeight <= pane.clientHeight) return
         const panels = Array.from(pane.querySelectorAll<HTMLElement>('[data-swimlane-panel]'))
         const current = panels.findIndex((panel) => {
-          const rect = panel.getBoundingClientRect()
+          const rect = appRect(panel, scale)
           if (direction < 0) {
             // Keep the lane being left active throughout the upward transition.
             // Native wheel motion can carry its heading past the pin line before
@@ -324,7 +319,7 @@ function useLaneWheelSnap(enabled: boolean) {
         })
         const next = current + direction
         if (current < 0) return
-        const currentBounds = panels[current].getBoundingClientRect()
+        const currentBounds = appRect(panels[current], scale)
         if (direction > 0) {
           // The natural panel bottom includes the sticky foot's height. Once
           // it fits, the final task row is fully visible above the foot.
@@ -404,9 +399,7 @@ function bindSnapRoom(pane: HTMLDivElement) {
   let paneHeight = 0
   const measure = () => {
     const last = grid.lastElementChild
-    const natural = last
-      ? last.getBoundingClientRect().bottom - grid.getBoundingClientRect().top
-      : 0
+    const natural = last ? appRect(last).bottom - appRect(grid).top : 0
     // Browsers round both heights, each in its own way, before they decide
     // whether the pane scrolls, and lanes no taller than the pane leave none
     // of them anything to scroll. The hundredth absorbs the noise of a
@@ -859,7 +852,8 @@ function KanbanBoard({
   const laneCardWidth =
     Math.max(
       minColumnWidth,
-      ((lastBoardWidth ?? window.innerWidth - 280) - CANVAS_PAD_X * 2 - 2) / statuses.length,
+      ((lastBoardWidth ?? window.innerWidth / appScale() - 280) - CANVAS_PAD_X * 2 - 2) /
+        statuses.length,
     ) - CELL_CHROME_X
   const sideCardWidth = SIDE_BOARD_W - 2 - 8 * 2
 
@@ -969,10 +963,11 @@ function KanbanBoard({
      show, not its loading frame, which has none, so the cards a change
      brings in later mount in slices. */
   const firstScreen = () => {
-    const budget = window.innerHeight + FIRST_SCREEN_EXTRA_PX
+    const scale = appScale()
+    const budget = window.innerHeight / scale + FIRST_SCREEN_EXTRA_PX
     const sizes = rows.map((row) => row.map((cell) => cell.groups.length))
     const counts = sideBoards
-      ? sideEagerCounts(sizes, budget, window.innerWidth)
+      ? sideEagerCounts(sizes, budget, window.innerWidth / scale)
       : eagerCounts(
           lanes.map((lane, i) => ({ headed: headed(lane), cells: sizes[i] })),
           budget,

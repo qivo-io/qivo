@@ -10,7 +10,7 @@ button ([Following tasks](./working-together.md#your-inbox)), permanent ID and a
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
 
-At 1,400 pixels and wider, the full task window leaves the same gap on
+At 1,120 pixels and wider, the full task window leaves the same gap on
 all four sides. The discussion on the left expands to fill the available
 space. The details on the right keep their width. Use **Close** to return.
 In the desktop Inbox, the right pane shows only the discussion.

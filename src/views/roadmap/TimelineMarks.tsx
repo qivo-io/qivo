@@ -2,7 +2,8 @@ import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode 
 import { useContext, useLayoutEffect, useRef as useRefR } from 'react'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
-import { LandscapeContext } from '@/lib/landscape'
+import { appScale } from '@/lib/appScale'
+import { LandscapeContext, type LandscapeViewport } from '@/lib/landscape'
 import { cn } from '@/lib/utils'
 import { Icon } from '../../components/qivo'
 import type { RoadmapEdge } from '../../lib/roadmapEdges'
@@ -28,6 +29,9 @@ const projectKnown = (id: string) => {
 }
 
 export const BAR_RING = 4
+
+const timelineX = (event: PointerEvent, landscape: LandscapeViewport | null) =>
+  landscape ? landscape.toLocal(event.clientX, event.clientY).x : event.clientX / appScale()
 
 type BarPaint = 'done' | 'late' | 'behind' | 'unknown' | 'todo' | 'progress' | 'review'
 const STATUS_PAINT: Record<string, BarPaint> = {
@@ -194,7 +198,6 @@ export function Bar({
   const drag = useRefR<{
     mode: 'move' | 'start' | 'end'
     x: number
-    rotated: boolean
     s: number
     e: number
     moved: boolean
@@ -228,8 +231,7 @@ export function Bar({
     // week start; realtime rebuild) — the held indexes are then stale units
     drag.current = {
       mode,
-      x: landscape?.rotated ? e.clientY : e.clientX,
-      rotated: !!landscape?.rotated,
+      x: timelineX(e, landscape),
       s: start,
       e: end,
       moved: false,
@@ -240,8 +242,7 @@ export function Bar({
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag.current || drag.current.frozen) return
     if (drag.current.epoch !== P.gridEpoch) return
-    const x = drag.current.rotated ? e.clientY : e.clientX
-    const d = Math.round((x - drag.current.x) / weekW)
+    const d = Math.round((timelineX(e, landscape) - drag.current.x) / weekW)
     // partially-visible bars clamp INTO the window — don't snap them there
     // before the pointer has actually dragged a full week
     if (d === 0 && !drag.current.moved) return
@@ -513,7 +514,6 @@ export function MilestoneFlag({
 }) {
   const drag = useRefR<{
     x: number
-    rotated: boolean
     w: number
     moved: boolean
     epoch: number
@@ -522,8 +522,7 @@ export function MilestoneFlag({
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId)
     drag.current = {
-      x: landscape?.rotated ? e.clientY : e.clientX,
-      rotated: !!landscape?.rotated,
+      x: timelineX(e, landscape),
       w: week,
       moved: false,
       epoch: P.gridEpoch,
@@ -532,8 +531,7 @@ export function MilestoneFlag({
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag.current || !movable) return
     if (drag.current.epoch !== P.gridEpoch) return
-    const x = drag.current.rotated ? e.clientY : e.clientX
-    const d = Math.round((x - drag.current.x) / weekW)
+    const d = Math.round((timelineX(e, landscape) - drag.current.x) / weekW)
     if (d === 0 && !drag.current.moved) return
     if (d !== 0) drag.current.moved = true
     onLive(m.id, Math.max(w0, Math.min(w1, drag.current.w + d)))

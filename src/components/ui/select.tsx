@@ -102,7 +102,7 @@ const SelectContent = React.forwardRef<
           className={cn(
             'p-1',
             position === 'popper' &&
-              'h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)] scroll-my-1',
+              'h-[calc(var(--radix-select-trigger-height)/var(--app-scale,1))] w-full min-w-[calc(var(--radix-select-trigger-width)/var(--app-scale,1))] scroll-my-1',
           )}
         >
           {children}

@@ -61,6 +61,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   page.remove()
+  document.body.style.zoom = ''
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -191,6 +192,22 @@ it('opens above its opener, as far from it as below, when there is no room below
   await show(opener, vi.fn(), { x: 100, y: 724 })
   // below, it would stand 6 px under the opener's bottom edge at 728
   expect(popBottom()).toBe(694)
+})
+
+it('keeps a scaled menu by its opener and inside the viewport on either side', async () => {
+  vi.stubGlobal('innerWidth', 1120)
+  vi.stubGlobal('innerHeight', 640)
+  document.body.style.zoom = '0.8'
+  layOutPops()
+  opener.getBoundingClientRect = () => new DOMRect(1020, openerTop, 80, 24)
+  openerTop = 336
+  await show(opener, vi.fn(), { x: 1060, y: 360 })
+  const menu = document.querySelector<HTMLElement>('[data-floating-surface]')
+  expect(menu?.style.left).toBe('1090px')
+  expect(menu?.style.top).toBe('460px')
+  openerTop = 536
+  await show(opener, vi.fn(), { x: 1060, y: 560 })
+  expect(popBottom()).toBe(660)
 })
 
 it('opens a menu at the pointer above the pointer when there is no room below', async () => {

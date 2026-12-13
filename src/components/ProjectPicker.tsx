@@ -761,7 +761,7 @@ export function ProjectPickerPanel({
         data-project-picker-list=""
         className={cn(
           'flex min-h-0 flex-col gap-px overflow-y-auto overscroll-contain p-1',
-          fill ? 'flex-1' : 'max-h-[min(360px,55vh)]',
+          fill ? 'flex-1' : 'max-h-[min(360px,55vh/var(--app-scale,1))]',
         )}
       >
         {fixed.map(rowView)}

@@ -15,6 +15,7 @@ import { ChoiceEnd, PickerSearch } from '../../components/pickerParts'
 import { escapeClearsFirst, TEAM_WORDS } from '../../components/pickerWords'
 import { Popover } from '../../components/qivo'
 import { TEAM_CAPS } from '../../lib/accessCaps'
+import { appScale } from '../../lib/appScale'
 import { restoreFocus } from '../../lib/focusVisibility'
 import { listEnd, usePagedList, useSettledSearch } from '../../lib/pagedList'
 import { P, type ScopeTeamChoice, type ScopeTeamChoices } from '../../store/planner'
@@ -74,14 +75,19 @@ export function TeamsSelect({
 
 /* The height in view. A phone's keyboard shortens it and leaves vh as it
    was, so a share of vh would reach under the keyboard. */
+const visibleHeight = () => (window.visualViewport?.height ?? window.innerHeight) / appScale()
+
 function useVisibleHeight() {
-  const [height, setHeight] = useState(() => window.visualViewport?.height ?? window.innerHeight)
+  const [height, setHeight] = useState(visibleHeight)
   useEffect(() => {
     const viewport = window.visualViewport
-    if (!viewport) return
-    const update = () => setHeight(viewport.height)
-    viewport.addEventListener('resize', update)
-    return () => viewport.removeEventListener('resize', update)
+    const update = () => setHeight(visibleHeight())
+    window.addEventListener('resize', update)
+    viewport?.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('resize', update)
+      viewport?.removeEventListener('resize', update)
+    }
   }, [])
   return height
 }

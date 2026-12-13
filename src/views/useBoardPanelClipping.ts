@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react'
+import { appRect, appScale } from '@/lib/appScale'
 
 type PaintBounds = {
   element: HTMLElement
@@ -172,7 +173,8 @@ export function useBoardPanelClipping() {
     const view = pane.closest('[data-workspace-view]')
     const update = () => {
       frame = 0
-      const paneRect = pane.getBoundingClientRect()
+      const scale = appScale()
+      const paneRect = appRect(pane, scale)
       const viewportTop = paneRect.top + pane.clientTop
       const viewportLeft = paneRect.left + pane.clientLeft
       // The pane paints out to its padding edges, not to its client area: a
@@ -190,10 +192,10 @@ export function useBoardPanelClipping() {
 
       for (const { panel, body, foot, heading } of panels) {
         if (!body || !foot) continue
-        const panelRect = panel.getBoundingClientRect()
-        const bodyRect = body.getBoundingClientRect()
-        const footRect = foot.getBoundingClientRect()
-        const headingRect = heading?.getBoundingClientRect()
+        const panelRect = appRect(panel, scale)
+        const bodyRect = appRect(body, scale)
+        const footRect = appRect(foot, scale)
+        const headingRect = heading && appRect(heading, scale)
         const footStyle = getComputedStyle(foot)
         const footBorder = Number.parseFloat(footStyle.borderBottomWidth) || 0
         const headingBottom = Math.min(viewportBottom, footRect.top)

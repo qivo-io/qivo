@@ -160,6 +160,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   document.body.innerHTML = ''
+  document.body.style.zoom = ''
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -310,7 +311,11 @@ describe('earlier comments in the task window', { timeout: 20_000 }, () => {
     expect(first?.hasAttribute('tabindex')).toBe(false)
   })
 
-  it('keeps the oldest loaded comment where it was on screen, also after a scroll while loading', async () => {
+  it.each([
+    { scale: 1, start: 100, scrolled: 70 },
+    { scale: 0.8, start: 80, scrolled: 56 },
+  ])('keeps the scrolled position while loading at $scale', async ({ scale, start, scrolled }) => {
+    document.body.style.zoom = String(scale)
     await load()
     await open()
     await deliver({ comments: range(60, 110), earlier: true })
@@ -338,16 +343,16 @@ describe('earlier comments in the task window', { timeout: 20_000 }, () => {
       this: Element,
     ) {
       const index = this.parentElement ? [...this.parentElement.children].indexOf(this) : 0
-      return new DOMRect(0, index * 100 - scrollTop, 600, 100)
+      return new DOMRect(0, (index * 100 - scrollTop) * scale, 600 * scale, 100 * scale)
     })
     const onScreen = () =>
       document.querySelector(`[data-comment="${comment(60).id}"]`)?.getBoundingClientRect().top
-    expect(onScreen()).toBe(100)
+    expect(onScreen()).toBe(start)
     await press('Show earlier comments')
     // the reader scrolls a little while the page loads
     scrollTop = 30
     await answer({ comments: range(10, 60), earlier: true })
-    expect(onScreen()).toBe(70)
+    expect(onScreen()).toBe(scrolled)
     expect(scrollTop).toBe(30 + 50 * 100)
   })
 
