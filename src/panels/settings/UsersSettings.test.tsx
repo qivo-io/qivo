@@ -1897,30 +1897,80 @@ describe('Add person: weekly hours and teams', () => {
     await click(teams())
   }
 
-  it('opens Teams on the roomier side when a full list would scroll below', async () => {
+  it('moves Teams above the button after the phone layout shifts on resize', async () => {
     await load(withTeams(['Design', 'Web', 'Sales', 'Support', 'UX', 'QA', 'Finance', 'Ops', 'IT']))
     await show()
     vi.stubGlobal('innerHeight', 595)
     const height = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(595)
     const position = vi.spyOn(teams(), 'getBoundingClientRect')
-    position.mockReturnValue(new DOMRect(688, 369, 115, 26))
-    document.body.style.setProperty('--app-scale', '0.8')
+    position.mockReturnValue(new DOMRect(33, 108, 244, 44))
     onTestFinished(() => {
-      document.body.style.removeProperty('--app-scale')
       position.mockRestore()
       height.mockRestore()
     })
     await click(teams())
     expect(options()).toHaveLength(9)
     const popup = option('team-8').closest('[data-side]')
-    expect(popup?.getAttribute('data-side')).toBe('top')
+    expect(popup?.getAttribute('data-side')).toBe('bottom')
 
-    document.body.style.removeProperty('--app-scale')
-    position.mockReturnValue(new DOMRect(33, 547, 244, 44))
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
     height.mockReturnValue(960)
     vi.stubGlobal('innerHeight', 960)
-    await act(async () => window.dispatchEvent(new Event('resize')))
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'))
+      position.mockReturnValue(new DOMRect(33, 547, 244, 44))
+      vi.advanceTimersToNextFrame()
+    })
     expect(popup?.getAttribute('data-side')).toBe('top')
+  })
+
+  it('places Teams relative to the visible area when WebKit pans for the keyboard', async () => {
+    await load(withTeams(['Design', 'Platform']))
+    await show()
+    vi.stubGlobal('CSS', {
+      ...globalThis.CSS,
+      supports: (property: string) => property === '-webkit-backdrop-filter',
+    })
+    vi.stubGlobal(
+      'visualViewport',
+      Object.assign(new EventTarget(), { offsetTop: 180, offsetLeft: 0, height: 400, width: 390 }),
+    )
+    const position = vi.spyOn(teams(), 'getBoundingClientRect')
+    position.mockReturnValue(new DOMRect(33, 260, 244, 44))
+    onTestFinished(() => {
+      position.mockRestore()
+    })
+    await click(teams())
+    expect(option('team-1').closest('[data-side]')?.getAttribute('data-side')).toBe('top')
+  })
+
+  it('keeps Teams on the same side during a scroll until it runs out of room', async () => {
+    await load(withTeams(['Design', 'Platform', 'Support']))
+    await show()
+    vi.stubGlobal('innerHeight', 800)
+    const height = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800)
+    const button = vi.spyOn(teams(), 'getBoundingClientRect')
+    onTestFinished(() => {
+      height.mockRestore()
+      button.mockRestore()
+    })
+    button.mockReturnValue(new DOMRect(80, 440, 220, 32))
+    await click(teams())
+    const popup = find('[data-slot="popover-content"]', document)
+    const bounds = vi.spyOn(popup, 'getBoundingClientRect')
+    onTestFinished(() => {
+      bounds.mockRestore()
+    })
+    bounds.mockReturnValue(new DOMRect(80, 284, 280, 150))
+    expect(popup.dataset.side).toBe('top')
+    const scrollTo = async (top: number) => {
+      button.mockReturnValue(new DOMRect(80, top, 220, 32))
+      await act(async () => container.dispatchEvent(new Event('scroll')))
+    }
+    await scrollTo(360)
+    expect(popup.dataset.side).toBe('top')
+    await scrollTo(120)
+    expect(popup.dataset.side).toBe('bottom')
   })
 
   it('sends the typed hours and the chosen teams in the one create, shows the hours on the added row, and resets both after it', async () => {

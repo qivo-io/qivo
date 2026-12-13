@@ -162,7 +162,7 @@ export function ProjectAccessSelect({
         side={placement.side}
         sideOffset={placement.sideOffset}
         collisionPadding={placement.collisionPadding}
-        className="z-[120] flex max-h-[min(420px,var(--popover-available-height))] w-[calc(var(--radix-popover-trigger-width)/var(--app-scale,1))] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg bg-surface-1 p-0 shadow-pop"
+        className="z-[120] flex max-h-[min(420px,var(--popover-available-height))] w-[calc(var(--radix-popover-trigger-width)/var(--app-scale,1))] max-w-[calc(100vw-24px)] flex-col overflow-y-auto overscroll-contain rounded-lg bg-surface-1 p-0 shadow-pop"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           document.querySelector<HTMLInputElement>('[data-project-access-search]')?.focus()
@@ -377,7 +377,7 @@ function AccessChoiceList({
           probe="data-project-access-search"
         />
       </div>
-      <div className="min-h-0 overflow-y-auto overscroll-contain p-1">
+      <div className="min-h-14 overflow-y-auto p-1">
         {selected && (
           <fieldset
             className="mb-1 min-w-0 border-0 border-b border-solid border-b-border p-0 pb-1"

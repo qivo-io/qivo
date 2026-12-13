@@ -29,28 +29,48 @@ export function usePickerPlacement(open: boolean, collisionPadding = 12, maxHeig
     const button = trigger.current
     if (!open || !button) return
     const viewport = window.visualViewport
-    const place = () => {
+    // Match Floating UI's fixed positioning. WebKit already reports
+    // the button relative to the visible area when the keyboard pans it.
+    const webkit = globalThis.CSS?.supports?.('-webkit-backdrop-filter', 'none')
+    const place = (scrolling = false) => {
       const rect = button.getBoundingClientRect()
-      const top = viewport?.offsetTop ?? 0
+      const top = webkit ? 0 : (viewport?.offsetTop ?? 0)
       const bottom = top + (viewport?.height ?? window.innerHeight)
       const next = pickerPlacement(rect, { top, bottom }, collisionPadding, maxHeight * appScale())
+      if (scrolling) {
+        const popup = document.getElementById(button.getAttribute('aria-controls') ?? '')
+        const side = popup?.dataset.side
+        if (popup && (side === 'top' || side === 'bottom') && next.side !== side) {
+          const room = Math.min(rect.top - top, bottom - rect.bottom) - collisionPadding - GAP
+          if (room > popup.getBoundingClientRect().height + 1) next.side = side
+        }
+      }
       setPlacement((old) =>
         next.side === old.side && next.sideOffset === old.sideOffset ? old : next,
       )
     }
     place()
+    // The phone task window can move the button in response to the
+    // same viewport event. Measure again after that layout change.
+    let frame = 0
+    const onViewportChange = () => {
+      place()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => place())
+    }
     const onScroll = (event: Event) => {
-      if (event.target instanceof Node && event.target.contains(button)) place()
+      if (event.target instanceof Node && event.target.contains(button)) place(true)
     }
     document.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', place)
-    viewport?.addEventListener('resize', place)
-    viewport?.addEventListener('scroll', place)
+    window.addEventListener('resize', onViewportChange)
+    viewport?.addEventListener('resize', onViewportChange)
+    viewport?.addEventListener('scroll', onViewportChange)
     return () => {
+      cancelAnimationFrame(frame)
       document.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('resize', place)
-      viewport?.removeEventListener('resize', place)
-      viewport?.removeEventListener('scroll', place)
+      window.removeEventListener('resize', onViewportChange)
+      viewport?.removeEventListener('resize', onViewportChange)
+      viewport?.removeEventListener('scroll', onViewportChange)
     }
   }, [open, maxHeight, collisionPadding])
   return { trigger, ...placement, collisionPadding }

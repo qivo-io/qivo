@@ -1289,7 +1289,7 @@ function PeopleChoices({
   const shown = list.rows.filter(keep)
   const leftOut = shown.length === 0 && list.rows.length > 0
   return (
-    <div data-deleted-people="" className="flex flex-col gap-1 overflow-y-auto">
+    <div data-deleted-people="" className="flex flex-col gap-1">
       {fixed.map((row) => (
         <MenuItem
           key={row.id}
@@ -1297,7 +1297,7 @@ function PeopleChoices({
           data-deleted-people-fixed={row.id}
           onClick={() => onFixed(row.id)}
         >
-          {row.label}
+          <span className="min-w-0 whitespace-normal">{row.label}</span>
         </MenuItem>
       ))}
       <PickerSearch
@@ -1306,7 +1306,7 @@ function PeopleChoices({
         label="Search people"
         probe="data-deleted-people-search"
       />
-      <div className="min-h-11 max-h-[280px] overflow-y-auto">
+      <div className="max-h-[280px] overflow-y-auto">
         {shown.map((person) => (
           <MenuItem
             key={person.id}

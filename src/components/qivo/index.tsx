@@ -437,10 +437,8 @@ function LivePopover({
         sideOffset={placement.sideOffset}
         collisionPadding={picker ? placement.collisionPadding : collisionPadding}
         aria-label={label}
-        className={cn(
-          'z-[120] rounded-lg p-1 shadow-pop',
-          picker && 'flex max-h-[var(--popover-available-height)] flex-col [&>*]:min-h-0',
-        )}
+        data-picker-popover={picker || undefined}
+        className="z-[120] rounded-lg p-1 shadow-pop"
         style={{ width }}
         onEscapeKeyDown={onEscapeKeyDown}
         onCloseAutoFocus={shown.closed}

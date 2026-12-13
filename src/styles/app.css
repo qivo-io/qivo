@@ -10,19 +10,38 @@
 @import "./glyphs.css";
 @import "./flat.css";
 
+[data-slot="popover-content"] {
+  --popover-available-height: calc(
+    var(--radix-popover-content-available-height) /
+    var(--app-scale, 1)
+  );
+}
+
+[data-picker-popover] {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--popover-available-height);
+}
+
+/* When the keyboard leaves less room than the search, notices and one
+   choice need, let scrolling past the first choice reveal the search. */
+[data-picker-popover] > * {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+[data-picker-popover] > * > .overflow-y-auto {
+  min-height: 3.5rem;
+  overscroll-behavior-y: auto;
+}
+
 /* Floating UI infers the scrollbar width from the body and places its
    outer boxes in viewport pixels. Keep both at the browser's scale. */
 body[data-planner] > :not([data-radix-popper-content-wrapper], .mention-positioner),
 body[data-planner] > [data-radix-popper-content-wrapper] > *,
 body[data-planner] > .mention-positioner > .mentionpop {
   zoom: var(--app-scale, 1);
-}
-
-[data-slot="popover-content"] {
-  --popover-available-height: calc(
-    var(--radix-popover-content-available-height) /
-    var(--app-scale, 1)
-  );
 }
 
 @custom-variant dark (&:is(.dark *));
