@@ -88,6 +88,14 @@ function copy(editor: Editor) {
   return () => paste(text, dom.innerHTML)
 }
 
+async function pasteBack(editor: Editor, from: number, to: number) {
+  await act(async () => {
+    editor.commands.setTextSelection({ from, to })
+    const pasteCopy = copy(editor)
+    pasteCopy()
+  })
+}
+
 function typeText({ view }: Editor, text: string) {
   for (const char of text) {
     const { from, to } = view.state.selection
@@ -207,6 +215,44 @@ it('keeps reference numbers when copying items back over themselves', async () =
   expect(editorRef.current!.getText()).toBe(before)
 })
 
+it('keeps unselected children under their step when copying from the previous label’s end', async () => {
+  const before = '1. Alpha\n2. Beta\n  - [x] Check\n3. Gamma\n  - Child\n4. Delta'
+  const editor = await open(before)
+  await pasteBack(editor, paragraphStart(editor, 'Alpha') + 5, paragraphStart(editor, 'Gamma') + 5)
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it('keeps nested references in place when selecting back from the next label’s start', async () => {
+  const before = '- Codes\n  401. Alpha\n  402. Beta\n  403. Gamma\n    - [x] Check\n  404. Delta'
+  const editor = await open(before)
+  const anchor = paragraphStart(editor, 'Delta')
+  const head = paragraphStart(editor, 'Beta')
+  await pasteBack(editor, anchor, head)
+  expect(editorRef.current!.getText()).toBe(before)
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editor.state.selection).toMatchObject({ anchor, head })
+})
+
+it('keeps both partial labels and their checks when copying across checklist items', async () => {
+  const before = '- [x] **Start**\n- [ ] Finish\n  401. Keep'
+  const editor = await open(before)
+  await pasteBack(editor, paragraphStart(editor, 'Start') + 2, paragraphStart(editor, 'Finish') + 3)
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
+it.each([0, 4])(
+  'keeps selected checks under their parent when pasting through offset %i of the next step',
+  async (offset) => {
+    const before = '1. Alpha\n  - [x] Review\n  - [x] Test\n2. Beta\n  - Child\n3. Gamma'
+    const editor = await open(before)
+    const from = paragraphStart(editor, 'Alpha') + 5
+    await pasteBack(editor, from, paragraphStart(editor, 'Beta') + offset)
+    expect(editorRef.current!.getText()).toBe(before)
+  },
+)
+
 it('copies the selected numbers from a nested list starting at zero', async () => {
   const before = '- Codes\n  0. Zero\n  1. One\n  2. Two\n\n1. Target'
   const editor = await open(before)
@@ -218,6 +264,25 @@ it('copies the selected numbers from a nested list starting at zero', async () =
     pasteCopy()
   })
   expect(editorRef.current!.getText()).toBe(`${before}\n\n1. One\n2. Two`)
+})
+
+it('continues steps copied with Select All into an empty fourth step', async () => {
+  const source = await open('1. Alpha\n2. Beta')
+  await act(async () => {
+    source.commands.selectAll()
+  })
+  const pasteCopy = copy(source)
+  const steps = '1. Plan\n2. Review\n3. Ship'
+  const target = await open(steps)
+  await act(async () => {
+    target.commands.focus('end')
+    target.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    pasteCopy()
+  })
+  const saved = editorRef.current!.getText()
+  expect(saved).toBe(`${steps}\n4. Alpha\n5. Beta`)
+  await open(saved)
+  expect(container.querySelector('ol')?.children).toHaveLength(5)
 })
 
 it('continues ordinary steps in an empty step without absorbing later references', async () => {

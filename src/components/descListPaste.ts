@@ -1,7 +1,8 @@
 import { closeHistory } from '@tiptap/pm/history'
-import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
+import { Fragment, type Node as PMNode, Slice } from '@tiptap/pm/model'
 import { Selection, type Transaction } from '@tiptap/pm/state'
-import { inList, isSingleLineParagraph, listAttrsAt } from './descPaste'
+import { ReplaceStep } from '@tiptap/pm/transform'
+import { inList, isSingleLineParagraph, listAttrsAt, listBoundary } from './descPaste'
 
 type Edit = { from: number; to: number; label: Fragment }
 
@@ -59,31 +60,52 @@ function remainingList(
   return result
 }
 
-function replaceNumberedItems(tr: Transaction, list: PMNode) {
+function replaceListItems(tr: Transaction, blocks: Fragment) {
   const { $from, $to, empty } = tr.selection
-  if (
-    list.type.name !== 'orderedList' ||
-    !list.lastChild ||
-    !inList($from) ||
-    !inList($to) ||
-    $from.before(-2) !== $to.before(-2)
-  )
-    return false
-  const target = $from.node(-2)
-  const start = $from.index(-2)
-  if (target.type !== list.type || list.attrs.start !== target.attrs.start + start) return false
-  if (list.childCount !== $to.index(-2) - start + 1 && !(empty && target.attrs.start === 1))
-    return false
+  if (!inList($from) || !inList($to) || !blocks.firstChild?.type.isInGroup('list')) return false
 
-  const last = list.lastChild
-  const children = $to.node(-1).content.cut($to.parent.nodeSize)
-  const items = list.content.replaceChild(
-    list.childCount - 1,
-    last.copy(last.content.append(children)),
-  )
-  const pos = $from.before(-1)
-  tr.replaceWith(pos, $to.after(-1), items)
-  tr.setSelection(Selection.near(tr.doc.resolve(pos + list.content.size - 1), -1))
+  // Include the first item's marker but stop after the last label so
+  // its unselected child lists remain inside the item.
+  const from = $from.parentOffset ? listBoundary($from, true) : $from.before(-1)
+  const to = $to.pos === $to.end() ? $to.after() : listBoundary($to, false)
+  if (from >= to) return false
+  const start = tr.doc.resolve(from)
+  const end = tr.doc.resolve(to)
+  const range = start.blockRange(end, (node) => node.type.isInGroup('list'))
+  if (!range) return false
+  const { parent, depth } = range
+  const base = start.start(depth)
+  let nextBlock = 0
+  function matchingItems(list: PMNode, level: number): Fragment | null {
+    const offset = nextBlock === 0 && level <= start.depth ? start.index(level) : 0
+    let prefix = Fragment.empty
+    const first = list.firstChild
+    // A copy beginning below a label puts the selected child lists
+    // before the following items as separate clipboard blocks.
+    if (first?.firstChild?.type.isInGroup('list')) {
+      const children: PMNode[] = []
+      for (const child of first.children) {
+        const items = matchingItems(child, level + 2)
+        if (!items) return null
+        children.push(child.copy(items))
+      }
+      prefix = Fragment.from(first.copy(Fragment.from(children)))
+      if (list.childCount === 1) return prefix
+    }
+    const block = blocks.maybeChild(nextBlock++)
+    if (block?.type !== list.type) return null
+    if (block.attrs.start !== listAttrsAt(list, offset + prefix.childCount).start) return null
+    const continuing = empty && list.attrs.start === 1
+    if (!continuing && block.childCount !== list.childCount - prefix.childCount) return null
+    return prefix.append(block.content)
+  }
+
+  const items = matchingItems(parent.cut(from - base, to - base), depth)
+  if (!items || nextBlock !== blocks.childCount) return false
+  const slice = new Slice(items, start.depth - depth, end.depth - depth)
+  if (slice.openEnd > Slice.maxOpen(items).openEnd) return false
+  if (tr.maybeStep(new ReplaceStep(from, to, slice)).failed) return false
+  tr.setSelection(Selection.near(tr.doc.resolve(from + slice.size), -1))
   return true
 }
 
@@ -111,7 +133,7 @@ export function pasteListBlocks(tr: Transaction, content: Fragment) {
   const same = $from.sameParent($to)
   const atStart = $from.parentOffset === 0
   const atEnd = $to.pos === $to.end()
-  if (atStart && atEnd && content.childCount === 1 && replaceNumberedItems(tr, first)) return true
+  if ((!same || (atStart && atEnd)) && replaceListItems(tr, content)) return true
   if (same && !atStart && atEnd && content.childCount === 1 && first.type.isInGroup('list')) {
     tr.delete($from.pos, $to.pos)
     const pos = tr.selection.$from.after()

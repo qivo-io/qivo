@@ -110,7 +110,7 @@ export function listAttrsAt(list: PMNode, index: number) {
     : list.attrs
 }
 
-function copyBoundary(pos: ResolvedPos, start: boolean) {
+export function listBoundary(pos: ResolvedPos, start: boolean) {
   if (!inList(pos) || !pos.parent.content.size || pos.pos !== (start ? pos.end() : pos.start()))
     return pos.pos
   let depth = pos.depth
@@ -130,20 +130,21 @@ const dragSources = new WeakMap<Slice, Slice>()
 export function copiedContent(source: Slice, view: EditorView) {
   const { $from, $to } = view.state.selection
   if (source.openStart !== $from.depth || source.openEnd !== $to.depth) return source
-  const from = copyBoundary($from, true)
-  const to = copyBoundary($to, false)
+  const from = listBoundary($from, true)
+  const to = listBoundary($to, false)
   if (from >= to) return source
   const trimmed = from !== $from.pos || to !== $to.pos
   const slice = trimmed ? $from.doc.slice(from, to, true) : source
   const start = $from.doc.resolve(from)
   function numberLists(content: Fragment, depth: number): Fragment {
     const node = content.firstChild
-    if (!node || depth > slice.openStart) return content
-    const inner = numberLists(node.content, depth + 1)
+    const open = depth <= slice.openStart
+    if (!node || (!open && content.childCount !== 1)) return content
+    const inner = open ? numberLists(node.content, depth + 1) : node.content
     if (node.type.name !== 'orderedList') return content.replaceChild(0, node.copy(inner))
     // An excerpt starting at 1 can also come from a list that started at 0.
     const attrs = {
-      ...listAttrsAt(node, start.index(depth)),
+      ...listAttrsAt(node, open ? start.index(depth) : 0),
       'data-qivo-steps': node.attrs.start === 1 && node.childCount > 1 ? 'true' : null,
     }
     return content.replaceChild(0, node.type.create(attrs, inner))

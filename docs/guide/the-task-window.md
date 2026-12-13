@@ -58,11 +58,12 @@ the asterisks in the address, paste an explicit link such as
   `1.` for automatic numbering. A jump from `401.` to `403.` starts a
   new list at 403, so both numbers survive a save. To start over at 1
   under the same parent, switch from `1.` to `1)` or back.
-- To continue a list that starts at 1, copy several steps from a Qivo
-  list that starts at 1. Press Enter after the last step in the destination
-  list and paste into the empty step. After step 3, the pasted steps
-  start at 4. If the source list starts at 401, the copied steps keep
-  their original numbers.
+- Copy several steps from a numbered list in Qivo. If the description
+  or comment contains only that list, you can use **Select All**.
+  Press Enter after the last step in the destination list and paste
+  into the empty step. If both lists start at 1, the numbering continues.
+  After step 3, the pasted steps start at 4. If the source list starts
+  at 0 or 401, the copied steps keep their original numbers.
 - When you paste a single line of plain text into a list item, Qivo
   ignores blank lines around it. Paste a list after the last word of
   an item to nest it. A heading, table, paragraph with line breaks or
