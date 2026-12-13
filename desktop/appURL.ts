@@ -6,7 +6,6 @@ export const productionAppURL = 'https://qivo.io/app'
  * the app's organization export links point. */
 export const productionExportOrigin = 'https://api.qivo.io'
 
-/** The page a run from source loads without QIVO_DESKTOP_URL: `npm run desktop:dev`'s Vite server. */
 const developmentAppURL = 'http://localhost:5199/app'
 
 const trustedHosts = new Set(['qivo.io', 'www.qivo.io', 'localhost'])

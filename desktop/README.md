@@ -1,5 +1,13 @@
 # Qivo desktop app
 
+**Desktop builds are paused.** The `desktop:compile`, `desktop:dev`,
+`desktop:build`, `desktop:package` and `desktop:package:linux` npm scripts
+stop before building. Running TypeScript with `desktop/tsconfig.build.json`
+checks the desktop entry points without writing files.
+The **Desktop test build** workflow is disabled.
+Its [definition](../.github/disabled-workflows/desktop-test-build.yml) is
+kept outside the active workflows directory.
+
 This folder contains the Electron shell for Qivo on Windows and Linux. The
 shell keeps the Qivo web client in a sandboxed Chromium renderer and exposes only the native features
 that the client needs:
@@ -151,13 +159,19 @@ instead of hiding it.
 
 ## Development
 
-Install the small desktop runtime dependency set once:
+Install the desktop dependencies for strict type checks and unit tests:
 
 ```sh
 npm run desktop:install
 ```
 
-Start the Vite app and Electron shell together:
+During the pause, Vitest excludes the [packaging tests](electron-builder.test.ts)
+and [Electron downloader tests](../scripts/electron-download.test.mjs).
+The other desktop tests still run.
+
+### Running from source (paused)
+
+When builds resume, start the Vite app and Electron shell together:
 
 ```sh
 npm run desktop:dev
@@ -178,10 +192,11 @@ A packaged build ignores `QIVO_DESKTOP_URL` and always loads
 
 ## Packaging and updates
 
-Compile the desktop process and create an unsigned x64 NSIS installer on
-Windows. The
-installer loads the hosted Qivo web app so authentication and Convex origins
-remain the same as in a browser:
+The Windows and Linux instructions below apply once desktop builds resume.
+
+On Windows, compile the desktop process and create an unsigned x64 NSIS
+installer. The installer loads the hosted Qivo web app so authentication
+and Convex origins remain the same as in a browser:
 
 ```sh
 npm run desktop:package
@@ -382,8 +397,8 @@ for a path with glob characters, which fails. electron-builder writes
 `statFile()`, which use no glob. Only `@electron/universal` calls
 `createPackage()`, for a macOS universal build, and electron-builder loads
 `electron-winstaller` only for the Squirrel.Windows target. Qivo makes
-neither. A test in [electron-builder.test.ts](electron-builder.test.ts)
-fails while the override is in place and the build configuration has a
+neither. While the override is in place, the paused
+[packaging test](electron-builder.test.ts) rejects a configuration with a
 `mac` or `mas` section or a Windows target other than NSIS. Remove the
 override and that test once electron-builder asks for `@electron/asar` 4
 and no longer installs `electron-winstaller`, as the electron-builder 27
@@ -423,13 +438,13 @@ This affects build tooling, not the installed desktop runtime.
 
 ## Test builds and release plan
 
-Desktop installers are not published yet. Run **Desktop test build** in GitHub
-Actions with a branch, tag or commit SHA (full or short) to get Windows and
-Linux installers as workflow artifacts, kept for 7 days. The workflow never
-creates or changes a GitHub Release and sets no update feed, so test installs
-never update themselves. The installers are unsigned, so Windows SmartScreen
-warns about them. The workflow can build any ref, including code that is not
-reviewed, so it must never receive signing credentials. The Linux job uses
+Desktop installers are not published yet. The **Desktop test build** workflow
+in GitHub Actions is disabled. When enabled, it accepts a branch, tag or commit
+SHA (full or short) and keeps Windows and Linux installers as workflow
+artifacts for 7 days. It never creates or changes a GitHub Release and sets
+no update feed, so test installs never update themselves. Windows SmartScreen
+warns about the unsigned installers. The workflow can build any ref, including
+unreviewed code, so it must never receive signing credentials. The Linux job uses
 Ubuntu 24.04 to keep the glibc baseline portable; the resulting Debian package
 is suitable for Ubuntu 26.04.
 

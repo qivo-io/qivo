@@ -49,6 +49,8 @@ export default defineConfig({
       '.local/**',
       '**/.claude/**',
       'dev-temp/**',
+      'desktop/electron-builder.test.ts',
+      'scripts/electron-download.test.mjs',
     ],
     projects: [
       {

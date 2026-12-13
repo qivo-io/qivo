@@ -168,7 +168,7 @@ describe('website build', () => {
       const icons = [...html.matchAll(/<link\b[^>]*\brel="icon"[^>]*>/g)].map(
         ([tag]) => /\bhref="([^"]*)"/.exec(tag)?.[1],
       )
-      expect(icons, name).toEqual(['/favicon.svg?v=2'])
+      expect(icons, name).toEqual(['/favicon.svg?v=3'])
     }
   })
 

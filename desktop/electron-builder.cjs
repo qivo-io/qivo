@@ -1,4 +1,6 @@
 // @ts-check
+require('../scripts/desktop-build-paused.cjs')
+
 const fs = require('node:fs')
 const path = require('node:path')
 // Read app-update.yml with the js-yaml copy electron-updater itself loads, and
