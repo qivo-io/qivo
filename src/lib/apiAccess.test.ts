@@ -87,10 +87,10 @@ describe('API access labels', () => {
     const paid: ApiUsagePeriod = { key: 'p', kind: 'paid', start: '', end: '', current: true }
     const summary = { calls: 1, included_calls: 175_000, plan, waived: false }
     expect(planLine(summary, paid)).toBe(
-      '25,000 calls per seat, shared by the organization. Each started 25,000 above that costs US $1.',
+      '25,000 calls per seat, shared by the organization. Each started 25,000 above that costs $1.',
     )
     expect(planLine({ ...summary, plan: { ...plan, api_block_price_cents: 150 } }, paid)).toMatch(
-      /costs US \$1\.50\.$/,
+      /costs \$1\.50\.$/,
     )
     expect(planLine({ ...summary, waived: true }, { ...paid, kind: 'month' })).toBe(
       '25,000 calls per seat, shared by the organization. Calls are not charged without a paid period.',

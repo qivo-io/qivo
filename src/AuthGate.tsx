@@ -44,7 +44,7 @@ import { Icon } from './components/qivo'
 import { Wordmark } from './components/Wordmark'
 import { authClient, signOut as authSignOut, handleOAuthReturn, signOutIfHeld } from './lib/auth'
 import { NO_QUERY, refusesSession, withinRequestBudget } from './lib/authSession'
-import { billingError, billingMoney } from './lib/billingDisplay'
+import { billingError, billingUserPrice } from './lib/billingDisplay'
 import { noteCheckoutFailure, noteCheckoutReturn } from './lib/checkoutLanding'
 import { convex } from './lib/convex'
 import { overLimit } from './lib/fieldLimits'
@@ -1401,9 +1401,8 @@ export function AuthGate() {
         )}
         {create === 'now' && price && (
           <p data-org-price className="[margin-bottom:24px] text-sm leading-normal text-text-2">
-            {billingMoney(price.seat_price_cents, price.currency)} per active user per month, with a{' '}
-            {price.minimum_seats}-user minimum. Pay by card through Polar. Applicable taxes are
-            shown at checkout.
+            {billingUserPrice(price)}, with a {price.minimum_seats}-user minimum. Pay by card
+            through Polar. Applicable taxes are shown at checkout.
           </p>
         )}
         {error && (

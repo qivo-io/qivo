@@ -105,7 +105,7 @@ describe('Edit invite', () => {
 })
 
 describe('New organization', () => {
-  it('holds back an app update once a plan other than the default one is chosen', async () => {
+  it('shows the default plan price and holds back an app update when another plan is chosen', async () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -125,6 +125,9 @@ describe('New organization', () => {
     await act(async () => {})
     const plan = field('Billing plan')
     expect(plan.value).toBe('plan-a')
+    expect(plan.querySelector('option:checked')?.textContent).toBe(
+      'plan-a, $12 per user/month, 1-user minimum',
+    )
     expect(isUpdateBlocked()).toBe(false)
     await act(async () => {
       plan.value = 'plan-b'

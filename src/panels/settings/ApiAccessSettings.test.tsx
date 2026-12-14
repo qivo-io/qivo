@@ -397,7 +397,7 @@ describe('the API access page', () => {
       '43,230 of 175,000 included API calls',
     )
     expect(find('[data-api-access-summary]').textContent).toContain(
-      '25,000 calls per seat, shared by the organization. Each started 25,000 above that costs US $1.',
+      '25,000 calls per seat, shared by the organization. Each started 25,000 above that costs $1.',
     )
     // every state, so the rows that no longer work show too
     await chooseState('All')

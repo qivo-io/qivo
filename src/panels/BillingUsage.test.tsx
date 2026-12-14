@@ -191,7 +191,7 @@ describe('current storage', () => {
       '6.40 GB average over this period’s 31 days.',
     )
     expect(container.textContent).toContain(
-      'Extra storage charge recorded this period: US $2, based on this period’s average storage.',
+      'Extra storage charge recorded this period: $2, based on this period’s average storage.',
     )
     await render(
       { ...DAILY, storage_average: { ...recorded, bytes: null, measured: 0 } },

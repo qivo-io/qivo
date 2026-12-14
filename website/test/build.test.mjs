@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { JSDOM } from 'jsdom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ASSETS, buildSite, ROOT, verifyOutput } from '../scripts/build.mjs'
 
@@ -88,6 +89,14 @@ describe('website build', () => {
     const sitemap = readFileSync(join(outDir, 'sitemap.xml'), 'utf8')
     for (const path of ['/pricing/', '/terms/', '/privacy/'])
       expect(sitemap).toContain(`<loc>https://qivo.io${path}</loc>`)
+  })
+
+  it('quotes the same monthly price on the pricing page and in its description', () => {
+    const pricing = JSDOM.fragment(defaultSite().get('pricing/index.html'))
+    expect(pricing.querySelector('.amt')?.textContent).toBe('$1 per user/month')
+    expect(pricing.querySelector('meta[name="description"]')?.content).toMatch(
+      /^\$1 per user\/month, five-user minimum\./,
+    )
   })
 
   // The homepage writes its footer by hand, apart from the generated pages.

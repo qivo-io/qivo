@@ -12,7 +12,12 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { BILLING_STATUS_LABELS, billingDate, billingMoney } from '@/lib/billingDisplay'
+import {
+  BILLING_STATUS_LABELS,
+  billingDate,
+  billingMoney,
+  billingUserPrice,
+} from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { limitSentence } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -93,8 +98,7 @@ export function BillingOverview({
           </p>
           {plan && (
             <FieldHint>
-              {billingMoney(plan.seat_price_cents, plan.currency)} per active user per month, with a{' '}
-              {plan.minimum_seats}-user minimum.{' '}
+              {billingUserPrice(plan)}, with a {plan.minimum_seats}-user minimum.{' '}
               {billing.plan_assigned
                 ? 'Your organization keeps these plan terms when new customer pricing changes.'
                 : 'The available plan will be assigned when your subscription is set up.'}

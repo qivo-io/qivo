@@ -762,7 +762,7 @@ describe('creating an organization', () => {
     await render()
     await vi.waitFor(() => expect(buttonNamed('Continue to payment')).toBeDefined())
     expect(priceLine()).toBe(
-      'US $1 per active user per month, with a 5-user minimum. Pay by card through Polar. Applicable taxes are shown at checkout.',
+      '$1 per user/month, with a 5-user minimum. Pay by card through Polar. Applicable taxes are shown at checkout.',
     )
     stubLocation()
     // the page's address as the browser leaves it, which Back loads anew
