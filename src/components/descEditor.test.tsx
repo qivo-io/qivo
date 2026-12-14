@@ -200,6 +200,13 @@ it('starts at the nested checklist item when clicking beside its checkbox', asyn
   expect(editorRef.current!.getText()).toBe('- Parent\n  - [ ] First Child\n  - [ ] Next')
 })
 
+it('types in the checklist label when the gap beside the checkbox hits the row', async () => {
+  const text = '- [ ] Review\n\nLater'
+  const editor = await editAt(text, 'li', (row) => [row, 0])
+  await act(async () => typeText(editor, 'First '))
+  expect(editorRef.current!.getText()).toBe('- [ ] First Review\n\nLater')
+})
+
 it('keeps the clicked paragraph after a space formatted as inline code', async () => {
   const editor = await editAt('` `\n\nAlpha\n\nBeta', 'p:nth-child(2)', (p) => [p.firstChild!, 2])
   await act(async () => typeText(editor, '-'))

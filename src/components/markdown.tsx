@@ -50,7 +50,8 @@ function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element):
     target.closest('.mention') ??
     hitElement?.closest('.mention, .mdimgwrap') ??
     hitElement?.closest('.mdimgph')
-  const label = hitElement?.closest('input[type="checkbox"]')?.parentElement?.querySelector('p')
+  const row = hitElement?.matches('input[type="checkbox"]') ? hitElement.parentElement : hitElement
+  const label = row?.matches('li[data-type="taskItem"]') && row.querySelector('p')
   if (!target.hasChildNodes() && target.matches(TEXT_BLOCK)) {
     hit = target
     within = 0
