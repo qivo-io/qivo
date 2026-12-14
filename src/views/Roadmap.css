@@ -1,3 +1,9 @@
+[data-roadmap-panel] > [data-scroll] {
+  /* Without a shared layer, Chrome can round the same guide to different
+     pixels in sticky headings and tasks with content-visibility: auto. */
+  will-change: transform;
+}
+
 .roadmap-view [data-roadmap-task-top] {
   /* Titles remain available to Tab and Find; full controls hydrate once near
      the viewport. Intrinsic height preserves offscreen row geometry. */
