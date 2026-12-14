@@ -330,8 +330,29 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
     &.roadmap-bar,
     &[data-edge-filled="true"] .roadmap-week-count {
       --bar-radius: 7px;
+    }
+    & > :is(.roadmap-bar-past, .roadmap-bar-now),
+    &[data-bar-tail],
+    &[data-edge-filled="true"] .roadmap-week-count {
+      border: 0;
       outline: 1px solid var(--roadmap-bar-outline);
       outline-offset: 1px;
+    }
+    & > .roadmap-bar-past,
+    &[data-bar-paint="past"] .roadmap-week-count {
+      outline-color: var(--roadmap-bar-past-rim);
+    }
+    & > .roadmap-bar-past[data-split] {
+      clip-path: inset(-2px 0 -2px -2px);
+    }
+    & > .roadmap-bar-now[data-split] {
+      clip-path: inset(-2px -2px -2px 0);
+    }
+    &[data-bar-tail]:has(> [data-plain]) {
+      outline: 1px dashed var(--bar-rim);
+    }
+    & > .roadmap-bar-run {
+      border: 0;
     }
     &[data-edge-filled="true"] .roadmap-week-count {
       box-shadow:
@@ -342,7 +363,6 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
     & > .roadmap-bar-run:not([data-plain]),
     &[data-edge-filled="true"]:not([data-bar-paint="past"]) .roadmap-week-count {
       --bar-fill: var(--bar-gradient), var(--background);
-      border: 0;
     }
     & > .roadmap-bar-stripes {
       background: var(--roadmap-bar-forecast), var(--bar-gradient), var(--background);
