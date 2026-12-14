@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { getFunctionName } from 'convex/server'
+import { type FunctionReturnType, getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import type { BillingDetails, BillingPlan } from '../../../convex/lib/billingTypes'
+import { billingDate } from '@/lib/billingDisplay'
+import type { api } from '../../../convex/_generated/api'
+import type { BillingPlan } from '../../../convex/lib/billingTypes'
 import { endClosing, playClosingAnimations } from '../../lib/closingAnimation.setup'
 import { OrgBilling } from './OrgBilling'
 
@@ -12,9 +14,11 @@ import { OrgBilling } from './OrgBilling'
    questions. Each closes as its write starts, and the write disables its
    button. The writes are answered by hand. */
 
+type Summary = FunctionReturnType<typeof api.adminBilling.orgBilling>
 const server = vi.hoisted(() => ({
   assigned: null as string | null,
   until: null as string | null,
+  overrides: {} as Partial<Summary>,
   writes: [] as (() => void)[],
 }))
 const plan = (id: string, name: string): BillingPlan => ({
@@ -35,7 +39,7 @@ const plan = (id: string, name: string): BillingPlan => ({
 const PLANS = [plan('team-2025', 'Team 2025'), plan('team-2026', 'Team 2026')]
 /** The organization's billing as the server reads it now, on the default
     plan until one is assigned. */
-const summary = (): BillingDetails => ({
+const summary = (): Summary => ({
   enabled: true,
   configured: true,
   plan: PLANS.find((p) => p.id === (server.assigned ?? 'team-2025')) ?? null,
@@ -63,6 +67,7 @@ const summary = (): BillingDetails => ({
   deletion: null,
   sync_pending: false,
   sync_error: null,
+  ...server.overrides,
 })
 vi.mock('@/lib/convex', () => ({
   convex: {
@@ -91,7 +96,7 @@ vi.mock('../convex', () => ({
 let container: HTMLDivElement
 let root: Root
 
-beforeEach(async () => {
+beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   playClosingAnimations()
   server.assigned = null
@@ -100,6 +105,10 @@ beforeEach(async () => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
+})
+
+async function renderBilling(overrides: Partial<Summary> = {}) {
+  server.overrides = overrides
   await act(async () =>
     root.render(
       <TooltipProvider>
@@ -107,7 +116,7 @@ beforeEach(async () => {
       </TooltipProvider>,
     ),
   )
-})
+}
 
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -137,7 +146,85 @@ async function confirm(trigger: HTMLButtonElement, action: string) {
 /** Lands the oldest write, which the summary's reload then shows. */
 const land = () => act(async () => server.writes.shift()?.())
 
+describe('complimentary access', () => {
+  it('shows the local checkout expiry and the need for Polar confirmation before a grant', async () => {
+    const expiry = new Date(2026, 8, 20, 13, 30)
+    await renderBilling({
+      can_assign_plan: false,
+      can_grant_complimentary: false,
+      grant_block: { reason: 'checkout', expires_at: expiry.toISOString() },
+    })
+    expect(grant()?.disabled).toBe(true)
+    const text = grant()?.closest('fieldset')?.textContent
+    const date = billingDate(expiry.getTime())
+    expect(text).toContain(`Checkout expiry: ${date} at 13:30 (local time)`)
+    expect(text).toContain(
+      'Qivo needs Polar to confirm that checkout ended without a subscription.',
+    )
+    expect(text).toContain('Reopen this organization to check again.')
+    expect(text).toContain('review the checkout in Polar')
+  })
+
+  it('explains why a replacement checkout expiring will not enable a grant', async () => {
+    await renderBilling({
+      can_assign_plan: false,
+      can_grant_complimentary: false,
+      status: 'canceled',
+      grant_block: {
+        reason: 'subscription',
+        expires_at: new Date(2026, 8, 21, 14, 5).toISOString(),
+      },
+    })
+    const text = grant()?.closest('fieldset')?.textContent
+    expect(text).toContain('14:05 (local time)')
+    expect(text).toContain('already subscribed')
+    expect(text).toContain('even after checkout expires')
+    expect(grant()?.disabled).toBe(true)
+  })
+
+  it('does not use the payment deadline as a missing checkout expiry', async () => {
+    await renderBilling({
+      can_assign_plan: false,
+      can_grant_complimentary: false,
+      checkout_due_at: '2026-09-23T12:00:00.000Z',
+      grant_block: { reason: 'checkout', expires_at: null },
+    })
+    const text = grant()?.closest('fieldset')?.textContent
+    expect(text).toContain('Checkout is pending.')
+    expect(text).not.toContain('Checkout expiry')
+  })
+
+  it.each([
+    ['preparing', 'Checkout is being prepared.'],
+    ['subscription', 'This organization has already subscribed through Polar.'],
+  ] as const)('explains a %s block without a customer portal', async (reason, hint) => {
+    await renderBilling({
+      can_assign_plan: false,
+      can_grant_complimentary: false,
+      grant_block: { reason },
+    })
+    expect(grant()?.disabled).toBe(true)
+    expect(grant()?.closest('fieldset')?.textContent).toContain(hint)
+  })
+
+  it('does not warn about a subscription when a customer portal alone is available', async () => {
+    await renderBilling({ portal_available: true })
+    expect(grant()?.disabled).toBe(false)
+    expect(grant()?.closest('fieldset')?.textContent).not.toMatch(/subscription|already subscribed/)
+  })
+
+  it('asks for a plan when none is assigned and there is no default', async () => {
+    await renderBilling({ plan: null, can_grant_complimentary: false })
+    expect(grant()?.disabled).toBe(true)
+    expect(grant()?.closest('fieldset')?.textContent).toContain(
+      'Assign a plan before granting complimentary access.',
+    )
+  })
+})
+
 describe('the billing questions', () => {
+  beforeEach(() => renderBilling())
+
   it('gives focus to the assigned plan line once the assignment keeps Assign plan disabled', async () => {
     const assign = button('Assign plan')
     await confirm(assign, 'Assign plan')

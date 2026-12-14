@@ -334,6 +334,66 @@ describe('billing recovery', () => {
     }
   })
 
+  it('shows only the operator why checkout still blocks a grant after its expiry', async () => {
+    const { t, f, sub, operator } = await fixture()
+    const args = { org_id: f.org.id }
+    await t.run((ctx) =>
+      ctx.db.patch(sub._id, {
+        checkout_id: uuid(),
+        checkout_url: 'https://sandbox.polar.sh/checkout/ended',
+        checkout_expires_at: EXPIRED,
+      }),
+    )
+    const customer = await as(t, f.admin).query(api.billing.details, args)
+    expect(customer).not.toHaveProperty('grant_block')
+    expect(customer).not.toHaveProperty('checkout_expires_at')
+    expect(await operator.query(api.adminBilling.orgBilling, args)).toEqual({
+      ...customer,
+      grant_block: { reason: 'checkout', expires_at: EXPIRED },
+    })
+  })
+
+  it('keeps the subscription restriction and shows the replacement checkout expiry', async () => {
+    const { t, f, sub, operator } = await fixture()
+    await t.run((ctx) =>
+      ctx.db.patch(sub._id, {
+        status: 'canceled',
+        polar_subscription_id: uuid(),
+        checkout_id: uuid(),
+        checkout_expires_at: FUTURE,
+      }),
+    )
+    expect(await operator.query(api.adminBilling.orgBilling, { org_id: f.org.id })).toMatchObject({
+      can_grant_complimentary: false,
+      grant_block: { reason: 'subscription', expires_at: FUTURE },
+    })
+  })
+
+  it('distinguishes checkout preparation from a subscription without a customer portal', async () => {
+    const { t, f, sub, operator } = await fixture()
+    const read = () => operator.query(api.adminBilling.orgBilling, { org_id: f.org.id })
+    await t.run((ctx) =>
+      ctx.db.patch(sub._id, { checkout_lock: uuid(), checkout_lock_until: FUTURE }),
+    )
+    expect(await read()).toMatchObject({
+      can_grant_complimentary: false,
+      grant_block: { reason: 'preparing' },
+    })
+    await t.run((ctx) =>
+      ctx.db.patch(sub._id, {
+        checkout_lock: undefined,
+        checkout_lock_until: undefined,
+        polar_subscription_id: uuid(),
+        status: 'active',
+      }),
+    )
+    expect(await read()).toMatchObject({
+      can_grant_complimentary: false,
+      portal_available: false,
+      grant_block: { reason: 'subscription' },
+    })
+  })
+
   it('allows a free grant only after provider verification clears the same ended checkout', async () => {
     const { t, f, sub, operator } = await fixture()
     const checkoutId = uuid()
