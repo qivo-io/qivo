@@ -349,7 +349,7 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
       clip-path: inset(-2px -2px -2px 0);
     }
     &[data-bar-tail]:has(> [data-plain]) {
-      outline: 1px dashed var(--bar-rim);
+      outline-style: dashed;
     }
     & > .roadmap-bar-run {
       border: 0;

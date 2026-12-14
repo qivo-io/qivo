@@ -293,7 +293,6 @@
   /* A loose card is transparent on the lane's panel fill. */
   --board-subtask-fill: var(--workspace-panel);
   --roadmap-bar-todo: #8e9ae4b8;
-  --roadmap-bar-todo-rim: color-mix(in oklab, var(--roadmap-bar-todo) 70%, white);
   --task-fill-sheen: linear-gradient(to bottom, #fff9dd19, transparent 40%, #20122a11);
   --task-fill-todo:
     var(--task-fill-sheen),
