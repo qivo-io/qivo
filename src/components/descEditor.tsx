@@ -1113,7 +1113,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       n = n.parentElement
     }
     if (!n) return
-    const over = box.getBoundingClientRect().bottom - n.getBoundingClientRect().bottom
+    const field = box.getBoundingClientRect()
+    const pane = n.getBoundingClientRect()
+    if (field.height > pane.height) return
+    const over = field.bottom - pane.bottom
     if (over > 0) n.scrollBy(0, over / appScale() + 8)
   }
   const keepFloorRef = useRef(keepFloorInView)
@@ -1541,10 +1544,20 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   }
 
   const preventDrop = uploading ? (event: React.DragEvent) => event.preventDefault() : undefined
+  const openingClick = useRef(initialCaret !== undefined)
+  const ignoreOpeningRepeat = (event: React.MouseEvent) => {
+    if (event.detail <= 1) openingClick.current = false
+    if (!openingClick.current) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
   return (
     <div
       ref={wrapRef}
       className="mdwrap"
+      onMouseDownCapture={ignoreOpeningRepeat}
+      onClickCapture={ignoreOpeningRepeat}
+      onDoubleClickCapture={ignoreOpeningRepeat}
       onBlur={onFocusOut}
       onKeyDown={onKeyDown}
       onDragOver={preventDrop}

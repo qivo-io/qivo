@@ -312,6 +312,26 @@ describe('comment drafts in the task window', { timeout: 20_000 }, () => {
     expect(window.showToast).not.toHaveBeenCalled()
   })
 
+  it('leaves a double-clicked comment unchanged when the toolbar appears under the pointer', async () => {
+    await load()
+    await open()
+    await act(async () => deliver({ comments: range(1, 2), earlier: false }))
+    const row = document.querySelector<HTMLElement>('[data-comment]')!
+    await act(async () => row.querySelector('p')!.click())
+    const editor = await editorOf('Edit comment')
+    const quote = row.querySelector<HTMLButtonElement>('[aria-label="Quote"]')!
+    const press = async (detail: number) => {
+      await act(async () => {
+        for (const type of ['mousedown', 'mouseup', 'click'])
+          quote.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail }))
+      })
+    }
+    await press(2)
+    expect(editor.getHTML()).toBe('<p>Check 1</p>')
+    await press(1)
+    expect(editor.getHTML()).toBe('<blockquote><p>Check 1</p></blockquote>')
+  })
+
   it('keeps an edit open with its text when the server refuses it', async () => {
     await load()
     await open()
