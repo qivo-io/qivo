@@ -455,6 +455,20 @@ const expectFocusedText = (label: string, text: string) =>
     const focused = document.querySelector(`[role="textbox"][aria-label="${label}"]:focus`)
     expect(focused?.textContent).toBe(text)
   })
+async function focusControl(control: HTMLElement | null) {
+  if (!control) throw new Error('nothing to focus')
+  await act(async () => control.focus())
+  await nextFrame()
+  expect(document.activeElement).toBe(control)
+}
+async function expectTaskFocus(title: string) {
+  await nextFrame()
+  const taskWindow = dialog()
+  expect(taskWindow?.querySelector('[data-task-title]')?.textContent).toBe(title)
+  const focused = taskWindow?.querySelector<HTMLElement>(':focus:not(:disabled)')
+  expect(focused?.tabIndex ?? -1).toBeGreaterThanOrEqual(0)
+}
+const parentCrumb = () => document.querySelector<HTMLAnchorElement>('a[data-task-crumb-parent]')
 /* The window's relation controls. */
 const relationButtons = () =>
   ['Set parent', 'Add subtask', 'Link task'].map((label) =>
@@ -943,6 +957,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
       '[data-section="subtasks"] [data-related-task="QN-42"] .task-related-remove',
     )
     expect(remove?.disabled).toBe(false)
+    await focusControl(remove)
     await click(remove)
     expect(sentArgs('issues:update').at(-1)).toEqual({
       org_id: org,
@@ -953,6 +968,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(
       document.querySelector('[data-section="subtasks"] [data-related-task="QN-42"]'),
     ).toBeNull()
+    await expectTaskFocus('Tune the antenna')
     // Link task links a task the picker offered, in the stored form
     await click(document.querySelector('[aria-label="Link task"]'))
     await nextFrame()
@@ -1395,12 +1411,50 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     )
   })
 
+  it('links a new parent by its UUID until the server confirms its number', async () => {
+    await load()
+    const held = holdRelations()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    await click(document.querySelector('[aria-label="Set parent"]'))
+    await nextFrame()
+    await held.at(-1)?.answer(pickerBatch([]))
+    const search = document.querySelector<HTMLInputElement>('[data-relation-picker] input')
+    if (!search) throw new Error('no picker search')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await typeInto(search, 'Build the mast')
+      act(() => {
+        vi.runOnlyPendingTimers()
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    await held.at(-1)?.answer(pickerBatch([]))
+    let confirm!: (num: number) => void
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          confirm = (num) => resolve({ parent_num: num })
+        }),
+    )
+    await click(document.querySelector('[data-picker-create]'))
+    const uuid = sentArgs('issues:createParent').at(-1)?.parent_id
+    expect(uuid).toBeTypeOf('string')
+    expect(parentCrumb()?.textContent).toBe('Build the mast')
+    expect(parentCrumb()?.getAttribute('href')).toBe(`/app/testbed/tasks/${uuid}`)
+    await act(async () => confirm(62))
+    expect(parentCrumb()?.getAttribute('href')).toBe('/app/testbed/tasks/qn-62')
+  })
+
   it("opens a subtask's parent from its title after the project and sub-project in Task location", async () => {
     await load()
     const kid = task(FAR_KID, 42, { title: 'Mount the antenna', parent_id: FAR })
     await openWindow(await noteTask(kid))
     await answer('taskWindow:task', okAnswer(kid, { parent: short(far(), true) }))
-    const links = () => [...document.querySelectorAll('nav[aria-label="Task location"] a[href]')]
+    const links = () => [
+      ...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Task location"] a[href]'),
+    ]
     expect(links().map((link) => link.textContent)).toEqual(['Plan', 'Work', 'Tune the antenna'])
     expect(links()[2].getAttribute('href')).toBe('/app/testbed/tasks/qn-40')
     expect(buttonNamed('Plan on roadmap')?.disabled).toBe(false)
@@ -1408,6 +1462,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     const changeParent = document.querySelector<HTMLButtonElement>('[aria-label="Change parent"]')
     expect(changeParent?.disabled).toBe(false)
     expect(document.querySelector('[data-section="subtasks"]')).toBeNull()
+    await focusControl(links()[2])
     await click(links()[2])
     expect(one('taskWindow:task').args).toEqual({ org_id: snap.orgs[0].id, ref: FAR })
     await answer(
@@ -1417,9 +1472,32 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
         subtasks: { rows: [short(kid)], complete: true },
       }),
     )
-    expect(document.querySelector('[data-task-title]')?.textContent).toBe('Tune the antenna')
+    await expectTaskFocus('Tune the antenna')
     expect(links().map((link) => link.textContent)).toEqual(['Plan', 'Work'])
   })
+
+  it.each(['Remove parent', 'a remote edit'])(
+    'keeps focus in the subtask when %s detaches it',
+    async (action) => {
+      await load()
+      const kid = task(FAR_KID, 42, { title: 'Mount the antenna' })
+      await openWindow(await noteTask(kid))
+      await answer(
+        'taskWindow:task',
+        okAnswer({ ...kid, parent_id: FAR }, { parent: short(far(), true) }),
+      )
+      if (action === 'Remove parent') {
+        const remove = document.querySelector<HTMLButtonElement>('[aria-label="Remove parent"]')
+        await focusControl(remove)
+        await click(remove)
+      } else {
+        await focusControl(parentCrumb())
+        await answer('taskWindow:task', okAnswer(kid))
+      }
+      expect(parentCrumb()).toBeNull()
+      await expectTaskFocus('Mount the antenna')
+    },
+  )
 
   it('keeps the read and the view when a phone switches from Details back to Activity', async () => {
     viewport(true)

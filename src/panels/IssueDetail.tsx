@@ -2402,6 +2402,15 @@ function IssueDetail({
   // close, so they return focus to the button that opened that menu.
   const taskActionsButton = () =>
     frameRef.current?.querySelector<HTMLElement>('[aria-label="Task actions"]') ?? null
+  // The Inbox remounts its pane for each task. A floating window keeps the
+  // same frame through the loading note and owns its initial focus below.
+  const lastReadyTask = useRefID(embedded ? null : taskKey)
+  useLayoutEffectID(() => {
+    if (!it || focus || lastReadyTask.current === taskKey) return
+    lastReadyTask.current = taskKey
+    if (!mobile && modalActive && document.activeElement === document.body)
+      restoreFocus(taskActionsButton())
+  })
   // An open window is modal, except as the desktop Inbox's embedded pane: it
   // takes focus, keeps Tab inside, makes the page behind inert, which also
   // hides it from assistive technology, and returns focus when it closes.
@@ -2571,7 +2580,7 @@ function IssueDetail({
     if (active && active !== document.body && active !== frame.querySelector('[role="dialog"]'))
       return
     frame.querySelector<HTMLElement>('[data-mobile-task-back]')?.focus({ preventScroll: true })
-  }, [backShown])
+  }, [backShown, taskKey])
   const reduceMotion =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -2593,7 +2602,10 @@ function IssueDetail({
   const prog = totals?.progress
   // the Parent row, the answer's
   const parentRow = detail?.parent ?? null
-  const parentRef = parentRow ? P.openTask(parentRow.uuid, parentRow.org, parentRow.num) : null
+  const parentPending = parentRow && P.createOnItsWay(parentRow.uuid)
+  const parentRef = parentRow
+    ? P.openTask(parentRow.uuid, parentRow.org, parentPending ? null : parentRow.num)
+    : null
   const meta = it ? P.metaOf(it.project) : null
   // a project crumb opens the Board at once through the
   // lists' open rule (components/projectNavRows.tsx)
@@ -2763,15 +2775,37 @@ function IssueDetail({
   if (!showParent && parentAnchor) setParentAnchor(null)
   if (!showSubtasks && subAnchor) setSubAnchor(null)
   const changedTask = shownIssue.current !== taskKey
-  const focusRemainingRelation = () => {
-    if (changedTask || !showsSections || parentAnchor || subAnchor) return null
-    return (
-      (parentSecRef.current ?? subSecRef.current)?.querySelector<HTMLElement>('button:enabled') ??
-      taskActionsButton()
-    )
+  const relationAction = (section: HTMLElement | null) => {
+    if (changedTask || !showsSections || focus || !modalActive || parentAnchor || subAnchor)
+      return null
+    const button = section?.querySelector<HTMLElement>('button:enabled')
+    if (button && !lastInputWasPointer()) button.scrollIntoView?.({ block: 'nearest' })
+    return button ?? taskActionsButton()
   }
+  const focusRemainingRelation = () => relationAction(parentSecRef.current ?? subSecRef.current)
   useFocusWhenGone(showParent, focusRemainingRelation)
   useFocusWhenGone(showSubtasks, focusRemainingRelation)
+  const focusedRow = useRefID<{ button: HTMLElement; section: HTMLElement } | null>(null)
+  const rowFocus = {
+    onFocus(e: React.FocusEvent<HTMLElement>) {
+      focusedRow.current = { button: e.target, section: e.currentTarget }
+    },
+    onBlur(e: React.FocusEvent<HTMLElement>) {
+      if (e.relatedTarget) focusedRow.current = null
+    },
+  }
+  useLayoutEffectID(() => {
+    const row = focusedRow.current
+    if (!row || row.button.isConnected) return
+    focusedRow.current = null
+    if (row.section.isConnected && document.activeElement === document.body)
+      restoreFocus(relationAction(row.section))
+  })
+  const focusClose = useRefID<HTMLButtonElement>(null)
+  useFocusWhenGone(!!parentRow, () => {
+    if (changedTask || !active || !modalActive || parentAnchor || subAnchor) return null
+    return focusClose.current ?? taskActionsButton()
+  })
 
   // The caps count the larger of the model's list and the whole section
   // list (P.capInputs), so a list that holds only part disables more and
@@ -3583,7 +3617,11 @@ function IssueDetail({
               <>
                 {meta && <Icon name="chevronRight" size={12} color="var(--text-3)" />}
                 <HoverTooltip
-                  content={`Open parent task ${P.keyOfOpen(parentRef)}: ${parentRow.title}`}
+                  content={
+                    parentPending
+                      ? `Open parent task: ${parentRow.title}`
+                      : `Open parent task ${P.keyOfOpen(parentRef)}: ${parentRow.title}`
+                  }
                 >
                   <a
                     href={issueLink(parentRef)}
@@ -3753,6 +3791,7 @@ function IssueDetail({
         <IssueKey id={it ? it.key : ''} />
       </span>
       <Button
+        ref={focusClose}
         type="button"
         variant="ghost"
         size="icon"
@@ -4728,7 +4767,7 @@ function IssueDetail({
                       )}
 
                       {showParent && (
-                        <section ref={parentSecRef} className="task-section">
+                        <section ref={parentSecRef} className="task-section" {...rowFocus}>
                           <SectionHead icon="parent" label="Parent" inlineAction>
                             <Button
                               type="button"
@@ -4769,6 +4808,7 @@ function IssueDetail({
                         <section
                           ref={subSecRef}
                           className="task-section"
+                          {...rowFocus}
                           data-section="subtasks"
                           data-section-state={sectionMark(subtasks)}
                         >

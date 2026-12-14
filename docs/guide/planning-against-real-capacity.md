@@ -36,7 +36,7 @@ the session open, **Discard** restores the dates as **Cancel** does and goes on,
 Every date is saved as you change it, so closing or reloading Qivo does not
 ask about the session, and the dates stay as they were saved.
 
-A parent task takes its dates from its active subtasks. To change those
+A task with active subtasks takes its dates from them. To change those
 dates, open a subtask and choose **Plan on roadmap**.
 
 The planning panel offers:
