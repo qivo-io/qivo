@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { formatMoney } from '@/lib/billingDisplay'
 import {
   DEFAULT_DEMO_COST_SETTINGS,
   DEMO_CONVEX_PRICING_CHECKED_AT,
@@ -682,22 +683,19 @@ function CostEstimate({ report }: { report: DemoMetricsReport }) {
   }
   const change = (field: keyof DemoCostSettings, value: string) =>
     save({ ...settings, [field]: value })
-  const money = (value: number) =>
-    new Intl.NumberFormat(undefined, {
-      style: 'currency',
-      currency: settings.currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 4,
-    }).format(value)
+  const money = (value: number, currency = settings.currency) =>
+    formatMoney(value, currency, { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+  const rates = DEFAULT_DEMO_COST_SETTINGS
+  const databaseRate = money(Number(rates.databasePrice), rates.currency)
+  const fileRate = money(Number(rates.filePrice), rates.currency)
   return (
     <Card className="gap-5 p-5 shadow-card sm:p-6">
       <div>
         <h2 className="text-md font-semibold">Estimated monthly cost</h2>
         <p className="mt-2 text-sm text-text-2">
           A full month of storage at the average usage measured so far this month. Default prices
-          use Convex Professional rates for Europe: USD {DEFAULT_DEMO_COST_SETTINGS.databasePrice} /
-          GB for database storage and USD {DEFAULT_DEMO_COST_SETTINGS.filePrice} / GB for files per
-          month. You can adjust them below.
+          use Convex Professional rates for Europe: {databaseRate} / GB for database storage and{' '}
+          {fileRate} / GB for files per month. You can adjust them below.
         </p>
         <p className="mt-2 text-xs text-text-2">
           <a

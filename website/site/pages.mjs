@@ -91,10 +91,10 @@ or an AI agent. A guest with an active membership in their own Qivo
 organization adds no user charge to yours.</p>
 
 <div class="plan">
-  <p class="amt"><b>$1</b><span>per user, per month</span></p>
+  <p class="amt"><b>US&nbsp;$1</b><span>per user, per month</span></p>
   <p style="margin:0;color:var(--text-3);font-size:14.5px">Billed on the number of
   active users at monthly renewal, including pending invitations. Minimum
-  5 users, so $5 a month before applicable taxes.</p>
+  5 users, so US $5 a month before applicable taxes.</p>
   <ul>
     <li>Unlimited projects, sub-projects and tasks</li>
     <li>Every feature, with no higher tier</li>
@@ -116,8 +116,8 @@ never a fraction of something. <strong>Both allowances are pooled</strong>.</p>
 <div class="scroller"><table class="meter">
 <thead><tr><th>Meter</th><th>Included</th><th>After that</th></tr></thead>
 <tbody>
-<tr><td>Attachment storage</td><td>5&nbsp;GB, or 1&nbsp;GB × users if larger, pooled organization-wide</td><td>$1 per extra started GB</td></tr>
-<tr><td>API and MCP calls</td><td>25,000 × users, pooled organization-wide</td><td>$1 per extra started 25,000</td></tr>
+<tr><td>Attachment storage</td><td>5&nbsp;GB, or 1&nbsp;GB × users if larger, pooled organization-wide</td><td>US $1 per extra started GB</td></tr>
+<tr><td>API and MCP calls</td><td>25,000 × users, pooled organization-wide</td><td>US $1 per extra started 25,000</td></tr>
 </tbody>
 </table></div>
 <p style="color:var(--text-3);font-size:14.5px;max-width:680px">Pooled means
@@ -150,9 +150,9 @@ user on your bill while active in your organization.</p></div>
 that person has no active membership in an organization of their own, each
 company counts them while they are active there. We could
 split it, but that would mean two unrelated companies knowing about each
-other, and at $1 the complexity costs more than the case is worth.</p></div>
+other, and at US $1 the complexity costs more than the case is worth.</p></div>
 <div class="card"><h3>Do agents cost extra?</h3><p>No. An agent is a user and
-costs the same $1. An assistant driving Qivo through <em>your own</em> access
+costs the same US $1. An assistant driving Qivo through <em>your own</em> access
 token is you, not a second worker, and costs nothing.</p></div>
 <div class="card"><h3>Why a five-user minimum?</h3><p>It is where the product
 covers its own infrastructure. It also means the price does not have to climb
@@ -169,7 +169,7 @@ organization. No account or card is needed for the demo.</p></div>
     path: '/pricing/',
     title: `Pricing | ${SITE_NAME}`,
     description:
-      '$1 per user per month, five-user minimum. AI agents cost the same as people, a guest with their own organization costs you nothing, and every feature is in the one plan.',
+      'US $1 per user per month, five-user minimum. AI agents cost the same as people, a guest with their own organization costs you nothing, and every feature is in the one plan.',
     body,
   }
 }

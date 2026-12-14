@@ -757,22 +757,12 @@ describe('creating an organization', () => {
   const checkouts = () => backend.calls.filter((c) => c.name === 'billingActions:checkout')
 
   it('with billing on names the price and sends the browser to checkout without opening the workspace', async () => {
-    // the price as a US English browser formats it, whatever this machine's
-    // locale
-    const NumberFormat = Intl.NumberFormat
-    // biome-ignore lint/complexity/useArrowFunction: the code under test calls it with new, which an arrow function cannot take
-    vi.spyOn(Intl, 'NumberFormat').mockImplementation(function (
-      _locales?: string | string[],
-      options?: Intl.NumberFormatOptions,
-    ) {
-      return new NumberFormat('en-US', options)
-    })
     signIn()
     billingOn()
     await render()
     await vi.waitFor(() => expect(buttonNamed('Continue to payment')).toBeDefined())
     expect(priceLine()).toBe(
-      '$1.00 per active user per month, with a 5-user minimum. Pay by card through Polar. Applicable taxes are shown at checkout.',
+      'US $1 per active user per month, with a 5-user minimum. Pay by card through Polar. Applicable taxes are shown at checkout.',
     )
     stubLocation()
     // the page's address as the browser leaves it, which Back loads anew

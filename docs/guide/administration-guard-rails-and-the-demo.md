@@ -336,7 +336,7 @@ try to delete a team, the app says the organization is read-only and does not
 ask about the tasks.
 
 Each organization keeps its assigned plan version. New plans do not change
-existing prices or allowances. The published plan costs $1 per active billable
+existing prices or allowances. The published plan costs US $1 per active billable
 user per month, with a five-user minimum. People, viewers and agents count,
 including pending invitations. Guests with an active home membership are
 exempt. The count at renewal sets the next month's charge, with no mid-month
@@ -523,8 +523,8 @@ graphs horizontally.
 checked September 15, 2026 against
 [Convex's published rates](https://docs.convex.dev/production/state/limits):
 
-- Database storage costs USD 0.26 per GB/month.
-- File storage costs USD 0.039 per GB/month.
+- Database storage costs US $0.26 per GB/month.
+- File storage costs US $0.039 per GB/month.
 - One GB is 1,073,741,824 bytes.
 
 Edit prices, currency and other costs as needed. Settings stay in that browser;
