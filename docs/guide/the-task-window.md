@@ -29,11 +29,17 @@ tasks without active subtasks, Status above the tabs. Use **Back** or
 
 ## The discussion column
 
-Choose **Add a description…** on an empty task or the pencil beside
-**Description** to edit saved text. Descriptions and comments share the
-same formatting row. You can paste Markdown, use the buttons or type
-shortcuts for headings, lists, quotes and code. Formatting
-keys include Ctrl/Cmd+B/I/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
+To edit a description or comment, click or tap its text. The pencil
+opens the same editor. If the task has no description, choose
+**Add a description…**.
+
+Drag across text to select it. You can follow a link, tick a checkbox
+or expand a section without opening the editor.
+
+Descriptions and comments share the same formatting row. You can paste
+Markdown, use the buttons or type shortcuts for headings, lists, quotes
+and code. Formatting keys include Ctrl/Cmd+B/I/E, Ctrl/Cmd+Shift+X and
+Ctrl/Cmd+K for links.
 Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph.
 
 Type a web address starting with `https://` or `http://` and press Space
@@ -269,7 +275,9 @@ activity. Under **Comments** it adds that changes show only under **All** when
 your unread inbox updates include a change or a mention in the description.
 
 You can edit or delete your own comments. Project leads can moderate other
-people's comments. The edit indicator shows when and by whom a comment changed.
+people's comments. If you start editing another comment while you have
+unsaved changes, Qivo asks what to do with your edits first.
+The edit indicator shows when and by whom a comment changed.
 
 On desktop, use the pop-out beside **Description** or **Activity** to read it
 in a separate window. It keeps the task's breadcrumb, title and ID, and the

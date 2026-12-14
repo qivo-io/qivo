@@ -93,7 +93,7 @@ import {
 } from './descPaste'
 import { toast } from './imgActions'
 import { InlineImageBody } from './inlineImage'
-import { Markdown } from './markdown'
+import { Markdown, type MarkdownCaret } from './markdown'
 import { mentionSuggestion } from './mentionSuggestion'
 import { Icon } from './qivo'
 import './descEditor.css'
@@ -216,6 +216,7 @@ export type DescEditorHandle = {
   getText: () => string
   focus: () => void
   savingImages: () => boolean
+  switchComment: (open: () => void) => void
 }
 
 export type DescriptionHistory = {
@@ -265,11 +266,24 @@ type DescEditorProps = {
   value: string
   placeholder?: string
   ariaLabel?: string
-  autoFocus?: boolean
+  initialCaret?: MarkdownCaret
   onOpenTask?: (handle: string) => void
   descriptionHistory?: DescriptionHistory
   onCloseDescription?: (history?: DescriptionHistory) => void
   comment?: CommentMode
+}
+
+function caretPosition(doc: PMDocNode, caret: Exclude<MarkdownCaret, 'end'>): number | 'end' {
+  let remaining = caret.offset
+  let position: number | 'end' = 'end'
+  doc.descendants((node, pos) => {
+    if (position !== 'end' || node.type.name === 'detailsSummary') return false
+    if (!node.isText) return
+    if (remaining < node.nodeSize || (remaining === node.nodeSize && !caret.atStart))
+      position = pos + remaining
+    else remaining -= node.nodeSize
+  })
+  return position
 }
 
 const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function DescEditorInner(
@@ -280,7 +294,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     value,
     placeholder,
     ariaLabel,
-    autoFocus,
+    initialCaret,
     comment,
     descriptionHistory,
     onCloseDescription,
@@ -576,9 +590,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         imageChanges.current = new Map(restored.images)
         editor.view.updateState(restored.state.reconfigure({ plugins: editor.state.plugins }))
       },
-      // edit-in-place opens with the caret at the end (mockup contract);
-      // TipTap sequences this against its own deferred view mount
-      autofocus: autoFocus ? 'end' : false,
+      autofocus: initialCaret === 'end' ? 'end' : false,
       editorProps: {
         attributes: {
           class: 'md',
@@ -689,6 +701,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     [taskUuid],
   )
   editorRef.current = editor
+
+  useLayoutEffect(() => {
+    if (editor && initialCaret && initialCaret !== 'end')
+      editor.commands.focus(caretPosition(editor.state.doc, initialCaret))
+  }, [editor])
 
   const lockForUpload = (ed: Editor, lock: boolean) => {
     const from = lock ? ed.view.dom : uploadStatus.current
@@ -1003,6 +1020,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     () => ({
       getText: () => (editorRef.current ? serialize(editorRef.current) : rawRef.current),
       savingImages: () => !!pendingDescription.current?.draftImages,
+      switchComment: (open) => {
+        if (!sendingRef.current) closeOrAsk([draft], open)
+      },
       focus: () => {
         const ed = editorRef.current
         if (ed?.isEditable) ed.commands.focus('end')

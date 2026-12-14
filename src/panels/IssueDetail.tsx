@@ -30,7 +30,7 @@ import { LIMITS, MIB } from '../../convex/lib/limits'
 import type { DescEditorHandle, DescriptionHistory } from '../components/descEditor'
 import { IssueSubscribers } from '../components/IssueSubscribers'
 import { LimitedTextarea } from '../components/LimitedField'
-import { Markdown } from '../components/markdown'
+import { Markdown, type MarkdownCaret } from '../components/markdown'
 import { useNavOpen } from '../components/projectNavRows'
 import {
   Avatar,
@@ -1442,9 +1442,7 @@ function revealTitleCaret(field: TitleEditor) {
     context (P.contextVersion, for the author's name and picture and the
     signed-in person's own profiles) and its age as the row shows it
     (P.fmtAgo), which the window tells on each of its renders, so a row
-    renders again exactly when its own age's label changes. `onEdit` is
-    the window's state setter, which never changes, and takes null when the
-    edit in place closes. */
+    renders again exactly when its own age's label changes. */
 const CommentRow = memo(function CommentRow({
   c,
   org,
@@ -1452,6 +1450,7 @@ const CommentRow = memo(function CommentRow({
   canLead,
   locked = false,
   editing,
+  editorRef,
   onEdit,
   onOpenTask,
   age,
@@ -1464,8 +1463,9 @@ const CommentRow = memo(function CommentRow({
   canLead: boolean
   /** an archived task's comments, which no one edits or deletes */
   locked?: boolean
-  editing: boolean
-  onEdit: (id: string | null) => void
+  editing: MarkdownCaret | null
+  editorRef: React.Ref<DescEditorHandle>
+  onEdit: (id: string | null, caret?: MarkdownCaret) => void
   onOpenTask: (handle: string) => void
   context: StoreVersion
   /** the comment's age, P.fmtAgo of its time */
@@ -1542,6 +1542,7 @@ const CommentRow = memo(function CommentRow({
           <div className="descfield [margin-top:3px]">
             <EditorSlot fallback={<Markdown text={c.body} orgId={org} onOpenTask={onOpenTask} />}>
               <DescEditor
+                ref={editorRef}
                 issueKey={null}
                 org={org}
                 task={task}
@@ -1549,7 +1550,7 @@ const CommentRow = memo(function CommentRow({
                 placeholder="Comment…"
                 ariaLabel="Edit comment"
                 onOpenTask={onOpenTask}
-                autoFocus
+                initialCaret={editing}
                 comment={{
                   onCommit: (text, keep) => P.updateComment(c.id, text, keep),
                   onClose: () => onEdit(null),
@@ -1563,6 +1564,7 @@ const CommentRow = memo(function CommentRow({
               text={c.body}
               orgId={org}
               onOpenTask={onOpenTask}
+              onEdit={canEdit ? (caret) => onEdit(c.id, caret) : undefined}
               onChecklistChange={
                 canEdit ? (body) => void P.updateComment(c.id, body, { seen: c.body }) : undefined
               }
@@ -1746,7 +1748,7 @@ function IssueDetail({
   // the description discloses only in the embedded pane; the floating window
   // pins it open, which is what discussion-first means there
   const [descOpen, setDescOpen] = useStateID(!embedded)
-  const [editingDescription, setEditingDescription] = useStateID(false)
+  const [editingDescription, setEditingDescription] = useStateID<MarkdownCaret | null>(null)
   const editDescriptionButton = useRefID<HTMLButtonElement>(null)
   const openTaskLink = useLatest(onOpen)
   // …and either half can be lifted out into a window of its own, for reading
@@ -1769,7 +1771,7 @@ function IssueDetail({
   }
   const closeFocus = () =>
     closeOrAsk([focusWindow], () => {
-      if (focus === 'desc') setEditingDescription(false)
+      if (focus === 'desc') setEditingDescription(null)
       setFocus(null)
       const selector = focus === 'desc' ? '[data-desc-popout]' : '[data-act-popout]'
       requestAnimationFrame(() => {
@@ -1786,7 +1788,17 @@ function IssueDetail({
     windowScope?.discard('unasked')
     onClose()
   }
-  const [editingComment, setEditingComment] = useStateID<string | null>(null) // comment id being edited in place
+  const [commentEdit, setCommentEdit] = useStateID<{ id: string; caret: MarkdownCaret } | null>(
+    null,
+  )
+  const editingComment = commentEdit?.id ?? null
+  const commentEditor = useRefID<DescEditorHandle>(null)
+  const editComment = useLatest((id: string | null, caret: MarkdownCaret = 'end') => {
+    if (id === null) return setCommentEdit(null)
+    const open = () => setCommentEdit({ id, caret })
+    if (commentEditor.current) commentEditor.current.switchComment(open)
+    else open()
+  })
   const descRef = useRefID<DescEditorHandle>(null)
   const composerRef = useRefID<DescEditorHandle>(null)
   const bodyRef = useRefID<HTMLDivElement>(null) // details card scroll body
@@ -1882,8 +1894,8 @@ function IssueDetail({
     setUnusedReason(null)
     setCopiedReason(null)
     setActFilter('comments')
-    setEditingComment(null)
-    setEditingDescription(false)
+    setCommentEdit(null)
+    setEditingDescription(null)
     setDescOpen(!embedded)
     setFocus(null)
     setMobileTab('activity')
@@ -3171,12 +3183,12 @@ function IssueDetail({
             task={it.uuid}
             value={it.description || ''}
             onOpenTask={openTaskLink}
-            autoFocus
+            initialCaret={editingDescription ?? 'end'}
             descriptionHistory={descriptionHistory}
             onCloseDescription={(history) => {
               if (shownIssue.current !== taskKey) return
               setDescriptionHistory(history)
-              setEditingDescription(false)
+              setEditingDescription(null)
               requestAnimationFrame(() => {
                 if (document.activeElement === document.body)
                   restoreFocus(editDescriptionButton.current)
@@ -3192,6 +3204,7 @@ function IssueDetail({
           text={it.description}
           orgId={it.org}
           onOpenTask={openTaskLink}
+          onEdit={answerEditorOn ? setEditingDescription : undefined}
           onChecklistChange={
             canEdit
               ? (description) =>
@@ -3211,7 +3224,7 @@ function IssueDetail({
         variant="ghost"
         size="sm"
         className="-ml-2 self-start text-text-3"
-        onClick={() => setEditingDescription(true)}
+        onClick={() => setEditingDescription('end')}
         aria-label="Edit description"
       >
         Add a description…
@@ -3267,8 +3280,9 @@ function IssueDetail({
                   task={it.uuid}
                   canLead={canLead}
                   locked={archived}
-                  editing={editingComment === s.id}
-                  onEdit={setEditingComment}
+                  editing={editingComment === s.id ? commentEdit.caret : null}
+                  editorRef={commentEditor}
+                  onEdit={editComment}
                   onOpenTask={openTaskLink}
                   context={P.contextVersion}
                   age={P.fmtAgo(s.c.ts)}
@@ -3403,7 +3417,7 @@ function IssueDetail({
         variant="ghost"
         size="icon"
         className="w-control-sm h-control-sm shrink-0"
-        onClick={() => setEditingDescription(true)}
+        onClick={() => setEditingDescription('end')}
         aria-label="Edit description"
         title="Edit description"
       >
@@ -4098,7 +4112,7 @@ function IssueDetail({
                             descOpen
                               ? // collapsing drops the editor and any draft in it
                                 closeOrAsk([descColumn], () => {
-                                  setEditingDescription(false)
+                                  setEditingDescription(null)
                                   setDescOpen(false)
                                 })
                               : setDescOpen(true)

@@ -12,8 +12,28 @@ import { Icon } from './qivo'
 type MarkdownProps = {
   text: string
   orgId?: string
+  onEdit?: (caret: MarkdownCaret) => void
   onChecklistChange?: (text: string) => void
   onOpenTask?: (handle: string) => void
+}
+
+export type MarkdownCaret = 'end' | { offset: number; atStart: boolean }
+
+function clickedCaret(event: React.MouseEvent<HTMLDivElement>): MarkdownCaret {
+  const { currentTarget, clientX, clientY } = event
+  const point = document.caretPositionFromPoint?.(clientX, clientY)
+  const range = point ? null : document.caretRangeFromPoint?.(clientX, clientY)
+  const hit = point?.offsetNode ?? range?.startContainer
+  const within = point?.offset ?? range?.startOffset
+  if (!(hit instanceof Text) || within === undefined || !currentTarget.contains(hit)) return 'end'
+  const walker = document.createTreeWalker(currentTarget, NodeFilter.SHOW_TEXT)
+  let offset = 0
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement?.closest('.mdimgwrap, .mdimgph, .mention, summary')) continue
+    if (node === hit) return { offset: offset + within, atStart: within === 0 }
+    offset += node.textContent.length
+  }
+  return 'end'
 }
 
 type TaskLinks = Pick<MarkdownProps, 'orgId' | 'onOpenTask'>
@@ -218,7 +238,7 @@ function Table({ block, links }: { block: Extract<MdBlock, { t: 'table' }>; link
   )
 }
 
-function Markdown({ text, onChecklistChange, ...links }: MarkdownProps) {
+function Markdown({ text, onEdit, onChecklistChange, ...links }: MarkdownProps) {
   const id = useId()
   const { blocks, offsets } = useMemo(() => parseMdWithChecks(text), [text])
   const inline = (nodes: MdInline[]) => <Inlines nodes={nodes} links={links} />
@@ -303,7 +323,33 @@ function Markdown({ text, onChecklistChange, ...links }: MarkdownProps) {
     ))
   }
 
-  return <div className="md">{renderBlocks(blocks)}</div>
+  function edit(event: React.MouseEvent<HTMLDivElement>) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !(event.target instanceof Element) ||
+      event.target.closest('a, button, input, summary, .mdimgwrap, .mdimgph')
+    )
+      return
+    const selection = window.getSelection()
+    if (
+      selection?.rangeCount &&
+      !selection.isCollapsed &&
+      selection.getRangeAt(0).intersectsNode(event.currentTarget)
+    )
+      return
+    onEdit?.(clickedCaret(event))
+  }
+
+  return (
+    <div className={onEdit ? 'md cursor-text' : 'md'} onClick={onEdit && edit}>
+      {renderBlocks(blocks)}
+    </div>
+  )
 }
 
 export { Markdown }

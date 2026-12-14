@@ -420,6 +420,12 @@ const typeInto = (field: HTMLInputElement | HTMLTextAreaElement, value: string) 
 /* Lets the next animation frame run, where a picker measures its place. */
 const nextFrame = () =>
   act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+const expectFocusedText = (label: string, text: string) =>
+  vi.waitFor(async () => {
+    await nextFrame()
+    const focused = document.querySelector(`[role="textbox"][aria-label="${label}"]:focus`)
+    expect(focused?.textContent).toBe(text)
+  })
 /* The window's relation controls. */
 const relationButtons = () =>
   ['Set parent', 'Add subtask', 'Link task'].map((label) =>
@@ -551,6 +557,86 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     )
     expect(document.querySelector('[role="textbox"][aria-label="Leave a comment"]')).toBeNull()
     expect(stale()).toBeNull()
+  })
+
+  it('edits the description at the clicked word but leaves links and text selection alone', async () => {
+    await load()
+    const row = far({
+      description: 'Measure **gain** with [the meter](https://example.com/meter).',
+    })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await click(document.querySelector('[data-task-description] a'))
+    expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
+    const word = document.querySelector('[data-task-description] strong')!
+    const selection = window.getSelection()!
+    selection.selectAllChildren(word)
+    await click(word)
+    expect(selection.toString()).toBe('gain')
+    selection.removeAllRanges()
+    const caret = document.createRange()
+    caret.setStart(word.firstChild!, 2)
+    caret.collapse(true)
+    const original = Object.getOwnPropertyDescriptor(document, 'caretRangeFromPoint')
+    Object.defineProperty(document, 'caretRangeFromPoint', {
+      configurable: true,
+      value: () => caret,
+    })
+    try {
+      await click(word)
+    } finally {
+      if (original) Object.defineProperty(document, 'caretRangeFromPoint', original)
+      else Reflect.deleteProperty(document, 'caretRangeFromPoint')
+    }
+    await expectFocusedText('Task description', 'Measure gain with the meter.')
+    const editor = await editorOf('Task description')
+    await act(async () => editor.commands.insertContent('-'))
+    expect(editor.getText()).toBe('Measure ga-in with the meter.')
+  })
+
+  it('lets a Viewer click to edit only their own comment, leaving the task read-only', async () => {
+    await load()
+    const row = task(FAR_RO, 41, { project_id: 'manuals', description: 'Read the manual.' })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR_RO, 'leo', 'See page 5'),
+        comment('c-2', FAR_RO, 'mira', 'Found it'),
+      ],
+      earlier: false,
+    })
+    await click(document.querySelector('[data-task-description] p'))
+    await click(document.querySelector('[data-comment="c-1"] p'))
+    expect(document.querySelector('[data-task-description] [role="textbox"]')).toBeNull()
+    expect(document.querySelector('[data-comment] [role="textbox"]')).toBeNull()
+    await click(document.querySelector('[data-comment="c-2"] p'))
+    await expectFocusedText('Edit comment', 'Found it')
+  })
+
+  it('lets a Lead click to edit another author’s comment and asks before replacing a draft', async () => {
+    await load(true)
+    await openShown(FAR)
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR, 'leo', 'Gain measured'),
+        comment('c-2', FAR, 'mira', 'Repeat'),
+      ],
+      earlier: false,
+    })
+    const composer = await editorOf('Leave a comment')
+    await act(async () => composer.commands.insertContent('What was the result?'))
+    await click(document.querySelector('[data-comment="c-1"] p'))
+    await expectFocusedText('Edit comment', 'Gain measured')
+    const editor = await editorOf('Edit comment')
+    await act(async () => editor.commands.setContent('Gain measured twice'))
+    const { currentQuestion, closeQuestion } = await import('../lib/discardQuestion')
+    await click(document.querySelector('[data-comment="c-2"] p'))
+    await vi.waitFor(() => expect(currentQuestion()?.what).toEqual(['comment']))
+    expect(currentQuestion()?.saves).toHaveLength(1)
+    await act(async () => closeQuestion())
+    expect((await editorOf('Edit comment')).getText()).toBe('Gain measured twice')
+    expect(sentArgs('comments:update')).toEqual([])
   })
 
   it('ticks the requested item against the text on screen without rewriting the rest of the task or comment', async () => {
