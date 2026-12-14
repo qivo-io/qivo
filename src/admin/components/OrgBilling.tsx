@@ -1,3 +1,4 @@
+import type { FunctionReturnType } from 'convex/server'
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FieldHint, SettingsField, SettingsGroup, SettingsSection } from '@/components/settingsPage'
 import {
@@ -20,17 +21,34 @@ import {
   billingMoney,
 } from '@/lib/billingDisplay'
 import { convex } from '@/lib/convex'
+import { fmtDateTime } from '@/lib/dates'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { api } from '../../../convex/_generated/api'
-import type { BillingDetails, BillingPlan } from '../../../convex/lib/billingTypes'
+import type { BillingPlan } from '../../../convex/lib/billingTypes'
 import { sendMutation } from '../convex'
+
+type Summary = FunctionReturnType<typeof api.adminBilling.orgBilling>
+
+function grantHint({ grant_block: block, plan }: Summary) {
+  if (block?.reason === 'subscription')
+    return 'This organization has already subscribed through Polar.'
+  if (block?.reason === 'preparing')
+    return 'Checkout is being prepared. Reopen this organization in a moment.'
+  if (block?.reason === 'checkout') {
+    const expiry = block.expires_at
+      ? `Checkout expiry: ${fmtDateTime(new Date(block.expires_at))} (local time).`
+      : 'Checkout is pending.'
+    return `${expiry} Qivo needs Polar to confirm that checkout ended without a subscription. Reopen this organization to check again.`
+  }
+  return plan ? null : 'Assign a plan before granting complimentary access.'
+}
 
 /* `seatsVersion` changes when the page reloads its people. The summary then
    reloads in place, so the billable counts follow invitations and cancels
    while a plan picked but not yet assigned stays picked. */
 export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVersion?: number }) {
-  const [summary, setSummary] = useState<BillingDetails | null>(null)
+  const [summary, setSummary] = useState<Summary | null>(null)
   const [plans, setPlans] = useState<BillingPlan[]>([])
   const [planId, setPlanId] = useState('')
   const [error, setError] = useState('')
@@ -110,6 +128,7 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
 
   const canAssign = summary?.can_assign_plan
   const canGrant = summary?.can_grant_complimentary
+  const hint = summary && !canGrant && grantHint(summary)
   return (
     <SettingsSection title="Billing" className="mb-6" data-org-billing="">
       {error && (
@@ -304,14 +323,7 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
-            {!summary.plan && (
-              <FieldHint>Assign a plan before granting complimentary access.</FieldHint>
-            )}
-            {summary.portal_available && (
-              <FieldHint>
-                Complimentary grants are available before a subscription is created.
-              </FieldHint>
-            )}
+            {hint && <FieldHint>{hint}</FieldHint>}
           </SettingsGroup>
         </>
       )}

@@ -1,6 +1,6 @@
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
-import { getBillableUsers, type RosterCounts, rosterCounts } from '../lib/billableUsers'
+import { getBillableUsers, rosterCounts } from '../lib/billableUsers'
 import {
   addCalendarMonths,
   billingEnabled,
@@ -149,14 +149,18 @@ export async function grantComplimentaryMonths(
   return { until, plan_id: sub.plan_id }
 }
 
-/* Billing's details of organization `orgId` around the counters `roster`:
- * the organization row, the subscription, any removal and the plan, read
- * here, and nothing of the roster. */
-async function detailsWith(
-  ctx: QueryCtx,
-  orgId: string,
-  roster: RosterCounts,
-): Promise<BillingDetails> {
+function planBlock(sub: Doc<'billing_subscriptions'> | null) {
+  if (sub?.polar_subscription_id) return { reason: 'subscription' } as const
+  if (!hasPendingCheckout(sub)) return null
+  if (sub?.checkout_id)
+    return { reason: 'checkout', expires_at: sub.checkout_expires_at ?? null } as const
+  return { reason: 'preparing' } as const
+}
+
+/** Both billing pages read the roster once and get no account names.
+ * Only the operator console may show the block and checkout expiry. */
+export async function billingDetailsWithBlock(ctx: QueryCtx, orgId: string) {
+  const roster = await rosterCounts(ctx, orgId)
   const org = await byId(ctx, 'organizations', orgId)
   require(org, notFound('organization not found'))
   const sub = await subscriptionFor(ctx, orgId)
@@ -174,13 +178,14 @@ async function detailsWith(
     delete safePlan.api_meter_id
     delete safePlan.storage_meter_id
   }
-  return {
+  const block = planBlock(sub)
+  const details: BillingDetails = {
     enabled,
     configured,
     plan: safePlan,
     plan_assigned: !!sub,
-    can_assign_plan: !sub?.polar_subscription_id && !hasPendingCheckout(sub),
-    can_grant_complimentary: !!plan && !sub?.polar_subscription_id && !hasPendingCheckout(sub),
+    can_assign_plan: !block,
+    can_grant_complimentary: !!plan && !block,
     status: complimentary
       ? 'complimentary'
       : (sub?.status ?? (enabled ? 'pending' : 'unconfigured')),
@@ -217,16 +222,12 @@ async function detailsWith(
     sync_pending: !!sub?.polar_subscription_id && next !== sub.next_seats,
     sync_error: sub?.sync_error ?? null,
   }
+  return { details, block }
 }
 
-/** What an admin's Billing page shows of organization `orgId`
- * (billing.details, and the operator console's adminBilling.orgBilling):
- * plan, status, the counters of its people and charges, the payment
- * actions available, the last export and any pending deletion. It walks
- * the roster once (lib/billableUsers.ts rosterCounts), and answers no
- * name; Billing's name lists read billing.accountList. */
 export async function billingDetailsOf(ctx: QueryCtx, orgId: string): Promise<BillingDetails> {
-  return await detailsWith(ctx, orgId, await rosterCounts(ctx, orgId))
+  const { details } = await billingDetailsWithBlock(ctx, orgId)
+  return details
 }
 
 /** The plan usage allowances follow (the subscription's, else the default
