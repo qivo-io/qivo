@@ -179,18 +179,23 @@ export const companyOrganizationStatus = sessionQuery({
   handler: async (ctx) => {
     const user = ctx.authUser
     if (isDemoDeployment() || user.isAnonymous || !user.emailVerified) return 'none'
-    const seat = await ctx.db
+    const inactiveOrgs = new Set<string>()
+    const seats = ctx.db
       .query('profiles')
       .withIndex('by_auth', (q) => q.eq('auth_user_id', user._id))
-      .first()
-    if (seat) return 'refresh'
-    const invitation = await ctx.db
+    for await (const seat of seats) {
+      if (seat.active || isHomeSeat(seat) || (await deletionBegun(ctx, seat.org_id)))
+        return 'refresh'
+      inactiveOrgs.add(seat.org_id)
+    }
+    const invitations = ctx.db
       .query('profiles')
       .withIndex('by_email_active_auth', (q) =>
         q.eq('email', asciiEmail(user.email)).eq('active', true).eq('auth_user_id', undefined),
       )
-      .first()
-    if (invitation) return 'refresh'
+    for await (const invitation of invitations) {
+      if (!inactiveOrgs.has(invitation.org_id)) return 'refresh'
+    }
     const { logins, complete } = await ctx.runQuery(components.betterAuth.accounts.companyLogins, {
       userId: user._id,
     })

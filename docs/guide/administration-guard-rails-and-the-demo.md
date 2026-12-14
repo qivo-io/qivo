@@ -254,12 +254,16 @@ projects, users and subscription. This opens the same form you see
 when Qivo finds no match. The form shows your signed-in address and
 reminds you to use the address your invitation was sent to.
 Creating the organization makes you its first admin and accepts the
-terms on its behalf. Someone whose only organization deactivated them is
-told so instead, because they cannot create another while they are still a
-member there. The deactivation and deletion screens also show the signed-in
-address. An admin can reactivate them, or remove them so they can create
-their own organization, and **Check again** on that screen then opens the
-workspace or the form. When creating an organization goes on to payment,
+terms on its behalf.
+
+If your only organization deactivates your membership, you can't create
+another organization while you're still a member there, unless you were
+a guest. The deactivation and deletion screens show your signed-in address.
+After an admin reactivates you, **Check again** opens your workspace.
+If the admin removes your last membership, **Check again** starts
+organization setup. You may see the company warning before the form.
+
+When creating an organization goes on to payment,
 the form shows the price per active user and its button reads **Continue to
 payment**. It creates the organization and opens Polar checkout. If checkout
 cannot open, the new organization opens on Billing, which says why. The

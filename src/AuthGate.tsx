@@ -562,7 +562,11 @@ export function AuthGate() {
           }
           if (status !== 'none' && companyChoice !== 'createSeparate') {
             if (companyChoice === 'checkInvitation')
-              setNote('No invitation found. Check again after your Qivo admin invites you.')
+              setNote(
+                status === 'match'
+                  ? 'No invitation found. Check again after your Qivo admin invites you.'
+                  : 'No invitation found.',
+              )
             setPhase(status === 'match' ? 'companyWarning' : 'companyCheckIncomplete')
             return
           }
@@ -1292,7 +1296,9 @@ export function AuthGate() {
             : 'We couldn’t check whether your company uses Qivo'}
         </h1>
         <p className="mb-3 text-base leading-normal text-text-2">
-          To join your company’s organization, ask your Qivo admin to invite you.
+          {phase === 'companyWarning'
+            ? 'To join your company’s organization, ask your Qivo admin to invite you.'
+            : 'If your company uses Qivo, ask its admin to invite you.'}
         </p>
         <p className="mb-6 text-pretty text-base leading-normal text-text-2">
           If you continue, you’ll create a separate organization with its own projects, users and

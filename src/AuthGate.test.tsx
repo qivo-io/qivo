@@ -663,8 +663,13 @@ describe('when the company already uses Qivo', () => {
     backend.answers[check] = () => 'incomplete'
     await render()
     expect(container.textContent).toContain('We couldn’t check whether your company uses Qivo')
+    expect(container.textContent).toContain(
+      'If your company uses Qivo, ask its admin to invite you.',
+    )
     expect(container.textContent).not.toContain(warning)
     expect(field('organization-name')).toBeNull()
+    await act(async () => button('Check for invitation').click())
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('No invitation found.')
     await act(async () => button('Create a separate organization').click())
     expect(field('organization-name')?.value).toBe('')
   })

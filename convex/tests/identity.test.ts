@@ -166,6 +166,30 @@ describe('companyOrganizationStatus', () => {
     expect(await status()).toBe('refresh')
   })
 
+  it('lets an inactive guest reach setup and refreshes only for an invitation they can claim', async () => {
+    const login = await withLogin(t, email)
+    const status = () => login.as.query(api.identity.companyOrganizationStatus)
+    await plantSeat(t, {
+      org_id: f.org.id,
+      email: 'previous@testbed.test',
+      auth_user_id: login.userId,
+      org_role: 'guest',
+      active: false,
+      accepted_at: NOW,
+    })
+    expect(await login.as.query(api.workspace.root, {})).toBeNull()
+    expect(await status()).toBe('none')
+
+    await accounts(t, [login.userId, f.admin.auth_user_id], 'google', 'work.example')
+    await plantSeat(t, { org_id: f.org.id, email })
+    expect(await login.as.mutation(api.identity.claimMySeats)).toBe(0)
+    expect(await status()).toBe('match')
+
+    await plantSeat(t, { org_id: f.otherOrg.id, email, created_at: DAY2 })
+    expect(await status()).toBe('refresh')
+    expect(await login.as.mutation(api.identity.claimMySeats)).toBe(1)
+  })
+
   it('distinguishes an unfinished search from a company without an admin', async () => {
     const on = newT({ transactionLimits: { documentsRead: 100 } })
     const login = await withLogin(on, email)
