@@ -273,20 +273,12 @@ type DescEditorProps = {
   comment?: CommentMode
 }
 
-function caretPosition(
-  doc: PMDocNode,
-  caret: Exclude<MarkdownCaret, 'end'>,
-  restored: boolean,
-): number | 'end' {
-  // A fresh document adds one paragraph per empty section. Undo keeps the original blank lines.
-  const target = caret.block + (restored ? 0 : caret.emptySections)
-  let block = 0
-  let position: number | 'end' = 'end'
+function caretBlocks(doc: PMDocNode) {
+  const blocks: { node: PMDocNode; pos: number; omitted: boolean }[] = []
   doc.descendants((node, pos, parent) => {
-    if (position !== 'end' || node.type.name === 'detailsSummary') return false
+    if (node.type.name === 'detailsSummary') return false
     if (!node.isTextblock) return
-    if (
-      restored &&
+    const omitted =
       node.type.name === 'paragraph' &&
       (parent === doc || parent?.type.name === 'detailsContent') &&
       node.children.every((child) =>
@@ -294,28 +286,40 @@ function caretPosition(
           ? !child.textContent.trim() && !child.marks.some((mark) => mark.type.spec.code)
           : child.type.name === 'hardBreak',
       )
-    )
-      return false
-    if (block === target) {
-      let offset = caret.offset
-      if (node.content.size > caret.text.length) {
-        // The restored editor can still contain spaces and blank lines omitted on save.
-        const text = node.textBetween(0, node.content.size, '', (child) =>
-          child.type.name === 'hardBreak' ? ' ' : '\ufffc',
-        )
-        let visible = 0
-        for (let i = 0; i <= offset && i < text.length && visible < caret.text.length; i++) {
-          if (text[i] === caret.text[visible]) visible++
-          else if (/\s/.test(text[i])) offset++
-          else break
-        }
-      }
-      position = pos + 1 + Math.min(offset, node.content.size)
-    }
-    block++
+    blocks.push({ node, pos, omitted })
     return false
   })
-  return position
+  return blocks
+}
+
+function caretPosition(
+  doc: PMDocNode,
+  caret: Exclude<MarkdownCaret, 'end'>,
+  restored?: PMDocNode,
+): number | 'end' {
+  const shown = caretBlocks(doc)
+  let block = shown[caret.block]
+  if (restored && !restored.eq(doc)) {
+    // Either version can contain blank paragraphs that disappear when saved.
+    const index = shown.slice(0, caret.block).filter((b) => !b.omitted).length
+    block = caretBlocks(restored).filter((b) => !b.omitted)[index]
+  }
+  if (!block) return 'end'
+  const { node, pos } = block
+  let offset = caret.offset
+  if (node.content.size > caret.text.length) {
+    // The restored editor can still contain spaces and blank lines omitted on save.
+    const text = node.textBetween(0, node.content.size, '', (child) =>
+      child.type.name === 'hardBreak' ? ' ' : '\ufffc',
+    )
+    let visible = 0
+    for (let i = 0; i <= offset && i < text.length && visible < caret.text.length; i++) {
+      if (text[i] === caret.text[visible]) visible++
+      else if (/\s/.test(text[i])) offset++
+      else break
+    }
+  }
+  return pos + 1 + Math.min(offset, node.content.size)
 }
 
 const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function DescEditorInner(
@@ -603,6 +607,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   const initialDoc = useMemo(() => astToDoc(parseMd(rawRef.current)), []) // eslint-disable-line
   const restored = descriptionHistory?.text === value ? descriptionHistory : undefined
+  const openingPosition = useRef<number | 'end'>('end')
 
   const editor = useEditor(
     {
@@ -617,6 +622,12 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         editor.extensionManager.schema = restored.state.schema
       },
       onMount: ({ editor }) => {
+        if (initialCaret && initialCaret !== 'end')
+          openingPosition.current = caretPosition(
+            editor.state.doc,
+            initialCaret,
+            restored?.state.doc,
+          )
         if (!restored) return
         imageChanges.current = new Map(restored.images)
         editor.view.updateState(restored.state.reconfigure({ plugins: editor.state.plugins }))
@@ -735,7 +746,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   useLayoutEffect(() => {
     if (editor && initialCaret && initialCaret !== 'end')
-      editor.commands.focus(caretPosition(editor.state.doc, initialCaret, !!restored))
+      editor.commands.focus(openingPosition.current)
   }, [editor])
 
   const lockForUpload = (ed: Editor, lock: boolean) => {

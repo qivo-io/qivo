@@ -194,6 +194,23 @@ it('counts an empty link in Markdown separately from an empty section', async ()
   expect(container.querySelectorAll('p')[2].textContent).toBe('Al-pha')
 })
 
+it('keeps the click in the same paragraph after deleting an empty link and saving', async () => {
+  const text = '[](https://example.com)\n\nAlpha\n\nBeta'
+  const previous = await open(text)
+  await act(async () => previous.commands.deleteRange({ from: 0, to: 2 }))
+  const editor = await editAt(text, 'p:nth-child(2)', (p) => [p.firstChild!, 2], {
+    text,
+    state: previous.state.apply(closeHistory(previous.state.tr)),
+    images: new Map(),
+  })
+  await act(async () => typeText(editor, '-'))
+  expect(editorRef.current!.getText()).toBe('Al-pha\n\nBeta')
+  await act(async () => editor.commands.undo())
+  await act(async () => editor.commands.undo())
+  const paragraphs = [...container.querySelectorAll('p')].map((p) => p.textContent)
+  expect(paragraphs).toEqual(['', 'Alpha', 'Beta'])
+})
+
 it('types on the clicked blank line between two lines of a quote', async () => {
   const editor = await editAt('> First\n>\n> Last', 'blockquote', (quote) => [quote, 2])
   await act(async () => typeText(editor, 'Middle'))
