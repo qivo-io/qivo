@@ -1,8 +1,9 @@
 name: Prune releases
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: [Production release]
+    types: [requested]
 
 permissions: {}
 
@@ -12,7 +13,10 @@ concurrency:
 
 jobs:
   cleanup:
-    if: github.repository == 'qivo-io/qivo'
+    if: >-
+      github.repository == 'qivo-io/qivo' &&
+      github.event.workflow_run.event == 'release' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     permissions:
       contents: write
     runs-on: ubuntu-24.04

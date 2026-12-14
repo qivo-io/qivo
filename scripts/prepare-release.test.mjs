@@ -227,7 +227,12 @@ describe('preparing a draft', () => {
       releases: [draft],
       currentReleases: [{ ...draft, draft: false, published_at: '2026-10-12T11:02:00Z' }],
     })
-    await prepareRelease({ github: api, requestedVersion: 'v0.1.11', log: quiet, fetchImpl: live() })
+    await prepareRelease({
+      github: api,
+      requestedVersion: 'v0.1.11',
+      log: quiet,
+      fetchImpl: live(),
+    })
     expect(writes.map(({ method, path }) => `${method} ${path}`)).toEqual([
       'POST /repos/qivo-io/qivo/releases/generate-notes',
       'POST /repos/qivo-io/qivo/releases',

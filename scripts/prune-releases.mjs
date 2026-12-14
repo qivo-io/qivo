@@ -3,8 +3,8 @@ import { apiClient, listReleases, REPOSITORY } from './deploy-environment.mjs'
 
 const KEEP = 5
 
-export async function pruneReleases(github, pause = sleep) {
-  const published = (await listReleases(github))
+async function publishedReleases(github) {
+  return (await listReleases(github))
     .filter((release) => !release.draft)
     .map(({ id, published_at }) => {
       const date = new Date(published_at)
@@ -14,12 +14,20 @@ export async function pruneReleases(github, pause = sleep) {
       return { id, published_at, time: date.getTime() }
     })
     .sort((a, b) => b.time - a.time || b.id - a.id)
+}
 
-  const older = published.slice(KEEP)
+export async function pruneReleases(github, pause = sleep) {
+  const older = (await publishedReleases(github)).slice(KEEP).reverse()
+  let deleted = 0
   for (const [index, release] of older.entries()) {
-    if (index > 0) await pause(1000)
+    if (index > 0) {
+      await pause(1000)
+      const keep = (await publishedReleases(github)).slice(0, KEEP)
+      if (keep.length < KEEP || keep.some((item) => item.id === release.id)) break
+    }
     const path = `/repos/${REPOSITORY}/releases/${release.id}`
-    const current = await github(path)
+    const current = await github(path, 'GET', undefined, { allowMissing: true })
+    if (current === null) continue
     if (
       current?.id !== release.id ||
       current.draft !== false ||
@@ -27,12 +35,16 @@ export async function pruneReleases(github, pause = sleep) {
     )
       throw new Error(`Release ${release.id} changed during cleanup. Run the workflow again.`)
     await github(path, 'DELETE')
+    deleted++
   }
-  return older.length
+  return deleted
 }
 
 if (import.meta.main) {
-  if (process.env.GITHUB_REPOSITORY !== REPOSITORY || process.env.GITHUB_EVENT_NAME !== 'release')
+  if (
+    process.env.GITHUB_REPOSITORY !== REPOSITORY ||
+    process.env.GITHUB_EVENT_NAME !== 'workflow_run'
+  )
     throw new Error('Only the upstream release workflow may prune releases.')
   if (!process.env.GH_TOKEN) throw new Error('GH_TOKEN is required.')
   const count = await pruneReleases(apiClient('https://api.github.com', process.env.GH_TOKEN))
