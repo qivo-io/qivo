@@ -5,18 +5,13 @@ import type { DataModel } from '../_generated/dataModel'
 /** A Microsoft object or tenant id: a GUID, which a `sub` never is. */
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** The Microsoft identity of one sign-in, which recordMicrosoftTenant writes
- * once Better Auth has created or updated the account. One auth options
- * object serves one request (auth.ts), so this holds one sign-in's. */
-export type MicrosoftSignIn = { oid: string; tid: string | null } | null
-
 /** The tenant of a Microsoft ID token: its `tid`, when it is a GUID and the
  * token's issuer names it, the check Better Auth's Microsoft provider makes
  * of a token it verifies. Otherwise null. */
 function tenantOf(profile: { tid?: unknown; iss?: unknown }): string | null {
   const tid = profile.tid
   if (typeof tid !== 'string' || !GUID.test(tid)) return null
-  return profile.iss === `https://login.microsoftonline.com/${tid}/v2.0` ? tid : null
+  return profile.iss === `https://login.microsoftonline.com/${tid}/v2.0` ? tid.toLowerCase() : null
 }
 
 /** Moves a Microsoft account Better Auth 1.6 keyed by the ID token's `sub`
@@ -36,31 +31,12 @@ function tenantOf(profile: { tid?: unknown; iss?: unknown }): string | null {
 export async function rekeyMicrosoftAccount(
   ctx: GenericCtx<DataModel>,
   profile: { sub?: unknown; oid?: unknown; tid?: unknown; iss?: unknown },
-): Promise<MicrosoftSignIn> {
+) {
   if (typeof profile.oid !== 'string') return null
   if ('runMutation' in ctx && typeof profile.sub === 'string')
     await ctx.runMutation(components.betterAuth.accounts.rekeyMicrosoftAccount, {
       sub: profile.sub,
       oid: profile.oid,
     })
-  return { oid: profile.oid, tid: tenantOf(profile) }
-}
-
-/** Records the sign-in's tenant beside the Microsoft account Better Auth just
- * created or updated for it, so the pair (tid, oid) names the person in a
- * later login system. It stays on the server: Better Auth does not know the
- * field (betterAuth/schema.ts). A sign-in whose token has no usable tenant
- * leaves the account as it was, and a first sign-in then has none. */
-export async function recordMicrosoftTenant(
-  ctx: GenericCtx<DataModel>,
-  account: { id: string; providerId: string; accountId: string },
-  signIn: MicrosoftSignIn,
-): Promise<void> {
-  if (!('runMutation' in ctx) || account.providerId !== 'microsoft') return
-  if (!signIn?.tid || signIn.oid !== account.accountId) return
-  await ctx.runMutation(components.betterAuth.accounts.setMicrosoftTenant, {
-    id: account.id,
-    oid: signIn.oid,
-    tid: signIn.tid,
-  })
+  return { providerId: 'microsoft' as const, accountId: profile.oid, company: tenantOf(profile) }
 }

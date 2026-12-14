@@ -19,7 +19,9 @@ import {
   expectRefusal,
   newT,
   type OrgFixture,
+  plantLogins,
   plantSeat,
+  runInAuth,
   type T,
   uuid,
   withOrg,
@@ -114,6 +116,141 @@ async function withLogin(on: T, email: string, emailVerified = true) {
     as: on.withIdentity({ subject: user._id as string, sessionId: session._id as string }),
   }
 }
+
+describe('companyHasOrganization', () => {
+  const tenant = '72f988bf-86f1-41af-91ab-2d7cd011db47'
+  const personal = '9188040d-6c67-4c5b-b112-36a304b66dad'
+  const email = 'new@testbed.test'
+  const accounts = (
+    on: T,
+    users: (string | undefined)[],
+    providerId: 'google' | 'microsoft',
+    id?: string,
+  ) =>
+    runInAuth(on, async (ctx) => {
+      for (const userId of users) {
+        if (!userId) throw new Error('company account needs a login')
+        await ctx.db.insert('account', {
+          providerId,
+          accountId: uuid(),
+          userId,
+          ...(providerId === 'google' ? { googleHostedDomain: id } : { microsoftTenantId: id }),
+          createdAt: Date.parse(NOW),
+          updatedAt: Date.parse(NOW),
+        })
+      }
+    })
+
+  it('only warns a verified login with a live session, no seat and no invitation', async () => {
+    const login = await withLogin(t, email, false)
+    const warn = () => login.as.query(api.identity.companyHasOrganization)
+    await accounts(t, [login.userId, f.admin.auth_user_id], 'microsoft', tenant)
+    await expectRefusal(t.query(api.identity.companyHasOrganization), 'forbidden')
+    expect(await warn()).toBe(false)
+    await t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: 'user',
+        where: [{ field: '_id', value: login.userId }],
+        update: { emailVerified: true },
+      },
+    })
+    expect(await warn()).toBe(true)
+    await expect(
+      t
+        .withIdentity({ subject: login.userId, sessionId: 'expired' })
+        .query(api.identity.companyHasOrganization),
+    ).rejects.toMatchObject({ data: 'Unauthenticated' })
+    await plantSeat(t, { org_id: f.org.id, email })
+    expect(await warn()).toBe(false)
+    expect(await login.as.mutation(api.identity.claimMySeats)).toBe(1)
+    expect(await warn()).toBe(false)
+  })
+
+  it('answers only whether any matching Google admin is active and accepted in a live organization', async () => {
+    const login = await withLogin(t, email)
+    const warn = () => login.as.query(api.identity.companyHasOrganization)
+    await accounts(t, [login.userId, f.user.auth_user_id], 'google', 'work.example')
+    await accounts(t, [f.admin.auth_user_id], 'microsoft', tenant)
+    expect(await warn()).toBe(false)
+    await accounts(t, [f.admin.auth_user_id, f.otherAdmin.auth_user_id], 'google', 'work.example')
+    expect(await warn()).toBe(true)
+    expect((await login.as.query(api.identity.whoami)).profiles).toEqual([])
+    await t.run((ctx) => ctx.db.patch(f.admin._id, { active: false }))
+    expect(await warn()).toBe(true)
+    await t.run((ctx) => ctx.db.patch(f.otherAdmin._id, { accepted_at: undefined }))
+    expect(await warn()).toBe(false)
+    await t.run(async (ctx) => {
+      await ctx.db.patch(f.otherAdmin._id, { accepted_at: NOW })
+      await ctx.db.insert('org_removals', {
+        org_id: f.otherOrg.id,
+        reason: 'requested',
+        ended_at: NOW,
+        delete_after: DAY2,
+        phase: 'profiles',
+        created_at: NOW,
+      })
+    })
+    expect(await warn()).toBe(false)
+    await t.run((ctx) => ctx.db.patch(f.admin._id, { active: true }))
+    expect(await warn()).toBe(true)
+  })
+
+  it('ignores a shared email domain, consumer accounts and other companies', async () => {
+    const login = await withLogin(t, email)
+    const warn = () => login.as.query(api.identity.companyHasOrganization)
+    const users = [login.userId, f.admin.auth_user_id]
+    await accounts(t, users, 'microsoft', personal)
+    await accounts(t, users, 'google')
+    expect(await warn()).toBe(false)
+    await accounts(t, [f.otherAdmin.auth_user_id], 'microsoft', tenant)
+    expect(await warn()).toBe(false)
+    await accounts(t, [login.userId], 'microsoft', tenant)
+    expect(await warn()).toBe(true)
+  })
+
+  it('finds an existing Microsoft admin last among 1,000 people without a query per person', async () => {
+    const on = newT({ transactionLimits: { databaseQueries: 75 } })
+    const org = await withOrg(on)
+    const login = await withLogin(on, email)
+    const people = Array.from({ length: 996 }, (_, index) => ({
+      name: `Taylor ${index}`,
+      email: `taylor${index}@testbed.test`,
+    }))
+    const logins = await plantLogins(on, people)
+    await on.run(async (ctx) => {
+      await ctx.db.delete(org.agent._id)
+      for (const [index, person] of people.entries()) {
+        await ctx.db.insert('profiles', {
+          ...person,
+          id: uuid(),
+          org_id: org.org.id,
+          auth_user_id: logins[index],
+          initials: 'T',
+          color: '#7a7ad0',
+          org_role: 'user',
+          active: true,
+          kind: 'person',
+          accepted_at: NOW,
+          created_at: NOW,
+        })
+      }
+    })
+    await accounts(
+      on,
+      [
+        login.userId,
+        ...logins,
+        org.user.auth_user_id,
+        org.viewer.auth_user_id,
+        org.guest.auth_user_id,
+        org.admin.auth_user_id,
+      ],
+      'microsoft',
+      tenant,
+    )
+    expect(await login.as.query(api.identity.companyHasOrganization)).toBe(true)
+  })
+})
 
 describe('claimSeatsForLogin — the claim loop', () => {
   it('adopts every unclaimed seat carrying the address across orgs; claimed and other-email seats untouched', async () => {

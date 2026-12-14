@@ -29,11 +29,7 @@ import {
   requireSiteUrl,
   SCHEMA_ONLY_ORIGIN,
 } from './lib/deployment'
-import {
-  type MicrosoftSignIn,
-  recordMicrosoftTenant,
-  rekeyMicrosoftAccount,
-} from './lib/microsoftAccounts'
+import { rekeyMicrosoftAccount } from './lib/microsoftAccounts'
 import { oauthAdapter } from './lib/oauthAdapter'
 import {
   oauthHooks,
@@ -53,6 +49,18 @@ const currentEndpoint = () => getCurrentAuthContext().catch(() => null)
  * where the redirect back to the app could not carry it. */
 const registersThroughProvider = (path: string | undefined) =>
   path === '/sign-in/social' || path?.startsWith('/callback/') === true
+
+function googleHostedDomain(profile: { iss: string; email_verified: boolean; hd?: string }) {
+  if (profile.iss !== 'https://accounts.google.com' && profile.iss !== 'accounts.google.com')
+    return null
+  if (profile.email_verified !== true || typeof profile.hd !== 'string') return null
+  const domain = profile.hd.toLowerCase()
+  if (domain === 'gmail.com' || domain === 'googlemail.com' || domain.length > 253) return null
+  const labels = domain.split('.')
+  return labels.length > 1 && labels.every((s) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))
+    ? domain
+    : null
+}
 
 /** The user claims the Convex plugin puts in a token by default: every user
     field but its id and image. */
@@ -157,7 +165,16 @@ export const createAuthOptions = (
     if (outcome === 'sent' && process.env.LETTERMINT_API_KEY) await countAuthMail(ctx, intent)
   }
   const recovery = opts?.recovery
-  const microsoft: { signIn: MicrosoftSignIn } = { signIn: null }
+  let signIn: {
+    providerId: 'microsoft' | 'google'
+    accountId: string
+    company: string | null
+  } | null = null
+  const recordCompany = async (account: { id: string; providerId: string; accountId: string }) => {
+    if (!signIn || !('runMutation' in ctx)) return
+    if (account.providerId !== signIn.providerId || account.accountId !== signIn.accountId) return
+    await ctx.runMutation(components.betterAuth.accounts.setCompany, { id: account.id, ...signIn })
+  }
   return {
     baseURL: process.env.CONVEX_SITE_URL,
     /* crossDomain does not feed ctx.trustedOrigins — must be explicit or
@@ -186,14 +203,14 @@ export const createAuthOptions = (
             holdsAny(account, PROVIDER_TOKEN_FIELDS)
               ? { data: { ...account, ...fieldsSetTo(PROVIDER_TOKEN_FIELDS, undefined) } }
               : undefined,
-          after: (account) => recordMicrosoftTenant(ctx, account, microsoft.signIn),
+          after: recordCompany,
         },
         update: {
           before: async (update) =>
             holdsAny(update, PROVIDER_TOKEN_FIELDS)
               ? { data: { ...update, ...fieldsSetTo(PROVIDER_TOKEN_FIELDS, null) } }
               : undefined,
-          after: (account) => recordMicrosoftTenant(ctx, account, microsoft.signIn),
+          after: recordCompany,
         },
       },
       verification: { create: { after: (verification) => registerOAuthCode(ctx, verification) } },
@@ -289,7 +306,7 @@ export const createAuthOptions = (
                * account Better Auth 1.6 keyed by `sub` moves to `oid`. The
                * account hooks record the token's tenant beside it. */
               mapProfileToUser: async (profile) => {
-                microsoft.signIn = await rekeyMicrosoftAccount(ctx, profile)
+                signIn = await rekeyMicrosoftAccount(ctx, profile)
                 return {}
               },
             },
@@ -301,6 +318,14 @@ export const createAuthOptions = (
               clientId: process.env.GOOGLE_CLIENT_ID,
               clientSecret: process.env.GOOGLE_CLIENT_SECRET,
               prompt: 'select_account' as const,
+              mapProfileToUser: (profile) => {
+                signIn = {
+                  providerId: 'google',
+                  accountId: profile.sub,
+                  company: googleHostedDomain(profile),
+                }
+                return {}
+              },
             },
           }
         : {}),

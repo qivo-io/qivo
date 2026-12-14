@@ -10,19 +10,20 @@ import { tables as generatedTables } from './schema.generated'
  * own. */
 export const tables = {
   ...generatedTables,
-  /* `microsoftTenantId` is the `tid` of a Microsoft account, the person's
-   * organization in Microsoft Entra, which with `accountId` (the `oid`) names
-   * the person in any login system (lib/microsoftAccounts.ts). Better Auth
-   * does not know the field, so it never reads, writes or returns it. */
+  /* The Microsoft tenant (`tid`) and Google hosted domain (`hd`) stay out
+   * of Better Auth's own fields so it never returns them to the browser. */
   account: defineTable({
     ...generatedTables.account.validator.fields,
     microsoftTenantId: v.optional(v.string()),
+    googleHostedDomain: v.optional(v.string()),
   })
     .index('accountId', ['accountId'])
     .index('accountId_providerId', ['accountId', 'providerId'])
     .index('accountId_providerId_userId', ['accountId', 'providerId', 'userId'])
     .index('providerId_userId', ['providerId', 'userId'])
-    .index('userId', ['userId']),
+    .index('userId', ['userId'])
+    .index('providerId_microsoftTenantId', ['providerId', 'microsoftTenantId'])
+    .index('providerId_googleHostedDomain', ['providerId', 'googleHostedDomain']),
   /* When a revocation loses its refresh token to a rotation, the provider
    * deletes the access tokens of the client and login, and the refresh tokens
    * of the client and login that Qivo narrows to the connection

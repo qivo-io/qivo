@@ -196,13 +196,13 @@ export const authedMutation = withDemoPayloadLimit(
 async function loadSession(ctx: QueryCtx) {
   const identity = await ctx.auth.getUserIdentity()
   if (identity === null || typeof identity.sessionId !== 'string') throw forbidden('not signed in')
-  await requireLiveAuthUser(ctx)
+  const authUser = await requireLiveAuthUser(ctx)
   if (isDemoDeployment()) await requireActiveDemo(ctx, identity.subject)
-  return { authUserId: identity.subject, sessionId: identity.sessionId }
+  return { authUserId: identity.subject, sessionId: identity.sessionId, authUser }
 }
 
-/** Signed in with a live session. Adds ctx.authUserId and ctx.sessionId,
- * the Better Auth session in the caller's token, and nothing else. It reads
+/** Signed in with a live session. Adds ctx.authUserId, ctx.authUser and
+ * ctx.sessionId, the Better Auth session in the caller's token. It reads
  * no profile. For the functions a signed-in browser profile or desktop app
  * calls about itself every minute or so (notifications.ts), so each call
  * reads one session, not every seat of the login. A handler that needs the

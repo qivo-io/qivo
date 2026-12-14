@@ -15,16 +15,17 @@
  * verified-email claim IS the acceptance. */
 
 import { v } from 'convex/values'
+import { components } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import type { MutationCtx } from './_generated/server'
 import { internalMutation } from './_generated/server'
 import { requireLiveAuthUser } from './lib/authUser'
 import { markBillingMembershipChanged } from './lib/billableUsers'
-import { isHomeSeat } from './lib/billingAccess'
-import { byId } from './lib/db'
+import { deletionBegun, isHomeSeat } from './lib/billingAccess'
+import { byId, usedMoreThan } from './lib/db'
 import { isDemoDeployment, refuseDemoFeature } from './lib/demo'
 import { asciiEmail } from './lib/email'
-import { authedMutation, authedQuery, require, rule } from './lib/functions'
+import { authedMutation, authedQuery, require, rule, sessionQuery } from './lib/functions'
 import { cutText, DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS } from './lib/limits'
 import { named } from './lib/nameKey'
 import { enrollOrganization } from './model/billing'
@@ -164,6 +165,61 @@ export const claimMySeats = authedMutation({
       email: user.email,
       emailVerified: user.emailVerified,
     })
+  },
+})
+
+export const companyHasOrganization = sessionQuery({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => {
+    const user = ctx.authUser
+    if (isDemoDeployment() || user.isAnonymous || !user.emailVerified) return false
+    const seat = await ctx.db
+      .query('profiles')
+      .withIndex('by_auth', (q) => q.eq('auth_user_id', user._id))
+      .first()
+    if (seat) return false
+    const invitation = await ctx.db
+      .query('profiles')
+      .withIndex('by_email_active_auth', (q) =>
+        q.eq('email', asciiEmail(user.email)).eq('active', true).eq('auth_user_id', undefined),
+      )
+      .first()
+    if (invitation) return false
+    const logins = await ctx.runQuery(components.betterAuth.accounts.companyLogins, {
+      userId: user._id,
+    })
+    // Both sides are ordered by login. Seek past unrelated admins and skip
+    // every company login before the next admin in one index read.
+    let next = 0
+    let checked = 0
+    const unavailable = new Set<string>()
+    seek: while (next < logins.length) {
+      const admins = ctx.db.query('profiles').withIndex('by_role_active_kind_auth', (q) =>
+        q
+          .eq('org_role', 'admin')
+          .eq('active', true)
+          .eq('kind', 'person')
+          .gte('auth_user_id', logins[next])
+          .lte('auth_user_id', logins[logins.length - 1]),
+      )
+      for await (const admin of admins) {
+        if (++checked % 32 === 0 && (await usedMoreThan(ctx, 0.5))) return false
+        const id = admin.auth_user_id
+        if (!id) continue
+        while (logins[next] < id) next++
+        if (logins[next] !== id) continue seek
+        if (admin.accepted_at === undefined || unavailable.has(admin.org_id)) continue
+        if (
+          !(await deletionBegun(ctx, admin.org_id)) &&
+          (await byId(ctx, 'organizations', admin.org_id))
+        )
+          return true
+        unavailable.add(admin.org_id)
+      }
+      return false
+    }
+    return false
   },
 })
 

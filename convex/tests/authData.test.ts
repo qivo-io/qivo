@@ -42,7 +42,10 @@ const json = (value: unknown) =>
 /* The providers' side of both code flows. Each token endpoint answers with
  * every credential a provider can return, and Graph answers the photo
  * request, so anything left out of the rows was left out by Qivo. */
-function providerNetwork(microsoft: Record<string, unknown> = {}) {
+function providerNetwork(
+  microsoft: Record<string, unknown> = {},
+  google: Record<string, unknown> = {},
+) {
   return vi.fn(async (input: unknown) => {
     const url = String(input)
     if (url === 'https://oauth2.googleapis.com/token')
@@ -55,10 +58,12 @@ function providerNetwork(microsoft: Record<string, unknown> = {}) {
         scope: 'openid https://www.googleapis.com/auth/userinfo.email',
         id_token: idToken({
           sub: 'google-ana',
+          iss: 'https://accounts.google.com',
           email: 'ana@example.test',
           email_verified: true,
           name: 'Ana Example',
           picture: 'https://lh3.googleusercontent.com/a/ana-photo',
+          ...google,
         }),
       })
     if (url === 'https://login.microsoftonline.com/common/oauth2/v2.0/token')
@@ -279,6 +284,27 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
     }
   })
 
+  it('keeps only the current verified Google hosted domain on the account and out of the session', async () => {
+    const t = newT()
+    const login = async (claims: Record<string, unknown>) => {
+      vi.stubGlobal('fetch', providerNetwork({}, claims))
+      const { callback } = await signIn(t, 'google')
+      const verified = await redeem(t, callback)
+      expect(verified.status).toBe(200)
+      expect(await verified.text()).not.toContain('work.example')
+      const { accounts } = await authRows(t)
+      expect(accounts).toHaveLength(1)
+      for (const field of PROVIDER_TOKEN_FIELDS) expect(accounts[0][field] ?? null).toBeNull()
+      return accounts[0].googleHostedDomain
+    }
+    expect(await login({ hd: 'WORK.example' })).toBe('work.example')
+    expect(await login({ hd: 'other.work.example' })).toBe('other.work.example')
+    expect(await login({})).toBeUndefined()
+    expect(await login({ hd: 'work.example', iss: 'https://other.example' })).toBeUndefined()
+    expect(await login({ hd: 'work.example', email_verified: false })).toBeUndefined()
+    expect(await login({ hd: 'work.example', iss: 'accounts.google.com' })).toBe('work.example')
+  })
+
   it('Microsoft asks only for the OpenID scopes and keeps no photo', async () => {
     const t = newT()
     const { authorization } = await signIn(t, 'microsoft')
@@ -313,6 +339,17 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
       expect(accounts[0].accountId).toBe(MICROSOFT_OID)
       expect(accounts[0]).not.toHaveProperty('microsoftTenantId')
     }
+  })
+
+  it('drops the old Microsoft tenant on a return without a trusted tenant', async () => {
+    const t = newT()
+    await signIn(t, 'microsoft')
+    expect((await authRows(t)).accounts[0].microsoftTenantId).toBe(MICROSOFT_TENANT)
+    vi.stubGlobal('fetch', providerNetwork({ tid: undefined }))
+    await signIn(t, 'microsoft')
+    const { accounts } = await authRows(t)
+    expect(accounts).toHaveLength(1)
+    expect(accounts[0]).not.toHaveProperty('microsoftTenantId')
   })
 
   /* A user and the Microsoft account Better Auth 1.6 stored for them, keyed by `sub`. */

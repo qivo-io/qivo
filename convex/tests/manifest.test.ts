@@ -284,6 +284,7 @@ files:uploadUrl mutation public {"type":"object","value":{"issue_id":{"fieldType
 identity:acceptInvitation mutation public {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false}}}
 identity:claimMySeats mutation public {"type":"object","value":{}}
 identity:claimSeatsInternal mutation internal {"type":"object","value":{"userId":{"fieldType":{"type":"string"},"optional":false},"email":{"fieldType":{"type":"string"},"optional":false},"emailVerified":{"fieldType":{"type":"boolean"},"optional":false}}}
+identity:companyHasOrganization query public {"type":"object","value":{}}
 identity:createOrganization mutation public {"type":"object","value":{"name":{"fieldType":{"type":"string"},"optional":false}}}
 identity:whoami query public {"type":"object","value":{}}
 inbox:feed query public {"type":"object","value":{"after":{"fieldType":{"type":"number"},"optional":false}}}
@@ -1054,6 +1055,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
   },
   identity: {
     claimMySeats: 'authedMutation',
+    companyHasOrganization: 'sessionQuery',
     whoami: 'authedQuery',
     createOrganization: 'authedMutation',
     acceptInvitation: 'authedMutation',
@@ -1400,7 +1402,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
 }
 
 /* Public entries are counted from the pinned manifest below. */
-const PUBLIC_COUNT = 260
+const PUBLIC_COUNT = 261
 
 describe('the public surface', () => {
   const publicRows = rows.filter((r) => r.vis === 'public')

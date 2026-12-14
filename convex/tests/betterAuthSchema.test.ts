@@ -36,13 +36,23 @@ describe('unique indexes of several fields, which the Convex adapter checks only
 })
 
 describe('the component schema', () => {
-  it('keeps every generated field and index of the account table it extends', () => {
+  it('keeps every generated account field and index and adds both company lookups', () => {
     const ours = authSchema.tables.account
     const theirs = generated.account
     expect(Object.keys(ours.validator.fields)).toEqual(
       expect.arrayContaining(Object.keys(theirs.validator.fields)),
     )
-    expect(ours[' indexes']()).toEqual(theirs[' indexes']())
+    expect(ours[' indexes']()).toEqual([
+      ...theirs[' indexes'](),
+      {
+        indexDescriptor: 'providerId_microsoftTenantId',
+        fields: ['providerId', 'microsoftTenantId'],
+      },
+      {
+        indexDescriptor: 'providerId_googleHostedDomain',
+        fields: ['providerId', 'googleHostedDomain'],
+      },
+    ])
   })
 
   it("indexes a client's link to a resource by both fields, as Qivo's lookups read it", () => {

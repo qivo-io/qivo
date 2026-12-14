@@ -233,13 +233,23 @@ signed in there stays signed in as before, and a signed-out browser shows
 the return of a sign-in started in the desktop app to the desktop app. When
 Qivo cannot check whether you are signed in, because the service cannot be
 reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
-of the sign-in page. **Confirm your email address** and the screens for an
-account without an organization show the address you are signed in with
-under their heading. A confirmed address claims its pending invitations.
-Without an invitation, Qivo offers to create an organization with you as its
-first admin, and reminds you to sign in with the address an invitation was
-sent to if you expected one. Creating it accepts the terms on the
-organization's behalf. Someone whose only organization deactivated them is
+of the sign-in page. **Confirm your email address** shows the address
+you signed in with. A confirmed address claims its pending invitations.
+
+If you see **Your company already uses Qivo**, ask your Qivo admin to
+invite you. Once they do, choose **Check for invitation**. If they invited
+a different address, choose **Use another account** and sign in with that
+address. The message appears when an active Qivo admin shares your
+Microsoft work or school directory or your managed Google domain.
+It shows no names or email addresses. If you expect to join a team,
+ask for an invitation even if you don't see the message. For example,
+your admin might use a different sign-in provider.
+
+Choose **Create a separate organization** only if you want your own
+projects, users and subscription. This opens the same form you see
+when Qivo finds no match. The form shows your signed-in address.
+Creating the organization makes you its first admin and accepts the
+terms on its behalf. Someone whose only organization deactivated them is
 told so instead, because they cannot create another while they are still a
 member there. An admin can reactivate them, or remove them so they can create
 their own organization, and **Check again** on that screen then opens the
