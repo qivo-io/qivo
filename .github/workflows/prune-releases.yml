@@ -1,0 +1,38 @@
+name: Prune releases
+
+on:
+  workflow_run:
+    workflows: [Production release]
+    types: [requested]
+
+permissions: {}
+
+concurrency:
+  group: prune-releases
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: >-
+      github.repository == 'qivo-io/qivo' &&
+      github.event.workflow_run.event == 'release' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          check-latest: true
+      - name: Check the Node version
+        run: node scripts/node-version.mjs
+      - name: Keep the five most recently published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/prune-releases.mjs

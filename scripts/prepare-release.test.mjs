@@ -36,6 +36,11 @@ function github(change = {}) {
     }
     if (path.includes('/releases?'))
       return change.releases || [{ id: 1, tag_name: 'v0.1.9', draft: false, prerelease: false }]
+    const release = /\/releases\/(\d+)$/.exec(path)
+    if (release) {
+      const current = change.currentReleases ?? change.releases
+      return current.find((item) => item.id === Number(release[1])) ?? null
+    }
     if (path.includes('environment=staging'))
       return (
         change.staging || [
@@ -215,6 +220,23 @@ describe('preparing a draft', () => {
       'DELETE /repos/qivo-io/qivo/releases/3',
     ])
     expect(logged.some((line) => line.includes('draft v0.3.0 made by a person'))).toBe(true)
+  })
+  it('preserves a release published while a replacement draft is being prepared', async () => {
+    const draft = { id: 2, tag_name: 'v0.1.10', draft: true, author: BOT }
+    const { api, writes } = github({
+      releases: [draft],
+      currentReleases: [{ ...draft, draft: false, published_at: '2026-10-12T11:02:00Z' }],
+    })
+    await prepareRelease({
+      github: api,
+      requestedVersion: 'v0.1.11',
+      log: quiet,
+      fetchImpl: live(),
+    })
+    expect(writes.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'POST /repos/qivo-io/qivo/releases/generate-notes',
+      'POST /repos/qivo-io/qivo/releases',
+    ])
   })
   it('keeps the older drafts when the new draft cannot be created', async () => {
     const { api, writes } = github({

@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 const COMMIT = /^[0-9a-f]{40}$/
 const STABLE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const REPOSITORY = 'qivo-io/qivo'
+export const REPOSITORY = 'qivo-io/qivo'
 const ACTIONS_BOT = 'github-actions[bot]'
 const STAGING_RECEIPT = 'qivo-staging-v1'
 const RUN_ID = /^[1-9]\d*$/
@@ -140,13 +140,20 @@ export async function stableTags(github) {
 
 /** Every release this token can see. Drafts are visible only to tokens with write access. */
 export async function listReleases(github) {
-  const releases = []
-  for (let page = 1; page <= 10; page++) {
+  const releases = new Map()
+  for (let page = 1; ; page++) {
     const batch = await github(`/repos/${REPOSITORY}/releases?per_page=100&page=${page}`)
-    releases.push(...batch)
-    if (batch.length < 100) break
+    if (!Array.isArray(batch) || batch.length > 100)
+      throw new Error(`Invalid release list on page ${page}.`)
+    for (const release of batch) {
+      const id = release?.id
+      if (!Number.isSafeInteger(id) || id < 1 || typeof release.draft !== 'boolean')
+        throw new Error(`Invalid release on page ${page}.`)
+      if (releases.has(id)) throw new Error(`Duplicate release ID ${id}.`)
+      releases.set(id, release)
+    }
+    if (batch.length < 100) return [...releases.values()]
   }
-  return releases
 }
 
 /**
