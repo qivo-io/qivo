@@ -9,10 +9,14 @@ the window closes and the Board shows the task's row
 ([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)).
 
 Click the task's own title to edit it. The header also contains the
-**Followers** eye button ([Following tasks](./working-together.md#your-inbox)), permanent ID and an
+**Followers** eye button ([Following tasks](./working-together.md#your-inbox)), the task ID and an
 **…** menu with **Copy task ID**, **Copy link**, **Move to sub-project…** and
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
+
+The number on a new task can change until Qivo saves it. While it saves,
+the address bar and **Copy link** use a longer link that still opens the
+same task once saved. Wait for the save before using **Copy task ID**.
 
 In the desktop layout, the full task window leaves the same gap on
 all four sides. The discussion on the left expands to fill the available

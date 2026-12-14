@@ -2748,16 +2748,9 @@ function IssueDetail({
         : FAMILY_UNKNOWN
   const fateWaits = fateTip !== undefined
 
-  // issue numbers are org-scoped and immutable (0050), so this link is
-  // permanent — it survives moves and project renames; lowercase in URLs.
-  // Failure must not toast success: a false "copied" pastes stale content.
-  // Copy task ID shares this failure toast, since the open task's address
-  // also contains its key.
   const copyFailed = () =>
     window.showToast?.("Couldn't copy. Copy the address bar instead.", 'error')
   const copyLink = () => {
-    // issueLink names the task's OWN organization in the path — its number
-    // alone would be ambiguous for the recipient, since numbers are per-org
     const url = location.origin + issueLink(it.id)
     void copyText(url).then((ok) =>
       ok ? window.showToast?.(`Copied a link to ${it.key}`) : copyFailed(),

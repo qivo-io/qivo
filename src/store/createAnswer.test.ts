@@ -744,10 +744,21 @@ describe("a create of the person's own", () => {
     P().watchComments(parentId, ORG)
     await settle()
     expect(P().taskDetail(parentId)).toMatchObject({ state: 'ok', saving: true, num: 4 })
+    const { buildPath, issueLink } = await import('../lib/router')
+    const openIssue = P().openTask(parentId, ORG, null)
+    const copyLink = () => issueLink(P().taskDetail(parentId)?.view?.id ?? '')
+    expect([buildPath({ openIssue }), copyLink()]).toEqual([
+      `/app/testbed/board/tasks/${parentId}`,
+      `/app/testbed/tasks/${parentId}`,
+    ])
     // someone else took number 4 meanwhile
     request.resolve({ ...viewRow('task-w', 80, { parent_id: parentId }), parent_num: 5 })
     await settle()
     expect(P().taskDetail(parentId)).toMatchObject({ state: 'ok', saving: true, num: 5 })
+    expect([buildPath({ openIssue }), copyLink()]).toEqual([
+      '/app/testbed/board/tasks/qn-5',
+      '/app/testbed/tasks/qn-5',
+    ])
   })
 
   it("moves the reference to the server's number when someone else took the preview", async () => {

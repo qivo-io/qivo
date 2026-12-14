@@ -214,7 +214,7 @@ export function taskFacts(open: string | null | undefined): TaskFacts | undefine
     uuid,
     org,
     from: ref.from,
-    num: ref.num ?? read?.num ?? undefined,
+    num: confirmedTaskNumber(uuid, ref.num ?? read?.num ?? undefined),
     project: read?.project ?? undefined,
     owner: read?.owner ?? undefined,
   }
@@ -231,11 +231,14 @@ export type TaskFacts = {
   owner?: string | null
 }
 
-/* The facts of task view `it`. */
+// Another task can take the number shown while a new task is saving.
+const confirmedTaskNumber = (uuid: string | undefined, num: number | undefined) =>
+  uuid && P.createOnItsWay(uuid) ? undefined : num
+
 const factsOfView = (it: IssueVM): TaskFacts => ({
   uuid: it.uuid,
   org: it.org,
-  num: Number(it.key.slice(ISSUE_PREFIX.length + 1)),
+  num: confirmedTaskNumber(it.uuid, Number(it.key.slice(ISSUE_PREFIX.length + 1))),
   project: it.project,
   owner: it.owner ?? null,
 })
@@ -535,15 +538,9 @@ function addressSegments(pathname: string, hash: string): { slug?: string; task?
    (unheldPages, namedProjects), the oldest forgotten first. */
 const NAMED_MAX = 64
 
-/** How an address names the task `open` names, a handle or a reference:
-    its organization and the ref under it, the task's key, or its uuid
-    where the organization cannot be named, since `~` would read the key in
-    the home organization, with the task's uuid once known, which names it
-    under another organization's slug (syncPath). It is named from the
-    store's live sources (taskFacts): the reference itself, its read's
-    answer and the window's own read. Undefined when nothing names it, as
-    for a reference by number alone whose organization has left the store,
-    which `~` would read in the home organization (unnamedRef). */
+/** Use a confirmed number only under its own organization's slug.
+    Under `~` it would name a task in the reader's home organization.
+    Without a usable number or uuid, omit the task (unnamedRef). */
 function taskNamed(open: string): NamedRef | undefined {
   const facts = taskFacts(open)
   if (!facts) return undefined
@@ -880,13 +877,7 @@ export function buildPath(state: UiState): string {
   return at(p.org, `/${viewUrl}/p/${String(p.num)}`)
 }
 
-/* The shareable address of one task (the window's Copy link) — the SHORT
-   form, so the recipient lands in their own saved view. A task the store
-   does not hold, such as one archived while its window was open or one a
-   window shows from its own read, is named by its organization and key as
-   the window's address names it (taskNamed), never by `~` while its
-   organization can be named, which the recipient would read in their own
-   home organization. */
+/** Copy link leaves out the view so the recipient opens their own saved view. */
 export function issueLink(handle: string): string {
   const open = String(handle)
   const it = taskNamed(open)
