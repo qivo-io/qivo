@@ -124,6 +124,16 @@ async function submitBreakGlass(email: string) {
 }
 
 describe("an organization's page", () => {
+  it('returns focus to the organization button so the operator can reopen its details', async () => {
+    const back = button(host, '← All organizations')
+    back.focus()
+    await act(async () => back.click())
+    const reopen = button(host, ORG.name)
+    expect(document.activeElement).toBe(reopen)
+    await act(async () => reopen.click())
+    expect(host.querySelector('h1')?.textContent).toBe(ORG.name)
+  })
+
   it("announces a member's refused recovery request in the People section", async () => {
     hold('adminAuth:recoveryLink')
     await act(async () => button(people(), 'Recovery link').click())

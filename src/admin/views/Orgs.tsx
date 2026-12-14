@@ -15,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useFocusAfterRender } from '@/lib/focusWhenGone'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import {
   createBreakGlassLogin,
@@ -52,6 +53,8 @@ export function Orgs() {
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const focusAfterRender = useFocusAfterRender()
 
   useEffect(() => {
     let active = true
@@ -92,7 +95,18 @@ export function Orgs() {
     setCreating(false)
   }
 
-  if (openOrg) return <OrgDetailView org={openOrg} onBack={() => setOpenOrg(null)} />
+  if (openOrg)
+    return (
+      <OrgDetailView
+        org={openOrg}
+        onBack={() => {
+          focusAfterRender(
+            () => document.getElementById(`admin-org-${openOrg.id}`) ?? searchInput.current,
+          )
+          setOpenOrg(null)
+        }}
+      />
+    )
 
   const plans = [
     ...new Set((orgs ?? []).map((org) => org.plan).filter((value): value is string => !!value)),
@@ -142,6 +156,7 @@ export function Orgs() {
       )}
       <AdminToolbar>
         <Input
+          ref={searchInput}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search organizations…"
@@ -225,7 +240,15 @@ export function Orgs() {
                         onClick={() => setOpenOrg(org)}
                       >
                         <TableCell className="max-w-64 whitespace-normal font-semibold">
-                          {org.name}
+                          <Button
+                            id={`admin-org-${org.id}`}
+                            type="button"
+                            variant="unstyled"
+                            className="text-left"
+                            noTooltip
+                          >
+                            {org.name}
+                          </Button>
                         </TableCell>
                         <TableCell>
                           {org.plan ?? <span className="text-text-2">No plan</span>}
