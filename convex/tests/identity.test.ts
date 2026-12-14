@@ -181,9 +181,10 @@ describe('companyOrganizationStatus', () => {
     expect(await status()).toBe('none')
 
     await accounts(t, [login.userId, f.admin.auth_user_id], 'google', 'work.example')
+    expect(await status()).toBe('returningGuest')
     await plantSeat(t, { org_id: f.org.id, email })
     expect(await login.as.mutation(api.identity.claimMySeats)).toBe(0)
-    expect(await status()).toBe('match')
+    expect(await status()).toBe('returningGuest')
 
     await plantSeat(t, { org_id: f.otherOrg.id, email, created_at: DAY2 })
     expect(await status()).toBe('refresh')

@@ -82,12 +82,27 @@ function handoffDesktopOAuth(url: URL): boolean {
   return true
 }
 
+const COMPANY_GUIDANCE = {
+  match: {
+    message: 'To join your company’s organization, ask your Qivo admin to invite you.',
+    feedback: 'No invitation found. Check again after your Qivo admin invites you.',
+  },
+  returningGuest: {
+    message:
+      'If you were a guest there, ask your Qivo admin to reactivate your access. Otherwise, ask for an invitation.',
+    feedback: 'No access yet. Check again after your admin invites you or restores your access.',
+  },
+  incomplete: {
+    message: 'If your company uses Qivo, ask its admin to invite you.',
+    feedback: 'No invitation found.',
+  },
+}
+
 type Phase =
   | 'loading'
   | 'signedOut'
   | 'unverified'
-  | 'companyWarning'
-  | 'companyCheckIncomplete'
+  | { company: keyof typeof COMPANY_GUIDANCE }
   | 'noProfile'
   | 'loadFailed'
   | 'ready'
@@ -561,13 +576,8 @@ export function AuthGate() {
             return
           }
           if (status !== 'none' && companyChoice !== 'createSeparate') {
-            if (companyChoice === 'checkInvitation')
-              setNote(
-                status === 'match'
-                  ? 'No invitation found. Check again after your Qivo admin invites you.'
-                  : 'No invitation found.',
-              )
-            setPhase(status === 'match' ? 'companyWarning' : 'companyCheckIncomplete')
+            if (companyChoice === 'checkInvitation') setNote(COMPANY_GUIDANCE[status].feedback)
+            setPhase({ company: status })
             return
           }
         }
@@ -1287,18 +1297,16 @@ export function AuthGate() {
     )
   }
 
-  if (phase === 'companyWarning' || phase === 'companyCheckIncomplete') {
+  if (typeof phase === 'object') {
     return shell(
       <div>
         <h1 className="mb-2 text-pretty text-md font-semibold">
-          {phase === 'companyWarning'
-            ? 'Your company already uses Qivo'
-            : 'We couldn’t check whether your company uses Qivo'}
+          {phase.company === 'incomplete'
+            ? 'We couldn’t check whether your company uses Qivo'
+            : 'Your company already uses Qivo'}
         </h1>
         <p className="mb-3 text-base leading-normal text-text-2">
-          {phase === 'companyWarning'
-            ? 'To join your company’s organization, ask your Qivo admin to invite you.'
-            : 'If your company uses Qivo, ask its admin to invite you.'}
+          {COMPANY_GUIDANCE[phase.company].message}
         </p>
         <p className="mb-6 text-pretty text-base leading-normal text-text-2">
           If you continue, you’ll create a separate organization with its own projects, users and

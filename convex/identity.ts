@@ -173,6 +173,7 @@ export const companyOrganizationStatus = sessionQuery({
   returns: v.union(
     v.literal('none'),
     v.literal('match'),
+    v.literal('returningGuest'),
     v.literal('refresh'),
     v.literal('incomplete'),
   ),
@@ -224,7 +225,7 @@ export const companyOrganizationStatus = sessionQuery({
           !(await deletionBegun(ctx, admin.org_id)) &&
           (await byId(ctx, 'organizations', admin.org_id))
         )
-          return 'match'
+          return inactiveOrgs.size ? 'returningGuest' : 'match'
         unavailable.add(admin.org_id)
       }
       break

@@ -637,6 +637,19 @@ describe('when the company already uses Qivo', () => {
     expect(backend.calls.some((c) => c.name === check)).toBe(false)
   })
 
+  it('helps a former guest recheck access without asking for a duplicate invitation', async () => {
+    backend.answers[check] = () => 'returningGuest'
+    await render()
+    expect(container.textContent).toContain(warning)
+    expect(container.textContent).toContain('ask your Qivo admin to reactivate your access')
+    expect(container.textContent).not.toContain('@')
+    await act(async () => button('Check for invitation').click())
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'No access yet. Check again after your admin invites you or restores your access.',
+    )
+    expect(field('organization-name')).toBeNull()
+  })
+
   it('claims an invitation that arrived between the first claim and the company check', async () => {
     await render()
     backend.answers[check] = () => 'refresh'

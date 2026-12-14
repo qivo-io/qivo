@@ -237,9 +237,11 @@ of the sign-in page. **Confirm your email address** shows the address
 you signed in with. A confirmed address claims its pending invitations.
 
 If you see **Your company already uses Qivo**, ask your organization's
-admin to invite you. Once they do, choose **Check for invitation**. If
-they invited a different address, choose **Use another account** and
-sign in with that address. The message shows no names or email addresses.
+admin for an invitation. If you were a guest there and your access was
+deactivated, ask the admin to reactivate it. Then choose **Check for
+invitation**. If they invited a different address, choose **Use another
+account** and sign in with that address. The message shows no names or
+email addresses.
 
 Qivo can show this message when your sign-in provider has supplied the
 same Microsoft work or school directory or managed Google domain for you
@@ -259,9 +261,15 @@ terms on its behalf.
 If your only organization deactivates your membership, you can't create
 another organization while you're still a member there, unless you were
 a guest. The deactivation and deletion screens show your signed-in address.
-After an admin reactivates you, **Check again** opens your workspace.
-If the admin removes your last membership, **Check again** starts
-organization setup. You may see the company warning before the form.
+On the deactivation screen, choose **Check again** after an admin
+reactivates you to open your workspace. If the admin removes your last
+membership, **Check again** starts organization setup. You may see the
+company warning before the form.
+
+Former guests may go straight to organization setup. After an admin
+restores your access, choose **Check for invitation** on the warning.
+If you're already on the creation form, choose **Use another account**
+and sign back in with the same account.
 
 When creating an organization goes on to payment,
 the form shows the price per active user and its button reads **Continue to
