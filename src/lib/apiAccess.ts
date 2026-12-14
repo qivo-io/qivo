@@ -5,6 +5,7 @@
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '../../convex/_generated/api'
 import { clientLabel } from '../../convex/lib/clientLabel'
+import { formatMoney } from './billingDisplay'
 import { fmtDateYear } from './dates'
 import { expiryLabel, lastDay } from './tokenExpiry'
 
@@ -85,11 +86,9 @@ export function planLine(
   if (period.kind === 'month') return `${shared} Calls are not charged without a paid period.`
   if (summary.waived) return `${shared} Calls in this period are not charged.`
   const cents = plan.api_block_price_cents
-  const price = new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency: plan.currency,
+  const price = formatMoney(cents / 100, plan.currency, {
     minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
-  }).format(cents / 100)
+  })
   return `${shared} Each started ${plan.api_block_size.toLocaleString()} above that costs ${price}.`
 }
 

@@ -27,7 +27,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { billingDate, billingMoney } from '@/lib/billingDisplay'
+import { billingDate, billingUserPrice } from '@/lib/billingDisplay'
 import { pasteIntoEmail, pasteIntoName } from '@/lib/contactPaste'
 import { overLimit } from '@/lib/fieldLimits'
 import { restoreFocus } from '@/lib/focusVisibility'
@@ -96,7 +96,7 @@ type Plan = BillingPlans['plans'][number]
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
 const planLabel = (plan: Plan) =>
-  `${plan.name}, ${billingMoney(plan.seat_price_cents, plan.currency)} per user per month, ${plan.minimum_seats}-user minimum`
+  `${plan.name}, ${billingUserPrice(plan)}, ${plan.minimum_seats}-user minimum`
 
 /* `value`, once it has stopped changing for `ms`. */
 function useSettled<T>(value: T, ms: number): T {

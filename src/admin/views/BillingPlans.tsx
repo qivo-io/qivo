@@ -15,7 +15,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { billingError, billingMoney } from '@/lib/billingDisplay'
+import { billingError, billingMoney, billingUserPrice } from '@/lib/billingDisplay'
 import { useClosingWords } from '@/lib/closingWords'
 import { convex } from '@/lib/convex'
 import { overLimit } from '@/lib/fieldLimits'
@@ -191,8 +191,7 @@ export function BillingPlans() {
         {plans?.map((plan) => (
           <SettingsGroup key={plan.id} legend={plan.name} data-billing-plan={plan.id}>
             <p className="text-sm">
-              {billingMoney(plan.seat_price_cents, plan.currency)} per user per month ·{' '}
-              {plan.minimum_seats}-user minimum
+              {billingUserPrice(plan)} · {plan.minimum_seats}-user minimum
             </p>
             <p className="mt-2 text-sm text-text-2">
               {plan.storage_gb_per_seat} GB and {plan.api_calls_per_seat.toLocaleString()} calls per

@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values'
 import type {
   BillingDetails,
   BillingPeriodHead,
+  BillingPlan,
   BillingUsageFigures,
   StorageProjectRow,
 } from '../../convex/lib/billingTypes'
@@ -34,8 +35,26 @@ export function billingError(cause: unknown): string {
     : 'Could not complete the billing request. Try again.'
 }
 
+export function formatMoney(
+  amount: number,
+  currency: string,
+  digits?: Pick<Intl.NumberFormatOptions, 'minimumFractionDigits' | 'maximumFractionDigits'>,
+): string {
+  const usd = currency.toUpperCase() === 'USD'
+  const price = new Intl.NumberFormat(usd ? 'en-US' : undefined, {
+    style: 'currency',
+    currency,
+    ...digits,
+  }).format(amount)
+  return usd ? price.replace(/\.00$/, '') : price
+}
+
 export function billingMoney(cents: number, currency: string): string {
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(cents / 100)
+  return formatMoney(cents / 100, currency)
+}
+
+export function billingUserPrice(plan: Pick<BillingPlan, 'seat_price_cents' | 'currency'>): string {
+  return `${billingMoney(plan.seat_price_cents, plan.currency)} per user/month`
 }
 
 /** A short local date such as "1 Oct 2026". Pass `'UTC'` for dates that name

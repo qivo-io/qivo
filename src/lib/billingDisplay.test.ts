@@ -1,12 +1,33 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { BillingUsageFigures } from '../../convex/lib/billingTypes'
 import {
   billingDate,
+  billingMoney,
+  formatMoney,
   SAMPLE_AT_START_MS,
   storageAverageLine,
   storageSampleLine,
   usageHints,
 } from './billingDisplay'
+
+it('keeps US dollar prices in US format and other prices in the browser’s locale', () => {
+  const NumberFormat = Intl.NumberFormat
+  const format = vi.spyOn(Intl, 'NumberFormat')
+  onTestFinished(() => format.mockRestore())
+  // biome-ignore lint/complexity/useArrowFunction: Intl.NumberFormat is called with new
+  format.mockImplementation(function (
+    locales?: string | string[],
+    options?: Intl.NumberFormatOptions,
+  ) {
+    return new NumberFormat(locales ?? 'de-DE', options)
+  })
+  expect(billingMoney(123_450, 'USD')).toBe('$1,234.50')
+  expect(billingMoney(100, 'eur')).toBe('1,00\u00a0€')
+})
+
+it('keeps fractions of a cent in estimated storage rates', () => {
+  expect(formatMoney(0.039, 'USD', { maximumFractionDigits: 4 })).toBe('$0.039')
+})
 
 /* A paid period that started on 1 October 2026, and its sample's figures. */
 const START = '2026-10-01T09:00:00.000Z'
@@ -67,9 +88,9 @@ describe('usageHints', () => {
   it('reports the charges a paid period recorded', () => {
     const hints = usageHints({ ...usage, period_kind: 'paid' }, 'usd')
     expect(hints.api).toBe(
-      'Extra API charges recorded this period: $2.00. Added to the invoice at the end of this period.',
+      'Extra API charges recorded this period: $2. Added to the invoice at the end of this period.',
     )
-    expect(hints.storage).toContain('Extra storage charge recorded this period: $0.00')
+    expect(hints.storage).toContain('Extra storage charge recorded this period: $0,')
     // the sample line says when the sample measured, which may be later
     expect(hints.storage).not.toContain('start')
   })
@@ -86,7 +107,7 @@ describe('usageHints', () => {
     // a charge recorded before the waiver began stays in sight
     const waived = usageHints({ ...usage, period_kind: 'paid', waived: true }, 'usd')
     expect(waived.api).toBe(
-      'API usage is not charged at present. Recorded earlier this period: $2.00.',
+      'API usage is not charged at present. Recorded earlier this period: $2.',
     )
     expect(waived.storage).toBe('Storage is not charged at present.')
     // a paid period without a plan currency shows no amounts and promises nothing
@@ -183,7 +204,7 @@ describe('usageHints for a period charged on its daily average', () => {
     )
     expect(open.api).toBe(usageHints(charged, 'usd').api)
     expect(usageHints({ ...charged, ...daily() }, 'usd').storage).toBe(
-      'Extra storage charge recorded this period: $3.00, based on this period’s average storage. Added to the invoice at the end of this period.',
+      'Extra storage charge recorded this period: $3, based on this period’s average storage. Added to the invoice at the end of this period.',
     )
     expect(usageHints({ ...charged, ...daily({ bytes: null }) }, 'usd').storage).toBe(
       'No storage charge for this period, since no storage measurement was available.',
@@ -194,10 +215,10 @@ describe('usageHints for a period charged on its daily average', () => {
     // a period sampled at its start, and an answer without a basis
     for (const basis of [{ storage_basis: 'start' as const }, {}])
       expect(usageHints({ ...charged, ...basis }, 'usd').storage).toBe(
-        'Extra storage charge recorded this period: $3.00, based on the storage measured for this period. Added to the invoice at the end of this period.',
+        'Extra storage charge recorded this period: $3, based on the storage measured for this period. Added to the invoice at the end of this period.',
       )
     expect(usageHints({ ...charged, ...daily(), waived: true }, 'usd').storage).toBe(
-      'Storage is not charged at present. Recorded earlier this period: $3.00.',
+      'Storage is not charged at present. Recorded earlier this period: $3.',
     )
     expect(usageHints({ ...charged, ...daily(), period_kind: 'pending' }, 'usd').storage).toBe(
       'Storage for the new period is measured once the renewal is confirmed.',

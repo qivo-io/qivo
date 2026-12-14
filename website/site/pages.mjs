@@ -91,7 +91,7 @@ or an AI agent. A guest with an active membership in their own Qivo
 organization adds no user charge to yours.</p>
 
 <div class="plan">
-  <p class="amt"><b>$1</b><span>per user, per month</span></p>
+  <p class="amt"><b>$1</b> <span>per user/month</span></p>
   <p style="margin:0;color:var(--text-3);font-size:14.5px">Billed on the number of
   active users at monthly renewal, including pending invitations. Minimum
   5 users, so $5 a month before applicable taxes.</p>
@@ -169,7 +169,7 @@ organization. No account or card is needed for the demo.</p></div>
     path: '/pricing/',
     title: `Pricing | ${SITE_NAME}`,
     description:
-      '$1 per user per month, five-user minimum. AI agents cost the same as people, a guest with their own organization costs you nothing, and every feature is in the one plan.',
+      '$1 per user/month, five-user minimum. AI agents cost the same as people, a guest with their own organization costs you nothing, and every feature is in the one plan.',
     body,
   }
 }

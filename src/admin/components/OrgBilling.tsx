@@ -19,6 +19,7 @@ import {
   billingDate,
   billingError,
   billingMoney,
+  billingUserPrice,
 } from '@/lib/billingDisplay'
 import { convex } from '@/lib/convex'
 import { fmtTime } from '@/lib/dates'
@@ -171,8 +172,7 @@ export function OrgBilling({ orgId, seatsVersion = 0 }: { orgId: string; seatsVe
             </p>
             {summary.plan && (
               <FieldHint>
-                {billingMoney(summary.plan.seat_price_cents, summary.plan.currency)} per user per
-                month, {summary.plan.minimum_seats}-user minimum.
+                {billingUserPrice(summary.plan)}, {summary.plan.minimum_seats}-user minimum.
               </FieldHint>
             )}
           </SettingsField>
