@@ -150,10 +150,11 @@ export async function grantComplimentaryMonths(
 }
 
 function planBlock(sub: Doc<'billing_subscriptions'> | null) {
-  if (sub?.polar_subscription_id) return { reason: 'subscription' } as const
+  const expiry = sub?.checkout_id ? sub.checkout_expires_at : undefined
+  if (sub?.polar_subscription_id)
+    return { reason: 'subscription', ...(expiry ? { expires_at: expiry } : {}) } as const
   if (!hasPendingCheckout(sub)) return null
-  if (sub?.checkout_id)
-    return { reason: 'checkout', expires_at: sub.checkout_expires_at ?? null } as const
+  if (sub?.checkout_id) return { reason: 'checkout', expires_at: expiry ?? null } as const
   return { reason: 'preparing' } as const
 }
 

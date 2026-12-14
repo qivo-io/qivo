@@ -21,7 +21,7 @@ import {
   billingMoney,
 } from '@/lib/billingDisplay'
 import { convex } from '@/lib/convex'
-import { fmtDateTime } from '@/lib/dates'
+import { fmtTime } from '@/lib/dates'
 import { restoreFocus } from '@/lib/focusVisibility'
 import { beginUpdateBlock, useUpdateBlocker } from '@/lib/updateSafety'
 import { api } from '../../../convex/_generated/api'
@@ -31,17 +31,19 @@ import { sendMutation } from '../convex'
 type Summary = FunctionReturnType<typeof api.adminBilling.orgBilling>
 
 function grantHint({ grant_block: block, plan }: Summary) {
-  if (block?.reason === 'subscription')
-    return 'This organization has already subscribed through Polar.'
-  if (block?.reason === 'preparing')
+  if (!block) return plan ? null : 'Assign a plan before granting complimentary access.'
+  if (block.reason === 'preparing')
     return 'Checkout is being prepared. Reopen this organization in a moment.'
-  if (block?.reason === 'checkout') {
-    const expiry = block.expires_at
-      ? `Checkout expiry: ${fmtDateTime(new Date(block.expires_at))} (local time).`
-      : 'Checkout is pending.'
-    return `${expiry} Qivo needs Polar to confirm that checkout ended without a subscription. Reopen this organization to check again.`
+  const expiry = block.expires_at
+    ? `Checkout expiry: ${billingDate(block.expires_at)} at ${fmtTime(new Date(block.expires_at))} (local time).`
+    : null
+  if (block.reason === 'subscription') {
+    const reason = 'This organization has already subscribed through Polar.'
+    return expiry
+      ? `${reason} Complimentary access stays unavailable even after checkout expires. ${expiry}`
+      : reason
   }
-  return plan ? null : 'Assign a plan before granting complimentary access.'
+  return `${expiry ?? 'Checkout is pending.'} Qivo needs Polar to confirm that checkout ended without a subscription. Reopen this organization to check again. If the button stays disabled, review the checkout in Polar.`
 }
 
 /* `seatsVersion` changes when the page reloads its people. The summary then

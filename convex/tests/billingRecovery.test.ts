@@ -353,6 +353,22 @@ describe('billing recovery', () => {
     })
   })
 
+  it('keeps the subscription restriction and shows the replacement checkout expiry', async () => {
+    const { t, f, sub, operator } = await fixture()
+    await t.run((ctx) =>
+      ctx.db.patch(sub._id, {
+        status: 'canceled',
+        polar_subscription_id: uuid(),
+        checkout_id: uuid(),
+        checkout_expires_at: FUTURE,
+      }),
+    )
+    expect(await operator.query(api.adminBilling.orgBilling, { org_id: f.org.id })).toMatchObject({
+      can_grant_complimentary: false,
+      grant_block: { reason: 'subscription', expires_at: FUTURE },
+    })
+  })
+
   it('distinguishes checkout preparation from a subscription without a customer portal', async () => {
     const { t, f, sub, operator } = await fixture()
     const read = () => operator.query(api.adminBilling.orgBilling, { org_id: f.org.id })

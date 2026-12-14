@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { billingDate } from '@/lib/billingDisplay'
 import type { api } from '../../../convex/_generated/api'
 import type { BillingPlan } from '../../../convex/lib/billingTypes'
 import { endClosing, playClosingAnimations } from '../../lib/closingAnimation.setup'
@@ -147,18 +148,38 @@ const land = () => act(async () => server.writes.shift()?.())
 
 describe('complimentary access', () => {
   it('shows the local checkout expiry and the need for Polar confirmation before a grant', async () => {
+    const expiry = new Date(2026, 8, 20, 13, 30)
     await renderBilling({
       can_assign_plan: false,
       can_grant_complimentary: false,
-      grant_block: { reason: 'checkout', expires_at: new Date(2026, 8, 20, 13, 30).toISOString() },
+      grant_block: { reason: 'checkout', expires_at: expiry.toISOString() },
     })
     expect(grant()?.disabled).toBe(true)
     const text = grant()?.closest('fieldset')?.textContent
-    expect(text).toContain('Checkout expiry: 2026-09-20 13:30 (local time)')
+    const date = billingDate(expiry.getTime())
+    expect(text).toContain(`Checkout expiry: ${date} at 13:30 (local time)`)
     expect(text).toContain(
       'Qivo needs Polar to confirm that checkout ended without a subscription.',
     )
     expect(text).toContain('Reopen this organization to check again.')
+    expect(text).toContain('review the checkout in Polar')
+  })
+
+  it('explains why a replacement checkout expiring will not enable a grant', async () => {
+    await renderBilling({
+      can_assign_plan: false,
+      can_grant_complimentary: false,
+      status: 'canceled',
+      grant_block: {
+        reason: 'subscription',
+        expires_at: new Date(2026, 8, 21, 14, 5).toISOString(),
+      },
+    })
+    const text = grant()?.closest('fieldset')?.textContent
+    expect(text).toContain('14:05 (local time)')
+    expect(text).toContain('already subscribed')
+    expect(text).toContain('even after checkout expires')
+    expect(grant()?.disabled).toBe(true)
   })
 
   it('does not use the payment deadline as a missing checkout expiry', async () => {
