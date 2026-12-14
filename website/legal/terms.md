@@ -1,7 +1,7 @@
 *Effective 7 December 2026*
 
 Qivo is provided by Techqi AB, organisation number 559535-1023, VAT number
-SE559535102301, at Ostra Torpavagen 101 L1401, 41650 Gothenburg, Sweden.
+SE559535102301, at Ostra Torpavagen 101 L1404, 41650 Gothenburg, Sweden.
 Contact support@qivo.io. Users and authorities may contact us in Swedish or
 English.
 
