@@ -207,6 +207,22 @@ export function IncompleteNote({ onRetry }: { onRetry: () => void }) {
   )
 }
 
+function bindDelayFades(board: HTMLDivElement) {
+  if (typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver((entries) => {
+    for (const { target, contentRect } of entries) {
+      if (!contentRect.width) continue
+      const start = Math.min(60, 15 + 5 * Math.round(contentRect.width / 10))
+      const delay = target.getAttribute('data-delay-measure')
+      board.style.setProperty(`--board-fade-${delay}`, `${start}%`)
+    }
+  })
+  for (const child of board.children) {
+    if (child.hasAttribute('data-delay-measure')) observer.observe(child)
+  }
+  return () => observer.disconnect()
+}
+
 /** A Board's own root, which names its state for drives, tests and the
     benchmark (data-board-state) and is busy while it waits for an answer.
     The pane inside carries the mount scheduler's marks. */
@@ -221,12 +237,22 @@ export function BoardFrame({
 }) {
   return (
     <div
+      ref={bindDelayFades}
       data-board-root
       data-board-state={view.state}
       aria-busy={view.busy || undefined}
       className={`flex min-h-0 flex-col ${grow ? 'flex-1 overflow-hidden' : ''}`}
     >
       {children}
+      {(['behind', 'late'] as const).map((delay) => (
+        <span
+          key={delay}
+          aria-hidden="true"
+          className="invisible absolute top-0 left-0 w-max"
+          data-delay-measure={delay}
+          data-label={P.DELAY_LABELS[delay]}
+        />
+      ))}
     </div>
   )
 }
