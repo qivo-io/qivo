@@ -265,8 +265,9 @@ before signup. If they have no active home membership, each inviting
 organization counts them. Billing lists billable and non-billable people
 without showing their other organization's identity or membership details.
 
-If you sign up without an invitation, Qivo offers to create your own
-organization. You become its first admin, with an initial team. Invitations
-to other organizations then add guest access alongside your home organization.
-Team memberships from such an invitation end, because guests cannot join
-teams.
+If you sign up without an invitation, Qivo may tell you **Your company
+already uses Qivo**. Ask your organization's admin for an invitation to join it.
+If you create your own organization, you become its first admin, with an
+initial team. Invitations to other organizations then add guest access
+alongside your home organization. Team memberships from such an invitation
+end, because guests cannot join teams.

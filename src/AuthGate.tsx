@@ -12,9 +12,8 @@ import { Button } from '@/components/ui/button'
    ?reset=1&token=…, choose a new password.
 
    Sign-up is self-serve: the marketing site's account button and this form's
-   mode switch both lead to /app#signup. Signing up grants nothing by itself — a
-   login with no profile lands on "Create your organization", and a login that
-   was invited to a project first simply finds that project waiting. A login
+   mode switch both lead to /app#signup. Signing up grants nothing by itself.
+   A login invited to a project first finds that project waiting. A login
    whose only seats it cannot open, because an organization deactivated it or
    is being deleted, hears why instead, and gets the form only while the
    server would create the organization.
@@ -83,7 +82,32 @@ function handoffDesktopOAuth(url: URL): boolean {
   return true
 }
 
-type Phase = 'loading' | 'signedOut' | 'unverified' | 'noProfile' | 'loadFailed' | 'ready'
+const COMPANY_GUIDANCE = {
+  match: {
+    message: 'To join your company’s organization, ask your Qivo admin to invite you.',
+    feedback: 'No invitation found. Check again after your Qivo admin invites you.',
+  },
+  returningGuest: {
+    message:
+      'If you were a guest there, ask your Qivo admin to reactivate your access. Otherwise, ask for an invitation.',
+    feedback: 'No access yet. Check again after your admin invites you or restores your access.',
+  },
+  incomplete: {
+    message: 'If your company uses Qivo, ask its admin to invite you.',
+    feedback: 'No invitation found.',
+  },
+}
+
+type Phase =
+  | 'loading'
+  | 'signedOut'
+  | 'unverified'
+  | { company: keyof typeof COMPANY_GUIDANCE }
+  | 'noProfile'
+  | 'loadFailed'
+  | 'ready'
+
+type CompanyChoice = 'checkInvitation' | 'createSeparate' | 'refresh'
 
 /** What a screen says when an auth request got no answer. */
 const UNANSWERED_TEXT = 'Check your connection, then try again.'
@@ -286,7 +310,7 @@ export function AuthGate() {
   /* Who the session belongs to, read once from getSession. A ref, not state:
      load() consults it in the same tick the mount effect writes it, and a
      setState would still read the old value there. */
-  const account = useRef<{ email: string; verified: boolean } | null>(null)
+  const account = useRef<{ id?: string; email: string; verified: boolean } | null>(null)
   /* What the screen after the next session read that gets an answer says,
      such as why a link failed. It outlasts a read that gets none, so Try
      again still says it. `signedOutOnly` says it only to a signed-out
@@ -364,14 +388,16 @@ export function AuthGate() {
     google: useRef<HTMLButtonElement>(null),
   }
 
-  /* Whoever the session belongs to, taken from whichever call just
-     established it — the OAuth landing, a sign-up, or a sign-in. Every entry
-     point must record it, because load() decides between the confirm screen
-     and the organization form from exactly this. */
-  type SessionUser = { email?: string; emailVerified?: boolean } | null | undefined
+  /* Every entry point must record the login because load() uses it to
+     decide whether the address still needs confirmation. */
+  type SessionUser = { id?: string; email?: string; emailVerified?: boolean } | null | undefined
   function rememberAccount(user: SessionUser) {
     if (!user) return
-    account.current = { email: user.email || '', verified: user.emailVerified !== false }
+    account.current = {
+      id: user.id,
+      email: user.email || '',
+      verified: user.emailVerified !== false,
+    }
   }
 
   function showError(message: string, at: 'form' | 'oauth', detail = '') {
@@ -420,7 +446,7 @@ export function AuthGate() {
      signed out. Any other failure, such as a fault or a rate limit, says
      nothing about the session, so the card says Qivo could not be reached
      and offers no sign-in. */
-  async function openSession(isActive: () => boolean) {
+  async function openSession(isActive: () => boolean, choice?: CompanyChoice) {
     const sessionResult = await withinRequestBudget((signal) =>
       authClient.getSession({ ...NO_QUERY, fetchOptions: { signal } }),
     )
@@ -444,8 +470,19 @@ export function AuthGate() {
       setPhase('signedOut')
       return
     }
-    rememberAccount(data.user as SessionUser)
-    await load(undefined, sessionResult)
+    const sameLogin = account.current?.id && account.current.id === data.user.id
+    rememberAccount(data.user)
+    await load({ knownSession: sessionResult, companyChoice: sameLogin ? choice : undefined })
+  }
+
+  function recheckSession(choice?: CompanyChoice) {
+    clearMessages()
+    setAppearanceAccount(null)
+    setBootFailed(false)
+    setPhase('loading')
+    void openSession(() => mounted.current, choice).catch((e) => {
+      if (mounted.current) sessionUnread(e)
+    })
   }
 
   /* initStore returns null only when this login genuinely holds no seat, and
@@ -455,11 +492,17 @@ export function AuthGate() {
      organization `createdOrgId` opens. `status` opens Billing when the
      billing status says it needs a subscription, `billing` opens Billing,
      and `workspace` the workspace. */
-  async function load(
-    createdOrgId?: string,
-    knownSession?: SessionResult,
-    landing: 'status' | 'billing' | 'workspace' = 'status',
-  ) {
+  async function load({
+    createdOrgId,
+    knownSession,
+    landing = 'status',
+    companyChoice,
+  }: {
+    createdOrgId?: string
+    knownSession?: SessionResult
+    landing?: 'status' | 'billing' | 'workspace'
+    companyChoice?: CompanyChoice
+  }) {
     if (!mounted.current || signingOut.current) return
     const attempt = ++loadAttempt.current
     reloadAfterCodeFailure.current = false
@@ -514,22 +557,40 @@ export function AuthGate() {
       }
       /* Seatless AND unconfirmed stops at the confirm screen, also on the way
          to an assistant connection: that screen sends a provider login's
-         first link, and its link returns to the connection. Seatless alone
-         is the organization form, or the connection. Checked in this order
+         first link, and its link returns to the connection. Checked in this order
          and only here, so a login that DOES hold a seat is never gated on
          verification — the break-glass rescue (adminAuth) claims a seat
          without one. */
       const unverified = account.current !== null && !account.current.verified
       const next = ok ? 'ready' : unverified ? 'unverified' : connection ? 'ready' : 'noProfile'
-      // The form names the price before it shows, so its button does not
-      // change under the person. A failed read shows the form as without
-      // billing.
-      if (next === 'noProfile' && (P.seatless()?.create ?? 'now') === 'now') {
-        const answer = await withinRequestBudget(() =>
-          convex.query(api.billing.newOrganizationPrice, {}),
-        ).catch(() => null)
-        if (attempt !== loadAttempt.current) return
-        setPrice(answer)
+      if (next === 'noProfile') {
+        const seatless = P.seatless()
+        if (!seatless && knownSession?.data?.user?.emailVerified === true) {
+          const status = await withinRequestBudget(() =>
+            convex.query(api.identity.companyOrganizationStatus, {}),
+          )
+          if (attempt !== loadAttempt.current) return
+          if (status === 'refresh') {
+            if (companyChoice === 'refresh') throw new Error('Membership changed during sign-in')
+            await openSession(() => mounted.current && attempt === loadAttempt.current, 'refresh')
+            return
+          }
+          if (status !== 'none' && companyChoice !== 'createSeparate') {
+            if (companyChoice === 'checkInvitation') setNote(COMPANY_GUIDANCE[status].feedback)
+            setPhase({ company: status })
+            return
+          }
+        }
+        // The form names the price before it shows, so its button does not
+        // change under the person. A failed read shows the form as without
+        // billing.
+        if ((seatless?.create ?? 'now') === 'now') {
+          const answer = await withinRequestBudget(() =>
+            convex.query(api.billing.newOrganizationPrice, {}),
+          ).catch(() => null)
+          if (attempt !== loadAttempt.current) return
+          setPrice(answer)
+        }
       }
       setPhase(next)
     } catch (e) {
@@ -1024,7 +1085,7 @@ export function AuthGate() {
     if (price) {
       await openCheckout(createdOrgId)
       setOpeningPayment(false)
-    } else await load(createdOrgId)
+    } else await load({ createdOrgId })
     setBusy(false)
   }
 
@@ -1055,7 +1116,7 @@ export function AuthGate() {
             ? billingError(cause)
             : 'Try again in a moment.',
       )
-      await load(orgId, undefined, 'billing')
+      await load({ createdOrgId: orgId, landing: 'billing' })
       return
     }
     // never the checkout of the login a sign-out under way leaves
@@ -1067,7 +1128,7 @@ export function AuthGate() {
       history.replaceState(null, '', `/app/${encodeURIComponent(opened.slug)}/settings/org-billing`)
     location.assign(opened.url)
     if (!desktop) await stillHereAfterLeaving()
-    await load(orgId, undefined, desktop ? 'workspace' : 'billing')
+    await load({ createdOrgId: orgId, landing: desktop ? 'workspace' : 'billing' })
   }
 
   /* Signs out and reloads. The sign-out holds in this browser whatever the
@@ -1134,14 +1195,7 @@ export function AuthGate() {
               if (!isUpdateBlocked()) reloadPage()
               return
             }
-            clearMessages()
-            setBootFailed(false)
-            setPhase('loading')
-            // The session may have ended, or become another login's, since
-            // the card opened.
-            void openSession(() => mounted.current).catch((e) => {
-              if (mounted.current) sessionUnread(e)
-            })
+            recheckSession()
           }}
         >
           Try again
@@ -1243,12 +1297,63 @@ export function AuthGate() {
     )
   }
 
-  // a login with no seat it can open. One with no seat at all belongs to
-  // nobody yet, so the only thing to do is start an organization (an
-  // invitation would have given it a seat, and claimMySeats picks those up
-  // at boot). One whose seats an organization deletion holds hears that
-  // first, and one that an organization deactivated hears that, and each
-  // gets the form only while the server would create the organization.
+  if (typeof phase === 'object') {
+    return shell(
+      <div>
+        <h1 className="mb-2 text-pretty text-md font-semibold">
+          {phase.company === 'incomplete'
+            ? 'We couldn’t check whether your company uses Qivo'
+            : 'Your company already uses Qivo'}
+        </h1>
+        <p className="mb-3 text-base leading-normal text-text-2">
+          {COMPANY_GUIDANCE[phase.company].message}
+        </p>
+        <p className="mb-6 text-pretty text-base leading-normal text-text-2">
+          If you continue, you’ll create a separate organization with its own projects, users and
+          subscription.
+        </p>
+        {note && (
+          <p
+            id="invitation-result"
+            role="status"
+            className="mb-3 text-sm leading-normal text-text-2"
+          >
+            {note}
+          </p>
+        )}
+        <Button
+          type="button"
+          variant="primary"
+          className="w-full border-primary/85 bg-primary/85 hover:border-primary hover:bg-primary/82"
+          aria-describedby={note ? 'invitation-result' : undefined}
+          disabled={signOutPending}
+          autoFocus
+          onClick={() => recheckSession('checkInvitation')}
+        >
+          Check for invitation
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="mt-2 w-full"
+          disabled={signOutPending}
+          onClick={() => recheckSession('createSeparate')}
+        >
+          Create a separate organization
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="mt-2 w-full"
+          disabled={signOutPending}
+          onClick={() => void signOutAndReload()}
+        >
+          {signOutPending ? 'Signing out…' : 'Use another account'}
+        </Button>
+      </div>,
+    )
+  }
+
   if (phase === 'noProfile') {
     const seatless = P.seatless()
     // an answer without `create`, from an older backend, keeps the form

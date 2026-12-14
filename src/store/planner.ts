@@ -17548,8 +17548,8 @@ function adoptIdentity() {
 }
 
 /** Load the blended snapshot for the signed-in user. Returns the HOME profile
-    (or the first guest seat for a guest-only login), null when the login holds
-    no profile at all — the "create your organization" screen — and THROWS when
+    (or the first guest seat for a guest-only login), null when the login has
+    no profile it can open, and THROWS when
     the load itself failed. The difference matters: "you have no seat" and
     "the network blinked" look identical in a null, and answering the second
     with a create-an-organization form invites an existing customer to make a
@@ -17631,8 +17631,6 @@ export async function initStore(
   if (epoch === storeEpoch) cancelDemoBoot = null
   if (!stillCurrent()) return null
   if (first === null) {
-    // signed in, no seat anywhere — AuthGate's noProfile screen; the next
-    // initStore (after createOrg) subscribes afresh
     stopParts()
     return null
   }

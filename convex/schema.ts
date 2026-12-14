@@ -1574,6 +1574,8 @@ export default defineSchema({
     .index('by_org_name', ['org_id', 'name_key', 'id'])
     .index('by_org_role_name', ['org_id', 'org_role', 'name_key', 'id'])
     .index('by_auth', ['auth_user_id'])
+    .index('by_role_active_kind_auth', ['org_role', 'active', 'kind', 'auth_user_id'])
+    .index('by_email_active_auth', ['email', 'active', 'auth_user_id'])
     .index('by_email', ['email']) // cross-org claim scan (identity.ts)
     .index('by_org_email', ['org_id', 'email'])
     .index('by_org_auth', ['org_id', 'auth_user_id'])

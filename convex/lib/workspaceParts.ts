@@ -148,10 +148,8 @@ async function ownTeamsOf(ctx: QueryCtx, me: Doc<'profiles'>) {
 export async function readRoot(
   ctx: QueryCtx & { authUserId: string; myProfiles: Map<string, Doc<'profiles'>> },
 ) {
-  /* Signed in but seatless is the app's "create your organization" signal,
-   * unless an organization the login cannot open holds a seat, as one being
-   * deleted or one that deactivated it. A failed read throws instead, so it
-   * never looks like no seat. */
+  /* A failed read must throw. Treating it as a login without a seat
+   * could send an existing member through organization setup. */
   if (ctx.myProfiles.size === 0) return await seatlessState(ctx, ctx.authUserId)
   const orgs: OrgRow[] = []
   const profiles: OwnProfile[] = []

@@ -233,17 +233,45 @@ signed in there stays signed in as before, and a signed-out browser shows
 the return of a sign-in started in the desktop app to the desktop app. When
 Qivo cannot check whether you are signed in, because the service cannot be
 reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
-of the sign-in page. **Confirm your email address** and the screens for an
-account without an organization show the address you are signed in with
-under their heading. A confirmed address claims its pending invitations.
-Without an invitation, Qivo offers to create an organization with you as its
-first admin, and reminds you to sign in with the address an invitation was
-sent to if you expected one. Creating it accepts the terms on the
-organization's behalf. Someone whose only organization deactivated them is
-told so instead, because they cannot create another while they are still a
-member there. An admin can reactivate them, or remove them so they can create
-their own organization, and **Check again** on that screen then opens the
-workspace or the form. When creating an organization goes on to payment,
+of the sign-in page. **Confirm your email address** shows the address
+you signed in with. A confirmed address claims its pending invitations.
+
+If you see **Your company already uses Qivo**, ask your organization's
+admin for an invitation. If you were a guest there and your access was
+deactivated, ask the admin to reactivate it. Then choose **Check for
+invitation**. If they invited a different address, choose **Use another
+account** and sign in with that address. The message shows no names or
+email addresses.
+
+Qivo can show this message when your sign-in provider has supplied the
+same Microsoft work or school directory or managed Google domain for you
+and an active organization admin. An admin who signed in before Qivo
+started recording these details may need to sign in again with that
+provider. If Qivo can't finish the check, it tells you so. Ask for an
+invitation if you expect to join an existing organization, even if you
+don't see the message.
+
+Choose **Create a separate organization** only if you want your own
+projects, users and subscription. This opens the same form you see
+when Qivo finds no match. The form shows your signed-in address and
+reminds you to use the address your invitation was sent to.
+Creating the organization makes you its first admin and accepts the
+terms on its behalf.
+
+If your only organization deactivates your membership, you can't create
+another organization while you're still a member there, unless you were
+a guest. The deactivation and deletion screens show your signed-in address.
+On the deactivation screen, choose **Check again** after an admin
+reactivates you to open your workspace. If the admin removes your last
+membership, **Check again** starts organization setup. You may see the
+company warning before the form.
+
+Former guests may go straight to organization setup. After an admin
+restores your access, choose **Check for invitation** on the warning.
+If you're already on the creation form, choose **Use another account**
+and sign back in with the same account.
+
+When creating an organization goes on to payment,
 the form shows the price per active user and its button reads **Continue to
 payment**. It creates the organization and opens Polar checkout. If checkout
 cannot open, the new organization opens on Billing, which says why. The

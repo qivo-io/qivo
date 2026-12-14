@@ -24,6 +24,13 @@ import type { FunctionReference } from "convex/server";
 export type ComponentApi<Name extends string | undefined = string | undefined> =
   {
     accounts: {
+      companyLogins: FunctionReference<
+        "query",
+        "internal",
+        { userId: string },
+        { complete: boolean; logins: Array<string> },
+        Name
+      >;
       liveLogins: FunctionReference<
         "query",
         "internal",
@@ -45,11 +52,16 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         any,
         Name
       >;
-      setMicrosoftTenant: FunctionReference<
+      setCompany: FunctionReference<
         "mutation",
         "internal",
-        { id: string; oid: string; tid: string },
-        any,
+        {
+          accountId: string;
+          company: string | null;
+          id: string;
+          providerId: "google" | "microsoft";
+        },
+        null,
         Name
       >;
     };
@@ -153,6 +165,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "createdAt"
                     | "updatedAt"
                     | "microsoftTenantId"
+                    | "googleHostedDomain"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -576,6 +589,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   accessTokenExpiresAt?: null | number;
                   accountId: string;
                   createdAt: number;
+                  googleHostedDomain?: string;
                   idToken?: null | string;
                   microsoftTenantId?: string;
                   password?: null | string;
@@ -838,6 +852,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "createdAt"
                     | "updatedAt"
                     | "microsoftTenantId"
+                    | "googleHostedDomain"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -1327,6 +1342,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "createdAt"
                     | "updatedAt"
                     | "microsoftTenantId"
+                    | "googleHostedDomain"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -1919,6 +1935,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   accessTokenExpiresAt?: null | number;
                   accountId?: string;
                   createdAt?: number;
+                  googleHostedDomain?: string;
                   idToken?: null | string;
                   microsoftTenantId?: string;
                   password?: null | string;
@@ -1945,6 +1962,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "createdAt"
                     | "updatedAt"
                     | "microsoftTenantId"
+                    | "googleHostedDomain"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -2568,6 +2586,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   accessTokenExpiresAt?: null | number;
                   accountId?: string;
                   createdAt?: number;
+                  googleHostedDomain?: string;
                   idToken?: null | string;
                   microsoftTenantId?: string;
                   password?: null | string;
@@ -2594,6 +2613,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "createdAt"
                     | "updatedAt"
                     | "microsoftTenantId"
+                    | "googleHostedDomain"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -3216,6 +3236,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   accessTokenExpiresAt?: null | number;
                   accountId?: string;
                   createdAt?: number;
+                  googleHostedDomain?: string;
                   idToken?: null | string;
                   microsoftTenantId?: string;
                   password?: null | string;
@@ -3242,6 +3263,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "createdAt"
                     | "updatedAt"
                     | "microsoftTenantId"
+                    | "googleHostedDomain"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:

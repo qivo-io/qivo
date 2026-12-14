@@ -1,4 +1,4 @@
-*Updated 7 December 2026*
+*Updated 14 December 2026*
 
 Techqi AB (organisation number 559535-1023), Ostra Torpavagen 101 L1401, 41650
 Gothenburg, Sweden, provides Qivo. Contact support@qivo.io.
@@ -14,8 +14,15 @@ support emails, content reports, records of administrative and security actions,
 and technical data such as IP addresses and browser details. It comes from you,
 organisations you belong to or are invited to, people who report content, Polar,
 and Google or Microsoft if you sign in with them. From Google or Microsoft we
-keep your name, email address and account identifier, and from Microsoft the
-identifier of your account's Microsoft organisation.
+keep your name, email address and account identifier. We also keep the
+identifier of your Microsoft organisation or the domain of your managed
+Google account when the provider supplies it.
+
+**Joining an organisation.** To help you avoid creating a separate
+organisation by mistake, we check whether a Qivo admin shares your
+Microsoft organisation or managed Google domain. If so, we tell you
+that your company already uses Qivo. We show no names or email addresses.
+You still need an invitation to join.
 
 **Why we use it.** If you are personally the customer, we use your account and
 billing data to perform our contract with you. Otherwise we rely on our
