@@ -197,6 +197,32 @@ it('types in the clicked paragraph when Undo retains a space omitted from the he
   expect(container.querySelector('h1')?.textContent).toBe('Title')
 })
 
+it('types inside a list item where clicked when Undo retains leading spaces', async () => {
+  const previous = await open('- Alpha\n- Beta')
+  await act(async () => previous.commands.insertContentAt(paragraphStart(previous, 'Alpha'), '  '))
+  const text = editorRef.current!.getText()
+  const editor = await editAt(text, 'li', (item) => [item.firstChild!, 2], {
+    text,
+    state: previous.state,
+    images: new Map(),
+  })
+  await act(async () => typeText(editor, '-'))
+  expect(editorRef.current!.getText()).toBe('- Al-pha\n- Beta')
+})
+
+it('types on the clicked line when Undo retains an extra break in a paragraph', async () => {
+  const previous = await open('First\nLast')
+  await act(async () => previous.chain().setTextSelection(6).setHardBreak().run())
+  const text = editorRef.current!.getText()
+  const editor = await editAt(text, 'p', (p) => [p.lastChild!, 0], {
+    text,
+    state: previous.state,
+    images: new Map(),
+  })
+  await act(async () => typeText(editor, 'At '))
+  expect(editorRef.current!.getText()).toBe('First\nAt Last')
+})
+
 it('keeps inline formatting in pasted numbered items', async () => {
   await open()
   const sequence = '1. **Success**\n2. *Failure*'

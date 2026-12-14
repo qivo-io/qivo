@@ -288,7 +288,22 @@ function caretPosition(doc: PMDocNode, caret: Exclude<MarkdownCaret, 'end'>): nu
       )
     )
       return false
-    if (block === caret.block) position = pos + 1 + Math.min(caret.offset, node.content.size)
+    if (block === caret.block) {
+      let offset = caret.offset
+      if (node.content.size > caret.text.length) {
+        // The restored editor can still contain spaces and blank lines omitted on save.
+        const text = node.textBetween(0, node.content.size, '', (child) =>
+          child.type.name === 'hardBreak' ? ' ' : '\ufffc',
+        )
+        let visible = 0
+        for (let i = 0; i <= offset && i < text.length && visible < caret.text.length; i++) {
+          if (text[i] === caret.text[visible]) visible++
+          else if (/\s/.test(text[i])) offset++
+          else break
+        }
+      }
+      position = pos + 1 + Math.min(offset, node.content.size)
+    }
     block++
     return false
   })

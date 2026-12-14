@@ -17,22 +17,27 @@ type MarkdownProps = {
   onOpenTask?: (handle: string) => void
 }
 
-export type MarkdownCaret = 'end' | { block: number; offset: number }
+export type MarkdownCaret = 'end' | { block: number; offset: number; text: string }
 
 const TEXT_BLOCK = 'p, h1, h2, h3, blockquote, li:not([data-type="taskItem"]), th, td, pre'
 
-function inlineOffset(node: Node, hit: Node, within: number): number {
-  if (node instanceof Text) return node === hit ? within : node.length
-  if (node instanceof Element && node.matches('br, .mention, .mdimgwrap, .mdimgph'))
-    return node === hit ? within : 1
-  const count = node === hit ? within : node.childNodes.length
+function inlineCaret(element: Element, hit: Node, within: number) {
+  let text = ''
   let offset = 0
-  for (let i = 0; i < count; i++) {
-    const child = node.childNodes[i]
-    offset += inlineOffset(child, hit, within)
-    if (child.contains(hit)) break
+  function visit(node: Node) {
+    if (node === hit) offset = text.length + within
+    if (node instanceof Text) text += node.data
+    else if (node instanceof Element && node.matches('br, .mention, .mdimgwrap, .mdimgph'))
+      text += node.matches('br') ? ' ' : '\ufffc'
+    else if (!(node instanceof Element && node.matches('ol, ul'))) {
+      for (let i = 0; i < node.childNodes.length; i++) {
+        visit(node.childNodes[i])
+        if (node === hit && i + 1 === within) offset = text.length
+      }
+    }
   }
-  return offset
+  visit(element)
+  return { text, offset }
 }
 
 function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element): MarkdownCaret {
@@ -54,7 +59,7 @@ function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element):
   const element = (hit instanceof Element ? hit : hit.parentElement)?.closest(TEXT_BLOCK)
   if (!element || !currentTarget.contains(element)) return 'end'
   const block = Array.from(currentTarget.querySelectorAll(TEXT_BLOCK)).indexOf(element)
-  return { block, offset: inlineOffset(element, hit, within) }
+  return { block, ...inlineCaret(element, hit, within) }
 }
 
 type TaskLinks = Pick<MarkdownProps, 'orgId' | 'onOpenTask'>
