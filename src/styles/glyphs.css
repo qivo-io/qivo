@@ -66,6 +66,58 @@
   background-color: var(--delay-banner-unknown-block);
 }
 
+@media (forced-colors: none) {
+  :root[data-appearance="dark"] {
+    [data-delay-measure]::before {
+      content: attr(data-label);
+    }
+    [data-delay-measure],
+    [data-board-cell] .delay-banner:is([data-delay="behind"], [data-delay="late"]) {
+      font: 700 var(--fs-xs) / 20px var(--sans);
+      letter-spacing: 0.015em;
+      white-space: nowrap;
+    }
+    [data-board-cell] .delay-banner:is([data-delay="behind"], [data-delay="late"]) {
+      isolation: isolate;
+      width: auto;
+      height: 20px;
+      margin: 4px 5px 1.4px;
+      padding: 0 6px;
+      border-radius: 6px;
+      outline: 1px solid rgb(247 249 255 / 21%);
+      outline-offset: 1px;
+      background: none;
+      color: #fff;
+      text-shadow: 0 1px 2px #1512156b;
+
+      &[data-delay="behind"] {
+        --delay-fill: var(--task-fill-behind);
+        --delay-start: var(--board-fade-behind, 50%);
+      }
+      &[data-delay="late"] {
+        --delay-fill: var(--task-fill-late);
+        --delay-start: var(--board-fade-late, 30%);
+      }
+      &::after {
+        z-index: -1;
+        inset: 0;
+        width: auto;
+        border-radius: inherit;
+        background:
+          linear-gradient(
+            95deg,
+            rgb(17 19 24 / 65%) 0%,
+            rgb(34 12 16 / calc(0.68 * 0.65 / 0.87)) calc(var(--delay-start) * 43 / 57),
+            rgb(42 8 2 / calc(0.61 * 0.65 / 0.87)) var(--delay-start),
+            transparent calc(var(--delay-start) + 60%)
+          ),
+          var(--delay-fill);
+        opacity: 0.94;
+      }
+    }
+  }
+}
+
 /* Lucide's pause (the paused mark's, at stroke 2) and user (Unassigned's
    portrait, at 1.75) in the text color, one element each
    (components/rowElements.tsx glyph). An inline <svg> costs the page on

@@ -101,7 +101,8 @@ Roadmap due line says that Qivo could not read all of its subtasks.
   Roadmap reads the owner's other work from the server too, and where that
   work cannot be read, a bar turns gray with a dashed outline and its hover
   text, like its due-date line's, says **Delay unknown**.
-- **Board** shows **Behind plan** or **Late** above the card. The due-date
+- **Board** shows **Behind plan** or **Late** on the task card. In the Dark
+  theme, the text is white on a fading yellow or red band. The due-date
   tooltip also explains projected misses. Qivo reads the owner's other work
   from the server for the Board's cards, so their delay shows without
   loading every task; where that work cannot be read, the card says
@@ -122,8 +123,8 @@ Roadmap due line says that Qivo could not read all of its subtasks.
   task's card or row in an open view that shows it, and follows as they
   change. Without one, as when that view is hidden behind another page, it
   says **Delay unknown**, or **Overdue** once the due date has passed.
-- **Team sync** shows the same banner as a Board card on its rows, **Delay
-  unknown** included, judged on the server with each owner's other work.
+- **Team sync** rows show the same delay status as Board cards, including
+  **Delay unknown**. The server checks each owner's other work to assess delay.
   Where Qivo could not read someone's other work, the team summary's
   **Projected to miss** and **Behind plan** counts read **unknown**, never 0
   ([Team sync](./planning-against-real-capacity.md#team-sync)).

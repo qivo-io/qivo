@@ -80,7 +80,7 @@
   width: 46px;
   height: 22px;
   border: 1px solid color-mix(in oklab, var(--roadmap-edge-color) 53%, var(--border));
-  border-radius: var(--r-sm);
+  border-radius: var(--bar-radius, var(--r-sm));
 }
 .roadmap-week-count > svg {
   flex-shrink: 0;
@@ -137,33 +137,37 @@
 
 /* A task bar (TimelineMarks.tsx Bar): its plan, split into past and present
    at --bar-split, and a tail of the run-on to this week's end, --bar-run
-   wide, and the stripes to the projected finish. Each part paints its own
-   fill and rim, and leaves out its rim and rounding on a side where it meets
-   another part or is cut at the window's edge (data-open-start and
-   data-open-end). The ring is 4px, BAR_RING there. */
+   wide, and the stripes to the projected finish. Leave out rims and rounding
+   where parts meet or the window cuts a bar (data-open-start and
+   data-open-end). The highlight ring is 4px, BAR_RING there. */
 [data-bar-paint="past"] {
   --bar-fill: var(--roadmap-bar-past);
   --bar-rim: var(--roadmap-bar-past-rim);
 }
 [data-bar-paint="todo"] {
   --bar-fill: var(--roadmap-bar-todo);
+  --bar-gradient: var(--task-fill-todo);
   --bar-rim: var(--roadmap-bar-todo-rim);
 }
 [data-bar-paint="progress"] {
   --bar-fill: var(--roadmap-bar-progress);
+  --bar-gradient: var(--task-fill-progress);
   --bar-rim: var(--roadmap-bar-progress-rim);
 }
 [data-bar-paint="review"] {
   --bar-fill: var(--roadmap-bar-review);
+  --bar-gradient: var(--task-fill-review);
   --bar-rim: var(--roadmap-bar-review-rim);
 }
 [data-bar-paint="behind"] {
   --bar-fill: var(--roadmap-bar-behind);
+  --bar-gradient: var(--task-fill-behind);
   --bar-rim: var(--roadmap-bar-behind-rim);
   --bar-stripe: color-mix(in oklab, var(--roadmap-bar-behind) 82%, black);
 }
 [data-bar-paint="late"] {
   --bar-fill: var(--roadmap-bar-late);
+  --bar-gradient: var(--task-fill-late);
   --bar-rim: var(--roadmap-bar-late-rim);
   --bar-stripe: color-mix(in oklab, var(--roadmap-bar-late) 78%, black);
 }
@@ -180,7 +184,7 @@
   position: absolute;
   top: 8px;
   height: 20px;
-  border-radius: var(--r-sm);
+  border-radius: var(--bar-radius, var(--r-sm));
   box-shadow:
     0 0 0 4px var(--roadmap-bar-ring, transparent),
     var(--qivo-shadow-card);
@@ -321,9 +325,52 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
 }
 
 @media (forced-colors: none) {
-  :root[data-appearance="dark"] [data-edge-filled="true"][data-bar-paint="behind"] svg {
-    background: var(--roadmap-bar-ground);
-    border-radius: 3px;
+  :root[data-appearance="dark"]
+    [data-bar-paint]:not([data-bar-paint="done"], [data-bar-paint="unknown"], [data-unknown]) {
+    &.roadmap-bar,
+    &[data-edge-filled="true"] .roadmap-week-count {
+      --bar-radius: 7px;
+    }
+    & > :is(.roadmap-bar-past, .roadmap-bar-now),
+    &[data-bar-tail],
+    &[data-edge-filled="true"] .roadmap-week-count {
+      border: 0;
+      outline: 1px solid var(--roadmap-bar-outline);
+      outline-offset: 1px;
+    }
+    & > .roadmap-bar-past,
+    &[data-bar-paint="past"] .roadmap-week-count {
+      outline-color: var(--roadmap-bar-past-rim);
+    }
+    & > .roadmap-bar-past[data-split] {
+      clip-path: inset(-2px 0 -2px -2px);
+    }
+    & > .roadmap-bar-now[data-split] {
+      clip-path: inset(-2px -2px -2px 0);
+    }
+    &[data-bar-tail]:has(> [data-plain]) {
+      outline-style: dashed;
+    }
+    & > .roadmap-bar-run {
+      border: 0;
+    }
+    &[data-edge-filled="true"] .roadmap-week-count {
+      box-shadow:
+        0 0 0 4px var(--roadmap-edge-ring, transparent),
+        var(--qivo-shadow-card);
+    }
+    & > .roadmap-bar-now,
+    & > .roadmap-bar-run:not([data-plain]),
+    &[data-edge-filled="true"]:not([data-bar-paint="past"]) .roadmap-week-count {
+      --bar-fill: var(--bar-gradient), var(--background);
+    }
+    & > .roadmap-bar-stripes {
+      background: var(--roadmap-bar-forecast), var(--bar-gradient), var(--background);
+    }
+    &[data-edge-filled="true"]:not([data-bar-paint="past"]) svg {
+      background: var(--background);
+      border-radius: 3px;
+    }
   }
   :root[data-appearance="dark"] .roadmap-due {
     box-shadow: 0 0 0 1px var(--roadmap-bar-ground);
