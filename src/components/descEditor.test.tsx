@@ -186,6 +186,14 @@ it('keeps the clicked paragraph after a space formatted as inline code', async (
   expect(editorRef.current!.getText()).toBe('` `\n\nAl-pha\n\nBeta')
 })
 
+it('counts an empty link in Markdown separately from an empty section', async () => {
+  const text =
+    '<details><summary>More</summary></details>\n\n[](https://example.com)\n\nAlpha\n\nBeta'
+  const editor = await editAt(text, 'p:nth-of-type(2)', (p) => [p.firstChild!, 2])
+  await act(async () => typeText(editor, '-'))
+  expect(container.querySelectorAll('p')[2].textContent).toBe('Al-pha')
+})
+
 it('types on the clicked blank line between two lines of a quote', async () => {
   const editor = await editAt('> First\n>\n> Last', 'blockquote', (quote) => [quote, 2])
   await act(async () => typeText(editor, 'Middle'))

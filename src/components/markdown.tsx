@@ -17,7 +17,9 @@ type MarkdownProps = {
   onOpenTask?: (handle: string) => void
 }
 
-export type MarkdownCaret = 'end' | { block: number; offset: number; text: string }
+export type MarkdownCaret =
+  | 'end'
+  | { block: number; emptySections: number; offset: number; text: string }
 
 const TEXT_BLOCK = 'p, h1, h2, h3, blockquote, li:not([data-type="taskItem"]), th, td, pre'
 
@@ -59,8 +61,15 @@ function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element):
   if (!hit || within === undefined) return 'end'
   const element = (hit instanceof Element ? hit : hit.parentElement)?.closest(TEXT_BLOCK)
   if (!element || !currentTarget.contains(element)) return 'end'
-  const block = Array.from(currentTarget.querySelectorAll(TEXT_BLOCK)).indexOf(element)
-  return { block, ...inlineCaret(element, hit, within) }
+  const blocks = currentTarget.querySelectorAll(`${TEXT_BLOCK}, [data-type="detailsContent"]:empty`)
+  let block = 0
+  let emptySections = 0
+  for (const previous of blocks) {
+    if (previous === element) break
+    if (previous.getAttribute('data-type') === 'detailsContent') emptySections++
+    else block++
+  }
+  return { block, emptySections, ...inlineCaret(element, hit, within) }
 }
 
 type TaskLinks = Pick<MarkdownProps, 'orgId' | 'onOpenTask'>

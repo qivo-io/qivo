@@ -273,14 +273,20 @@ type DescEditorProps = {
   comment?: CommentMode
 }
 
-function caretPosition(doc: PMDocNode, caret: Exclude<MarkdownCaret, 'end'>): number | 'end' {
+function caretPosition(
+  doc: PMDocNode,
+  caret: Exclude<MarkdownCaret, 'end'>,
+  restored: boolean,
+): number | 'end' {
+  // A fresh document adds one paragraph per empty section. Undo keeps the original blank lines.
+  const target = caret.block + (restored ? 0 : caret.emptySections)
   let block = 0
   let position: number | 'end' = 'end'
   doc.descendants((node, pos, parent) => {
     if (position !== 'end' || node.type.name === 'detailsSummary') return false
     if (!node.isTextblock) return
-    // Undo can retain blank paragraphs omitted from Markdown. Empty cells and list items stay.
     if (
+      restored &&
       node.type.name === 'paragraph' &&
       (parent === doc || parent?.type.name === 'detailsContent') &&
       node.children.every((child) =>
@@ -290,7 +296,7 @@ function caretPosition(doc: PMDocNode, caret: Exclude<MarkdownCaret, 'end'>): nu
       )
     )
       return false
-    if (block === caret.block) {
+    if (block === target) {
       let offset = caret.offset
       if (node.content.size > caret.text.length) {
         // The restored editor can still contain spaces and blank lines omitted on save.
@@ -729,7 +735,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   useLayoutEffect(() => {
     if (editor && initialCaret && initialCaret !== 'end')
-      editor.commands.focus(caretPosition(editor.state.doc, initialCaret))
+      editor.commands.focus(caretPosition(editor.state.doc, initialCaret, !!restored))
   }, [editor])
 
   const lockForUpload = (ed: Editor, lock: boolean) => {
