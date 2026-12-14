@@ -1,6 +1,6 @@
 *Updated 14 December 2026*
 
-Techqi AB (organisation number 559535-1023), Ostra Torpavagen 101 L1401, 41650
+Techqi AB (organisation number 559535-1023), Ostra Torpavagen 101 L1404, 41650
 Gothenburg, Sweden, provides Qivo. Contact support@qivo.io.
 
 **Our role.** We are the controller for the personal data we use for the
