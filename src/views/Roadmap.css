@@ -338,10 +338,6 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
       outline: 1px solid var(--roadmap-bar-outline);
       outline-offset: 1px;
     }
-    & > .roadmap-bar-past,
-    &[data-bar-paint="past"] .roadmap-week-count {
-      outline-color: var(--roadmap-bar-past-rim);
-    }
     & > .roadmap-bar-past[data-split] {
       clip-path: inset(-2px 0 -2px -2px);
     }
