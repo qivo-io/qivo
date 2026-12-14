@@ -46,13 +46,20 @@ function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element):
   let hit = point?.offsetNode ?? range?.startContainer
   let within = point?.offset ?? range?.startOffset
   const hitElement = hit instanceof Element ? hit : hit?.parentElement
-  const mention = target.closest('.mention') ?? hitElement?.closest('.mention')
+  const atom =
+    target.closest('.mention') ??
+    hitElement?.closest('.mention, .mdimgwrap') ??
+    hitElement?.closest('.mdimgph')
+  const label = hitElement?.closest('input[type="checkbox"]')?.parentElement?.querySelector('p')
   if (!target.hasChildNodes() && target.matches(TEXT_BLOCK)) {
     hit = target
     within = 0
-  } else if (mention) {
-    const { left, width } = mention.getBoundingClientRect()
-    hit = mention
+  } else if (label) {
+    hit = label
+    within = 0
+  } else if (atom) {
+    const { left, width } = atom.getBoundingClientRect()
+    hit = atom
     within = clientX < left + width / 2 ? 0 : 1
   }
   if (!hit || within === undefined) return 'end'

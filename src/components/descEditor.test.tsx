@@ -145,7 +145,13 @@ async function editAt(
   history?: DescriptionHistory,
 ) {
   const edit = vi.fn<(caret: MarkdownCaret) => void>()
-  await act(async () => root.render(<Markdown text={text} onEdit={edit} />))
+  await act(async () =>
+    root.render(
+      <TooltipProvider>
+        <Markdown text={text} onEdit={edit} />
+      </TooltipProvider>,
+    ),
+  )
   const target = container.querySelector<HTMLElement>(selector)!
   const range = document.createRange()
   range.setStart(...point(target))
@@ -178,6 +184,20 @@ it('continues the line when clicking past a final mention', async () => {
   const editor = await editAt(text, 'p', (p) => [p.querySelector('.mention')!.lastChild!, 4])
   await act(async () => typeText(editor, '!'))
   expect(editorRef.current!.getText()).toBe(`Thanks @[Mira](user:${person})!\n\nSee notes below.`)
+})
+
+it('continues the line when clicking past an image placeholder', async () => {
+  const text = 'Notes ![Diagram](image.png)\n\nLater'
+  const editor = await editAt(text, 'p', (p) => [p.querySelector('.mdimgph')!.lastChild!, 0])
+  await act(async () => typeText(editor, ' here'))
+  expect(editorRef.current!.getText()).toBe('Notes ![Diagram](image.png) here\n\nLater')
+})
+
+it('starts at the nested checklist item when clicking beside its checkbox', async () => {
+  const text = '- Parent\n  - [ ] Child\n  - [ ] Next'
+  const editor = await editAt(text, 'ul ul', (list) => [list.querySelector('input')!, 0])
+  await act(async () => typeText(editor, 'First '))
+  expect(editorRef.current!.getText()).toBe('- Parent\n  - [ ] First Child\n  - [ ] Next')
 })
 
 it('keeps the clicked paragraph after a space formatted as inline code', async () => {
@@ -235,6 +255,19 @@ it('types on a blank line that is still present when reopening a description', a
   })
   await act(async () => typeText(editor, 'First'))
   expect(editorRef.current!.getText()).toBe('First\n\nAlpha')
+})
+
+it('types on the second line of pasted inline code after saving', async () => {
+  const previous = await open()
+  await act(async () => paste('`Alpha\nBeta`\n\nGamma'))
+  const text = editorRef.current!.getText()
+  const editor = await editAt(text, 'code:last-child', (code) => [code.firstChild!, 2], {
+    text,
+    state: previous.state,
+    images: new Map(),
+  })
+  await act(async () => typeText(editor, '-'))
+  expect(editorRef.current!.getText()).toBe('`Alpha`\n`Be-ta`\n\nGamma')
 })
 
 it('types on the clicked blank line between two lines of a quote', async () => {

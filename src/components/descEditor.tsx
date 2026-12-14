@@ -301,16 +301,17 @@ function caretLines(doc: PMDocNode) {
       blank = true
     }
     node.forEach((child, offset) => {
-      const br = child.type.name === 'hardBreak'
-      if (paragraph && br && !child.marks.some((m) => m.type.name === 'link')) {
-        finish(offset)
-      } else if (blank) {
-        const text = br ? ' ' : child.text
-        if (text && !child.marks.some((m) => m.type.spec.code)) {
-          const rest = text.trimStart()
-          indent += text.length - rest.length
-          blank = !rest
-        } else blank = false
+      const text = child.text ?? (child.type.name === 'hardBreak' ? '\n' : '\ufffc')
+      const multiline = paragraph && !child.marks.some((m) => m.type.name === 'link')
+      const code = child.marks.some((m) => m.type.spec.code)
+      let at = offset
+      for (const part of multiline ? text.split('\n') : [text]) {
+        if (at > offset) finish(at - 1)
+        at += part.length + 1
+        if (!blank || !part) continue
+        const rest = code ? part : part.trimStart()
+        indent += part.length - rest.length
+        blank = !rest
       }
     })
     finish(node.content.size)
