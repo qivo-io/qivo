@@ -12,8 +12,62 @@ import { Icon } from './qivo'
 type MarkdownProps = {
   text: string
   orgId?: string
+  onEdit?: (caret: MarkdownCaret) => void
   onChecklistChange?: (text: string) => void
   onOpenTask?: (handle: string) => void
+}
+
+export type MarkdownCaret = 'end' | { block: number; offset: number }
+
+const TEXT_BLOCK = 'p, h1, h2, h3, blockquote, li:not([data-type="taskItem"]), th, td, pre'
+
+function inlineCaret(element: Element, hit: Node, within: number) {
+  let length = 0
+  let offset = 0
+  function visit(node: Node) {
+    if (node === hit) offset = length + within
+    if (node instanceof Text) length += node.length
+    else if (node instanceof Element && node.matches('br, .mention, .mdimgwrap, .mdimgph')) length++
+    else if (!(node instanceof Element && node.matches('ol, ul'))) {
+      for (let i = 0; i < node.childNodes.length; i++) {
+        visit(node.childNodes[i])
+        if (node === hit && i + 1 === within) offset = length
+      }
+    }
+  }
+  visit(element)
+  return offset
+}
+
+function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element): MarkdownCaret {
+  const { currentTarget, clientX, clientY } = event
+  const point = document.caretPositionFromPoint?.(clientX, clientY)
+  const range = point ? null : document.caretRangeFromPoint?.(clientX, clientY)
+  let hit = point?.offsetNode ?? range?.startContainer
+  let within = point?.offset ?? range?.startOffset
+  const hitElement = hit instanceof Element ? hit : hit?.parentElement
+  const atom =
+    target.closest('.mention') ??
+    hitElement?.closest('.mention, .mdimgwrap') ??
+    hitElement?.closest('.mdimgph')
+  const row = hitElement?.matches('input[type="checkbox"]') ? hitElement.parentElement : hitElement
+  const label = row?.matches('li[data-type="taskItem"]') && row.querySelector('p')
+  if (!target.hasChildNodes() && target.matches(TEXT_BLOCK)) {
+    hit = target
+    within = 0
+  } else if (label) {
+    hit = label
+    within = 0
+  } else if (atom) {
+    const { left, width } = atom.getBoundingClientRect()
+    hit = atom
+    within = clientX < left + width / 2 ? 0 : 1
+  }
+  if (!hit || within === undefined) return 'end'
+  const element = (hit instanceof Element ? hit : hit.parentElement)?.closest(TEXT_BLOCK)
+  if (!element || !currentTarget.contains(element)) return 'end'
+  const blocks = currentTarget.querySelectorAll(`${TEXT_BLOCK}, [data-type="detailsContent"]:empty`)
+  return { block: Array.from(blocks).indexOf(element), offset: inlineCaret(element, hit, within) }
 }
 
 type TaskLinks = Pick<MarkdownProps, 'orgId' | 'onOpenTask'>
@@ -218,7 +272,7 @@ function Table({ block, links }: { block: Extract<MdBlock, { t: 'table' }>; link
   )
 }
 
-function Markdown({ text, onChecklistChange, ...links }: MarkdownProps) {
+function Markdown({ text, onEdit, onChecklistChange, ...links }: MarkdownProps) {
   const id = useId()
   const { blocks, offsets } = useMemo(() => parseMdWithChecks(text), [text])
   const inline = (nodes: MdInline[]) => <Inlines nodes={nodes} links={links} />
@@ -303,7 +357,33 @@ function Markdown({ text, onChecklistChange, ...links }: MarkdownProps) {
     ))
   }
 
-  return <div className="md">{renderBlocks(blocks)}</div>
+  function edit(event: React.MouseEvent<HTMLDivElement>) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !(event.target instanceof Element) ||
+      event.target.closest('a, button, input, summary, .mdimgwrap, .mdimgph')
+    )
+      return
+    const selection = window.getSelection()
+    if (
+      selection?.rangeCount &&
+      !selection.isCollapsed &&
+      selection.getRangeAt(0).intersectsNode(event.currentTarget)
+    )
+      return
+    onEdit?.(clickedCaret(event, event.target))
+  }
+
+  return (
+    <div className={onEdit ? 'md cursor-text' : 'md'} onClick={onEdit && edit}>
+      {renderBlocks(blocks)}
+    </div>
+  )
 }
 
 export { Markdown }

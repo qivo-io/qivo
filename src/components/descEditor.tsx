@@ -93,7 +93,7 @@ import {
 } from './descPaste'
 import { toast } from './imgActions'
 import { InlineImageBody } from './inlineImage'
-import { Markdown } from './markdown'
+import { Markdown, type MarkdownCaret } from './markdown'
 import { mentionSuggestion } from './mentionSuggestion'
 import { Icon } from './qivo'
 import './descEditor.css'
@@ -215,7 +215,8 @@ type LinkPop = {
 export type DescEditorHandle = {
   getText: () => string
   focus: () => void
-  savingImages: () => boolean
+  saving: () => boolean
+  switchComment: (open: () => void) => void
 }
 
 export type DescriptionHistory = {
@@ -265,11 +266,80 @@ type DescEditorProps = {
   value: string
   placeholder?: string
   ariaLabel?: string
-  autoFocus?: boolean
+  initialCaret?: MarkdownCaret
   onOpenTask?: (handle: string) => void
   descriptionHistory?: DescriptionHistory
   onCloseDescription?: (history?: DescriptionHistory) => void
   comment?: CommentMode
+}
+
+type CaretLine = {
+  block: number
+  pos: number
+  start: number
+  end: number
+  indent: number
+  omitted: boolean
+}
+
+function caretLines(doc: PMDocNode) {
+  const lines: CaretLine[] = []
+  let block = 0
+  doc.descendants((node, pos, parent) => {
+    if (node.type.name === 'detailsSummary') return false
+    if (!node.isTextblock) return
+    // Only ordinary paragraphs lose blank lines on save. An empty cell, quote or list item stays.
+    const paragraph =
+      node.type.name === 'paragraph' && (parent === doc || parent?.type.name === 'detailsContent')
+    let start = 0
+    let indent = 0
+    let blank = true
+    function finish(end: number) {
+      lines.push({ block, pos: pos + 1, start, end, indent, omitted: paragraph && blank })
+      start = end + 1
+      indent = 0
+      blank = true
+    }
+    node.forEach((child, offset) => {
+      const text = child.text ?? (child.type.name === 'hardBreak' ? '\n' : '\ufffc')
+      const multiline = paragraph && !child.marks.some((m) => m.type.name === 'link')
+      const code = child.marks.some((m) => m.type.spec.code)
+      let at = offset
+      for (const part of multiline ? text.split('\n') : [text]) {
+        if (at > offset) finish(at - 1)
+        at += part.length + 1
+        if (!blank || !part) continue
+        const rest = code ? part : part.trimStart()
+        indent += part.length - rest.length
+        blank = !rest
+      }
+    })
+    finish(node.content.size)
+    block++
+    return false
+  })
+  return lines
+}
+
+function caretPosition(
+  doc: PMDocNode,
+  caret: Exclude<MarkdownCaret, 'end'>,
+  restored?: PMDocNode,
+): number | 'end' {
+  const shown = caretLines(doc)
+  const edited = restored && !restored.eq(doc) ? caretLines(restored) : shown
+  let index = 0
+  for (const line of shown) {
+    if (!line.omitted) while (edited[index]?.omitted) index++
+    const target = edited[index]
+    if (!target) break
+    if (line.block === caret.block && caret.offset <= line.end) {
+      const column = caret.offset - line.start + target.indent - line.indent
+      return target.pos + Math.min(target.end, target.start + Math.max(0, column))
+    }
+    if (!line.omitted || target.omitted) index++
+  }
+  return 'end'
 }
 
 const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function DescEditorInner(
@@ -280,7 +350,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     value,
     placeholder,
     ariaLabel,
-    autoFocus,
+    initialCaret,
     comment,
     descriptionHistory,
     onCloseDescription,
@@ -333,7 +403,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const pendingDescription = useRef<{
     saved: Promise<boolean>
     discarded: boolean
-    draftImages: boolean
   } | null>(null)
   // Tiptap's isDestroyed reports unmount only a tick later.
   const closedRef = useRef(false)
@@ -558,6 +627,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   const initialDoc = useMemo(() => astToDoc(parseMd(rawRef.current)), []) // eslint-disable-line
   const restored = descriptionHistory?.text === value ? descriptionHistory : undefined
+  const openingPosition = useRef<number | 'end'>('end')
 
   const editor = useEditor(
     {
@@ -572,13 +642,17 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         editor.extensionManager.schema = restored.state.schema
       },
       onMount: ({ editor }) => {
+        if (initialCaret && initialCaret !== 'end')
+          openingPosition.current = caretPosition(
+            editor.state.doc,
+            initialCaret,
+            restored?.state.doc,
+          )
         if (!restored) return
         imageChanges.current = new Map(restored.images)
         editor.view.updateState(restored.state.reconfigure({ plugins: editor.state.plugins }))
       },
-      // edit-in-place opens with the caret at the end (mockup contract);
-      // TipTap sequences this against its own deferred view mount
-      autofocus: autoFocus ? 'end' : false,
+      autofocus: initialCaret === 'end' ? 'end' : false,
       editorProps: {
         attributes: {
           class: 'md',
@@ -689,6 +763,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     [taskUuid],
   )
   editorRef.current = editor
+
+  useLayoutEffect(() => {
+    if (editor && initialCaret && initialCaret !== 'end')
+      editor.commands.focus(openingPosition.current)
+  }, [editor])
 
   const lockForUpload = (ed: Editor, lock: boolean) => {
     const from = lock ? ed.view.dom : uploadStatus.current
@@ -926,7 +1005,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         sendingRef.current = false
         setSending(false)
       })
-      pendingDescription.current = { saved, discarded: false, draftImages }
+      pendingDescription.current = { saved, discarded: false }
     }
     // the save is the new baseline; undo may cross it freely — an image the
     // save took out stays, uncounted, for a day, and a save that shows it
@@ -1002,7 +1081,12 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     refHandle,
     () => ({
       getText: () => (editorRef.current ? serialize(editorRef.current) : rawRef.current),
-      savingImages: () => !!pendingDescription.current?.draftImages,
+      saving: () => sendingRef.current,
+      switchComment: (open) => {
+        if (sendingRef.current)
+          toast('Wait for the comment to save before editing another comment.', 'info')
+        else closeOrAsk([draft], open)
+      },
       focus: () => {
         const ed = editorRef.current
         if (ed?.isEditable) ed.commands.focus('end')
@@ -1093,7 +1177,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       n = n.parentElement
     }
     if (!n) return
-    const over = box.getBoundingClientRect().bottom - n.getBoundingClientRect().bottom
+    const field = box.getBoundingClientRect()
+    const pane = n.getBoundingClientRect()
+    if (field.height > pane.height) return
+    const over = field.bottom - pane.bottom
     if (over > 0) n.scrollBy(0, over / appScale() + 8)
   }
   const keepFloorRef = useRef(keepFloorInView)
@@ -1521,10 +1608,20 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   }
 
   const preventDrop = uploading ? (event: React.DragEvent) => event.preventDefault() : undefined
+  const openingClick = useRef(initialCaret !== undefined)
+  const ignoreOpeningRepeat = (event: React.MouseEvent) => {
+    if (event.detail <= 1) openingClick.current = false
+    if (!openingClick.current) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
   return (
     <div
       ref={wrapRef}
       className="mdwrap"
+      onMouseDownCapture={ignoreOpeningRepeat}
+      onClickCapture={ignoreOpeningRepeat}
+      onDoubleClickCapture={ignoreOpeningRepeat}
       onBlur={onFocusOut}
       onKeyDown={onKeyDown}
       onDragOver={preventDrop}

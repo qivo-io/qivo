@@ -366,6 +366,33 @@ async function click(element: Element | null | undefined) {
   if (!(element instanceof HTMLElement)) throw new Error('nothing to click')
   await act(async () => element.click())
 }
+async function clickAt(word: Element, offset: number) {
+  const caret = document.createRange()
+  caret.setStart(word.firstChild!, offset)
+  caret.collapse(true)
+  const original = Object.getOwnPropertyDescriptor(document, 'caretRangeFromPoint')
+  Object.defineProperty(document, 'caretRangeFromPoint', {
+    configurable: true,
+    value: () => caret,
+  })
+  try {
+    await click(word)
+  } finally {
+    if (original) Object.defineProperty(document, 'caretRangeFromPoint', original)
+    else Reflect.deleteProperty(document, 'caretRangeFromPoint')
+  }
+}
+async function holdSave() {
+  let reply!: (error?: Error) => void
+  network.mutation.mockImplementationOnce(
+    () =>
+      new Promise((resolve, reject) => {
+        reply = (error) => (error ? reject(error) : resolve(null))
+      }),
+  )
+  await click(buttonNamed('Save'))
+  return (error?: Error) => act(async () => reply(error))
+}
 /* The tooltip of `element`, which a control draws from its title, as a
    pointer over it opens it; a disabled control takes no focus. */
 async function hintOf(element: Element | null | undefined) {
@@ -420,6 +447,12 @@ const typeInto = (field: HTMLInputElement | HTMLTextAreaElement, value: string) 
 /* Lets the next animation frame run, where a picker measures its place. */
 const nextFrame = () =>
   act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+const expectFocusedText = (label: string, text: string) =>
+  vi.waitFor(async () => {
+    await nextFrame()
+    const focused = document.querySelector(`[role="textbox"][aria-label="${label}"]:focus`)
+    expect(focused?.textContent).toBe(text)
+  })
 /* The window's relation controls. */
 const relationButtons = () =>
   ['Set parent', 'Add subtask', 'Link task'].map((label) =>
@@ -551,6 +584,190 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     )
     expect(document.querySelector('[role="textbox"][aria-label="Leave a comment"]')).toBeNull()
     expect(stale()).toBeNull()
+  })
+
+  it('edits the description at the clicked word but leaves links and text selection alone', async () => {
+    await load()
+    const row = far({
+      description: 'Measure **gain** with [the meter](https://example.com/meter).',
+    })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await click(document.querySelector('[data-task-description] a'))
+    expect(document.querySelector('[aria-label="Edit description"]')).not.toBeNull()
+    const word = document.querySelector('[data-task-description] strong')!
+    const selection = window.getSelection()!
+    selection.selectAllChildren(word)
+    await click(word)
+    expect(selection.toString()).toBe('gain')
+    selection.removeAllRanges()
+    await clickAt(word, 2)
+    await expectFocusedText('Task description', 'Measure gain with the meter.')
+    const editor = await editorOf('Task description')
+    await act(async () => editor.commands.insertContent('-'))
+    expect(editor.getText()).toBe('Measure ga-in with the meter.')
+  })
+
+  it('lets a Viewer click to edit only their own comment, leaving the task read-only', async () => {
+    await load()
+    const row = task(FAR_RO, 41, { project_id: 'manuals', description: 'Read the manual.' })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR_RO, 'leo', 'See page 5'),
+        comment('c-2', FAR_RO, 'mira', 'Found it'),
+      ],
+      earlier: false,
+    })
+    await click(document.querySelector('[data-task-description] p'))
+    await click(document.querySelector('[data-comment="c-1"] p'))
+    expect(document.querySelector('[data-task-description] [role="textbox"]')).toBeNull()
+    expect(document.querySelector('[data-comment] [role="textbox"]')).toBeNull()
+    await click(document.querySelector('[data-comment="c-2"] p'))
+    await expectFocusedText('Edit comment', 'Found it')
+  })
+
+  async function openTwoComments() {
+    await load(true)
+    await openShown(FAR)
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR, 'leo', 'Gain measured'),
+        comment('c-2', FAR, 'mira', 'Repeat'),
+      ],
+      earlier: false,
+    })
+  }
+
+  it('returns focus to the edited comment’s pencil on Escape after switching comments', async () => {
+    await openTwoComments()
+    await click(document.querySelector('[data-comment="c-1"] p'))
+    await expectFocusedText('Edit comment', 'Gain measured')
+    await click(document.querySelector('[data-comment="c-2"] [aria-label="Edit comment"]'))
+    await expectFocusedText('Edit comment', 'Repeat')
+    await act(async () =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      ),
+    )
+    await nextFrame()
+    const pencil = document.querySelector('[data-comment="c-2"] button[aria-label="Edit comment"]')
+    expect(document.activeElement).toBe(pencil)
+  })
+
+  it('keeps a refused edit for retry when opening Activity or editing another comment during save', async () => {
+    await openTwoComments()
+    await click(document.querySelector('[data-comment="c-1"] p'))
+    const editor = await editorOf('Edit comment')
+    await act(async () => editor.commands.setContent('Gain measured twice'))
+    const reply = await holdSave()
+    await click(document.querySelector('[data-comment="c-2"] [aria-label="Edit comment"]'))
+    await click(document.querySelector('[data-act-popout]'))
+    await click(document.querySelector('[data-comment="c-2"] p'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    expect((await editorOf('Edit comment')).getText()).toBe('Gain measured twice')
+    expect(document.querySelector('[data-focus-window="Activity"]')).toBeNull()
+    expect(vi.mocked(window.showToast).mock.calls.filter(([, type]) => type === 'info')).toEqual([
+      ['Wait for the comment to save before editing another comment.', 'info'],
+      ['Wait for the comment to save before opening Activity in a window.', 'info'],
+      ['Wait for the comment to save before editing another comment.', 'info'],
+    ])
+    await click(buttonNamed('Save'))
+    expect(sentArgs('comments:update').map(({ id, body }) => [id, body])).toEqual([
+      ['c-1', 'Gain measured twice'],
+      ['c-1', 'Gain measured twice'],
+    ])
+  })
+
+  it('keeps a new comment for retry when closing Activity during a refused save', async () => {
+    await load(true)
+    await openShown(FAR)
+    await answer('snapshot:threadComments', { comments: [], earlier: false })
+    await click(document.querySelector('[data-act-popout]'))
+    const composer = await editorOf('Leave a comment')
+    await act(async () => composer.commands.insertContent('How high was the gain?'))
+    const reply = await holdSave()
+    await click(document.querySelector('[data-focus-close]'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    expect((await editorOf('Leave a comment')).getText()).toBe('How high was the gain?')
+    expect(window.showToast).toHaveBeenCalledWith(
+      'Wait for the comment to save before closing Activity.',
+      'info',
+    )
+    await click(buttonNamed('Save'))
+    expect(sentArgs('comments:create').map(({ body }) => body)).toEqual([
+      'How high was the gain?',
+      'How high was the gain?',
+    ])
+    await click(document.querySelector('[data-focus-close]'))
+    expect(document.querySelector('[data-focus-window="Activity"]')).toBeNull()
+  })
+
+  it('keeps unsaved text when closing the description window during a refused save', async () => {
+    await load(true)
+    await openShown(FAR)
+    await click(document.querySelector('[data-desc-popout]'))
+    const editor = await editorOf('Task description')
+    await act(async () => editor.commands.setContent('Measure at four heights.'))
+    const reply = await holdSave()
+    await click(document.querySelector('[data-focus-close]'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    const text = document.querySelector('[data-focus-window="Description"] [role="textbox"]')
+    expect(text?.textContent).toBe('Measure at four heights.')
+    await click(buttonNamed('Save'))
+    expect(sentArgs('issues:update').at(1)?.patch).toEqual({
+      description: 'Measure at four heights.',
+    })
+  })
+
+  it('starts typing at the end after moving a clicked description into its window', async () => {
+    await load(true)
+    await openShown(FAR)
+    await clickAt(document.querySelector('[data-task-description] strong')!, 2)
+    await expectFocusedText('Task description', 'Measure the gain at three heights.')
+    await click(document.querySelector('[data-desc-popout]'))
+    await expectFocusedText('Task description', 'Measure the gain at three heights.')
+    const editor = await editorOf('Task description')
+    await act(async () => editor.commands.insertContent(' Twice.'))
+    expect(editor.getText()).toBe('Measure the gain at three heights. Twice.')
+  })
+
+  it('starts typing at the end after moving a clicked comment back from Activity', async () => {
+    await load(true)
+    await openShown(FAR)
+    await answer('snapshot:threadComments', {
+      comments: [comment('c-1', FAR, 'mira', 'Gain measured')],
+      earlier: false,
+    })
+    await click(document.querySelector('[data-act-popout]'))
+    await clickAt(document.querySelector('[data-comment="c-1"] p')!, 2)
+    await expectFocusedText('Edit comment', 'Gain measured')
+    await click(document.querySelector('[data-focus-close]'))
+    await expectFocusedText('Edit comment', 'Gain measured')
+    const editor = await editorOf('Edit comment')
+    await act(async () => editor.commands.insertContent(' twice'))
+    expect(editor.getText()).toBe('Gain measured twice')
+  })
+
+  it('lets a Lead click to edit another author’s comment and asks before replacing a draft', async () => {
+    await openTwoComments()
+    const composer = await editorOf('Leave a comment')
+    await act(async () => composer.commands.insertContent('What was the result?'))
+    await click(document.querySelector('[data-comment="c-1"] p'))
+    await expectFocusedText('Edit comment', 'Gain measured')
+    const editor = await editorOf('Edit comment')
+    await act(async () => editor.commands.setContent('Gain measured twice'))
+    const { currentQuestion, closeQuestion } = await import('../lib/discardQuestion')
+    await click(document.querySelector('[data-comment="c-2"] p'))
+    await vi.waitFor(() => expect(currentQuestion()?.what).toEqual(['comment']))
+    expect(currentQuestion()?.saves).toHaveLength(1)
+    await act(async () => closeQuestion())
+    expect((await editorOf('Edit comment')).getText()).toBe('Gain measured twice')
+    expect(sentArgs('comments:update')).toEqual([])
   })
 
   it('ticks the requested item against the text on screen without rewriting the rest of the task or comment', async () => {
@@ -1483,9 +1700,44 @@ describe('an image pasted into a description shown from its answer', { timeout: 
       )
     await render(false)
     await answer('taskWindow:task', okAnswer(far()))
-    await click(document.querySelector('[data-desc-toggle]'))
+    const toggle = document.querySelector('[data-desc-toggle]')
+    if (toggle) await click(toggle)
     return render
   }
+
+  it('keeps the Inbox description draft and its image when Details widens to a pane', async () => {
+    viewport(true)
+    const render = await openInboxPane()
+    await click(buttonNamed('Details'))
+    await click(document.querySelector('[data-task-description] p'))
+    const description = await editorOf('Task description')
+    await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
+    const upload = holdUpload()
+    await paste(description, image())
+    const id = await upload.finish()
+    viewport(false)
+    await render(false)
+    expect(document.querySelector('[data-desc-toggle]')?.getAttribute('aria-expanded')).toBe('true')
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([
+      `Measure the gain at **three** heights. Twice.![photo.png](att:${id})`,
+    ])
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+  })
+
+  it('keeps an Inbox description for retry when collapsing it during a refused save', async () => {
+    await openInboxPane()
+    const editor = await editorOf('Task description')
+    await act(async () => editor.commands.setContent('Measure at four heights.'))
+    const reply = await holdSave()
+    await click(document.querySelector('[data-desc-toggle]'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    const text = document.querySelector('[data-task-description] [role="textbox"]')
+    expect(text?.textContent).toBe('Measure at four heights.')
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual(['Measure at four heights.', 'Measure at four heights.'])
+  })
 
   it('saves the Inbox pane’s image after closing the same task’s pop-out editor', async () => {
     const render = await openInboxPane()
@@ -1632,22 +1884,10 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     expect(reopened.getText()).toBe('Measure the gain at three heights.')
   })
 
-  async function holdDescriptionSave() {
-    let reply!: (error?: Error) => void
-    network.mutation.mockImplementationOnce(
-      () =>
-        new Promise((resolve, reject) => {
-          reply = (error) => (error ? reject(error) : resolve(null))
-        }),
-    )
-    await click(buttonNamed('Save'))
-    return (error?: Error) => act(async () => reply(error))
-  }
-
   it('keeps the image for retry when opening the description window during a refused save', async () => {
     const { upload } = await pasteIntoList()
     const id = await upload.finish()
-    const reply = await holdDescriptionSave()
+    const reply = await holdSave()
     await click(document.querySelector('[data-desc-popout]'))
     const editor = await editorOf('Task description')
     await act(async () => editor.chain().focus('end').insertContent(' Again.').run())
@@ -1669,7 +1909,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     await act(async () => description.commands.focus('end'))
     await paste(description, image())
     const id = await upload.finish()
-    const reply = await holdDescriptionSave()
+    const reply = await holdSave()
     await render(true)
     const other = document.querySelector('[role="dialog"] [data-task-description]')!
     expect(other.textContent).toContain('Measure the gain at three heights.')
@@ -1697,7 +1937,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
     await paste(description, image())
     const saved = await upload.finish()
-    const reply = await holdDescriptionSave()
+    const reply = await holdSave()
     await act(async () => description.commands.insertContent(' Then report.'))
     await paste(description, image())
     await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
@@ -1768,7 +2008,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
   it('removes a refused image when a save conflict arrives after discarding the next upload', async () => {
     const { description, upload } = await pasteIntoList()
     const id = await upload.finish()
-    const reply = await holdDescriptionSave()
+    const reply = await holdSave()
     expect(descriptions()).toEqual([`- Log![photo.png](att:${id})`])
     await paste(description, image())
     await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
@@ -1785,7 +2025,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
   it('removes an image in its original organization when the save fails after the task window closes', async () => {
     const { upload } = await pasteIntoList()
     const id = await upload.finish()
-    const reply = await holdDescriptionSave()
+    const reply = await holdSave()
     await act(async () => root.render(<TooltipProvider>{null}</TooltipProvider>))
     expect(open('taskWindow:task')).toEqual([])
     expect(sentArgs('files:removeAttachment')).toEqual([])
@@ -1797,7 +2037,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
   it('does not bring back a discarded draft when a pending save fails with the editor still open', async () => {
     const { description, upload } = await pasteIntoList()
     const id = await upload.finish()
-    const reply = await holdDescriptionSave()
+    const reply = await holdSave()
     await paste(description, image())
     await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
     const { currentQuestion, discardAndClose } = await import('../lib/discardQuestion')
