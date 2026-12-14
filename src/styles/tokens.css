@@ -321,6 +321,7 @@
     var(--task-fill-sheen),
     linear-gradient(180deg, #ff5055f7 5%, 55%, color-mix(in srgb, #ff5055f7, #f62739fa 45%) 95%);
   --roadmap-bar-outline: rgb(247 249 255 / 29%);
+  --roadmap-bar-past-outline: rgb(247 249 255 / 19%);
   --roadmap-bar-forecast: repeating-linear-gradient(
     120deg,
     rgb(48 25 42 / 0.12) 0 4px,
