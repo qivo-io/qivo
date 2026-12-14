@@ -1304,7 +1304,7 @@ export function AuthGate() {
         <Button
           type="button"
           variant="primary"
-          className="w-full"
+          className="w-full border-primary/85 bg-primary/85 hover:border-primary/80 hover:bg-primary/80"
           aria-describedby={note ? 'invitation-result' : undefined}
           disabled={signOutPending}
           autoFocus
