@@ -352,6 +352,8 @@ function one(name: string): Live {
 }
 const answer = (name: string, value: unknown) => act(async () => one(name).deliver(value))
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="region"]')
+const sectionHeadings = () =>
+  [...document.querySelectorAll('.task-section-head')].map((heading) => heading.textContent)
 const note = () => document.querySelector<HTMLElement>('[data-task-gone] [role="status"]')
 /* The field labelled `label`. Assignee and Reviewer name their holder
    too, so they are found by their field, among the field selects, as an
@@ -880,6 +882,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     const roadmap = document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]')
     expect(roadmap?.disabled).toBe(false)
     // the relations change from the answer too (the next case)
+    expect(sectionHeadings()).toEqual(expect.arrayContaining(['Parent', 'Subtasks']))
     expect(dialog()?.textContent).toContain('No parent task.')
     for (const control of relationButtons())
       expect(control?.disabled, control?.getAttribute('aria-label') ?? '').toBe(false)
@@ -1313,6 +1316,11 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(end?.disabled).toBe(true)
     expect(dialog()?.textContent).toContain('3w')
     expect(document.querySelector('[data-plan-on-roadmap]')).toBeNull()
+    const [setParent, addSubtask] = relationButtons()
+    expect(sectionHeadings()).not.toContain('Parent')
+    expect(setParent).toBeNull()
+    expect(dialog()?.textContent).not.toContain('No parent task.')
+    expect(addSubtask?.disabled).toBe(false)
     // the subtasks are rows of the section, from the same read
     expect(
       [...document.querySelectorAll('[data-section="subtasks"] [data-related-task]')].map((r) =>
@@ -1331,6 +1339,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(document.querySelector('[data-remaining-rollup]')?.textContent).toBe('Unknown')
     expect(document.querySelector('[data-plan-unknown]')?.textContent).toBe('Unknown')
     expect(document.querySelector('[data-plan-on-roadmap]')).toBeNull()
+    expect(sectionHeadings()).not.toContain('Parent')
   })
 
   it('offers no relation change over a number address until the task side answers, then offers them', async () => {
@@ -1395,6 +1404,10 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(links().map((link) => link.textContent)).toEqual(['Plan', 'Work', 'Tune the antenna'])
     expect(links()[2].getAttribute('href')).toBe('/app/testbed/tasks/qn-40')
     expect(buttonNamed('Plan on roadmap')?.disabled).toBe(false)
+    expect(sectionHeadings()).toContain('Parent')
+    const changeParent = document.querySelector<HTMLButtonElement>('[aria-label="Change parent"]')
+    expect(changeParent?.disabled).toBe(false)
+    expect(document.querySelector('[data-section="subtasks"]')).toBeNull()
     await click(links()[2])
     expect(one('taskWindow:task').args).toEqual({ org_id: snap.orgs[0].id, ref: FAR })
     await answer(

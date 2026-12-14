@@ -1,6 +1,4 @@
-/* Why the task window's own task can take no parent or no more subtasks,
-   as its Parent and Subtasks buttons and pickers word it. A task has one
-   level of subtasks, at most LIMITS.subtasks.max active ones
+/* A task has one level of subtasks, at most LIMITS.subtasks.max active ones
    (convex/lib/limits.ts). The window counts the subtasks it shows, the
    larger of the workspace's list and the whole section list
    (store/planner.ts capInputs), so a list it holds only part of disables
@@ -39,8 +37,7 @@ export function subtaskBlock(it: RelationTask): string | undefined {
   return undefined
 }
 
-/** Why `it` cannot get a parent, as a control's tooltip, or undefined when
- * it can. */
+/** Why `it` cannot get a parent, or undefined when it can. */
 export function parentBlock(it: RelationTask): string | undefined {
   return hasSubtasks(it) ? 'A task with subtasks cannot become a subtask' : undefined
 }

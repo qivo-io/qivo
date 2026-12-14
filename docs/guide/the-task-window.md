@@ -488,18 +488,18 @@ with it.
 The **×** button removes a relationship without deleting the task.
 **Remove subtask** clears the child's parent and keeps the task.
 
-A task has one level of subtasks: a subtask cannot have subtasks of its own,
-and a task has at most 100 active subtasks. Archived subtasks do not count,
-so a task whose Done subtasks archive keeps taking new ones. On a subtask,
-the **Subtasks** button is disabled with **A subtask cannot have subtasks**,
-and when the window lists 100 subtasks with **This task has 100 active
-subtasks, the most a task can have. Archive or remove one of them first.** A task with subtasks cannot become a
-subtask, so when the window lists any, its **Parent** button is disabled with
-**A task with subtasks cannot become a subtask**. The buttons count what the
-window lists, which leaves out archived subtasks. The pickers count those
-too: when the task can take no parent, no more subtasks or no more links for
-them, its picker says so with the same sentence and offers nothing to
-create.
+Qivo allows one level of subtasks. On a subtask, the window shows **Parent**
+and hides **Subtasks**. On a task with active subtasks, it shows **Subtasks**
+and hides **Parent**. A task with no parent and no active subtasks shows
+both sections.
+
+A task can have up to 100 active subtasks. At that limit, **Add subtask**
+is disabled with **This task has 100 active subtasks, the most a task can
+have. Archive or remove one of them first.** Archived subtasks do not count
+toward the limit, but a task with even one archived subtask cannot become
+a subtask itself. If a picker finds that the task cannot take a parent,
+another subtask or another link, it explains why and offers no option to
+create one.
 
 A subtask stays in its parent's own sub-project. Setting a parent changes
 both tasks, so it needs edit access to the subtask and to the parent. The
