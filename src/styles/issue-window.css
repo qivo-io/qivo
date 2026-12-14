@@ -36,6 +36,12 @@
   [data-issue-design="alignment"]:not([data-mobile-task]) [data-task-crumb] {
     max-width: calc(50% - 60px);
     flex-wrap: nowrap;
+
+    &:has([data-task-crumb-parent]) {
+      display: grid;
+      grid-auto-flow: column;
+      justify-content: start;
+    }
   }
 }
 
