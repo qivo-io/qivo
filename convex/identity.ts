@@ -168,25 +168,30 @@ export const claimMySeats = authedMutation({
   },
 })
 
-export const companyHasOrganization = sessionQuery({
+export const companyOrganizationStatus = sessionQuery({
   args: {},
-  returns: v.boolean(),
+  returns: v.union(
+    v.literal('none'),
+    v.literal('match'),
+    v.literal('refresh'),
+    v.literal('incomplete'),
+  ),
   handler: async (ctx) => {
     const user = ctx.authUser
-    if (isDemoDeployment() || user.isAnonymous || !user.emailVerified) return false
+    if (isDemoDeployment() || user.isAnonymous || !user.emailVerified) return 'none'
     const seat = await ctx.db
       .query('profiles')
       .withIndex('by_auth', (q) => q.eq('auth_user_id', user._id))
       .first()
-    if (seat) return false
+    if (seat) return 'refresh'
     const invitation = await ctx.db
       .query('profiles')
       .withIndex('by_email_active_auth', (q) =>
         q.eq('email', asciiEmail(user.email)).eq('active', true).eq('auth_user_id', undefined),
       )
       .first()
-    if (invitation) return false
-    const logins = await ctx.runQuery(components.betterAuth.accounts.companyLogins, {
+    if (invitation) return 'refresh'
+    const { logins, complete } = await ctx.runQuery(components.betterAuth.accounts.companyLogins, {
       userId: user._id,
     })
     // Both sides are ordered by login. Seek past unrelated admins and skip
@@ -204,7 +209,7 @@ export const companyHasOrganization = sessionQuery({
           .lte('auth_user_id', logins[logins.length - 1]),
       )
       for await (const admin of admins) {
-        if (++checked % 32 === 0 && (await usedMoreThan(ctx, 0.5))) return false
+        if (++checked % 32 === 0 && (await usedMoreThan(ctx, 0.5))) return 'incomplete'
         const id = admin.auth_user_id
         if (!id) continue
         while (logins[next] < id) next++
@@ -214,12 +219,12 @@ export const companyHasOrganization = sessionQuery({
           !(await deletionBegun(ctx, admin.org_id)) &&
           (await byId(ctx, 'organizations', admin.org_id))
         )
-          return true
+          return 'match'
         unavailable.add(admin.org_id)
       }
-      return false
+      break
     }
-    return false
+    return complete ? 'none' : 'incomplete'
   },
 })
 

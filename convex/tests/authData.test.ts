@@ -341,7 +341,7 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
     }
   })
 
-  it('drops the old Microsoft tenant on a return without a trusted tenant', async () => {
+  it('keeps the verified Microsoft tenant for the same object when a return omits it', async () => {
     const t = newT()
     await signIn(t, 'microsoft')
     expect((await authRows(t)).accounts[0].microsoftTenantId).toBe(MICROSOFT_TENANT)
@@ -349,7 +349,7 @@ describe('sign-in stores no provider tokens, picture or request metadata', () =>
     await signIn(t, 'microsoft')
     const { accounts } = await authRows(t)
     expect(accounts).toHaveLength(1)
-    expect(accounts[0]).not.toHaveProperty('microsoftTenantId')
+    expect(accounts[0].microsoftTenantId).toBe(MICROSOFT_TENANT)
   })
 
   /* A user and the Microsoft account Better Auth 1.6 stored for them, keyed by `sub`. */

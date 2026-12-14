@@ -127,7 +127,7 @@ beforeEach(() => {
   auth.getSession.mockReset()
   auth.getSession.mockImplementation(async () => auth.session)
   planner.seatless.mockReturnValue(null)
-  backend.answers = { 'identity:companyHasOrganization': () => false }
+  backend.answers = { 'identity:companyOrganizationStatus': () => 'none' }
   backend.calls = []
   assign.mockReset()
   planner.initStore.mockReset()
@@ -476,7 +476,7 @@ describe('a login with no seat', () => {
     planner.seatless.mockReturnValue({ deleting: true, create: 'now' })
     await render()
     await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
-    expect(backend.calls.some((c) => c.name === 'identity:companyHasOrganization')).toBe(false)
+    expect(backend.calls.some((c) => c.name === 'identity:companyOrganizationStatus')).toBe(false)
     expect(heading()?.textContent).toBe('This organization is being deleted')
     expect(container.textContent).toContain(
       'You no longer have access to it. You can create a new organization.',
@@ -590,11 +590,11 @@ describe('a login with no seat', () => {
 
 describe('when the company already uses Qivo', () => {
   const warning = 'Your company already uses Qivo'
-  const check = 'identity:companyHasOrganization'
+  const check = 'identity:companyOrganizationStatus'
 
   beforeEach(() => {
     signIn()
-    backend.answers[check] = () => true
+    backend.answers[check] = () => 'match'
   })
 
   it('warns without identifying anyone and opens the usual form without creating or charging', async () => {
@@ -637,6 +637,38 @@ describe('when the company already uses Qivo', () => {
     expect(backend.calls.some((c) => c.name === check)).toBe(false)
   })
 
+  it('claims an invitation that arrived between the first claim and the company check', async () => {
+    await render()
+    backend.answers[check] = () => 'refresh'
+    planner.initStore
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async (onAuthenticated) => {
+        onAuthenticated?.('ada')
+        return true
+      })
+    await act(async () => button('Check for invitation').click())
+    expect(container.querySelector('main')?.textContent).toBe('Project board')
+    expect(backend.calls.some((c) => c.name === 'billing:newOrganizationPrice')).toBe(false)
+  })
+
+  it('offers a retry if the new membership still cannot be loaded', async () => {
+    backend.answers[check] = () => 'refresh'
+    await render()
+    expect(container.textContent).toContain("Couldn't load your workspace")
+    expect(planner.initStore).toHaveBeenCalledTimes(2)
+    expect(field('organization-name')).toBeNull()
+  })
+
+  it('requires an explicit choice after an incomplete company check without claiming a match', async () => {
+    backend.answers[check] = () => 'incomplete'
+    await render()
+    expect(container.textContent).toContain('We couldn’t check whether your company uses Qivo')
+    expect(container.textContent).not.toContain(warning)
+    expect(field('organization-name')).toBeNull()
+    await act(async () => button('Create a separate organization').click())
+    expect(field('organization-name')?.value).toBe('')
+  })
+
   it('does not apply the choice to create separately to another login in the browser', async () => {
     await render()
     auth.session = {
@@ -653,7 +685,7 @@ describe('when the company already uses Qivo', () => {
 
   it('offers a retry instead of creation after a timeout and ignores the late answer', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    let answer!: (found: boolean) => void
+    let answer!: (result: 'none') => void
     backend.answers[check] = () =>
       new Promise((resolve) => {
         answer = resolve
@@ -662,10 +694,10 @@ describe('when the company already uses Qivo', () => {
     await act(async () => vi.advanceTimersByTimeAsync(15_000))
     expect(container.textContent).toContain("Couldn't load your workspace")
     expect(field('organization-name')).toBeNull()
-    backend.answers[check] = () => true
+    backend.answers[check] = () => 'match'
     await act(async () => button('Try again').click())
     expect(container.textContent).toContain(warning)
-    await act(async () => answer(false))
+    await act(async () => answer('none'))
     expect(container.textContent).toContain(warning)
     expect(field('organization-name')).toBeNull()
   })

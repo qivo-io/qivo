@@ -236,22 +236,28 @@ reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
 of the sign-in page. **Confirm your email address** shows the address
 you signed in with. A confirmed address claims its pending invitations.
 
-If you see **Your company already uses Qivo**, ask your Qivo admin to
-invite you. Once they do, choose **Check for invitation**. If they invited
-a different address, choose **Use another account** and sign in with that
-address. The message appears when an active Qivo admin shares your
-Microsoft work or school directory or your managed Google domain.
-It shows no names or email addresses. If you expect to join a team,
-ask for an invitation even if you don't see the message. For example,
-your admin might use a different sign-in provider.
+If you see **Your company already uses Qivo**, ask your organization's
+admin to invite you. Once they do, choose **Check for invitation**. If
+they invited a different address, choose **Use another account** and
+sign in with that address. The message shows no names or email addresses.
+
+Qivo can show this message when your sign-in provider has supplied the
+same Microsoft work or school directory or managed Google domain for you
+and an active organization admin. An admin who signed in before Qivo
+started recording these details may need to sign in again with that
+provider. If Qivo can't finish the check, it tells you so. Ask for an
+invitation if you expect to join an existing organization, even if you
+don't see the message.
 
 Choose **Create a separate organization** only if you want your own
 projects, users and subscription. This opens the same form you see
-when Qivo finds no match. The form shows your signed-in address.
+when Qivo finds no match. The form shows your signed-in address and
+reminds you to use the address your invitation was sent to.
 Creating the organization makes you its first admin and accepts the
 terms on its behalf. Someone whose only organization deactivated them is
 told so instead, because they cannot create another while they are still a
-member there. An admin can reactivate them, or remove them so they can create
+member there. The deactivation and deletion screens also show the signed-in
+address. An admin can reactivate them, or remove them so they can create
 their own organization, and **Check again** on that screen then opens the
 workspace or the form. When creating an organization goes on to payment,
 the form shows the price per active user and its button reads **Continue to

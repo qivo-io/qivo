@@ -87,11 +87,12 @@ type Phase =
   | 'signedOut'
   | 'unverified'
   | 'companyWarning'
+  | 'companyCheckIncomplete'
   | 'noProfile'
   | 'loadFailed'
   | 'ready'
 
-type CompanyChoice = 'checkInvitation' | 'createSeparate'
+type CompanyChoice = 'checkInvitation' | 'createSeparate' | 'refresh'
 
 /** What a screen says when an auth request got no answer. */
 const UNANSWERED_TEXT = 'Check your connection, then try again.'
@@ -549,19 +550,20 @@ export function AuthGate() {
       const next = ok ? 'ready' : unverified ? 'unverified' : connection ? 'ready' : 'noProfile'
       if (next === 'noProfile') {
         const seatless = P.seatless()
-        if (
-          !seatless &&
-          knownSession?.data?.user?.emailVerified === true &&
-          companyChoice !== 'createSeparate'
-        ) {
-          const found = await withinRequestBudget(() =>
-            convex.query(api.identity.companyHasOrganization, {}),
+        if (!seatless && knownSession?.data?.user?.emailVerified === true) {
+          const status = await withinRequestBudget(() =>
+            convex.query(api.identity.companyOrganizationStatus, {}),
           )
           if (attempt !== loadAttempt.current) return
-          if (found) {
+          if (status === 'refresh') {
+            if (companyChoice === 'refresh') throw new Error('Membership changed during sign-in')
+            await openSession(() => mounted.current && attempt === loadAttempt.current, 'refresh')
+            return
+          }
+          if (status !== 'none' && companyChoice !== 'createSeparate') {
             if (companyChoice === 'checkInvitation')
               setNote('No invitation found. Check again after your Qivo admin invites you.')
-            setPhase('companyWarning')
+            setPhase(status === 'match' ? 'companyWarning' : 'companyCheckIncomplete')
             return
           }
         }
@@ -1281,10 +1283,14 @@ export function AuthGate() {
     )
   }
 
-  if (phase === 'companyWarning') {
+  if (phase === 'companyWarning' || phase === 'companyCheckIncomplete') {
     return shell(
       <div>
-        <h1 className="mb-2 text-md font-semibold">Your company already uses Qivo</h1>
+        <h1 className="mb-2 text-pretty text-md font-semibold">
+          {phase === 'companyWarning'
+            ? 'Your company already uses Qivo'
+            : 'We couldn’t check whether your company uses Qivo'}
+        </h1>
         <p className="mb-3 text-base leading-normal text-text-2">
           To join your company’s organization, ask your Qivo admin to invite you.
         </p>
@@ -1304,7 +1310,7 @@ export function AuthGate() {
         <Button
           type="button"
           variant="primary"
-          className="w-full border-primary/85 bg-primary/85 hover:border-primary/80 hover:bg-primary/80"
+          className="w-full border-primary/85 bg-primary/85 hover:border-primary hover:bg-primary/82"
           aria-describedby={note ? 'invitation-result' : undefined}
           disabled={signOutPending}
           autoFocus

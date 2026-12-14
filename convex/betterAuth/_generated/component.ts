@@ -28,7 +28,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "query",
         "internal",
         { userId: string },
-        Array<string>,
+        { complete: boolean; logins: Array<string> },
         Name
       >;
       liveLogins: FunctionReference<

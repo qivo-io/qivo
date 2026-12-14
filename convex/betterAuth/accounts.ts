@@ -50,6 +50,7 @@ export const setCompany = mutation({
     const key = ctx.db.normalizeId('account', id)
     const account = key ? await ctx.db.get(key) : null
     if (account?.providerId !== providerId || account.accountId !== accountId) return null
+    if (providerId === 'microsoft' && company === null) return null
     const field = companyField[providerId]
     if (account[field] !== (company ?? undefined))
       await ctx.db.patch(account._id, { [field]: company ?? undefined })
@@ -61,12 +62,13 @@ const PERSONAL_MICROSOFT_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad'
 
 export const companyLogins = query({
   args: { userId: v.string() },
-  returns: v.array(v.string()),
+  returns: v.object({ logins: v.array(v.string()), complete: v.boolean() }),
   handler: async (ctx, { userId }) => {
     const logins = new Set<string>()
     // Share one read budget across linked accounts, leaving the rest of
     // the transaction for the admin lookup. Only a proven match warns.
-    let remaining = 4_000
+    const { documentsRead } = await ctx.meta.getTransactionMetrics()
+    let remaining = Math.min(4_000, Math.floor(documentsRead.remaining / 4))
     const accounts = ctx.db.query('account').withIndex('userId', (q) => q.eq('userId', userId))
     for await (const account of accounts) {
       if (--remaining <= 0) break
@@ -86,8 +88,9 @@ export const companyLogins = query({
         .take(remaining)
       remaining -= peers.length
       for (const peer of peers) if (peer.userId !== userId) logins.add(peer.userId)
+      if (remaining === 0) break
     }
-    return [...logins].sort()
+    return { logins: [...logins].sort(), complete: remaining > 0 }
   },
 })
 

@@ -117,7 +117,7 @@ async function withLogin(on: T, email: string, emailVerified = true) {
   }
 }
 
-describe('companyHasOrganization', () => {
+describe('companyOrganizationStatus', () => {
   const tenant = '72f988bf-86f1-41af-91ab-2d7cd011db47'
   const personal = '9188040d-6c67-4c5b-b112-36a304b66dad'
   const email = 'new@testbed.test'
@@ -143,10 +143,10 @@ describe('companyHasOrganization', () => {
 
   it('only warns a verified login with a live session, no seat and no invitation', async () => {
     const login = await withLogin(t, email, false)
-    const warn = () => login.as.query(api.identity.companyHasOrganization)
+    const status = () => login.as.query(api.identity.companyOrganizationStatus)
     await accounts(t, [login.userId, f.admin.auth_user_id], 'microsoft', tenant)
-    await expectRefusal(t.query(api.identity.companyHasOrganization), 'forbidden')
-    expect(await warn()).toBe(false)
+    await expectRefusal(t.query(api.identity.companyOrganizationStatus), 'forbidden')
+    expect(await status()).toBe('none')
     await t.mutation(components.betterAuth.adapter.updateOne, {
       input: {
         model: 'user',
@@ -154,31 +154,42 @@ describe('companyHasOrganization', () => {
         update: { emailVerified: true },
       },
     })
-    expect(await warn()).toBe(true)
+    expect(await status()).toBe('match')
     await expect(
       t
         .withIdentity({ subject: login.userId, sessionId: 'expired' })
-        .query(api.identity.companyHasOrganization),
+        .query(api.identity.companyOrganizationStatus),
     ).rejects.toMatchObject({ data: 'Unauthenticated' })
     await plantSeat(t, { org_id: f.org.id, email })
-    expect(await warn()).toBe(false)
+    expect(await status()).toBe('refresh')
     expect(await login.as.mutation(api.identity.claimMySeats)).toBe(1)
-    expect(await warn()).toBe(false)
+    expect(await status()).toBe('refresh')
+  })
+
+  it('distinguishes an unfinished search from a company without an admin', async () => {
+    const on = newT({ transactionLimits: { documentsRead: 100 } })
+    const login = await withLogin(on, email)
+    const people = await plantLogins(
+      on,
+      Array.from({ length: 30 }, (_, i) => ({ name: `Lee ${i}`, email: `lee${i}@testbed.test` })),
+    )
+    await accounts(on, [login.userId, ...people], 'microsoft', tenant)
+    expect(await login.as.query(api.identity.companyOrganizationStatus)).toBe('incomplete')
   })
 
   it('answers only whether any matching Google admin is active and accepted in a live organization', async () => {
     const login = await withLogin(t, email)
-    const warn = () => login.as.query(api.identity.companyHasOrganization)
+    const status = () => login.as.query(api.identity.companyOrganizationStatus)
     await accounts(t, [login.userId, f.user.auth_user_id], 'google', 'work.example')
     await accounts(t, [f.admin.auth_user_id], 'microsoft', tenant)
-    expect(await warn()).toBe(false)
+    expect(await status()).toBe('none')
     await accounts(t, [f.admin.auth_user_id, f.otherAdmin.auth_user_id], 'google', 'work.example')
-    expect(await warn()).toBe(true)
+    expect(await status()).toBe('match')
     expect((await login.as.query(api.identity.whoami)).profiles).toEqual([])
     await t.run((ctx) => ctx.db.patch(f.admin._id, { active: false }))
-    expect(await warn()).toBe(true)
+    expect(await status()).toBe('match')
     await t.run((ctx) => ctx.db.patch(f.otherAdmin._id, { accepted_at: undefined }))
-    expect(await warn()).toBe(false)
+    expect(await status()).toBe('none')
     await t.run(async (ctx) => {
       await ctx.db.patch(f.otherAdmin._id, { accepted_at: NOW })
       await ctx.db.insert('org_removals', {
@@ -190,22 +201,22 @@ describe('companyHasOrganization', () => {
         created_at: NOW,
       })
     })
-    expect(await warn()).toBe(false)
+    expect(await status()).toBe('none')
     await t.run((ctx) => ctx.db.patch(f.admin._id, { active: true }))
-    expect(await warn()).toBe(true)
+    expect(await status()).toBe('match')
   })
 
   it('ignores a shared email domain, consumer accounts and other companies', async () => {
     const login = await withLogin(t, email)
-    const warn = () => login.as.query(api.identity.companyHasOrganization)
+    const status = () => login.as.query(api.identity.companyOrganizationStatus)
     const users = [login.userId, f.admin.auth_user_id]
     await accounts(t, users, 'microsoft', personal)
     await accounts(t, users, 'google')
-    expect(await warn()).toBe(false)
+    expect(await status()).toBe('none')
     await accounts(t, [f.otherAdmin.auth_user_id], 'microsoft', tenant)
-    expect(await warn()).toBe(false)
+    expect(await status()).toBe('none')
     await accounts(t, [login.userId], 'microsoft', tenant)
-    expect(await warn()).toBe(true)
+    expect(await status()).toBe('match')
   })
 
   it('finds an existing Microsoft admin last among 1,000 people without a query per person', async () => {
@@ -217,8 +228,16 @@ describe('companyHasOrganization', () => {
       email: `taylor${index}@testbed.test`,
     }))
     const logins = await plantLogins(on, people)
+    const existing = [org.admin, org.user, org.viewer, org.guest]
+    const peers = [...logins, ...existing.map((person) => person.auth_user_id)]
+    const last = [...peers].sort().at(-1)
+    expect(last).toBeDefined()
     await on.run(async (ctx) => {
       await ctx.db.delete(org.agent._id)
+      for (const person of existing) {
+        if (person.auth_user_id === last) await ctx.db.patch(person._id, { org_role: 'admin' })
+        else if (person.org_role === 'admin') await ctx.db.patch(person._id, { org_role: 'user' })
+      }
       for (const [index, person] of people.entries()) {
         await ctx.db.insert('profiles', {
           ...person,
@@ -227,7 +246,7 @@ describe('companyHasOrganization', () => {
           auth_user_id: logins[index],
           initials: 'T',
           color: '#7a7ad0',
-          org_role: 'user',
+          org_role: logins[index] === last ? 'admin' : 'user',
           active: true,
           kind: 'person',
           accepted_at: NOW,
@@ -235,20 +254,8 @@ describe('companyHasOrganization', () => {
         })
       }
     })
-    await accounts(
-      on,
-      [
-        login.userId,
-        ...logins,
-        org.user.auth_user_id,
-        org.viewer.auth_user_id,
-        org.guest.auth_user_id,
-        org.admin.auth_user_id,
-      ],
-      'microsoft',
-      tenant,
-    )
-    expect(await login.as.query(api.identity.companyHasOrganization)).toBe(true)
+    await accounts(on, [login.userId, ...peers], 'microsoft', tenant)
+    expect(await login.as.query(api.identity.companyOrganizationStatus)).toBe('match')
   })
 })
 
