@@ -132,10 +132,10 @@ shows the people who can take the task, 25 at a time with a search and
 
 Bars fill the whole planned period; their length does not show completion.
 The part of an unfinished task's bar before the today line is a quiet gray.
-From the today line on, **To Do** is periwinkle in the Dark theme and a
-stronger gray in the Light theme. **In Progress** is blue and **In Review**
-is violet. A task with subtasks has no status of its own. Its bar uses the
-**To Do** color until a subtask starts, then the **In Progress** color.
+From the today line on, **To Do** is a stronger gray and **In Progress** is
+blue. **In Review** is Jade in the Dark theme and violet in the Light theme.
+A task with subtasks has no status of its own. Its bar uses the **To Do**
+color until a subtask starts, then the **In Progress** color.
 Where the project tracks delay, a **Behind plan** task is yellow and a
 **Late** task red from the today line on, whatever its status
 ([Delay status](./will-it-be-ready-in-time-the-delay-status.md)). The hover
