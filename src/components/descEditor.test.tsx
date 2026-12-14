@@ -794,6 +794,29 @@ it.each([
   },
 )
 
+it('follows intact copied words through Undo of edits immediately before them', async () => {
+  const before = 'Intro\n\nAlpha\n\n- Beta'
+  const editor = await open(before)
+  await select(editor, 'Alpha', 'Beta', 0, 2)
+  const pasteCopy = copy(editor)
+  await select(editor, 'Intro', 'Intro', 4, 5)
+  await act(async () => {
+    editor.view.dispatch(editor.state.tr.deleteSelection().setTime(1000))
+  })
+  await select(editor, 'Intr', 'Alpha', 4, 0)
+  await act(async () => {
+    editor.view.dispatch(editor.state.tr.deleteSelection().setTime(1001))
+  })
+  expect(editorRef.current!.getText()).toBe('IntrAlpha\n\n- Beta')
+  await act(async () => {
+    editor.commands.undo()
+  })
+  expect(editorRef.current!.getText()).toBe(before)
+  await select(editor, 'Alpha', 'Beta', 0, 2)
+  await act(async () => pasteCopy())
+  expect(editorRef.current!.getText()).toBe(before)
+})
+
 it('keeps the copied words after undoing two list joins together', async () => {
   const before = '- Intro\n- Alpha\n- Beta'
   const editor = await open(before)

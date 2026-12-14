@@ -77,8 +77,10 @@ export const listCopyState: StateField<ListCopy | null> = {
     const copy: ListCopy | null = tr.getMeta(listCopyKey) ?? previous
     if (!copy || !tr.docChanged) return copy
     const savedFrom = isHistoryTransaction(tr) ? copy.beforeDelete : undefined
-    const left = tr.mapping.mapResult(copy.from, savedFrom === undefined ? 1 : -1)
-    const right = tr.mapping.mapResult(copy.to, savedFrom === undefined ? -1 : 1)
+    const recover =
+      savedFrom !== undefined && !sameListRange(tr.before, copy.from, copy.to, copy.slice)
+    const left = tr.mapping.mapResult(copy.from, recover ? -1 : 1)
+    const right = tr.mapping.mapResult(copy.to, recover ? 1 : -1)
     const from = Math.min(left.pos, right.pos)
     const to = Math.max(left.pos, right.pos)
     if (savedFrom !== undefined && savedFrom >= 0 && savedFrom <= tr.doc.content.size) {
