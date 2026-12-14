@@ -1305,6 +1305,14 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(progress()).toContain('1 of 2 tasks done, 50%')
     expect(document.querySelector('[data-remaining-rollup]')?.textContent).toBe('Σ 3h')
     expect(document.querySelector('[data-plan-unknown]')).toBeNull()
+    const start = document.querySelector<HTMLButtonElement>('[aria-label="Plan start"] button')
+    const end = document.querySelector<HTMLButtonElement>('[aria-label="Plan end"] button')
+    expect(start?.textContent).toBe('2026-03-02')
+    expect(end?.textContent).toBe('2026-03-16')
+    expect(start?.disabled).toBe(true)
+    expect(end?.disabled).toBe(true)
+    expect(dialog()?.textContent).toContain('3w')
+    expect(document.querySelector('[data-plan-on-roadmap]')).toBeNull()
     // the subtasks are rows of the section, from the same read
     expect(
       [...document.querySelectorAll('[data-section="subtasks"] [data-related-task]')].map((r) =>
@@ -1322,6 +1330,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(progress()).toContain('Completion unknown.')
     expect(document.querySelector('[data-remaining-rollup]')?.textContent).toBe('Unknown')
     expect(document.querySelector('[data-plan-unknown]')?.textContent).toBe('Unknown')
+    expect(document.querySelector('[data-plan-on-roadmap]')).toBeNull()
   })
 
   it('offers no relation change over a number address until the task side answers, then offers them', async () => {
@@ -1375,6 +1384,28 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(document.querySelector('[data-related-task="QN-27"]')?.textContent).toContain(
       'Calibrate the sensor',
     )
+  })
+
+  it("opens a subtask's parent from its title after the project and sub-project in Task location", async () => {
+    await load()
+    const kid = task(FAR_KID, 42, { title: 'Mount the antenna', parent_id: FAR })
+    await openWindow(await noteTask(kid))
+    await answer('taskWindow:task', okAnswer(kid, { parent: short(far(), true) }))
+    const links = () => [...document.querySelectorAll('nav[aria-label="Task location"] a[href]')]
+    expect(links().map((link) => link.textContent)).toEqual(['Plan', 'Work', 'Tune the antenna'])
+    expect(links()[2].getAttribute('href')).toBe('/app/testbed/tasks/qn-40')
+    expect(buttonNamed('Plan on roadmap')?.disabled).toBe(false)
+    await click(links()[2])
+    expect(one('taskWindow:task').args).toEqual({ org_id: snap.orgs[0].id, ref: FAR })
+    await answer(
+      'taskWindow:task',
+      okAnswer(far(), {
+        task: { ...far(), has_subtasks: true },
+        subtasks: { rows: [short(kid)], complete: true },
+      }),
+    )
+    expect(document.querySelector('[data-task-title]')?.textContent).toBe('Tune the antenna')
+    expect(links().map((link) => link.textContent)).toEqual(['Plan', 'Work'])
   })
 
   it('keeps the read and the view when a phone switches from Details back to Activity', async () => {

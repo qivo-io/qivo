@@ -949,16 +949,7 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
       .map(([ref]) => getFunctionName(ref))
       .filter((name) => name === 'issues:update' || name === 'roadmap:change')
 
-  /** Boots without the tasks, opens QN-5's window and presses Plan on
-      roadmap, or Show on roadmap when `group` gives QN-5 a subtask, which
-      opens the Roadmap of QN-5's top-level project at once with its
-      answer on its way. `planned` gives QN-5 this week and the next, and
-      `prepare` adds what a case needs. Answers the organization's slug. */
-  async function planWhileLoading({
-    group = false,
-    planned = false,
-    prepare = (_: Snapshot) => {},
-  } = {}) {
+  async function planWhileLoading({ planned = false, prepare = (_: Snapshot) => {} } = {}) {
     const org = await boot((snap) => {
       underProgram(snap)
       snap.issues.push({
@@ -969,11 +960,6 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
           ? { start_week: weekToISO(TODAY_WEEK), end_week: weekToISO(TODAY_WEEK + 1) }
           : {}),
       })
-      if (group)
-        snap.issues.push({
-          ...taskRow(snap, '01000000-0000-4000-8000-000000000006', 'todo', 6),
-          parent_id: LAUNCH,
-        })
       prepare(snap)
     })
     network.mutation.mockClear()
@@ -987,7 +973,7 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
       () => document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]'),
       'Plan on roadmap',
     )
-    expect(plan.textContent).toBe(group ? 'Show on roadmap' : 'Plan on roadmap')
+    expect(plan.textContent).toBe('Plan on roadmap')
     await act(async () => plan.click())
     const roadmap = await shownPage('roadmap')
     await waitFor(
@@ -1184,58 +1170,43 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
     expect(dateWrites()).toEqual([])
   })
 
-  it('shows no task at a later visit when the person left the Roadmap while a Show on roadmap waited', async () => {
-    const org = await planWhileLoading({ group: true })
-    await go(`/app/${org}/overview/mine`)
-    await shownPage('overview')
-    await loadTheAnswer()
-    await go(`/app/${org}/roadmap/p/99`)
-    const roadmap = await shownPage('roadmap')
-    await waitFor(
-      () => roadmap.querySelector('[data-roadmap-root][data-roadmap-state="ok"]'),
-      'the Roadmap with its answer',
-    )
-    await act(async () => new Promise((resolve) => realTimeout(resolve, 50)))
-    expect(document.querySelector('[data-roadmap-revealed]')).toBeNull()
-  })
-
-  it('says at once that Show on roadmap for a task whose subtasks are all Done is hidden, keeping the window', async () => {
+  it('says at once that Plan on roadmap targets a hidden Done task and keeps the Roadmap window', async () => {
     const far = weekToISO(TODAY_WEEK + 30)
     const org = await boot((snap) => {
       underProgram(snap)
-      snap.issues.push(
-        { ...taskRow(snap, LAUNCH, 'todo', 5), title: 'Plan the launch' },
-        {
-          ...taskRow(snap, '01000000-0000-4000-8000-000000000006', 'done', 6),
-          parent_id: LAUNCH,
-          start_week: far,
-          end_week: far,
-        },
-      )
+      snap.issues.push({
+        ...taskRow(snap, LAUNCH, 'done', 5),
+        title: 'Plan the launch',
+        start_week: far,
+        end_week: far,
+      })
     })
     const { P } = await import('./store/planner')
     const saved = P.loadUI().roadmapWin
     await go(`/app/${org}/board/tasks/qn-5`)
-    const show = await waitFor(() => {
-      const button = document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]')
-      return button?.textContent === 'Show on roadmap' && button
-    }, 'Show on roadmap')
-    await act(async () => show.click())
-    await shownPage('roadmap')
+    const plan = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]'),
+      'Plan on roadmap',
+    )
+    await act(async () => plan.click())
+    const roadmap = await shownPage('roadmap')
     // before the Roadmap's answer arrives
     await waitFor(
       () =>
         [...document.querySelectorAll('[data-toast-tone]')].some((toast) =>
           toast.textContent?.includes(
-            'QN-5 is Done, and Done tasks are hidden on the Roadmap. To show it, turn off Hide Done in Roadmap',
+            'QN-5 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn off Hide Done in Roadmap',
           ),
         ),
       'the word that QN-5 is hidden',
     )
     expect(P.loadUI().roadmapWin).toEqual(saved)
     await loadTheAnswer()
-    await act(async () => new Promise((resolve) => realTimeout(resolve, 50)))
-    expect(document.querySelector('[data-roadmap-revealed]')).toBeNull()
+    await waitFor(
+      () => roadmap.querySelector('[data-roadmap-root][data-roadmap-state="ok"]'),
+      'the Roadmap with its answer',
+    )
+    expect(document.querySelector('[data-plan-card]')).toBeNull()
     expect(P.loadUI().roadmapWin).toEqual(saved)
   })
 })

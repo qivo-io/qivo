@@ -144,8 +144,7 @@ function EditorSlot({ fallback, children }: { fallback: ReactNode; children: Rea
    about the person's own new task wait while the window shows it from what
    its create sent (TaskDetailVM saving): the owner, Parent, Subtasks,
    Linked tasks and Followers pickers, a new parent's Remove subtask,
-   Plan on roadmap (Show on roadmap for a new parent), Move to
-   sub-project… and Archive or delete…. Its
+   Plan on roadmap, Move to sub-project… and Archive or delete…. Its
    fields, labels, files, comments and the eye take changes
    at once, which go out behind the create. Once the server took the
    create and the window's first read of it failed, they wait as for any
@@ -276,6 +275,12 @@ function MiniIssueRow({
     </div>
   )
 }
+
+const crumbClass =
+  'max-w-60 truncate rounded-sm px-1 py-0.5 text-sm text-text-3 no-underline hover:bg-hover hover:text-text-1 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2'
+
+const plainCrumbClick = (e: React.MouseEvent) =>
+  !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
 function DetailField({
   label,
@@ -2586,8 +2591,9 @@ function IssueDetail({
   const prog = totals?.progress
   // the Parent row, the answer's
   const parentRow = detail?.parent ?? null
+  const parentRef = parentRow ? P.openTask(parentRow.uuid, parentRow.org, parentRow.num) : null
   const meta = it ? P.metaOf(it.project) : null
-  // a crumb's press shows its project on the Board at once through the
+  // a project crumb opens the Board at once through the
   // lists' open rule (components/projectNavRows.tsx)
   const crumbOpen = useNavOpen((id) => {
     if (it) onShowOnBoard?.(id, it.id, !mobile)
@@ -3517,7 +3523,7 @@ function IssueDetail({
             {closeLabel}
           </Button>
         )}
-        {meta || proj ? (
+        {meta || proj || parentRow ? (
           <nav
             data-task-crumb
             aria-label="Task location"
@@ -3540,16 +3546,7 @@ function IssueDetail({
                       })}
                       data-task-crumb-project={p.id}
                       onClick={(e) => {
-                        if (
-                          !onShowOnBoard ||
-                          e.defaultPrevented ||
-                          e.button !== 0 ||
-                          e.metaKey ||
-                          e.ctrlKey ||
-                          e.shiftKey ||
-                          e.altKey
-                        )
-                          return
+                        if (!onShowOnBoard || !plainCrumbClick(e)) return
                         e.preventDefault()
                         crumbOpen({
                           id: p.id,
@@ -3559,13 +3556,34 @@ function IssueDetail({
                           parent_id: p.parent ?? null,
                         })
                       }}
-                      className="max-w-60 overflow-hidden text-ellipsis whitespace-nowrap rounded-sm px-1 py-0.5 text-sm text-text-3 no-underline hover:bg-hover hover:text-text-1 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                      className={crumbClass}
                     >
                       <ProjectName project={p} />
                     </a>
                   </HoverTooltip>
                 </React.Fragment>
               ))}
+            {parentRow && parentRef && (
+              <>
+                {meta && <Icon name="chevronRight" size={12} color="var(--text-3)" />}
+                <HoverTooltip
+                  content={`Open parent task ${P.keyOfOpen(parentRef)}: ${parentRow.title}`}
+                >
+                  <a
+                    href={issueLink(parentRef)}
+                    data-task-crumb-parent={parentRow.handle}
+                    onClick={(e) => {
+                      if (!plainCrumbClick(e)) return
+                      e.preventDefault()
+                      onOpen(parentRef)
+                    }}
+                    className={crumbClass}
+                  >
+                    {parentRow.title}
+                  </a>
+                </HoverTooltip>
+              </>
+            )}
           </nav>
         ) : (
           // with no crumb there is nothing to push the chrome right
@@ -4523,49 +4541,41 @@ function IssueDetail({
                                   </fieldset>
                                 </div>
                               )}
-                              {/* plan in context: jumps to the roadmap with this issue
-                          spotlit. An unscheduled issue gets a starter bar there
-                          (capped at the due week) to drag into place. A group
-                          is only shown there, read-only. A Done task without
-                          dates is not on the roadmap at all, so its button is
-                          off and says why. */}
-                              <div className="task-plan-actions">
-                                {/* the Roadmap opens at once, asks the server to
-                                    keep the task past its filters and spotlights
-                                    it once its answer holds it, also one shown
-                                    from a current answer, whoever looks; an
-                                    archived one says why its fields are off,
-                                    and the person's new task waits until it
-                                    is saved, as the Roadmap's answer holds
-                                    no task the server has not stored */}
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  data-plan-on-roadmap
-                                  className="text-text-1 h-control-sm"
-                                  disabled={archived || stale || saving || nothingToPlan}
-                                  title={
-                                    archived || stale
-                                      ? archived
-                                        ? roTip
-                                        : WAITS_FOR_CHECK
-                                      : saving
-                                        ? WAITS_FOR_SAVE
-                                        : nothingToPlan
-                                          ? DONE_WITHOUT_DATES
-                                          : undefined
-                                  }
-                                  onClick={() => onPlanOnRoadmap?.(it.id)}
-                                >
-                                  <Icon name="timeline" size={16} />
-                                  {group ? 'Show on roadmap' : 'Plan on roadmap'}
-                                </Button>
-                                {scheduled && (
-                                  <span className="text-xs text-text-2 font-mono">
-                                    {it.end - it.start + 1}w
-                                  </span>
-                                )}
-                              </div>
+                              {(!group || scheduled) && (
+                                <div className="task-plan-actions">
+                                  {/* The Roadmap must be able to read the task from
+                                      the server, so a new task waits for its save. */}
+                                  {!group && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      data-plan-on-roadmap
+                                      className="text-text-1 h-control-sm"
+                                      disabled={archived || stale || saving || nothingToPlan}
+                                      title={
+                                        archived || stale
+                                          ? archived
+                                            ? roTip
+                                            : WAITS_FOR_CHECK
+                                          : saving
+                                            ? WAITS_FOR_SAVE
+                                            : nothingToPlan
+                                              ? DONE_WITHOUT_DATES
+                                              : undefined
+                                      }
+                                      onClick={() => onPlanOnRoadmap?.(it.id)}
+                                    >
+                                      <Icon name="timeline" size={16} />
+                                      Plan on roadmap
+                                    </Button>
+                                  )}
+                                  {scheduled && (
+                                    <span className="text-xs text-text-2 font-mono">
+                                      {it.end - it.start + 1}w
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </DetailField>
                           )
                         })()}

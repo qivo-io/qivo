@@ -1,11 +1,15 @@
-Open a task to read its discussion and details. The breadcrumb links to its
-project and sub-project Boards. In the desktop layout, selecting one keeps
-the window open over that Board and shows the task's card behind it. In the
-[phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone), it closes the
-window and shows the task's row
+Open a task to read its discussion and details. In a subtask, the breadcrumb
+at the top left shows the parent task's title after the project and
+sub-project. Select the title to open the parent task.
+
+Select the project or sub-project in the breadcrumb to open its Board.
+In the desktop layout, the window stays open over the Board with the task's
+card behind it. In the [phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone),
+the window closes and the Board shows the task's row
 ([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)).
-Click the title to edit it. The header also contains the **Followers** eye
-button ([Following tasks](./working-together.md#your-inbox)), permanent ID and an
+
+Click the task's own title to edit it. The header also contains the
+**Followers** eye button ([Following tasks](./working-together.md#your-inbox)), permanent ID and an
 **…** menu with **Copy task ID**, **Copy link**, **Move to sub-project…** and
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
@@ -295,12 +299,12 @@ Status and reviewer appear only on tasks without active subtasks. Reporter
 is read-only. **Remaining** is editable on a task without subtasks and a
 read-only **Σ** total on a group ([Task groups](./how-work-is-organized.md#the-task)).
 
-**Plan** always shows its date pickers. Setting a date on an unscheduled task
-schedules it. These pickers reject an end later than the due week. Plan also
-shows duration and **Plan on roadmap** ([Plan on roadmap](./planning-against-real-capacity.md#plan-on-roadmap)).
-On a group, the pickers show the dates from its subtasks and are disabled
-with the hint **Dates come from subtasks**. Its button reads
-**Show on roadmap**.
+**Plan** shows the start and end dates and the duration. On a task without
+active subtasks, set a date to schedule it or choose
+[**Plan on roadmap**](./planning-against-real-capacity.md#plan-on-roadmap).
+The date pickers reject an end later than the due week. On a parent task,
+the pickers are disabled with the hint **Dates come from subtasks** and
+there is no roadmap button. To change the dates, plan the subtasks.
 
 Viewer access shows the values but disables editing ([Project access](./who-sees-what-the-access-model.md)).
 While Qivo is still loading a task's project, the task window takes your
@@ -449,11 +453,12 @@ at once, once the window has read every subtask of it; while it cannot,
 while Qivo cannot read every subtask of this task**. Without User or Lead
 access to its project you cannot change it or comment on it, but you can
 link it to a task you can edit, and you can still edit or delete your own
-comments. Anyone who can see the task can
-follow it and open **Followers**, and plan it on the roadmap, which opens
-at once and highlights the task once its timeline holds it, unless you have
-left the roadmap meanwhile. If Qivo cannot check such a task for changes, the window keeps showing
-it as it last loaded and says so, with **Retry**. Its changes then wait with
+comments. Anyone who can see the task can follow it and open **Followers**.
+If the task has no active subtasks, they can also choose **Plan on roadmap**.
+The Roadmap opens at once and highlights the task once its timeline holds
+it, unless you have left the Roadmap meanwhile. If Qivo cannot check such
+a task for changes, the window keeps showing it as it last loaded and says
+so, with **Retry**. Its changes then wait with
 **Available once Qivo can check this task for changes**, and a title,
 description, hours or comment you are typing stays until you can save it.
 
@@ -466,9 +471,9 @@ has saved it. Each opens the same way from there. A new task's title,
 description, status, priority, dates, hours, due date, pause, labels,
 files, comments and the eye take changes at once, and Qivo saves each of
 them after the task. Its assignee and reviewer, **Parent**, **Subtasks**
-and **Linked tasks**, **Followers**, **Plan on roadmap** (**Show on
-roadmap** on a new parent), **Move to sub-project…** and **Archive or
-delete…** read the task on the server, so
+and **Linked tasks**, **Followers**, **Plan on roadmap** (on tasks without
+active subtasks), **Move to sub-project…** and **Archive or delete…**
+read the task on the server, so
 they wait with **Available once this task is saved** until Qivo has saved
 it and the window has read it, a moment later. The owner's portrait on its card waits the same way.
 If Qivo has saved the task but the window cannot read it, the window keeps

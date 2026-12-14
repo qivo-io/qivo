@@ -159,22 +159,23 @@ project ended, it says so instead of showing an empty Board.
 
 ## Showing a task on the Board
 
-Some links open a task's window over the Board and show its card behind
-it: **Board** on a Team sync row, **Open task in board** in the Inbox, the
-breadcrumb in a task window and an active task picked in Search while the
-Board is open. The first two open the Board of the task's sub-project, the
-breadcrumb opens the Board of the project or sub-project you click, and a
-task picked in Search stays on the Board you are on. A breadcrumb project
-opens at once, and the page says so if you can no longer open it. The
-Board
-scrolls the card to the middle of the screen once it has its tasks, and
-rings it until a moment after you close the window, following the task to
-its new card if a change in the window moved it. A subtask under a parent heading
+**Board** on a Team sync row and **Open task in board** in the Inbox open
+the task window over its sub-project's Board with the task's card behind
+it. Picking an active task in Search while a Board is open shows the
+window and card on that Board.
+
+In the task window's breadcrumb, select the project or sub-project to open
+its Board at once. The page says so if you can no longer open it. In a
+subtask, selecting the parent's title opens the parent task.
+
+Once the Board has its tasks, it scrolls the card to the middle of the
+screen and rings it until a moment after you close the window, following
+the task to its new card if a change in the window moved it. A subtask under a parent heading
 rings its own card, and a parent task rings the first card that shows its
 heading, with the subtasks in it.
-On phones the task list does the same with the task's row, and the
-breadcrumb closes the window first, as it fills the screen. Nothing is
-shown when a filter or the scope hides the task.
+On phones the task list does the same with the task's row. Selecting the
+project or sub-project in the breadcrumb closes the full-screen task window
+first. Nothing is shown when a filter or the scope hides the task.
 
 ## Stale tasks fade
 

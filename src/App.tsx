@@ -935,10 +935,10 @@ function App() {
     ({ id: string; n: number; key?: string; status?: string } & Partial<TaskPlace>) | null
   >(null)
   const focusN = useRef(0)
-  // Show a task in the view: its bar on the Roadmap (Team sync's jump, a
-  // parent's Plan on roadmap), or its card on the Board behind its task
-  // window (Team sync, the Inbox, the task crumb, search). { id, n } like
-  // focusPlan; the nonce comes from the same counter.
+  // Show a task in the view: its bar on the Roadmap (Team sync's jump,
+  // a task that gained subtasks during planning), or its card on the Board
+  // behind its window (Team sync, the Inbox, a project crumb, search).
+  // The nonce comes from the same counter as focusPlan.
   const [revealTask, setRevealTask] = useState<RevealRequest | null>(null)
   const reveal = (id: string, atOnce = false, key?: string, place?: TaskPlace, done?: boolean) => {
     focusN.current += 1
@@ -2207,8 +2207,7 @@ function App() {
         // the task as the window shows it once the move lands, as it can
         // change while the move asks about unsent text, so its weeks and its
         // status come from one answer. A task that had subtasks at the press
-        // or has them now is only shown, as planning it writes dates that
-        // Show on roadmap never asked for.
+        // or has them now is only shown, since its dates come from its subtasks.
         const now = P.taskShown(id) ?? it
         const place = taskPlaceOf(now)
         const reveals = group || P.isGroup(now)
@@ -2232,7 +2231,7 @@ function App() {
     )
   }
 
-  // Task breadcrumb clicks and the Inbox's Open task in board switch to the
+  // Project breadcrumb clicks and the Inbox's Open task in board switch to the
   // Board scoped to the project or sub-project, with the task's window open
   // over the Board and its card revealed behind it, by the handle the views
   // name it by, also for a task the workspace does not hold, which the
