@@ -355,6 +355,10 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
         0 0 0 4px var(--roadmap-edge-ring, transparent),
         var(--qivo-shadow-card);
     }
+    & > .roadmap-bar-past,
+    &[data-edge-filled="true"][data-bar-paint="past"] .roadmap-week-count {
+      outline-color: var(--roadmap-bar-past-outline);
+    }
     & > .roadmap-bar-now,
     & > .roadmap-bar-run:not([data-plain]),
     &[data-edge-filled="true"]:not([data-bar-paint="past"]) .roadmap-week-count {
