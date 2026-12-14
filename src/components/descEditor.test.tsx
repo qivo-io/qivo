@@ -211,6 +211,32 @@ it('keeps the click in the same paragraph after deleting an empty link and savin
   expect(paragraphs).toEqual(['', 'Alpha', 'Beta'])
 })
 
+it('keeps the clicked letter after removing a blank line within a saved paragraph', async () => {
+  const text = '[](https://example.com)\nAlpha\n\nBeta'
+  const previous = await open(text)
+  await act(async () => previous.commands.deleteRange({ from: 1, to: 2 }))
+  const editor = await editAt(text, 'p', (p) => [p.lastChild!, 2], {
+    text,
+    state: previous.state,
+    images: new Map(),
+  })
+  await act(async () => typeText(editor, '-'))
+  expect(editorRef.current!.getText()).toBe('Al-pha\n\nBeta')
+})
+
+it('types on a blank line that is still present when reopening a description', async () => {
+  const text = '[](https://example.com)\n[](https://example.org)\n\nAlpha'
+  const previous = await open(text)
+  await act(async () => previous.chain().focus('end').splitBlock().run())
+  const editor = await editAt(text, 'p', (p) => [p, 0], {
+    text,
+    state: previous.state,
+    images: new Map(),
+  })
+  await act(async () => typeText(editor, 'First'))
+  expect(editorRef.current!.getText()).toBe('First\n\nAlpha')
+})
+
 it('types on the clicked blank line between two lines of a quote', async () => {
   const editor = await editAt('> First\n>\n> Last', 'blockquote', (quote) => [quote, 2])
   await act(async () => typeText(editor, 'Middle'))

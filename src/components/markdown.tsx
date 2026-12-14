@@ -17,27 +17,26 @@ type MarkdownProps = {
   onOpenTask?: (handle: string) => void
 }
 
-export type MarkdownCaret = 'end' | { block: number; offset: number; text: string }
+export type MarkdownCaret = 'end' | { block: number; offset: number }
 
 const TEXT_BLOCK = 'p, h1, h2, h3, blockquote, li:not([data-type="taskItem"]), th, td, pre'
 
 function inlineCaret(element: Element, hit: Node, within: number) {
-  let text = ''
+  let length = 0
   let offset = 0
   function visit(node: Node) {
-    if (node === hit) offset = text.length + within
-    if (node instanceof Text) text += node.data
-    else if (node instanceof Element && node.matches('br, .mention, .mdimgwrap, .mdimgph'))
-      text += node.matches('br') ? ' ' : '\ufffc'
+    if (node === hit) offset = length + within
+    if (node instanceof Text) length += node.length
+    else if (node instanceof Element && node.matches('br, .mention, .mdimgwrap, .mdimgph')) length++
     else if (!(node instanceof Element && node.matches('ol, ul'))) {
       for (let i = 0; i < node.childNodes.length; i++) {
         visit(node.childNodes[i])
-        if (node === hit && i + 1 === within) offset = text.length
+        if (node === hit && i + 1 === within) offset = length
       }
     }
   }
   visit(element)
-  return { text, offset }
+  return offset
 }
 
 function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element): MarkdownCaret {
@@ -60,7 +59,7 @@ function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element):
   const element = (hit instanceof Element ? hit : hit.parentElement)?.closest(TEXT_BLOCK)
   if (!element || !currentTarget.contains(element)) return 'end'
   const blocks = currentTarget.querySelectorAll(`${TEXT_BLOCK}, [data-type="detailsContent"]:empty`)
-  return { block: Array.from(blocks).indexOf(element), ...inlineCaret(element, hit, within) }
+  return { block: Array.from(blocks).indexOf(element), offset: inlineCaret(element, hit, within) }
 }
 
 type TaskLinks = Pick<MarkdownProps, 'orgId' | 'onOpenTask'>

@@ -273,23 +273,51 @@ type DescEditorProps = {
   comment?: CommentMode
 }
 
-function caretBlocks(doc: PMDocNode) {
-  const blocks: { node: PMDocNode; pos: number; omitted: boolean }[] = []
+type CaretLine = {
+  block: number
+  pos: number
+  start: number
+  end: number
+  indent: number
+  omitted: boolean
+}
+
+function caretLines(doc: PMDocNode) {
+  const lines: CaretLine[] = []
+  let block = 0
   doc.descendants((node, pos, parent) => {
     if (node.type.name === 'detailsSummary') return false
     if (!node.isTextblock) return
-    const omitted =
-      node.type.name === 'paragraph' &&
-      (parent === doc || parent?.type.name === 'detailsContent') &&
-      node.children.every((child) =>
-        child.isText
-          ? !child.textContent.trim() && !child.marks.some((mark) => mark.type.spec.code)
-          : child.type.name === 'hardBreak',
-      )
-    blocks.push({ node, pos, omitted })
+    // Only ordinary paragraphs lose blank lines on save. An empty cell, quote or list item stays.
+    const paragraph =
+      node.type.name === 'paragraph' && (parent === doc || parent?.type.name === 'detailsContent')
+    let start = 0
+    let indent = 0
+    let blank = true
+    function finish(end: number) {
+      lines.push({ block, pos: pos + 1, start, end, indent, omitted: paragraph && blank })
+      start = end + 1
+      indent = 0
+      blank = true
+    }
+    node.forEach((child, offset) => {
+      const br = child.type.name === 'hardBreak'
+      if (paragraph && br && !child.marks.some((m) => m.type.name === 'link')) {
+        finish(offset)
+      } else if (blank) {
+        const text = br ? ' ' : child.text
+        if (text && !child.marks.some((m) => m.type.spec.code)) {
+          const rest = text.trimStart()
+          indent += text.length - rest.length
+          blank = !rest
+        } else blank = false
+      }
+    })
+    finish(node.content.size)
+    block++
     return false
   })
-  return blocks
+  return lines
 }
 
 function caretPosition(
@@ -297,29 +325,20 @@ function caretPosition(
   caret: Exclude<MarkdownCaret, 'end'>,
   restored?: PMDocNode,
 ): number | 'end' {
-  const shown = caretBlocks(doc)
-  let block = shown[caret.block]
-  if (restored && !restored.eq(doc)) {
-    // Either version can contain blank paragraphs that disappear when saved.
-    const index = shown.slice(0, caret.block).filter((b) => !b.omitted).length
-    block = caretBlocks(restored).filter((b) => !b.omitted)[index]
-  }
-  if (!block) return 'end'
-  const { node, pos } = block
-  let offset = caret.offset
-  if (node.content.size > caret.text.length) {
-    // The restored editor can still contain spaces and blank lines omitted on save.
-    const text = node.textBetween(0, node.content.size, '', (child) =>
-      child.type.name === 'hardBreak' ? ' ' : '\ufffc',
-    )
-    let visible = 0
-    for (let i = 0; i <= offset && i < text.length && visible < caret.text.length; i++) {
-      if (text[i] === caret.text[visible]) visible++
-      else if (/\s/.test(text[i])) offset++
-      else break
+  const shown = caretLines(doc)
+  const edited = restored && !restored.eq(doc) ? caretLines(restored) : shown
+  let index = 0
+  for (const line of shown) {
+    if (!line.omitted) while (edited[index]?.omitted) index++
+    const target = edited[index]
+    if (!target) break
+    if (line.block === caret.block && caret.offset <= line.end) {
+      const column = caret.offset - line.start + target.indent - line.indent
+      return target.pos + Math.min(target.end, target.start + Math.max(0, column))
     }
+    if (!line.omitted || target.omitted) index++
   }
-  return pos + 1 + Math.min(offset, node.content.size)
+  return 'end'
 }
 
 const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function DescEditorInner(
