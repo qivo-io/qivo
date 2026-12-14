@@ -118,7 +118,7 @@ export function CopyValue({
       variant="unstyled"
       onClick={copy}
       className={cn(
-        'group -ml-2 inline-flex min-h-control-sm max-w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-text-1 transition-colors hover:bg-hover active:bg-surface-3',
+        'group -ml-2 inline-flex min-h-control-sm max-w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-text-1 transition-colors hover:bg-hover active:bg-surface-3 dark:active:bg-lit',
         className,
       )}
     >

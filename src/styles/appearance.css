@@ -441,6 +441,24 @@ html[data-appearance] .planner-subproject > button {
    Keep the control fill under translucent hover states so the ground or
    photograph cannot show through. */
 
+html[data-appearance="dark"][data-background-state="ready"]:not([data-focus-modality="pointer"])
+  :is(
+    [data-slot="select-item"]:focus,
+    [data-slot="native-select"] option:focus,
+    [data-slot="command-item"][data-selected="true"],
+    [data-project-picker]:has([data-project-picker-search]:focus) [data-active]
+  ) {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+@media (hover: hover) {
+  html[data-appearance="dark"]
+    :is(.directory-line, .directory-child, [data-message]:not([data-selected]), [data-related-task])
+    [data-variant="ghost"]:enabled:hover {
+    border-color: var(--border-strong);
+  }
+}
+
 /* Controls on the opaque control fill that hover with the hover:bg-hover
    utility: default and provider Buttons, and the other controls marked
    data-control-fill. Outline Buttons composite over their own
