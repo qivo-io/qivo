@@ -203,7 +203,16 @@ export async function prepareRelease({
         `${body}\n`,
     )
   for (const stale of staleDrafts) {
-    await github(`${prefix}/releases/${stale.id}`, 'DELETE')
+    const path = `${prefix}/releases/${stale.id}`
+    const current = await github(path, 'GET', undefined, { allowMissing: true })
+    if (
+      current?.id !== stale.id ||
+      current.draft !== true ||
+      current.author?.login !== ACTIONS_BOT ||
+      current.tag_name !== stale.tag_name
+    )
+      continue
+    await github(path, 'DELETE')
     log(`Deleted the older draft ${stale.tag_name} (${stale.id}).`)
   }
   return { ...plan, url: draft.html_url }
