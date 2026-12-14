@@ -1433,6 +1433,12 @@ function revealTitleCaret(field: TitleEditor) {
   revealEditorRect(field, rect)
 }
 
+function restoreEditButton(button: React.RefObject<HTMLButtonElement | null>) {
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) restoreFocus(button.current)
+  })
+}
+
 /** One comment of the thread. It renders again only when one of its
     props changes, so a delivered comment, a page that Show earlier or Show
     newer brought, or an edit of another comment leaves the other rows
@@ -1472,6 +1478,7 @@ const CommentRow = memo(function CommentRow({
   age: string
 }) {
   const [hover, setHover] = useStateID(false)
+  const editButton = useRefID<HTMLButtonElement>(null)
   const deletion = useConfirmArm<'delete'>()
   const armDel = deletion.armed !== null
   // mine = authored by ANY of my seats (0081): a comment I left in a
@@ -1513,6 +1520,7 @@ const CommentRow = memo(function CommentRow({
               className="[margin-left:auto] [display:flex] [gap:2px] [transition:opacity_var(--dur-fast)_var(--ease-out)]"
             >
               <Button
+                ref={editButton}
                 type="button"
                 variant="ghost"
                 size="icon"
@@ -1553,7 +1561,10 @@ const CommentRow = memo(function CommentRow({
                 initialCaret={editing}
                 comment={{
                   onCommit: (text, keep) => P.updateComment(c.id, text, keep),
-                  onClose: () => onEdit(null),
+                  onClose: () => {
+                    onEdit(null)
+                    restoreEditButton(editButton)
+                  },
                 }}
               />
             </EditorSlot>
@@ -1756,29 +1767,52 @@ function IssueDetail({
   // one at a time: they are two views of the same column, and stacking them
   // would put a scrim over a scrim for nothing.
   const [focus, setFocus] = useStateID(null as null | 'desc' | 'activity')
+  const startDescriptionEdit = (caret: MarkdownCaret = 'end') => {
+    if (focus !== 'desc') setDescOpen(true)
+    setEditingDescription(caret)
+  }
+  const waitForDescription = (action: string) => {
+    if (!descRef.current?.saving()) return false
+    window.showToast?.(`Wait for the description to save before ${action}.`, 'info')
+    return true
+  }
+  const toggleDescription = () => {
+    if (!descOpen) return setDescOpen(true)
+    if (waitForDescription('collapsing it')) return
+    closeOrAsk([descColumn], () => {
+      setEditingDescription(null)
+      setDescOpen(false)
+    })
+  }
   // The text typed in each half, in the column and in its window. Moving a
   // half between the two mounts its editors afresh, so a move that would
   // drop typed text asks first (DiscardPrompt).
   const descColumn = useUnsentScope()
   const activityColumn = useUnsentScope()
   const focusWindow = useUnsentScope()
-  const openFocus = (which: 'desc' | 'activity') => {
-    if (which === 'desc' && descRef.current?.savingImages()) {
-      window.showToast?.('Wait for the description to save before opening it in a window.', 'info')
+  const moveSection = (next: typeof focus) => {
+    const description = (next ?? focus) === 'desc'
+    if (description) {
+      if (waitForDescription(next ? 'opening it in a window' : 'closing its window')) return
+    } else if (commentEditor.current?.saving() || composerRef.current?.saving()) {
+      const action = next ? 'opening Activity in a window' : 'closing Activity'
+      window.showToast?.(`Wait for the comment to save before ${action}.`, 'info')
       return
     }
-    closeOrAsk([which === 'desc' ? descColumn : activityColumn], () => setFocus(which))
-  }
-  const closeFocus = () =>
-    closeOrAsk([focusWindow], () => {
-      if (focus === 'desc') setEditingDescription(null)
-      setFocus(null)
-      const selector = focus === 'desc' ? '[data-desc-popout]' : '[data-act-popout]'
+    const scope = !next ? focusWindow : description ? descColumn : activityColumn
+    closeOrAsk([scope], () => {
+      if (description) setEditingDescription((caret) => (next && caret ? 'end' : null))
+      else setCommentEdit((edit) => edit && { id: edit.id, caret: 'end' })
+      setFocus(next)
+      if (next) return
+      const selector = description ? '[data-desc-popout]' : '[data-act-popout]'
       requestAnimationFrame(() => {
         if (document.activeElement === document.body)
           restoreFocus(frameRef.current?.querySelector<HTMLElement>(selector))
       })
     })
+  }
+  const closeFocus = () => moveSection(null)
   // the window this one counts its unsent text in (App's task window)
   const windowScope = useContextID(UnsentScopeContext)
   /** Closes the window after its task was archived or deleted, without the
@@ -3189,10 +3223,7 @@ function IssueDetail({
               if (shownIssue.current !== taskKey) return
               setDescriptionHistory(history)
               setEditingDescription(null)
-              requestAnimationFrame(() => {
-                if (document.activeElement === document.body)
-                  restoreFocus(editDescriptionButton.current)
-              })
+              restoreEditButton(editDescriptionButton)
             }}
           />
         </EditorSlot>
@@ -3204,7 +3235,7 @@ function IssueDetail({
           text={it.description}
           orgId={it.org}
           onOpenTask={openTaskLink}
-          onEdit={answerEditorOn ? setEditingDescription : undefined}
+          onEdit={answerEditorOn ? startDescriptionEdit : undefined}
           onChecklistChange={
             canEdit
               ? (description) =>
@@ -3224,7 +3255,7 @@ function IssueDetail({
         variant="ghost"
         size="sm"
         className="-ml-2 self-start text-text-3"
-        onClick={() => setEditingDescription('end')}
+        onClick={() => startDescriptionEdit()}
         aria-label="Edit description"
       >
         Add a description…
@@ -3399,7 +3430,7 @@ function IssueDetail({
       size="icon"
       {...{ [hook]: '' }}
       className="w-control-sm h-control-sm [flex-shrink:0]"
-      onClick={() => openFocus(which)}
+      onClick={() => moveSection(which)}
       aria-label={`Open ${what} in a window`}
       title={`Open ${what} in a window`}
     >
@@ -3417,7 +3448,7 @@ function IssueDetail({
         variant="ghost"
         size="icon"
         className="w-control-sm h-control-sm shrink-0"
-        onClick={() => setEditingDescription('end')}
+        onClick={() => startDescriptionEdit()}
         aria-label="Edit description"
         title="Edit description"
       >
@@ -4085,12 +4116,7 @@ function IssueDetail({
                   taking the top of a half-width pane before the conversation
                   started. The floating window keeps it pinned open — that one
                   IS the task, and its discussion-first layout (deviation #41)
-                  puts the description first on purpose.
-                  Collapsing UNMOUNTS the editor, so a dirty draft dies with it
-                  and says so — the same contract closing the window has always
-                  had. That is the honest half of the trade: the alternative,
-                  keeping it mounted under `display: none`, hides an unsaved
-                  draft AND its Save bar, which is worse than losing it loudly. */}
+                  puts the description first on purpose. */}
                     {embedded && !mobile ? (
                       /* The chevron points where pressing it GOES — down to open,
                    up to close — rather than at the state it is in, which is
@@ -4108,15 +4134,7 @@ function IssueDetail({
                           type="button"
                           data-desc-toggle
                           aria-expanded={descOpen}
-                          onClick={() =>
-                            descOpen
-                              ? // collapsing drops the editor and any draft in it
-                                closeOrAsk([descColumn], () => {
-                                  setEditingDescription(null)
-                                  setDescOpen(false)
-                                })
-                              : setDescOpen(true)
-                          }
+                          onClick={toggleDescription}
                           className="flex h-8 items-center gap-2 text-left border-none bg-transparent px-2 py-0 -mx-2 rounded-sm cursor-pointer text-text-3"
                           onMouseEnter={(e) => {
                             e.currentTarget.style.background = 'var(--hover)'

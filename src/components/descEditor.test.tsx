@@ -5,7 +5,8 @@ import { act, createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { currentQuestion, discardAndClose } from '@/lib/discardQuestion'
-import DescEditor, { type DescEditorHandle } from './descEditor'
+import DescEditor, { type DescEditorHandle, type DescriptionHistory } from './descEditor'
+import { Markdown, type MarkdownCaret } from './markdown'
 import { TooltipProvider } from './ui/tooltip'
 
 vi.hoisted(() => {
@@ -39,11 +40,22 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-async function open(value = '') {
+async function open(
+  value = '',
+  initialCaret?: MarkdownCaret,
+  descriptionHistory?: DescriptionHistory,
+) {
   await act(async () =>
     root.render(
       <TooltipProvider>
-        <DescEditor key={value} ref={editorRef} issueKey={null} value={value} />
+        <DescEditor
+          key={value}
+          ref={editorRef}
+          issueKey={null}
+          value={value}
+          initialCaret={initialCaret}
+          descriptionHistory={descriptionHistory}
+        />
       </TooltipProvider>,
     ),
   )
@@ -125,6 +137,65 @@ function typeText({ view }: Editor, text: string) {
       view.dispatch(insert())
   }
 }
+
+async function editAt(
+  text: string,
+  selector: string,
+  point: (target: HTMLElement) => [Node, number],
+  history?: DescriptionHistory,
+) {
+  const edit = vi.fn<(caret: MarkdownCaret) => void>()
+  await act(async () => root.render(<Markdown text={text} onEdit={edit} />))
+  const target = container.querySelector<HTMLElement>(selector)!
+  const range = document.createRange()
+  range.setStart(...point(target))
+  const original = document.caretRangeFromPoint
+  document.caretRangeFromPoint = () => range
+  try {
+    await act(async () => target.click())
+  } finally {
+    document.caretRangeFromPoint = original
+  }
+  return open(text, edit.mock.calls[0][0], history)
+}
+
+it('types in the clicked empty cell even when more text follows the table', async () => {
+  const text = '|Task|Owner|\n|-|-|\n|Review||\n\nNext steps'
+  const editor = await editAt(text, 'td:last-child', (cell) => [cell, 0])
+  await act(async () => typeText(editor, 'Mira'))
+  expect(editorRef.current!.getText()).toBe('|Task|Owner|\n|-|-|\n|Review|Mira|\n\nNext steps')
+})
+
+it('types beside a clicked mention and keeps the mention intact', async () => {
+  const text = `Ask @[Mira](user:${person}) about the deadline`
+  const editor = await editAt(text, '.mention', (mention) => [mention.lastChild!, 4])
+  await act(async () => typeText(editor, ','))
+  expect(editorRef.current!.getText()).toBe(`Ask @[Mira](user:${person}), about the deadline`)
+})
+
+it('types on the clicked blank line between two lines of a quote', async () => {
+  const editor = await editAt('> First\n>\n> Last', 'blockquote', (quote) => [quote, 2])
+  await act(async () => typeText(editor, 'Middle'))
+  expect(editorRef.current!.getText()).toBe('> First\n> Middle\n> Last')
+})
+
+it('types in the clicked paragraph when Undo retains a space omitted from the heading', async () => {
+  const previous = await open('# Title\n\nBody')
+  await act(async () => previous.commands.insertContentAt(1, ' '))
+  const text = editorRef.current!.getText()
+  const state = previous.state.apply(closeHistory(previous.state.tr))
+  const editor = await editAt(text, 'p', (body) => [body.firstChild!, 0], {
+    text,
+    state,
+    images: new Map(),
+  })
+  await act(async () => typeText(editor, 'New '))
+  expect(editorRef.current!.getText()).toBe('# Title\n\nNew Body')
+  await act(async () => editor.commands.undo())
+  expect(container.querySelector('h1')?.textContent).toBe(' Title')
+  await act(async () => editor.commands.undo())
+  expect(container.querySelector('h1')?.textContent).toBe('Title')
+})
 
 it('keeps inline formatting in pasted numbered items', async () => {
   await open()

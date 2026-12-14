@@ -174,10 +174,9 @@ Review the result and press **Save** to keep your changes.
 **Discard changes** cancels the upload and discards the entire description
 draft, including edits you made before adding the images.
 
-When you save a description with new images, wait for the save to finish
-before opening the description in a separate window. Other views show the
-last saved version until then. If the save fails, you can retry in the
-original editor.
+When you save a description with new images, other views show the last
+saved version until the save finishes. If the save fails, you can retry
+in the original editor.
 
 Hover over an image for Copy or Download, or double-click for full size.
 Inline images cannot be pasted across tasks.
@@ -275,16 +274,19 @@ activity. Under **Comments** it adds that changes show only under **All** when
 your unread inbox updates include a change or a mention in the description.
 
 You can edit or delete your own comments. Project leads can moderate other
-people's comments. If you start editing another comment while you have
-unsaved changes, Qivo asks what to do with your edits first.
+people's comments. If you switch comments with unsaved edits, Qivo asks
+what to do with those edits first. If you already pressed **Save**, wait
+for it to finish before editing another comment.
 The edit indicator shows when and by whom a comment changed.
 
 On desktop, use the pop-out beside **Description** or **Activity** to read it
 in a separate window. It keeps the task's breadcrumb, title and ID, and the
 All / Comments filter follows you. A draft does not move between the column
 and the window, so opening or closing the window while that section holds
-unsent text asks before the text is discarded. Close it with **X** or **Esc**
-to return to the task.
+unsent text asks before the text is discarded. Wait for a description or
+comment to finish saving before opening or closing that section's window.
+This also applies to collapsing **Description** in Inbox. Close the window
+with **X** or **Esc** to return to the task.
 
 ## The details column
 

@@ -215,7 +215,7 @@ type LinkPop = {
 export type DescEditorHandle = {
   getText: () => string
   focus: () => void
-  savingImages: () => boolean
+  saving: () => boolean
   switchComment: (open: () => void) => void
 }
 
@@ -274,14 +274,23 @@ type DescEditorProps = {
 }
 
 function caretPosition(doc: PMDocNode, caret: Exclude<MarkdownCaret, 'end'>): number | 'end' {
-  let remaining = caret.offset
+  let block = 0
   let position: number | 'end' = 'end'
-  doc.descendants((node, pos) => {
+  doc.descendants((node, pos, parent) => {
     if (position !== 'end' || node.type.name === 'detailsSummary') return false
-    if (!node.isText) return
-    if (remaining < node.nodeSize || (remaining === node.nodeSize && !caret.atStart))
-      position = pos + remaining
-    else remaining -= node.nodeSize
+    if (!node.isTextblock) return
+    // Undo can retain blank paragraphs omitted from Markdown. Empty cells and list items stay.
+    if (
+      node.type.name === 'paragraph' &&
+      (parent === doc || parent?.type.name === 'detailsContent') &&
+      node.children.every((child) =>
+        child.isText ? !child.textContent.trim() : child.type.name === 'hardBreak',
+      )
+    )
+      return false
+    if (block === caret.block) position = pos + 1 + Math.min(caret.offset, node.content.size)
+    block++
+    return false
   })
   return position
 }
@@ -347,7 +356,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const pendingDescription = useRef<{
     saved: Promise<boolean>
     discarded: boolean
-    draftImages: boolean
   } | null>(null)
   // Tiptap's isDestroyed reports unmount only a tick later.
   const closedRef = useRef(false)
@@ -943,7 +951,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         sendingRef.current = false
         setSending(false)
       })
-      pendingDescription.current = { saved, discarded: false, draftImages }
+      pendingDescription.current = { saved, discarded: false }
     }
     // the save is the new baseline; undo may cross it freely — an image the
     // save took out stays, uncounted, for a day, and a save that shows it
@@ -1019,9 +1027,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     refHandle,
     () => ({
       getText: () => (editorRef.current ? serialize(editorRef.current) : rawRef.current),
-      savingImages: () => !!pendingDescription.current?.draftImages,
+      saving: () => sendingRef.current,
       switchComment: (open) => {
-        if (!sendingRef.current) closeOrAsk([draft], open)
+        if (sendingRef.current)
+          toast('Wait for the comment to save before editing another comment.', 'info')
+        else closeOrAsk([draft], open)
       },
       focus: () => {
         const ed = editorRef.current

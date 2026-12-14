@@ -17,23 +17,44 @@ type MarkdownProps = {
   onOpenTask?: (handle: string) => void
 }
 
-export type MarkdownCaret = 'end' | { offset: number; atStart: boolean }
+export type MarkdownCaret = 'end' | { block: number; offset: number }
 
-function clickedCaret(event: React.MouseEvent<HTMLDivElement>): MarkdownCaret {
+const TEXT_BLOCK = 'p, h1, h2, h3, blockquote, li:not([data-type="taskItem"]), th, td, pre'
+
+function inlineOffset(node: Node, hit: Node, within: number): number {
+  if (node instanceof Text) return node === hit ? within : node.length
+  if (node instanceof Element && node.matches('br, .mention, .mdimgwrap, .mdimgph'))
+    return node === hit ? within : 1
+  const count = node === hit ? within : node.childNodes.length
+  let offset = 0
+  for (let i = 0; i < count; i++) {
+    const child = node.childNodes[i]
+    offset += inlineOffset(child, hit, within)
+    if (child.contains(hit)) break
+  }
+  return offset
+}
+
+function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element): MarkdownCaret {
   const { currentTarget, clientX, clientY } = event
   const point = document.caretPositionFromPoint?.(clientX, clientY)
   const range = point ? null : document.caretRangeFromPoint?.(clientX, clientY)
-  const hit = point?.offsetNode ?? range?.startContainer
-  const within = point?.offset ?? range?.startOffset
-  if (!(hit instanceof Text) || within === undefined || !currentTarget.contains(hit)) return 'end'
-  const walker = document.createTreeWalker(currentTarget, NodeFilter.SHOW_TEXT)
-  let offset = 0
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest('.mdimgwrap, .mdimgph, .mention, summary')) continue
-    if (node === hit) return { offset: offset + within, atStart: within === 0 }
-    offset += node.textContent.length
+  let hit = point?.offsetNode ?? range?.startContainer
+  let within = point?.offset ?? range?.startOffset
+  const mention = target.closest('.mention')
+  if (mention) {
+    const { left, width } = mention.getBoundingClientRect()
+    hit = mention
+    within = clientX < left + width / 2 ? 0 : 1
+  } else if (!target.hasChildNodes() && target.matches(TEXT_BLOCK)) {
+    hit = target
+    within = 0
   }
-  return 'end'
+  if (!hit || within === undefined) return 'end'
+  const element = (hit instanceof Element ? hit : hit.parentElement)?.closest(TEXT_BLOCK)
+  if (!element || !currentTarget.contains(element)) return 'end'
+  const block = Array.from(currentTarget.querySelectorAll(TEXT_BLOCK)).indexOf(element)
+  return { block, offset: inlineOffset(element, hit, within) }
 }
 
 type TaskLinks = Pick<MarkdownProps, 'orgId' | 'onOpenTask'>
@@ -342,7 +363,7 @@ function Markdown({ text, onEdit, onChecklistChange, ...links }: MarkdownProps) 
       selection.getRangeAt(0).intersectsNode(event.currentTarget)
     )
       return
-    onEdit?.(clickedCaret(event))
+    onEdit?.(clickedCaret(event, event.target))
   }
 
   return (
