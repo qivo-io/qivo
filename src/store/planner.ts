@@ -2914,6 +2914,9 @@ function rebuildSections(): boolean {
   PLANNER.reference = keep(refBefore, refStateNow())
   drawnAnswer = PLANNER.detail ? paintedAnswer() : null
   syncWindowLoad()
+  // The task can start naming an image already on screen in an editor
+  // without a workspace update. Recheck the file when its rows change.
+  inlineImages.retain(attachmentGate())
   return (
     PLANNER.sections !== before ||
     PLANNER.detail !== detailBefore ||
@@ -7304,9 +7307,8 @@ const UPLOAD_NOT_FINISHED =
   'The upload did not finish. Check your connection and try again, or send a smaller file.'
 
 /* The private demo's reservation in upload URL `url`, a /demo-uploads/ URL
-   (convex/files.ts demoUploadUrl), else null. An attachment's or picture's
-   upload whose POST got no answer cancels it (cancelDemoReservation), so
-   its declared bytes stop counting in the demo's 5 MiB at once. */
+   (convex/files.ts demoUploadUrl), else null. cancelDemoReservation releases
+   the reserved bytes if the receiver has not started reading the file. */
 function demoReservation(url: string): string | null {
   try {
     const match = /^\/demo-uploads\/([^/]+)$/.exec(new URL(url).pathname)
@@ -7336,7 +7338,7 @@ function uploadTicket(url: string): string | null {
 }
 
 /* Cancels the private demo's reservation in upload URL `url`
-   (files.cancelDemoUpload), for an upload whose POST got no answer, and
+   (files.cancelDemoUpload), for a skipped or unanswered POST, and
    does nothing for any other URL. It does not wait for the answer, since a
    write sent on a dropped connection waits until the connection returns
    (lib/syncStatus.ts) and the failed upload says so at once. The cancel
@@ -7350,35 +7352,46 @@ function cancelDemoReservation(url: string) {
   )
 }
 
-/* How a POST of a file to an upload URL ended: the stored file, the
-   receiver's refusal, or no answer from the receiver at all. */
+/* Discard must finish even when the connection drops. The ticket expires
+   on the server if the cancellation cannot reach it. */
+function cancelAttachmentUpload(org: string, task: string, id: string) {
+  void sendAwaited(
+    api.files.cancelAttachmentUpload,
+    { org_id: org, issue_id: task, id },
+    'none',
+  ).catch(() => {})
+}
+
+/* A canceled POST counts as unanswered even if it never started, so the
+   caller releases a pending demo reservation either way. */
 type Posted = { storageId: string } | { refused: string } | { unanswered: true }
 
 /* POSTs `file` to upload URL `url`. The POST's Content-Type is what lands
    in storage metadata and what the gateway serves back, so an empty type
    would break inline rendering. */
-async function postUpload(url: string, file: Blob): Promise<Posted> {
+async function postUpload(url: string, file: Blob, signal?: AbortSignal): Promise<Posted> {
+  if (signal?.aborted) return { unanswered: true }
   let res: Response
   try {
     res = await fetch(browserBackendUrl(url), {
       method: 'POST',
       headers: { 'Content-Type': file.type || 'application/octet-stream' },
       body: file,
+      signal,
     })
   } catch (e) {
-    console.error('[qivo] upload did not finish:', e)
+    if (!signal?.aborted) console.error('[qivo] upload did not finish:', e)
     return { unanswered: true }
   }
   if (res.ok) {
     try {
       return { storageId: ((await res.json()) as { storageId: string }).storageId }
     } catch (e) {
-      // the connection dropped after the answer's headers arrived
-      console.error('[qivo] upload answer did not finish:', e)
+      if (!signal?.aborted) console.error('[qivo] upload answer did not finish:', e)
       return { unanswered: true }
     }
   }
-  console.error('[qivo] upload failed:', res.status)
+  if (!signal?.aborted) console.error('[qivo] upload failed:', res.status)
   const why = await receiverRefusal(res)
   return why === null ? { unanswered: true } : { refused: why }
 }
@@ -7430,6 +7443,7 @@ const BACKGROUND_WRITES = new Set([
   'teamSync:stamp',
   'oauthConnections:getContext',
   'files:uploadUrl',
+  'files:cancelAttachmentUpload',
   'files:avatarUploadUrl',
   'appearance:createUpload',
   'appearance:cancelUpload',
@@ -8500,9 +8514,6 @@ function rebuild(now = new Date(), full = false) {
   // and those the open views name prime, in that order, and while the page
   // is hidden the pictures hold and nothing primes.
   wantPictures()
-  // the inline images out of reach whose files the rows no longer hold
-  // drop their bytes, and near ones a clear left waiting ask again
-  inlineImages.retain(attachmentGate())
 }
 
 /* Whether `person` is someone whose name has not loaded: on its way or
@@ -9343,6 +9354,9 @@ type UpdateOptions = {
   seen?: Partial<Row<'issues'>>
   keepDraft?: (shown: unknown) => boolean
   keepUnsaved?: () => void
+  /** A refused save can delete a draft upload. Other editors must not
+      take that description as their baseline until the server accepts it. */
+  draftImages?: boolean
   /** for a `parent`, the row the Parent picker showed for it (convex/lib/relationPicker.ts RelationCandidate). It
       names the parent by its uuid, and the window paints its Parent row
       from it at once. */
@@ -9885,7 +9899,9 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
     },
     view: viewPart,
   }
-  return send(api.issues.update, { org_id: a.org, id: uuid, patch: wire }, view, {
+  const target = opts.draftImages ? 'none' : view
+  return send(api.issues.update, { org_id: a.org, id: uuid, patch: wire }, target, {
+    keep: opts.draftImages ? () => view : undefined,
     over: overOf('issues', row, Object.keys(wire), opts.seen),
     keepDraft: opts.keepDraft,
     keepUnsaved: opts.keepUnsaved,
@@ -12941,8 +12957,9 @@ export const PLANNER = {
     return PLANNER.openTask(uuid, row.org_id, row.num)
   },
 
-  /* Paints the change at once and sends it. Resolves true when the server
-     accepts it or nothing needed sending, false when it is refused here or
+  /* Sends the change and paints it at once, or on acceptance for draft
+     images. Resolves true when the server accepts it or nothing needed
+     sending, false when it is refused here or
      by the server (both toast the reason). Callers that only paint can
      ignore it; removeAccess waits on it before taking a grant away. Only
      the fields that differ from what the person saw go out, each with that
@@ -13845,8 +13862,11 @@ export const PLANNER = {
 
   /** Upload + register one file: files.uploadUrl → POST the bytes →
       files.attach. Awaited by the drawer so it can show an uploading row;
-      resolves the new attachment id, or null on any failure (toasted).
+      resolves the new attachment id, or null on failure or cancellation.
       `inline` marks description images, which the attachments list hides.
+      Aborting `signal` stops the transfer silently and releases its upload
+      ticket. Once files.attach has been sent, a success still returns the
+      id so a discarded draft can remove the attachment.
 
       files.uploadUrl gets the file's size and name, after compression, since
       the compressed file is what is sent. Outside the private demo it answers
@@ -13854,12 +13874,8 @@ export const PLANNER = {
       size, and only this person's attach of that file to this task takes it,
       with the ticket's id as the attachment's (uploadTicket); in the demo it
       reserves that size in the demo's shared storage, and the attachment's
-      id is a new one. A
-      refusal from the URL's receiver is toasted in its own words, and a
-      POST that ended without the receiver's answer with
-      UPLOAD_NOT_FINISHED, which then cancels a demo reservation that would
-      otherwise hold its bytes until it expires, without waiting for the
-      cancel's answer (cancelDemoReservation).
+      id is a new one. A refusal from the URL's receiver is toasted in its
+      own words, a lost answer with UPLOAD_NOT_FINISHED.
 
       No optimistic row until the server accepts it: three awaited hops make
       optimism pointless, and the server deletes oversize bytes inside attach
@@ -13882,8 +13898,10 @@ export const PLANNER = {
     async (
       issueKey: string,
       input: File,
-      opts?: { inline?: boolean; org?: string },
+      opts?: { inline?: boolean; org?: string; signal?: AbortSignal },
     ): Promise<string | null> => {
+      const signal = opts?.signal
+      if (signal?.aborted) return null
       // issueKey may be a derived key ("QN-482") or the issue uuid — the
       // New-issue modal and the drawer attach by uuid, which survives the rare
       // INSERT renumbering that reassigns the derived key mid-flight
@@ -13905,6 +13923,7 @@ export const PLANNER = {
       // can move to another task, so it is checked by the uuid and the
       // organization found first.
       const file = await compressImage(input)
+      if (signal?.aborted) return null
       const target = uploadTarget(first.uuid, first.org)
       if (!target) {
         refuseUpload(first.uuid, file.name)
@@ -13925,6 +13944,7 @@ export const PLANNER = {
       }
       const inline = !!opts?.inline
       const about: WriteAbout = { task: uuid }
+      let ticket: string | null = null
       try {
         const url = await sendAwaited(
           api.files.uploadUrl,
@@ -13932,12 +13952,17 @@ export const PLANNER = {
           'none',
           { about },
         )
-        const attId = uploadTicket(url) ?? crypto.randomUUID()
-        const posted = await postUpload(url, file)
+        ticket = uploadTicket(url)
+        const attId = ticket ?? crypto.randomUUID()
+        const posted = await postUpload(url, file, signal)
+        if (!ticket && 'unanswered' in posted) cancelDemoReservation(url)
+        if (signal?.aborted) {
+          if (ticket) cancelAttachmentUpload(org, uuid, ticket)
+          return null
+        }
         if (!('storageId' in posted)) {
           const why = 'refused' in posted ? asSentence(posted.refused) : UPLOAD_NOT_FINISHED
           toast(`Couldn't upload "${file.name}". ${why}`)
-          if ('unanswered' in posted) cancelDemoReservation(url)
           return null
         }
         const { storageId } = posted
@@ -13956,6 +13981,7 @@ export const PLANNER = {
           { about },
         )
         if ('refused' in out) {
+          if (signal?.aborted) return null
           // the server's cap verdict (size from storage metadata, never ours) —
           // a RETURNED refusal so its byte-delete commits; belt-and-braces
           // behind the pre-check above
@@ -13964,6 +13990,12 @@ export const PLANNER = {
         }
         return attId
       } catch (e) {
+        if (signal?.aborted) {
+          // A thrown refusal leaves the ticket unspent. A lost answer
+          // cannot tell us whether the server attached the file.
+          if (ticket && e instanceof ConvexError) cancelAttachmentUpload(org, uuid, ticket)
+          return null
+        }
         console.error('[qivo] upload failed:', e)
         // a file sent behind a create the server refused was refused for a
         // task that never existed, which the create's own refusal said
@@ -13975,13 +14007,13 @@ export const PLANNER = {
     },
   ),
 
-  /** Delete an attachment (row + bytes, one server transaction); any
-      project member may remove any attachment on an issue they can write.
+  /** Request attachment removal. The server keeps an inline image that
+      a saved description references or that Undo can still bring back.
       With `deferWhilePaused`, for an upload only a discarded draft held, a
       paused delete says nothing and runs once edits resume
       (reapPausedUploads). `task` names the task of an upload no list
       holds, with `org` its organization, which the uploader kept (removeFile).
-      Resolves whether the server removed it. */
+      Resolves whether the server accepted the request. */
   removeAttachment: (
     attId: string,
     opts: { deferWhilePaused?: boolean; task?: string; org?: string } = {},

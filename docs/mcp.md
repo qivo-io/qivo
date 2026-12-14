@@ -3101,8 +3101,10 @@ Uploading a file takes three steps, the same as on REST:
    together, so a 21st start is refused with `you already have 20 uploads in
    progress, the most one person can have at once. Try again once one has
    finished. An upload that is never finished stops counting an hour after
-   it started.` An upload counts from its start until it is confirmed, or
-   until its ticket expires, also when no file was sent. It answers
+   it started.` An upload started over MCP counts until confirmation
+   or ticket expiry, even if no file was sent. In the app, discarding a
+   description draft cancels its pending image upload and frees its place
+   once Qivo receives the cancellation. The start request answers
    `{ "ticket": "…uuid…", "upload_url": "…", "expires_at": "…" }`.
 2. `POST` the file's bytes, exactly `size` of them, to `upload_url`, with
    the file's type as `Content-Type` and no Authorization header, for example
@@ -3695,20 +3697,21 @@ links to that task in the same organization. It creates no dependency.
 Web addresses starting with `https://` or `http://` become links. The link
 includes paired parentheses, paths such as `/c++/ref` and query parameters
 such as `?filter[status]=open`. Bold, italic, strikethrough and inline
-code can follow an address without a space. In the following example,
-`https://example.org/ref++read this++` links to `https://example.org/ref`
-and underlines “read this”. Qivo can also read `++` as part of the
-address, as in `/c++20`. To make the boundary clear, leave a space
-before the underline or use an explicit link, as in
-`[Ref](https://example.org/ref)++API/SDK++`. An explicit link also
-distinguishes a final `++` in an address from the end of an underline,
-as in `++See [C++](https://example.org/c++) for details++`.
-In ordinary text, write `C\+\+` to keep both plus signs even when
-another pair follows in the same paragraph.
-To keep paired formatting characters in the address, use an explicit link
-such as `[Logs](https://logs.example/search?q=*timeout*)`.
-Outside code, `\<` in Markdown displays a literal `<`. Use inline code for
-paths such as `C:\Users\<name>\AppData` to keep every backslash visible.
+code can follow an address without a space. Use an explicit link to
+show where the address ends, as in `[Ref](https://example.org/ref)**new**`,
+or to keep formatting characters in the address, as in
+`[Logs](https://logs.example/search?q=*timeout*)`.
+In a link label, square brackets inside inline code are literal, as in
+``[Match `]` in a pattern](https://example.org/ref)``.
+To show a literal backtick in a link label, escape it with a backslash,
+as in ``[a\`b](https://example.org/ref)``.
+
+Qivo treats `++` and `++++` as literal text, including in web addresses.
+Saved text such as `++word++` shows all four plus signs. A line that
+begins with a single `+` and a space starts a bulleted list.
+Outside code, `C\+\+` and `C\++` both display as `C++`, and `\<` displays
+a literal `<`. Use inline code for paths such as `C:\Users\<name>\AppData`
+to keep every backslash visible.
 
 Mentions (0074/0075/0114): description and comment markdown may carry the
 app's mention form — `@[Display Name](user:<profile uuid>)` (uuids from

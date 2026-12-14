@@ -334,16 +334,8 @@ button { font: inherit; cursor: pointer; }
   bottom: 0;
   left: -27.5%;
 }
-.media-task {
-  aspect-ratio: 1.52;
-}
 .media-task img {
-  position: absolute;
-  width: 118%;
-  max-width: none;
   height: auto;
-  top: -5.4%;
-  left: -9%;
 }
 .media-plain img {
   object-fit: cover;
@@ -417,9 +409,6 @@ button { font: inherit; cursor: pointer; }
 .feature-top p {
   max-width: 400px;
   margin-top: 0;
-}
-.feature-wide .media {
-  aspect-ratio: 1.93;
 }
 .proof-rail {
   display: flex;

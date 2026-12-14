@@ -17,6 +17,7 @@ const codeArb = fc
   .map((text): MdInline => ({ t: 'code', text }))
 const HREFS = [
   'https://a.io/x',
+  'https://a.io/++guide++',
   'http://b.c/d e',
   'x(y)z',
   '',
@@ -27,13 +28,13 @@ const HREFS = [
   `user:${UUID}`,
 ]
 const SRCS = [`att:${UUID}`, 'uploading:ab12cd34', 'https://img.io/a b.png', '']
-const ALTS = ['shot', 'a[b]c\\', 'Uploading image…', '', 'x*y_z', 'a\nb']
+const ALTS = ['shot', 'a[b]c\\', 'Uploading image…', '', 'x*y_z', 'a\nb', 'a`b.png']
 const imageArb = fc
   .record({ alt: fc.constantFrom(...ALTS), src: fc.constantFrom(...SRCS) })
   .map(({ alt, src }): MdInline => ({ t: 'image', alt, src }))
 // mention ids are always parser-shaped uuids in the canonical pipeline (the
 // parser only produces them, descDoc degrades anything else to text)
-const MENTION_NAMES = ['Maya Lindqvist', 'a[b]c\\', '', 'x*y z', 'a\nb', '@nested']
+const MENTION_NAMES = ['Maya Lindqvist', 'a[b]c\\', '', 'x*y z', 'a\nb', '@nested', 'A`B']
 const mentionArb = fc
   .constantFrom(...MENTION_NAMES)
   .map((name): MdInline => ({ t: 'mention', id: UUID, name }))
@@ -50,7 +51,7 @@ const { inline } = fc.letrec<{ inline: MdInline }>((tie) => ({
     mentionArb,
     fc
       .record({
-        t: fc.constantFrom('bold', 'italic', 'strike', 'underline'),
+        t: fc.constantFrom('bold', 'italic', 'strike'),
         children: fc.array(tie('inline'), { maxLength: 3 }),
       })
       .map((r) => r as MdInline),

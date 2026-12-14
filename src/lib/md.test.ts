@@ -4,6 +4,7 @@ import { grouped, TEXT_MAX } from '../../convex/lib/limits'
 import {
   MAX_PARSE,
   type MdList,
+  MENTION_DEST,
   parseInline,
   parseMd,
   parseMdWithChecks,
@@ -11,6 +12,7 @@ import {
   Scan,
   sanitizeHref,
 } from './md'
+import { UUID } from './md.arb'
 import { astToMd } from './mdSerialize'
 
 describe('the parse limit', () => {
@@ -29,7 +31,6 @@ describe('parseInline', () => {
     expect(parseInline('**b**')).toEqual([{ t: 'bold', children: [{ t: 'text', text: 'b' }] }])
     expect(parseInline('*i*')).toEqual([{ t: 'italic', children: [{ t: 'text', text: 'i' }] }])
     expect(parseInline('~~s~~')).toEqual([{ t: 'strike', children: [{ t: 'text', text: 's' }] }])
-    expect(parseInline('++u++')).toEqual([{ t: 'underline', children: [{ t: 'text', text: 'u' }] }])
   })
 
   it('nests marks', () => {
@@ -70,8 +71,61 @@ describe('parseInline', () => {
     expect(parseInline('[evil](javascript:alert(1))')[0].t).toBe('link')
   })
 
+  it('ignores a destination inside code but keeps escaped delimiters literal', () => {
+    const text = '[\\`one](a) [**``x`](other)``\\]**](https://a.io/p_(q))'
+    expect(parseInline(text)).toEqual([
+      { t: 'link', href: 'a', children: [{ t: 'text', text: '`one' }] },
+      { t: 'text', text: ' ' },
+      {
+        t: 'link',
+        href: 'https://a.io/p_(q)',
+        children: [
+          {
+            t: 'bold',
+            children: [
+              { t: 'code', text: 'x`](other)' },
+              { t: 'text', text: ']' },
+            ],
+          },
+        ],
+      },
+    ])
+  })
+
+  it('keeps an unmatched backtick in a link separate from later code', () => {
+    expect(parseInline('[a`b](https://a.io) and `x`')).toEqual([
+      { t: 'link', href: 'https://a.io', children: [{ t: 'text', text: 'a`b' }] },
+      { t: 'text', text: ' and ' },
+      { t: 'code', text: 'x' },
+    ])
+  })
+
   it('parses images, including att: sources', () => {
     expect(parseInline('![shot](att:0f4b)')).toEqual([{ t: 'image', alt: 'shot', src: 'att:0f4b' }])
+  })
+
+  it('keeps backticks in image and mention names separate from later linked code', () => {
+    const text = `![a\`b](att:0f4b) **@[A\`B](user:${UUID})** [\`x\`](https://a.io)`
+    expect(parseInline(text)).toEqual([
+      { t: 'image', alt: 'a`b', src: 'att:0f4b' },
+      { t: 'text', text: ' ' },
+      { t: 'bold', children: [{ t: 'mention', name: 'A`B', id: UUID }] },
+      { t: 'text', text: ' ' },
+      { t: 'link', href: 'https://a.io', children: [{ t: 'code', text: 'x' }] },
+    ])
+  })
+
+  it('keeps the link on an image when later code contains a closing bracket', () => {
+    expect(parseInline('[![it`s](att:abc)](https://z) see `a]` or b]')).toEqual([
+      {
+        t: 'link',
+        href: 'https://z',
+        children: [{ t: 'image', alt: 'it`s', src: 'att:abc' }],
+      },
+      { t: 'text', text: ' see ' },
+      { t: 'code', text: 'a]' },
+      { t: 'text', text: ' or b]' },
+    ])
   })
 
   it('autolinks bare URLs and trims trailing punctuation', () => {
@@ -79,6 +133,81 @@ describe('parseInline', () => {
       { t: 'text', text: 'see ' },
       { t: 'link', href: 'https://a.io/x', children: [{ t: 'text', text: 'https://a.io/x' }] },
       { t: 'text', text: ', ok' },
+    ])
+  })
+
+  it.each([
+    'G++roup C++',
+    'C++++17 and C++20',
+    '++important++',
+    'Use C++17 and C++20',
+    'Requires C++20 and libc++ 17',
+    'C++, Rust and C++ again',
+    'Use C++-based tools and C++20',
+    'Support C++17/C++20',
+    'Migrate C++/CLI code to C++',
+    'Install g++-12 and g++-13',
+    'Compile C++17 with clang++',
+    'Compile C++17 with clang++-16',
+    'Edit C++17 in Notepad++',
+    'Edit C++20 in notepad++.',
+    'C++/WinRT and C++/CX',
+    'libstdc++-dev and libc++-dev',
+    'I like C++. C++ is great',
+    "C++'s syntax vs C++'s",
+    '/c++/ref and /c++20',
+  ])('keeps "%s" literal regardless of a later link', (text) => {
+    const url = 'https://a.io/docs'
+    expect(parseInline(text)).toEqual([{ t: 'text', text }])
+    for (const address of [url, `[docs](${url})`]) {
+      expect(parseInline(`${text}: ${address}`)).toEqual([
+        { t: 'text', text: `${text}: ` },
+        { t: 'link', href: url, children: [{ t: 'text', text: address === url ? url : 'docs' }] },
+      ])
+    }
+  })
+
+  it('keeps plus signs around escapes, code and an explicit link', () => {
+    expect(parseInline('++C\\+\\+ C\\++ `x++` [C++Builder](https://b.io/c++)++')).toEqual([
+      { t: 'text', text: '++C++ C++ ' },
+      { t: 'code', text: 'x++' },
+      { t: 'text', text: ' ' },
+      { t: 'link', href: 'https://b.io/c++', children: [{ t: 'text', text: 'C++Builder' }] },
+      { t: 'text', text: '++' },
+    ])
+  })
+
+  it.each([
+    ['bold', '**'],
+    ['italic', '*'],
+    ['strike', '~~'],
+  ])('keeps %s on clang++ after C++17', (t, marker) => {
+    expect(parseInline(`Compile C++17 with ${marker}clang++${marker}`)).toEqual([
+      { t: 'text', text: 'Compile C++17 with ' },
+      { t, children: [{ t: 'text', text: 'clang++' }] },
+    ])
+  })
+
+  it.each([
+    ['**', 'bold', 'Notepad++ editor'],
+    ['*', 'italic', 'i++'],
+    ['~~', 'strike', 'x++ loop'],
+  ])('keeps a complete %s mark after a compiler version', (marker, t, text) => {
+    expect(parseInline(`Use C++17 with ${marker}${text}${marker}`)).toEqual([
+      { t: 'text', text: 'Use C++17 with ' },
+      { t, children: [{ t: 'text', text }] },
+    ])
+  })
+
+  it.each([
+    ['c++20', '**', 'bold'],
+    ['c++', '*', 'italic'],
+    ['?q=c++20', '~~', 'strike'],
+  ])('keeps %s in the address before %s formatted C++ text', (path, marker, t) => {
+    const url = `https://a.io/${path}`
+    expect(parseInline(`${url}${marker}C++ guide${marker}`)).toEqual([
+      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+      { t, children: [{ t: 'text', text: 'C++ guide' }] },
     ])
   })
 
@@ -112,28 +241,12 @@ describe('parseInline', () => {
     ])
   })
 
-  it('underlines bold text and a link immediately after single letters', () => {
-    expect(parseInline('c++**two words**++g++[more notes](https://a.io/c++)++')).toEqual([
-      { t: 'text', text: 'c' },
-      { t: 'underline', children: [{ t: 'bold', children: [{ t: 'text', text: 'two words' }] }] },
-      { t: 'text', text: 'g' },
-      {
-        t: 'underline',
-        children: [
-          { t: 'link', href: 'https://a.io/c++', children: [{ t: 'text', text: 'more notes' }] },
-        ],
-      },
-    ])
-  })
-
   it.each([
     ['**', 'bold', 'Q&A notes'],
     ['**', 'bold', 'API/SDK summary'],
     ['~~', 'strike', '#12 and #13'],
     ['**', 'bold', '2026: Q1 plan'],
     ['*', 'italic', ', the draft'],
-    ['++', 'underline', 'read this'],
-    ['++', 'underline', 'Q&A notes'],
   ])('ends the URL before %s marks for %s text "%s"', (marker, t, text) => {
     const url = 'https://example.org/ref'
     expect(parseInline(`${url}${marker}${text}${marker}`)).toEqual([
@@ -164,161 +277,6 @@ describe('parseInline', () => {
       { t: 'text', text: after },
     ])
   })
-
-  it.each(['c++20', '?q=c++20', 'libc++abi', 'c++', '?q=c++', 'C++Builder'])(
-    'keeps %s in the link when the underline continues past it',
-    (path) => {
-      const url = `https://example.org/${path}`
-      expect(parseInline(`++See ${url} for details++`)).toEqual([
-        {
-          t: 'underline',
-          children: [
-            { t: 'text', text: 'See ' },
-            { t: 'link', href: url, children: [{ t: 'text', text: url }] },
-            { t: 'text', text: ' for details' },
-          ],
-        },
-      ])
-    },
-  )
-
-  it('keeps a comma and bold text after a C++ address inside the underline', () => {
-    const url = 'https://example.org/C++'
-    expect(parseInline(`++See ${url}, then click **Next**++`)).toEqual([
-      {
-        t: 'underline',
-        children: [
-          { t: 'text', text: 'See ' },
-          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
-          { t: 'text', text: ', then click ' },
-          { t: 'bold', children: [{ t: 'text', text: 'Next' }] },
-        ],
-      },
-    ])
-  })
-
-  it('keeps both C++ links in an underline and the next underline separate', () => {
-    const first = 'https://a.io/c++'
-    const second = 'https://b.io/?q=C++'
-    expect(parseInline(`++Read ${first} and ${second} now++ or ++later++`)).toEqual([
-      {
-        t: 'underline',
-        children: [
-          { t: 'text', text: 'Read ' },
-          { t: 'link', href: first, children: [{ t: 'text', text: first }] },
-          { t: 'text', text: ' and ' },
-          { t: 'link', href: second, children: [{ t: 'text', text: second }] },
-          { t: 'text', text: ' now' },
-        ],
-      },
-      { t: 'text', text: ' or ' },
-      { t: 'underline', children: [{ t: 'text', text: 'later' }] },
-    ])
-  })
-
-  it('skips C++ in prose, escapes, code and link destinations before a later closer', () => {
-    const url = 'https://a.io/c++'
-    const input = `++Read ${url} for C++ with \\++ \`x++\` [notes](https://b.io/x++) now++`
-    expect(parseInline(input)).toEqual([
-      {
-        t: 'underline',
-        children: [
-          { t: 'text', text: 'Read ' },
-          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
-          { t: 'text', text: ' for C++ with ++ ' },
-          { t: 'code', text: 'x++' },
-          { t: 'text', text: ' ' },
-          { t: 'link', href: 'https://b.io/x++', children: [{ t: 'text', text: 'notes' }] },
-          { t: 'text', text: ' now' },
-        ],
-      },
-    ])
-  })
-
-  it('keeps C++ in the prose after an explicit link inside an underline', () => {
-    expect(parseInline('++[Ref](https://a.io/c++) for C++ users++')).toEqual([
-      {
-        t: 'underline',
-        children: [
-          { t: 'link', href: 'https://a.io/c++', children: [{ t: 'text', text: 'Ref' }] },
-          { t: 'text', text: ' for C++ users' },
-        ],
-      },
-    ])
-  })
-
-  it('closes on /c before a second underline even when punctuation joins them', () => {
-    const url = 'https://a.io/c'
-    expect(parseInline(`++${url}++,++read this++`)).toEqual([
-      {
-        t: 'underline',
-        children: [{ t: 'link', href: url, children: [{ t: 'text', text: url }] }],
-      },
-      { t: 'text', text: ',' },
-      { t: 'underline', children: [{ t: 'text', text: 'read this' }] },
-    ])
-  })
-
-  it.each([
-    ['https://example.org/guide', 'read the guide'],
-    ['https://a.io/report', 'Q3/Q4 numbers'],
-    ['https://a.io/ref', 'Plan B'],
-    ['https://a.io/ref', 'Option A'],
-    ['https://a.io/ref', 'see Appendix C'],
-  ])('ends %s before the underlined phrase "%s"', (url, text) => {
-    expect(parseInline(`${url}++${text}++`)).toEqual([
-      { t: 'link', href: url, children: [{ t: 'text', text: url }] },
-      { t: 'underline', children: [{ t: 'text', text }] },
-    ])
-  })
-
-  it('distinguishes plus signs in a URL from underline around it or next to it', () => {
-    const url = 'https://example.org/c++/ref'
-    const link = { t: 'link', href: url, children: [{ t: 'text', text: url }] }
-    expect(parseInline(`See++${url}++now ${url}++note++ ++more words++`)).toEqual([
-      { t: 'text', text: 'See' },
-      { t: 'underline', children: [link] },
-      { t: 'text', text: 'now ' },
-      link,
-      { t: 'underline', children: [{ t: 'text', text: 'note' }] },
-      { t: 'text', text: ' ' },
-      { t: 'underline', children: [{ t: 'text', text: 'more words' }] },
-    ])
-  })
-
-  it.each([
-    ['Docs', ': ', 'https://example.org/ref', ''],
-    ['See', 'the docs at ', 'https://a.io/x', ''],
-    ['Open “', '', 'https://a.io/x', '” first'],
-    ['See ', 'the guide at ', 'https://a.io/guide', '—it covers setup'],
-    ['', 'see ', 'https://a.io/x', 'now'],
-    ['', '', 'https://a.io/c', ''],
-    ['', 'See ', 'https://example.org/c', ' and C++'],
-  ])('keeps the link inside "%s++%s%s++%s"', (before, words, url, after) => {
-    expect(parseInline(`${before}++${words}${url}++${after}`)).toEqual([
-      ...(before ? [{ t: 'text', text: before }] : []),
-      {
-        t: 'underline',
-        children: [
-          ...(words ? [{ t: 'text', text: words }] : []),
-          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
-        ],
-      },
-      ...(after ? [{ t: 'text', text: after }] : []),
-    ])
-  })
-
-  it.each(['c', 'c++20', 'g++/ref', 'libc++abi', 'search?q=c++20+modules'])(
-    'keeps %s in the address before a separate underlined phrase',
-    (path) => {
-      const url = `https://example.org/${path}`
-      expect(parseInline(`${url}++read this++ and C++`)).toEqual([
-        { t: 'link', href: url, children: [{ t: 'text', text: url }] },
-        { t: 'underline', children: [{ t: 'text', text: 'read this' }] },
-        { t: 'text', text: ' and C++' },
-      ])
-    },
-  )
 
   it('never autolinks inside a link label (links cannot nest)', () => {
     expect(parseInline('[https://a.io](https://b.io)')).toEqual([
@@ -587,7 +545,14 @@ describe('parseMd', () => {
    Scan), one index at a time, kept as the definition the tables must meet. */
 const ESCAPABLE = '\\`*_~+[]()!#<>-.@'
 
-function naiveLink(src: string, at: number) {
+function naiveImageOrMention(src: string, at: number) {
+  if ((src[at] !== '!' && src[at] !== '@') || src[at + 1] !== '[') return null
+  const m = naiveLink(src, at + 1, true)
+  if (m && src[at] === '@' && (!MENTION_DEST.test(m.dest) || /[\][]/.test(m.label))) return null
+  return m
+}
+
+function naiveLink(src: string, at: number, literal = false): ReturnType<Scan['link']> {
   let j = at + 1
   let depth = 1
   while (j < src.length) {
@@ -596,7 +561,19 @@ function naiveLink(src: string, at: number) {
       j += 2
       continue
     }
-    if (c === '\n') return null
+    if (c === '\n') break
+    const atom = !literal && naiveImageOrMention(src, j)
+    if (atom) {
+      j = atom.end
+      continue
+    }
+    if (c === '`' && !literal) {
+      const [, end] = naiveCode(src, j)
+      if (end && !src.slice(j, end).includes('\n')) {
+        j = end
+        continue
+      }
+    }
     if (c === '[') depth++
     else if (c === ']') {
       depth--
@@ -604,6 +581,7 @@ function naiveLink(src: string, at: number) {
     }
     j++
   }
+  if (depth !== 0 && !literal) return naiveLink(src, at, true)
   if (depth !== 0 || src[j + 1] !== '(') return null
   let k = j + 2
   let pdepth = 1
@@ -664,12 +642,10 @@ function naiveClose(src: string, from: number, marker: string): number {
       while (src[i] === '`') i++
       continue
     }
-    if (c === '[' || (c === '!' && src[i + 1] === '[')) {
-      const m = naiveLink(src, c === '[' ? i : i + 1)
-      if (m) {
-        i = m.end
-        continue
-      }
+    const m = c === '[' ? naiveLink(src, i) : naiveImageOrMention(src, i)
+    if (m) {
+      i = m.end
+      continue
     }
     if (src.startsWith(marker, i)) return i
     i++
@@ -695,6 +671,8 @@ describe('the parser tables', () => {
     ')',
     '![',
     '@[',
+    '![a`b](i)',
+    `@[A\`B](user:${UUID})`,
     '`',
     '``',
     '```',
@@ -729,7 +707,7 @@ describe('the parser tables', () => {
         }
         // a parse asks for a closer just after a mark, never inside a run of
         // backslashes; both orders exercise the memo of passed indexes
-        for (const marker of ['***', '**', '~~', '++', '*']) {
+        for (const marker of ['***', '**', '~~', '*']) {
           for (const scan of [forward, backward]) {
             const order = scan === forward ? indexes : [...indexes].reverse()
             for (const from of order) {
@@ -741,7 +719,15 @@ describe('the parser tables', () => {
           }
         }
       }),
-      { numRuns: 3000 },
+      {
+        numRuns: 3000,
+        examples: [
+          ['[![](](x))'],
+          ['[![a[b]\\]c](https://i.io/p_(q)\\)x]y)](z)'],
+          ['[@[`x](bad)`](inner)](outer)'],
+          [`[@[[x]\`a](user:${UUID})\`](inner)](outer)`],
+        ],
+      },
     )
   })
 })

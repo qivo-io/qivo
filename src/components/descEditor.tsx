@@ -14,8 +14,7 @@ import { hasTooltip } from '@/lib/passEscapeOn'
    dirty content and clears undo history so redo cannot resurrect reaped
    attachments, and takes a comment out of edit mode. Save there commits,
    as the editor's own Save does. Toolbar mousedown preserves selection. Remote edits replace
-   only unfocused clean documents; matching echoes advance committed refs to
-   keep finishUpload's text and document patches atomic.
+   only unfocused clean documents.
 
    Comment mode shares Save/Discard and keys, but strips
    attachment images and rejects file paste/drop because comments own no files.
@@ -38,12 +37,11 @@ import Mention from '@tiptap/extension-mention'
 import Paragraph from '@tiptap/extension-paragraph'
 import Strike from '@tiptap/extension-strike'
 import Text from '@tiptap/extension-text'
-import Underline from '@tiptap/extension-underline'
 import { Dropcursor, Gapcursor, Placeholder, UndoRedo } from '@tiptap/extensions'
 import { closeHistory, history, isHistoryTransaction } from '@tiptap/pm/history'
 import type { Node as PMDocNode } from '@tiptap/pm/model'
 import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
-import { isInTable } from '@tiptap/pm/tables'
+import { CellSelection, isInTable } from '@tiptap/pm/tables'
 import {
   EditorContent,
   NodeViewWrapper,
@@ -53,7 +51,15 @@ import {
 } from '@tiptap/react'
 import { ListChecks, ListIndentDecrease, ListIndentIncrease } from 'lucide-react'
 import type React from 'react'
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -63,10 +69,10 @@ import { closeOrAsk, currentQuestion } from '@/lib/discardQuestion'
 import { countText, limitSentence, nearLimit } from '@/lib/fieldLimits'
 import { type Opened, openedFrom, scrollStrands } from '@/lib/openerScroll'
 import { cn } from '@/lib/utils'
-import { grouped, LIMITS, TEXT_MAX, trimMarkdown } from '../../convex/lib/limits'
+import { LIMITS, trimMarkdown } from '../../convex/lib/limits'
 import { compressImage } from '../lib/images'
 import { useUnsaved, useUnsentScope } from '../lib/leaveGuard'
-import { autoLinkAt, MAX_PARSE, parseMd, sanitizeHref } from '../lib/md'
+import { autoLinkAt, MAX_PARSE, parseInline, parseMd, sanitizeHref } from '../lib/md'
 import { astToMd } from '../lib/mdSerialize'
 import { beginUpdateBlock, useUpdateBlocker } from '../lib/updateSafety'
 import { useLatest } from '../lib/useLatest'
@@ -76,7 +82,15 @@ import { descBlocks, outdent } from './descBlocks'
 import type { PMNode } from './descDoc'
 import { astToDoc, docToAst } from './descDoc'
 import { descImage, filterPastedImages } from './descImage'
-import { clipboardHTML, clipboardText, pastedContent } from './descPaste'
+import { pasteBlocks } from './descListPaste'
+import {
+  clipboardHTML,
+  clipboardText,
+  inlineCodeLine,
+  inlineCodeMarks,
+  originalListSlice,
+  pastedContent,
+} from './descPaste'
 import { toast } from './imgActions'
 import { InlineImageBody } from './inlineImage'
 import { Markdown } from './markdown'
@@ -135,8 +149,7 @@ function linkTypedUrls(state: EditorState, from: number) {
 type UploadedImage = { attId: string; alt: string }
 type ImageChanges = Map<string, UploadedImage | null>
 
-// Undo can restore a whole block copied while an image was uploading.
-// Apply the same result to every copy, before the editor displays it.
+// Undo can restore an upload placeholder. Apply its result before the editor displays it.
 function settleImages(state: EditorState, changes: ImageChanges) {
   const tr = state.tr
   state.doc.descendants((node, pos) => {
@@ -151,73 +164,6 @@ function settleImages(state: EditorState, changes: ImageChanges) {
   return tr.docChanged ? tr : undefined
 }
 
-/* An upload can outlive the editor that started it. Route completions
-   through whichever live editor owns the task now, falling back to
-   patching the committed text. Key by the task's uuid because a new task's
-   handle can move to another task while an upload runs (P.watchHandles). */
-const liveEditors = new Map<
-  string,
-  (src: string, repl: UploadedImage | null, org?: string) => boolean
->()
-
-/** Settles one inline image upload for task `uuid`. The placeholder `src`
-    becomes the attachment `attId`, shown with `alt`, in the live draft and
-    in the committed description, wherever it still is. A failed upload (no
-    `attId`), or a reference that would take the committed description over
-    TEXT_MAX, removes the image instead, and the attachment is deleted again
-    when no text keeps it, in the task's organization `org`, which the
-    store may no longer know once the window that showed the task closed.
-    The task is the one the window shows from its own answer (P.taskShown),
-    whose committed text holds no placeholder, since a description with an
-    upload under way waits for it before it saves (commit). */
-function finishUpload(
-  uuid: string,
-  org: string | undefined,
-  src: string,
-  attId: string | null,
-  alt: string,
-) {
-  const token = `![Uploading image…](${src})`
-  // the task's handle and committed text now, as the handle may have
-  // moved since the upload began, of the task's organization, as two
-  // organizations can hold one task id
-  const committedNow = () => {
-    const issueKey = P.shownHandleOf(uuid, org)
-    const it = issueKey ? P.taskShown(issueKey) : undefined
-    const text = it && typeof it.description === 'string' ? it.description : ''
-    return { issueKey, text, holds: text.includes(token) }
-  }
-  const patched = (text: string, repl: string) => text.split(token).join(repl).trim()
-  const ref = attId ? `![${alt}](att:${attId})` : ''
-  const before = committedNow()
-  // the image reference is longer than its placeholder, so it can take saved
-  // text over TEXT_MAX. Then the image leaves the draft and the saved text
-  // alike, or the store would refuse the patch and leave the placeholder for
-  // good, and the draft would keep an image it cannot save
-  const overflow = before.holds && patched(before.text, ref).length > TEXT_MAX
-  const live = liveEditors.get(uuid)
-  const inDraft = live?.(src, attId && !overflow ? { attId, alt } : null, org)
-  // Read again. The live editor may have saved a draft that waited for
-  // this upload, whose paint shows at once and holds the image already,
-  // and patching the text read before would overwrite that save.
-  const { issueKey, text, holds: committed } = committedNow()
-  if (committed && issueKey)
-    P.updateIssue(issueKey, { description: patched(text, overflow ? '' : ref) || null })
-  if (overflow) {
-    toast(
-      `Image not added. The description would go over the ${grouped(TEXT_MAX)} character limit.`,
-    )
-  }
-  // in neither the draft nor the committed text (the paste was discarded
-  // before the upload landed), or too long to keep, so drop the attachment
-  if (attId && (overflow || (!inDraft && !committed)))
-    void P.removeAttachment(attId, { deferWhilePaused: true, task: uuid, org })
-}
-
-/* Whether description text `text` still holds an image placeholder whose
-   upload has not finished. */
-const holdsUpload = (text: string) => text.includes('](uploading:')
-
 /* ---- image node view ------------------------------------------------------ */
 
 function ImageView({ node, selected }: NodeViewProps) {
@@ -230,7 +176,7 @@ function ImageView({ node, selected }: NodeViewProps) {
       <NodeViewWrapper as="span" className={cls} contentEditable={false}>
         <span className="mdimgph">
           <Icon name="paperclip" size={16} />
-          Uploading image…
+          Uploading file
         </span>
       </NodeViewWrapper>
     )
@@ -269,6 +215,7 @@ type LinkPop = {
 export type DescEditorHandle = {
   getText: () => string
   focus: () => void
+  savingImages: () => boolean
 }
 
 export type DescriptionHistory = {
@@ -354,10 +301,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // the task this editor writes to, which a moving handle keeps: the
   // workspace's, or the one the window shows from its own answer
   const taskUuid = issueKey === null ? undefined : P.taskShown(issueKey)?.uuid
-  // a save of text with an image still uploading, on a task the window
-  // shows from its own answer, which waits for the upload (commit)
-  const saveAfterUploadRef = useRef(false)
-  const uploadPlaceholders = useRef(new Set<string>())
+  const pendingUpload = useRef<AbortController | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const uploadStatus = useRef<HTMLDivElement>(null)
+  const moveUploadFocus = useRef(false)
   const imageChanges = useRef<ImageChanges>(new Map())
   const sessionUploadsRef = useRef<string[]>([])
   // the organization of each of them by its id, which their removal
@@ -379,10 +326,15 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const dirtyRef = useRef(false)
   const [sending, setSending] = useState(false)
   const commentLocked = isComment && sending
+  const formattingLocked = commentLocked || uploading
   // this editor's own scope of unsent text, which Escape asks about
   const draft = useUnsentScope()
   const sendingRef = useRef(false)
-  const pendingDescription = useRef<Promise<boolean> | null>(null)
+  const pendingDescription = useRef<{
+    saved: Promise<boolean>
+    discarded: boolean
+    draftImages: boolean
+  } | null>(null)
   // Tiptap's isDestroyed reports unmount only a tick later.
   const closedRef = useRef(false)
   const linkUrlRef = useRef<HTMLInputElement | null>(null)
@@ -404,7 +356,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const refreshDirty = () => {
     const ed = editorRef.current
     const base = committedDocRef.current
-    const d = !!ed && !ed.isDestroyed && !!base && !ed.state.doc.eq(base)
+    const d =
+      !!pendingUpload.current || (!!ed && !ed.isDestroyed && !!base && !ed.state.doc.eq(base))
     dirtyRef.current = d
     setDirty(d)
     setBlank(!!ed && !ed.isDestroyed && !ed.state.doc.textContent.trim() && !serialize(ed).trim())
@@ -414,7 +367,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   const openLinkPopover = () => {
     const editor = editorRef.current
-    if (!editor) return false
+    if (!editor?.isEditable) return false
     const { state, view } = editor
     // VIEWPORT coordinates: the popover is portaled to <body> and fixed, so it
     // is no longer measured against the wrapper — and no longer clipped by the
@@ -536,13 +489,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       }),
       Strike,
       Code,
-      Underline.extend({
-        addInputRules() {
-          return [
-            markInputRule({ find: /(?:^|\s)(\+\+(?!\s)((?:[^+]+))(?!\s)\+\+)$/, type: this.type }),
-          ]
-        },
-      }),
       Link.configure({
         autolink: false, // linkify bare domains never; the input rule below handles http(s)
         openOnClick: false,
@@ -643,6 +589,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           'data-qivo-task': task || '',
           'aria-label': ariaLabel || 'Task description',
         },
+        handleDOMEvents: {
+          beforeinput: (_view, event) => {
+            if (event.inputType === 'formatUnderline') event.preventDefault()
+          },
+        },
         handleTextInput: (view, from, _to, text) => {
           if (text !== ' ') return false
           const tr = linkTypedUrls(view.state, from)
@@ -652,27 +603,37 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         clipboardTextParser: clipboardText,
         transformPastedHTML: clipboardHTML,
         handlePaste: (view, event, slice) => {
-          if (slice.content.firstChild?.type.name === 'table') return false
+          if (!view.editable) return true
           const text = event.clipboardData?.getData('text/plain') || ''
           if (text && view.state.selection.$from.parent.type.spec.code) return false
+          const html = event.clipboardData?.getData('text/html')
           const files = Array.from(event.clipboardData?.files || []).filter((f) =>
             f.type.startsWith('image/'),
           )
+          if (text && (html || files.length)) {
+            const line = inlineCodeLine(view.state, text)
+            if (line) return pasteBlocks(view, event, slice, line)
+          }
+          if (slice.content.firstChild?.type.name === 'table') return false
           if (files.length) {
             event.preventDefault()
             addImagesRef.current(files)
             return true
           }
-          const hasHtml = !!event.clipboardData?.getData('text/html')
-          if (!text || hasHtml) return false // rich HTML paste → parseDOM rules
+          if (!text || html || view.state.selection instanceof CellSelection) return false
           const url = text.trim()
           if (/^https?:\/\/\S+$/.test(url) && !view.state.selection.empty) {
-            editorRef.current?.chain().focus().setLink({ href: url }).run()
+            if (url.length > MAX_PARSE || inlineCodeMarks(view.state)) return false
+            // Read escapes and formatting without shortening the address at prose punctuation.
+            const parts = parseInline(url, 0, true)
+            if (parts.length !== 1 || parts[0].t !== 'text') return false
+            editorRef.current?.chain().focus().setLink({ href: parts[0].text }).run()
             return true
           }
           return false
         },
-        handleDrop: (_view, event) => {
+        handleDrop: (view, event) => {
+          if (!view.editable) return true
           const files = Array.from(event.dataTransfer?.files || []).filter((f) =>
             f.type.startsWith('image/'),
           )
@@ -695,6 +656,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           return true
         },
         transformPasted: (slice, view, plain) => {
+          const original = originalListSlice(view.state, plain)
+          if (original) return original
           // an att: image pasted from another issue would die with that
           // issue's image, and the server refuses it, so strip it and say so
           // (uploading: placeholders are meaningless outside their source
@@ -726,44 +689,78 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     [taskUuid],
   )
   editorRef.current = editor
+
+  const lockForUpload = (ed: Editor, lock: boolean) => {
+    const from = lock ? ed.view.dom : uploadStatus.current
+    moveUploadFocus.current = !!from?.contains(document.activeElement)
+    ed.setEditable(!lock, false)
+    setUploading(lock)
+  }
+  useLayoutEffect(() => {
+    if (!moveUploadFocus.current || !editor) return
+    moveUploadFocus.current = false
+    const active = document.activeElement
+    if (active && active !== document.body && !editor.view.dom.contains(active)) return
+    if (uploading) uploadStatus.current?.focus({ preventScroll: true })
+    else editor.view.focus()
+  }, [editor, uploading])
+
   // Tiptap mounts synchronously in the browser, so this includes any restored
   // empty paragraphs that have no equivalent in the saved Markdown.
   if (editor && !committedDocRef.current) committedDocRef.current = editor.state.doc
 
   /* ---- committed-text plumbing ------------------------------------------- */
 
+  const removeUpload = (id: string) => {
+    void P.removeAttachment(id, {
+      deferWhilePaused: true,
+      task: taskUuid,
+      org: uploadOrgsRef.current.get(id),
+    })
+    uploadOrgsRef.current.delete(id)
+  }
+
   const reapSessionUploads = () => {
     // Draft-only uploads die with their draft (revert, unmount).
     // Ids that ever reached committed text are pruned at commit/reconcile
     // time and belong to the server's description saves from then on
-    // (convex/model/descriptionImages.ts) — but a
-    // held echo can leave rawRef behind the store (finishUpload patches the
-    // committed row mid-draft), so check BOTH texts before deleting anything.
+    // (convex/model/descriptionImages.ts). A held echo can leave rawRef
+    // behind the store, so check both texts before deleting anything.
     const it = issueKey !== null ? P.taskShown(issueKey) : null
     const storeDesc = it && typeof it.description === 'string' ? it.description : ''
-    sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => {
-      if (!rawRef.current.includes(id) && !storeDesc.includes(id))
-        void P.removeAttachment(id, {
-          deferWhilePaused: true,
-          task: it?.uuid ?? taskUuid,
-          org: uploadOrgsRef.current.get(id),
-        })
-      uploadOrgsRef.current.delete(id)
-      return false
-    })
+    for (const id of sessionUploadsRef.current) {
+      if (!rawRef.current.includes(id) && !storeDesc.includes(id)) removeUpload(id)
+    }
+    sessionUploadsRef.current = []
   }
   const reapRef = useRef(reapSessionUploads)
   reapRef.current = reapSessionUploads
+
+  const cancelUpload = () => {
+    pendingUpload.current?.abort()
+    pendingUpload.current = null
+  }
 
   const setDocFromText = (ed: Editor, text: string) => {
     // a fresh EditorState resets plugin state — undo history included, so
     // redo can't resurrect nodes whose attachments a revert just reaped
     const doc = ed.schema.nodeFromJSON(astToDoc(parseMd(text)))
     ed.view.updateState(EditorState.create({ doc, plugins: ed.state.plugins }))
-    uploadPlaceholders.current.clear()
+    if (pendingUpload.current) {
+      cancelUpload()
+      lockForUpload(ed, false)
+    }
     imageChanges.current.clear()
     committedDocRef.current = ed.state.doc
     setCount(trimMarkdown(text).length)
+  }
+
+  const resetDraft = (ed: Editor, text: string) => {
+    rawRef.current = text
+    canonRef.current = canonical(text)
+    setDocFromText(ed, text)
+    rebaseRef.current = false
+    refreshDirtyRef.current()
   }
 
   /* The DraftKeep of a save from baseline `seen`. Its keepDraft gets the
@@ -804,7 +801,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   /* Saves the draft and answers whether the server saved it. */
   const commit = useLatest((): boolean | Promise<boolean> => {
     const ed = editorRef.current
-    if (!ed || sendingRef.current) return false
+    if (!ed || sendingRef.current || pendingUpload.current) return false
     const cm = commentRef.current
     if (cm) {
       const text = serialize(ed)
@@ -888,24 +885,29 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       // blurs, replace the draft. Keep the draft dirty with the Save bar up,
       // as for a task shown from an answer that is not current.
       if (P.refusePausedEdit() || P.refuseStaleEdit(issueKey)) return false
-      // A placeholder saved now could not become its image once the window
-      // closes, so the draft waits, dirty, and saves as the upload finishes
-      // (the upload routing below)
-      if (holdsUpload(text) && P.taskShown(issueKey)) {
-        saveAfterUploadRef.current = true
-        toast('An image is still uploading. The description saves once it has finished.')
-        return false
-      }
-      saveAfterUploadRef.current = false
       // the text this draft began from, sent as what the person saw
       const keep = draftKeep(ed, rawRef.current)
       rebaseRef.current = false
       rawRef.current = text
       canonRef.current = text
-      // ids entering committed text are the server's from here on — its
-      // description saves decide their lifetime, never this editor's reap
+      // Protect uploads from discard while the save is in flight. On
+      // refusal only a file already taken by saved text stays protected.
       const entering = sessionUploadsRef.current.filter((id) => text.includes(id))
+      const draftImages = entering.length > 0
       sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => !text.includes(id))
+      const keepRefusedDraft = (shown: unknown) => {
+        const saved = typeof shown === 'string' ? shown : keep.seen
+        const open = !closedRef.current && !ed.isDestroyed && editorRef.current === ed
+        // Escape can discard in place. Keep any edits made since that discard.
+        const retry = open && (!pendingDescription.current?.discarded || dirtyRef.current)
+        for (const id of entering) {
+          if (saved.includes(id)) continue
+          if (retry) sessionUploadsRef.current.push(id)
+          else removeUpload(id)
+        }
+        if (open && !retry) resetDraft(ed, saved)
+        return retry
+      }
       sendingRef.current = true
       setSending(true)
       saved = P.updateIssue(
@@ -913,12 +915,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         { description: text || null },
         {
           seen: { description: keep.seen },
-          keepDraft: keep.keepDraft,
-          // a refused save leaves its uploads to this draft again, so a
-          // discard still deletes the ones no saved text took
+          draftImages,
+          keepDraft: (shown) => keepRefusedDraft(shown) && keep.keepDraft(shown),
           keepUnsaved: () => {
-            sessionUploadsRef.current = [...new Set([...sessionUploadsRef.current, ...entering])]
-            keep.keepUnsaved()
+            if (keepRefusedDraft(P.taskShown(taskUuid ?? issueKey)?.description)) keep.keepUnsaved()
           },
         },
       ).finally(() => {
@@ -926,7 +926,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         sendingRef.current = false
         setSending(false)
       })
-      pendingDescription.current = saved
+      pendingDescription.current = { saved, discarded: false, draftImages }
     }
     // the save is the new baseline; undo may cross it freely — an image the
     // save took out stays, uncounted, for a day, and a save that shows it
@@ -948,7 +948,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     // unmount is about to remove. A new edit starts its own undo group.
     const saved = ed.state.reconfigure({ plugins: [history()] })
     const images = new Map(imageChanges.current)
-    for (const src of uploadPlaceholders.current) images.set(src, null)
     for (const id of sessionUploadsRef.current) images.set(`att:${id}`, null)
     onCloseDescription({ text: rawRef.current, state: saved.apply(closeHistory(saved.tr)), images })
   })
@@ -957,7 +956,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // counts in the window's question and in this editor's own, which Escape
   // asks before it throws the draft away.
   const save = useLatest(async () => {
-    const pending = pendingDescription.current
+    if (pendingUpload.current) return false
+    const pending = pendingDescription.current?.saved
     if (pending) {
       const question = currentQuestion()
       const ed = editorRef.current
@@ -974,33 +974,25 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     isComment ? 'comment' : 'description',
     draft,
     undefined,
-    isComment && blank ? undefined : save,
+    uploading || (isComment && blank) ? undefined : save,
   )
 
   const revert = () => {
     const ed = editorRef.current
-    if (!ed || sendingRef.current) return
-    // the echo effect may have held (focused + dirty) while finishUpload
-    // advanced the committed row — revert to the store's truth, not the refs
+    if (!ed || (sendingRef.current && !pendingUpload.current)) return
+    let latest = rawRef.current
     if (commentRef.current) {
       // comment truth is the value prop (held echoes included — the parent
       // re-renders it from the store, this editor may just not have applied it)
-      const latest = valueRef.current
-      rawRef.current = latest
-      canonRef.current = canonical(latest)
+      latest = valueRef.current
+    } else if (pendingDescription.current) {
+      pendingDescription.current.discarded = true
     } else if (issueKey !== null) {
       const it = P.taskShown(issueKey)
-      const latest = it && typeof it.description === 'string' ? it.description : ''
-      rawRef.current = latest
-      canonRef.current = canonical(latest)
+      latest = it && typeof it.description === 'string' ? it.description : ''
     }
-    // a discarded draft does not save once its upload finishes
-    saveAfterUploadRef.current = false
-    setDocFromText(ed, rawRef.current)
-    // a discarded draft keeps no claim on the next text the server shows
-    rebaseRef.current = false
+    resetDraft(ed, latest)
     reapSessionUploads()
-    refreshDirty()
     ed.commands.blur()
     const cm = commentRef.current
     if (cm?.onClose) cm.onClose() // edit-in-place closes on discard
@@ -1010,8 +1002,10 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     refHandle,
     () => ({
       getText: () => (editorRef.current ? serialize(editorRef.current) : rawRef.current),
+      savingImages: () => !!pendingDescription.current?.draftImages,
       focus: () => {
-        editorRef.current?.commands.focus('end')
+        const ed = editorRef.current
+        if (ed?.isEditable) ed.commands.focus('end')
       },
     }),
     [],
@@ -1026,9 +1020,16 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   const reconcile = () => {
     const ed = editorRef.current
     const val = valueRef.current
-    // a commit in flight paints its text optimistically, and a refusal
-    // rolls it back; neither echo may move the baseline under the draft
-    if (!ed || ed.isDestroyed || sendingRef.current || val === rawRef.current) return
+    // Neither a pending save's echo nor the previous text the store
+    // keeps while saving draft images may move the baseline under the draft.
+    if (
+      !ed ||
+      ed.isDestroyed ||
+      sendingRef.current ||
+      pendingUpload.current ||
+      val === rawRef.current
+    )
+      return
     const canon = canonical(val)
     const text = serialize(ed)
     if (rebaseRef.current) {
@@ -1039,11 +1040,11 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       rawRef.current = val
       canonRef.current = canon
       committedDocRef.current = ed.schema.nodeFromJSON(astToDoc(parseMd(val)))
+      sessionUploadsRef.current = sessionUploadsRef.current.filter((id) => !val.includes(id))
       refreshDirty()
       return
     }
     if (text === canon) {
-      // doc already matches (finishUpload patched both sides) — just advance
       rawRef.current = val
       canonRef.current = canon
       committedDocRef.current = ed.state.doc
@@ -1168,37 +1169,13 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     }
   }, [linkPop, editor])
 
-  // upload completion routing + discard-reap on unmount / issue switch
-  useEffect(() => {
-    const ed = editor
-    const uuid = taskUuid
-    if (!ed || !uuid) return
-    const entry = (src: string, repl: UploadedImage | null, org?: string): boolean => {
-      if (!uploadPlaceholders.current.delete(src)) return false
-      const tr = settleImages(ed.state, new Map([[src, repl]]))
-      imageChanges.current.set(src, tr ? repl : null)
-      if (tr && repl) {
-        sessionUploadsRef.current.push(repl.attId)
-        if (org) uploadOrgsRef.current.set(repl.attId, org)
-      }
-      if (tr) ed.view.dispatch(tr.setMeta('addToHistory', false))
-      // a save that waited for its images goes once the last one finished
-      if (saveAfterUploadRef.current && !holdsUpload(serialize(ed))) {
-        saveAfterUploadRef.current = false
-        void saveAndClose()
-      }
-      return !!tr
-    }
-    liveEditors.set(uuid, entry)
+  useLayoutEffect(() => {
+    if (!editor || !taskUuid) return
     return () => {
-      if (liveEditors.get(uuid) === entry) liveEditors.delete(uuid)
-      // an unmount (modal closed, issue deleted remotely) drops any unsaved
-      // draft — say so, since only the Save button persists now, unless the
-      // person chose Discard in the close's question
+      cancelUpload()
       if (dirtyRef.current && !draft.chosen()) toast('Unsaved description changes discarded')
       reapRef.current()
     }
-    // by the task, so a handle that moves keeps the routing and the draft
   }, [taskUuid, editor])
 
   // comment mode has no upload plumbing, but the same unmount contract: a
@@ -1206,7 +1183,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
   // (modal closed, comment deleted remotely), so say so, unless the person
   // chose Discard in the close's question. A draft still being sent may yet
   // be saved, so commit says so only after a refusal.
-  useEffect(() => {
+  useLayoutEffect(() => {
     closedRef.current = false
     return () => {
       closedRef.current = true
@@ -1219,7 +1196,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 
   const addImages = (files: File[]) => {
     const ed = editorRef.current
-    if (!ed) return
+    if (!ed?.isEditable || pendingUpload.current) return
     if (isComment) {
       toast('Attach images to the task instead of the comment.')
       return
@@ -1234,35 +1211,79 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       toast('Create the task before adding images.')
       return
     }
-    // While the window's own answer of the task is not current, a save
-    // waits (commit), and so does an image. It says why before a
-    // placeholder goes in, which the upload would take out again.
     if (issueKey !== null && P.refuseStaleEdit(issueKey)) return
-    // One at a time. Every placeholder is inserted up front (below) so the
-    // document looks right immediately, but the decodes are chained: eight
-    // 12 MP phone photos dropped together would otherwise hold eight
-    // full-resolution bitmaps AND eight canvas backing stores live at once —
-    // hundreds of MB — and land eight drawImage calls on the main thread back
-    // to back. On a constrained tab those decodes fail, which silently falls
-    // back to uploading the originals: the feature defeating itself.
-    // Uploads can outlive the editor. Hold through compression, queued files,
-    // and each completion's description patch, even after it unmounts.
+    const before = ed.state
+    const { doc, selection } = before
+    const sources = files.map(() => `uploading:${crypto.randomUUID().slice(0, 8)}`)
+    const remaining = new Set(sources)
+    let replacing = !selection.empty
+    const batch = new AbortController()
+    pendingUpload.current = batch
+    const { signal } = batch
+
+    // At a caret, placeholders anchor the paste in undo history. Replacing a
+    // selection can join blocks, so leave it intact until a file succeeds.
+    const insertPlaceholders = () => {
+      replacing = false
+      ed.view.dispatch(closeHistory(ed.state.tr))
+      ed.commands.insertContentAt(
+        selection,
+        Array.from(remaining, (src) => ({
+          type: 'image',
+          attrs: { src, alt: 'Uploading image…' },
+        })),
+      )
+      ed.view.dispatch(closeHistory(ed.state.tr))
+    }
+    if (!replacing) insertPlaceholders()
+    refreshDirty()
+
+    // At a caret even a temporary image can split a code block and clear
+    // Redo. Restore the whole state only while every change is our own
+    // placeholder cleanup. A command can still edit a locked document.
+    let untouched = selection.empty ? ed.state.doc : null
+    const finishUpload = (src: string, image: UploadedImage | null) => {
+      if (pendingUpload.current !== batch || ed.isDestroyed) {
+        if (image) void P.removeAttachment(image.attId, { deferWhilePaused: true, task: uuid, org })
+        return
+      }
+      if (image || ed.state.doc !== untouched) untouched = null
+      if (replacing && image && ed.state.doc === doc) insertPlaceholders()
+      remaining.delete(src)
+      const tr = !replacing && settleImages(ed.state, new Map([[src, image]]))
+      if (!replacing) imageChanges.current.set(src, tr ? image : null)
+      if (tr && image) {
+        sessionUploadsRef.current.push(image.attId)
+        if (org) uploadOrgsRef.current.set(image.attId, org)
+      } else if (image) {
+        void P.removeAttachment(image.attId, { deferWhilePaused: true, task: uuid, org })
+      }
+      if (tr) {
+        if (untouched) untouched = tr.doc
+        ed.view.dispatch(tr.setMeta('addToHistory', false))
+      }
+      if (remaining.size) return
+      if (ed.state.doc === untouched) {
+        for (const source of sources) imageChanges.current.delete(source)
+        ed.view.updateState(before)
+        ed.view.dispatch(before.tr)
+      }
+      pendingUpload.current = null
+      lockForUpload(ed, false)
+      refreshDirtyRef.current()
+      if (!dirtyRef.current) reconcileRef.current()
+    }
+
+    // Decode one file at a time to keep only one full-resolution bitmap
+    // and canvas in memory, even when the editor closes during a batch.
     const releaseUpdate = beginUpdateBlock()
-    let queue: Promise<unknown> = Promise.resolve()
-    for (const f of files) {
-      const src = `uploading:${crypto.randomUUID().slice(0, 8)}`
-      uploadPlaceholders.current.add(src)
-      ed.chain()
-        .focus()
-        .insertContent({ type: 'image', attrs: { src, alt: 'Uploading image…' } })
-        .run()
-      // the placeholder goes in FIRST: re-encoding a large paste takes a
-      // moment and the caret should not wait on it. Naming happens after, so
-      // the name and the alt text describe the file that is actually stored
-      // (a pasted PNG leaves here as .webp) rather than the clipboard's.
-      queue = queue
-        .then(() => compressImage(f))
-        .then((c) => {
+    const uploadFiles = async () => {
+      for (const [index, f] of files.entries()) {
+        if (signal.aborted) return
+        let image: UploadedImage | null = null
+        try {
+          const c = await compressImage(f)
+          if (signal.aborted) return
           // clipboard images are all called "image.png" — give them a real name
           const generic = !c.name || /^image\.\w+$/i.test(c.name)
           const ext = (c.type.split('/')[1] || 'png').replace(/[^\w]/g, '')
@@ -1274,16 +1295,19 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           // description's length
           const alt = [...name.replace(/[[\]()\n\\]/g, '_')].slice(0, 60).join('')
           const key = P.shownHandleOf(uuid, org)
-          if (!key) return finishUpload(uuid, org, src, null, alt)
-          return P.addAttachment(key, file, { inline: true, org }).then(
-            (attId: string | null) => finishUpload(uuid, org, src, attId, alt),
-            () => finishUpload(uuid, org, src, null, alt),
-          )
-          // and one image failing must never strand the rest of the queue
-        })
-        .catch(() => {})
+          const attId = key ? await P.addAttachment(key, file, { inline: true, org, signal }) : null
+          if (attId) image = { attId, alt }
+        } catch {
+          if (signal.aborted) return
+          toast("Couldn't upload the image. Please try again.")
+        }
+        finishUpload(sources[index], image)
+      }
     }
-    void queue.finally(releaseUpdate)
+    setLinkPop(null)
+    setHeadMenu(false)
+    lockForUpload(ed, true)
+    void uploadFiles().finally(releaseUpdate)
   }
   const addImagesRef = useRef(addImages)
   addImagesRef.current = addImages
@@ -1319,7 +1343,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       setHeadMenu(false)
       return true
     }
-    if (sendingRef.current) return true
+    if (sendingRef.current && !pendingUpload.current) return true
     if (ed && dirtyRef.current) {
       // a stray Escape must not throw a draft away unasked; the Discard
       // changes button stays the one-press way
@@ -1381,7 +1405,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         bold: ed.isActive('bold'),
         italic: ed.isActive('italic'),
         strike: ed.isActive('strike'),
-        underline: ed.isActive('underline'),
         code: ed.isActive('code'),
         link: ed.isActive('link'),
         quote: ed.isActive('blockquote'),
@@ -1416,7 +1439,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
       title={title}
       aria-label={title}
       aria-pressed={on}
-      disabled={commentLocked || disabled}
+      disabled={formattingLocked || disabled}
       onMouseDown={swallow}
       onClick={onClick}
     >
@@ -1497,11 +1520,16 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     }
   }
 
-  // .mdwrap stacks the three parts — row, text, bar — as a flex column; in a
-  // capped field (.descfield-capped) the text (.mdscroll) is the scroll box
-  // between the two rows, so neither ever covers a line.
+  const preventDrop = uploading ? (event: React.DragEvent) => event.preventDefault() : undefined
   return (
-    <div ref={wrapRef} className="mdwrap" onBlur={onFocusOut} onKeyDown={onKeyDown}>
+    <div
+      ref={wrapRef}
+      className="mdwrap"
+      onBlur={onFocusOut}
+      onKeyDown={onKeyDown}
+      onDragOver={preventDrop}
+      onDrop={preventDrop}
+    >
       {/* The formatting row is permanent and sits above the text — it
           replaced the selection bubble (deviation #71), so it has to work with
           nothing selected at all. It lives INSIDE wrapRef on purpose: onFocusOut
@@ -1538,7 +1566,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
                   title="Text style"
                   aria-label="Text style"
                   aria-pressed={active?.h1 || active?.h2 || active?.h3 || active?.codeBlock}
-                  disabled={commentLocked || inlineOnly}
+                  disabled={formattingLocked || inlineOnly}
                 >
                   <span className="[font-size:var(--fs-sm)]">Aa</span>
                   <DropdownChevron />
@@ -1568,7 +1596,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             </Popover>
             <DescBlockMenu
               editor={editor}
-              disabled={commentLocked}
+              disabled={formattingLocked}
               onOpen={() => {
                 setHeadMenu(false)
                 setLinkPop(null)
@@ -1583,12 +1611,6 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
               active?.strike,
               () => chain().toggleStrike().run(),
               <s>S</s>,
-            )}
-            {btn(
-              `Underline (${MOD}U)`,
-              active?.underline,
-              () => chain().toggleUnderline().run(),
-              <u>U</u>,
             )}
           </span>
           <span className="mdgroup">
@@ -1661,7 +1683,23 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
           )}
         </div>
       )}
-      <EditorContent editor={editor} className="mdscroll" />
+      <div className={uploading ? 'relative flex min-h-0 flex-1 flex-col' : 'contents'}>
+        <EditorContent
+          editor={editor}
+          className={cn('mdscroll', uploading && 'blur-xs')}
+          inert={uploading}
+        />
+        {uploading && (
+          <div
+            ref={uploadStatus}
+            role="status"
+            tabIndex={-1}
+            className="absolute inset-0 -mx-(--mdpad-x) grid cursor-default select-none place-items-center bg-background/80 text-base font-semibold text-text-1"
+          >
+            Uploading file
+          </div>
+        )}
+      </div>
       {onCloseDescription && !dirty && !sending && (
         <div className="mdactions">
           <Button
@@ -1695,7 +1733,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             variant="ghost"
             className="h-control-sm [font-size:var(--fs-sm)]"
             title="Discard changes (Esc)"
-            disabled={sending}
+            disabled={sending && !uploading}
             onClick={() => {
               revert()
               onCloseDescription?.()
@@ -1709,9 +1747,9 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
             title={comment ? undefined : 'Save description'}
             // off while the counted text is over the cap; commit refuses a
             // save of a text counted before the last keystrokes
-            disabled={sending || count > limit.max}
+            disabled={sending || uploading || count > limit.max}
             onClick={() => {
-              if (onCloseDescription) focusEditor()
+              if (onCloseDescription && !uploading) focusEditor()
               void saveAndClose()
             }}
           >

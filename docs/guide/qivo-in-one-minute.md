@@ -172,9 +172,12 @@ or project you just created. **Keep editing** returns to the text, and
 **Discard** closes the window or leaves the page, and the text is gone. When
 every text it asks about has a **Save** of its own, such as a
 description, a comment, a milestone name, **Your name** or the organization's
-**Address**, it also offers **Save**. **Save** saves the text as that button
-does, then closes the window or goes where you were going, such as the other
-task. If Qivo cannot save the text, the window stays open with it and says why.
+**Address**, it also offers **Save**. While an image uploads in a description,
+choose **Keep editing** to let the upload finish or **Discard** to cancel it
+and discard the draft. **Save** is unavailable until the upload finishes or
+fails. When you choose **Save**, Qivo saves the text, then closes the window
+or goes where you were going, such as the other task. If Qivo cannot save
+the text, the window stays open with it and says why.
 **Keep editing** still works while Qivo saves. A Team sync note offers **Send**
 in the same way while its window is open and its own **Send** can be pressed. A
 dialog that creates something, such as a new task, asks with **Keep editing**

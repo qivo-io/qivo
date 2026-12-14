@@ -1760,8 +1760,13 @@ function IssueDetail({
   const descColumn = useUnsentScope()
   const activityColumn = useUnsentScope()
   const focusWindow = useUnsentScope()
-  const openFocus = (which: 'desc' | 'activity') =>
+  const openFocus = (which: 'desc' | 'activity') => {
+    if (which === 'desc' && descRef.current?.savingImages()) {
+      window.showToast?.('Wait for the description to save before opening it in a window.', 'info')
+      return
+    }
     closeOrAsk([which === 'desc' ? descColumn : activityColumn], () => setFocus(which))
+  }
   const closeFocus = () =>
     closeOrAsk([focusWindow], () => {
       if (focus === 'desc') setEditingDescription(false)

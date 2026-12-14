@@ -15,10 +15,19 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import { closeHistory } from '@tiptap/pm/history'
 import { Fragment, NodeRange, type NodeType, type Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { findTable, handlePaste as pasteCells } from '@tiptap/pm/tables'
 import { canJoin, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
 import { MAX_DEPTH } from '../lib/md'
-import { pasteListBlocks } from './descListPaste'
-import { ClipboardParser, copiedContent, listAttrsAt } from './descPaste'
+import { pasteBlocks } from './descListPaste'
+import {
+  ClipboardParser,
+  checkListPaste,
+  copiedContent,
+  copyListRange,
+  listAttrsAt,
+  listCopyKey,
+  listCopyState,
+} from './descPaste'
 import { toast } from './imgActions'
 
 const Details = Node.create({
@@ -159,7 +168,24 @@ const EditorTable = Table.extend({
     return shortcuts
   },
   addProseMirrorPlugins() {
+    // The table plugin replaces whole cells without marking the transaction
+    // as a paste. Keep the original headings through its synchronous dispatch.
+    let destinationHeader: PMNode | null = null
     return [
+      new Plugin({
+        props: {
+          handlePaste(view, event, slice) {
+            const table = findTable(view.state.selection.$head)
+            if (!table) return false
+            destinationHeader = table.node.firstChild
+            try {
+              return pasteCells(view, event, slice)
+            } finally {
+              destinationHeader = null
+            }
+          },
+        },
+      }),
       ...(this.parent?.() ?? []),
       new Plugin({
         // A spreadsheet can give us only td cells. Inserting or removing
@@ -187,7 +213,8 @@ const EditorTable = Table.extend({
                   ? second
                   : first
               row.forEach((cell, offset, col) => {
-                const align = header?.maybeChild(col)?.attrs.align ?? null
+                const heading = destinationHeader?.maybeChild(col) ?? header?.maybeChild(col)
+                const align = heading?.attrs.align ?? null
                 if (cell.type !== type || cell.attrs.align !== align)
                   tr.setNodeMarkup(pos + offset + 1, type, { ...cell.attrs, align })
               })
@@ -410,15 +437,13 @@ export const descBlocks = [
     addProseMirrorPlugins() {
       return [
         new Plugin({
+          key: listCopyKey,
+          state: listCopyState,
           props: {
             clipboardParser: new ClipboardParser(this.editor),
             transformCopied: copiedContent,
-            handlePaste(view, _event, slice) {
-              const tr = view.state.tr
-              if (!pasteListBlocks(tr, slice.content)) return false
-              view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
-              return true
-            },
+            handleDOMEvents: { copy: copyListRange, cut: copyListRange, paste: checkListPaste },
+            handlePaste: pasteBlocks,
           },
           filterTransaction(tr) {
             if (

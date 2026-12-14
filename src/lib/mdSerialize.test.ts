@@ -7,7 +7,7 @@
    the serializer's atom model, so shared bugs can't hide. The documented
    normalizations it applies:
    - whitespace/hard breaks touching a mark-set boundary lose
-     bold/italic/underline/strike (the parser rejects delimiter-hugging
+     bold/italic/strike (the parser rejects delimiter-hugging
      whitespace); interior whitespace keeps its marks
    - hard breaks inside link labels, headings and list items become spaces;
      blank/whitespace-only paragraph lines don't survive
@@ -35,7 +35,6 @@ type Entry = {
   link: string | null
   b: boolean
   i: boolean
-  u: boolean
   s: boolean
 }
 
@@ -51,18 +50,9 @@ const encodeDest = (href: string) =>
 
 function normInline(nodes: MdInline[], ctx: 'p' | 'quote' | 'line'): Entry[] {
   const out: Entry[] = []
-  const walk = (
-    ns: MdInline[],
-    link: string | null,
-    b: boolean,
-    i: boolean,
-    u: boolean,
-    s: boolean,
-  ) => {
+  const walk = (ns: MdInline[], link: string | null, b: boolean, i: boolean, s: boolean) => {
     const brEntry = (): Entry =>
-      link !== null || ctx === 'line'
-        ? { c: ' ', link, b, i, u, s }
-        : { br: true, link, b, i, u, s }
+      link !== null || ctx === 'line' ? { c: ' ', link, b, i, s } : { br: true, link, b, i, s }
     for (const n of ns) {
       if (n.t === 'br') {
         out.push(brEntry())
@@ -71,12 +61,12 @@ function normInline(nodes: MdInline[], ctx: 'p' | 'quote' | 'line'): Entry[] {
       if (n.t === 'text' || n.t === 'code') {
         for (const ch of n.text.replace(/\r/g, '')) {
           if (ch === '\n') out.push(brEntry())
-          else out.push({ c: ch, code: n.t === 'code' || undefined, link, b, i, u, s })
+          else out.push({ c: ch, code: n.t === 'code' || undefined, link, b, i, s })
         }
         continue
       }
       if (n.t === 'image') {
-        out.push({ img: { alt: sanitizeAlt(n.alt), src: encodeDest(n.src) }, link, b, i, u, s })
+        out.push({ img: { alt: sanitizeAlt(n.alt), src: encodeDest(n.src) }, link, b, i, s })
         continue
       }
       if (n.t === 'mention') {
@@ -87,37 +77,28 @@ function normInline(nodes: MdInline[], ctx: 'p' | 'quote' | 'line'): Entry[] {
           link,
           b,
           i,
-          u,
           s,
         })
         continue
       }
       if (n.t === 'link') {
-        walk(n.children, encodeDest(n.href), b, i, u, s)
+        walk(n.children, encodeDest(n.href), b, i, s)
         continue
       }
-      walk(
-        n.children,
-        link,
-        b || n.t === 'bold',
-        i || n.t === 'italic',
-        u || n.t === 'underline',
-        s || n.t === 'strike',
-      )
+      walk(n.children, link, b || n.t === 'bold', i || n.t === 'italic', s || n.t === 'strike')
     }
   }
-  walk(nodes, null, false, false, false, false)
-  // whitespace at a mark-set boundary can't keep bold/italic/underline/strike
-  const key = (e: Entry) => JSON.stringify([e.link, e.b, e.i, e.u, e.s])
+  walk(nodes, null, false, false, false)
+  const key = (e: Entry) => JSON.stringify([e.link, e.b, e.i, e.s])
   const keys = out.map(key)
   const isWs = (e: Entry) => !!e.br || (e.c !== undefined && !e.code && /^\s$/.test(e.c))
   const clear = (e: Entry) => {
-    e.b = e.i = e.u = e.s = false
+    e.b = e.i = e.s = false
   }
   let st = 0
   for (let idx = 1; idx <= out.length; idx++) {
     if (idx < out.length && keys[idx] === keys[st]) continue
-    if (out[st].b || out[st].i || out[st].u || out[st].s) {
+    if (out[st].b || out[st].i || out[st].s) {
       let a = st,
         z = idx - 1
       while (a < idx && isWs(out[a])) clear(out[a++])
@@ -307,9 +288,12 @@ describe('astToMd goldens', () => {
         { t: 'p', children: [{ t: 'text', text: 'a' }, { t: 'br' }, { t: 'text', text: '- b' }] },
       ]),
     ).toBe('a\n\\- b')
-    expect(astToMd([{ t: 'p', children: [{ t: 'text', text: '+++x+++' }] }])).toBe(
-      '\\+\\++x\\+\\+\\+',
-    )
+  })
+
+  it('escapes a plus only when it would start a list', () => {
+    const md = 'G++roup C++\n++important++ +++x+++\n\\+ C++Builder'
+    expect(roundTrip(md)).toBe(md)
+    expect(roundTrip('+ C\\+\\+ and C\\++')).toBe('- C++ and C++')
   })
 
   it('round-trips escaped delimiters inside marks (escape-aware closer scan)', () => {
@@ -320,42 +304,52 @@ describe('astToMd goldens', () => {
     expect(roundTrip('**`a**b`**')).toBe('**`a**b`**')
   })
 
-  it.each([
-    ['c', { t: 'mention', id: UUID, name: 'Maya Lindqvist' }],
-    ['g', { t: 'code', text: 'git status' }],
-    ['g', { t: 'text', text: '2026 plan' }],
-    ['c', { t: 'text', text: '(current version)' }],
-    ['libc', { t: 'strike', children: [{ t: 'text', text: 'old text' }] }],
-    ['Topic c', { t: 'text', text: 'see Appendix C' }],
-  ] satisfies [string, MdInline][])('keeps the underline after "%s" on %o', (text, child) => {
-    const children: MdInline[] = [
-      { t: 'text', text },
-      { t: 'underline', children: [child] },
-    ]
-    const blocks: MdBlock[] = [{ t: 'p', children }]
-    const saved = astToMd(blocks)
-    expect(parseMd(saved)).toEqual(blocks)
-    expect(roundTrip(saved)).toBe(saved)
+  it('serializes bare autolinks as explicit links', () => {
+    expect(roundTrip('see https://a.io/x, ok')).toBe('see [https://a.io/x](https://a.io/x), ok')
   })
 
-  it('ends an underline on a single letter before other formatted spans', () => {
-    const blocks: MdBlock[] = [
+  it.each(["s.split(']')", "s.split('[')"])('reopens %s as linked inline code', (text) => {
+    const link: MdInline = { t: 'link', href: 'https://a.io', children: [{ t: 'code', text }] }
+    const draft: MdBlock[] = [{ t: 'p', children: [link] }]
+    expect(parseMd(astToMd(draft))).toEqual(draft)
+  })
+
+  it.each([
+    { t: 'image', alt: 'a`b.png', src: 'https://i.io' },
+    { t: 'mention', name: 'A`B', id: UUID },
+  ] as const)('keeps the link on the $t separate from the next linked code span', (node) => {
+    const draft: MdBlock[] = [
       {
         t: 'p',
         children: [
-          { t: 'underline', children: [{ t: 'text', text: 'see Appendix C' }] },
-          { t: 'bold', children: [{ t: 'text', text: 'draft' }] },
-          { t: 'underline', children: [{ t: 'text', text: '(current version)' }] },
+          { t: 'link', href: 'https://a.io', children: [node] },
+          { t: 'text', text: ' ' },
+          { t: 'link', href: 'https://b.io', children: [{ t: 'code', text: ']' }] },
         ],
       },
     ]
-    const saved = astToMd(blocks)
-    expect(parseMd(saved)).toEqual(blocks)
-    expect(roundTrip(saved)).toBe(saved)
+    expect(parseMd(astToMd(draft))).toEqual(draft)
   })
 
-  it('serializes bare autolinks as explicit links', () => {
-    expect(roundTrip('see https://a.io/x, ok')).toBe('see [https://a.io/x](https://a.io/x), ok')
+  it('keeps plus signs in link text and destinations across saves', () => {
+    const url = 'https://a.io/++guide++'
+    const link = '[++C++Builder++](https://b.io/c++)'
+    const saved = roundTrip(`${url} ${link}`)
+    expect(saved).toBe(`[${url}](${url}) ${link}`)
+    expect(parseMd(roundTrip(saved))).toEqual([
+      {
+        t: 'p',
+        children: [
+          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
+          { t: 'text', text: ' ' },
+          {
+            t: 'link',
+            href: 'https://b.io/c++',
+            children: [{ t: 'text', text: '++C++Builder++' }],
+          },
+        ],
+      },
+    ])
   })
 
   it('saves the full path after nested parentheses in a bare URL', () => {
@@ -371,7 +365,6 @@ describe('astToMd goldens', () => {
     '**note**',
     '*note*',
     '~~note~~',
-    '++note++',
     '`a b`',
   ])('keeps %s intact immediately after a bare URL', (next) => {
     expect(roundTrip(`https://a.io/(plan)${next}`)).toBe(
@@ -387,54 +380,20 @@ describe('astToMd goldens', () => {
     )
   })
 
-  it('saves an unmarked address separately from the underlined phrase beside it', () => {
-    const url = 'https://a.io/report'
-    const underline: MdInline = { t: 'underline', children: [{ t: 'text', text: 'Q&A notes' }] }
-    const saved = astToMd([{ t: 'p', children: [{ t: 'text', text: `See ${url}` }, underline] }])
-    expect(parseMd(saved)).toEqual([
-      {
-        t: 'p',
-        children: [
-          { t: 'text', text: 'See ' },
-          { t: 'link', href: url, children: [{ t: 'text', text: url }] },
-          underline,
-        ],
-      },
-    ])
-  })
-
-  it.each([
-    ['Docs', ': ', 'https://example.org/ref', ' today'],
-    ['', 'see ', 'https://a.io/x', 'now'],
-  ])('saves "%s" beside an underlined "%s%s" before "%s"', (before, words, url, after) => {
-    const saved = astToMd([
-      {
-        t: 'p',
-        children: [
-          { t: 'text', text: before },
-          { t: 'underline', children: [{ t: 'text', text: words + url }] },
-          { t: 'text', text: after },
-        ],
-      },
-    ])
-    expect(saved).toBe(`${before}++${words.trim()}++ [++${url}++](${url})${after}`)
-    expect(roundTrip(saved)).toBe(saved)
-  })
-
-  it('links literal underlined addresses without changing marks or the next explicit link', () => {
+  it('keeps a typed address in bold separate from the next explicit link', () => {
     const url = 'https://a.io/search?filter[lang]=c++&name=*lib*'
     const next: MdInline = {
       t: 'link',
       href: 'https://other.example',
       children: [{ t: 'text', text: 'https://other.example/label' }],
     }
-    const underlined = (children: MdInline[]): MdBlock[] => [
-      { t: 'p', children: [{ t: 'bold', children: [{ t: 'underline', children }] }] },
+    const bold = (children: MdInline[]): MdBlock[] => [
+      { t: 'p', children: [{ t: 'bold', children }] },
     ]
-    const saved = astToMd(underlined([{ t: 'text', text: `*See*  ${url}, ` }, next]))
-    expect(normalize(parseMd(saved))).toEqual(
+    const saved = astToMd(bold([{ t: 'text', text: `*See*  ${url}, ` }, next]))
+    expect(normalize(parseMd(roundTrip(saved)))).toEqual(
       normalize(
-        underlined([
+        bold([
           { t: 'text', text: '*See*  ' },
           { t: 'link', href: url, children: [{ t: 'text', text: url }] },
           { t: 'text', text: ', ' },
@@ -442,7 +401,6 @@ describe('astToMd goldens', () => {
         ]),
       ),
     )
-    expect(roundTrip(saved)).toBe(saved)
   })
 
   it.each([

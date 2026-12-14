@@ -17,7 +17,7 @@ type MarkdownProps = {
 }
 
 type TaskLinks = Pick<MarkdownProps, 'orgId' | 'onOpenTask'>
-const MARKS = { bold: 'strong', italic: 'em', strike: 's', underline: 'u' } as const
+const MARKS = { bold: 'strong', italic: 'em', strike: 's' } as const
 const TASK_KEY = new RegExp(
   `(?<![\\p{L}\\p{M}\\p{N}_])${ISSUE_PREFIX}-\\d+(?![\\p{L}\\p{M}\\p{N}_])`,
   'giu',
@@ -72,7 +72,7 @@ function MdImage({ alt, src }: { alt: string; src: string }) {
     return (
       <span className="mdimgph">
         <Icon name="paperclip" size={13} />
-        Uploading image…
+        Uploading file
       </span>
     )
   }
@@ -113,8 +113,7 @@ function Inlines({ nodes, links }: { nodes: MdInline[]; links?: TaskLinks }) {
             return <code key={i}>{n.text}</code>
           case 'bold':
           case 'italic':
-          case 'strike':
-          case 'underline': {
+          case 'strike': {
             const Mark = MARKS[n.t]
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: emphasis wraps re-derived children with no identity of their own

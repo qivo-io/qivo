@@ -448,6 +448,33 @@ const viewAnswer = (over: Partial<ViewRow> = {}): BoardAnswer => ({
   projects: ['work'],
 })
 
+const attachmentUrl =
+  'https://files.test/attachment-uploads/0b7d6f4e-1c2a-4d3b-9e8f-7a6b5c4d3e2f?e=1&m=me&t=t'
+
+function discardedUpload(): Recipe {
+  let controller: AbortController
+  return {
+    mutation: 'files:cancelAttachmentUpload',
+    mutator: 'cancelAttachmentUpload',
+    what: 'a discarded description image',
+    pause: 'P',
+    detail: { answer: () => windowAnswer() },
+    act: (P) => {
+      controller = new AbortController()
+      return P.addAttachment('QN-80', file('photo.png', 'image/png'), {
+        inline: true,
+        signal: controller.signal,
+      })
+    },
+    answers: {
+      'files:uploadUrl': () => {
+        controller.abort()
+        return attachmentUrl
+      },
+    },
+  }
+}
+
 export const recipes: Recipe[] = [
   /* --- tasks ---------------------------------------------------------- */
   {
@@ -845,6 +872,7 @@ export const recipes: Recipe[] = [
     // the POST to the demo's upload address ends without an answer
     answers: { 'files:uploadUrl': () => 'https://files.test/demo-uploads/lost-1?e=1&m=me&t=t' },
   },
+  discardedUpload(),
   {
     mutation: 'files:attach',
     mutator: 'addAttachment',
@@ -861,8 +889,7 @@ export const recipes: Recipe[] = [
     act: (P) => P.addAttachment('QN-80', file('notes.txt', 'text/plain')),
     answers: {
       // an upload ticket's address, whose id the attachment takes
-      'files:uploadUrl': () =>
-        'https://files.test/attachment-uploads/0b7d6f4e-1c2a-4d3b-9e8f-7a6b5c4d3e2f?e=1&m=me&t=t',
+      'files:uploadUrl': () => attachmentUrl,
       'files:attach': (args) => ({ attachment: attachmentOf(args) }),
     },
     truth: (snap, args) => snap.attachments.push(attachmentOf(args)),

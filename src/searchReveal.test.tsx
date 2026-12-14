@@ -561,29 +561,22 @@ async function twoOrganizations({ homeFile, homeRead }: { homeFile: boolean; hom
   }
 }
 
-/* Answers each image upload's post with a stored file, at once, or with
-   `hold` only once release() lets it, and answers the upload's writes as
-   the server does. */
-function stubUploads({ hold }: { hold: boolean }) {
-  let release = () => {}
-  const answer = { ok: true, status: 200, json: async () => ({ storageId: 'st-1' }) }
-  const posted = hold
-    ? new Promise((resolve) => {
-        release = () => resolve(answer)
-      })
-    : Promise.resolve(answer)
-  const fetch = vi.fn(() => posted)
-  vi.stubGlobal('fetch', fetch)
+const GUEST_TICKET = 'fa000000-0000-4000-8000-000000000002'
+
+function stubUploads(attachReady = Promise.resolve()) {
+  vi.stubGlobal('fetch', async () => Response.json({ storageId: 'st-1' }))
   network.query.mockImplementation((ref) =>
     Promise.resolve(
       getFunctionName(ref) === 'files:mintUrls' ? { attachments: {}, avatars: {} } : null,
     ),
   )
-  network.mutation.mockImplementation((ref, args) => {
+  network.mutation.mockImplementation(async (ref, args) => {
     const name = getFunctionName(ref)
-    if (name === 'files:uploadUrl') return Promise.resolve('https://convex.example/upload')
-    if (name !== 'files:attach') return Promise.resolve(null)
-    return Promise.resolve({
+    if (name === 'files:uploadUrl')
+      return `https://api.example.test/attachment-uploads/${GUEST_TICKET}?e=1&m=me-guest&t=token`
+    if (name !== 'files:attach') return null
+    await attachReady
+    return {
       attachment: {
         id: args.id,
         issue_id: args.issue_id,
@@ -594,9 +587,8 @@ function stubUploads({ hold }: { hold: boolean }) {
         inline: true,
         created_at: AT,
       },
-    })
+    }
   })
-  return { posts: () => fetch.mock.calls.length, release: () => act(async () => release()) }
 }
 
 /* Opens the description editor of the task the Inbox pane shows and
@@ -722,7 +714,7 @@ describe("an Inbox row of another organization's task with the home task's id", 
     expect(title()).toBe('Calibrate the guest rig twice')
     // an image pasted into its description uploads to that organization's
     // task too
-    stubUploads({ hold: false })
+    stubUploads()
     await pasteImage()
     await waitFor(() => sentArgs('files:attach').length === 1, "the image's attach")
     expect(sentArgs('files:uploadUrl')).toEqual([
@@ -733,7 +725,7 @@ describe("an Inbox row of another organization's task with the home task's id", 
     ])
   })
 
-  it('removes an image of that task whose draft was discarded in that organization, though the pane moved to the home task before it uploaded', async () => {
+  it('removes a discarded image in the guest organization when registration succeeds after switching to the home task', async () => {
     const { store, home, rowOpen, title } = await twoOrganizations({
       homeFile: true,
       homeRead: true,
@@ -741,11 +733,14 @@ describe("an Inbox row of another organization's task with the home task's id", 
     const guestRow = await rowOpen(GUEST)
     await act(async () => guestRow.click())
     await waitFor(() => title() === 'Calibrate the guest rig', "the guest task's title")
-    // an image pasted into its description uploads, and the person
-    // discards the draft and opens the home task's row before it finished
-    const upload = stubUploads({ hold: true })
+    let finishAttach!: () => void
+    const attachReady = new Promise<void>((resolve) => {
+      finishAttach = resolve
+    })
+    stubUploads(attachReady)
     await pasteImage()
-    await waitFor(() => upload.posts() === 1, "the image's post")
+    const attach = await waitFor(() => sentArgs('files:attach')[0], "the image's attach")
+    expect(attach).toMatchObject({ org_id: GUEST, issue_id: SOAK, id: GUEST_TICKET })
     const discard = await waitFor(
       () =>
         [...document.querySelectorAll('.inbox-detail-frame button')].find(
@@ -758,12 +753,9 @@ describe("an Inbox row of another organization's task with the home task's id", 
     await act(async () => homeRow.click())
     await waitFor(() => title() === 'Run the soak test', "the home task's title")
     await waitFor(() => store.P.detail?.org !== GUEST, 'the store on the home task')
-    // the upload finishes in that organization's task, which no text holds,
-    // so its file goes again, in that organization, never the home task's
-    await upload.release()
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    await act(async () => finishAttach())
     await waitFor(() => sentArgs('files:removeAttachment').length === 1, "the image's removal")
-    const [attach] = sentArgs('files:attach')
-    expect(attach).toEqual(expect.objectContaining({ org_id: GUEST, issue_id: SOAK }))
     expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: GUEST, id: attach.id }])
   })
 })

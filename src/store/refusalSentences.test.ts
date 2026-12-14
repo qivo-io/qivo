@@ -181,6 +181,8 @@ describe('refusal sentences in restore and upload toasts', () => {
     'The upload did not finish. Check your connection and try again, or send a smaller file.'
   const BUDGET =
     'the demo stores at most 5 MiB of files in total, and 0.4 MiB of it is free. Remove a file, a picture or your background, or delete items for good in Settings → Projects → Deleted items, then try again.'
+  const ticket = '0b7d6f4e-1c2a-4d3b-9e8f-7a6b5c4d3e2f'
+  const ticketUrl = `https://api.example.test/attachment-uploads/${ticket}?e=1&m=me&t=token`
 
   it("quotes the demo budget's and the upload cap's sentences in full, capitalized, naming the file", async () => {
     for (const message of [BUDGET, LIMITS.uploadsInProgress.refusal]) {
@@ -225,7 +227,6 @@ describe('refusal sentences in restore and upload toasts', () => {
   })
 
   it("attaches a file under its upload ticket's id, and under an id of its own in the demo", async () => {
-    const ticket = '0b7d6f4e-1c2a-4d3b-9e8f-7a6b5c4d3e2f'
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json({ storageId: 'stored-1' })),
@@ -243,8 +244,7 @@ describe('refusal sentences in restore and upload toasts', () => {
           created_at: NOW,
         },
       })
-    answers['files:uploadUrl'] = () =>
-      Promise.resolve(`https://api.example.test/attachment-uploads/${ticket}?e=1&m=me&t=token`)
+    answers['files:uploadUrl'] = async () => ticketUrl
     expect(await P.addAttachment('task-1', file())).toBe(ticket)
     expect(sentWith('files:attach')).toMatchObject({ id: ticket, storage_id: 'stored-1' })
     // a demo reservation is no ticket
@@ -313,10 +313,10 @@ describe('refusal sentences in restore and upload toasts', () => {
         throw new TypeError('Failed to fetch')
       }),
     )
-    answers['files:uploadUrl'] = () =>
-      Promise.resolve('https://api.example.test/attachment-uploads/ticket-1?e=1&m=me&t=token')
+    answers['files:uploadUrl'] = async () => ticketUrl
     expect(await P.addAttachment('task-1', file())).toBeNull()
     expect(sentWith('files:cancelDemoUpload')).toBeUndefined()
+    expect(sentWith('files:cancelAttachmentUpload')).toBeUndefined()
   })
 
   it("says the upload did not finish without waiting for the demo cancel's answer", async () => {
@@ -353,6 +353,142 @@ describe('refusal sentences in restore and upload toasts', () => {
     // the picture control stops waiting at once too
     expect(await soon(P.setAvatar(snap.profiles[0].id, picture, null))).toBe(LOST)
     expect(sentWith('files:cancelDemoUpload')).toEqual({ id: 'reservation-2' })
+  })
+
+  describe('a discarded description image', () => {
+    const image = new File(['image'], 'photo.webp', { type: 'image/webp' })
+    const upload = (signal: AbortSignal) =>
+      P.addAttachment('task-1', image, { inline: true, signal })
+    const ticketArgs = () => ({ org_id: snap.orgs[0].id, issue_id: 'task-1', id: ticket })
+    const reservations = [
+      {
+        kind: 'demo reservation',
+        url: 'https://demo.example.test/demo-uploads/reservation-1',
+        cancel: 'files:cancelDemoUpload',
+        args: () => ({ id: 'reservation-1' }),
+      },
+      {
+        kind: 'upload ticket',
+        url: ticketUrl,
+        cancel: 'files:cancelAttachmentUpload',
+        args: ticketArgs,
+      },
+    ]
+
+    it('requests no upload URL for canceled images, even while preparing the file', async () => {
+      const controller = new AbortController()
+      answers['files:uploadUrl'] = refuse('rule', BUDGET)
+      const preparing = upload(controller.signal)
+      controller.abort()
+      expect(await preparing).toBeNull()
+      expect(await upload(controller.signal)).toBeNull()
+      expect(sentWith('files:uploadUrl')).toBeUndefined()
+      expect(showToast).not.toHaveBeenCalled()
+    })
+
+    it.each(reservations)(
+      'releases a late $kind without sending the file or waiting for cleanup',
+      async ({ url, cancel, args }) => {
+        const controller = new AbortController()
+        answers['files:uploadUrl'] = async () => {
+          controller.abort()
+          return url
+        }
+        answers[cancel] = () => new Promise(() => {})
+        const post = vi.fn(async () => Response.json({ error: BUDGET }, { status: 400 }))
+        vi.stubGlobal('fetch', post)
+        expect(await upload(controller.signal)).toBeNull()
+        expect(post).not.toHaveBeenCalled()
+        expect(sentWith(cancel)).toEqual(args())
+        expect(showToast).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each(reservations)(
+      'silently aborts the POST and tries to release the $kind even if cleanup fails',
+      async ({ url, cancel, args }) => {
+        const controller = new AbortController()
+        answers['files:uploadUrl'] = async () => url
+        answers[cancel] = refuse('forbidden', 'no write access to this project')
+        const post = vi.fn(async (_url: string, init: RequestInit) => {
+          controller.abort()
+          init.signal?.throwIfAborted()
+          return Response.json({ storageId: 'stored-1' })
+        })
+        vi.stubGlobal('fetch', post)
+        expect(await upload(controller.signal)).toBeNull()
+        expect(post).toHaveBeenCalledExactlyOnceWith(
+          url,
+          expect.objectContaining({ body: image, signal: controller.signal }),
+        )
+        expect(sentWith(cancel)).toEqual(args())
+        expect(sentWith('files:attach')).toBeUndefined()
+        expect(showToast).not.toHaveBeenCalled()
+      },
+    )
+
+    it('releases the ticket when bytes finish uploading after cancellation', async () => {
+      const controller = new AbortController()
+      answers['files:uploadUrl'] = async () => ticketUrl
+      const post = vi.fn(async () => {
+        controller.abort()
+        return Response.json({ storageId: 'stored-1' })
+      })
+      vi.stubGlobal('fetch', post)
+      expect(await upload(controller.signal)).toBeNull()
+      expect(post).toHaveBeenCalledOnce()
+      expect(sentWith('files:cancelAttachmentUpload')).toEqual(ticketArgs())
+      expect(sentWith('files:attach')).toBeUndefined()
+      expect(showToast).not.toHaveBeenCalled()
+    })
+
+    it('returns a late attachment id for cleanup and stays silent on a late refusal', async () => {
+      answers['files:uploadUrl'] = async () => ticketUrl
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json({ storageId: 'stored-1' })),
+      )
+      const accepted = new AbortController()
+      answers['files:attach'] = async ({ id }) => {
+        accepted.abort()
+        return { attachment: { id } }
+      }
+      expect(await upload(accepted.signal)).toBe(ticket)
+      expect(sentWith('files:attach')).toMatchObject({ id: ticket, inline: true })
+
+      const refused = new AbortController()
+      answers['files:attach'] = async () => {
+        refused.abort()
+        return { refused: { code: 'rule', message: 'a file must be smaller' } }
+      }
+      expect(await upload(refused.signal)).toBeNull()
+      expect(sentWith('files:cancelAttachmentUpload')).toBeUndefined()
+      expect(showToast).not.toHaveBeenCalled()
+    })
+
+    it('releases a ticket after a rejected attach only when the refusal is certain', async () => {
+      answers['files:uploadUrl'] = async () => ticketUrl
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json({ storageId: 'stored-1' })),
+      )
+      const lost = new AbortController()
+      answers['files:attach'] = async () => {
+        lost.abort()
+        throw new TypeError('Lost connection')
+      }
+      expect(await upload(lost.signal)).toBeNull()
+      expect(sentWith('files:cancelAttachmentUpload')).toBeUndefined()
+
+      const refused = new AbortController()
+      answers['files:attach'] = async () => {
+        refused.abort()
+        throw new ConvexError({ code: 'forbidden', message: 'no write access' })
+      }
+      expect(await upload(refused.signal)).toBeNull()
+      expect(sentWith('files:cancelAttachmentUpload')).toEqual(ticketArgs())
+      expect(showToast).not.toHaveBeenCalled()
+    })
   })
 
   it('declares a picture’s size and answers the sentence its upload URL refused', async () => {

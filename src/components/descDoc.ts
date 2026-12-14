@@ -143,13 +143,7 @@ export function astToDoc(blocks: MdBlock[]): PMNode {
 
 /* ---- doc → AST ----------------------------------------------------------- */
 
-const MARK_WRAP: Array<[string, 'bold' | 'italic' | 'underline' | 'strike']> = [
-  // inner → outer; matches the serializer's canonical nesting (link outermost)
-  ['strike', 'strike'],
-  ['underline', 'underline'],
-  ['italic', 'italic'],
-  ['bold', 'bold'],
-]
+const MARKS_INNER_TO_OUTER = ['strike', 'italic', 'bold'] as const
 
 function leafToInline(n: PMNode): MdInline | null {
   const marks = n.marks || []
@@ -172,7 +166,7 @@ function leafToInline(n: PMNode): MdInline | null {
   } else {
     return null // unknown inline node — nothing in the dialect to hold it
   }
-  for (const [pm, md] of MARK_WRAP) if (has(pm)) leaf = { t: md, children: [leaf] }
+  for (const t of MARKS_INNER_TO_OUTER) if (has(t)) leaf = { t, children: [leaf] }
   const link = marks.find((m) => m.type === 'link')
   if (link) leaf = { t: 'link', href: String(link.attrs?.href ?? ''), children: [leaf] }
   return leaf

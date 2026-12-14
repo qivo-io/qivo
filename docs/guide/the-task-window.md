@@ -33,7 +33,7 @@ Choose **Add a description…** on an empty task or the pencil beside
 **Description** to edit saved text. Descriptions and comments share the
 same formatting row. You can paste Markdown, use the buttons or type
 shortcuts for headings, lists, quotes and code. Formatting
-keys include Ctrl/Cmd+B/I/U/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
+keys include Ctrl/Cmd+B/I/E, Ctrl/Cmd+Shift+X and Ctrl/Cmd+K for links.
 Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph.
 
 Type a web address starting with `https://` or `http://` and press Space
@@ -43,25 +43,41 @@ outside the link. Qivo keeps paired parentheses and query parameters
 such as `?filter[status]=open` and `?q=*timeout*` in a typed address.
 Click a link while editing to open, edit or remove it.
 
-When you paste Markdown, Qivo keeps paths such as `/c++/ref` and
-`/c++20` intact. To underline a sentence that includes an address
-ending in `++`, you can make the destination explicit, as in
-`++See [C++](https://example.org/c++) for details++`.
-You can also underline words after an address.
-`https://example.org/ref++read this++` links to `https://example.org/ref`
-and underlines “read this”. Some text after `++` can look like part of
-the address. Leave a space before the underline, as in
-`https://example.org/ref ++API/SDK++`, or use an explicit link to keep
-the text next to it, as in `[Ref](https://example.org/ref)++API/SDK++`.
-In ordinary text, write `C\+\+` to keep both plus signs even when
-another pair follows in the same paragraph.
-Qivo reads `*timeout*` as italic text. To keep the asterisks in an
-address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
+When you type or paste text or web addresses, Qivo keeps `++` and `++++`
+as written. Saved text such as `++word++` shows all four plus signs.
+When you paste formatted text into a paragraph, Qivo keeps the words,
+backslashes and supported formatting. It drops underlining. To have
+Qivo read the text as Markdown, paste without formatting.
+
+In Markdown, `+ Item` starts a bulleted list. Outside code, `C\+\+` and
+`C\++` both display as `C++`. Use an explicit link to show where an
+address ends, as in `[Ref](https://example.org/ref)**new**`. Qivo reads
+`*timeout*` as italic text. To keep the asterisks in an address, paste
+a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
+
+To paste a line exactly as written, switch on inline code with Ctrl/Cmd+E.
+While the code button is active, even at the end of a word, Qivo uses
+the plain text from the clipboard and ignores a final line break. A
+pattern such as `.*C\+\+.*` keeps its asterisks and backslashes.
+One spreadsheet row keeps its tabs, even if the clipboard also includes
+an image of the row. If you select only inline code, even across line
+breaks or paragraphs, the pasted line keeps the formatting shared by
+the whole selection. A web address replaces the selected code.
+In ordinary text, paste a web address on its own to turn the selected
+words into a link. The whole address, including any final punctuation,
+becomes the destination. If you paste Markdown such as
+`https://a.io/c++20**Guide**`, the address and the bold word replace
+the selection.
 
 - Use **Insert → Insert table** or paste a table from a spreadsheet, a web
   page or Markdown. The first row contains the headings. Click a cell to
   see the **Table** menu for adding or deleting rows and columns. Scroll
   sideways inside a wide table. Cells support formatting, links and mentions.
+  When you select whole cells and paste a spreadsheet row, each value
+  goes into its own cell, even if a selected cell contains code. Paste a
+  single plain web address to fill every selected cell. Qivo keeps each
+  column's alignment when you paste a web address, a formatted link or
+  a spreadsheet row, even over selected headings.
 - Choose **Checklist** or paste a list using `- [ ]` and `- [x]`. If you can
   edit the text, ticking a box while reading saves the change immediately.
   While editing, ticks are part of the draft. A checklist does not change
@@ -83,13 +99,18 @@ address, paste a link such as `[Logs](https://logs.example/search?q=*timeout*)`.
   numbers. A list pasted as plain Markdown keeps its starting number.
 - If you select from the middle of one item to the middle of another
   and paste a different list, the two ends stay in separate items
-  with their original checkboxes. If you copy the selection and paste
-  it back in place, the list stays intact, even when the selection
-  extends into a neighboring paragraph.
+  with their original checkboxes. If you copy the selection in Qivo
+  and paste it back in place in the same editor, the list stays intact.
+  This also works if the selection starts in a code block, extends into
+  a neighboring paragraph or moves as you edit text above it. You can
+  still paste it back after undoing a cut or other edits to the selection,
+  or after inserting a numbered step earlier in the list.
 - If you paste a single line over parts of two list items, the line
   follows the first fragment and the second stays in its own item.
   The same applies when the selection spans a paragraph and a list
-  item. Each keeps its remaining text.
+  item. Each keeps its remaining text. For example, select from the end
+  of `401. Error` through the next paragraph, `: Unknown`. Pasting
+  `: Unknown` as plain text gives you one item, `401. Error: Unknown`.
 - When you paste a single line of plain text into a list item, Qivo
   ignores blank lines around it. Paste a list after the last word of
   an item to nest it. A heading, table, paragraph with line breaks or
@@ -136,11 +157,27 @@ organization the list can say **Showing the people found so far.**, and
 typing. Mentions in descriptions and comments notify other people in Inbox
 and make them follow the task.
 
-Paste or drag images into descriptions. Hover for Copy or Download, or
-double-click for full size. Inline images cannot be pasted across tasks.
+Paste or drag images into descriptions. While the images upload, the
+description blurs and shows **Uploading file**. Editing and **Save**
+are disabled until the last upload finishes or fails. You can still
+use the rest of the task window.
+
+Only images that upload successfully replace your selection. If all
+uploads fail, the description and its Undo and Redo history stay intact.
+Review the result and press **Save** to keep your changes.
+**Discard changes** cancels the upload and discards the entire description
+draft, including edits you made before adding the images.
+
+When you save a description with new images, wait for the save to finish
+before opening the description in a separate window. Other views show the
+last saved version until then. If the save fails, you can retry in the
+original editor.
+
+Hover over an image for Copy or Download, or double-click for full size.
+Inline images cannot be pasted across tasks.
 Images load as you scroll near them, a few at a time, and show "Loading
 image…" in a box of their size until then.
-**Save / Discard** appears when the draft changes. Press **Save** to save.
+**Save** and **Discard changes** appear when the draft changes.
 Long drafts scroll between the formatting row and the save controls.
 When a phone has little vertical space, scroll the whole task window to
 move through **Details** and reach the save controls, even with the
@@ -194,8 +231,9 @@ the text stays for another try. A refused edit stays open with your text too.
 If you close the task while Qivo saves a comment and Qivo then refuses it,
 Qivo says the comment was discarded. Closing the task, or opening another task
 in its window, while a comment, a description edit or a title edit is still
-unsent asks first, and offers **Save** when it asks only about comments and the
-description ([App updates](./qivo-in-one-minute.md#app-updates)). With **Save**,
+unsent asks first. Qivo offers **Save** when it asks only about comments
+and the description and no description image is uploading
+([App updates](./qivo-in-one-minute.md#app-updates)). With **Save**,
 the text is saved before the task closes or the other task opens. If the comments cannot load, for example
 after you are signed out or lose access to the organization, the thread says
 so with **Retry** instead of looking empty, and the comments already on screen
@@ -333,13 +371,14 @@ a task can have. Remove one first.**,
 and the label picker only takes labels off. A file you drop or paste on a
 full task is refused before it uploads. Outside the private demo, one person
 can have at most 20 uploads in progress in an organization at once, in the
-app, over the REST API and over MCP together. An upload counts until its
-file is attached, and one never finished stops counting an hour after it
-started. Outside the private demo, a file must also arrive within 5
+app, over the REST API and over MCP together. An upload stops counting
+when the file is attached or Qivo receives a cancellation after you
+discard a description draft. Otherwise it stops counting an hour after
+it started. Outside the private demo, a file must also arrive within 5
 minutes, plus a second for every 32 KiB of it and at most 8 minutes, so a
 20 MiB file needs a connection of about 350 kbit/s. In the private demo a
-file must arrive within 30 seconds. When an upload does not finish, Qivo
-says so. Check your connection and try again, or attach a smaller file. A
+file must arrive within 30 seconds. If an upload fails, Qivo tells you.
+Check your connection and try again, or attach a smaller file. A
 link also needs room on the other task, so picking a task that has 100
 links is refused with a sentence that names it. The window counts only the links whose other task you can see, so
 Qivo can also refuse a link when you make it, naming the task that is full.

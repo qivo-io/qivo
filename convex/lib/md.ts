@@ -8,7 +8,7 @@ export type MdInline =
   | { t: 'text'; text: string }
   | { t: 'br' }
   | { t: 'code'; text: string }
-  | { t: 'bold' | 'italic' | 'strike' | 'underline'; children: MdInline[] }
+  | { t: 'bold' | 'italic' | 'strike'; children: MdInline[] }
   | { t: 'link'; href: string; children: MdInline[] }
   | { t: 'image'; alt: string; src: string }
   | { t: 'mention'; id: string; name: string }
@@ -47,43 +47,17 @@ const MARKS = [
   ['***', 'boldItalic'],
   ['**', 'bold'],
   ['~~', 'strike'],
-  ['++', 'underline'],
   ['*', 'italic'],
 ] as const
 
 /** A `[label](dest)` construct: its label, its trimmed destination and the
     index after its closing parenthesis. */
 type LinkLike = { label: string; dest: string; end: number }
+type LinkLabel = 'inline' | 'literal'
 
-/* The partner of each opening `open` in `src`: the index of the `close`
-   that brings its depth back to zero, or -1 when a line break or the end
-   comes first. A character after an odd run of backslashes is escaped and
-   counts for nothing, as a backslash escapes any character inside a link. */
-function partners(src: string, escaped: Uint8Array, open: string, close: string): Int32Array {
-  const partner = new Int32Array(src.length).fill(-1)
-  const stack: number[] = []
-  for (let p = 0; p < src.length; p++) {
-    if (escaped[p]) continue
-    const c = src[p]
-    if (c === '\n') stack.length = 0
-    else if (c === open) stack.push(p)
-    else if (c === close) {
-      const opener = stack.pop()
-      if (opener !== undefined) partner[opener] = p
-    }
-  }
-  return partner
-}
-
-/* Whether each character of `src` follows an odd run of backslashes. */
-function escapes(src: string): Uint8Array {
-  const escaped = new Uint8Array(src.length)
-  let run = 0
-  for (let p = 0; p < src.length; p++) {
-    escaped[p] = run % 2
-    run = src[p] === '\\' ? run + 1 : 0
-  }
-  return escaped
+function mentionId(m: LinkLike) {
+  const id = MENTION_DEST.exec(m.dest)?.[1]
+  return id && !/[\][]/.test(m.label) ? id.toLowerCase() : undefined
 }
 
 /** One text's links, code spans and mark closers, each read from a table
@@ -94,30 +68,54 @@ function escapes(src: string): Uint8Array {
     depth. Exported for src/lib/md.test.ts, which checks every answer
     against a scan ahead from the same index. */
 export class Scan {
-  private escaped?: Uint8Array
-  private brackets?: Int32Array
+  private brackets: Partial<Record<LinkLabel, Int32Array>> = {}
   private parens?: Int32Array
   private runEnd?: Int32Array
   private runClose?: Int32Array
   private closers = new Map<string, Int32Array>()
 
-  constructor(
-    readonly src: string,
-    private readonly inLabel = false,
-  ) {}
+  constructor(readonly src: string) {}
 
-  /** The `[label](dest)` whose opening bracket is at `at`, or null. Inside
-      it a backslash escapes any character and a line break ends it; the
-      brackets of the label and the parentheses of the destination nest.
-      `at` must be an unescaped bracket (one after an even run of
-      backslashes, if any), as every parse asks. */
-  link(at: number): LinkLike | null {
-    this.escaped ??= escapes(this.src)
-    this.brackets ??= partners(this.src, this.escaped, '[', ']')
-    const j = this.brackets[at]
+  /* The first unmatched closer from each index, or -1 at a line break
+     or the end. Working backwards lets a label skip a code span in one
+     step without hiding brackets from scans starting inside that span. */
+  private nextClose(kind: LinkLabel | 'destination'): Int32Array {
+    const { src } = this
+    const [open, close] = kind === 'destination' ? '()' : '[]'
+    const next = new Int32Array(src.length + 2).fill(-1)
+    let lineEnd = src.length
+    for (let i = src.length - 1; i >= 0; i--) {
+      const c = src[i]
+      if (c === '\n') lineEnd = i
+      else if (c === '\\') next[i] = next[i + 2]
+      else if (c === close) next[i] = i
+      else if (c === open) {
+        const nested = next[i + 1]
+        if (nested >= 0) next[i] = next[nested + 1]
+      } else if (kind === 'inline' && c === '`') {
+        const { runEnd, runClose } = this.codeTables()
+        const j = runClose[i]
+        next[i] = next[j >= 0 && j < lineEnd ? j + runEnd[i] - i : i + 1]
+      } else if (kind === 'inline' && (c === '!' || c === '@')) {
+        // At ! and @, step consults only literal labels, never this unfinished table.
+        next[i] = next[this.step(i)]
+      } else next[i] = next[i + 1]
+    }
+    return next
+  }
+
+  /** The `[label](dest)` whose opening bracket is at `at`, or null. A
+      backslash escapes any character and a line break ends it. Brackets
+      nest, skipping code, images and mentions in inline labels only.
+      Destination parentheses always nest. */
+  link(at: number, label: LinkLabel = 'inline'): LinkLike | null {
+    this.brackets[label] ??= this.nextClose(label)
+    const j = this.brackets[label][at + 1]
+    // A code span or a nested image can hide the label's only closing bracket.
+    if (j < 0 && label === 'inline') return this.link(at, 'literal')
     if (j < 0 || this.src[j + 1] !== '(') return null
-    this.parens ??= partners(this.src, this.escaped, '(', ')')
-    const k = this.parens[j + 1]
+    this.parens ??= this.nextClose('destination')
+    const k = this.parens[j + 2]
     if (k < 0) return null
     return { label: this.src.slice(at + 1, j), dest: this.src.slice(j + 2, k).trim(), end: k + 1 }
   }
@@ -172,9 +170,6 @@ export class Scan {
     return [content, j + n]
   }
 
-  /* Where the closer search (close) moves on from `i`: past an escape, a
-     code span or backtick run, or a link or image, else to the next
-     character. */
   private step(i: number): number {
     const { src } = this
     const c = src[i]
@@ -183,50 +178,27 @@ export class Scan {
       const { runEnd, runClose } = this.codeTables()
       return runClose[i] < 0 ? runEnd[i] : runClose[i] + runEnd[i] - i
     }
-    if (c === '[' || (c === '!' && src[i + 1] === '[')) {
-      const m = this.link(c === '[' ? i : i + 1)
-      if (m) return m.end
+    if (c === '[' || ((c === '!' || c === '@') && src[i + 1] === '[')) {
+      const m = c === '[' ? this.link(i) : this.link(i + 1, 'literal')
+      if (m && (c !== '@' || mentionId(m))) return m.end
     }
     return i + 1
   }
 
-  addressBeforeUnderline(from: number): number {
-    return this.inLabel ? -1 : this.find(from, '++', 'address')
-  }
-
-  /** The first `marker` from `from`, skipping backslash escapes, complete
-      code spans, and link/image constructs — the same atoms the main scan
-      consumes — so a delimiter inside them ("**a\***", "**`a**b`**") never
-      closes an outer mark. Returns -1 when no closer exists. */
-  close(from: number, marker: string, skipCpp = false): number {
-    return this.find(from, marker, skipCpp ? 'skipCpp' : 'close')
-  }
-
-  private find(from: number, marker: string, mode: 'close' | 'skipCpp' | 'address') {
-    const underline = marker === '++' && !this.inLabel
-    const key = mode === 'close' ? marker : mode
-    let known = this.closers.get(key)
+  /** The first `marker` from `from`, skipping escapes, code, links, images
+      and mentions so a delimiter inside them never closes an outer mark.
+      Returns -1 when no closer exists. */
+  close(from: number, marker: string): number {
+    let known = this.closers.get(marker)
     if (known === undefined) {
       // -2: not known yet; the end of the text has no closer
       known = new Int32Array(this.src.length + 1).fill(-2)
       known[this.src.length] = -1
-      this.closers.set(key, known)
+      this.closers.set(marker, known)
     }
     const path: number[] = []
     let i = from
     while (known[i] === -2) {
-      if (underline && this.src[i] === 'h') {
-        const url = autoLinkAt(this.src, i, this, true)
-        if (url) {
-          if (mode === 'address') {
-            known[i] = i
-            break
-          }
-          path.push(i)
-          i += url.length
-          continue
-        }
-      }
       if (marker === '</summary>' && this.src[i] === '<') {
         const tag = this.src.slice(i, i + marker.length).toLowerCase()
         if (tag.startsWith('<details>') || tag === '</details>') {
@@ -237,8 +209,8 @@ export class Scan {
           known[i] = i
           break
         }
-      } else if (this.src.startsWith(marker, i) && (mode === 'close' || !cppName(this.src, i))) {
-        known[i] = mode === 'address' ? -1 : i
+      } else if (this.src.startsWith(marker, i)) {
+        known[i] = i
         break
       }
       path.push(i)
@@ -249,97 +221,22 @@ export class Scan {
   }
 }
 
-const CPP_NAME = /(?<=\b(?:[cg]|lib(?:std)?c))\+\+/iy
-const CPP_CONTINUATION = /[\d-]|abi\b/iy
-
-function cppName(src: string, at: number) {
-  CPP_NAME.lastIndex = at
-  return CPP_NAME.test(src)
-}
-
-function cppSuffix(src: string, at: number, closer?: number) {
-  if (!cppName(src, at)) return false
-  CPP_CONTINUATION.lastIndex = at + 2
-  return (
-    CPP_CONTINUATION.test(src) ||
-    (closer !== undefined && (!/\p{L}/u.test(src[at + 2]) || cppName(src, closer)))
-  )
-}
-
-function pairedClose(tables: Scan, from: number, marker: string) {
-  const end = tables.close(from, marker)
-  return end > from && !/\s/.test(tables.src[from]) && !/\s/.test(tables.src[end - 1]) ? end : -1
-}
-
-function underlineClose(tables: Scan, at: number, end: number) {
-  const { src } = tables
-  if (!cppName(src, end) || cppName(src, at)) return end
-  const next = tables.close(end + 2, '++')
-  if (next < 0) return end
-  if (pairedClose(tables, next + 2, '++') >= 0) {
-    const address = tables.addressBeforeUnderline(at + 2)
-    if (address < 0 || address > end) return end
-  }
-  const later = tables.close(end + 2, '++', true)
-  return later >= 0 && !/\s/.test(src[later - 1]) && !/[\p{L}\p{N}]/u.test(src[later + 2] ?? '')
-    ? later
-    : end
-}
-
-function markAt(tables: Scan, at: number, inUrl = false) {
+function markAt(tables: Scan, at: number) {
   const { src } = tables
   for (const [marker, t] of MARKS) {
     if (!src.startsWith(marker, at)) continue
     const from = at + marker.length
     if (marker === '***' && src[from] === '*') continue
-    let end = pairedClose(tables, from, marker)
-    if (end < 0) continue
-    if (t === 'underline') end = underlineClose(tables, at, end)
-    const inner = src.slice(from, end)
-    if (t === 'underline' && cppSuffix(src, at, end) && /\s/.test(inner)) {
-      if (inUrl) continue
-      const address = tables.addressBeforeUnderline(from)
-      const continuedName = cppSuffix(src, at) || !/\s/.test(src[end + 2])
-      if (address >= 0 && (address < end || continuedName)) continue
-    }
-    return { t, inner, end: end + marker.length }
+    const end = tables.close(from, marker)
+    if (end <= from || /\s/.test(src[from]) || /\s/.test(src[end - 1])) continue
+    return { t, inner: src.slice(from, end), end: end + marker.length }
   }
   return null
 }
 
 const QUERY_BRACKETS = /\\?\[[^\s<>"'[\]()]*\]/y
-const URL_WORD = /[\p{L}\p{M}\p{N}_.%-]*/uy
-const QUERY_PARAMETER = /&[\w-]+=/y
 
-/* In a bare address, prefer path and query syntax to an underline.
-   For ++word++ prefer the second pair if it closes an existing mark
-   or starts a complete one. Otherwise ++word++ is itself the mark. */
-function underlineBoundary(tables: Scan, at: number, underlined: boolean) {
-  const { src } = tables
-  URL_WORD.lastIndex = at + 2
-  URL_WORD.test(src)
-  const next = URL_WORD.lastIndex
-  if (src.startsWith('++', next)) {
-    if (next === at + 2 || underlined || markAt(tables, next, true)) return false
-  } else {
-    QUERY_PARAMETER.lastIndex = next
-    if (/[=+]/.test(src[next]) || QUERY_PARAMETER.test(src)) return false
-    if (src[next] === '?' && next + 1 < src.length && !/\s/.test(src[next + 1])) return false
-    if (/[/#]/.test(src[next])) {
-      if (underlined || next === at + 2 || cppName(src, at)) return false
-      return /\s/.test(markAt(tables, at, true)?.inner ?? '')
-    }
-    if (underlined && cppSuffix(src, at)) return false
-  }
-  return underlined || !!markAt(tables, at, true)
-}
-
-export function autoLinkAt(
-  src: string,
-  start: number,
-  markdown?: Scan,
-  underlined = false,
-): string | null {
+export function autoLinkAt(src: string, start: number, markdown?: Scan): string | null {
   if (!src.startsWith('http://', start) && !src.startsWith('https://', start)) return null
   if (start > 0 && /\w/.test(src[start - 1])) return null
   let end = start
@@ -364,12 +261,6 @@ export function autoLinkAt(
     }
     if (markdown && c === '`' && markdown.code(i)[0] !== null) break
     if (markdown && '*~'.includes(c) && markAt(markdown, i)) break
-    if (markdown && src.startsWith('++', i)) {
-      if (underlineBoundary(markdown, i, underlined)) break
-      end = i + 2
-      i++
-      continue
-    }
     if (c === '(') depth++
     if (c === ')') {
       if (depth === 0) break
@@ -385,7 +276,7 @@ export const MAX_DEPTH = 12
 
 export function parseInline(src: string, depth = 0, inLabel = false): MdInline[] {
   if (depth > MAX_DEPTH) return src ? [{ t: 'text', text: src }] : []
-  const tables = new Scan(src, inLabel)
+  const tables = new Scan(src)
   const out: MdInline[] = []
   let text = ''
   const flush = () => {
@@ -418,7 +309,7 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
       }
     }
     if (ch === '!' && src[i + 1] === '[') {
-      const m = tables.link(i + 1)
+      const m = tables.link(i + 1, 'literal')
       if (m) {
         flush()
         out.push({ t: 'image', alt: m.label, src: m.dest })
@@ -427,13 +318,13 @@ export function parseInline(src: string, depth = 0, inLabel = false): MdInline[]
       }
     }
     if (ch === '@' && src[i + 1] === '[') {
-      const m = tables.link(i + 1)
-      const u = m && MENTION_DEST.exec(m.dest)
+      const m = tables.link(i + 1, 'literal')
+      const id = m && mentionId(m)
       // a non-user: dest (or a bracketed label) falls through: the "@"
       // stays text, the link parses
-      if (m && u && !/[\][]/.test(m.label)) {
+      if (m && id) {
         flush()
-        out.push({ t: 'mention', id: u[1].toLowerCase(), name: m.label })
+        out.push({ t: 'mention', id, name: m.label })
         i = m.end
         continue
       }

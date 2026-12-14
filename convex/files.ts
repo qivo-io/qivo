@@ -165,6 +165,29 @@ export const uploadUrl = orgMutation({
   },
 })
 
+export const cancelAttachmentUpload = orgMutation({
+  args: { issue_id: v.string(), id: v.string() },
+  handler: async (ctx, { issue_id, id }) => {
+    if (isDemoDeployment()) return null
+    const issue = await myIssue(ctx, issue_id)
+    await assertWritable(ctx, issue.project_id)
+    const ticket = await byId(ctx, 'attachment_uploads', id)
+    const now = Date.now()
+    if (
+      ticket === null ||
+      ticket.org_id !== issue.org_id ||
+      ticket.issue_id !== issue.id ||
+      ticket.profile_id !== ctx.me.id ||
+      ticket.expires_at <= now
+    )
+      return null
+    if (ticket.storage_id !== undefined)
+      await dropTicketFile(ctx, ticket.storage_id, await restoreState(ctx), now)
+    await ctx.db.delete(ticket._id)
+    return null
+  },
+})
+
 /* set_avatar's one sentence for absent AND invisible targets (0099:203, the
  * 0049 no-existence-oracle rule). authedMutation, not orgMutation: an admin
  * sets pictures for agents/unclaimed seats; the org resolves from the TARGET. */
@@ -256,11 +279,8 @@ export const attach = orgMutation({
   },
 })
 
-/* ------------------------------------------------------- removeAttachment
- * ia_delete (LAST 0018:38-40): any project member may delete ANY attachment
- * on the issue, not only their own. The row goes and its file is held for a
- * restore (model/fileHolds.ts), through model/attachments.ts
- * removeAttachmentCore, which REST and MCP run too. */
+/** Removes a file or a draft image. A delayed discard succeeds without
+ * removing an image the saved description names or keeps for Undo. */
 export const removeAttachment = orgMutation({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {

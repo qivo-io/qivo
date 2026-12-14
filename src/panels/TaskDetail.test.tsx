@@ -1218,22 +1218,19 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
 })
 
 describe('an image pasted into a description shown from its answer', { timeout: 30_000 }, () => {
-  const STILL_UPLOADING = 'An image is still uploading. The description saves once it has finished.'
   const image = () => new File(['png'], 'photo.png', { type: 'image/png' })
-  /* Pastes `file` into the description `editor`, as a person does. */
-  const paste = (editor: Awaited<ReturnType<typeof editorOf>>, file: File) =>
+  const paste = (editor: Awaited<ReturnType<typeof editorOf>>, ...files: File[]) =>
     act(async () => {
       editor.view.pasteHTML('', {
-        clipboardData: { files: [file], getData: () => '' },
+        clipboardData: { files, getData: () => '' },
         preventDefault: () => {},
       } as unknown as ClipboardEvent)
     })
-  /* Holds the upload's URL until `finish` or `fail` lets it go, and answers
-     its attach with the row the server stores and every other write with
-     null. `finish` answers the attachment's id. The image's address is
-     minted without one, so it shows as unavailable. */
+  /* Hold the URL until post, finish or fail. Only finish answers the attach,
+     so a discard after post can race a server that already has the file. */
   function holdUpload() {
     const upload: { resolve?: (url: string) => void; reject?: (error: unknown) => void } = {}
+    let attach: (() => void) | undefined
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ storageId: 'st-1' }) })),
@@ -1248,17 +1245,20 @@ describe('an image pasted into a description shown from its answer', { timeout: 
       if (name === 'files:uploadUrl')
         return new Promise((resolve, reject) => Object.assign(upload, { resolve, reject }))
       if (name === 'files:attach')
-        return Promise.resolve({
-          attachment: {
-            id: args.id,
-            issue_id: args.issue_id,
-            name: args.name,
-            mime: args.mime,
-            size_bytes: 3,
-            storage_id: 'st-1',
-            inline: true,
-            created_at: AT,
-          },
+        return new Promise((resolve) => {
+          attach = () =>
+            resolve({
+              attachment: {
+                id: args.id,
+                issue_id: args.issue_id,
+                name: args.name,
+                mime: args.mime,
+                size_bytes: 3,
+                storage_id: 'st-1',
+                inline: true,
+                created_at: AT,
+              },
+            })
         })
       return Promise.resolve(null)
     })
@@ -1271,18 +1271,23 @@ describe('an image pasted into a description shown from its answer', { timeout: 
         step()
         await new Promise((resolve) => setTimeout(resolve, 0))
       })
+    const post = async () => {
+      await asked()
+      await settle(() => upload.resolve?.('https://convex.example/upload'))
+    }
     return {
       asked,
+      post,
       finish: async () => {
-        await asked()
-        await settle(() => upload.resolve?.('https://convex.example/upload'))
-        const attach = await vi.waitFor(() => {
-          const found = sentArgs('files:attach').at(-1)
-          if (!found) throw new Error('the upload did not attach')
-          return found
+        if (!attach) await post()
+        const reply = await vi.waitFor(() => {
+          if (!attach) throw new Error('the upload did not attach')
+          return attach
         })
-        await settle(() => {})
-        return String(attach.id)
+        const id = String(sentArgs('files:attach').at(-1)?.id)
+        attach = undefined
+        await settle(reply)
+        return id
       },
       fail: async () => {
         await asked()
@@ -1300,6 +1305,438 @@ describe('an image pasted into a description shown from its answer', { timeout: 
   const holdsImage = (text: string | undefined, attId: string) =>
     !!text?.includes(`(att:${attId})`) && text.includes('Twice.') && !text.includes('uploading:')
 
+  const uploadStatus = () => document.querySelector('[data-task-description] [role="status"]')
+
+  function expectUploading() {
+    expect(uploadStatus()?.textContent).toBe('Uploading file')
+    expect(buttonNamed('Save')?.disabled).toBe(true)
+    expect(buttonNamed('Discard changes')?.disabled).toBe(false)
+  }
+
+  async function pasteOverDraft() {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () =>
+      description.chain().focus('end').insertContent(' Twice.').selectAll().run(),
+    )
+    await paste(description, image(), image())
+    await upload.asked()
+    return upload
+  }
+
+  it('saves the selected draft intact when every replacement image fails', async () => {
+    const upload = await pasteOverDraft()
+    expectUploading()
+    await click(buttonNamed('Save'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    expect(descriptions()).toEqual([])
+    await upload.fail()
+    expect(descriptions()).toEqual([])
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual(['Measure the gain at **three** heights. Twice.'])
+    expect(uploadStatus()).toBeNull()
+  })
+
+  it('saves the entire code block when an image fails at a caret inside it', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () =>
+      description.chain().setContent('<pre><code>gain = 3</code></pre>').setTextSelection(5).run(),
+    )
+    await paste(description, image())
+    await upload.asked()
+    expectUploading()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    expect(descriptions()).toEqual([])
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([['```', 'gain = 3', '```'].join('\n')])
+  })
+
+  it('keeps the caret and both Undo and Redo when every image fails', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
+    await act(async () => description.commands.insertContentAt(1, 'First, '))
+    await act(async () => description.commands.undo())
+    await act(async () => description.commands.setTextSelection(7))
+    await paste(description, image(), image())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    await upload.fail()
+    expect(description.state.selection).toMatchObject({ from: 7, to: 7 })
+    await act(async () => description.commands.undo())
+    expect(description.getText()).toBe('Measure the gain at three heights.')
+    await act(async () => description.commands.redo())
+    expect(description.getText()).toBe('Measure the gain at three heights. Twice.')
+    await act(async () => description.commands.redo())
+    expect(description.getText()).toBe('First, Measure the gain at three heights. Twice.')
+  })
+
+  it('undoes typing after a paste separately from all the successful images in order', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(AT))
+    await paste(description, image(), image(), image())
+    const first = await upload.finish()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(3))
+    const last = await upload.finish()
+    await act(async () => description.commands.insertContent(' Again.'))
+    now.mockRestore()
+    await act(async () => description.commands.undo())
+    await click(buttonNamed('Save'))
+    const draft = 'Measure the gain at **three** heights. Twice.'
+    expect(descriptions()).toEqual([`${draft}![photo.png](att:${first})![photo.png](att:${last})`])
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.undo())
+    await click(buttonNamed('Save'))
+    expect(descriptions()[1]).toBe(draft)
+  })
+
+  it('keeps a failed replacement across checklist items out of Undo and Redo', async () => {
+    await load()
+    const task = far({ description: '- [x] Alpha\n- [ ] Beta' })
+    await openWindow(await noteTask(task))
+    await answer('taskWindow:task', okAnswer(task))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    const { view } = description
+    const [alpha, beta] = view.dom.querySelectorAll('li p')
+    const from = view.posAtDOM(alpha, 0) + 2
+    const to = view.posAtDOM(beta, 0) + 2
+    await act(async () => description.commands.setTextSelection({ from, to }))
+    await paste(description, image())
+    expectUploading()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await act(async () => description.commands.undo())
+    await act(async () => description.commands.redo())
+    expect(Array.from(view.dom.querySelectorAll('li p'), (p) => p.textContent)).toEqual([
+      'Alpha',
+      'Beta',
+    ])
+    expect(view.state.selection).toMatchObject({ from, to })
+    expect(document.querySelector('[data-task-description] .mdactions')?.textContent).toBe('Done')
+  })
+
+  it('replaces a selection only with successful images and undoes the replacement in one step', async () => {
+    const upload = await pasteOverDraft()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    expectUploading()
+    expect(descriptions()).toEqual([])
+    const id = await upload.finish()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([`![photo.png](att:${id})`])
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.undo())
+    await click(buttonNamed('Save'))
+    expect(descriptions()[1]).toBe('Measure the gain at **three** heights. Twice.')
+  })
+
+  it('saves an upload example in a code block without waiting for a file', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const description = await editorOf('Task description')
+    const example = '![preview](uploading:12345678)'
+    await act(async () => description.commands.setContent(`<pre><code>${example}</code></pre>`))
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([['```', example, '```'].join('\n')])
+    expect(sentArgs('files:uploadUrl')).toEqual([])
+  })
+
+  async function openInboxPane() {
+    await load()
+    const { IssueDetail } = await import('./IssueDetail')
+    const props = { issueId: await noteTask(far()), onOpen, onClose }
+    const render = (popOut: boolean) =>
+      act(async () =>
+        root.render(
+          <TooltipProvider>
+            <IssueDetail {...props} embedded />
+            {popOut && <IssueDetail {...props} holdThread />}
+          </TooltipProvider>,
+        ),
+      )
+    await render(false)
+    await answer('taskWindow:task', okAnswer(far()))
+    await click(document.querySelector('[data-desc-toggle]'))
+    return render
+  }
+
+  it('saves the Inbox pane’s image after closing the same task’s pop-out editor', async () => {
+    const render = await openInboxPane()
+    const description = await editorOf('Task description')
+    await render(true)
+    await click(document.querySelector('[role="dialog"] [aria-label="Edit description"]'))
+    await click(buttonNamed('Done', document.querySelector('[role="dialog"]')!))
+    await render(false)
+    const upload = holdUpload()
+    await act(async () => description.commands.focus('end'))
+    await paste(description, image())
+    await upload.asked()
+    const id = await upload.finish()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([
+      `Measure the gain at **three** heights.![photo.png](att:${id})`,
+    ])
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    expect(uploadStatus()).toBeNull()
+  })
+
+  it('locks only the description until the last image settles and leaves focus in the comment', async () => {
+    await load()
+    const task = far({ description: '- [ ] Log' })
+    await openWindow(await noteTask(task))
+    await answer('taskWindow:task', okAnswer(task))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    const text = description.view.dom
+    const bold = document.querySelector<HTMLButtonElement>(
+      '[data-task-description] button[aria-label^="Bold"]',
+    )!
+    await act(async () => {
+      description.commands.focus('end')
+      description.view.focus()
+    })
+    await paste(description, image(), image())
+    await upload.asked()
+    expectUploading()
+    expect(document.activeElement).toBe(uploadStatus())
+    expect(text.getAttribute('contenteditable')).toBe('false')
+    expect(bold.disabled).toBe(true)
+    await click(text.querySelector('input[type="checkbox"]'))
+    await paste(description, image())
+    await act(async () =>
+      description.view.pasteText('Replacement', new Event('paste') as ClipboardEvent),
+    )
+    const id = await upload.finish()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    expectUploading()
+    expect(text.getAttribute('contenteditable')).toBe('false')
+    const composer = await editorOf('Leave a comment')
+    await act(async () => {
+      composer.view.focus()
+      composer.view.pasteText('Check again.', new Event('paste') as ClipboardEvent)
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await upload.fail()
+    expect(uploadStatus()).toBeNull()
+    expect(text.getAttribute('contenteditable')).toBe('true')
+    expect(bold.disabled).toBe(false)
+    expect(document.activeElement).toBe(composer.view.dom)
+    expect(composer.getText()).toBe('Check again.')
+    await click(buttonNamed('Save', document.querySelector('[data-task-description]')!))
+    expect(descriptions()).toEqual([`- [ ] Log![photo.png](att:${id})`])
+  })
+
+  it('saves the draft and the next image when preparing the first image fails', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
+    const broken = image()
+    vi.spyOn(broken, 'size', 'get').mockImplementation(() => {
+      throw new DOMException('Cannot read this file', 'NotReadableError')
+    })
+    await paste(description, broken, image())
+    await upload.asked()
+    expectUploading()
+    expect(descriptions()).toEqual([])
+    const id = await upload.finish()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([
+      `Measure the gain at **three** heights. Twice.![photo.png](att:${id})`,
+    ])
+    expect(uploadStatus()).toBeNull()
+  })
+
+  it('discards all edits, removes the first image, aborts the next and skips the rest', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
+    const queued = image()
+    const read = vi.spyOn(queued, 'size', 'get')
+    await paste(description, image(), image(), queued)
+    const first = await upload.finish()
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    vi.mocked(fetch).mockImplementationOnce(
+      (_url, init) =>
+        new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+        }),
+    )
+    await upload.post()
+    const posts = vi.mocked(fetch).mock.calls
+    const signal = posts[1][1]?.signal
+    await click(buttonNamed('Discard changes'))
+    expect(signal?.aborted).toBe(true)
+    expect(posts[0][1]?.signal).toBe(signal)
+    expect(read).not.toHaveBeenCalled()
+    expect(sentArgs('files:uploadUrl')).toHaveLength(2)
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id: first }])
+    expect(window.showToast).not.toHaveBeenCalled()
+    expect(descriptions()).toEqual([])
+    expect(uploadStatus()).toBeNull()
+    const reopened = await editorOf('Task description')
+    await act(async () => reopened.commands.redo())
+    expect(reopened.getText()).toBe('Measure the gain at three heights.')
+    expect(reopened.view.dom.querySelector('img, [data-att]')).toBeNull()
+  })
+
+  it('offers no Save on close and cancels a pending paste when the editor closes', async () => {
+    const upload = await pasteOverDraft()
+    const { currentQuestion, discardAndClose } = await import('../lib/discardQuestion')
+    await click(document.querySelector('[data-desc-popout]'))
+    const question = await vi.waitFor(() => {
+      const ask = currentQuestion()
+      if (!ask) throw new Error('Missing discard question')
+      return ask
+    })
+    expect(question.what).toEqual(['description'])
+    expect(question.saves).toBeNull()
+    await act(async () => discardAndClose(question))
+    await upload.post()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(sentArgs('files:uploadUrl')).toHaveLength(1)
+    expect(window.showToast).not.toHaveBeenCalled()
+    const reopened = await editorOf('Task description')
+    expect(reopened.getText()).toBe('Measure the gain at three heights.')
+  })
+
+  async function holdDescriptionSave() {
+    let reply!: (error?: Error) => void
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          reply = (error) => (error ? reject(error) : resolve(null))
+        }),
+    )
+    await click(buttonNamed('Save'))
+    return (error?: Error) => act(async () => reply(error))
+  }
+
+  it('keeps the image for retry when opening the description window during a refused save', async () => {
+    const { upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    await click(document.querySelector('[data-desc-popout]'))
+    const editor = await editorOf('Task description')
+    await act(async () => editor.chain().focus('end').insertContent(' Again.').run())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    await click(buttonNamed('Save'))
+    const text = `- Log![photo.png](att:${id})`
+    expect(descriptions()).toEqual([text, `${text} Again.`])
+    await click(document.querySelector('[data-desc-popout]'))
+    const saved = document.querySelector('[data-focus-window="Description"] [data-att]')
+    expect(saved?.getAttribute('data-att')).toBe(id)
+  })
+
+  it('shows the Inbox pane’s new image in a second task window only once saved', async () => {
+    const render = await openInboxPane()
+    const description = await editorOf('Task description')
+    const upload = holdUpload()
+    await act(async () => description.commands.focus('end'))
+    await paste(description, image())
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    await render(true)
+    const other = document.querySelector('[role="dialog"] [data-task-description]')!
+    expect(other.textContent).toContain('Measure the gain at three heights.')
+    expect(other.querySelector('[data-att]')).toBeNull()
+    const url = `https://files.test/files/${id}`
+    network.query.mockClear().mockResolvedValueOnce({
+      attachments: { [id]: { url, exp: Date.now() / 1000 + 600 } },
+      avatars: {},
+    })
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Cross-origin image'))
+    await reply()
+    const mints = network.query.mock.calls
+      .filter(([ref]) => getFunctionName(ref) === 'files:mintUrls')
+      .map(([, args]) => args)
+    expect(mints).toEqual([{ org_id: snap.orgs[0].id, attachment_ids: [id] }])
+    expect(other.querySelector('img')?.src).toBe(url)
+  })
+
+  it('can discard an upload started while the previous description save is pending', async () => {
+    await load()
+    await openWindow(await noteTask(far()))
+    await answer('taskWindow:task', okAnswer(far()))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => description.chain().focus('end').insertContent(' Twice.').run())
+    await paste(description, image())
+    const saved = await upload.finish()
+    const reply = await holdDescriptionSave()
+    await act(async () => description.commands.insertContent(' Then report.'))
+    await paste(description, image())
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    await click(buttonNamed('Discard changes'))
+    expect(uploadStatus()).toBeNull()
+    await upload.post()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await reply()
+    expect(descriptions()).toEqual([
+      `Measure the gain at **three** heights. Twice.![photo.png](att:${saved})`,
+    ])
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    const reopened = await editorOf('Task description')
+    expect(reopened.getText()).toBe('Measure the gain at three heights. Twice.')
+  })
+
+  it('keeps a new draft locked when an upload from the discarded draft finishes', async () => {
+    const { upload: old } = await pasteIntoList()
+    await old.post()
+    expect(sentArgs('files:attach')).toHaveLength(1)
+    await click(buttonNamed('Discard changes'))
+    const upload = holdUpload()
+    const description = await editorOf('Task description')
+    await act(async () => {
+      description.commands.focus('end')
+      description.view.focus()
+    })
+    await paste(description, image())
+    await upload.asked()
+    const discarded = await old.finish()
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id: discarded }])
+    expect(uploadStatus()?.textContent).toBe('Uploading file')
+    expect(description.view.dom.getAttribute('contenteditable')).toBe('false')
+    const id = await upload.finish()
+    expect(document.activeElement).toBe(description.view.dom)
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([`- Log![photo.png](att:${id})`])
+  })
+
   async function pasteIntoList() {
     await load()
     const task = { ...far(), description: '- Log' }
@@ -1312,6 +1749,113 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     await upload.asked()
     return { description, upload }
   }
+
+  const descriptionConflict = () =>
+    new ConvexError({
+      code: 'conflict',
+      reason: 'field_changed',
+      message: 'description of QN-40 changed since you read it',
+      changes: [{ record: 'task', id: FAR, field: 'description', by: 'leo', at: AT }],
+    })
+
+  async function refuseSaveOver(text: string) {
+    await answer('taskWindow:task', okAnswer(far({ description: text })))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    network.mutation.mockRejectedValueOnce(descriptionConflict())
+    await click(buttonNamed('Save'))
+  }
+
+  it('removes a refused image when a save conflict arrives after discarding the next upload', async () => {
+    const { description, upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    expect(descriptions()).toEqual([`- Log![photo.png](att:${id})`])
+    await paste(description, image())
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    await click(buttonNamed('Discard changes'))
+    await upload.post()
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    await answer('taskWindow:task', okAnswer(far({ description: 'Their log' })))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(descriptionConflict())
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id }])
+    expect((await editorOf('Task description')).getText()).toBe('Their log')
+  })
+
+  it('removes an image in its original organization when the save fails after the task window closes', async () => {
+    const { upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    await act(async () => root.render(<TooltipProvider>{null}</TooltipProvider>))
+    expect(open('taskWindow:task')).toEqual([])
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id }])
+  })
+
+  it('does not bring back a discarded draft when a pending save fails with the editor still open', async () => {
+    const { description, upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const reply = await holdDescriptionSave()
+    await paste(description, image())
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    const { currentQuestion, discardAndClose } = await import('../lib/discardQuestion')
+    await act(async () => {
+      uploadStatus()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    const question = await vi.waitFor(() => {
+      const ask = currentQuestion()
+      if (!ask) throw new Error('Missing discard question')
+      return ask
+    })
+    await act(async () => discardAndClose(question))
+    await upload.post()
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await reply(new ConvexError({ code: 'rule', message: 'Refused' }))
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id }])
+    expect(description.view.dom.querySelector('img, [data-att]')).toBeNull()
+    expect(description.view.dom.querySelector('li')?.textContent).toBe('Log')
+    expect(buttonNamed('Save')).toBeUndefined()
+  })
+
+  it('discards only the image no saved description took after a save conflict', async () => {
+    const { description, upload } = await pasteIntoList()
+    const saved = await upload.finish()
+    await paste(description, image())
+    await vi.waitFor(() => expect(sentArgs('files:uploadUrl')).toHaveLength(2))
+    const draft = await upload.finish()
+    await refuseSaveOver(`Their log ![photo.png](att:${saved})`)
+    expect(descriptions()).toEqual([`- Log![photo.png](att:${saved})![photo.png](att:${draft})`])
+    await answer('taskWindow:task', okAnswer(far({ description: 'Updated log' })))
+    await click(buttonNamed('Discard changes'))
+    expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id: draft }])
+  })
+
+  it('keeps a copied draft image through a save conflict, another refusal and a retry', async () => {
+    const { description, upload } = await pasteIntoList()
+    const id = await upload.finish()
+    const text = `- Log![photo.png](att:${id})`
+    await refuseSaveOver('Their log')
+    const copy = description.getHTML()
+    const pasteBack = () =>
+      act(async () => {
+        description.commands.selectAll()
+        description.view.pasteHTML(copy, new Event('paste') as ClipboardEvent)
+      })
+    await pasteBack()
+    network.mutation.mockRejectedValueOnce(new ConvexError({ code: 'rule', message: 'Refused' }))
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([text, text])
+    await pasteBack()
+    await click(buttonNamed('Save'))
+    expect(descriptions()).toEqual([text, text, text])
+    expect(sentArgs('issues:update')[2].expected).toEqual({
+      description: printOf(descriptionForm('Their log')),
+    })
+    expect(sentArgs('files:removeAttachment')).toEqual([])
+  })
 
   it('keeps the uploaded image when undoing a list conversion after saving and reopening', async () => {
     const { description, upload } = await pasteIntoList()
@@ -1338,17 +1882,21 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     expect(document.querySelector('[data-task-description] .mdactions')?.textContent).toBe('Done')
   })
 
-  it.each(['before replacement', 'after replacement', 'after reopening'])(
+  it.each(['before replacement', 'after replacement'])(
     'restores replaced text without a deleted image that finished uploading %s',
     async (when) => {
       const { description, upload } = await pasteIntoList()
       if (when === 'before replacement') await upload.finish()
       await act(async () => description.chain().toggleTaskList().setContent('Summary').run())
-      if (when === 'after replacement') await upload.finish()
+      if (when === 'after replacement') {
+        expectUploading()
+        await click(buttonNamed('Save'))
+        expect(descriptions()).toEqual([])
+        await upload.finish()
+      }
       await click(buttonNamed('Save'))
       expect(descriptions()).toEqual(['Summary'])
       const reopened = await editorOf('Task description')
-      if (when === 'after reopening') await upload.finish()
       expect(sentArgs('files:removeAttachment')).toEqual([
         { org_id: snap.orgs[0].id, id: sentArgs('files:attach')[0].id },
       ])
@@ -1358,7 +1906,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     },
   )
 
-  it('waits to save the image once and lets Undo remove later typing without undoing the upload', async () => {
+  it('requires Save after uploading and lets Undo remove later typing without undoing the upload', async () => {
     await load()
     await openWindow(await noteTask(far()))
     await answer('taskWindow:task', okAnswer(far()))
@@ -1368,10 +1916,17 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     await paste(description, image())
     await upload.asked()
     await act(async () => description.commands.insertContentAt(1, 'First, '))
+    await act(async () => {
+      uploadStatus()?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }),
+      )
+    })
     await click(buttonNamed('Save'))
-    expect(window.showToast).toHaveBeenCalledWith(STILL_UPLOADING, 'error')
+    expect(window.showToast).not.toHaveBeenCalled()
     expect(descriptions()).toEqual([])
     const attId = await upload.finish()
+    expect(descriptions()).toEqual([])
+    await click(buttonNamed('Save'))
     expect(descriptions()).toHaveLength(1)
     expect(holdsImage(descriptions()[0], attId)).toBe(true)
     expect(descriptions()[0]).toMatch(/^First, Measure/)
@@ -1389,7 +1944,8 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     const upload = holdUpload()
     const description = await editorOf('Task description')
     await paste(description, image())
-    await upload.asked()
+    await upload.post()
+    expect(sentArgs('files:attach')).toHaveLength(1)
     await click(buttonNamed('Discard changes'))
     await act(async () => root.render(<TooltipProvider>{null}</TooltipProvider>))
     expect(open('taskWindow:task')).toEqual([])
@@ -1398,7 +1954,7 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     expect(sentArgs('files:removeAttachment')).toEqual([{ org_id: snap.orgs[0].id, id: attId }])
   })
 
-  it('saves a waiting draft without the image when its upload fails', async () => {
+  it('keeps the draft for an explicit Save without the image when its upload fails', async () => {
     await load()
     await openWindow(await noteTask(far()))
     await answer('taskWindow:task', okAnswer(far()))
@@ -1411,6 +1967,8 @@ describe('an image pasted into a description shown from its answer', { timeout: 
     expect(descriptions()).toEqual([])
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await upload.fail()
+    expect(descriptions()).toEqual([])
+    await click(buttonNamed('Save'))
     expect(descriptions()).toHaveLength(1)
     expect(descriptions()[0]).toContain('Measure the gain at **three** heights. Twice.')
     expect(descriptions()[0]).not.toMatch(/uploading:|att:/)

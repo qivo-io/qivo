@@ -5,26 +5,19 @@
    ast up to the normalizations documented inline (whitespace at mark
    boundaries, hard breaks in single-line contexts, href encoding).
 
-   The WYSIWYG editor commits through this: TipTap doc → AST (adapter) →
-   astToMd → the existing updateIssue flow. Everything the store keys on —
-   the ![alt](att:<uuid>) / ![Uploading image…](uploading:<tag>) byte
-   patterns — is emitted byte-identically to the upload flow.
-
    Internally, inline trees flatten to a run of atoms (text / code / image /
    hard break), each carrying a link href (innermost link wins) and a
-   bold/italic/underline/strike bitmask. Marks are emitted per same-markset
-   group in a fixed nesting order (link > bold > italic > underline >
-   strike; code and images are self-delimiting leaves), never spanning a
-   markset change — abutting delimiter runs like `**a***b*` are exactly the
-   shapes the parser's greedy left-to-right scan reads back correctly.
+   bold/italic/strike bitmask. Marks are emitted per same-markset
+   group in a fixed nesting order (link > bold > italic > strike).
+   Closing and reopening marks at each change lets the parser's greedy
+   left-to-right scan read back adjacent runs like `**a***b*`.
    ========================================================================= */
 
-import { autoLinkAt, type MdBlock, type MdInline, type MdList, orderedListStart } from './md'
+import { type MdBlock, type MdInline, type MdList, orderedListStart } from './md'
 
 const BOLD = 1,
   ITALIC = 2,
-  UNDERLINE = 4,
-  STRIKE = 8
+  STRIKE = 4
 
 type Atom =
   | { k: 'text'; text: string; link: string | null; m: number }
@@ -62,9 +55,6 @@ function flatten(nodes: MdInline[], link: string | null, m: number, out: Atom[])
       case 'italic':
         flatten(n.children, link, m | ITALIC, out)
         break
-      case 'underline':
-        flatten(n.children, link, m | UNDERLINE, out)
-        break
       case 'strike':
         flatten(n.children, link, m | STRIKE, out)
         break
@@ -95,37 +85,8 @@ function mergeText(atoms: Atom[]): Atom[] {
   return out
 }
 
-function linkAddresses(atoms: Atom[]): Atom[] {
-  const out: Atom[] = []
-  for (const [i, a] of atoms.entries()) {
-    const next = atoms[i + 1]
-    const underlined = a.m & UNDERLINE
-    const before = next?.link === null && next.m & UNDERLINE
-    if (a.k !== 'text' || a.link !== null || !(underlined || before)) {
-      out.push(a)
-      continue
-    }
-    let start = 0
-    let at = underlined ? 0 : a.text.length
-    while (at > 0 && !/\s/.test(a.text[at - 1])) at--
-    for (; at < a.text.length; at++) {
-      const link = autoLinkAt(a.text, at)
-      if (!link) continue
-      if (at > start) out.push({ ...a, text: a.text.slice(start, at) })
-      out.push({ ...a, text: link, link })
-      start = at + link.length
-      at += link.length - 1
-    }
-    if (!start) out.push(a)
-    else if (start < a.text.length) out.push({ ...a, text: a.text.slice(start) })
-  }
-  return out
-}
-
-/** Peel whitespace and hard breaks off both ends of a marked group into
-    unmarked atoms: the parser rejects delimiter-hugging whitespace, so
-    bold/italic/underline/strike can never survive there. Link is kept —
-    `[ x](u)` is representable. */
+/** The parser rejects whitespace against a mark delimiter, but a link
+    label such as `[ x](u)` can keep it. */
 function trimGroup(group: Atom[], out: Atom[]) {
   while (group.length) {
     const a = group[0]
@@ -207,7 +168,7 @@ function canonicalAtoms(nodes: MdInline[], ctx: 'p' | 'quote' | 'line'): Atom[] 
         )
     })
   }
-  atoms = linkAddresses(mergeText(atoms))
+  atoms = mergeText(atoms)
   const trimmed: Atom[] = []
   let i = 0
   while (i < atoms.length) {
@@ -287,12 +248,8 @@ function escapeText(s: string, blockEsc: boolean, inLabel: boolean): string {
     const c = s[i]
     if (c === '\\' || c === '`' || c === '*' || c === '[') out += `\\${c}`
     else if (c === '<' && /^<\/?(?:details|summary)>/i.test(s.slice(i, i + 10))) out += '\\<'
-    // ~ and + only pair up: escape every char of a run except the last, and
-    // any at the end of the atom — the next emitted char can be a ~~/++
-    // delimiter it would otherwise fuse with (`~~a\~~~` closing strike on
-    // text ending in "~"); at an opener the extra char self-heals, since
-    // openers are exactly two chars and the third lands inside the span
-    else if ((c === '~' || c === '+') && (s[i + 1] === c || i === s.length - 1)) out += `\\${c}`
+    // A trailing tilde could join the closing ~~ of a strikethrough.
+    else if (c === '~' && (s[i + 1] === '~' || i === s.length - 1)) out += '\\~'
     else if (c === ']' && inLabel) out += `\\${c}`
     else out += c
   }
@@ -339,13 +296,8 @@ function emitAtoms(atoms: Atom[], para: boolean): string {
     let open = ''
     if (m & BOLD) open += '**'
     if (m & ITALIC) open += '*'
-    if (m & UNDERLINE) open += '++'
     if (m & STRIKE) open += '~~'
-    const close =
-      (m & STRIKE ? '~~' : '') +
-      (m & UNDERLINE ? '++' : '') +
-      (m & ITALIC ? '*' : '') +
-      (m & BOLD ? '**' : '')
+    const close = (m & STRIKE ? '~~' : '') + (m & ITALIC ? '*' : '') + (m & BOLD ? '**' : '')
     let inner = ''
     // text sits at a true line start only when no delimiter precedes it on
     // the line; a hard break inside a marked group starts a fresh line

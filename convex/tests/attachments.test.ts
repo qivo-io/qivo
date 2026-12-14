@@ -283,6 +283,38 @@ describe('app uploads on tickets', () => {
     }
   })
 
+  it("cancels only the writer's ticket for this task and keeps committed images", async () => {
+    const { t, fx, issue } = await setup()
+    await quietWatch(t)
+    const other = await plantIssue(t, { org_id: fx.org.id, project_id: fx.sub.id })
+    const user = as(t, fx.user)
+    const sid = await uploaded(t, fx, fx.user, issue, 8)
+    const [ticket] = await ticketRows(t)
+    const args = { org_id: fx.org.id, issue_id: issue.id, id: ticket.id }
+    const cancel = api.files.cancelAttachmentUpload
+    await expectRefusal(as(t, fx.viewer).mutation(cancel, args), 'forbidden')
+    await expectRefusal(
+      as(t, fx.otherAdmin).mutation(cancel, { ...args, org_id: fx.otherOrg.id }),
+      'not_found',
+    )
+    expect(await as(t, fx.admin).mutation(cancel, args)).toBeNull()
+    expect(await user.mutation(cancel, { ...args, issue_id: other.id })).toBeNull()
+    expect(await ticketRows(t)).toEqual([ticket])
+    expect(await fileState(t, sid)).toBe('kept')
+
+    expect(await user.mutation(cancel, args)).toBeNull()
+    expect(await user.mutation(cancel, args)).toBeNull()
+    expect(await ticketRows(t)).toEqual([])
+    expect(await fileState(t, sid)).toBe('gone')
+
+    const image = await uploaded(t, fx, fx.user, issue, 16)
+    const [{ id }] = await ticketRows(t)
+    const committed = await attach(t, fx, fx.user, issue, image, { id, inline: true })
+    expect(await user.mutation(cancel, { ...args, id })).toBeNull()
+    expect(await attach(t, fx, fx.user, issue, image, { id, inline: true })).toEqual(committed)
+    expect(await fileState(t, image)).toBe('kept')
+  })
+
   it('refuses a file no live ticket of the caller for the task stored, with one sentence', async () => {
     const { t, fx, issue } = await setup()
     const other = await plantIssue(t, { org_id: fx.org.id, project_id: fx.sub.id })
@@ -430,6 +462,25 @@ describe('uploads in progress', () => {
       size: 8,
       name: 'spec.pdf',
     })
+
+  it('releases a cancelled upload in progress and erases bytes that arrive later', async () => {
+    const { t, fx, issue } = await setup()
+    const url = await start(t, fx, fx.user, issue)
+    const [{ id }] = await ticketRows(t)
+    const attempt = { ticket: id, minter: fx.user.id, attempt: uuid() }
+    await t.mutation(internal.machine.uploads.begin, attempt)
+    await as(t, fx.user).mutation(api.files.cancelAttachmentUpload, {
+      org_id: fx.org.id,
+      issue_id: issue.id,
+      id,
+    })
+    expect(await ticketRows(t)).toEqual([])
+    const storage_id = await storeBlob(t, 8)
+    const kept = await t.mutation(internal.machine.uploads.finish, { ...attempt, storage_id })
+    expect(kept).toBe(false)
+    expect(await fileState(t, storage_id)).toBe('gone')
+    expect((await postTo(t, url, new Uint8Array(8))).status).toBe(404)
+  })
 
   it('refuses the 21st start until an attach spends a ticket or one expires', async () => {
     const { t, fx, issue } = await setup()
@@ -885,7 +936,7 @@ describe('files.removeAttachment', () => {
     return { t, fx, issue, sid, attId: result.attachment.id }
   }
 
-  it('any project member may delete any attachment (not uploader-only) — row, held bytes and verb', async () => {
+  it("lets a project member remove another person's file and holds its bytes", async () => {
     const { t, fx, sid, attId, issue } = await planted()
     // guest holds 'user' via the meta grant and did NOT upload this file
     await as(t, fx.guest).mutation(api.files.removeAttachment, { org_id: fx.org.id, id: attId })
@@ -909,6 +960,52 @@ describe('files.removeAttachment', () => {
     })
     const events = await activityFor(t, fx.org.id)
     expect(events[events.length - 1].verb).toBe('removed an image from')
+  })
+
+  const draft = async () => {
+    const { t, fx, issue } = await setup()
+    const org_id = fx.org.id
+    const editor = as(t, fx.admin)
+    const upload = async (name: string) => {
+      const sid = await storeBlob(t, 24, 'image/png')
+      const result = await attachAs(t, fx, fx.user, issue, sid, { name, inline: true })
+      if ('refused' in result) throw new Error(result.refused.message)
+      return result.attachment.id
+    }
+    const save = (description: string) =>
+      editor.mutation(api.issues.update, { org_id, id: issue.id, patch: { description } })
+    const discard = (id: string, by = fx.user) =>
+      as(t, by).mutation(api.files.removeAttachment, { org_id, id })
+    const available = async (...attachment_ids: string[]) => {
+      const urls = await editor.query(api.files.mintUrls, { org_id, attachment_ids })
+      return new Set(Object.keys(urls.attachments))
+    }
+    return { t, fx, upload, save, discard, available }
+  }
+
+  it('discards only images another editor has not saved in the description', async () => {
+    const { t, fx, upload, save, discard, available } = await draft()
+    const shown = await upload('plan.png')
+    const quoted = await upload('detail.png')
+    const unused = await upload('draft.png')
+    await save(`![Plan](att:${shown}) and \`ATT:${quoted.toUpperCase()}\``)
+    await expectRefusal(discard(shown, fx.viewer), 'forbidden')
+    for (const id of [shown, quoted, unused]) expect(await discard(id)).toBeNull()
+    expect(await available(shown, quoted, unused)).toEqual(new Set([shown, quoted]))
+    const events = await activityFor(t, fx.org.id)
+    const removed = events.filter((e) => e.verb === 'removed an image from')
+    expect(removed.map((e) => e.detail)).toEqual(['draft.png'])
+  })
+
+  it('lets another editor undo a saved image removal after a delayed discard', async () => {
+    const { upload, save, discard, available } = await draft()
+    const image = await upload('plan.png')
+    const plan = `See ![Plan](att:${image})`
+    await save(plan)
+    await save('Plan to follow')
+    expect(await discard(image)).toBeNull()
+    await save(plan)
+    expect(await available(image)).toEqual(new Set([image]))
   })
 
   it('viewer is refused, foreign org and missing ids read not_found', async () => {
