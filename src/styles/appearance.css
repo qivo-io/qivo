@@ -441,19 +441,31 @@ html[data-appearance] .planner-subproject > button {
    Keep the control fill under translucent hover states so the ground or
    photograph cannot show through. */
 
-html[data-appearance="dark"][data-background-state="ready"]:not([data-focus-modality="pointer"])
+html[data-appearance="dark"][data-background-state="ready"]
   :is(
     [data-slot="select-item"]:focus,
-    [data-slot="native-select"] option:focus,
+    [data-slot="native-select"] option:enabled:is(:focus, :hover),
     [data-slot="command-item"][data-selected="true"],
-    [data-project-picker]:has([data-project-picker-search]:focus) [data-active]
+    [data-project-picker]:has([data-project-picker-search]:focus) [data-active],
+    [data-project-picker-list] [data-active]:hover,
+    .mentionpop-row.active
   ) {
   box-shadow: inset 0 0 0 2px var(--primary);
+  &:where(html[data-focus-modality="pointer"] *, option:not(:focus)) {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
 }
 
 @media (hover: hover) {
   html[data-appearance="dark"]
-    :is(.directory-line, .directory-child, [data-message]:not([data-selected]), [data-related-task])
+    :is(
+      .directory-line,
+      .directory-child,
+      [data-project-row]:not([data-on]),
+      [data-subproject-row]:not([data-on]),
+      [data-message]:not([data-selected]),
+      [data-related-task]
+    )
     [data-variant="ghost"]:enabled:hover {
     border-color: var(--border-strong);
   }
