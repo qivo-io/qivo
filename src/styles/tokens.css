@@ -253,14 +253,9 @@
   }
 }
 
-/* Dark is the default theme, in neutral graphite: four fills about 1.08
-   apart (ground < panel and sheet < control < floating), and lines and
-   states as white ink at a fixed alpha, so hover, tracks, the lit chip and
-   hairlines lift the same step on every fill. Over a photograph the hover
-   and lit fills turn opaque (below). Primary, the semantic inks and the
-   shadows stay the bare :root values.
-   Operator Canvas previews, which always show a photo, share Dark's
-   blocks. */
+/* Dark uses four graphite fills about 1.08 apart (ground < panel and
+   sheet < control < floating). Operator Canvas previews always show
+   a photo and share Dark's palette. */
 :root[data-appearance="dark"],
 [data-canvas-preview] {
   --bg: #09090b;
@@ -277,10 +272,11 @@
   --surface-2: #212327;
   --popover: var(--surface-2);
   --image-control-bg: var(--surface-2);
-  /* hover < surface-3 < lit; --accent follows --hover. */
-  --hover: rgba(255, 255, 255, 0.07);
+  /* Opaque fills keep the contrast between hover and lit consistent
+     across surfaces and photographs. */
+  --hover: #2c2d32;
+  --lit: #333539;
   --surface-3: rgba(255, 255, 255, 0.1);
-  --lit: rgba(255, 255, 255, 0.12);
   --checkbox-bg: color-mix(in oklab, var(--input) 31%, transparent);
   /* The hairline (--border-ui, --input and the board rules follow) and a 3:1
      outline for fields, radios, month rules and the scroll thumb. */
@@ -332,12 +328,11 @@
   --roadmap-bar-late: #ff454b;
   --roadmap-due: #fff;
 
-  /* Component hooks (listed with Light's below). The checked theme card is
-     the hover ink over the opaque control fill, a quiet lift; the primary
-     rim and check already mark the choice. */
   --float-border: var(--border);
   --switch-off: rgba(230, 236, 244, 0.24);
-  --theme-choice-checked: linear-gradient(var(--hover), var(--hover)), var(--surface-1);
+  /* The primary rim and check already mark the chosen theme, so its
+     card uses the quieter hover fill. */
+  --theme-choice-checked: var(--hover);
 }
 
 /* Light is a complete palette, including semantic states and floating surfaces.
@@ -464,13 +459,10 @@
   --tooltip-material: var(--float-material);
 }
 /* Dark tints with a near-neutral graphite biased just cool enough to cancel
-   part of the photo's warm cast. Opaque hover and lit fills keep the
-   photograph from changing the contrast between the two states. */
+   part of the photo's warm cast. */
 :root[data-background-state="ready"][data-appearance="dark"],
 [data-canvas-preview] {
   --workspace-panel: color-mix(in srgb, #0e1015 90%, transparent);
-  --hover: #2c2d32;
-  --lit: #333539;
   /* Match a loose card over any photo. The 20% black frame transmits
      80% of the lane, so the subtask must transmit 62.5% to keep half
      the lane and contribute half of #1a1c1f with its 37.5% fill. */
