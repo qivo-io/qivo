@@ -46,14 +46,15 @@ function clickedCaret(event: React.MouseEvent<HTMLDivElement>, target: Element):
   const range = point ? null : document.caretRangeFromPoint?.(clientX, clientY)
   let hit = point?.offsetNode ?? range?.startContainer
   let within = point?.offset ?? range?.startOffset
-  const mention = target.closest('.mention')
-  if (mention) {
+  const hitElement = hit instanceof Element ? hit : hit?.parentElement
+  const mention = target.closest('.mention') ?? hitElement?.closest('.mention')
+  if (!target.hasChildNodes() && target.matches(TEXT_BLOCK)) {
+    hit = target
+    within = 0
+  } else if (mention) {
     const { left, width } = mention.getBoundingClientRect()
     hit = mention
     within = clientX < left + width / 2 ? 0 : 1
-  } else if (!target.hasChildNodes() && target.matches(TEXT_BLOCK)) {
-    hit = target
-    within = 0
   }
   if (!hit || within === undefined) return 'end'
   const element = (hit instanceof Element ? hit : hit.parentElement)?.closest(TEXT_BLOCK)

@@ -1435,7 +1435,8 @@ function revealTitleCaret(field: TitleEditor) {
 
 function restoreEditButton(button: React.RefObject<HTMLButtonElement | null>) {
   requestAnimationFrame(() => {
-    if (document.activeElement === document.body) restoreFocus(button.current)
+    if (document.activeElement === document.body)
+      button.current?.focus({ preventScroll: lastInputWasPointer() })
   })
 }
 

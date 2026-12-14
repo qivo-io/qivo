@@ -173,6 +173,19 @@ it('types beside a clicked mention and keeps the mention intact', async () => {
   expect(editorRef.current!.getText()).toBe(`Ask @[Mira](user:${person}), about the deadline`)
 })
 
+it('continues the line when clicking past a final mention', async () => {
+  const text = `Thanks @[Mira](user:${person})\n\nSee notes below.`
+  const editor = await editAt(text, 'p', (p) => [p.querySelector('.mention')!.lastChild!, 4])
+  await act(async () => typeText(editor, '!'))
+  expect(editorRef.current!.getText()).toBe(`Thanks @[Mira](user:${person})!\n\nSee notes below.`)
+})
+
+it('keeps the clicked paragraph after a space formatted as inline code', async () => {
+  const editor = await editAt('` `\n\nAlpha\n\nBeta', 'p:nth-child(2)', (p) => [p.firstChild!, 2])
+  await act(async () => typeText(editor, '-'))
+  expect(editorRef.current!.getText()).toBe('` `\n\nAl-pha\n\nBeta')
+})
+
 it('types on the clicked blank line between two lines of a quote', async () => {
   const editor = await editAt('> First\n>\n> Last', 'blockquote', (quote) => [quote, 2])
   await act(async () => typeText(editor, 'Middle'))

@@ -284,7 +284,9 @@ function caretPosition(doc: PMDocNode, caret: Exclude<MarkdownCaret, 'end'>): nu
       node.type.name === 'paragraph' &&
       (parent === doc || parent?.type.name === 'detailsContent') &&
       node.children.every((child) =>
-        child.isText ? !child.textContent.trim() : child.type.name === 'hardBreak',
+        child.isText
+          ? !child.textContent.trim() && !child.marks.some((mark) => mark.type.spec.code)
+          : child.type.name === 'hardBreak',
       )
     )
       return false
