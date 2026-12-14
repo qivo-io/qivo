@@ -256,9 +256,9 @@
 /* Dark is the default theme, in neutral graphite: four fills about 1.08
    apart (ground < panel and sheet < control < floating), and lines and
    states as white ink at a fixed alpha, so hover, tracks, the lit chip and
-   hairlines lift the same step on every fill. Over the photograph all but
-   the lit chip do too; it turns opaque there (below). Primary, the semantic
-   inks and the shadows stay the bare :root values.
+   hairlines lift the same step on every fill. Over a photograph the hover
+   and lit fills turn opaque (below). Primary, the semantic inks and the
+   shadows stay the bare :root values.
    Operator Canvas previews, which always show a photo, share Dark's
    blocks. */
 :root[data-appearance="dark"],
@@ -450,10 +450,9 @@
    palette's own fills: panels at 90% (each theme's tint follows), board
    cards at 50% of the control fill, windows at 95% of the sheet fill, and
    menus and tooltips at 95% of the floating fill, each blurring what lies
-   behind it by 20px. Controls stay opaque, and so does Dark's lit chip.
-   With No image,
-   or before one loads, every surface keeps its solid fill and nothing
-   blurs. appearance.css paints the layers. */
+   behind it by 20px. Controls stay opaque. With No image or before one
+   loads, every surface keeps its solid fill and nothing blurs.
+   appearance.css paints the layers. */
 :root[data-appearance][data-background-state="ready"],
 [data-canvas-preview] {
   --workspace-panel-blur: blur(20px);
@@ -465,12 +464,13 @@
   --tooltip-material: var(--float-material);
 }
 /* Dark tints with a near-neutral graphite biased just cool enough to cancel
-   part of the photo's warm cast. Its lit chip turns an opaque graphite: the
-   white ink took the photo's colour and varied in strength with it. */
+   part of the photo's warm cast. Opaque hover and lit fills keep the
+   photograph from changing the contrast between the two states. */
 :root[data-background-state="ready"][data-appearance="dark"],
 [data-canvas-preview] {
   --workspace-panel: color-mix(in srgb, #0e1015 90%, transparent);
-  --lit: #3a3c40;
+  --hover: #2c2d32;
+  --lit: #333539;
   /* Match a loose card over any photo. The 20% black frame transmits
      80% of the lane, so the subtask must transmit 62.5% to keep half
      the lane and contribute half of #1a1c1f with its 37.5% fill. */

@@ -2,10 +2,9 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 /* `data-on` is the one lit state for every control that reports "on" or
-   "current" (deviation #232): a raised --lit chip (a step above --surface-3
-   in every planner palette) with the card shadow and semibold text, and no
-   hairline of its own — a variant's rest border, if it has one, is all the
-   chip wears. It works on any variant, so a quiet toolbar toggle, a bordered
+   "current" (deviation #232). The raised --lit chip uses the card shadow
+   and semibold text. It keeps the variant's rest border, if any, without
+   adding a hairline. A quiet toolbar toggle, a bordered
    phone filter button and a sidebar row all light the same way. The `quiet`
    variant is a control that sits inside a panel or well: nothing at rest, a
    fill on hover, never a border. No variant underlines on hover (deviation
