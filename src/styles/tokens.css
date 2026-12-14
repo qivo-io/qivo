@@ -292,7 +292,8 @@
   --board-frame-fill: rgba(0, 0, 0, 0.2);
   /* A loose card is transparent on the lane's panel fill. */
   --board-subtask-fill: var(--workspace-panel);
-  --roadmap-bar-todo: #8e9ae4b8;
+  --roadmap-bar-todo: #5b6470;
+  --roadmap-bar-review: #21ab96eb;
   --task-fill-sheen: linear-gradient(to bottom, #fff9dd19, transparent 40%, #20122a11);
   --task-fill-todo:
     var(--task-fill-sheen),
@@ -300,14 +301,19 @@
       180deg,
       var(--roadmap-bar-todo) 5%,
       55%,
-      color-mix(in srgb, var(--roadmap-bar-todo), #c3e3edcc 45%) 95%
+      color-mix(in srgb, var(--roadmap-bar-todo), #788490 45%) 95%
     );
   --task-fill-progress:
     var(--task-fill-sheen),
     linear-gradient(180deg, #256dffe8 5%, 55%, color-mix(in srgb, #256dffe8, #26e9cfe8 45%) 95%);
   --task-fill-review:
     var(--task-fill-sheen),
-    linear-gradient(180deg, #a25ceee6 5%, 55%, color-mix(in srgb, #a25ceee6, #ff84b7e0 45%) 95%);
+    linear-gradient(
+      180deg,
+      var(--roadmap-bar-review) 5%,
+      55%,
+      color-mix(in srgb, var(--roadmap-bar-review), #86ebc1e8 45%) 95%
+    );
   --task-fill-behind:
     var(--task-fill-sheen),
     linear-gradient(180deg, #ffc714f7 5%, 55%, color-mix(in srgb, #ffc714f7, #ffa000fa 45%) 95%);
