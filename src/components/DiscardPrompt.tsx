@@ -52,8 +52,16 @@ export function DiscardPrompt() {
   const ownNames = new Set(own.map((lease) => lease.what))
   const others = what.filter((name) => !ownNames.has(name))
   const named = others.length ? others : what
-  const list = unsentList(named)
-  const several = named.length > 1
+  const commentCount = shown?.commentCount ?? 0
+  const list = unsentList(
+    named.map((name, index) => {
+      const unsent = !saves && index === 0 ? 'unsent ' : ''
+      return name === 'comment' && commentCount > 1
+        ? `${commentCount} ${unsent}comments`
+        : `${unsent}${name}`
+    }),
+  )
+  const several = named.length > 1 || commentCount > 1
   const plain = saves?.filter((save) => !save.question) ?? []
   const verb =
     alone && saves?.length === 1
@@ -66,10 +74,10 @@ export function DiscardPrompt() {
     ? alone.title
     : words
       ? `${words.verb} your ${list}?`
-      : `Discard your unsent ${list}?`
+      : `Discard your ${list}?`
   const plainBody = words
     ? `${several ? 'They are' : 'It is'} not ${words.done} yet. If you discard ${several ? 'them' : 'it'}, Qivo keeps no copy.`
-    : 'It was not sent, and Qivo keeps no copy.'
+    : `${several ? 'They were' : 'It was'} not sent, and Qivo keeps no copy.`
   const body = alone
     ? alone.body
     : [plainBody, ...own.map(({ question }) => question.among(words?.verb ?? null))].join(' ')

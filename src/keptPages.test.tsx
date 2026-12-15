@@ -5,6 +5,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from './components/ui/tooltip'
 import { TODAY_WEEK, weekToISO } from './lib/dates'
+import { MOBILE_QUERY } from './lib/useMobile'
+import { editorOf } from './panels/taskEditor.setup'
 import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
 import { answerMilestones, isMilestoneRead } from './store/milestoneStandIn.setup'
 import { oracleLevels } from './store/oracleScope.setup'
@@ -12,6 +14,7 @@ import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, underProgram } from './store/plannerFixture.setup'
 import {
   answerProjectNav,
+  type ForcedProjectNav,
   isProjectNavRead,
   projectNavStandIn,
 } from './store/projectNavStandIn.setup'
@@ -30,9 +33,14 @@ import { taskRow } from './views/boardFixture.setup'
    the answer holds it, only while the person stays on the Roadmap. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
+const double = vi.hoisted(() => ({
+  live: null as null | { forceProjectNav(force: ForcedProjectNav | null): void },
+}))
 vi.mock('./lib/convex', async () => {
   const { liveOver } = await import('./store/guard/liveDouble.setup')
-  return { convex: network, live: liveOver(network, { taskWindow: 'client' }) }
+  const live = liveOver(network, { taskWindow: 'client' })
+  double.live = live
+  return { convex: network, live }
 })
 vi.mock('./lib/auth', () => ({
   armConvexAuth: async () => true,
@@ -109,6 +117,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount())
+  double.live?.forceProjectNav(null)
   container.remove()
   document.body.innerHTML = ''
   history.replaceState(null, '', '/')
@@ -174,14 +183,15 @@ function windowTask(snap: Snapshot, ref: string) {
 /** Boots App on the fixture workspace, with what `prepare` adds. Answers
     the organization's slug. */
 async function boot(
-  prepare: (snap: Snapshot) => void = () => {},
+  prepare: (snap: Snapshot, publish: () => void) => void = () => {},
   holdBoard?: (answer: () => void) => void,
 ) {
   vi.resetModules()
   const snap = plannerFixture()
   for (let n = 1; n <= 3; n++) snap.issues.push(taskRow(snap, `t${n}`, 'todo', n))
   snap.issues[0].title = 'Write the release notes'
-  prepare(snap)
+  let publishWhole = () => {}
+  prepare(snap, () => publishWhole())
   // the fixture's project under a top-level project, as every writer stores
   // one that holds tasks, so the navigation reads and the project cache
   // answer it, where `prepare` did not place it
@@ -191,8 +201,6 @@ async function boot(
   milestoneWatches.length = 0
   holdMilestones = false
   heldMilestones.length = 0
-  // sends the workspace as the server holds it now
-  let publishWhole = () => {}
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
     if (name === 'workspace:whole') {
@@ -852,7 +860,7 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     const inbox = await shownPage('inbox')
     await waitFor(() => inbox.textContent?.includes('Write the release notes'), 'the task pane')
     await waitFor(() => threads.length > 0, "the task's comments")
-    // the task opens over the Board, as the pane's Show on board does
+    // the task opens over the Board, as the pane's Open task in board does
     await go(`/app/${org}/board/tasks/qn-1`)
     await shownPage('kanban')
     expect(inbox.dataset.hiddenView).toBe('inbox')
@@ -883,10 +891,247 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
-  async function openParentBoard(holdBoard?: (answer: () => void) => void) {
-    const org = await boot((snap) => {
-      snap.issues[0].parent_id = 't2'
-    }, holdBoard)
+  it('focuses the Board after discarding a draft from the Inbox project link', async () => {
+    const org = await boot()
+    await go(`/app/${org}/inbox/tasks/qn-1`)
+    const inbox = await shownPage('inbox')
+    const project = await waitFor(
+      () => inbox.querySelector<HTMLElement>('[data-task-crumb-project]'),
+      'the project link in the task pane',
+    )
+    const composer = await editorOf('Leave a comment')
+    await act(async () => composer.commands.insertContent('Please check these notes'))
+    await act(async () => {
+      project.focus()
+      project.click()
+    })
+    const discard = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-discard-prompt] [data-discard-confirm]'),
+      'Discard in the question about the unsent comment',
+    )
+    expect(location.pathname).toBe(`/app/${org}/inbox/tasks/qn-1`)
+    await act(async () => {
+      discard.focus()
+      discard.click()
+    })
+    await shownPage('kanban')
+    expect(location.pathname).toBe(`/app/${org}/board/p/99`)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(inbox.querySelector('[data-task-title]')).toBeNull()
+    expect(document.activeElement?.textContent?.trim()).toBe('Board')
+  })
+
+  function withParent(snap: Snapshot) {
+    snap.issues[0].parent_id = 't2'
+  }
+
+  async function followParentToBoard(destination: 'project' | 'sub-project') {
+    const parent = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-task-crumb-parent]'),
+      'the parent link',
+    )
+    await act(async () => parent.click())
+    const index = destination === 'project' ? 0 : 1
+    const project = await waitFor(
+      () =>
+        document.querySelector('[data-section="subtasks"]') &&
+        document.querySelectorAll<HTMLElement>('[data-task-crumb-project]')[index],
+      `the ${destination} link on the parent`,
+    )
+    await act(async () => {
+      project.focus()
+      project.click()
+    })
+    const board = await shownPage('kanban')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    return board
+  }
+
+  async function openChildFromBoard() {
+    const org = await boot(withParent)
+    await go(`/app/${org}/board/p/1`)
+    const board = await shownPage('kanban')
+    const child = await waitFor(
+      () => board.querySelector<HTMLElement>('[data-card="QN-1"] [data-focus-key="title"]'),
+      'the subtask title',
+    )
+    await act(async () => {
+      child.focus()
+      child.click()
+    })
+    return { org, child }
+  }
+
+  it('returns to the original card on Close after cancelling the project link', async () => {
+    const { child } = await openChildFromBoard()
+    const parent = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-task-crumb-parent]'),
+      'the parent link',
+    )
+    await act(async () => parent.click())
+    await waitFor(() => document.querySelector('[data-section="subtasks"]'), 'the parent task')
+    const composer = await editorOf('Leave a comment')
+    await act(async () => composer.commands.insertContent('Please check the release notes'))
+    async function press(selector: string) {
+      const control = await waitFor(() => document.querySelector<HTMLElement>(selector), selector)
+      await act(async () => {
+        control.focus()
+        control.click()
+      })
+    }
+    await press('[data-task-crumb-project]')
+    await press('[data-discard-keep]')
+    expect(composer.getText()).toBe('Please check the release notes')
+    await press('[data-task-close]')
+    await press('[data-discard-confirm]')
+    await waitFor(() => !document.querySelector('[data-task-title]'), 'the closed task')
+    expect(document.activeElement === child).toBe(true)
+  })
+
+  it('focuses the parent on the same Board instead of returning to the subtask that opened the window', async () => {
+    const { org } = await openChildFromBoard()
+    const shown = await followParentToBoard('sub-project')
+    const heading = await waitFor(
+      () => shown.querySelector('[data-board-revealed] [data-parent-heading="QN-2"]'),
+      'the highlighted parent',
+    )
+    expect(location.pathname).toBe(`/app/${org}/board/p/1`)
+    expect(heading.contains(document.activeElement)).toBe(true)
+  })
+
+  it('leaves the task unmarked when switching projects before the sub-project Board loads', async () => {
+    let send: (() => void) | undefined
+    const org = await boot(withParent, (answer) => {
+      send = answer
+    })
+    await go(`/app/${org}/overview/tasks/qn-1`)
+    await followParentToBoard('sub-project')
+    await waitFor(() => send, 'the sub-project Board request')
+    expect(location.pathname).toBe(`/app/${org}/board/p/1`)
+    const project = await waitFor(
+      () => document.querySelector<HTMLElement>('aside [data-project-row] > button'),
+      'the top-level project',
+    )
+    send = undefined
+    await act(async () => project.click())
+    const board = await shownPage('kanban')
+    const answer = await waitFor(() => send, 'the top-level Board request')
+    await act(async () => answer())
+    await waitFor(() => board.querySelector('[data-parent-heading="QN-2"]'), 'the parent task')
+    expect(location.pathname).toBe(`/app/${org}/board/p/99`)
+    await act(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      )
+    })
+    expect(board.querySelector('[data-board-revealed]')).toBeNull()
+  })
+
+  async function failedProjectJump() {
+    await go('/app/testbed/overview/p/1')
+    await shownPage('overview')
+    await go('/app/testbed/overview/tasks/qn-1')
+    const project = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-task-crumb-project]'),
+      'the project link',
+    )
+    await act(async () => double.live?.forceProjectNav({ fail: true }))
+    await act(async () => {
+      project.focus()
+      project.click()
+    })
+    const retry = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-project-chooser-retry]'),
+      'Retry for the failed project lookup',
+    )
+    expect(location.pathname).toBe('/app/testbed/board/p/99')
+    expect(document.querySelector('[data-task-title]')).toBeNull()
+    return retry
+  }
+
+  it('keeps focus on the Board when opening the project fails and when Retry succeeds', async () => {
+    await boot(withParent)
+    const retry = await failedProjectJump()
+    expect(document.activeElement?.textContent?.trim()).toBe('Board')
+    await act(async () => {
+      retry.focus()
+      retry.click()
+      double.live?.forceProjectNav(null)
+    })
+    const board = await shownPage('kanban')
+    await waitFor(() => board.querySelector('[data-board-revealed]'), 'the highlighted task')
+    expect(document.activeElement?.textContent?.trim()).toBe('Board')
+  })
+
+  function stubPhoneLayout() {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === MOBILE_QUERY,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+  }
+
+  it('focuses Projects on a phone when Retry finds the breadcrumb project unavailable', async () => {
+    stubPhoneLayout()
+    let loseAccess = () => {}
+    await boot((snap, publish) => {
+      withParent(snap)
+      loseAccess = () => {
+        snap.projects = []
+        snap.issues = []
+        publish()
+      }
+    })
+    const retry = await failedProjectJump()
+    expect(document.activeElement?.textContent?.trim()).toBe('Tasks')
+    await act(async () => {
+      retry.focus()
+      retry.click()
+      loseAccess()
+      double.live?.forceProjectNav(null)
+    })
+    await waitFor(
+      () =>
+        document
+          .querySelector('[data-project-chooser-note]')
+          ?.textContent?.includes('no longer available'),
+      'the project no longer available',
+    )
+    expect(document.querySelector('[data-view-switch]')).toBeNull()
+    expect(document.activeElement?.matches('[data-projects-nav]')).toBe(true)
+  })
+
+  it('opens the phone Roadmap agenda when leaving the Board before the linked task arrives', async () => {
+    stubPhoneLayout()
+    let send: (() => void) | undefined
+    await boot(withParent, (answer) => {
+      send = answer
+    })
+    await go('/app/testbed/overview/tasks/qn-1')
+    await followParentToBoard('sub-project')
+    await waitFor(() => send, 'the Board request')
+    const switcher = await waitFor(
+      () =>
+        [...document.querySelectorAll<HTMLButtonElement>('[data-view-switch] button')].find(
+          (button) => button.textContent?.trim() === 'Roadmap',
+        ),
+      'the Roadmap button',
+    )
+    await act(async () => switcher.click())
+    const roadmap = await shownPage('roadmap')
+    await waitFor(
+      () => roadmap.querySelector('[data-roadmap-root][data-roadmap-state="ok"]'),
+      'the Roadmap tasks',
+    )
+    expect(location.pathname).toBe('/app/testbed/roadmap/p/1')
+    expect(roadmap.querySelector('[data-agenda-milestones]')).not.toBeNull()
+  })
+
+  it('closes the task from Overview and keeps focus on the project Board while it loads', async () => {
+    let send: (() => void) | undefined
+    const org = await boot(withParent, (answer) => {
+      send = answer
+    })
     await go(`/app/${org}/overview/mine`)
     const overview = await shownPage('overview')
     const child = await waitFor(
@@ -897,45 +1142,9 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
       child.focus()
       child.click()
     })
-    const parent = await waitFor(
-      () => document.querySelector<HTMLElement>('[data-task-crumb-parent]'),
-      'the parent link',
-    )
-    await act(async () => parent.click())
-    const project = await waitFor(
-      () =>
-        document.querySelector('[data-section="subtasks"]') &&
-        document.querySelector<HTMLElement>('[data-task-crumb-project]'),
-      'the project link on the parent',
-    )
-    await act(async () => project.click())
-    return shownPage('kanban')
-  }
-
-  async function closeTask() {
-    await act(async () => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    })
-    await waitFor(() => !document.querySelector('[data-task-title]'), 'the task window closed')
-  }
-
-  it('returns focus to the parent on the Board after opening a subtask from Overview', async () => {
-    const board = await openParentBoard()
-    const heading = await waitFor(
-      () => board.querySelector('[data-parent-heading="QN-2"]'),
-      'the parent heading',
-    )
-    await closeTask()
-    expect(heading.contains(document.activeElement)).toBe(true)
-  })
-
-  it('keeps focus on the Board when closing before its tasks load', async () => {
-    let send: (() => void) | undefined
-    const board = await openParentBoard((answer) => {
-      send = answer
-    })
+    const board = await followParentToBoard('project')
     const answer = await waitFor(() => send, 'the Board request')
-    await closeTask()
+    expect(location.pathname).toBe(`/app/${org}/board/p/99`)
     expect(document.activeElement?.textContent?.trim()).toBe('Board')
     const filter = await waitFor(
       () => document.querySelector<HTMLElement>('[data-filter-row] input'),

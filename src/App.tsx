@@ -53,6 +53,7 @@ import { announce } from './lib/announce'
 import { closedBy, dropRefusedTask } from './lib/closingMoves'
 import { floatSlot } from './lib/floatStack'
 import { restoreFocus } from './lib/focusVisibility'
+import { useFocusWhenGone } from './lib/focusWhenGone'
 import { inboxBadge } from './lib/inboxBadge'
 import { isLandscapeRoadmapOpen } from './lib/landscape'
 import { createUnsentScope, type UnsentScope, UnsentScopeContext } from './lib/leaveGuard'
@@ -819,6 +820,11 @@ function settleOf(
     : null
 }
 
+type ViewReveal = RevealRequest & { view: 'kanban' | 'roadmap'; scope: string | undefined }
+
+const selectedViewButton = () =>
+  document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]')
+
 function App() {
   const mobile = useMobile()
   const ui0 = P.loadUI()
@@ -936,24 +942,13 @@ function App() {
   >(null)
   const focusN = useRef(0)
   // Show a task in the view: its bar on the Roadmap (Team sync's jump,
-  // a task that gained subtasks during planning), or its card on the Board
-  // behind its window (Team sync, the Inbox, a project crumb, search).
+  // a task that gained subtasks during planning), or its card on the Board.
   // The nonce comes from the same counter as focusPlan.
-  const [revealTask, setRevealTask] = useState<RevealRequest | null>(null)
-  const reveal = (id: string, atOnce = false, key?: string, place?: TaskPlace, done?: boolean) => {
+  const [revealTask, setRevealTask] = useState<ViewReveal | null>(null)
+  const reveal = (request: Omit<ViewReveal, 'n'>) => {
     focusN.current += 1
-    setRevealTask({
-      id,
-      n: focusN.current,
-      atOnce,
-      ...(key ? { key } : {}),
-      ...place,
-      ...(done === undefined ? {} : { done }),
-    })
+    setRevealTask({ ...request, n: focusN.current })
   }
-  /* The nonce of a reveal planOnRoadmap asked for, dropped with the plan
-     request once another page covers the Roadmap (below roadmapActive). */
-  const roadmapReveal = useRef<number | null>(null)
   // current scope and layout for the popstate handler (registered once, deps [])
   const scopeRef = useRef(scope)
   scopeRef.current = scope
@@ -979,11 +974,9 @@ function App() {
   const [modal, setModal] = useState(null)
   // the sub-project New sub-project created last, for afterNewSubProject
   const createdProject = useRef<string | null>(null)
-  /* Where focus goes in the commit that moves App into a project that has
-     finished saving (projectTarget), when it is nowhere or in a page that
-     move hides, such as the Projects page with its New project or a row's
-     menu button. A kept view hidden behind another page takes no focus. */
-  const focusAfterMove = useRef<(() => HTMLElement | null | 'waits') | null>(null)
+  /* Where focus goes when a move leaves it nowhere or in a page that
+     move hides. A kept view hidden behind another page takes no focus. */
+  const focusAfterMove = useRef<(() => HTMLElement | null | 'waits') | 'board' | null>(null)
   /* The sidebar's request to focus a project's row once its tree shows it
      (components/SidebarProjects.tsx), which the server's list brings only
      after the save, with the scope it was made in. App holds it, not the
@@ -999,7 +992,7 @@ function App() {
       setFocusRow((was) => ({ id, scope: at, n: (was?.n ?? 0) + 1 }))
   }
   const doneFocusRow = (n: number) => setFocusRow((was) => (was?.n === n ? null : was))
-  useLayoutEffect(() => {
+  const restoreMoveFocus = () => {
     const target = focusAfterMove.current
     if (!target) return
     const active = document.activeElement
@@ -1010,10 +1003,15 @@ function App() {
     }
     // a target that waits for the project cache (projectTarget) is asked
     // again in a later commit, as App renders again once the cache answers
-    const element = target()
+    const element = target === 'board' ? selectedViewButton() : target()
     if (element === 'waits') return
     focusAfterMove.current = null
     restoreFocus(element)
+  }
+  useLayoutEffect(() => {
+    // The discard prompt can still hold focus until this commit finishes.
+    if (focusAfterMove.current === 'board') queueMicrotask(restoreMoveFocus)
+    else restoreMoveFocus()
   })
   // A resize can keep Profile open for a draft. The address must stay put
   // because the next history entry remembers it for the phone's Back button.
@@ -1124,6 +1122,8 @@ function App() {
             : null
   // the Board (or the phone's task list) is what the main pane shows
   const boardActive = shownPage === 'kanban'
+  if (revealTask && (revealTask.view !== shownPage || revealTask.scope !== scope))
+    setRevealTask(null)
   /* The main pages that stay loaded, hidden, while another page shows
      (lib/keptPages.ts, components/KeptView.tsx), until the person leaves
      the app alone for KEEP_IDLE_MS. */
@@ -1260,15 +1260,12 @@ function App() {
   /* A Plan on roadmap request waits while the Roadmap waits for an answer
      that holds its task (views/Roadmap.tsx). It holds only while the
      Roadmap stays on screen. Another view, or the Inbox, Projects, Settings
-     or Team sync page over the Roadmap, drops the plan request and the
-     reveal planOnRoadmap asked for, so a later visit starts no planning
-     session and writes no dates the person no longer asked for. */
+     or Team sync page over the Roadmap, drops the plan request, so a later
+     visit starts no planning session and writes no dates the person no
+     longer asked for. */
   useEffect(() => {
     if (roadmapActive) return
     setFocusPlan(null)
-    const asked = roadmapReveal.current
-    roadmapReveal.current = null
-    if (asked !== null) setRevealTask((request) => (request?.n === asked ? null : request))
   }, [roadmapActive])
   useLayoutEffect(() => () => P.roadmapContext(false, false), [])
   // the page Settings and Team sync return to on exit
@@ -1443,6 +1440,11 @@ function App() {
   // the views' place shows the project chooser while no scope is chosen,
   // and while a project scope waits for the project cache (scopeShows)
   const chooserShown = viewShown && !viewInfo
+  const openingProject =
+    chooserShown && scopeInfo && !scopeInfo.mine
+      ? scopeOpeningShows(scopeInfo, scopeOpened.current)
+      : null
+  useFocusWhenGone(openingProject?.kind === 'retry', selectedViewButton)
   /* The person a Team sync jump over all projects or a team opened the
      chooser for (showPersonOn), while the filters hold exactly what the
      jump set, one person and nothing else (holdsPerson). The chooser then
@@ -1952,8 +1954,11 @@ function App() {
     // door's in place, as it is no page the person can open; the address
     // of a page shown over the scope stays its entry
     const shownState = { scope, view, openIssue, settingsPage, inboxOpen, projectsOpen, sync }
-    if (pathNamesScope(shownState) && isScopeAddress(location.pathname))
-      replaceNextHistory.current = true
+    if (pathNamesScope(shownState)) {
+      if (isScopeAddress(location.pathname)) replaceNextHistory.current = true
+      if (mobile)
+        focusAfterMove.current = () => document.querySelector<HTMLElement>('[data-projects-nav]')
+    }
     setScope(undefined)
     showOpening((n) => ({
       kind: 'choose',
@@ -2036,7 +2041,7 @@ function App() {
      is new with that pane: while the window floated, its scrim covered the
      sidebar and none of these were reachable with a task open. Every entry
      that closes the inbox goes through here — the one exception is
-     showOnBoard, which names the task it wants and sets it right after.
+     showOnBoard, which sets the Board's open task or clears it.
      Team sync owns the screen the same way, so every one of them leaves it
      too (a task window over it floats, and stays with the window's own close). */
   const leaveInbox = () => {
@@ -2071,7 +2076,7 @@ function App() {
       }
       setOpenIssue(k)
       // the views name a task by its handle, also one a reference opens
-      if (k && revealing) reveal(P.handleOfOpen(k))
+      if (k && revealing) reveal({ view: 'kanban', scope, id: P.handleOfOpen(k) })
     })
   const navOpenIssue = (k) => openNav(k, false)
   // another task in the open window, or none (the Inbox pane, Team sync)
@@ -2221,8 +2226,14 @@ function App() {
         setSync(null)
         setOpenIssue(null)
         if (reveals) {
-          reveal(id, false, now.key, place, P.taskDetail(now.uuid, now.org)?.done ?? undefined)
-          roadmapReveal.current = focusN.current
+          reveal({
+            view: 'roadmap',
+            scope: to,
+            id,
+            key: now.key,
+            ...place,
+            done: P.taskDetail(now.uuid, now.org)?.done ?? undefined,
+          })
         } else {
           focusN.current += 1
           setFocusPlan({ id, n: focusN.current, key: now.key, status: now.status, ...place })
@@ -2232,14 +2243,11 @@ function App() {
   }
 
   // Keep the reference until the Board has its rows. A new task's number
-  // can change while the Board loads, even after the phone closed its window.
-  const showOnBoard = (projectId: string, issueKey?: string, keepOpen = true) => {
+  // can change while the Board loads, even after its window closed.
+  const showOnBoard = (projectId: string, issueKey?: string, onCloseForBoard?: () => void) => {
     if (!projectId) return
     const revealed = issueKey || null
-    const target = keepOpen ? revealed : null
-    // The address's read may still be the only answer keeping the editor
-    // open. Replacing it with the Board's reference would drop that answer.
-    const keepWindow = !settingsPage && !inboxOpen && sameTask(openIssue, target)
+    const target = onCloseForBoard ? null : revealed
     move(
       {
         scope: projectId,
@@ -2247,16 +2255,20 @@ function App() {
         projectsOpen: false,
         inboxOpen: false,
         sync: null,
-        openIssue: keepWindow ? openIssue : target,
+        openIssue: target,
       },
       () => {
+        onCloseForBoard?.()
         setScope(projectId)
         setView('kanban')
         setProjectsOpen(false)
         setInboxOpen(false)
         setSync(null)
-        if (!keepWindow) setOpenIssue(target)
-        if (revealed) reveal(revealed, !keepOpen)
+        setOpenIssue(target)
+        // The desktop Inbox pane has no modal close to return focus.
+        if (inboxOpen && onCloseForBoard) focusAfterMove.current = 'board'
+        if (revealed)
+          reveal({ view: 'kanban', scope: projectId, id: revealed, atOnce: !!onCloseForBoard })
       },
     )
   }
@@ -2334,10 +2346,10 @@ function App() {
      the task is on it: the task's own sub-project. Filters left from
      before the sync are
      cleared, Focus kept, since nothing on the sync could show why the task
-     is missing. The Board opens the task window over it, as showOnBoard
-     does, and reveals its card behind it; the Roadmap reveals its bar
-     read-only. Either way the task is scrolled into view and ringed for a
-     moment: no planning session, nothing written. A task only Team sync's
+     is missing. The Board opens the task window and reveals the card
+     behind it. The Roadmap reveals the bar read-only. Either way the task
+     is scrolled into view and ringed for a moment without a planning
+     session or a write. A task only Team sync's
      agenda brings is found among the views' models (P.anyTask), and its
      window opens through the window's own read (P.openTarget). */
   const showTaskOn = (v: 'kanban' | 'roadmap', handle: string) => {
@@ -2356,13 +2368,14 @@ function App() {
       // whether it is Done come from one answer
       const now = P.anyTask(handle)
       const shown = now ?? it
-      reveal(
-        handle,
-        false,
-        v === 'roadmap' ? shown.key : undefined,
-        taskPlaceOf(shown),
-        v === 'roadmap' && now ? P.isDone(now) : undefined,
-      )
+      reveal({
+        view: v,
+        scope: to,
+        id: handle,
+        key: v === 'roadmap' ? shown.key : undefined,
+        ...taskPlaceOf(shown),
+        done: v === 'roadmap' && now ? P.isDone(now) : undefined,
+      })
     })
   }
   /* A person header's Board or Roadmap jump: leave the page for that view
@@ -3121,8 +3134,8 @@ function App() {
               }}
               unread={undefined}
               onPopOut={undefined}
-              onShowOnBoard={(projectId, issueKey, keepOpen) =>
-                leaveSettingsFor(() => showOnBoard(projectId, issueKey, keepOpen))
+              onShowOnBoard={(projectId, issueKey, onCloseForBoard) =>
+                leaveSettingsFor(() => showOnBoard(projectId, issueKey, onCloseForBoard))
               }
             />
           </UnsentScopeContext.Provider>
@@ -3226,11 +3239,11 @@ function App() {
              task address the workspace does not hold waits for the task's
              answer instead, which names its project (opening). */}
           {chooserShown &&
-            (scopeInfo && !scopeInfo.mine ? (
+            (openingProject ? (
               // a project scope the project cache has not answered yet
               <ProjectChooser
-                key={`scope:${scopeInfo.id}`}
-                shows={scopeOpeningShows(scopeInfo, scopeOpened.current)}
+                key={`scope:${scope}`}
+                shows={openingProject}
                 view={view}
                 mobile={mobile}
                 purpose={jumpLine}

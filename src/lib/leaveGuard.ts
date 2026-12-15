@@ -93,6 +93,7 @@ export type OwnQuestion = {
 export type UnsentScope = {
   /** What the window holds unsent, such as "comment", each name once. */
   held: () => string[]
+  leaseIds: (what: string) => symbol[]
   /** The saves of the leases behind held, or null when one of them has none. */
   saves: () => UnsentSave[] | null
   /** The leases behind held whose save brings words of its own, each with
@@ -101,7 +102,7 @@ export type UnsentScope = {
   /** Holds `what` until the answered function is called. `onDiscard` runs
       when a Discard on this window or one around it throws `what` away, for
       a holder that may outlive the close, so the text goes all the same. */
-  hold: (what: string, onDiscard?: () => void, save?: UnsentSave) => () => void
+  hold: (what: string, onDiscard?: () => void, save?: UnsentSave, lease?: symbol) => () => void
   /** Lets the close the person chose to discard go ahead, which can land a
       moment later, after a history step: the window, and every window
       inside it, reports nothing for DISCARD_MS, or until a new lease
@@ -131,6 +132,8 @@ export function createUnsentScope(parent: UnsentScope | null = null): UnsentScop
   const discarded = () => lasts(discardedAt) || !!parent?.discarded()
   return {
     held: () => (discarded() ? [] : [...new Set([...own.values()].map((lease) => lease.what))]),
+    leaseIds: (what) =>
+      discarded() ? [] : [...own].flatMap(([id, lease]) => (lease.what === what ? [id] : [])),
     saves: () => {
       const saves: UnsentSave[] = []
       if (discarded()) return saves
@@ -148,13 +151,12 @@ export function createUnsentScope(parent: UnsentScope | null = null): UnsentScop
           ),
     discarded,
     chosen: () => lasts(chosenAt) || !!parent?.chosen(),
-    hold: (what, onDiscard, save) => {
-      const lease = Symbol()
+    hold: (what, onDiscard, save, lease = Symbol()) => {
       own.set(lease, { what, onDiscard, save })
       discardedAt = null
       chosenAt = null
       // the window around runs it, as a Discard there throws `what` away too
-      const outer = parent?.hold(what, onDiscard, save)
+      const outer = parent?.hold(what, onDiscard, save, lease)
       return () => {
         own.delete(lease)
         outer?.()

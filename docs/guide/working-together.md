@@ -343,9 +343,13 @@ opens in both the pane and the pop-out. **Open task in board**, in the
 pane's **Task actions** menu or a row's right-click menu, opens the full
 task window over its Board, scrolls to the task's card and rings it until a
 moment after the window closes. It shows for every task with a project,
-and Qivo says so if you cannot open that project. The project breadcrumb
-does the same
-([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)).
+and Qivo says so if you cannot open that project.
+
+Select the project or sub-project in the task's breadcrumb to close the task
+and [open that Board](./the-board.md#showing-a-task-on-the-board).
+If you have unsent comments in both the pane and the pop-out, Qivo counts
+both in the question. **Save** posts both comments and **Discard** drops
+both. **Keep editing** leaves you in the Inbox with your drafts.
 
 The address follows the selected task, such as `/app/<org>/inbox/tasks/qn-14`,
 so saved links and reloads reopen it. **Esc** closes a pop-out first, then the

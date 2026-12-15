@@ -19,6 +19,7 @@ import { OUT_OF_USE } from '@/lib/viewHidden'
 // `own` holds the names in `what` whose lease brings words of its own.
 export type Ask = {
   what: string[]
+  commentCount: number
   scopes: UnsentScope[]
   go: () => void
   saves: UnsentSave[] | null
@@ -145,9 +146,18 @@ export function closeOrAsk(
   focused?.blur()
   afterRenders(() => {
     const what = heldIn(live)
-    if (what.length)
-      show({ what, scopes: live, go, saves: savesIn(live), saved, field, own: questionsIn(live) })
-    else go()
+    if (!what.length) return go()
+    const commentCount = new Set(live.flatMap((scope) => scope.leaseIds('comment'))).size
+    show({
+      what,
+      commentCount,
+      scopes: live,
+      go,
+      saves: savesIn(live),
+      saved,
+      field,
+      own: questionsIn(live),
+    })
   })
   return false
 }

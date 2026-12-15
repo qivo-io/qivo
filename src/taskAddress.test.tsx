@@ -155,7 +155,7 @@ async function bootAt(
       ? queryProjectNav(snap, 'projectNav:resolve', args)
       : null,
   )
-  network.mutation.mockResolvedValue(null)
+  network.mutation.mockClear().mockResolvedValue(null)
   const store = await import('./store/planner')
   const { addressedTask } = await import('./lib/router')
   await store.initStore(undefined, undefined, {
@@ -165,10 +165,12 @@ async function bootAt(
   const { syncStatus } = await import('./lib/syncStatus')
   syncStatus.setSocket({ connected: true, everConnected: true })
   const { default: App } = await import('./App')
+  const { DiscardPrompt } = await import('./components/DiscardPrompt')
   await act(async () =>
     root.render(
       <TooltipProvider>
         <App />
+        <DiscardPrompt />
       </TooltipProvider>,
     ),
   )
@@ -226,24 +228,58 @@ describe('a boot on a task address', { timeout: 30_000 }, () => {
     await waitFor(() => location.pathname === '/app/testbed/board/p/1', "its project's Board")
   })
 
-  it('keeps an unsent comment on a project jump while only the numbered address has answered', async () => {
-    const { snap } = await bootAt('/app/testbed/overview/tasks/qn-2')
+  it('asks before leaving a numbered task with an unsent comment for either Board', async () => {
+    const address = '/app/testbed/overview/tasks/qn-2'
+    const { snap } = await bootAt(address)
     await act(async () => reads[0]?.next(answerOf(snap)))
     const composer = await editorOf('Leave a comment')
     await act(async () => composer.commands.insertContent('Run it again overnight'))
-    const project = await waitFor(
-      () => dialog()?.querySelector<HTMLElement>('[data-task-crumb-project]'),
-      'the project link',
-    )
-    await act(async () => project.click())
+    const overview = () => document.querySelector('[data-workspace-view="overview"]')
+    const page = await waitFor(overview, 'Overview under the task')
+    const expectDraft = () => {
+      expect(location.pathname).toBe(address)
+      expect(overview()).toBe(page)
+      expect(dialog()?.querySelector('[aria-label="Leave a comment"]')?.textContent).toBe(
+        'Run it again overnight',
+      )
+    }
+    const follow = async (id: string) => {
+      const link = await waitFor(
+        () => dialog()?.querySelector<HTMLElement>(`[data-task-crumb-project="${id}"]`),
+        'the project link',
+      )
+      await act(async () => link.click())
+      expectDraft()
+      const question = await waitFor(
+        () => document.querySelector('[data-discard-prompt]'),
+        'the question about the unsent comment',
+      )
+      expect(question.querySelector('h2')?.textContent).toBe('Save your comment?')
+      expectDraft()
+      return question
+    }
+
+    const [subproject, project] = snap.projects
+    const first = await follow(project.id)
+    await act(async () => first.querySelector<HTMLElement>('[data-discard-keep]')?.click())
+    await waitFor(() => !document.querySelector('[data-discard-prompt]'), 'the question closed')
+    expectDraft()
+
+    const second = await follow(subproject.id)
+    await act(async () => second.querySelector<HTMLElement>('[data-discard-confirm]')?.click())
     await waitFor(
-      () => document.querySelector('[data-card="QN-2"]')?.closest('[data-board-revealed]'),
+      () =>
+        document
+          .querySelector('[data-workspace-view="kanban"] [data-card="QN-2"]')
+          ?.closest('[data-board-revealed]'),
       'the highlighted card',
     )
-    expect(location.pathname).toBe('/app/testbed/board/tasks/qn-2')
-    expect(dialog()?.querySelector('[aria-label="Leave a comment"]')?.textContent).toBe(
-      'Run it again overnight',
-    )
+    expect(location.pathname).toBe('/app/testbed/board/p/1')
+    expect(dialog()).toBeNull()
+    expect(document.querySelector('[data-discard-prompt]')).toBeNull()
+    expect(
+      network.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'comments:create'),
+    ).toEqual([])
   })
 
   it('shows an archived task read-only, with Restore for someone who can edit its project only', async () => {

@@ -31,7 +31,6 @@ import type { DescEditorHandle, DescriptionHistory } from '../components/descEdi
 import { IssueSubscribers } from '../components/IssueSubscribers'
 import { LimitedTextarea } from '../components/LimitedField'
 import { Markdown, type MarkdownCaret } from '../components/markdown'
-import { useNavOpen } from '../components/projectNavRows'
 import {
   Avatar,
   DateInput,
@@ -1636,9 +1635,9 @@ function IssueDetail({
       window over this one on the same task (the Inbox's pop-out) */
   onReturnUnread?: (start: UnreadStart) => void
   onPopOut?: () => void
-  /** Shows the project's Board and reveals `issueKey`'s card, with the
-      task's window open over it unless `keepOpen` is false */
-  onShowOnBoard?: (projectId: string, issueKey?: string, keepOpen?: boolean) => void
+  /** Shows the task over the Board unless the breadcrumb asks to close it.
+      Calls `onCloseForBoard` only after the unsaved changes check passes. */
+  onShowOnBoard?: (projectId: string, issueKey?: string, onCloseForBoard?: () => void) => void
   holdThread?: boolean
   closeLabel?: string
   modalActive?: boolean
@@ -2026,6 +2025,7 @@ function IssueDetail({
   // Keep the open task through close, even while its read is pending.
   // Its number can belong to another card by the time focus returns.
   const lastShown = useRefID({ open: issueId, mobile })
+  const closingForBoard = useRefID(false)
   useLayoutEffectID(() => {
     if (issueId) lastShown.current = { open: boardTask ?? issueId, mobile }
   }, [boardTask, issueId, mobile])
@@ -2542,42 +2542,45 @@ function IssueDetail({
       // only while it was modal (release), so that counts as nothing.
       const active = document.activeElement
       if (staysOpen.current && active && active !== document.body && active !== dialog) return
-      if (
-        previousFocus?.isConnected &&
-        previousFocus !== document.body &&
-        !previousFocus.closest(OUT_OF_USE)
-      ) {
-        restoreFocus(previousFocus)
-      } else {
-        // The opener went with its card. This cleanup can run while React
-        // still commits the close, so search once that commit is done and
-        // the Board shows the tasks where they are now: the opener's task,
-        // else the title of the task the window showed last, and only then
-        // the card or row that took the opener's place, or what is beside
-        // the place it left empty (restoreTaskFocus).
-        const { open: shown, mobile: phone } = lastShown.current
-        queueMicrotask(() => {
-          const scroll = !lastInputWasPointer()
-          if (previousMark && restoreTaskFocus(previousMark, { scroll, nearby: false })) return
-          const taskId = shown && boardRevealHandle(phone ? 'phone' : 'desktop', shown)
-          if (taskId) {
-            const title = { taskId, row: 'card', control: 'title' } as const
-            const anywhere = { cell: null, status: null, place: null, index: -1 }
-            if (restoreTaskFocus({ ...title, ...anywhere }, { scroll })) return
-          }
-          if (previousMark && restoreTaskFocus(previousMark, { scroll, beside: true })) return
-          // The Board may still be loading. Keep focus visible now without
-          // taking it back from a control the person uses before the card arrives.
-          if (
-            document.activeElement === document.body &&
-            document.querySelector('[data-workspace-view="kanban"]')
-          ) {
-            restoreFocus(
-              document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]'),
-            )
-          }
-        })
+      // The breadcrumb scrolls to the displayed task. Its opener may be
+      // another card that will scroll out of sight.
+      const forBoard = closingForBoard.current
+      if (forBoard) {
+        previousFocus = null
+        previousMark = null
+        closingForBoard.current = false
       }
+      // The discard prompt can still hold focus until this commit finishes.
+      // By then the Board also shows any cards that moved during the close.
+      const { open: shown, mobile: phone } = lastShown.current
+      queueMicrotask(() => {
+        if (
+          previousFocus?.isConnected &&
+          previousFocus !== document.body &&
+          !previousFocus.closest(OUT_OF_USE)
+        ) {
+          restoreFocus(previousFocus)
+          return
+        }
+        const scroll = !lastInputWasPointer()
+        if (previousMark && restoreTaskFocus(previousMark, { scroll, nearby: false })) return
+        const taskId = shown && boardRevealHandle(phone ? 'phone' : 'desktop', shown)
+        if (taskId) {
+          const title = { taskId, row: 'card', control: 'title' } as const
+          const anywhere = { cell: null, status: null, place: null, index: -1 }
+          if (restoreTaskFocus({ ...title, ...anywhere }, { scroll })) return
+        }
+        if (previousMark && restoreTaskFocus(previousMark, { scroll, beside: true })) return
+        // A failed project lookup shows Retry in place of the Board.
+        if (
+          document.activeElement === document.body &&
+          (forBoard || document.querySelector('[data-workspace-view="kanban"]'))
+        ) {
+          restoreFocus(
+            document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]'),
+          )
+        }
+      })
     }
     // `mobile` only picks the first focus target when the window opens
   }, [modal])
@@ -2623,11 +2626,6 @@ function IssueDetail({
   const parentRef = parentRow ? taskWindowRef(parentRow.uuid, parentRow.org, parentRow.num) : null
   const meta = it ? P.metaOf(it.project) : null
   const numberPending = !!it && P.createOnItsWay(it.uuid)
-  // a project crumb opens the Board at once through the
-  // lists' open rule (components/projectNavRows.tsx)
-  const crumbOpen = useNavOpen((id) => {
-    if (boardTask) onShowOnBoard?.(id, boardTask, !mobile)
-  })
   // A task lives in its sub-project. The parent may be navigation-only for a
   // child grant, so all task edits follow the task's own write level. A
   // task takes edits from its answer, for someone both the answer and the
@@ -3594,24 +3592,13 @@ function IssueDetail({
                   {i > 0 && <Icon name="chevronRight" size={12} color="var(--text-3)" />}
                   <HoverTooltip content={`Show ${p.name} on the board`}>
                     <a
-                      // the place a plain click goes: the Board with this task's
-                      // window over it, or on a phone, where the window fills
-                      // the screen, the task list without it
-                      href={buildPath({
-                        scope: p.id,
-                        view: 'kanban',
-                        openIssue: mobile ? null : boardTask,
-                      })}
+                      href={buildPath({ scope: p.id, view: 'kanban' })}
                       data-task-crumb-project={p.id}
                       onClick={(e) => {
                         if (!onShowOnBoard || !plainCrumbClick(e)) return
                         e.preventDefault()
-                        crumbOpen({
-                          id: p.id,
-                          org_id: p.org,
-                          name: p.name,
-                          num: p.num,
-                          parent_id: p.parent ?? null,
+                        onShowOnBoard(p.id, boardTask, () => {
+                          closingForBoard.current = true
                         })
                       }}
                       className={crumbClass}

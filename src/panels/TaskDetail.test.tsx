@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 import { descriptionForm, printOf, trimmedForm } from '../../convex/lib/fieldPrints'
 import { moveSubtreeHolderRule } from '../../convex/model/issues'
 import { TooltipProvider } from '../components/ui/tooltip'
+import { type BoardArgs, boardStandIn } from '../store/boardStandIn.setup'
 import {
   type LabelsByIdsArgs,
   labelPickerStandIn,
@@ -271,7 +272,7 @@ async function openShown(id: string) {
    `onShowOnBoard` for its crumb's press where given. */
 async function openWindow(
   first: string,
-  onShowOnBoard?: (projectId: string, issueKey?: string, keepOpen?: boolean) => void,
+  onShowOnBoard?: (projectId: string, issueKey?: string, onCloseForBoard?: () => void) => void,
 ) {
   const { IssueDetail } = await import('./IssueDetail')
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
@@ -1455,30 +1456,52 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(parentCrumb()?.getAttribute('href')).toBe('/app/testbed/tasks/qn-62')
   })
 
-  it('keeps the same parent open on the Board when its number changes during the save', async () => {
-    const { uuid, confirm, showBoard } = await createPendingParent()
+  async function followPendingParentToBoard() {
+    const pending = await createPendingParent()
     await click(parentCrumb())
     await nextFrame()
-    await click(document.querySelector('[data-task-crumb-project]'))
-    expect(showBoard).toHaveBeenCalledTimes(1)
-    const [, openIssue] = showBoard.mock.calls[0]
-    const { buildPath } = await import('../lib/router')
-    const address = () => buildPath({ view: 'kanban', openIssue })
-    expect(address()).toBe(`/app/testbed/board/tasks/${uuid}`)
+    const project = document.querySelector('[data-task-crumb-project="plan"]')
+    expect(project?.getAttribute('href')).toBe('/app/testbed/board/p/1')
+    await click(project)
+    expect(pending.showBoard).toHaveBeenCalledTimes(1)
+    const [projectId, reveal] = pending.showBoard.mock.calls[0]
+    const { refParts } = await import('../lib/taskReference')
+    expect(refParts(reveal)).toEqual({ org: snap.orgs[0].id, uuid: pending.uuid })
+    await act(async () => root.render(null))
+    const args: BoardArgs = {
+      scope: { kind: 'project', org_id: snap.orgs[0].id, project_id: projectId },
+      filters: {
+        mine: false,
+        owners: [],
+        priority: null,
+        stale_before: null,
+        focus: false,
+        search: '',
+      },
+    }
+    const { boardRevealHandle } = await import('../views/board/useBoardView')
+    await act(async () => P.watchBoard('board:desktop', JSON.stringify(args)))
+    snap.issues.push(task(PICKED, 61, { title: 'Check the fixtures' }))
+    const show = async () => {
+      await answer('tasks:board', boardStandIn(snap, args))
+      return boardRevealHandle('desktop', reveal)
+    }
+    return { ...pending, show }
+  }
+
+  it('reveals the saved parent when another task took its temporary number', async () => {
+    const { uuid, confirm, show } = await followPendingParentToBoard()
     await act(async () => confirm(62))
-    expect(address()).toBe('/app/testbed/board/tasks/qn-62')
+    snap.issues.push(task(uuid, 62, { title: 'Build the mast' }), far({ parent_id: uuid }))
+    expect(await show()).toBe('QN-62')
   })
 
-  it('never puts a refused parent’s temporary number in the Board address', async () => {
-    const { uuid, refuse, showBoard } = await createPendingParent()
-    await click(parentCrumb())
-    await nextFrame()
-    await click(document.querySelector('[data-task-crumb-project]'))
-    const [, openIssue] = showBoard.mock.calls[0]
+  it('does not reveal a different task when the server refuses the new parent', async () => {
+    const { uuid, refuse, show } = await followPendingParentToBoard()
     await act(async () => refuse())
-    const { buildPath } = await import('../lib/router')
     expect(P.refusedCreate(uuid)).toBe(true)
-    expect(buildPath({ view: 'kanban', openIssue })).toBe(`/app/testbed/board/tasks/${uuid}`)
+    expect(await show()).toBeUndefined()
+    expect(P.viewTask('board:desktop', PICKED)?.id).toBe('QN-61')
   })
 
   it('copies a link to a new parent but only offers its task ID once confirmed', async () => {
@@ -1507,7 +1530,11 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
       ...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Task location"] a[href]'),
     ]
     expect(links().map((link) => link.textContent)).toEqual(['Plan', 'Work', 'Tune the antenna'])
-    expect(links()[2].getAttribute('href')).toBe('/app/testbed/tasks/qn-40')
+    expect(links().map((link) => link.getAttribute('href'))).toEqual([
+      '/app/testbed/board/p/1',
+      '/app/testbed/board/p/2',
+      '/app/testbed/tasks/qn-40',
+    ])
     expect(buttonNamed('Plan on roadmap')?.disabled).toBe(false)
     expect(sectionHeadings()).toContain('Parent')
     const changeParent = document.querySelector<HTMLButtonElement>('[aria-label="Change parent"]')
@@ -3153,10 +3180,11 @@ describe('the task window on a task whose project the workspace does not hold', 
     expect(await offersNewSubtask(held, 'Wire the mast')).toBe(true)
   })
 
-  it("opens a crumb's project at once by the open rule, with no check of the server's", async () => {
+  it('handles a plain project link click by asking to show the task on the Board and close its window', async () => {
     await loadLab()
     const shown = vi.fn()
-    await openWindow(await noteTask(inLab()), shown)
+    const ref = await noteTask(inLab())
+    await openWindow(ref, shown)
     await answer('taskWindow:task', okAnswer(inLab()))
     await answer('snapshot:threadComments', { comments: [], earlier: false })
     await answer('projectNav:byIds', labRows())
@@ -3169,16 +3197,9 @@ describe('the task window on a task whose project the workspace does not hold', 
     )
     const press = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
     await act(async () => crumb.dispatchEvent(press))
-    // the window keeps the page and moves the scope to the crumb's project
-    // at once, whose check the scope's own read by id makes (App)
     expect(press.defaultPrevented).toBe(true)
     expect(shown).toHaveBeenCalledTimes(1)
-    expect(shown.mock.calls[0]?.[0]).toBe('lab-work')
-    expect(
-      network.query.mock.calls.filter(([ref]) => getFunctionName(ref) === 'projectNav:resolve'),
-    ).toEqual([])
-    // the row's facts seed the project cache, so the scope names it at once
-    expect(P.project('lab-work')?.name).toBe('Lab work')
+    expect(shown).toHaveBeenCalledWith('lab-work', ref, expect.any(Function))
   })
 
   it("says it is read-only where the task's answer gives View, while the project loads", async () => {
