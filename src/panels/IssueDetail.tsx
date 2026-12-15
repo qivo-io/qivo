@@ -110,6 +110,7 @@ import {
   type TaskSectionsVM,
 } from '../store/planner'
 import type { StoreVersion } from '../store/updates'
+import { boardRevealHandle } from '../views/board/useBoardView'
 import { LabelPickerPopup } from './LabelPicker'
 import {
   ArchiveOrDeleteTaskModal,
@@ -2021,14 +2022,17 @@ function IssueDetail({
       ? detail.view
       : null
   const it = answerView
-  // Board rows use the displayed task's handle, even when the window
-  // opened it by a reference. Keep it through the render that closes it.
-  const lastShown = useRefID<string | null>(null)
+  const boardTask = it ? taskWindowRef(it.uuid, it.org, detail?.num ?? null) : undefined
+  // Keep the open task through close, even while its read is pending.
+  // Its number can belong to another card by the time focus returns.
+  const lastShown = useRefID({ open: issueId, mobile })
+  useLayoutEffectID(() => {
+    if (issueId) lastShown.current = { open: boardTask ?? issueId, mobile }
+  }, [boardTask, issueId, mobile])
   // the uuid of the task the window shows now, for work that finishes after
   // a switch; updated once a render commits
   const shownUuid = useRefID<string | null>(null)
   useLayoutEffectID(() => {
-    if (it) lastShown.current = it.id
     shownUuid.current = it?.uuid ?? null
   }, [it])
   // the window shows every task from its answer, which its editor changes
@@ -2551,12 +2555,13 @@ function IssueDetail({
         // else the title of the task the window showed last, and only then
         // the card or row that took the opener's place, or what is beside
         // the place it left empty (restoreTaskFocus).
-        const shown = lastShown.current
+        const { open: shown, mobile: phone } = lastShown.current
         queueMicrotask(() => {
           const scroll = !lastInputWasPointer()
           if (previousMark && restoreTaskFocus(previousMark, { scroll, nearby: false })) return
-          if (shown) {
-            const title = { taskId: shown, row: 'card', control: 'title' } as const
+          const taskId = shown && boardRevealHandle(phone ? 'phone' : 'desktop', shown)
+          if (taskId) {
+            const title = { taskId, row: 'card', control: 'title' } as const
             const anywhere = { cell: null, status: null, place: null, index: -1 }
             if (restoreTaskFocus({ ...title, ...anywhere }, { scroll })) return
           }
@@ -2608,7 +2613,6 @@ function IssueDetail({
   const parentRef = parentRow ? taskWindowRef(parentRow.uuid, parentRow.org, parentRow.num) : null
   const meta = it ? P.metaOf(it.project) : null
   const numberPending = !!it && P.createOnItsWay(it.uuid)
-  const boardTask = it ? taskWindowRef(it.uuid, it.org, detail?.num ?? null) : undefined
   // a project crumb opens the Board at once through the
   // lists' open rule (components/projectNavRows.tsx)
   const crumbOpen = useNavOpen((id) => {
