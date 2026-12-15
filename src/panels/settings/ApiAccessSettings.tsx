@@ -515,12 +515,14 @@ function ApiAccessPage({
           </div>
           <div data-api-access-filters="" className="mb-3 flex flex-wrap items-center gap-2">
             <Seg
+              menu
               label="Kind"
               value={ask.kind}
               options={KIND_OPTIONS}
               onChange={(kind) => filter({ kind })}
             />
             <Seg
+              menu
               label="State"
               value={ask.state}
               options={STATE_OPTIONS}

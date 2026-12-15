@@ -112,6 +112,7 @@ import { cn } from '../lib/utils'
 import { OUT_OF_USE } from '../lib/viewHidden'
 import { useViewVisibility } from '../lib/viewVisibility'
 import { P } from '../store/planner'
+import { MenuLabel } from './MenuLabel'
 import { MoreBelow } from './MoreBelow'
 import { navRowDiv } from './navRow'
 import {
@@ -120,6 +121,7 @@ import {
   heldText,
   navCursors,
   navTags,
+  subprojectLabel,
   tagged,
   useNavOpen,
 } from './projectNavRows'
@@ -520,9 +522,9 @@ export function SidebarProjects({
           data-on={allOn ? '' : undefined}
           data-all-nav
           onClick={() => actions.openProjects()}
-          className="px-2 text-xs font-semibold text-text-3"
+          className="menu-control px-2 text-xs font-semibold text-text-3"
         >
-          Projects
+          <MenuLabel>Projects</MenuLabel>
         </Button>
         <div className="[flex:1]" />
         {canCreateProject && (
@@ -819,7 +821,7 @@ function SidebarChildren({
                 }}
                 className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left"
               >
-                {tagged({ name: row.name, tag: tags.get(row.id) })}
+                {subprojectLabel(row.name, tags.get(row.id))}
               </Button>
               <Popover
                 width={206}

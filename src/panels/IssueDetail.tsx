@@ -3520,6 +3520,7 @@ function IssueDetail({
     )
   const actSeg = (
     <Seg
+      menu
       height={24}
       fit
       value={actFilter}
@@ -4126,6 +4127,7 @@ function IssueDetail({
                     data-mobile-task-sections
                   >
                     <Seg
+                      menu
                       fit
                       value={mobileTab}
                       onChange={setMobileTab}

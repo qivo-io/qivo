@@ -1105,6 +1105,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
           <div className="inbox-list-controls [padding:20px_20px_0] [flex-shrink:0]">
             <fieldset className="inbox-mobile-filters m-0 border-0 p-0" aria-label="Inbox messages">
               <Seg
+                menu
                 fit
                 value={
                   unreadOnly && !kinds.length
@@ -1137,10 +1138,10 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                     variant="quiet"
                     data-on={filterCount ? '' : undefined}
                     onClick={t}
-                    className="h-control"
+                    className="menu-control h-control"
                   >
                     <Icon name="filter" size={16} />
-                    {filterCount ? ` (${filterCount})` : ''}
+                    {filterCount > 0 && <span className="font-semibold">({filterCount})</span>}
                   </Button>
                 )}
               >

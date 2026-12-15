@@ -2,6 +2,7 @@ import { ArrowDownWideNarrow, ArrowUpNarrowWide, Check, CheckCheck, ListX } from
 import type { RefObject } from 'react'
 import { LIMITS } from '../../convex/lib/limits'
 import { LimitedInput } from '../components/LimitedField'
+import { MenuLabel } from '../components/MenuLabel'
 import { Icon, MenuDivider, MenuItem, Popover } from '../components/qivo'
 import { Button } from '../components/ui/button'
 import { DropdownChevron } from '../components/ui/select'
@@ -85,13 +86,14 @@ export function InboxToolbar({
         button={(toggle) => (
           <Button
             type="button"
-            variant="ghost"
+            variant="quiet"
+            className="menu-control"
             aria-label="Message order"
             disabled={!save}
             onClick={toggle}
           >
             <SortIcon size={16} aria-hidden />
-            {choices.oldest ? 'Oldest first' : 'Newest first'}
+            <MenuLabel>{choices.oldest ? 'Oldest first' : 'Newest first'}</MenuLabel>
             <DropdownChevron />
           </Button>
         )}
@@ -119,8 +121,10 @@ export function InboxToolbar({
         <Button
           key={key}
           type="button"
-          variant="ghost"
+          variant="quiet"
+          className="menu-control"
           data-inbox-toggle={key}
+          data-on={choices[key] ? '' : undefined}
           disabled={!save}
           aria-pressed={choices[key]}
           onClick={() => save?.({ ...choices, [key]: !choices[key] })}
@@ -128,7 +132,7 @@ export function InboxToolbar({
           <span className="inbox-check" aria-hidden>
             {choices[key] && <Check size={12} strokeWidth={2.5} />}
           </span>
-          {label}
+          <MenuLabel>{label}</MenuLabel>
         </Button>
       ))}
       <span className="workspace-bar-divider" />
@@ -140,10 +144,12 @@ export function InboxToolbar({
             type="button"
             ref={actionsRef}
             data-inbox-actions
-            variant="ghost"
+            variant="quiet"
+            className="menu-control"
             onClick={toggle}
           >
-            Actions <DropdownChevron />
+            <MenuLabel>Actions</MenuLabel>
+            <DropdownChevron />
           </Button>
         )}
       >

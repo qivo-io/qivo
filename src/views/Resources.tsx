@@ -209,6 +209,7 @@ function ResourceStrip({
           {!info.mine && (
             <div data-strip-scope={viewMode}>
               <Seg
+                menu
                 value={viewMode}
                 onChange={setViewMode}
                 options={[

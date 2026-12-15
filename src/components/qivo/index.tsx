@@ -48,6 +48,7 @@ import { usePopoverShown } from '@/lib/usePopoverShown'
 import { cn } from '@/lib/utils'
 import { useViewHidden } from '@/lib/viewHidden'
 import { P } from '../../store/planner'
+import { MenuLabel } from '../MenuLabel'
 import { ESCAPE_CLEARS, escapeClearsFirst } from '../pickerWords'
 import {
   type AvatarSize,
@@ -1003,6 +1004,7 @@ function Seg<T extends string>({
   height = 24,
   ground = 'page',
   fit = true,
+  menu = false,
   label,
 }: {
   value: T
@@ -1020,6 +1022,7 @@ function Seg<T extends string>({
   height?: string | number
   ground?: 'page' | 'raised'
   fit?: boolean
+  menu?: boolean
   label?: string
 }) {
   const page = ground === 'page'
@@ -1054,6 +1057,7 @@ function Seg<T extends string>({
                 // on a raised well — itself --surface-3 — it is --surface-1 so
                 // it still stands apart from its ground
                 'h-auto gap-2 rounded-sm px-2.5 text-sm text-text-2 [&_svg]:!size-4',
+                menu && 'menu-control',
                 !page && 'data-[state=on]:bg-surface-1 data-[state=on]:hover:bg-surface-1',
                 !fit && 'flex-1',
               )}
@@ -1070,7 +1074,7 @@ function Seg<T extends string>({
                 ) : (
                   <Icon name={o.icon} size={16} />
                 ))}
-              {o.label}
+              {menu && typeof o.label === 'string' ? <MenuLabel>{o.label}</MenuLabel> : o.label}
             </ToggleGroupItem>
           </HoverTooltip>
           {o.divider && (

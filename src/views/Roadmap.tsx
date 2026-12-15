@@ -43,7 +43,8 @@ import { useLatest } from '@/lib/useLatest'
 import { useMobile } from '@/lib/useMobile'
 import { useViewVisibility } from '@/lib/viewVisibility'
 import type { PlannedTask } from '../../convex/lib/roadmap'
-import { groundRadius, toggleVariant } from '../components/ground'
+import { menuControl, toggleVariant } from '../components/ground'
+import { MenuLabel } from '../components/MenuLabel'
 import { NoProjects } from '../components/NoProjects'
 import { EmptyState, Icon } from '../components/qivo'
 import { RoadmapUndo } from '../components/RoadmapUndo'
@@ -1827,24 +1828,24 @@ function Roadmap({
             <Button
               type="button"
               variant="quiet"
-              className="rounded-sm"
+              className={menuControl('well')}
               data-new-milestone
               onClick={() => actions.newMilestone({})}
             >
               <Icon name="diamond" size={16} />
-              Milestone
+              <MenuLabel>Milestone</MenuLabel>
             </Button>
           )}
           <Toggle
             variant={toggleVariant('well')}
-            className={groundRadius('well')}
+            className={menuControl('well')}
             pressed={showProjection}
             onPressedChange={setShowProjection}
             data-roadmap-projection
             title="Stripes to a late or behind-plan task's projected finish"
           >
             <Icon name="projection" size={16} />
-            Projected delay
+            <MenuLabel>Projected delay</MenuLabel>
           </Toggle>
           {/* "Auto-move" (deviation #236; "Auto-correct" before that, and
             "Auto-schedule" before that): it MOVES the tasks whose dates
@@ -1857,7 +1858,7 @@ function Roadmap({
           <Button
             type="button"
             variant="quiet"
-            className="rounded-sm"
+            className={menuControl('well')}
             data-auto-correct
             // why Auto-move offers no moves, the dependency read's state
             // where its inputs are not there, or waiting while a write is
@@ -1878,9 +1879,9 @@ function Roadmap({
             }
           >
             <Icon name="arrowRightFromLine" size={16} />
-            Auto-move
+            <MenuLabel>Auto-move</MenuLabel>
             {moves.length > 0 && (
-              <span className="!font-mono [font-size:var(--fs-xs)] [background:var(--accent-soft)] [color:var(--text-1)] [padding:1px_6px] [border-radius:var(--r-lg)]">
+              <span className="!font-mono font-medium [font-size:var(--fs-xs)] [background:var(--accent-soft)] [color:var(--text-1)] [padding:1px_6px] [border-radius:var(--r-lg)]">
                 {moves.length}
               </span>
             )}

@@ -22,7 +22,8 @@ import {
   type ViewOwnerChoices,
 } from '../store/planner'
 import { FilterSearch } from './FilterSearch'
-import { type Ground, groundRadius, menuVariant, toggleVariant } from './ground'
+import { type Ground, menuControl, menuVariant, toggleVariant } from './ground'
+import { MenuLabel } from './MenuLabel'
 import { ChoiceEnd, PickerSearch } from './pickerParts'
 import { type ChoiceWords, heldLine } from './pickerWords'
 import { Avatar, Icon, MenuItem, Popover, PriorityIcon } from './qivo'
@@ -105,7 +106,7 @@ const FilterMenuButton = forwardRef<
         // with no filter set the arrow ends the button 8px from its edge, like
         // every dropdown (deviation #326); a set filter shows its clear X instead
         className={cn(
-          groundRadius(ground),
+          menuControl(ground),
           className,
           clear ? 'pr-[42px] has-[>svg]:pr-[42px]' : 'pr-2 has-[>svg]:pr-2',
         )}
@@ -326,14 +327,15 @@ function FocusButton({
       variant={toggleVariant(ground)}
       pressed={filters.focus}
       data-filter-focus
-      className={groundRadius(ground)}
+      className={menuControl(ground)}
       onPressedChange={(v) => {
         setFilters({ ...filters, focus: v })
         P.saveUI({ focus: v })
       }}
       title="Hide Backlog and Done"
     >
-      <Icon name="target" size={16} /> Focus
+      <Icon name="target" size={16} />
+      <MenuLabel>Focus</MenuLabel>
     </Toggle>
   )
 }
@@ -408,7 +410,7 @@ function ViewFilters({
               variant={toggleVariant(ground)}
               pressed={filters.mine}
               data-filter-mine
-              className={groundRadius(ground)}
+              className={menuControl(ground)}
               onPressedChange={(v) =>
                 setFilters((f) => ({
                   ...f,
@@ -417,7 +419,7 @@ function ViewFilters({
                 }))
               }
             >
-              My tasks
+              <MenuLabel>My tasks</MenuLabel>
             </Toggle>
           )}
 
@@ -453,13 +455,15 @@ function ViewFilters({
                   }
                 >
                   <Icon name="user" size={16} />
-                  {filters.mine
-                    ? 'Me only'
-                    : filters.assignees.length === 0
-                      ? 'Assignee'
-                      : filters.assignees.length === 1
-                        ? firstNameOf(named)
-                        : `${filters.assignees.length} people`}
+                  <MenuLabel>
+                    {filters.mine
+                      ? 'Me only'
+                      : filters.assignees.length === 0
+                        ? 'Assignee'
+                        : filters.assignees.length === 1
+                          ? firstNameOf(named)
+                          : `${filters.assignees.length} people`}
+                  </MenuLabel>
                   {!who && <DropdownChevron />}
                 </FilterMenuButton>
               )
@@ -496,7 +500,9 @@ function ViewFilters({
             }
           >
             <Icon name="flag" size={16} />
-            {filters.priority ? P.PRIORITIES[filters.priority].name : 'Priority'}
+            <MenuLabel>
+              {filters.priority ? P.PRIORITIES[filters.priority].name : 'Priority'}
+            </MenuLabel>
             {!filters.priority && <DropdownChevron />}
           </FilterMenuButton>
         )}
@@ -511,11 +517,12 @@ function ViewFilters({
           variant={toggleVariant(ground)}
           pressed={filters.stale}
           data-filter-stale
-          className={groundRadius(ground)}
+          className={menuControl(ground)}
           onPressedChange={(v) => setFilters({ ...filters, stale: v })}
           title="Only show old stale tasks"
         >
-          <Icon name="clockFading" size={16} /> Stale
+          <Icon name="clockFading" size={16} />
+          <MenuLabel>Stale</MenuLabel>
         </Toggle>
       )}
 

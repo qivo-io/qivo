@@ -882,6 +882,7 @@ export function DeletedItemsPage() {
             </div>
             <div className="deleted-filters-row flex flex-wrap items-center gap-2">
               <Seg<KindFilter>
+                menu
                 value={kind}
                 onChange={setKind}
                 label="Kind"

@@ -30,6 +30,7 @@ import {
   useBoardView,
 } from '../views/board/useBoardView'
 import { DeferredList } from './DeferredList'
+import { MenuLabel } from './MenuLabel'
 import { navCursors } from './projectNavRows'
 import { Avatar, Icon, MenuItem, PausedMark, Popover, PriorityIcon, Seg, StatusDot } from './qivo'
 import { Button } from './ui/button'
@@ -132,6 +133,7 @@ export function MobileHeader({
         <>
           <div className="mobile-view-switch" data-view-switch>
             <Seg
+              menu
               fit
               value={view}
               onChange={actions.setView}
@@ -288,7 +290,7 @@ export function MobileNavigation({
         <Button
           key={item.label}
           variant="ghost"
-          className="mobile-nav-item"
+          className="menu-control mobile-nav-item"
           data-on={item.active ? '' : undefined}
           aria-current={item.active ? 'page' : undefined}
           onClick={item.action}
@@ -574,10 +576,12 @@ function MobileTaskBoard({
         </NativeSelect>
         <Button
           ref={filterButton}
+          className="menu-control"
           onClick={() => setFilterOpen(true)}
           data-on={activeFilters ? '' : undefined}
         >
-          <Icon name="filter" size={16} /> Filters{activeFilters > 0 ? `, ${activeFilters}` : ''}
+          <Icon name="filter" size={16} />
+          <MenuLabel>{activeFilters > 0 ? `Filters, ${activeFilters}` : 'Filters'}</MenuLabel>
         </Button>
       </div>
       <Dialog

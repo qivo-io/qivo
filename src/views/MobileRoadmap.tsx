@@ -382,6 +382,7 @@ export function MobileRoadmap({
         <Button
           type="button"
           variant="quiet"
+          className="menu-control"
           data-on={section === 'milestones' ? '' : undefined}
           aria-pressed={section === 'milestones'}
           onClick={() => onSectionChange('milestones')}
@@ -391,6 +392,7 @@ export function MobileRoadmap({
         <Button
           type="button"
           variant="quiet"
+          className="menu-control"
           data-on={section === 'tasks' ? '' : undefined}
           aria-pressed={section === 'tasks'}
           onClick={() => onSectionChange('tasks')}
