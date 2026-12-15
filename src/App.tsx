@@ -1954,8 +1954,11 @@ function App() {
     // door's in place, as it is no page the person can open; the address
     // of a page shown over the scope stays its entry
     const shownState = { scope, view, openIssue, settingsPage, inboxOpen, projectsOpen, sync }
-    if (pathNamesScope(shownState) && isScopeAddress(location.pathname))
-      replaceNextHistory.current = true
+    if (pathNamesScope(shownState)) {
+      if (isScopeAddress(location.pathname)) replaceNextHistory.current = true
+      if (mobile)
+        focusAfterMove.current = () => document.querySelector<HTMLElement>('[data-projects-nav]')
+    }
     setScope(undefined)
     showOpening((n) => ({
       kind: 'choose',

@@ -183,14 +183,15 @@ function windowTask(snap: Snapshot, ref: string) {
 /** Boots App on the fixture workspace, with what `prepare` adds. Answers
     the organization's slug. */
 async function boot(
-  prepare: (snap: Snapshot) => void = () => {},
+  prepare: (snap: Snapshot, publish: () => void) => void = () => {},
   holdBoard?: (answer: () => void) => void,
 ) {
   vi.resetModules()
   const snap = plannerFixture()
   for (let n = 1; n <= 3; n++) snap.issues.push(taskRow(snap, `t${n}`, 'todo', n))
   snap.issues[0].title = 'Write the release notes'
-  prepare(snap)
+  let publishWhole = () => {}
+  prepare(snap, () => publishWhole())
   // the fixture's project under a top-level project, as every writer stores
   // one that holds tasks, so the navigation reads and the project cache
   // answer it, where `prepare` did not place it
@@ -200,8 +201,6 @@ async function boot(
   milestoneWatches.length = 0
   holdMilestones = false
   heldMilestones.length = 0
-  // sends the workspace as the server holds it now
-  let publishWhole = () => {}
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
     if (name === 'workspace:whole') {
@@ -1028,11 +1027,10 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(board.querySelector('[data-board-revealed]')).toBeNull()
   })
 
-  it('keeps focus on the Board when opening the project fails and when Retry succeeds', async () => {
-    const org = await boot(withParent)
-    await go(`/app/${org}/overview/p/1`)
+  async function failedProjectJump() {
+    await go('/app/testbed/overview/p/1')
     await shownPage('overview')
-    await go(`/app/${org}/overview/tasks/qn-1`)
+    await go('/app/testbed/overview/tasks/qn-1')
     const project = await waitFor(
       () => document.querySelector<HTMLElement>('[data-task-crumb-project]'),
       'the project link',
@@ -1046,8 +1044,14 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
       () => document.querySelector<HTMLElement>('[data-project-chooser-retry]'),
       'Retry for the failed project lookup',
     )
-    expect(location.pathname).toBe(`/app/${org}/board/p/99`)
+    expect(location.pathname).toBe('/app/testbed/board/p/99')
     expect(document.querySelector('[data-task-title]')).toBeNull()
+    return retry
+  }
+
+  it('keeps focus on the Board when opening the project fails and when Retry succeeds', async () => {
+    await boot(withParent)
+    const retry = await failedProjectJump()
     expect(document.activeElement?.textContent?.trim()).toBe('Board')
     await act(async () => {
       retry.focus()
@@ -1059,12 +1063,46 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(document.activeElement?.textContent?.trim()).toBe('Board')
   })
 
-  it('opens the phone Roadmap agenda when leaving the Board before the linked task arrives', async () => {
+  function stubPhoneLayout() {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === MOBILE_QUERY,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }))
+  }
+
+  it('focuses Projects on a phone when Retry finds the breadcrumb project unavailable', async () => {
+    stubPhoneLayout()
+    let loseAccess = () => {}
+    await boot((snap, publish) => {
+      withParent(snap)
+      loseAccess = () => {
+        snap.projects = []
+        snap.issues = []
+        publish()
+      }
+    })
+    const retry = await failedProjectJump()
+    expect(document.activeElement?.textContent?.trim()).toBe('Tasks')
+    await act(async () => {
+      retry.focus()
+      retry.click()
+      loseAccess()
+      double.live?.forceProjectNav(null)
+    })
+    await waitFor(
+      () =>
+        document
+          .querySelector('[data-project-chooser-note]')
+          ?.textContent?.includes('no longer available'),
+      'the project no longer available',
+    )
+    expect(document.querySelector('[data-view-switch]')).toBeNull()
+    expect(document.activeElement?.matches('[data-projects-nav]')).toBe(true)
+  })
+
+  it('opens the phone Roadmap agenda when leaving the Board before the linked task arrives', async () => {
+    stubPhoneLayout()
     let send: (() => void) | undefined
     await boot(withParent, (answer) => {
       send = answer
