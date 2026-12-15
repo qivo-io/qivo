@@ -289,11 +289,8 @@ export function WalkNavigation({
         >
           {total > 0 && (
             <>
-              <span
-                className="inline-block text-right tabular-nums"
-                style={{ width: `${String(total).length}ch` }}
-              >
-                {reviewed}
+              <span className="inline-block tabular-nums">
+                <MenuLabel reserve={String(total)}>{String(reviewed)}</MenuLabel>
               </span>{' '}
               of {total} task{total === 1 ? '' : 's'} reviewed
             </>

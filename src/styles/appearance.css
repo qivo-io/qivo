@@ -736,6 +736,9 @@ html[data-appearance="light"]
 [data-roadmap-undo] .menu-label-text {
   justify-content: start;
 }
+[data-sync-progress] .menu-label-text {
+  justify-content: end;
+}
 
 /* Light: unchecked checkboxes get a 3:1 rim; focus and invalid keep theirs. */
 html[data-appearance="light"]
