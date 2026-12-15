@@ -7,16 +7,18 @@ export function Appearance({
   context,
   hide = true,
   hideBacklog = true,
+  retryPreferences,
   children,
 }: {
   context: typeof import('../lib/appearanceContext')
   hide?: boolean | null
   hideBacklog?: boolean
+  retryPreferences?: () => void
   children: ReactNode
 }) {
   const base = context.useAppearance()
   const preferences =
-    hide === null
+    hide === null || retryPreferences
       ? null
       : {
           mode: 'dark' as const,
@@ -31,7 +33,8 @@ export function Appearance({
       value={{
         ...base,
         preferences,
-        preferencesState: preferences ? 'ok' : 'loading',
+        preferencesState: retryPreferences ? 'failed' : preferences ? 'ok' : 'loading',
+        retryPreferences: retryPreferences ?? base.retryPreferences,
         preferencesCurrent: preferences !== null,
       }}
     >

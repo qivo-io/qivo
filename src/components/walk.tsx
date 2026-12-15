@@ -130,11 +130,11 @@ export function WalkRail({
               data-sync-more
               aria-label={`${more.length} more participant${more.length === 1 ? '' : 's'}`}
               className={cn(
-                'menu-control gap-1.5 border-none px-1.5 text-base has-[>svg]:px-1.5',
+                'menu-control gap-1.5 border-none px-1.5 text-base tabular-nums has-[>svg]:px-1.5',
                 !visible.some((p) => p.isAgent) && more.some((p) => p.isAgent) && 'ml-2',
               )}
             >
-              <MenuLabel>{`+${more.length}`}</MenuLabel>
+              <MenuLabel reserve="+999">{`+${more.length}`}</MenuLabel>
               <DropdownChevron />
             </Button>
           )}
@@ -272,14 +272,19 @@ export function WalkNavigation({
 }: {
   inBar: boolean
   reviewed: number
-  total: number
+  total: number | null
   atStart: boolean
   /** the last step: Next reads Done */
   last: boolean
   onPrev: () => void
   onNext: () => void
 }) {
-  const progress = total ? `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed` : ''
+  const progress =
+    total === null
+      ? '…'
+      : total === 0
+        ? '0 tasks reviewed'
+        : `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed`
   return (
     <>
       {inBar && <span className="workspace-bar-divider" />}

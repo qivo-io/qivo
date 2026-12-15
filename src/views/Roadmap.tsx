@@ -36,7 +36,6 @@ import {
   hideDoneSetting,
   hidesBacklog,
   isRoadmapTaskVisible,
-  SHOW_DONE,
   TURN_OFF_HIDE_DONE,
   withoutDone,
 } from '@/lib/roadmapVisibility'
@@ -1496,12 +1495,15 @@ function Roadmap({
     setPending({ ...pendingRef.current, [req.kind]: req })
   }
   const agendaHints = mobile && mobileLayout !== 'timeline'
+  const optionsLabel = filters.priority ? P.PRIORITIES[filters.priority].name : 'Options'
+  const optionsPath = mobile ? `Filters & planning → ${optionsLabel}` : optionsLabel
+  const showDone = `turn on ${optionsPath} → Show Done`
   const backlogHidden = agendaHints
     ? BACKLOG_HIDDEN
-    : 'Backlog tasks are hidden. To show them, turn on Options → Show Backlog.'
+    : `Backlog tasks are hidden. To show them, turn on ${optionsPath} → Show Backlog.`
   const sayDoneHidden = (req: PendingRequest) =>
     window.showToast?.(
-      `${req.key ?? 'This task'} is Done, and Done tasks are hidden on the Roadmap. To ${req.kind === 'plan' ? 'plan' : 'show'} it, ${agendaHints ? TURN_OFF_HIDE_DONE : SHOW_DONE}.`,
+      `${req.key ?? 'This task'} is Done, and Done tasks are hidden on the Roadmap. To ${req.kind === 'plan' ? 'plan' : 'show'} it, ${agendaHints ? TURN_OFF_HIDE_DONE : showDone}.`,
       'info',
     )
   /** Stops sending the task of plan request `req` with the read, once it
@@ -2103,7 +2105,15 @@ function Roadmap({
      with no project shows the note alone in My view (emptyFrame). The
      phone's agenda lists
      the scope's milestones under its note. */
-  const note = <RoadmapNote view={view} info={info} actions={actions} phone={mobile} />
+  const note = (
+    <RoadmapNote
+      view={view}
+      info={info}
+      actions={actions}
+      phone={mobile}
+      priorityPath={showMobileAgenda ? 'Priority' : `${optionsPath} → Priority`}
+    />
+  )
   let emptyNote: React.ReactNode = null
   // My view holds nothing of mine: whether the person sees any project or
   // sub-project at all is the server's word (useHolds)
@@ -3065,7 +3075,11 @@ function Roadmap({
                     style={{ width: paneW || GRID_X + timelineW + GUTTER_W }}
                   >
                     {emptyNote ?? (
-                      <DoneHiddenNote filtered={clearable} onClear={actions.clearFilters} />
+                      <DoneHiddenNote
+                        filtered={clearable}
+                        onClear={actions.clearFilters}
+                        showDone={showDone}
+                      />
                     )}
                   </div>
                 ) : (

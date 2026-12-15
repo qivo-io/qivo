@@ -397,7 +397,8 @@ Back closes an open menu or picker before leaving Team sync.
 
 **Review progress.** Row changes also mark a task reviewed. The count includes
 reviewed rows across people and agents, excluding Done since and Waiting on
-review. A portrait gets a checkmark when all its rows are reviewed, once
+review. The count shows **…** until Qivo has all the tasks, and **0 tasks
+reviewed** if there are none to review. A portrait gets a checkmark when all its rows are reviewed, once
 every task of the meeting has loaded. The count and the **Previous** and
 **Next** buttons sit in the bar above the meeting on wide screens and below
 the meeting on smaller screens. You can also jump to anyone in the people

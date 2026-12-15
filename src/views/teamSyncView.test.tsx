@@ -547,7 +547,7 @@ describe('the notes', () => {
         expect(document.querySelector('[data-sync-opening]')).not.toBeNull()
         expect(document.querySelectorAll('[data-sync-fact="waiting"]')).toHaveLength(5)
         expect(document.querySelector('[data-sync-facts]')?.textContent).not.toContain('Overdue1')
-        expect(document.querySelector('[data-sync-progress]')?.textContent).toBe('')
+        expect(document.querySelector('[data-sync-progress]')?.textContent).toBe('…')
         expect(document.querySelector('[data-sync-incomplete]')).toBeNull()
         await act(async () => await new Promise((r) => setTimeout(r, 100)))
         expect(state()).toBe('incomplete')
@@ -860,6 +860,12 @@ describe("a person's page and the agents'", () => {
   const portrait = (id: string) => bar()?.querySelector<HTMLElement>(`[data-sync-jump="${id}"]`)
   const current = () =>
     bar()?.querySelector('[aria-current="true"]')?.getAttribute('data-sync-jump')
+
+  it('shows zero reviewed tasks once a meeting with no participants has loaded', async () => {
+    await desktopMeeting([])
+    expect(state()).toBe('ok')
+    expect(bar()?.querySelector('[data-sync-progress]')?.textContent).toBe('0 tasks reviewed')
+  })
 
   it('keeps a person or agent picked from the desktop menu visible and the displaced person reachable', async () => {
     await desktopMeeting(['Ada', 'Ben', 'Cam', 'Dan', 'Eve', 'Fin'], ['Atlas', 'Nova'])

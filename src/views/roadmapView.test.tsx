@@ -159,6 +159,7 @@ async function renderRoadmap(
     actions = {},
     hideDone,
     hideBacklog,
+    retryPreferences,
     unsent = null,
   }: {
     filters?: IssueFilters
@@ -167,6 +168,7 @@ async function renderRoadmap(
     actions?: Record<string, (...args: unknown[]) => void>
     hideDone?: boolean | null
     hideBacklog?: boolean
+    retryPreferences?: () => void
     unsent?: UnsentScope | null
   } = {},
 ) {
@@ -180,7 +182,12 @@ async function renderRoadmap(
   }) as Parameters<typeof Roadmap>[0]['actions']
   // the shell holds the toolbar row the Roadmap's toolbar portals into
   await board.renderView(root, (info) => (
-    <Appearance context={appearance} hide={hideDone} hideBacklog={hideBacklog}>
+    <Appearance
+      context={appearance}
+      hide={hideDone}
+      hideBacklog={hideBacklog}
+      retryPreferences={retryPreferences}
+    >
       <WorkspaceShell header={null}>
         <UnsentScopeContext.Provider value={unsent}>
           <Roadmap
@@ -537,6 +544,26 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { hideDone: false })
     expect(checked('[data-roadmap-show-backlog]')).toBe('false')
     expect(checked('[data-roadmap-show-done]')).toBe('true')
+  })
+
+  it('retries failed preferences in Options before enabling the visibility switches', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    const retryPreferences = vi.fn()
+    await renderRoadmap(board, { retryPreferences })
+    await click('[data-roadmap-options]')
+    const done = () => document.querySelector('[data-roadmap-show-done]')
+    expect(done()?.getAttribute('aria-disabled')).toBe('true')
+    const retry = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Try again',
+    )
+    if (!retry) throw new Error('No retry in Options')
+    retry.focus()
+    await act(async () => retry.click())
+    expect(retryPreferences).toHaveBeenCalledOnce()
+    await renderRoadmap(board, { hideDone: false })
+    expect(done()?.getAttribute('aria-checked')).toBe('true')
+    expect(done()?.hasAttribute('aria-disabled')).toBe(false)
+    expect(document.activeElement).toBe(done())
   })
 
   it('keeps unsaved visibility choices through Priority and reopening Options', async () => {
@@ -1613,6 +1640,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { filters: { ...ROW, priority: 'high' }, actions: { clearFilters } })
     await board.answer()
     expect(note()?.textContent).toContain('No other tasks match your filters.')
+    expect(note()?.textContent).toContain('High → Show Done')
     expect(document.querySelector('[data-no-match]')).toBeNull()
     const clear = [...(note()?.querySelectorAll('button') ?? [])].find(
       (b) => b.textContent === 'Clear filters',
@@ -1786,7 +1814,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
       },
     })
     expect(window.showToast).toHaveBeenCalledWith(
-      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn on Options → Show Done.',
+      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn on High → Show Done.',
       'info',
     )
     // the read asks for one-1 no more, and an answer that holds it plans nothing
@@ -3124,6 +3152,11 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
         .map((el) => el.dataset.roadmapTaskOpen)
         .sort(),
     ).toEqual(['QN-1', 'QN-3'])
+    board.server.roadmap.force = ['over_ceiling']
+    await board.answer()
+    expect(landscape?.querySelector('[data-empty-state]')?.textContent).toContain(
+      'Filters & planning → Options → Priority',
+    )
   })
 
   it('offers Clear filters where a filter leaves only Done tasks in the Task schedule', async () => {

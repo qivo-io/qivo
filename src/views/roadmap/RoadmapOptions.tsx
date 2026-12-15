@@ -86,6 +86,7 @@ function OptionsMenu({
   backlog,
   close,
 }: OptionsProps & { done: SwitchState; backlog: SwitchState; close: () => void }) {
+  const { preferencesState, retryPreferences } = useAppearance()
   const [choosing, setChoosing] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   const wasChoosing = useRef(false)
@@ -145,6 +146,32 @@ function OptionsMenu({
             label="Show Backlog"
             {...backlog}
           />
+          {preferencesState === 'failed' && (
+            <div
+              role="status"
+              className="flex flex-col items-start gap-1 px-2 py-1 text-sm text-text-2"
+            >
+              Couldn't load your preferences.
+              <Button
+                type="button"
+                variant="quiet"
+                size="sm"
+                onClick={() => {
+                  menu.current
+                    ?.querySelector<HTMLButtonElement>('[data-roadmap-show-done]')
+                    ?.focus()
+                  retryPreferences()
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
+          {preferencesState === 'retrying' && (
+            <div role="status" className="px-2 py-1 text-sm text-text-2">
+              Loading preferences…
+            </div>
+          )}
           <MenuDivider />
           <Button
             type="button"

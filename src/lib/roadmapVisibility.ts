@@ -55,6 +55,5 @@ export function withoutDone<T>(
   return { shown, hidden }
 }
 
-export const SHOW_DONE = 'turn on Options → Show Done'
 export const TURN_OFF_HIDE_DONE =
   'turn off Hide Done in Roadmap in Settings → Your preferences → Appearance'

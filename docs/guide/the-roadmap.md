@@ -15,9 +15,12 @@ all groups, including groups inside collapsed projects. Filters hide groups
 with no matching tasks; clearing a filter restores their previous collapsed state.
 
 **Backlog and Done tasks are hidden by default.** Open **Options** on the
-timeline to change what you see. The menu stays open while you adjust the
-switches. Your choices follow your account across organizations and devices,
-including the phone's full-screen timeline and **Task schedule**.
+timeline to change what you see. On a phone, open **Filters & planning**
+first. When you filter by priority, the sliders button shows the priority
+name in place of **Options**. The menu stays open while you adjust the
+switches. If Qivo can't load your preferences, choose **Try again** in
+the menu. Your choices follow your account across organizations and
+devices, including the phone's full-screen timeline and **Task schedule**.
 
 - Turn on **Show Backlog** to see scheduled and unplanned
   Backlog tasks. You can then use **Plan on roadmap** without changing
@@ -54,10 +57,11 @@ subtasks and each subtask, across the project or sub-project with its filters
 and window, or My view. Backlog tasks count only when you choose to show
 them. Done tasks in the window count even when hidden. A selection past
 that, or one Qivo could not read within the Roadmap's
-limits, shows no tasks and says so instead of showing part of it. Choose one of the sub-projects it offers or narrow your filters,
-such as **Options → Priority** or the text filter on the timeline.
-On the phone agenda, open **Filters** above
-the limit message to choose a priority. Once the selection fits, the
+limits, shows no tasks and says so instead of showing part of it. Choose
+one of the sub-projects it offers or narrow your filters. On desktop, use
+**Options → Priority** or the text filter. On the phone timeline, open
+**Filters & planning → Options → Priority**. On the phone agenda, open
+**Filters** above the limit message to choose a priority. Once the selection fits, the
 **Task schedule** opens with your filters in place. A shorter window rarely helps, as
 unfinished tasks show whatever their dates and only Done tasks follow the
 window ([Limits](./limits.md)). When you move the window or type more of the
