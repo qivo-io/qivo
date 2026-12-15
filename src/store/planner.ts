@@ -9307,6 +9307,16 @@ function updateViewTask(id: string, patch: IssuePatch, opts: UpdateOptions): Pro
       },
     },
   }
+  return sendViewTaskPatch(row, wire, view, opts)
+}
+
+function sendViewTaskPatch(
+  row: { id: string; org_id: string },
+  wire: IssueWirePatch,
+  view: View,
+  opts: UpdateOptions,
+): Promise<boolean> {
+  const uuid = row.id
   const over = overOf('issues', row, Object.keys(wire), opts.seen)
   const planningOnly = Object.keys(wire).every((key) => ['start_week', 'end_week'].includes(key))
   return (
@@ -10837,21 +10847,17 @@ export const PLANNER = {
       Auto-move, in a recording visit's journal only (moveDependencyTask). */
   moveDependencyTask,
   restoreUnloadedPlan: (
+    org: string,
     id: string,
     orig: IssueVM['planDates'],
     seen: IssueVM['planDates'],
   ): Promise<boolean> => {
     if (refusePausedEdit()) return Promise.resolve(false)
-    return (
-      recordRoadmapChange(
-        {
-          kind: 'task',
-          id,
-          patch: { start_week: orig.start, end_week: orig.end },
-          expected: { start_week: seen.start, end_week: seen.end },
-        },
-        {},
-      ) ?? Promise.resolve(false)
+    return sendViewTaskPatch(
+      { id, org_id: org },
+      { start_week: orig.start, end_week: orig.end },
+      {},
+      { seen: { start_week: seen.start, end_week: seen.end } },
     )
   },
   undoRoadmap: (all = false) => {

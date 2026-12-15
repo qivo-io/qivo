@@ -490,7 +490,7 @@ export const recipes: Recipe[] = [
   },
   {
     mutation: 'issues:update',
-    mutator: 'updateViewTask',
+    mutator: 'sendViewTaskPatch',
     what: "a drop's status on a task only the Board's answer brings",
     pause: 'P',
     view: {
@@ -502,7 +502,7 @@ export const recipes: Recipe[] = [
   },
   {
     mutation: 'issues:update',
-    mutator: 'updateViewTask',
+    mutator: 'sendViewTaskPatch',
     what: "an owner change on a task only the Board's answer brings",
     pause: 'P',
     view: {
@@ -513,7 +513,7 @@ export const recipes: Recipe[] = [
   },
   {
     mutation: 'issues:update',
-    mutator: 'updateViewTask',
+    mutator: 'sendViewTaskPatch',
     what: "a Remaining on a task only a view's answer brings, as Team sync's card writes it",
     pause: 'P',
     view: {
@@ -527,7 +527,7 @@ export const recipes: Recipe[] = [
   },
   {
     mutation: 'issues:update',
-    mutator: 'updateViewTask',
+    mutator: 'sendViewTaskPatch',
     what: "a Pause on a task only a view's answer brings, as Team sync's card writes it",
     pause: 'P',
     view: {

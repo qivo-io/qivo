@@ -1199,7 +1199,7 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(datesSent('one-1')).toEqual([])
   })
 
-  async function planWithViewerSibling() {
+  async function planWithViewerSibling(history: 'recording' | 'cleared' = 'recording') {
     const board = await loadBoard(
       network,
       (snap) => {
@@ -1217,14 +1217,25 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     const { createUnsentScope } = await import('../lib/leaveGuard')
     const unsent = createUnsentScope()
     const options = { hideBacklog: false, filters: { ...ROW, priority: 'high' as const }, unsent }
+    network.mutation.mockImplementation((ref) => {
+      if (getFunctionName(ref) === 'roadmap:change') return Promise.resolve({ count: 1 })
+      if (getFunctionName(ref) === 'issues:update') return Promise.resolve()
+      return new Promise(() => {})
+    })
+    if (history === 'cleared') {
+      await renderRoadmap(board, { hideBacklog: false })
+      await flush()
+      await act(async () => {
+        await board.P.updateIssue('QN-1', { remaining: 3 })
+      })
+      board.snapshot.issues[0].remaining_hours = 3
+      await board.deliver()
+      await settle()
+      expect(board.P.roadmapUndo.disabled).toBe(true)
+    }
     await renderRoadmap(board, { ...options, focusPlan: { ...planOne(board), status: 'backlog' } })
     await flush()
     expect(board.P.levelOn('two')).toBe('viewer')
-    network.mutation.mockImplementation((ref) =>
-      getFunctionName(ref) === 'roadmap:change'
-        ? Promise.resolve({ count: 1 })
-        : new Promise(() => {}),
-    )
     await dragBar('QN-1', 1)
     await settle()
     Object.assign(board.snapshot.issues[0], { start_week: week(1), end_week: week(1) })
@@ -1269,8 +1280,8 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     )
   })
 
-  it('offers Discard for saved dates when a read-only highlight fails to load', async () => {
-    const { board, options, focusPlan, unsent } = await planWithViewerSibling()
+  async function discardAfterFailedHighlight(history: 'recording' | 'cleared') {
+    const { board, options, focusPlan, unsent } = await planWithViewerSibling(history)
     const { closeOrAsk, currentQuestion, discardAndClose } = await import('../lib/discardQuestion')
     board.server.roadmap.fail = new Error('down')
     await renderRoadmap(board, { ...options, focusPlan })
@@ -1290,6 +1301,11 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await act(async () => discardAndClose(ask))
     await settle()
     expect(leave).toHaveBeenCalledOnce()
+    return board
+  }
+
+  it('offers Discard for saved dates when a read-only highlight fails to load', async () => {
+    await discardAfterFailedHighlight('recording')
     expect(network.mutation).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -1303,6 +1319,17 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
         ],
       }),
     )
+  })
+
+  it('restores saved dates on Discard after an edit cleared Undo and a highlight failed', async () => {
+    const board = await discardAfterFailedHighlight('cleared')
+    expect(network.mutation).toHaveBeenCalledWith(expect.anything(), {
+      org_id: board.snapshot.issues[0].org_id,
+      id: 'one-1',
+      patch: { start_week: week(0), end_week: week(1) },
+      expected: { start_week: week(1), end_week: week(1) },
+    })
+    expect(getFunctionName(network.mutation.mock.calls[0][0])).toBe('issues:update')
   })
 
   it('ends planning when access changes to Viewer before the first auto-fit', async () => {

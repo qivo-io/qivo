@@ -61,6 +61,7 @@ function PlanSwitch({
 // read keeps it in past the filter row until the task's model says another.
 export type PlanSession = {
   issueId: string
+  org: string
   uuid: string
   key: string
   project: string

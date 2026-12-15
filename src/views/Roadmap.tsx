@@ -1308,7 +1308,7 @@ function Roadmap({
         ? P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
             seen: { start_week: now.start, end_week: now.end },
           })
-        : P.restoreUnloadedPlan(s.uuid, s.orig, now)
+        : P.restoreUnloadedPlan(s.org, s.uuid, s.orig, now)
       void restore.then((restored) => {
         if (!restored)
           window.showToast?.(
@@ -1667,6 +1667,7 @@ function Roadmap({
     // saved, and this one sends its task with the read from now on
     const started: PlanSession = {
       issueId: it.id,
+      org: it.org,
       uuid: it.uuid,
       key: it.key,
       project: it.project,
