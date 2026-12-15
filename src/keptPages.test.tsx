@@ -62,6 +62,7 @@ beforeEach(() => {
   Range.prototype.getClientRects = () => document.createElement('div').getClientRects()
   Range.prototype.getBoundingClientRect = () => new DOMRect()
   Element.prototype.getAnimations = () => []
+  Element.prototype.scrollIntoView = () => {}
   // jsdom does not scroll: a scroll to a place sets the element's offset
   Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
     if (typeof options === 'object') this.scrollTop = options.top ?? 0
@@ -147,24 +148,25 @@ const heldMilestones: (() => void)[] = []
 
 /** The task window's read (convex/taskWindow.ts task) of the task `ref`
     names in `snap`, by its number (QN-n) or uuid, as an editor's, with its
-    subtasks, or null for none. */
+    parent or subtasks, or null for none. */
 function windowTask(snap: Snapshot, ref: string) {
   const row = snap.issues.find((it) => it.id === ref || `QN-${it.num}` === ref.toUpperCase())
   if (!row) return null
+  const related = (task: Snapshot['issues'][number], has_subtasks: boolean) => {
+    const { description: _d, parent_id: _p, ...short } = task
+    return { ...short, has_subtasks, level: 'lead' }
+  }
+  const parent = snap.issues.find((it) => it.id === row.parent_id)
   const subtasks = snap.issues
     .filter((it) => it.parent_id === row.id)
-    .map(({ description: _d, parent_id: _p, ...short }) => ({
-      ...short,
-      has_subtasks: false,
-      level: 'lead',
-    }))
+    .map((it) => related(it, false))
   return {
     state: 'ok',
     task: { ...row, has_subtasks: subtasks.length > 0 },
     level: 'lead',
     labels: [],
     follow: null,
-    parent: null,
+    parent: parent ? related(parent, true) : null,
     subtasks: { rows: subtasks, complete: true },
   }
 }
@@ -873,6 +875,44 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(await shownPage('inbox')).toBe(inbox)
     await waitFor(() => inbox.querySelector('[data-task-popout]'), 'the next task in the pane')
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('returns focus to the parent on the Board after opening a subtask from Overview', async () => {
+    const org = await boot((snap) => {
+      snap.issues[0].parent_id = 't2'
+    })
+    await go(`/app/${org}/overview/mine`)
+    const overview = await shownPage('overview')
+    const child = await waitFor(
+      () => overview.querySelector<HTMLElement>('[data-work-id="t1"] [data-focus-key="row"]'),
+      'the subtask in Your work',
+    )
+    await act(async () => {
+      child.focus()
+      child.click()
+    })
+    const parent = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-task-crumb-parent]'),
+      'the parent link',
+    )
+    await act(async () => parent.click())
+    const project = await waitFor(
+      () =>
+        document.querySelector('[data-section="subtasks"]') &&
+        document.querySelector<HTMLElement>('[data-task-crumb-project]'),
+      'the project link on the parent',
+    )
+    await act(async () => project.click())
+    const board = await shownPage('kanban')
+    const heading = await waitFor(
+      () => board.querySelector('[data-parent-heading="QN-2"]'),
+      'the parent heading',
+    )
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await waitFor(() => !document.querySelector('[data-task-title]'), 'the task window closed')
+    expect(heading.contains(document.activeElement)).toBe(true)
   })
 
   it("asks before another page hides My view's Overview with remaining hours it could not save, and Discard puts the saved hours back", async () => {

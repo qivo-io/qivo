@@ -1730,15 +1730,12 @@ function IssueDetail({
   // the task this window shows now, for work that finishes after a switch;
   // updated once a render commits, never during one
   const shownIssue = useRefID(taskKey)
-  // the last task it showed, which closing (issueId null) keeps, for focus
-  const lastShown = useRefID(issueId)
   // the task this window archives or deletes itself, which closes it
   const leaving = useRefID<number | null>(null)
   useLayoutEffectID(() => {
     shownIssue.current = taskKey
-    if (issueId) lastShown.current = issueId
     if (leaving.current !== taskKey) leaving.current = null
-  }, [issueId, taskKey])
+  }, [taskKey])
   // a render once this window's own archive or delete of the task ends
   // without closing it: `leaving` is a ref, and the task may have left the
   // board meanwhile, which then shows TaskGone
@@ -2024,12 +2021,16 @@ function IssueDetail({
       ? detail.view
       : null
   const it = answerView
+  // Board rows use the displayed task's handle, even when the window
+  // opened it by a reference. Keep it through the render that closes it.
+  const lastShown = useRefID<string | null>(null)
   // the uuid of the task the window shows now, for work that finishes after
   // a switch; updated once a render commits
   const shownUuid = useRefID<string | null>(null)
   useLayoutEffectID(() => {
+    if (it) lastShown.current = it.id
     shownUuid.current = it?.uuid ?? null
-  })
+  }, [it])
   // the window shows every task from its answer, which its editor changes
   // from (answerEdits); an archived one is read-only with its note above
   // it and no comments either
@@ -2537,7 +2538,11 @@ function IssueDetail({
       // only while it was modal (release), so that counts as nothing.
       const active = document.activeElement
       if (staysOpen.current && active && active !== document.body && active !== dialog) return
-      if (previousFocus?.isConnected && !previousFocus.closest(OUT_OF_USE)) {
+      if (
+        previousFocus?.isConnected &&
+        previousFocus !== document.body &&
+        !previousFocus.closest(OUT_OF_USE)
+      ) {
         restoreFocus(previousFocus)
       } else {
         // The opener went with its card. This cleanup can run while React
