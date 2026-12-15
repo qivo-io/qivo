@@ -600,6 +600,19 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.activeElement).toBe(forward)
   })
 
+  it('keeps the reading position chosen while the new weeks load', async () => {
+    const board = await revealLaunch()
+    const pane = document.activeElement!.closest<HTMLElement>('[data-scroll]')!
+    await act(async () => {
+      pane.scrollTop = 350
+      pane.dispatchEvent(new Event('scroll'))
+    })
+    await board.answer()
+    expect(rows()).toHaveLength(65)
+    expect(pane.scrollTop).toBe(350)
+    expect(document.activeElement?.getAttribute('data-roadmap-task-open')).toBe('QN-1')
+  })
+
   it('names a finished task Done on its bar and edge arrow when tracking delay', async () => {
     const board = await loadBoard(network, (snap) => {
       snap.projects[0].track_delay = true

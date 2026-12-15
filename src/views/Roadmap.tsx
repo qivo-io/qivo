@@ -863,22 +863,24 @@ function Roadmap({
      default window. */
   const weekW = paneW ? Math.max(MIN_WEEK_W, (paneW - GRID_X - GUTTER_W) / NW) : BASE_WEEK_W
 
-  const edgeFocus = useRefR<string | null>(null)
+  const edgeFocus = useRefR<{ id: string; scrollTop?: number } | null>(null)
   const revealEdge = useCallback<RevealEdge>(
     (side, endpoint, trigger) => {
       const row =
         document.activeElement === trigger ? trigger.closest('[data-roadmap-task-top]') : null
       const title = row?.querySelector<HTMLButtonElement>('[data-roadmap-task-open]')
       title?.focus({ preventScroll: true })
-      edgeFocus.current = title?.dataset.roadmapTaskOpen ?? null
+      const id = title?.dataset.roadmapTaskOpen
+      edgeFocus.current = id ? { id } : null
       setWin(P.shiftWin(win, endpoint - (side === 'before' ? w0 : w1)))
       syncRailClip(side === 'before' ? 0 : Math.max(0, GRID_X + NW * weekW + GUTTER_W - paneW))
     },
     [win, w0, w1, NW, weekW, paneW],
   )
   useLayoutEffectR(() => {
-    const id = edgeFocus.current
-    if (!id) return
+    const pending = edgeFocus.current
+    if (!pending) return
+    const { id, scrollTop } = pending
     edgeFocus.current = null
     const pane: HTMLElement | null = paneElRef.current
     const title = pane?.querySelector<HTMLButtonElement>(`[data-roadmap-task-open="${id}"]`)
@@ -887,13 +889,15 @@ function Roadmap({
     if (!pane || !title || !row || !task) return
     if (document.activeElement === document.body) title.focus({ preventScroll: true })
     if (document.activeElement !== title) return
-    if (view.state === 'refreshing') edgeFocus.current = id
+    if (view.state === 'refreshing') edgeFocus.current = pending
+    if (scrollTop !== undefined && pane.scrollTop !== scrollTop) return
     const top = Number(row.dataset.roadmapTaskTop)
     const bottom = top + ROW_H.task + 1
     const sticky = pinnedHeight(task.project)
     if (top < pane.scrollTop + sticky) pane.scrollTop = top - sticky
     else if (bottom > pane.scrollTop + pane.clientHeight)
       pane.scrollTop = bottom - pane.clientHeight
+    pending.scrollTop = pane.scrollTop
   })
 
   // live (uncommitted) drag positions; committed values live on the issues
