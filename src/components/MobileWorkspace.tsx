@@ -23,7 +23,12 @@ import {
 import type { StoreVersion } from '../store/updates'
 import { usePlannerVersion } from '../store/usePlannerVersion'
 import { BoardFrame, BoardNote, IncompleteNote, NoSubProjectsNote } from '../views/board/BoardNote'
-import { type BoardView, holdsNoSubProject, useBoardView } from '../views/board/useBoardView'
+import {
+  type BoardView,
+  boardRevealHandle,
+  holdsNoSubProject,
+  useBoardView,
+} from '../views/board/useBoardView'
 import { DeferredList } from './DeferredList'
 import { navCursors } from './projectNavRows'
 import { Avatar, Icon, MenuItem, PausedMark, Popover, PriorityIcon, Seg, StatusDot } from './qivo'
@@ -549,6 +554,7 @@ function MobileTaskBoard({
       if (group) scheduler.mountThrough(`phone:${group.id}`, id)
     },
     !view.shows,
+    (open) => boardRevealHandle('phone', open),
   )
   const renderRow = (task: IssueVM) => (
     <MobileTaskRow key={task.id} task={task} context={P.contextVersion} onOpen={openIssue} />

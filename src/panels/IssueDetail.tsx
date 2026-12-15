@@ -187,12 +187,10 @@ const storeLeads = (id: string) => {
   return state !== 'gone' && state !== null
 }
 
-/* One task in Parent, Subtasks or Linked tasks, from its row model
-   (RelatedTaskVM), the section answer's short row. Opening it passes a
-   reference with its organization, number and uuid
-   (lib/taskReference.ts), so the window shows it from its own read and the
-   address names it. Its × removes the relation from the row as the window
-   shows it, and shows busy until that write answers. */
+// A number kept in a navigation reference can outlive a refused create.
+const taskWindowRef = (uuid: string, org: string, num: number | null) =>
+  P.openTask(uuid, org, P.createOnItsWay(uuid) ? null : num)
+
 function MiniIssueRow({
   task,
   onOpen,
@@ -224,7 +222,7 @@ function MiniIssueRow({
       <Button
         type="button"
         variant="unstyled"
-        onClick={() => onOpen(P.openTask(task.uuid, task.org, task.num))}
+        onClick={() => onOpen(taskWindowRef(task.uuid, task.org, task.num))}
         className="flex min-w-0 flex-1 self-stretch items-center gap-2 rounded-md p-2 text-left text-text-1 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
       >
         <span className="[display:flex] [flex-direction:column] [gap:2px] [flex:1] [min-width:0]">
@@ -2602,13 +2600,10 @@ function IssueDetail({
   const prog = totals?.progress
   // the Parent row, the answer's
   const parentRow = detail?.parent ?? null
-  const parentPending = parentRow && P.createOnItsWay(parentRow.uuid)
-  const parentRef = parentRow
-    ? P.openTask(parentRow.uuid, parentRow.org, parentPending ? null : parentRow.num)
-    : null
+  const parentRef = parentRow ? taskWindowRef(parentRow.uuid, parentRow.org, parentRow.num) : null
   const meta = it ? P.metaOf(it.project) : null
   const numberPending = !!it && P.createOnItsWay(it.uuid)
-  const boardTask = it ? P.openTask(it.uuid, it.org, detail?.num ?? null) : undefined
+  const boardTask = it ? taskWindowRef(it.uuid, it.org, detail?.num ?? null) : undefined
   // a project crumb opens the Board at once through the
   // lists' open rule (components/projectNavRows.tsx)
   const crumbOpen = useNavOpen((id) => {
@@ -3612,7 +3607,7 @@ function IssueDetail({
                 {meta && <Icon name="chevronRight" size={12} color="var(--text-3)" />}
                 <HoverTooltip
                   content={
-                    parentPending
+                    refParts(parentRef)?.num === undefined
                       ? `Open parent task: ${parentRow.title}`
                       : `Open parent task ${P.keyOfOpen(parentRef)}: ${parentRow.title}`
                   }

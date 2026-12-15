@@ -2231,13 +2231,8 @@ function App() {
     )
   }
 
-  // Project breadcrumb clicks and the Inbox's Open task in board switch to the
-  // Board scoped to the project or sub-project, with the task's window open
-  // over the Board and its card revealed behind it, by the handle the views
-  // name it by, also for a task the workspace does not hold, which the
-  // Inbox opens by a reference (P.handleOfOpen). `keepOpen` false closes
-  // the window and reveals the card at once (the crumb on a phone, whose
-  // window covers the list).
+  // Keep the reference until the Board has its rows. A new task's number
+  // can change while the Board loads, even after the phone closed its window.
   const showOnBoard = (projectId: string, issueKey?: string, keepOpen = true) => {
     if (!projectId) return
     const revealed = issueKey || null
@@ -2258,7 +2253,7 @@ function App() {
         setInboxOpen(false)
         setSync(null)
         setOpenIssue(target)
-        if (revealed) reveal(P.handleOfOpen(revealed), !keepOpen)
+        if (revealed) reveal(revealed, !keepOpen)
       },
     )
   }

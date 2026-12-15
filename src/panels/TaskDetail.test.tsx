@@ -1433,16 +1433,18 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     }
     await held.at(-1)?.answer(pickerBatch([]))
     let confirm!: (num: number) => void
+    let refuse!: () => void
     network.mutation.mockImplementationOnce(
       () =>
-        new Promise((resolve) => {
+        new Promise((resolve, reject) => {
           confirm = (num) => resolve({ parent_num: num })
+          refuse = () => reject(new Error('The task already has a parent'))
         }),
     )
     await click(document.querySelector('[data-picker-create]'))
     const uuid = sentArgs('issues:createParent').at(-1)?.parent_id
-    expect(uuid).toBeTypeOf('string')
-    return { uuid, confirm, showBoard }
+    if (typeof uuid !== 'string') throw new Error('Missing new parent ID')
+    return { uuid, confirm, refuse, showBoard }
   }
 
   it('links a new parent by its UUID until the server confirms its number', async () => {
@@ -1465,6 +1467,18 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(address()).toBe(`/app/testbed/board/tasks/${uuid}`)
     await act(async () => confirm(62))
     expect(address()).toBe('/app/testbed/board/tasks/qn-62')
+  })
+
+  it('never puts a refused parent’s temporary number in the Board address', async () => {
+    const { uuid, refuse, showBoard } = await createPendingParent()
+    await click(parentCrumb())
+    await nextFrame()
+    await click(document.querySelector('[data-task-crumb-project]'))
+    const [, openIssue] = showBoard.mock.calls[0]
+    await act(async () => refuse())
+    const { buildPath } = await import('../lib/router')
+    expect(P.refusedCreate(uuid)).toBe(true)
+    expect(buildPath({ view: 'kanban', openIssue })).toBe(`/app/testbed/board/tasks/${uuid}`)
   })
 
   it('copies a link to a new parent but only offers its task ID once confirmed', async () => {

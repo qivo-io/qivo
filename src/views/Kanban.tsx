@@ -41,7 +41,12 @@ import type { ScopeGroup } from '../store/scopeGroups'
 import { BoardFrame, BoardNote, IncompleteNote, NoSubProjectsNote } from './board/BoardNote'
 import { createEstimateCache } from './board/cardEstimate'
 import { BOARD_TASK_TYPE, createDropOver, type DropOver, useDropOver } from './board/dropOver'
-import { type BoardView, holdsNoSubProject, useBoardView } from './board/useBoardView'
+import {
+  type BoardView,
+  boardRevealHandle,
+  holdsNoSubProject,
+  useBoardView,
+} from './board/useBoardView'
 import { BoardCard } from './kanbanCards'
 import { useBoardPanelClipping } from './useBoardPanelClipping'
 
@@ -1076,6 +1081,7 @@ function KanbanBoard({
       if (one) scheduler.mountThrough(one.cell, one.group)
     },
     !view.shows,
+    (open) => boardRevealHandle('desktop', open),
   )
 
   /** A cell's cards, mounting under the cell's key in slices past its first

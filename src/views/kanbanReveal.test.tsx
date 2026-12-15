@@ -262,6 +262,37 @@ describe('a jump to the Board', { timeout: BOARD_TEST_TIMEOUT * 2 }, () => {
     expect(scrolled.mock.calls.length).toBeGreaterThan(1)
   })
 
+  it('reveals the new parent when another task took its temporary number', async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push(taskRow(snap, 'other', 'todo', 1), taskRow(snap, 'parent', 'todo', 2), {
+        ...taskRow(snap, 'child', 'todo', 3),
+        parent_id: 'parent',
+      })
+    })
+    await board.render(root)
+    const pending = board.P.openTask('parent', board.snapshot.orgs[0].id, null)
+    await board.reveal(pending)
+    await run()
+    const heading = document.querySelector('[data-parent-heading="QN-2"]')
+    expect(heading?.closest('.board-card')?.hasAttribute('data-board-revealed')).toBe(true)
+    expect(card('QN-1')?.closest('.board-card')?.hasAttribute('data-board-revealed')).toBe(false)
+  })
+
+  it('reveals the saved task on the phone when the project link had no confirmed number', async () => {
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        snap.issues.push(taskRow(snap, 'other', 'todo', 1), taskRow(snap, 'new', 'todo', 2))
+      },
+      { phone: true },
+    )
+    await board.render(root)
+    await board.reveal(board.P.openTask('new', board.snapshot.orgs[0].id, null), true)
+    await run()
+    expect(card('QN-2')?.hasAttribute('data-board-revealed')).toBe(true)
+    expect(card('QN-1')?.hasAttribute('data-board-revealed')).toBe(false)
+  })
+
   it('rings the row on the phone task list', async () => {
     const board = await loadBoard(network, lanes, { scope: 'plan', phone: true })
     await board.render(root)
