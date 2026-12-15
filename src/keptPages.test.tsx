@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from './components/ui/tooltip'
 import { TODAY_WEEK, weekToISO } from './lib/dates'
+import { editorOf } from './panels/taskEditor.setup'
 import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
 import { answerMilestones, isMilestoneRead } from './store/milestoneStandIn.setup'
 import { oracleLevels } from './store/oracleScope.setup'
@@ -883,7 +884,7 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
-  it('moves focus out of the Inbox pane when its project link opens the Board', async () => {
+  it('focuses the Board after discarding a draft from the Inbox project link', async () => {
     const org = await boot()
     await go(`/app/${org}/inbox/tasks/qn-1`)
     const inbox = await shownPage('inbox')
@@ -891,9 +892,20 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
       () => inbox.querySelector<HTMLElement>('[data-task-crumb-project]'),
       'the project link in the task pane',
     )
+    const composer = await editorOf('Leave a comment')
+    await act(async () => composer.commands.insertContent('Please check these notes'))
     await act(async () => {
       project.focus()
       project.click()
+    })
+    const discard = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-discard-prompt] [data-discard-confirm]'),
+      'Discard in the question about the unsent comment',
+    )
+    expect(location.pathname).toBe(`/app/${org}/inbox/tasks/qn-1`)
+    await act(async () => {
+      discard.focus()
+      discard.click()
     })
     await shownPage('kanban')
     expect(location.pathname).toBe(`/app/${org}/board/p/99`)

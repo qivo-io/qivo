@@ -980,7 +980,7 @@ function App() {
   const createdProject = useRef<string | null>(null)
   /* Where focus goes when a move leaves it nowhere or in a page that
      move hides. A kept view hidden behind another page takes no focus. */
-  const focusAfterMove = useRef<(() => HTMLElement | null | 'waits') | null>(null)
+  const focusAfterMove = useRef<(() => HTMLElement | null | 'waits') | 'board' | null>(null)
   /* The sidebar's request to focus a project's row once its tree shows it
      (components/SidebarProjects.tsx), which the server's list brings only
      after the save, with the scope it was made in. App holds it, not the
@@ -996,7 +996,7 @@ function App() {
       setFocusRow((was) => ({ id, scope: at, n: (was?.n ?? 0) + 1 }))
   }
   const doneFocusRow = (n: number) => setFocusRow((was) => (was?.n === n ? null : was))
-  useLayoutEffect(() => {
+  const restoreMoveFocus = () => {
     const target = focusAfterMove.current
     if (!target) return
     const active = document.activeElement
@@ -1007,10 +1007,18 @@ function App() {
     }
     // a target that waits for the project cache (projectTarget) is asked
     // again in a later commit, as App renders again once the cache answers
-    const element = target()
+    const element =
+      target === 'board'
+        ? document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]')
+        : target()
     if (element === 'waits') return
     focusAfterMove.current = null
     restoreFocus(element)
+  }
+  useLayoutEffect(() => {
+    // The discard prompt can still hold focus until this commit finishes.
+    if (focusAfterMove.current === 'board') queueMicrotask(restoreMoveFocus)
+    else restoreMoveFocus()
   })
   // A resize can keep Profile open for a draft. The address must stay put
   // because the next history entry remembers it for the phone's Back button.
@@ -2251,9 +2259,7 @@ function App() {
         setSync(null)
         setOpenIssue(target)
         // The desktop Inbox pane has no modal close to return focus.
-        if (inboxOpen && !keepOpen)
-          focusAfterMove.current = () =>
-            document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]')
+        if (inboxOpen && !keepOpen) focusAfterMove.current = 'board'
         if (revealed) reveal(revealed, !keepOpen)
       },
     )
