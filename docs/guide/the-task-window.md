@@ -14,9 +14,9 @@ Click the task's own title to edit it. The header also contains the
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
 
-The number on a new task can change until Qivo saves it. While it saves,
-the address bar and **Copy link** use a longer link that still opens the
-same task once saved. Wait for the save before using **Copy task ID**.
+While a new task is saving, the address bar and **Copy link** use a longer
+link that opens the same task once saved. **Copy task ID** becomes
+available when Qivo confirms the task number.
 
 In the desktop layout, the full task window leaves the same gap on
 all four sides. The discussion on the left expands to fill the available

@@ -2607,10 +2607,12 @@ function IssueDetail({
     ? P.openTask(parentRow.uuid, parentRow.org, parentPending ? null : parentRow.num)
     : null
   const meta = it ? P.metaOf(it.project) : null
+  const numberPending = !!it && P.createOnItsWay(it.uuid)
+  const boardTask = it ? P.openTask(it.uuid, it.org, detail?.num ?? null) : undefined
   // a project crumb opens the Board at once through the
   // lists' open rule (components/projectNavRows.tsx)
   const crumbOpen = useNavOpen((id) => {
-    if (it) onShowOnBoard?.(id, it.id, !mobile)
+    if (boardTask) onShowOnBoard?.(id, boardTask, !mobile)
   })
   // A task lives in its sub-project. The parent may be navigation-only for a
   // child grant, so all task edits follow the task's own write level. A
@@ -2752,9 +2754,8 @@ function IssueDetail({
     window.showToast?.("Couldn't copy. Copy the address bar instead.", 'error')
   const copyLink = () => {
     const url = location.origin + issueLink(it.id)
-    void copyText(url).then((ok) =>
-      ok ? window.showToast?.(`Copied a link to ${it.key}`) : copyFailed(),
-    )
+    const message = numberPending ? 'Copied task link' : `Copied a link to ${it.key}`
+    void copyText(url).then((ok) => (ok ? window.showToast?.(message) : copyFailed()))
   }
   const copyId = () => {
     void copyText(it.key).then((ok) =>
@@ -3585,7 +3586,7 @@ function IssueDetail({
                       href={buildPath({
                         scope: p.id,
                         view: 'kanban',
-                        openIssue: mobile ? null : it.id,
+                        openIssue: mobile ? null : boardTask,
                       })}
                       data-task-crumb-project={p.id}
                       onClick={(e) => {
@@ -3995,8 +3996,7 @@ function IssueDetail({
                               data-task-open-board
                               onClick={() => {
                                 close()
-                                const num = Number(it.key.slice(P.ISSUE_PREFIX.length + 1))
-                                onShowOnBoard(it.project, P.openTask(it.uuid, it.org, num))
+                                onShowOnBoard(it.project, boardTask)
                               }}
                             >
                               <Icon name="board" size={14} />
@@ -4004,6 +4004,8 @@ function IssueDetail({
                             </MenuItem>
                           )}
                           <MenuItem
+                            disabled={numberPending}
+                            title={numberPending ? WAITS_FOR_SAVE : undefined}
                             onClick={() => {
                               copyId()
                               close()

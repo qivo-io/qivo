@@ -427,10 +427,11 @@ projects is `…/projects`, and My view has its own paths, such as
 `…/board/mine`. Opening a
 task adds `/tasks/qn-482`, so a reload preserves both task and scope.
 
-Copying a task link uses its short permanent address. Opening that link
-shows the task at once, read from the server, also before every task has
-loaded, and the same goes for a bookmark, a reload and Back or Forward to a
-task. A link opens the task in the organization its address names, never
+**Copy link** uses a saved task's short permanent address. While a new
+task is saving, it uses a longer link that works once the task is saved.
+Opening a saved task from a link, a bookmark, a reload or Back or Forward
+shows it as soon as the server responds, even while other tasks load.
+A link opens the task in the organization its address names, never
 another organization's task with the same number. Opening it keeps the
 project you opened last if that project holds the task; otherwise, once the
 task has loaded, it opens the task's project. Back or Forward to such an

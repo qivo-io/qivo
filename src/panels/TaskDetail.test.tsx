@@ -1411,10 +1411,11 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     )
   })
 
-  it('links a new parent by its UUID until the server confirms its number', async () => {
+  async function createPendingParent() {
     await load()
     const held = holdRelations()
-    await openWindow(await noteTask(far()))
+    const showBoard = vi.fn()
+    await openWindow(await noteTask(far()), showBoard)
     await answer('taskWindow:task', okAnswer(far()))
     await click(document.querySelector('[aria-label="Set parent"]'))
     await nextFrame()
@@ -1441,10 +1442,46 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     await click(document.querySelector('[data-picker-create]'))
     const uuid = sentArgs('issues:createParent').at(-1)?.parent_id
     expect(uuid).toBeTypeOf('string')
+    return { uuid, confirm, showBoard }
+  }
+
+  it('links a new parent by its UUID until the server confirms its number', async () => {
+    const { uuid, confirm } = await createPendingParent()
     expect(parentCrumb()?.textContent).toBe('Build the mast')
     expect(parentCrumb()?.getAttribute('href')).toBe(`/app/testbed/tasks/${uuid}`)
     await act(async () => confirm(62))
     expect(parentCrumb()?.getAttribute('href')).toBe('/app/testbed/tasks/qn-62')
+  })
+
+  it('keeps the same parent open on the Board when its number changes during the save', async () => {
+    const { uuid, confirm, showBoard } = await createPendingParent()
+    await click(parentCrumb())
+    await nextFrame()
+    await click(document.querySelector('[data-task-crumb-project]'))
+    expect(showBoard).toHaveBeenCalledTimes(1)
+    const [, openIssue] = showBoard.mock.calls[0]
+    const { buildPath } = await import('../lib/router')
+    const address = () => buildPath({ view: 'kanban', openIssue })
+    expect(address()).toBe(`/app/testbed/board/tasks/${uuid}`)
+    await act(async () => confirm(62))
+    expect(address()).toBe('/app/testbed/board/tasks/qn-62')
+  })
+
+  it('copies a link to a new parent but only offers its task ID once confirmed', async () => {
+    const { uuid, confirm } = await createPendingParent()
+    await click(parentCrumb())
+    await nextFrame()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const menu = await taskActions()
+    expect.soft(menu('Copy task ID')?.disabled).toBe(true)
+    await click(menu('Copy link'))
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/app/testbed/tasks/${uuid}`)
+    expect.soft(window.showToast).toHaveBeenCalledWith('Copied task link')
+    await act(async () => confirm(62))
+    const saved = await taskActions()
+    await click(saved('Copy task ID'))
+    expect(writeText).toHaveBeenLastCalledWith('QN-62')
   })
 
   it("opens a subtask's parent from its title after the project and sub-project in Task location", async () => {
