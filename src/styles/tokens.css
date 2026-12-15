@@ -249,11 +249,6 @@
   :root {
     --border-hidden: Canvas;
   }
-  /* Unfilled edge arrows use the rim colour with forced-color-adjust: none. */
-  :root[data-appearance="light"] {
-    --roadmap-bar-behind-rim: #7f5400;
-    --roadmap-bar-late-rim: var(--danger);
-  }
 }
 
 /* Dark uses four graphite fills about 1.08 apart (ground < panel and
@@ -401,6 +396,8 @@
   --load-line-near: #a66e00;
   --roadmap-bar-past: color-mix(in oklab, var(--text-1) 14%, var(--roadmap-bar-ground));
   --roadmap-bar-past-rim: color-mix(in oklab, var(--text-1) 55%, var(--roadmap-bar-ground));
+  --roadmap-bar-behind-rim: #7f5400;
+  --roadmap-bar-late-rim: var(--danger);
   --roadmap-bar-unknown: color-mix(in oklab, var(--text-1) 16%, var(--roadmap-bar-ground));
   --roadmap-bar-done-rim: color-mix(in oklab, var(--text-1) 55%, var(--roadmap-bar-ground));
   --roadmap-dep: color-mix(in oklab, var(--text-1) 55%, transparent);
