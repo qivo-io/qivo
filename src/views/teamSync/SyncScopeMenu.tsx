@@ -176,7 +176,7 @@ export function SyncScopeMenu({
             aria-haspopup="dialog"
             aria-expanded={open}
             className={cn(
-              'flex h-control w-fit cursor-pointer items-center justify-between gap-2 rounded-md border py-0 pr-2 pl-2.5 text-left whitespace-nowrap text-text-1 outline-none transition-[color,box-shadow]',
+              'flex h-control w-[15em] cursor-pointer items-center justify-between gap-2 rounded-md border py-0 pr-2 pl-2.5 text-left whitespace-nowrap text-text-1 outline-none transition-[color,box-shadow]',
               inBar
                 ? 'menu-control max-w-full border-transparent bg-transparent text-base font-[550] text-text-2 hover:bg-hover aria-expanded:bg-hover'
                 : 'max-w-[260px] border-input bg-surface-1 text-sm shadow-xs',

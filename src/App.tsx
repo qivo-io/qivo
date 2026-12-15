@@ -507,7 +507,7 @@ function TopBar({
                       title="Arrange tasks on the board"
                     >
                       <Icon name="layers" size={16} />
-                      <MenuLabel>
+                      <MenuLabel reserve="By assignee">
                         {
                           {
                             swimlanes: 'By project',

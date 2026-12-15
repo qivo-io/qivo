@@ -324,6 +324,8 @@ for more than 120 days.
 
 Press **My tasks**, **Stale** or **Focus** again to turn it off. Use the
 **×** on Assignee, Priority or the text field to clear that filter.
+The buttons keep their places as you choose or clear filters. If a name
+ends in an ellipsis, open **Assignee** to see the full name.
 
 Filtering hides lanes, tracks and sub-project bands with no matches. Status
 columns, the Roadmap grid and a project's milestones remain. In My view a

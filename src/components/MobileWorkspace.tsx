@@ -581,7 +581,9 @@ function MobileTaskBoard({
           data-on={activeFilters ? '' : undefined}
         >
           <Icon name="filter" size={16} />
-          <MenuLabel>{activeFilters > 0 ? `Filters, ${activeFilters}` : 'Filters'}</MenuLabel>
+          <MenuLabel reserve="Filters, 4">
+            {activeFilters > 0 ? `Filters, ${activeFilters}` : 'Filters'}
+          </MenuLabel>
         </Button>
       </div>
       <Dialog

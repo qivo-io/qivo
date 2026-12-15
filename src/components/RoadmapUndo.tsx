@@ -34,7 +34,7 @@ export function RoadmapUndo({
       onClick={onUndo}
     >
       <Icon name="rotateCcw" size={16} />
-      <MenuLabel>{count > 0 ? `Undo (${count})` : 'Undo'}</MenuLabel>
+      <MenuLabel reserve="Undo (1000)">{count > 0 ? `Undo (${count})` : 'Undo'}</MenuLabel>
     </Button>
   )
 }

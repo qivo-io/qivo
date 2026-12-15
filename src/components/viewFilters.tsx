@@ -74,7 +74,7 @@ function ClearX({ kind, label, onClear }: ClearFilter) {
     // is exactly what a check of it has to say
     <Button
       type="button"
-      className="absolute right-2.5 top-1/2 size-6 -translate-y-1/2 border-0 text-inherit hover:bg-current/10"
+      className="absolute right-0.5 top-1/2 size-6 -translate-y-1/2 border-0 text-inherit hover:bg-current/10"
       data-filter-x={kind}
       aria-label={label}
       title={label}
@@ -103,15 +103,10 @@ const FilterMenuButton = forwardRef<
         ref={triggerRef}
         variant={menuVariant(ground)}
         data-on={lit ? '' : undefined}
-        // with no filter set the arrow ends the button 8px from its edge, like
-        // every dropdown (deviation #326); a set filter shows its clear X instead
-        className={cn(
-          menuControl(ground),
-          className,
-          clear ? 'pr-[42px] has-[>svg]:pr-[42px]' : 'pr-2 has-[>svg]:pr-2',
-        )}
+        className={cn(menuControl(ground), 'relative pr-[34px] has-[>svg]:pr-[34px]', className)}
       >
         {children}
+        {!clear && <DropdownChevron className="absolute right-2" />}
       </Button>
       {clear && (
         <ClearX
@@ -455,7 +450,7 @@ function ViewFilters({
                   }
                 >
                   <Icon name="user" size={16} />
-                  <MenuLabel>
+                  <MenuLabel reserve="1000 people">
                     {filters.mine
                       ? 'Me only'
                       : filters.assignees.length === 0
@@ -464,7 +459,6 @@ function ViewFilters({
                           ? firstNameOf(named)
                           : `${filters.assignees.length} people`}
                   </MenuLabel>
-                  {!who && <DropdownChevron />}
                 </FilterMenuButton>
               )
             }}
@@ -500,10 +494,9 @@ function ViewFilters({
             }
           >
             <Icon name="flag" size={16} />
-            <MenuLabel>
+            <MenuLabel reserve={P.PRIORITIES.medium.name}>
               {filters.priority ? P.PRIORITIES[filters.priority].name : 'Priority'}
             </MenuLabel>
-            {!filters.priority && <DropdownChevron />}
           </FilterMenuButton>
         )}
       >

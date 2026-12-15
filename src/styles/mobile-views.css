@@ -235,6 +235,8 @@
 }
 
 .mobile-roadmap-task-filter > span {
+  min-width: 4ch;
+  text-align: end;
   font-size: var(--fs-xs);
   font-family: var(--mono);
   color: var(--text-3);

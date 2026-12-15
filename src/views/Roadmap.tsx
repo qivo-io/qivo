@@ -1912,11 +1912,13 @@ function Roadmap({
           >
             <Icon name="arrowRightFromLine" size={16} />
             <MenuLabel>Auto-move</MenuLabel>
-            {moves.length > 0 && (
-              <span className="!font-mono font-medium [font-size:var(--fs-xs)] [background:var(--accent-soft)] [color:var(--text-1)] [padding:1px_6px] [border-radius:var(--r-lg)]">
-                {moves.length}
-              </span>
-            )}
+            <span className="flex w-[calc(4ch+12px)] !font-mono font-medium text-xs">
+              {moves.length > 0 && (
+                <span className="rounded-lg bg-primary-soft px-1.5 py-px text-text-1">
+                  {moves.length}
+                </span>
+              )}
+            </span>
           </Button>
           <RoadmapUndo ground="well" onUndo={undoPlanning} />
         </div>

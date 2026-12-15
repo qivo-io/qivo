@@ -129,7 +129,10 @@ export function WalkRail({
               variant="quiet"
               data-sync-more
               aria-label={`${more.length} more participant${more.length === 1 ? '' : 's'}`}
-              className="menu-control gap-1.5 border-none px-1.5 text-base has-[>svg]:px-1.5"
+              className={cn(
+                'menu-control gap-1.5 border-none px-1.5 text-base has-[>svg]:px-1.5',
+                !visible.some((p) => p.isAgent) && more.some((p) => p.isAgent) && 'ml-2',
+              )}
             >
               <MenuLabel>{`+${more.length}`}</MenuLabel>
               <DropdownChevron />
@@ -284,7 +287,17 @@ export function WalkNavigation({
           {...hook('progress')}
           className={cn('text-sm text-text-1', inBar && 'px-2 tabular-nums')}
         >
-          {total ? `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed` : ''}
+          {total > 0 && (
+            <>
+              <span
+                className="inline-block text-right tabular-nums"
+                style={{ width: `${String(total).length}ch` }}
+              >
+                {reviewed}
+              </span>{' '}
+              of {total} task{total === 1 ? '' : 's'} reviewed
+            </>
+          )}
         </span>
       )}
       {inBar ? <span className="workspace-bar-divider" /> : <div className="[flex:1]" />}
@@ -306,17 +319,9 @@ export function WalkNavigation({
         onClick={onNext}
         className="font-semibold"
       >
-        {last ? (
-          <>
-            <Icon name="check" size={16} />
-            Done
-          </>
-        ) : (
-          <>
-            Next
-            <Icon name="chevronRight" size={16} />
-          </>
-        )}
+        {last && <Icon name="check" size={16} />}
+        <MenuLabel reserve="Done">{last ? 'Done' : 'Next'}</MenuLabel>
+        {!last && <Icon name="chevronRight" size={16} />}
       </Button>
     </>
   )

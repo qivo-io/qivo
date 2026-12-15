@@ -1,7 +1,7 @@
-export function MenuLabel({ children }: { children: string }) {
+export function MenuLabel({ children, reserve }: { children: string; reserve?: string }) {
   return (
-    <span className="menu-label" data-label={children}>
-      <span>{children}</span>
+    <span className="menu-label" data-label={reserve ?? children}>
+      <span className="menu-label-text">{children}</span>
     </span>
   )
 }

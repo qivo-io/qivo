@@ -699,34 +699,42 @@ html[data-appearance="light"]
       }
     }
   }
-  /* The label at rest sets the width, so hovering moves neither the icon
-     nor the next control. Only the visible text contributes to the name. */
-  .menu-control .menu-label {
-    position: relative;
-    display: block;
-    &::before {
-      content: attr(data-label);
-      visibility: hidden;
-      font-weight: var(--menu-weight);
-    }
-    & > span {
-      position: absolute;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
+}
+
+.menu-label {
+  position: relative;
+  display: block;
+  &::before {
+    content: attr(data-label);
+    visibility: hidden;
+    font-weight: var(--menu-weight, inherit);
   }
-  .menu-control [data-sync-scope-name] .menu-label {
-    &::before {
-      font-weight: calc(var(--menu-weight) + 50);
-    }
-    & > span {
-      display: block;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-  }
+}
+.menu-label-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+:is(
+    [data-slot="toggle-group-item"],
+    [data-filter-well],
+    .mobile-filter-controls,
+    .mobile-roadmap-filter-controls,
+    .mobile-task-tools
+  )
+  .menu-label::before {
+  font-weight: 650;
+}
+:is([data-filter-assignee-menu], [data-sync-scope-name]) .menu-label-text {
+  display: block;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+[data-roadmap-undo] .menu-label-text {
+  justify-content: start;
 }
 
 /* Light: unchecked checkboxes get a 3:1 rim; focus and invalid keep theirs. */
