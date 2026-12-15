@@ -457,6 +457,18 @@ html[data-appearance="dark"][data-background-state="ready"]
 }
 
 @media (hover: hover) {
+  html[data-appearance="dark"][data-background-state="ready"]
+    :is([data-slot="popover-content"], [data-anchoredpop-backdrop] + [data-floating-surface])
+    .hover\:bg-hover:hover:not(
+      :disabled,
+      [aria-disabled="true"],
+      [data-on],
+      [data-state="on"],
+      [data-active]
+    ) {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+
   html[data-appearance="dark"]
     :is(
       .directory-line,
