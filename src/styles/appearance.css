@@ -601,15 +601,27 @@ html[data-appearance="light"]
 }
 
 @media (forced-colors: active) {
-  .menu-control:is([data-project-row], [data-subproject-row]) {
-    outline-offset: -2px;
-    &[data-on] {
-      outline: 2px solid Highlight;
+  .menu-control[data-on] {
+    --nav-mark: 2px solid Highlight;
+  }
+  @media (hover: hover) {
+    .menu-control:hover:not([data-on]) {
+      --nav-mark: 1px dashed ButtonText;
     }
-    @media (hover: hover) {
-      &:hover:not([data-on]) {
-        outline: 1px dashed ButtonText;
-      }
+  }
+  .menu-control:is([data-project-row], [data-subproject-row]) {
+    outline: var(--nav-mark, none);
+    outline-offset: -2px;
+  }
+  :is(.planner-sidebar, .settings-navigation) :is(button, a).menu-control {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 1px;
+      border: var(--nav-mark, none);
+      border-radius: inherit;
+      pointer-events: none;
     }
   }
 }
@@ -670,7 +682,7 @@ html[data-appearance="light"]
   .menu-subproject {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    align-items: center;
+    align-items: start;
     & > span {
       grid-area: 1 / 1;
       overflow: hidden;
