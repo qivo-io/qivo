@@ -619,6 +619,7 @@ describe("a create of the person's own", () => {
     P().watchComments(uuid, ORG)
     await settle()
     const handle = P().taskDetail(uuid)?.view?.id ?? ''
+    const reopened = P().openTarget(handle)
     void P().updateIssue(handle, { title: 'Renamed before the refusal' })
     P().setIssueSubscribed(handle, false)
     await settle()
@@ -634,6 +635,8 @@ describe("a create of the person's own", () => {
       take(name).reject(new ConvexError({ code: 'not_found', message: 'issue not found' }))
     await settle()
     expect(refused).toEqual([made])
+    const { buildPath } = await import('../lib/router')
+    expect(buildPath({ openIssue: reopened })).toBe(`/app/testbed/board/tasks/${uuid}`)
     expect(toasts).toEqual(["You don't have permission for that. Change reverted."])
     expect(P().viewTask(BOARD, uuid)).toBeUndefined()
     expect(P().taskDetail(uuid)).toMatchObject({ state: 'unavailable', saving: false })

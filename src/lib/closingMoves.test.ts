@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest'
 import { closedBy } from './closingMoves'
 import { createUnsentScope } from './leaveGuard'
 import type { UiState } from './router'
+import { taskRef } from './taskReference'
+
+vi.mock('./convex', () => ({ convex: {}, live: {} }))
+vi.mock('./auth', () => ({}))
 
 /* Which windows a move closes, so App asks before the ones holding unsent
    text close. */
@@ -37,6 +42,21 @@ describe('the windows a move closes', () => {
     expect(closes({}, { openIssue: 'QN-1' })).toEqual([])
     const sync = { scope: 'all', step: 'team' }
     expect(closes({ sync }, { openIssue: 'QN-1' })).toEqual([])
+  })
+
+  it('keeps the draft when a project link names the same task by both ID and number', () => {
+    const task = { org: 'testbed', uuid: 'first' }
+    const pending = { openIssue: taskRef(task) }
+    const confirmed = { openIssue: taskRef({ ...task, num: 7 }) }
+    const address = { openIssue: taskRef({ org: task.org, num: 7 }) }
+    expect(closes(address, confirmed)).toEqual([])
+    expect(closes(pending, confirmed)).toEqual([])
+    expect(closes({ ...pending, inboxOpen: true }, { ...confirmed, inboxOpen: false })).toEqual([
+      'task',
+      'page',
+    ])
+    expect(closes(pending, { openIssue: taskRef({ ...task, org: 'guest' }) })).toEqual(['task'])
+    expect(closes(pending, { openIssue: taskRef({ ...task, uuid: 'second' }) })).toEqual(['task'])
   })
 
   it('closes both when Settings replaces the page', () => {

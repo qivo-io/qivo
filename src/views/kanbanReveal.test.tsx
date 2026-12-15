@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REVEAL_MS } from '../lib/reveal'
+import { refParts } from '../lib/taskReference'
 import type { Snapshot } from '../store/plannerFixture.setup'
 import { BOARD_TEST_TIMEOUT, loadBoard, taskRow } from './boardFixture.setup'
 
@@ -262,7 +263,7 @@ describe('a jump to the Board', { timeout: BOARD_TEST_TIMEOUT * 2 }, () => {
     expect(scrolled.mock.calls.length).toBeGreaterThan(1)
   })
 
-  it('reveals the new parent when another task took its temporary number', async () => {
+  it('reveals the parent heading from a project link without a confirmed number', async () => {
     const board = await loadBoard(network, (snap) => {
       snap.issues.push(taskRow(snap, 'other', 'todo', 1), taskRow(snap, 'parent', 'todo', 2), {
         ...taskRow(snap, 'child', 'todo', 3),
@@ -291,6 +292,34 @@ describe('a jump to the Board', { timeout: BOARD_TEST_TIMEOUT * 2 }, () => {
     await run()
     expect(card('QN-2')?.hasAttribute('data-board-revealed')).toBe(true)
     expect(card('QN-1')?.hasAttribute('data-board-revealed')).toBe(false)
+  })
+
+  it('keeps the phone highlight on a new task when another task takes its number', async () => {
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        snap.orgs[0].next_issue_num = 3
+      },
+      { phone: true },
+    )
+    await board.render(root)
+    const { snapshot, P } = board
+    let created: string | undefined
+    await act(async () => {
+      const open = P.addIssue({ project: snapshot.projects[0].id, title: 'Build the mast' })
+      created = refParts(open)?.uuid
+    })
+    if (!created) throw new Error('Missing new task ID')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await board.reveal(P.openTask(created, snapshot.orgs[0].id, null), true)
+    await run()
+    expect(card('QN-4')?.hasAttribute('data-board-revealed')).toBe(true)
+    snapshot.issues.push(taskRow(snapshot, 'other', 'backlog', 4))
+    await board.answer()
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(card('QN-4')?.textContent).toContain('Task other')
+    expect(card('QN-4')?.hasAttribute('data-board-revealed')).toBe(false)
+    expect(document.querySelector('[data-board-revealed]')?.textContent).toContain('Build the mast')
   })
 
   it('rings the row on the phone task list', async () => {

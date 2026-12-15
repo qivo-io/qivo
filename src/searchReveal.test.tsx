@@ -18,8 +18,7 @@ import { Appearance } from './views/appearanceStandIn.setup'
    or the Inbox pane's Task actions open with Open task in board, on App
    and the real store in a session that never asked for every task. The task window opens over the Board,
    and the Board rings the task's card, which only its answer brings, as
-   the workspace holds no task: App reveals the handle the Board names a
-   referenced task by (P.handleOfOpen). And an Inbox row of another
+   the workspace holds no task. And an Inbox row of another
    organization's task with the id of the home organization's task, which
    the Inbox pane shows with that organization's New mark, reads on open,
    comments on, saves a title to and uploads an image to in that

@@ -231,9 +231,9 @@ export type TaskFacts = {
   owner?: string | null
 }
 
-// Another task can take the number shown while a new task is saving.
+// Another task can take a temporary number, even after the create is refused.
 const confirmedTaskNumber = (uuid: string | undefined, num: number | undefined) =>
-  uuid && P.createOnItsWay(uuid) ? undefined : num
+  uuid && (P.createOnItsWay(uuid) || P.refusedCreate(uuid)) ? undefined : num
 
 const factsOfView = (it: IssueVM): TaskFacts => ({
   uuid: it.uuid,

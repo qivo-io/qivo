@@ -57,6 +57,7 @@ const store = {} as {
   detail: FakeDetail | null
   reference: FakeReference | null
   createOnItsWay: (uuid: string) => boolean
+  refusedCreate: (uuid: string) => boolean
   orgBySlug: (s: string) => FakeOrg | undefined
   /** The project cache's facts of a project (P.project). */
   project: (id: string) => FakeProject | undefined
@@ -174,6 +175,7 @@ beforeEach(() => {
   store.detail = null
   store.reference = null
   store.createOnItsWay = () => false
+  store.refusedCreate = () => false
 })
 
 describe('parsePath — the front door parses to NOTHING', () => {
