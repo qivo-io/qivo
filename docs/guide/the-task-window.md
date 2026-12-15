@@ -1,14 +1,22 @@
-Open a task to read its discussion and details. The breadcrumb links to its
-project and sub-project Boards. In the desktop layout, selecting one keeps
-the window open over that Board and shows the task's card behind it. In the
-[phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone), it closes the
-window and shows the task's row
+Open a task to read its discussion and details. In a subtask, the breadcrumb
+at the top left shows the parent task's title after the project and
+sub-project. Select the title to open the parent task.
+
+Select the project or sub-project in the breadcrumb to open its Board.
+In the desktop layout, the window stays open over the Board with the task's
+card behind it. In the [phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone),
+the window closes and the Board shows the task's row
 ([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)).
-Click the title to edit it. The header also contains the **Followers** eye
-button ([Following tasks](./working-together.md#your-inbox)), permanent ID and an
+
+Click the task's own title to edit it. The header also contains the
+**Followers** eye button ([Following tasks](./working-together.md#your-inbox)), the task ID and an
 **…** menu with **Copy task ID**, **Copy link**, **Move to sub-project…** and
 **Archive or delete…**. With edit access, **Archive or delete…** opens one
 window for [archiving](#archiving) and [deleting](#deleting) the task.
+
+While a new task is saving, the address bar and **Copy link** use a longer
+link that opens the same task once saved. **Copy task ID** becomes
+available when Qivo confirms the task number.
 
 In the desktop layout, the full task window leaves the same gap on
 all four sides. The discussion on the left expands to fill the available
@@ -292,15 +300,18 @@ with **X** or **Esc** to return to the task.
 
 Details contains priority, reporter, assignee, Remaining, Due and Plan.
 Status and reviewer appear only on tasks without active subtasks. Reporter
-is read-only. **Remaining** is editable on a task without subtasks and a
+is read-only. **Remaining** is editable on a task without active subtasks and a
 read-only **Σ** total on a group ([Task groups](./how-work-is-organized.md#the-task)).
 
-**Plan** always shows its date pickers. Setting a date on an unscheduled task
-schedules it. These pickers reject an end later than the due week. Plan also
-shows duration and **Plan on roadmap** ([Plan on roadmap](./planning-against-real-capacity.md#plan-on-roadmap)).
-On a group, the pickers show the dates from its subtasks and are disabled
-with the hint **Dates come from subtasks**. Its button reads
-**Show on roadmap**.
+**Plan** shows the start and end dates and the duration when scheduled.
+On a task without active subtasks, set a date to schedule it or choose
+[**Plan on roadmap**](./planning-against-real-capacity.md#plan-on-roadmap).
+The button is disabled for a Done task without dates. The date pickers
+reject an end later than the due week.
+
+A task with active subtasks takes its dates from them. Its date pickers
+are disabled with the hint **Dates come from subtasks** and there is no
+roadmap button. To change the dates, plan the subtasks.
 
 Viewer access shows the values but disables editing ([Project access](./who-sees-what-the-access-model.md)).
 While Qivo is still loading a task's project, the task window takes your
@@ -449,11 +460,14 @@ at once, once the window has read every subtask of it; while it cannot,
 while Qivo cannot read every subtask of this task**. Without User or Lead
 access to its project you cannot change it or comment on it, but you can
 link it to a task you can edit, and you can still edit or delete your own
-comments. Anyone who can see the task can
-follow it and open **Followers**, and plan it on the roadmap, which opens
-at once and highlights the task once its timeline holds it, unless you have
-left the roadmap meanwhile. If Qivo cannot check such a task for changes, the window keeps showing
-it as it last loaded and says so, with **Retry**. Its changes then wait with
+comments. Anyone who can see the task can follow it and open **Followers**.
+**Plan on roadmap** appears on tasks without active subtasks, even with
+Viewer access. It is disabled for a Done task without dates.
+When planning starts, the Roadmap opens and highlights the task once its
+timeline holds it, unless you have left the Roadmap meanwhile.
+
+If Qivo cannot check a task for changes, the window keeps showing it as
+it last loaded and says so, with **Retry**. Its changes then wait with
 **Available once Qivo can check this task for changes**, and a title,
 description, hours or comment you are typing stays until you can save it.
 
@@ -466,9 +480,9 @@ has saved it. Each opens the same way from there. A new task's title,
 description, status, priority, dates, hours, due date, pause, labels,
 files, comments and the eye take changes at once, and Qivo saves each of
 them after the task. Its assignee and reviewer, **Parent**, **Subtasks**
-and **Linked tasks**, **Followers**, **Plan on roadmap** (**Show on
-roadmap** on a new parent), **Move to sub-project…** and **Archive or
-delete…** read the task on the server, so
+and **Linked tasks**, **Followers**, **Plan on roadmap** (on tasks without
+active subtasks), **Move to sub-project…** and **Archive or delete…**
+read the task on the server, so
 they wait with **Available once this task is saved** until Qivo has saved
 it and the window has read it, a moment later. The owner's portrait on its card waits the same way.
 If Qivo has saved the task but the window cannot read it, the window keeps
@@ -483,18 +497,18 @@ with it.
 The **×** button removes a relationship without deleting the task.
 **Remove subtask** clears the child's parent and keeps the task.
 
-A task has one level of subtasks: a subtask cannot have subtasks of its own,
-and a task has at most 100 active subtasks. Archived subtasks do not count,
-so a task whose Done subtasks archive keeps taking new ones. On a subtask,
-the **Subtasks** button is disabled with **A subtask cannot have subtasks**,
-and when the window lists 100 subtasks with **This task has 100 active
-subtasks, the most a task can have. Archive or remove one of them first.** A task with subtasks cannot become a
-subtask, so when the window lists any, its **Parent** button is disabled with
-**A task with subtasks cannot become a subtask**. The buttons count what the
-window lists, which leaves out archived subtasks. The pickers count those
-too: when the task can take no parent, no more subtasks or no more links for
-them, its picker says so with the same sentence and offers nothing to
-create.
+Qivo allows one level of subtasks. On a subtask, the window shows **Parent**
+and hides **Subtasks**. On a task with active subtasks, it shows **Subtasks**
+and hides **Parent**. A task with no parent and no active subtasks shows
+both sections.
+
+A task can have up to 100 active subtasks. At that limit, **Add subtask**
+is disabled with **This task has 100 active subtasks, the most a task can
+have. Archive or remove one of them first.** Archived subtasks do not count
+toward the limit, but a task with even one archived subtask cannot become
+a subtask itself. If a picker finds that the task cannot take a parent,
+another subtask or another link, it explains why and offers no option to
+create one.
 
 A subtask stays in its parent's own sub-project. Setting a parent changes
 both tasks, so it needs edit access to the subtask and to the parent. The

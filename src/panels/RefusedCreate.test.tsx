@@ -49,6 +49,7 @@ let answerBoards: (more: Snapshot['issues']) => void
 beforeEach(() => {
   Range.prototype.getClientRects = () => document.createElement('div').getClientRects()
   Range.prototype.getBoundingClientRect = () => new DOMRect()
+  Element.prototype.scrollIntoView = () => {}
   // the Overview's panels read their animations while it loads
   Element.prototype.getAnimations = () => []
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -279,6 +280,9 @@ describe('a new task the server refuses', { timeout: 30_000 }, () => {
       await new Promise((resolve) => setTimeout(resolve, 20))
     })
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+    const other = document.querySelector(`[data-card="${key}"]`)
+    expect(other?.textContent).toContain('Check the soak rig')
+    expect(other?.contains(document.activeElement)).toBe(false)
     expect(toasts()).toEqual([
       `Created ${key}`,
       "You don't have permission for that. Change reverted.",

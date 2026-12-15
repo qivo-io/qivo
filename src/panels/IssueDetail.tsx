@@ -57,6 +57,7 @@ import { dayInSentence, deletedAtFull } from '../lib/deletedTime'
 import { closeOrAsk, questionOpen } from '../lib/discardQuestion'
 import { limitSentence, overLimit } from '../lib/fieldLimits'
 import { lastInputWasPointer, restoreFocus } from '../lib/focusVisibility'
+import { useFocusWhenGone } from '../lib/focusWhenGone'
 import { lazyFromModule } from '../lib/lazyModule'
 import {
   type UnsentScope,
@@ -65,7 +66,7 @@ import {
   useUnsaved,
   useUnsentScope,
 } from '../lib/leaveGuard'
-import { parentBlock, subtaskBlock } from '../lib/relationCandidates'
+import { subtaskBlock } from '../lib/relationCandidates'
 import { remainingPatchFromInput, remainingValue } from '../lib/remaining'
 import { DONE_WITHOUT_DATES, doneWithoutDates } from '../lib/roadmapVisibility'
 import { buildPath, issueLink, sameTask } from '../lib/router'
@@ -109,6 +110,7 @@ import {
   type TaskSectionsVM,
 } from '../store/planner'
 import type { StoreVersion } from '../store/updates'
+import { boardRevealHandle } from '../views/board/useBoardView'
 import { LabelPickerPopup } from './LabelPicker'
 import {
   ArchiveOrDeleteTaskModal,
@@ -144,8 +146,7 @@ function EditorSlot({ fallback, children }: { fallback: ReactNode; children: Rea
    about the person's own new task wait while the window shows it from what
    its create sent (TaskDetailVM saving): the owner, Parent, Subtasks,
    Linked tasks and Followers pickers, a new parent's Remove subtask,
-   Plan on roadmap (Show on roadmap for a new parent), Move to
-   sub-project… and Archive or delete…. Its
+   Plan on roadmap, Move to sub-project… and Archive or delete…. Its
    fields, labels, files, comments and the eye take changes
    at once, which go out behind the create. Once the server took the
    create and the window's first read of it failed, they wait as for any
@@ -187,12 +188,10 @@ const storeLeads = (id: string) => {
   return state !== 'gone' && state !== null
 }
 
-/* One task in Parent, Subtasks or Linked tasks, from its row model
-   (RelatedTaskVM), the section answer's short row. Opening it passes a
-   reference with its organization, number and uuid
-   (lib/taskReference.ts), so the window shows it from its own read and the
-   address names it. Its × removes the relation from the row as the window
-   shows it, and shows busy until that write answers. */
+// A number kept in a navigation reference can outlive a refused create.
+const taskWindowRef = (uuid: string, org: string, num: number | null) =>
+  P.openTask(uuid, org, P.createOnItsWay(uuid) ? null : num)
+
 function MiniIssueRow({
   task,
   onOpen,
@@ -224,7 +223,7 @@ function MiniIssueRow({
       <Button
         type="button"
         variant="unstyled"
-        onClick={() => onOpen(P.openTask(task.uuid, task.org, task.num))}
+        onClick={() => onOpen(taskWindowRef(task.uuid, task.org, task.num))}
         className="flex min-w-0 flex-1 self-stretch items-center gap-2 rounded-md p-2 text-left text-text-1 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
       >
         <span className="[display:flex] [flex-direction:column] [gap:2px] [flex:1] [min-width:0]">
@@ -276,6 +275,12 @@ function MiniIssueRow({
     </div>
   )
 }
+
+const crumbClass =
+  'max-w-60 truncate rounded-sm px-1 py-0.5 text-sm text-text-3 no-underline hover:bg-hover hover:text-text-1 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2'
+
+const plainCrumbClick = (e: React.MouseEvent) =>
+  !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
 function DetailField({
   label,
@@ -1726,15 +1731,12 @@ function IssueDetail({
   // the task this window shows now, for work that finishes after a switch;
   // updated once a render commits, never during one
   const shownIssue = useRefID(taskKey)
-  // the last task it showed, which closing (issueId null) keeps, for focus
-  const lastShown = useRefID(issueId)
   // the task this window archives or deletes itself, which closes it
   const leaving = useRefID<number | null>(null)
   useLayoutEffectID(() => {
     shownIssue.current = taskKey
-    if (issueId) lastShown.current = issueId
     if (leaving.current !== taskKey) leaving.current = null
-  }, [issueId, taskKey])
+  }, [taskKey])
   // a render once this window's own archive or delete of the task ends
   // without closing it: `leaving` is a ref, and the task may have left the
   // board meanwhile, which then shows TaskGone
@@ -1907,6 +1909,7 @@ function IssueDetail({
     // one frame so the (single) scroll event also dispatches before mount.
     head.scrollIntoView({ block: 'nearest', behavior: 'instant' })
     requestAnimationFrame(() => {
+      if (ref.current !== el || shownIssue.current !== taskKey) return
       const r = head.getBoundingClientRect()
       const scale = appScale()
       set({ x: r.left + (width * scale) / 2, y: r.bottom - 4 * scale, opener: head })
@@ -2019,12 +2022,19 @@ function IssueDetail({
       ? detail.view
       : null
   const it = answerView
+  const boardTask = it ? taskWindowRef(it.uuid, it.org, detail?.num ?? null) : undefined
+  // Keep the open task through close, even while its read is pending.
+  // Its number can belong to another card by the time focus returns.
+  const lastShown = useRefID({ open: issueId, mobile })
+  useLayoutEffectID(() => {
+    if (issueId) lastShown.current = { open: boardTask ?? issueId, mobile }
+  }, [boardTask, issueId, mobile])
   // the uuid of the task the window shows now, for work that finishes after
   // a switch; updated once a render commits
   const shownUuid = useRefID<string | null>(null)
   useLayoutEffectID(() => {
     shownUuid.current = it?.uuid ?? null
-  })
+  }, [it])
   // the window shows every task from its answer, which its editor changes
   // from (answerEdits); an archived one is read-only with its note above
   // it and no comments either
@@ -2395,6 +2405,15 @@ function IssueDetail({
   // close, so they return focus to the button that opened that menu.
   const taskActionsButton = () =>
     frameRef.current?.querySelector<HTMLElement>('[aria-label="Task actions"]') ?? null
+  // The Inbox remounts its pane for each task. A floating window keeps the
+  // same frame through the loading note and owns its initial focus below.
+  const lastReadyTask = useRefID(embedded ? null : taskKey)
+  useLayoutEffectID(() => {
+    if (!it || focus || lastReadyTask.current === taskKey) return
+    lastReadyTask.current = taskKey
+    if (!mobile && modalActive && document.activeElement === document.body)
+      restoreFocus(taskActionsButton())
+  })
   // An open window is modal, except as the desktop Inbox's embedded pane: it
   // takes focus, keeps Tab inside, makes the page behind inert, which also
   // hides it from assistive technology, and returns focus when it closes.
@@ -2523,7 +2542,11 @@ function IssueDetail({
       // only while it was modal (release), so that counts as nothing.
       const active = document.activeElement
       if (staysOpen.current && active && active !== document.body && active !== dialog) return
-      if (previousFocus?.isConnected && !previousFocus.closest(OUT_OF_USE)) {
+      if (
+        previousFocus?.isConnected &&
+        previousFocus !== document.body &&
+        !previousFocus.closest(OUT_OF_USE)
+      ) {
         restoreFocus(previousFocus)
       } else {
         // The opener went with its card. This cleanup can run while React
@@ -2532,16 +2555,27 @@ function IssueDetail({
         // else the title of the task the window showed last, and only then
         // the card or row that took the opener's place, or what is beside
         // the place it left empty (restoreTaskFocus).
-        const shown = lastShown.current
+        const { open: shown, mobile: phone } = lastShown.current
         queueMicrotask(() => {
           const scroll = !lastInputWasPointer()
           if (previousMark && restoreTaskFocus(previousMark, { scroll, nearby: false })) return
-          if (shown) {
-            const title = { taskId: shown, row: 'card', control: 'title' } as const
+          const taskId = shown && boardRevealHandle(phone ? 'phone' : 'desktop', shown)
+          if (taskId) {
+            const title = { taskId, row: 'card', control: 'title' } as const
             const anywhere = { cell: null, status: null, place: null, index: -1 }
             if (restoreTaskFocus({ ...title, ...anywhere }, { scroll })) return
           }
-          if (previousMark) restoreTaskFocus(previousMark, { scroll, beside: true })
+          if (previousMark && restoreTaskFocus(previousMark, { scroll, beside: true })) return
+          // The Board may still be loading. Keep focus visible now without
+          // taking it back from a control the person uses before the card arrives.
+          if (
+            document.activeElement === document.body &&
+            document.querySelector('[data-workspace-view="kanban"]')
+          ) {
+            restoreFocus(
+              document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]'),
+            )
+          }
         })
       }
     }
@@ -2564,7 +2598,7 @@ function IssueDetail({
     if (active && active !== document.body && active !== frame.querySelector('[role="dialog"]'))
       return
     frame.querySelector<HTMLElement>('[data-mobile-task-back]')?.focus({ preventScroll: true })
-  }, [backShown])
+  }, [backShown, taskKey])
   const reduceMotion =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -2586,11 +2620,13 @@ function IssueDetail({
   const prog = totals?.progress
   // the Parent row, the answer's
   const parentRow = detail?.parent ?? null
+  const parentRef = parentRow ? taskWindowRef(parentRow.uuid, parentRow.org, parentRow.num) : null
   const meta = it ? P.metaOf(it.project) : null
-  // a crumb's press shows its project on the Board at once through the
+  const numberPending = !!it && P.createOnItsWay(it.uuid)
+  // a project crumb opens the Board at once through the
   // lists' open rule (components/projectNavRows.tsx)
   const crumbOpen = useNavOpen((id) => {
-    if (it) onShowOnBoard?.(id, it.id, !mobile)
+    if (boardTask) onShowOnBoard?.(id, boardTask, !mobile)
   })
   // A task lives in its sub-project. The parent may be navigation-only for a
   // child grant, so all task edits follow the task's own write level. A
@@ -2728,20 +2764,12 @@ function IssueDetail({
         : FAMILY_UNKNOWN
   const fateWaits = fateTip !== undefined
 
-  // issue numbers are org-scoped and immutable (0050), so this link is
-  // permanent — it survives moves and project renames; lowercase in URLs.
-  // Failure must not toast success: a false "copied" pastes stale content.
-  // Copy task ID shares this failure toast, since the open task's address
-  // also contains its key.
   const copyFailed = () =>
     window.showToast?.("Couldn't copy. Copy the address bar instead.", 'error')
   const copyLink = () => {
-    // issueLink names the task's OWN organization in the path — its number
-    // alone would be ambiguous for the recipient, since numbers are per-org
     const url = location.origin + issueLink(it.id)
-    void copyText(url).then((ok) =>
-      ok ? window.showToast?.(`Copied a link to ${it.key}`) : copyFailed(),
-    )
+    const message = numberPending ? 'Copied task link' : `Copied a link to ${it.key}`
+    void copyText(url).then((ok) => (ok ? window.showToast?.(message) : copyFailed()))
   }
   const copyId = () => {
     void copyText(it.key).then((ok) =>
@@ -2749,14 +2777,50 @@ function IssueDetail({
     )
   }
 
-  // one level of subtasks, at most LIMITS.subtasks.max active ones: why this task can
-  // take no subtask, or no parent, if it cannot
+  const hasParent = !!it && (!!it.parent || !!parentRow)
+  const showParent = active && !P.isGroup(it)
+  const showSubtasks = active && !hasParent
+  if (!showParent && parentAnchor) setParentAnchor(null)
+  if (!showSubtasks && subAnchor) setSubAnchor(null)
+  const changedTask = shownIssue.current !== taskKey
+  const relationAction = (section: HTMLElement | null) => {
+    if (changedTask || !showsSections || focus || !modalActive || parentAnchor || subAnchor)
+      return null
+    const button = section?.querySelector<HTMLElement>('button:enabled')
+    if (button && !lastInputWasPointer()) button.scrollIntoView?.({ block: 'nearest' })
+    return button ?? taskActionsButton()
+  }
+  const focusRemainingRelation = () => relationAction(parentSecRef.current ?? subSecRef.current)
+  useFocusWhenGone(showParent, focusRemainingRelation)
+  useFocusWhenGone(showSubtasks, focusRemainingRelation)
+  const focusedRow = useRefID<{ button: HTMLElement; section: HTMLElement } | null>(null)
+  const rowFocus = {
+    onFocus(e: React.FocusEvent<HTMLElement>) {
+      focusedRow.current = { button: e.target, section: e.currentTarget }
+    },
+    onBlur(e: React.FocusEvent<HTMLElement>) {
+      if (e.relatedTarget) focusedRow.current = null
+    },
+  }
+  useLayoutEffectID(() => {
+    const row = focusedRow.current
+    if (!row || row.button.isConnected) return
+    focusedRow.current = null
+    if (row.section.isConnected && document.activeElement === document.body)
+      restoreFocus(relationAction(row.section))
+  })
+  const focusClose = useRefID<HTMLButtonElement>(null)
+  useFocusWhenGone(!!parentRow, () => {
+    if (changedTask || !active || !modalActive || parentAnchor || subAnchor) return null
+    return focusClose.current ?? taskActionsButton()
+  })
+
   // The caps count the larger of the model's list and the whole section
   // list (P.capInputs), so a list that holds only part disables more and
   // never allows more.
-  const noSubtask = it ? subtaskBlock({ ...it, children: P.capInputs(it).children }) : undefined
-  const noParent = it ? parentBlock(it) : undefined
-  const hasParent = !!it && (!!it.parent || !!parentRow)
+  const noSubtask = showSubtasks
+    ? subtaskBlock({ ...it, children: P.capInputs(it).children })
+    : undefined
   // The per-task cap on links. A full task takes no new link, and the
   // server's Linked tasks picker says so (convex/lib/relationPicker.ts).
   const noLink = it ? linkBlock(P.capInputs(it).links) : undefined
@@ -3517,7 +3581,7 @@ function IssueDetail({
             {closeLabel}
           </Button>
         )}
-        {meta || proj ? (
+        {meta || proj || parentRow ? (
           <nav
             data-task-crumb
             aria-label="Task location"
@@ -3536,20 +3600,11 @@ function IssueDetail({
                       href={buildPath({
                         scope: p.id,
                         view: 'kanban',
-                        openIssue: mobile ? null : it.id,
+                        openIssue: mobile ? null : boardTask,
                       })}
                       data-task-crumb-project={p.id}
                       onClick={(e) => {
-                        if (
-                          !onShowOnBoard ||
-                          e.defaultPrevented ||
-                          e.button !== 0 ||
-                          e.metaKey ||
-                          e.ctrlKey ||
-                          e.shiftKey ||
-                          e.altKey
-                        )
-                          return
+                        if (!onShowOnBoard || !plainCrumbClick(e)) return
                         e.preventDefault()
                         crumbOpen({
                           id: p.id,
@@ -3559,13 +3614,38 @@ function IssueDetail({
                           parent_id: p.parent ?? null,
                         })
                       }}
-                      className="max-w-60 overflow-hidden text-ellipsis whitespace-nowrap rounded-sm px-1 py-0.5 text-sm text-text-3 no-underline hover:bg-hover hover:text-text-1 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                      className={crumbClass}
                     >
                       <ProjectName project={p} />
                     </a>
                   </HoverTooltip>
                 </React.Fragment>
               ))}
+            {parentRow && parentRef && (
+              <>
+                {meta && <Icon name="chevronRight" size={12} color="var(--text-3)" />}
+                <HoverTooltip
+                  content={
+                    refParts(parentRef)?.num === undefined
+                      ? `Open parent task: ${parentRow.title}`
+                      : `Open parent task ${P.keyOfOpen(parentRef)}: ${parentRow.title}`
+                  }
+                >
+                  <a
+                    href={issueLink(parentRef)}
+                    data-task-crumb-parent={parentRow.handle}
+                    onClick={(e) => {
+                      if (!plainCrumbClick(e)) return
+                      e.preventDefault()
+                      onOpen(parentRef)
+                    }}
+                    className={crumbClass}
+                  >
+                    {parentRow.title}
+                  </a>
+                </HoverTooltip>
+              </>
+            )}
           </nav>
         ) : (
           // with no crumb there is nothing to push the chrome right
@@ -3719,6 +3799,7 @@ function IssueDetail({
         <IssueKey id={it ? it.key : ''} />
       </span>
       <Button
+        ref={focusClose}
         type="button"
         variant="ghost"
         size="icon"
@@ -3929,8 +4010,7 @@ function IssueDetail({
                               data-task-open-board
                               onClick={() => {
                                 close()
-                                const num = Number(it.key.slice(P.ISSUE_PREFIX.length + 1))
-                                onShowOnBoard(it.project, P.openTask(it.uuid, it.org, num))
+                                onShowOnBoard(it.project, boardTask)
                               }}
                             >
                               <Icon name="board" size={14} />
@@ -3938,6 +4018,8 @@ function IssueDetail({
                             </MenuItem>
                           )}
                           <MenuItem
+                            disabled={numberPending}
+                            title={numberPending ? WAITS_FOR_SAVE : undefined}
                             onClick={() => {
                               copyId()
                               close()
@@ -4523,49 +4605,41 @@ function IssueDetail({
                                   </fieldset>
                                 </div>
                               )}
-                              {/* plan in context: jumps to the roadmap with this issue
-                          spotlit. An unscheduled issue gets a starter bar there
-                          (capped at the due week) to drag into place. A group
-                          is only shown there, read-only. A Done task without
-                          dates is not on the roadmap at all, so its button is
-                          off and says why. */}
-                              <div className="task-plan-actions">
-                                {/* the Roadmap opens at once, asks the server to
-                                    keep the task past its filters and spotlights
-                                    it once its answer holds it, also one shown
-                                    from a current answer, whoever looks; an
-                                    archived one says why its fields are off,
-                                    and the person's new task waits until it
-                                    is saved, as the Roadmap's answer holds
-                                    no task the server has not stored */}
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  data-plan-on-roadmap
-                                  className="text-text-1 h-control-sm"
-                                  disabled={archived || stale || saving || nothingToPlan}
-                                  title={
-                                    archived || stale
-                                      ? archived
-                                        ? roTip
-                                        : WAITS_FOR_CHECK
-                                      : saving
-                                        ? WAITS_FOR_SAVE
-                                        : nothingToPlan
-                                          ? DONE_WITHOUT_DATES
-                                          : undefined
-                                  }
-                                  onClick={() => onPlanOnRoadmap?.(it.id)}
-                                >
-                                  <Icon name="timeline" size={16} />
-                                  {group ? 'Show on roadmap' : 'Plan on roadmap'}
-                                </Button>
-                                {scheduled && (
-                                  <span className="text-xs text-text-2 font-mono">
-                                    {it.end - it.start + 1}w
-                                  </span>
-                                )}
-                              </div>
+                              {(!group || scheduled) && (
+                                <div className="task-plan-actions">
+                                  {/* The Roadmap must be able to read the task from
+                                      the server, so a new task waits for its save. */}
+                                  {!group && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      data-plan-on-roadmap
+                                      className="text-text-1 h-control-sm"
+                                      disabled={archived || stale || saving || nothingToPlan}
+                                      title={
+                                        archived || stale
+                                          ? archived
+                                            ? roTip
+                                            : WAITS_FOR_CHECK
+                                          : saving
+                                            ? WAITS_FOR_SAVE
+                                            : nothingToPlan
+                                              ? DONE_WITHOUT_DATES
+                                              : undefined
+                                      }
+                                      onClick={() => onPlanOnRoadmap?.(it.id)}
+                                    >
+                                      <Icon name="timeline" size={16} />
+                                      Plan on roadmap
+                                    </Button>
+                                  )}
+                                  {scheduled && (
+                                    <span className="text-xs text-text-2 font-mono">
+                                      {it.end - it.start + 1}w
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </DetailField>
                           )
                         })()}
@@ -4701,177 +4775,176 @@ function IssueDetail({
                         </div>
                       )}
 
-                      {!archived && (
-                        <>
-                          <section ref={parentSecRef} className="task-section">
-                            <SectionHead icon="parent" label="Parent" inlineAction>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="task-heading-action"
-                                aria-label={hasParent ? 'Change parent' : 'Set parent'}
-                                title={
-                                  (saving ? WAITS_FOR_SAVE : roTip) ||
-                                  (hasParent ? undefined : noParent) ||
-                                  (hasParent ? 'Change parent' : 'Set parent')
-                                }
-                                disabled={!canRelate || saving || (!hasParent && !!noParent)}
-                                onClick={() => openPickerUnder(parentSecRef, setParentAnchor, 340)}
-                              >
-                                <Icon name={hasParent ? 'pen' : 'plus'} size={16} />
-                              </Button>
-                            </SectionHead>
-                            {parentRow ? (
-                              <MiniIssueRow
-                                task={parentRow}
-                                onOpen={onOpen}
-                                remove={{
-                                  label: 'Remove parent',
-                                  // the window's own task, also one shown from its
-                                  // answer, which sends the parent it showed
-                                  onClick: () => upd({ parent: null }),
-                                  disabled: !canEdit || saving,
-                                  hint: saving ? WAITS_FOR_SAVE : roTip,
-                                }}
-                              />
-                            ) : (
-                              <div className="text-sm text-text-2 italic">
-                                {/* the answer's word is exact */}
-                                No parent task.
-                              </div>
-                            )}
-                          </section>
-
-                          <section
-                            ref={subSecRef}
-                            className="task-section"
-                            data-section="subtasks"
-                            data-section-state={sectionMark(subtasks)}
-                          >
-                            <SectionHead
-                              icon="child"
-                              inlineAction
-                              label={`Subtasks${countOf(subtasks)}`}
+                      {showParent && (
+                        <section ref={parentSecRef} className="task-section" {...rowFocus}>
+                          <SectionHead icon="parent" label="Parent" inlineAction>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="task-heading-action"
+                              aria-label={hasParent ? 'Change parent' : 'Set parent'}
+                              title={
+                                (saving ? WAITS_FOR_SAVE : roTip) ||
+                                (hasParent ? 'Change parent' : 'Set parent')
+                              }
+                              disabled={!canRelate || saving}
+                              onClick={() => openPickerUnder(parentSecRef, setParentAnchor, 340)}
                             >
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="task-heading-action"
-                                aria-label="Add subtask"
-                                title={
-                                  (saving ? WAITS_FOR_SAVE : roTip) || noSubtask || 'Add subtask'
-                                }
-                                disabled={!canRelate || saving || !!noSubtask}
-                                onClick={() => openPickerUnder(subSecRef, setSubAnchor, 340)}
-                              >
-                                <Icon name="plus" size={16} />
-                              </Button>
-                            </SectionHead>
-                            {subtasks.rows.length > 0 ? (
-                              <div className="[display:flex] [flex-direction:column] [gap:6px]">
-                                {subtasks.rows.map((row) => (
-                                  <MiniIssueRow
-                                    key={row.uuid}
-                                    task={row}
-                                    onOpen={onOpen}
-                                    remove={{
-                                      label: 'Remove subtask',
-                                      // detaching edits the subtask, not this task, from
-                                      // its row as the window shows it
-                                      onClick: () =>
-                                        removeOnce(row.uuid, () =>
-                                          P.setSubtaskParent(
-                                            it.id,
-                                            { uuid: row.uuid, parent: it.uuid },
-                                            false,
-                                          ),
-                                        ),
-                                      // a new parent's subtask waits until the
-                                      // parent is saved, as Subtasks + does
-                                      disabled: !canDetach(row) || saving,
-                                      hint: saving
-                                        ? WAITS_FOR_SAVE
-                                        : current
-                                          ? waits(subtasks)
-                                            ? WAITS_FOR_CHECK
-                                            : undefined
-                                          : roTip,
-                                      busy: removing.has(row.uuid),
-                                    }}
-                                  />
-                                ))}
-                                {sectionNote('subtasks', subtasks, 'No subtasks.')}
-                              </div>
-                            ) : (
-                              sectionNote('subtasks', subtasks, 'No subtasks.')
-                            )}
-                          </section>
+                              <Icon name={hasParent ? 'pen' : 'plus'} size={16} />
+                            </Button>
+                          </SectionHead>
+                          {parentRow ? (
+                            <MiniIssueRow
+                              task={parentRow}
+                              onOpen={onOpen}
+                              remove={{
+                                label: 'Remove parent',
+                                // the window's own task, also one shown from its
+                                // answer, which sends the parent it showed
+                                onClick: () => upd({ parent: null }),
+                                disabled: !canEdit || saving,
+                                hint: saving ? WAITS_FOR_SAVE : roTip,
+                              }}
+                            />
+                          ) : (
+                            <div className="text-sm text-text-2 italic">No parent task.</div>
+                          )}
+                        </section>
+                      )}
 
-                          <section
-                            ref={linkSecRef}
-                            className="task-section"
-                            data-section="links"
-                            data-section-state={sectionMark(linked)}
+                      {showSubtasks && (
+                        <section
+                          ref={subSecRef}
+                          className="task-section"
+                          {...rowFocus}
+                          data-section="subtasks"
+                          data-section-state={sectionMark(subtasks)}
+                        >
+                          <SectionHead
+                            icon="child"
+                            inlineAction
+                            label={`Subtasks${countOf(subtasks)}`}
                           >
-                            <SectionHead
-                              icon="link"
-                              inlineAction
-                              label={`Linked tasks${countOf(linked)}`}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="task-heading-action"
+                              aria-label="Add subtask"
+                              title={
+                                (saving ? WAITS_FOR_SAVE : roTip) || noSubtask || 'Add subtask'
+                              }
+                              disabled={!canRelate || saving || !!noSubtask}
+                              onClick={() => openPickerUnder(subSecRef, setSubAnchor, 340)}
                             >
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="task-heading-action"
-                                aria-label="Link task"
-                                title={
-                                  saving
-                                    ? WAITS_FOR_SAVE
-                                    : canLinkAny
-                                      ? noLink || 'Link task'
-                                      : linkOffTip(P.editsSomeProject(it.org))
-                                }
-                                disabled={!canLinkAny || !!noLink}
-                                onClick={() => openPickerUnder(linkSecRef, setLinkAnchor, 340)}
-                              >
-                                <Icon name="plus" size={16} />
-                              </Button>
-                            </SectionHead>
-                            {linked.rows.length > 0 ? (
-                              <div className="[display:flex] [flex-direction:column] [gap:6px]">
-                                {linked.rows.map((row) => (
-                                  <MiniIssueRow
-                                    key={row.uuid}
-                                    task={row}
-                                    onOpen={onOpen}
-                                    relation={relMapID[row.type]}
-                                    remove={{
-                                      label: 'Remove link (both directions)',
-                                      // the relation the row shows goes out as the one
-                                      // expected
-                                      onClick: () =>
-                                        removeOnce(row.uuid, () =>
-                                          P.unlinkTasks(it.id, { uuid: row.uuid }, row.type),
+                              <Icon name="plus" size={16} />
+                            </Button>
+                          </SectionHead>
+                          {subtasks.rows.length > 0 ? (
+                            <div className="[display:flex] [flex-direction:column] [gap:6px]">
+                              {subtasks.rows.map((row) => (
+                                <MiniIssueRow
+                                  key={row.uuid}
+                                  task={row}
+                                  onOpen={onOpen}
+                                  remove={{
+                                    label: 'Remove subtask',
+                                    // detaching edits the subtask, not this task, from
+                                    // its row as the window shows it
+                                    onClick: () =>
+                                      removeOnce(row.uuid, () =>
+                                        P.setSubtaskParent(
+                                          it.id,
+                                          { uuid: row.uuid, parent: it.uuid },
+                                          false,
                                         ),
-                                      disabled: !canUnlink(row),
-                                      hint: current
-                                        ? waits(linked)
+                                      ),
+                                    // a new parent's subtask waits until the
+                                    // parent is saved, as Subtasks + does
+                                    disabled: !canDetach(row) || saving,
+                                    hint: saving
+                                      ? WAITS_FOR_SAVE
+                                      : current
+                                        ? waits(subtasks)
                                           ? WAITS_FOR_CHECK
-                                          : NEEDS_EDIT_ON_EITHER
-                                        : linkOffTip(rowEditor(row)),
-                                      busy: removing.has(row.uuid),
-                                    }}
-                                  />
-                                ))}
-                                {sectionNote('links', linked, 'No dependencies yet.')}
-                              </div>
-                            ) : (
-                              sectionNote('links', linked, 'No dependencies yet.')
-                            )}
-                          </section>
-                        </>
+                                          : undefined
+                                        : roTip,
+                                    busy: removing.has(row.uuid),
+                                  }}
+                                />
+                              ))}
+                              {sectionNote('subtasks', subtasks, 'No subtasks.')}
+                            </div>
+                          ) : (
+                            sectionNote('subtasks', subtasks, 'No subtasks.')
+                          )}
+                        </section>
+                      )}
+
+                      {!archived && (
+                        <section
+                          ref={linkSecRef}
+                          className="task-section"
+                          data-section="links"
+                          data-section-state={sectionMark(linked)}
+                        >
+                          <SectionHead
+                            icon="link"
+                            inlineAction
+                            label={`Linked tasks${countOf(linked)}`}
+                          >
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="task-heading-action"
+                              aria-label="Link task"
+                              title={
+                                saving
+                                  ? WAITS_FOR_SAVE
+                                  : canLinkAny
+                                    ? noLink || 'Link task'
+                                    : linkOffTip(P.editsSomeProject(it.org))
+                              }
+                              disabled={!canLinkAny || !!noLink}
+                              onClick={() => openPickerUnder(linkSecRef, setLinkAnchor, 340)}
+                            >
+                              <Icon name="plus" size={16} />
+                            </Button>
+                          </SectionHead>
+                          {linked.rows.length > 0 ? (
+                            <div className="[display:flex] [flex-direction:column] [gap:6px]">
+                              {linked.rows.map((row) => (
+                                <MiniIssueRow
+                                  key={row.uuid}
+                                  task={row}
+                                  onOpen={onOpen}
+                                  relation={relMapID[row.type]}
+                                  remove={{
+                                    label: 'Remove link (both directions)',
+                                    // the relation the row shows goes out as the one
+                                    // expected
+                                    onClick: () =>
+                                      removeOnce(row.uuid, () =>
+                                        P.unlinkTasks(it.id, { uuid: row.uuid }, row.type),
+                                      ),
+                                    disabled: !canUnlink(row),
+                                    hint: current
+                                      ? waits(linked)
+                                        ? WAITS_FOR_CHECK
+                                        : NEEDS_EDIT_ON_EITHER
+                                      : linkOffTip(rowEditor(row)),
+                                    busy: removing.has(row.uuid),
+                                  }}
+                                />
+                              ))}
+                              {sectionNote('links', linked, 'No dependencies yet.')}
+                            </div>
+                          ) : (
+                            sectionNote('links', linked, 'No dependencies yet.')
+                          )}
+                        </section>
                       )}
                     </div>
                   </aside>
@@ -4925,7 +4998,7 @@ function IssueDetail({
           RelationPicker.tsx how each reads the server). Each keys on the
           window's task, so a reference that turns into its handle keeps
           the picker's rows and busy rows. */}
-      {it && active && subAnchor && (
+      {it && showSubtasks && subAnchor && (
         <RelationPicker
           key={`sub-${taskKey}`}
           kind="subtask"
@@ -5008,7 +5081,7 @@ function IssueDetail({
           }
         />
       )}
-      {it && active && parentAnchor && (
+      {it && showParent && parentAnchor && (
         <RelationPicker
           key={`parent-${taskKey}`}
           kind="parent"
@@ -5028,9 +5101,7 @@ function IssueDetail({
               : P.updateIssue(it.id, { parent: null })
           }
           createLabel="Create new parent task:"
-          onCreate={
-            noParent || !canRelate ? undefined : (title) => void P.createParent(it.id, title)
-          }
+          onCreate={canRelate ? (title) => void P.createParent(it.id, title) : undefined}
         />
       )}
       {/* stacked ModalShell (like the sub-issue modal): nothing moves until

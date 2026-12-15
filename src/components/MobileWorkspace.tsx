@@ -23,7 +23,12 @@ import {
 import type { StoreVersion } from '../store/updates'
 import { usePlannerVersion } from '../store/usePlannerVersion'
 import { BoardFrame, BoardNote, IncompleteNote, NoSubProjectsNote } from '../views/board/BoardNote'
-import { type BoardView, holdsNoSubProject, useBoardView } from '../views/board/useBoardView'
+import {
+  type BoardView,
+  boardRevealHandle,
+  holdsNoSubProject,
+  useBoardView,
+} from '../views/board/useBoardView'
 import { DeferredList } from './DeferredList'
 import { navCursors } from './projectNavRows'
 import { Avatar, Icon, MenuItem, PausedMark, Popover, PriorityIcon, Seg, StatusDot } from './qivo'
@@ -319,7 +324,7 @@ const ROW_ESTIMATE_PX = 80
 const ROW_MIN_PX = 64
 const SECTION_HEAD_PX = 44 + 24
 const rowEstimate = () => ROW_ESTIMATE_PX
-const taskKey = (task: IssueVM) => task.id
+const taskKey = (task: IssueVM) => `${task.org}:${task.uuid}`
 const pendingRows = (n: number) => `Loading ${n} more ${n === 1 ? 'task' : 'tasks'}`
 
 /** One task of the phone's task list. It renders again only when its task
@@ -527,16 +532,16 @@ function MobileTaskBoard({
         : 0
   // Focus that follows a task into a section whose rows still wait mounts
   // the section through the task's row first (taskFocus.ts).
-  const latestShown = useLatest(() => shown)
-  useEffect(
-    () =>
-      registerTaskMount((mark) => {
-        for (const group of latestShown())
-          if (group.tasks.some((task) => task.id === mark.taskId))
-            scheduler.mountThrough(`phone:${group.id}`, mark.taskId)
-      }),
-    [latestShown, scheduler],
-  )
+  const mountTask = useLatest((id: string) => {
+    for (const group of shown) {
+      const task = group.tasks.find((item) => item.id === id)
+      if (task) {
+        scheduler.mountThrough(`phone:${group.id}`, taskKey(task))
+        return
+      }
+    }
+  })
+  useEffect(() => registerTaskMount((mark) => mountTask(mark.taskId)), [mountTask])
   // A jump to the Board shows the task's row, as the Board shows its card,
   // once the Board's answer arrived; a message in place of the list takes
   // it without showing anything.
@@ -544,14 +549,12 @@ function MobileTaskBoard({
     view.busy ? null : revealTask,
     onRevealConsumed,
     listRef,
-    (id) => {
-      const group = latestShown().find((it) => it.tasks.some((task) => task.id === id))
-      if (group) scheduler.mountThrough(`phone:${group.id}`, id)
-    },
+    mountTask,
     !view.shows,
+    (open) => boardRevealHandle('phone', open),
   )
   const renderRow = (task: IssueVM) => (
-    <MobileTaskRow key={task.id} task={task} context={P.contextVersion} onOpen={openIssue} />
+    <MobileTaskRow key={taskKey(task)} task={task} context={P.contextVersion} onOpen={openIssue} />
   )
   return (
     <div ref={listRef} className="mobile-task-list" {...followFocus}>

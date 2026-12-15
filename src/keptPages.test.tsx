@@ -62,6 +62,7 @@ beforeEach(() => {
   Range.prototype.getClientRects = () => document.createElement('div').getClientRects()
   Range.prototype.getBoundingClientRect = () => new DOMRect()
   Element.prototype.getAnimations = () => []
+  Element.prototype.scrollIntoView = () => {}
   // jsdom does not scroll: a scroll to a place sets the element's offset
   Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
     if (typeof options === 'object') this.scrollTop = options.top ?? 0
@@ -147,31 +148,35 @@ const heldMilestones: (() => void)[] = []
 
 /** The task window's read (convex/taskWindow.ts task) of the task `ref`
     names in `snap`, by its number (QN-n) or uuid, as an editor's, with its
-    subtasks, or null for none. */
+    parent or subtasks, or null for none. */
 function windowTask(snap: Snapshot, ref: string) {
   const row = snap.issues.find((it) => it.id === ref || `QN-${it.num}` === ref.toUpperCase())
   if (!row) return null
+  const related = (task: Snapshot['issues'][number], has_subtasks: boolean) => {
+    const { description: _d, parent_id: _p, ...short } = task
+    return { ...short, has_subtasks, level: 'lead' }
+  }
+  const parent = snap.issues.find((it) => it.id === row.parent_id)
   const subtasks = snap.issues
     .filter((it) => it.parent_id === row.id)
-    .map(({ description: _d, parent_id: _p, ...short }) => ({
-      ...short,
-      has_subtasks: false,
-      level: 'lead',
-    }))
+    .map((it) => related(it, false))
   return {
     state: 'ok',
     task: { ...row, has_subtasks: subtasks.length > 0 },
     level: 'lead',
     labels: [],
     follow: null,
-    parent: null,
+    parent: parent ? related(parent, true) : null,
     subtasks: { rows: subtasks, complete: true },
   }
 }
 
 /** Boots App on the fixture workspace, with what `prepare` adds. Answers
     the organization's slug. */
-async function boot(prepare: (snap: Snapshot) => void = () => {}) {
+async function boot(
+  prepare: (snap: Snapshot) => void = () => {},
+  holdBoard?: (answer: () => void) => void,
+) {
   vi.resetModules()
   const snap = plannerFixture()
   for (let n = 1; n <= 3; n++) snap.issues.push(taskRow(snap, `t${n}`, 'todo', n))
@@ -193,8 +198,11 @@ async function boot(prepare: (snap: Snapshot) => void = () => {}) {
     if (name === 'workspace:whole') {
       publishWhole = () => next(structuredClone(snap))
       publishWhole()
-    } else if (name === 'tasks:board') next(boardStandIn(snap, args as BoardArgs))
-    else if (name === 'teamSync:agenda') {
+    } else if (name === 'tasks:board') {
+      const answer = () => next(boardStandIn(snap, args as BoardArgs))
+      if (holdBoard) holdBoard(answer)
+      else answer()
+    } else if (name === 'teamSync:agenda') {
       // the agenda judges sight by the server's rule, as the server does,
       // not by what the store's project cache has read so far
       const levels = oracleLevels(snap)
@@ -875,6 +883,73 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
+  async function openParentBoard(holdBoard?: (answer: () => void) => void) {
+    const org = await boot((snap) => {
+      snap.issues[0].parent_id = 't2'
+    }, holdBoard)
+    await go(`/app/${org}/overview/mine`)
+    const overview = await shownPage('overview')
+    const child = await waitFor(
+      () => overview.querySelector<HTMLElement>('[data-work-id="t1"] [data-focus-key="row"]'),
+      'the subtask in Your work',
+    )
+    await act(async () => {
+      child.focus()
+      child.click()
+    })
+    const parent = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-task-crumb-parent]'),
+      'the parent link',
+    )
+    await act(async () => parent.click())
+    const project = await waitFor(
+      () =>
+        document.querySelector('[data-section="subtasks"]') &&
+        document.querySelector<HTMLElement>('[data-task-crumb-project]'),
+      'the project link on the parent',
+    )
+    await act(async () => project.click())
+    return shownPage('kanban')
+  }
+
+  async function closeTask() {
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await waitFor(() => !document.querySelector('[data-task-title]'), 'the task window closed')
+  }
+
+  it('returns focus to the parent on the Board after opening a subtask from Overview', async () => {
+    const board = await openParentBoard()
+    const heading = await waitFor(
+      () => board.querySelector('[data-parent-heading="QN-2"]'),
+      'the parent heading',
+    )
+    await closeTask()
+    expect(heading.contains(document.activeElement)).toBe(true)
+  })
+
+  it('keeps focus on the Board when closing before its tasks load', async () => {
+    let send: (() => void) | undefined
+    const board = await openParentBoard((answer) => {
+      send = answer
+    })
+    const answer = await waitFor(() => send, 'the Board request')
+    await closeTask()
+    expect(document.activeElement?.textContent?.trim()).toBe('Board')
+    const filter = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-filter-row] input'),
+      'the task filter',
+    )
+    await act(async () => filter.focus())
+    await act(async () => answer())
+    await waitFor(
+      () => board.querySelector('[data-board-revealed] [data-parent-heading="QN-2"]'),
+      'the highlighted parent',
+    )
+    expect(document.activeElement).toBe(filter)
+  })
+
   it("asks before another page hides My view's Overview with remaining hours it could not save, and Discard puts the saved hours back", async () => {
     const org = await boot((snap) => {
       const task = snap.issues.find((t) => t.id === 't1')
@@ -949,16 +1024,7 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
       .map(([ref]) => getFunctionName(ref))
       .filter((name) => name === 'issues:update' || name === 'roadmap:change')
 
-  /** Boots without the tasks, opens QN-5's window and presses Plan on
-      roadmap, or Show on roadmap when `group` gives QN-5 a subtask, which
-      opens the Roadmap of QN-5's top-level project at once with its
-      answer on its way. `planned` gives QN-5 this week and the next, and
-      `prepare` adds what a case needs. Answers the organization's slug. */
-  async function planWhileLoading({
-    group = false,
-    planned = false,
-    prepare = (_: Snapshot) => {},
-  } = {}) {
+  async function planWhileLoading({ planned = false, prepare = (_: Snapshot) => {} } = {}) {
     const org = await boot((snap) => {
       underProgram(snap)
       snap.issues.push({
@@ -969,11 +1035,6 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
           ? { start_week: weekToISO(TODAY_WEEK), end_week: weekToISO(TODAY_WEEK + 1) }
           : {}),
       })
-      if (group)
-        snap.issues.push({
-          ...taskRow(snap, '01000000-0000-4000-8000-000000000006', 'todo', 6),
-          parent_id: LAUNCH,
-        })
       prepare(snap)
     })
     network.mutation.mockClear()
@@ -987,7 +1048,7 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
       () => document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]'),
       'Plan on roadmap',
     )
-    expect(plan.textContent).toBe(group ? 'Show on roadmap' : 'Plan on roadmap')
+    expect(plan.textContent).toBe('Plan on roadmap')
     await act(async () => plan.click())
     const roadmap = await shownPage('roadmap')
     await waitFor(
@@ -1184,58 +1245,43 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
     expect(dateWrites()).toEqual([])
   })
 
-  it('shows no task at a later visit when the person left the Roadmap while a Show on roadmap waited', async () => {
-    const org = await planWhileLoading({ group: true })
-    await go(`/app/${org}/overview/mine`)
-    await shownPage('overview')
-    await loadTheAnswer()
-    await go(`/app/${org}/roadmap/p/99`)
-    const roadmap = await shownPage('roadmap')
-    await waitFor(
-      () => roadmap.querySelector('[data-roadmap-root][data-roadmap-state="ok"]'),
-      'the Roadmap with its answer',
-    )
-    await act(async () => new Promise((resolve) => realTimeout(resolve, 50)))
-    expect(document.querySelector('[data-roadmap-revealed]')).toBeNull()
-  })
-
-  it('says at once that Show on roadmap for a task whose subtasks are all Done is hidden, keeping the window', async () => {
+  it('says at once that Plan on roadmap targets a hidden Done task and keeps the Roadmap window', async () => {
     const far = weekToISO(TODAY_WEEK + 30)
     const org = await boot((snap) => {
       underProgram(snap)
-      snap.issues.push(
-        { ...taskRow(snap, LAUNCH, 'todo', 5), title: 'Plan the launch' },
-        {
-          ...taskRow(snap, '01000000-0000-4000-8000-000000000006', 'done', 6),
-          parent_id: LAUNCH,
-          start_week: far,
-          end_week: far,
-        },
-      )
+      snap.issues.push({
+        ...taskRow(snap, LAUNCH, 'done', 5),
+        title: 'Plan the launch',
+        start_week: far,
+        end_week: far,
+      })
     })
     const { P } = await import('./store/planner')
     const saved = P.loadUI().roadmapWin
     await go(`/app/${org}/board/tasks/qn-5`)
-    const show = await waitFor(() => {
-      const button = document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]')
-      return button?.textContent === 'Show on roadmap' && button
-    }, 'Show on roadmap')
-    await act(async () => show.click())
-    await shownPage('roadmap')
+    const plan = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]'),
+      'Plan on roadmap',
+    )
+    await act(async () => plan.click())
+    const roadmap = await shownPage('roadmap')
     // before the Roadmap's answer arrives
     await waitFor(
       () =>
         [...document.querySelectorAll('[data-toast-tone]')].some((toast) =>
           toast.textContent?.includes(
-            'QN-5 is Done, and Done tasks are hidden on the Roadmap. To show it, turn off Hide Done in Roadmap',
+            'QN-5 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn off Hide Done in Roadmap',
           ),
         ),
       'the word that QN-5 is hidden',
     )
     expect(P.loadUI().roadmapWin).toEqual(saved)
     await loadTheAnswer()
-    await act(async () => new Promise((resolve) => realTimeout(resolve, 50)))
-    expect(document.querySelector('[data-roadmap-revealed]')).toBeNull()
+    await waitFor(
+      () => roadmap.querySelector('[data-roadmap-root][data-roadmap-state="ok"]'),
+      'the Roadmap with its answer',
+    )
+    expect(document.querySelector('[data-plan-card]')).toBeNull()
     expect(P.loadUI().roadmapWin).toEqual(saved)
   })
 })

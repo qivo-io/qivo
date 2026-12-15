@@ -352,6 +352,8 @@ function one(name: string): Live {
 }
 const answer = (name: string, value: unknown) => act(async () => one(name).deliver(value))
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="region"]')
+const sectionHeadings = () =>
+  [...document.querySelectorAll('.task-section-head')].map((heading) => heading.textContent)
 const note = () => document.querySelector<HTMLElement>('[data-task-gone] [role="status"]')
 /* The field labelled `label`. Assignee and Reviewer name their holder
    too, so they are found by their field, among the field selects, as an
@@ -453,6 +455,20 @@ const expectFocusedText = (label: string, text: string) =>
     const focused = document.querySelector(`[role="textbox"][aria-label="${label}"]:focus`)
     expect(focused?.textContent).toBe(text)
   })
+async function focusControl(control: HTMLElement | null) {
+  if (!control) throw new Error('nothing to focus')
+  await act(async () => control.focus())
+  await nextFrame()
+  expect(document.activeElement).toBe(control)
+}
+async function expectTaskFocus(title: string) {
+  await nextFrame()
+  const taskWindow = dialog()
+  expect(taskWindow?.querySelector('[data-task-title]')?.textContent).toBe(title)
+  const focused = taskWindow?.querySelector<HTMLElement>(':focus:not(:disabled)')
+  expect(focused?.tabIndex ?? -1).toBeGreaterThanOrEqual(0)
+}
+const parentCrumb = () => document.querySelector<HTMLAnchorElement>('a[data-task-crumb-parent]')
 /* The window's relation controls. */
 const relationButtons = () =>
   ['Set parent', 'Add subtask', 'Link task'].map((label) =>
@@ -880,6 +896,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     const roadmap = document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]')
     expect(roadmap?.disabled).toBe(false)
     // the relations change from the answer too (the next case)
+    expect(sectionHeadings()).toEqual(expect.arrayContaining(['Parent', 'Subtasks']))
     expect(dialog()?.textContent).toContain('No parent task.')
     for (const control of relationButtons())
       expect(control?.disabled, control?.getAttribute('aria-label') ?? '').toBe(false)
@@ -940,6 +957,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
       '[data-section="subtasks"] [data-related-task="QN-42"] .task-related-remove',
     )
     expect(remove?.disabled).toBe(false)
+    await focusControl(remove)
     await click(remove)
     expect(sentArgs('issues:update').at(-1)).toEqual({
       org_id: org,
@@ -950,6 +968,7 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(
       document.querySelector('[data-section="subtasks"] [data-related-task="QN-42"]'),
     ).toBeNull()
+    await expectTaskFocus('Tune the antenna')
     // Link task links a task the picker offered, in the stored form
     await click(document.querySelector('[aria-label="Link task"]'))
     await nextFrame()
@@ -1305,6 +1324,19 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(progress()).toContain('1 of 2 tasks done, 50%')
     expect(document.querySelector('[data-remaining-rollup]')?.textContent).toBe('Σ 3h')
     expect(document.querySelector('[data-plan-unknown]')).toBeNull()
+    const start = document.querySelector<HTMLButtonElement>('[aria-label="Plan start"] button')
+    const end = document.querySelector<HTMLButtonElement>('[aria-label="Plan end"] button')
+    expect(start?.textContent).toBe('2026-03-02')
+    expect(end?.textContent).toBe('2026-03-16')
+    expect(start?.disabled).toBe(true)
+    expect(end?.disabled).toBe(true)
+    expect(dialog()?.textContent).toContain('3w')
+    expect(document.querySelector('[data-plan-on-roadmap]')).toBeNull()
+    const [setParent, addSubtask] = relationButtons()
+    expect(sectionHeadings()).not.toContain('Parent')
+    expect(setParent).toBeNull()
+    expect(dialog()?.textContent).not.toContain('No parent task.')
+    expect(addSubtask?.disabled).toBe(false)
     // the subtasks are rows of the section, from the same read
     expect(
       [...document.querySelectorAll('[data-section="subtasks"] [data-related-task]')].map((r) =>
@@ -1322,6 +1354,8 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(progress()).toContain('Completion unknown.')
     expect(document.querySelector('[data-remaining-rollup]')?.textContent).toBe('Unknown')
     expect(document.querySelector('[data-plan-unknown]')?.textContent).toBe('Unknown')
+    expect(document.querySelector('[data-plan-on-roadmap]')).toBeNull()
+    expect(sectionHeadings()).not.toContain('Parent')
   })
 
   it('offers no relation change over a number address until the task side answers, then offers them', async () => {
@@ -1376,6 +1410,145 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
       'Calibrate the sensor',
     )
   })
+
+  async function createPendingParent() {
+    await load()
+    const held = holdRelations()
+    const showBoard = vi.fn()
+    await openWindow(await noteTask(far()), showBoard)
+    await answer('taskWindow:task', okAnswer(far()))
+    await click(document.querySelector('[aria-label="Set parent"]'))
+    await nextFrame()
+    await held.at(-1)?.answer(pickerBatch([]))
+    const search = document.querySelector<HTMLInputElement>('[data-relation-picker] input')
+    if (!search) throw new Error('no picker search')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await typeInto(search, 'Build the mast')
+      act(() => {
+        vi.runOnlyPendingTimers()
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    await held.at(-1)?.answer(pickerBatch([]))
+    let confirm!: (num: number) => void
+    let refuse!: () => void
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          confirm = (num) => resolve({ parent_num: num })
+          refuse = () => reject(new Error('The task already has a parent'))
+        }),
+    )
+    await click(document.querySelector('[data-picker-create]'))
+    const uuid = sentArgs('issues:createParent').at(-1)?.parent_id
+    if (typeof uuid !== 'string') throw new Error('Missing new parent ID')
+    return { uuid, confirm, refuse, showBoard }
+  }
+
+  it('links a new parent by its UUID until the server confirms its number', async () => {
+    const { uuid, confirm } = await createPendingParent()
+    expect(parentCrumb()?.textContent).toBe('Build the mast')
+    expect(parentCrumb()?.getAttribute('href')).toBe(`/app/testbed/tasks/${uuid}`)
+    await act(async () => confirm(62))
+    expect(parentCrumb()?.getAttribute('href')).toBe('/app/testbed/tasks/qn-62')
+  })
+
+  it('keeps the same parent open on the Board when its number changes during the save', async () => {
+    const { uuid, confirm, showBoard } = await createPendingParent()
+    await click(parentCrumb())
+    await nextFrame()
+    await click(document.querySelector('[data-task-crumb-project]'))
+    expect(showBoard).toHaveBeenCalledTimes(1)
+    const [, openIssue] = showBoard.mock.calls[0]
+    const { buildPath } = await import('../lib/router')
+    const address = () => buildPath({ view: 'kanban', openIssue })
+    expect(address()).toBe(`/app/testbed/board/tasks/${uuid}`)
+    await act(async () => confirm(62))
+    expect(address()).toBe('/app/testbed/board/tasks/qn-62')
+  })
+
+  it('never puts a refused parent’s temporary number in the Board address', async () => {
+    const { uuid, refuse, showBoard } = await createPendingParent()
+    await click(parentCrumb())
+    await nextFrame()
+    await click(document.querySelector('[data-task-crumb-project]'))
+    const [, openIssue] = showBoard.mock.calls[0]
+    await act(async () => refuse())
+    const { buildPath } = await import('../lib/router')
+    expect(P.refusedCreate(uuid)).toBe(true)
+    expect(buildPath({ view: 'kanban', openIssue })).toBe(`/app/testbed/board/tasks/${uuid}`)
+  })
+
+  it('copies a link to a new parent but only offers its task ID once confirmed', async () => {
+    const { uuid, confirm } = await createPendingParent()
+    await click(parentCrumb())
+    await nextFrame()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const menu = await taskActions()
+    expect.soft(menu('Copy task ID')?.disabled).toBe(true)
+    await click(menu('Copy link'))
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/app/testbed/tasks/${uuid}`)
+    expect.soft(window.showToast).toHaveBeenCalledWith('Copied task link')
+    await act(async () => confirm(62))
+    const saved = await taskActions()
+    await click(saved('Copy task ID'))
+    expect(writeText).toHaveBeenLastCalledWith('QN-62')
+  })
+
+  it("opens a subtask's parent from its title after the project and sub-project in Task location", async () => {
+    await load()
+    const kid = task(FAR_KID, 42, { title: 'Mount the antenna', parent_id: FAR })
+    await openWindow(await noteTask(kid))
+    await answer('taskWindow:task', okAnswer(kid, { parent: short(far(), true) }))
+    const links = () => [
+      ...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Task location"] a[href]'),
+    ]
+    expect(links().map((link) => link.textContent)).toEqual(['Plan', 'Work', 'Tune the antenna'])
+    expect(links()[2].getAttribute('href')).toBe('/app/testbed/tasks/qn-40')
+    expect(buttonNamed('Plan on roadmap')?.disabled).toBe(false)
+    expect(sectionHeadings()).toContain('Parent')
+    const changeParent = document.querySelector<HTMLButtonElement>('[aria-label="Change parent"]')
+    expect(changeParent?.disabled).toBe(false)
+    expect(document.querySelector('[data-section="subtasks"]')).toBeNull()
+    await focusControl(links()[2])
+    await click(links()[2])
+    expect(one('taskWindow:task').args).toEqual({ org_id: snap.orgs[0].id, ref: FAR })
+    await answer(
+      'taskWindow:task',
+      okAnswer(far(), {
+        task: { ...far(), has_subtasks: true },
+        subtasks: { rows: [short(kid)], complete: true },
+      }),
+    )
+    await expectTaskFocus('Tune the antenna')
+    expect(links().map((link) => link.textContent)).toEqual(['Plan', 'Work'])
+  })
+
+  it.each(['Remove parent', 'a remote edit'])(
+    'keeps focus in the subtask when %s detaches it',
+    async (action) => {
+      await load()
+      const kid = task(FAR_KID, 42, { title: 'Mount the antenna' })
+      await openWindow(await noteTask(kid))
+      await answer(
+        'taskWindow:task',
+        okAnswer({ ...kid, parent_id: FAR }, { parent: short(far(), true) }),
+      )
+      if (action === 'Remove parent') {
+        const remove = document.querySelector<HTMLButtonElement>('[aria-label="Remove parent"]')
+        await focusControl(remove)
+        await click(remove)
+      } else {
+        await focusControl(parentCrumb())
+        await answer('taskWindow:task', okAnswer(kid))
+      }
+      expect(parentCrumb()).toBeNull()
+      await expectTaskFocus('Mount the antenna')
+    },
+  )
 
   it('keeps the read and the view when a phone switches from Details back to Activity', async () => {
     viewport(true)

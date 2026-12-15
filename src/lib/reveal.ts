@@ -90,7 +90,8 @@ const reducedMotion = () =>
     with `data-board-revealed` for REVEAL_MS of the time the pane is in
     view: while a task window over it makes it inert, the ring waits, so it
     still shows when the window closes (unless the request is `atOnce`), on the task's card wherever a
-    change made meanwhile moved it. `mount` mounts the task's card
+    change made meanwhile moved it. `handle` resolves a reference against
+    the current Board each time it looks for the card. `mount` mounts the task's card
     first when its list still waits for it; it may commit a render. Two
     frames later the pane scrolls the card to its middle, smoothly unless
     reduced motion is on or the card is more than two screens away, and
@@ -108,6 +109,7 @@ export function useReveal(
   pane: RefObject<HTMLElement | null>,
   mount: (id: string) => void,
   drop = false,
+  handle: (open: string) => string | undefined = (open) => open,
 ) {
   const consumed = useLatest((n: number) => onConsumed?.(n))
   const mountTask = useLatest(mount)
@@ -135,13 +137,17 @@ export function useReveal(
     }
     frames.push(
       requestAnimationFrame(() => {
-        // a render now, outside React's commit
-        mountTask(request.id)
+        const id = handle(request.id)
+        if (!id) return
+        mountTask(id)
         frames.push(
           requestAnimationFrame(() => {
             const scroller = pane.current
-            const target = scroller && revealTarget(scroller, request.id)
-            if (!scroller || !target) return
+            const current = handle(request.id)
+            if (!scroller || !current) return
+            if (current !== id) mountTask(current)
+            const target = revealTarget(scroller, current)
+            if (!target) return
             const place = placeOf(scroller, target)
             const far = Math.abs(place.top - scroller.scrollTop) > scroller.clientHeight * 2
             const behavior = reducedMotion() || far ? 'instant' : 'smooth'
@@ -176,9 +182,11 @@ export function useReveal(
                 return
               }
               phase = 'released'
-              if (ringed && !ringed.isConnected) {
-                mountTask(request.id)
-                ringed = revealTarget(scroller, request.id)
+              const latest = handle(request.id)
+              if (ringed && (!ringed.isConnected || latest !== current)) {
+                ringed.removeAttribute('data-board-revealed')
+                if (latest) mountTask(latest)
+                ringed = latest ? revealTarget(scroller, latest) : null
                 if (ringed) {
                   ringed.setAttribute('data-board-revealed', '')
                   scroller.scrollTo({ ...placeOf(scroller, ringed), behavior: 'instant' })

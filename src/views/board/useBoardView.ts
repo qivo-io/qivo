@@ -69,6 +69,7 @@ import type { BoardAnswer } from '../../../convex/lib/board'
 import type { ViewRow } from '../../../convex/lib/viewReads'
 import { nameOf } from '../../components/usePeople'
 import { matchesAllWords, taskSearchText } from '../../lib/search'
+import { refParts } from '../../lib/taskReference'
 import { useViewVisibility } from '../../lib/viewVisibility'
 import { STALL } from '../../store/liveParts'
 import {
@@ -288,6 +289,14 @@ export const before = (a: IssueVM, b: IssueVM) =>
 export const BOARD_SLOTS: Record<BoardVariant, string> = {
   desktop: 'board:desktop',
   phone: 'board:phone',
+}
+
+export function boardRevealHandle(variant: BoardVariant, open: string) {
+  const ref = refParts(open)
+  if (!ref) return open
+  if (!ref.uuid) return undefined
+  const task = P.viewTask(BOARD_SLOTS[variant], ref.uuid)
+  return task && task.org === ref.org ? task.id : undefined
 }
 
 /** `active` once it held for STALL.ms under the same `key`. The Roadmap

@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from './components/ui/tooltip'
+import { editorOf } from './panels/taskEditor.setup'
 import { type BoardArgs, boardStandIn, type ForcedBoard } from './store/boardStandIn.setup'
 import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, type Snapshot, underProgram } from './store/plannerFixture.setup'
@@ -54,6 +55,7 @@ beforeEach(() => {
   Range.prototype.getClientRects = () => document.createElement('div').getClientRects()
   Range.prototype.getBoundingClientRect = () => new DOMRect()
   Element.prototype.scrollIntoView = () => {}
+  Element.prototype.scrollTo = () => {}
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal(
     'matchMedia',
@@ -222,6 +224,26 @@ describe('a boot on a task address', { timeout: 30_000 }, () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
     await waitFor(() => location.pathname === '/app/testbed/board/p/1', "its project's Board")
+  })
+
+  it('keeps an unsent comment on a project jump while only the numbered address has answered', async () => {
+    const { snap } = await bootAt('/app/testbed/overview/tasks/qn-2')
+    await act(async () => reads[0]?.next(answerOf(snap)))
+    const composer = await editorOf('Leave a comment')
+    await act(async () => composer.commands.insertContent('Run it again overnight'))
+    const project = await waitFor(
+      () => dialog()?.querySelector<HTMLElement>('[data-task-crumb-project]'),
+      'the project link',
+    )
+    await act(async () => project.click())
+    await waitFor(
+      () => document.querySelector('[data-card="QN-2"]')?.closest('[data-board-revealed]'),
+      'the highlighted card',
+    )
+    expect(location.pathname).toBe('/app/testbed/board/tasks/qn-2')
+    expect(dialog()?.querySelector('[aria-label="Leave a comment"]')?.textContent).toBe(
+      'Run it again overnight',
+    )
   })
 
   it('shows an archived task read-only, with Restore for someone who can edit its project only', async () => {

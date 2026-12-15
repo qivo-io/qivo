@@ -76,7 +76,7 @@
       "slug": "the-task-window",
       "title": "The task window",
       "order": 10,
-      "description": "Open a task to read its discussion and details. The breadcrumb links to its project and sub-project Boards. Click the title to edit it. The header also…",
+      "description": "Open a task to read its discussion and details. The breadcrumb links to the project and sub-project Boards and, on a subtask, to its parent task.",
       "aliases": {
         "archiving": ["archiving-done-work-leaves-the-room-on-its-own"]
       }

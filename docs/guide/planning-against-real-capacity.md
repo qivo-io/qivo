@@ -36,11 +36,8 @@ the session open, **Discard** restores the dates as **Cancel** does and goes on,
 Every date is saved as you change it, so closing or reloading Qivo does not
 ask about the session, and the dates stay as they were saved.
 
-A task with subtasks takes its dates from them, so its button reads
-**Show on roadmap**. It opens the timeline and finds the task's bar or
-unplanned row without starting a planning session or changing any dates.
-Other filters clear so the task stays visible; Focus is kept. Plan its
-subtasks instead.
+A task with active subtasks takes its dates from them. To change those
+dates, open a subtask and choose **Plan on roadmap**.
 
 The planning panel offers:
 
