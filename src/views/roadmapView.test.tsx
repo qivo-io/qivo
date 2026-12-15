@@ -613,6 +613,23 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.activeElement?.getAttribute('data-roadmap-task-open')).toBe('QN-1')
   })
 
+  it('keeps the destination in view when a larger pane reduces the scroll offset', async () => {
+    const board = await revealLaunch()
+    const pane = document.activeElement!.closest<HTMLElement>('[data-scroll]')!
+    await act(async () => {
+      Object.defineProperty(pane, 'clientHeight', { value: 700 })
+      pane.scrollTop = 391
+      pane.dispatchEvent(new Event('scroll'))
+    })
+    await board.answer()
+    expect(rows()).toHaveLength(65)
+    expect(document.activeElement?.getAttribute('data-roadmap-task-open')).toBe('QN-1')
+    const row = document.activeElement!.closest<HTMLElement>('[data-roadmap-task-top]')!
+    const top = Number(row.dataset.roadmapTaskTop)
+    expect(top).toBeGreaterThanOrEqual(pane.scrollTop)
+    expect(top).toBeLessThan(pane.scrollTop + pane.clientHeight)
+  })
+
   it('names a finished task Done on its bar and edge arrow when tracking delay', async () => {
     const board = await loadBoard(network, (snap) => {
       snap.projects[0].track_delay = true

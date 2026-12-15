@@ -863,7 +863,10 @@ function Roadmap({
      default window. */
   const weekW = paneW ? Math.max(MIN_WEEK_W, (paneW - GRID_X - GUTTER_W) / NW) : BASE_WEEK_W
 
-  const edgeFocus = useRefR<{ id: string; scrollTop?: number } | null>(null)
+  const edgeFocus = useRefR<{
+    id: string
+    follow: { top: number; height: number } | null
+  } | null>(null)
   const revealEdge = useCallback<RevealEdge>(
     (side, endpoint, trigger) => {
       const row =
@@ -871,7 +874,9 @@ function Roadmap({
       const title = row?.querySelector<HTMLButtonElement>('[data-roadmap-task-open]')
       title?.focus({ preventScroll: true })
       const id = title?.dataset.roadmapTaskOpen
-      edgeFocus.current = id ? { id } : null
+      const pane = paneElRef.current
+      edgeFocus.current =
+        id && pane ? { id, follow: { top: pane.scrollTop, height: pane.clientHeight } } : null
       setWin(P.shiftWin(win, endpoint - (side === 'before' ? w0 : w1)))
       syncRailClip(side === 'before' ? 0 : Math.max(0, GRID_X + NW * weekW + GUTTER_W - paneW))
     },
@@ -880,7 +885,7 @@ function Roadmap({
   useLayoutEffectR(() => {
     const pending = edgeFocus.current
     if (!pending) return
-    const { id, scrollTop } = pending
+    const { id, follow } = pending
     edgeFocus.current = null
     const pane: HTMLElement | null = paneElRef.current
     const title = pane?.querySelector<HTMLButtonElement>(`[data-roadmap-task-open="${id}"]`)
@@ -890,14 +895,15 @@ function Roadmap({
     if (document.activeElement === document.body) title.focus({ preventScroll: true })
     if (document.activeElement !== title) return
     if (view.state === 'refreshing') edgeFocus.current = pending
-    if (scrollTop !== undefined && pane.scrollTop !== scrollTop) return
+    if (!follow) return
     const top = Number(row.dataset.roadmapTaskTop)
     const bottom = top + ROW_H.task + 1
     const sticky = pinnedHeight(task.project)
     if (top < pane.scrollTop + sticky) pane.scrollTop = top - sticky
     else if (bottom > pane.scrollTop + pane.clientHeight)
       pane.scrollTop = bottom - pane.clientHeight
-    pending.scrollTop = pane.scrollTop
+    follow.top = pane.scrollTop
+    follow.height = pane.clientHeight
   })
 
   // live (uncommitted) drag positions; committed values live on the issues
@@ -2857,6 +2863,14 @@ function Roadmap({
               if (document.activeElement !== e.target) edgeFocus.current = null
             }}
             onScroll={(e) => {
+              const pending = edgeFocus.current
+              if (pending?.follow) {
+                const { scrollTop, clientHeight } = e.currentTarget
+                const { top, height } = pending.follow
+                if (height !== clientHeight) {
+                  pending.follow = { top: scrollTop, height: clientHeight }
+                } else if (top !== scrollTop) pending.follow = null
+              }
               syncRailClip(e.currentTarget.scrollLeft)
               syncPinnedHeaders()
             }}
