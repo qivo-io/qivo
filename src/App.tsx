@@ -53,6 +53,7 @@ import { announce } from './lib/announce'
 import { closedBy, dropRefusedTask } from './lib/closingMoves'
 import { floatSlot } from './lib/floatStack'
 import { restoreFocus } from './lib/focusVisibility'
+import { useFocusWhenGone } from './lib/focusWhenGone'
 import { inboxBadge } from './lib/inboxBadge'
 import { isLandscapeRoadmapOpen } from './lib/landscape'
 import { createUnsentScope, type UnsentScope, UnsentScopeContext } from './lib/leaveGuard'
@@ -819,6 +820,11 @@ function settleOf(
     : null
 }
 
+type ViewReveal = RevealRequest & { view: 'kanban' | 'roadmap'; scope: string | undefined }
+
+const selectedViewButton = () =>
+  document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]')
+
 function App() {
   const mobile = useMobile()
   const ui0 = P.loadUI()
@@ -938,27 +944,10 @@ function App() {
   // Show a task in the view: its bar on the Roadmap (Team sync's jump,
   // a task that gained subtasks during planning), or its card on the Board.
   // The nonce comes from the same counter as focusPlan.
-  const [revealTask, setRevealTask] = useState<
-    (RevealRequest & { view: 'kanban' | 'roadmap' }) | null
-  >(null)
-  const reveal = (
-    view: 'kanban' | 'roadmap',
-    id: string,
-    atOnce = false,
-    key?: string,
-    place?: TaskPlace,
-    done?: boolean,
-  ) => {
+  const [revealTask, setRevealTask] = useState<ViewReveal | null>(null)
+  const reveal = (request: Omit<ViewReveal, 'n'>) => {
     focusN.current += 1
-    setRevealTask({
-      view,
-      id,
-      n: focusN.current,
-      atOnce,
-      ...(key ? { key } : {}),
-      ...place,
-      ...(done === undefined ? {} : { done }),
-    })
+    setRevealTask({ ...request, n: focusN.current })
   }
   // current scope and layout for the popstate handler (registered once, deps [])
   const scopeRef = useRef(scope)
@@ -1014,10 +1003,7 @@ function App() {
     }
     // a target that waits for the project cache (projectTarget) is asked
     // again in a later commit, as App renders again once the cache answers
-    const element =
-      target === 'board'
-        ? document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]')
-        : target()
+    const element = target === 'board' ? selectedViewButton() : target()
     if (element === 'waits') return
     focusAfterMove.current = null
     restoreFocus(element)
@@ -1136,9 +1122,8 @@ function App() {
             : null
   // the Board (or the phone's task list) is what the main pane shows
   const boardActive = shownPage === 'kanban'
-  // A slow Board must not send its pending scroll to the Roadmap or a
-  // later visit to the Board. Drop the request when its page leaves.
-  if (revealTask && revealTask.view !== shownPage) setRevealTask(null)
+  if (revealTask && (revealTask.view !== shownPage || revealTask.scope !== scope))
+    setRevealTask(null)
   /* The main pages that stay loaded, hidden, while another page shows
      (lib/keptPages.ts, components/KeptView.tsx), until the person leaves
      the app alone for KEEP_IDLE_MS. */
@@ -1455,6 +1440,11 @@ function App() {
   // the views' place shows the project chooser while no scope is chosen,
   // and while a project scope waits for the project cache (scopeShows)
   const chooserShown = viewShown && !viewInfo
+  const openingProject =
+    chooserShown && scopeInfo && !scopeInfo.mine
+      ? scopeOpeningShows(scopeInfo, scopeOpened.current)
+      : null
+  useFocusWhenGone(openingProject?.kind === 'retry', selectedViewButton)
   /* The person a Team sync jump over all projects or a team opened the
      chooser for (showPersonOn), while the filters hold exactly what the
      jump set, one person and nothing else (holdsPerson). The chooser then
@@ -2083,7 +2073,7 @@ function App() {
       }
       setOpenIssue(k)
       // the views name a task by its handle, also one a reference opens
-      if (k && revealing) reveal('kanban', P.handleOfOpen(k))
+      if (k && revealing) reveal({ view: 'kanban', scope, id: P.handleOfOpen(k) })
     })
   const navOpenIssue = (k) => openNav(k, false)
   // another task in the open window, or none (the Inbox pane, Team sync)
@@ -2233,14 +2223,14 @@ function App() {
         setSync(null)
         setOpenIssue(null)
         if (reveals) {
-          reveal(
-            'roadmap',
+          reveal({
+            view: 'roadmap',
+            scope: to,
             id,
-            false,
-            now.key,
-            place,
-            P.taskDetail(now.uuid, now.org)?.done ?? undefined,
-          )
+            key: now.key,
+            ...place,
+            done: P.taskDetail(now.uuid, now.org)?.done ?? undefined,
+          })
         } else {
           focusN.current += 1
           setFocusPlan({ id, n: focusN.current, key: now.key, status: now.status, ...place })
@@ -2274,7 +2264,8 @@ function App() {
         setOpenIssue(target)
         // The desktop Inbox pane has no modal close to return focus.
         if (inboxOpen && onCloseForBoard) focusAfterMove.current = 'board'
-        if (revealed) reveal('kanban', revealed, !!onCloseForBoard)
+        if (revealed)
+          reveal({ view: 'kanban', scope: projectId, id: revealed, atOnce: !!onCloseForBoard })
       },
     )
   }
@@ -2374,14 +2365,14 @@ function App() {
       // whether it is Done come from one answer
       const now = P.anyTask(handle)
       const shown = now ?? it
-      reveal(
-        v,
-        handle,
-        false,
-        v === 'roadmap' ? shown.key : undefined,
-        taskPlaceOf(shown),
-        v === 'roadmap' && now ? P.isDone(now) : undefined,
-      )
+      reveal({
+        view: v,
+        scope: to,
+        id: handle,
+        key: v === 'roadmap' ? shown.key : undefined,
+        ...taskPlaceOf(shown),
+        done: v === 'roadmap' && now ? P.isDone(now) : undefined,
+      })
     })
   }
   /* A person header's Board or Roadmap jump: leave the page for that view
@@ -3245,11 +3236,11 @@ function App() {
              task address the workspace does not hold waits for the task's
              answer instead, which names its project (opening). */}
           {chooserShown &&
-            (scopeInfo && !scopeInfo.mine ? (
+            (openingProject ? (
               // a project scope the project cache has not answered yet
               <ProjectChooser
-                key={`scope:${scopeInfo.id}`}
-                shows={scopeOpeningShows(scopeInfo, scopeOpened.current)}
+                key={`scope:${scope}`}
+                shows={openingProject}
                 view={view}
                 mobile={mobile}
                 purpose={jumpLine}

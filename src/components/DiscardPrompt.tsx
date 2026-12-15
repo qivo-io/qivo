@@ -77,7 +77,7 @@ export function DiscardPrompt() {
       : `Discard your ${list}?`
   const plainBody = words
     ? `${several ? 'They are' : 'It is'} not ${words.done} yet. If you discard ${several ? 'them' : 'it'}, Qivo keeps no copy.`
-    : `${commentCount > 1 ? 'They were' : 'It was'} not sent, and Qivo keeps no copy.`
+    : `${several ? 'They were' : 'It was'} not sent, and Qivo keeps no copy.`
   const body = alone
     ? alone.body
     : [plainBody, ...own.map(({ question }) => question.among(words?.verb ?? null))].join(' ')

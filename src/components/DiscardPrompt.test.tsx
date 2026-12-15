@@ -105,7 +105,7 @@ describe('closing a window with unsent text', () => {
       'Discard your unsent comment and title?',
     )
     expect(prompt()?.querySelector('p')?.textContent).toBe(
-      'It was not sent, and Qivo keeps no copy.',
+      'They were not sent, and Qivo keeps no copy.',
     )
     expect(buttons()).toEqual(['Keep editing', 'Discard'])
     await press('[data-discard-keep]')

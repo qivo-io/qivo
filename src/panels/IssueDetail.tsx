@@ -2544,7 +2544,8 @@ function IssueDetail({
       if (staysOpen.current && active && active !== document.body && active !== dialog) return
       // The breadcrumb scrolls to the displayed task. Its opener may be
       // another card that will scroll out of sight.
-      if (closingForBoard.current) {
+      const forBoard = closingForBoard.current
+      if (forBoard) {
         previousFocus = null
         previousMark = null
         closingForBoard.current = false
@@ -2570,11 +2571,10 @@ function IssueDetail({
           if (restoreTaskFocus({ ...title, ...anywhere }, { scroll })) return
         }
         if (previousMark && restoreTaskFocus(previousMark, { scroll, beside: true })) return
-        // The Board may still be loading. Keep focus visible now without
-        // taking it back from a control the person uses before the card arrives.
+        // A failed project lookup shows Retry in place of the Board.
         if (
           document.activeElement === document.body &&
-          document.querySelector('[data-workspace-view="kanban"]')
+          (forBoard || document.querySelector('[data-workspace-view="kanban"]'))
         ) {
           restoreFocus(
             document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]'),

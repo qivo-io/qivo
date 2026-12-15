@@ -14,6 +14,7 @@ import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, underProgram } from './store/plannerFixture.setup'
 import {
   answerProjectNav,
+  type ForcedProjectNav,
   isProjectNavRead,
   projectNavStandIn,
 } from './store/projectNavStandIn.setup'
@@ -32,9 +33,14 @@ import { taskRow } from './views/boardFixture.setup'
    the answer holds it, only while the person stays on the Roadmap. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
+const double = vi.hoisted(() => ({
+  live: null as null | { forceProjectNav(force: ForcedProjectNav | null): void },
+}))
 vi.mock('./lib/convex', async () => {
   const { liveOver } = await import('./store/guard/liveDouble.setup')
-  return { convex: network, live: liveOver(network, { taskWindow: 'client' }) }
+  const live = liveOver(network, { taskWindow: 'client' })
+  double.live = live
+  return { convex: network, live }
 })
 vi.mock('./lib/auth', () => ({
   armConvexAuth: async () => true,
@@ -111,6 +117,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount())
+  double.live?.forceProjectNav(null)
   container.remove()
   document.body.innerHTML = ''
   history.replaceState(null, '', '/')
@@ -991,6 +998,65 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     )
     expect(location.pathname).toBe(`/app/${org}/board/p/1`)
     expect(heading.contains(document.activeElement)).toBe(true)
+  })
+
+  it('leaves the task unmarked when switching projects before the sub-project Board loads', async () => {
+    let send: (() => void) | undefined
+    const org = await boot(withParent, (answer) => {
+      send = answer
+    })
+    await go(`/app/${org}/overview/tasks/qn-1`)
+    await followParentToBoard('sub-project')
+    await waitFor(() => send, 'the sub-project Board request')
+    expect(location.pathname).toBe(`/app/${org}/board/p/1`)
+    const project = await waitFor(
+      () => document.querySelector<HTMLElement>('aside [data-project-row] > button'),
+      'the top-level project',
+    )
+    send = undefined
+    await act(async () => project.click())
+    const board = await shownPage('kanban')
+    const answer = await waitFor(() => send, 'the top-level Board request')
+    await act(async () => answer())
+    await waitFor(() => board.querySelector('[data-parent-heading="QN-2"]'), 'the parent task')
+    expect(location.pathname).toBe(`/app/${org}/board/p/99`)
+    await act(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      )
+    })
+    expect(board.querySelector('[data-board-revealed]')).toBeNull()
+  })
+
+  it('keeps focus on the Board when opening the project fails and when Retry succeeds', async () => {
+    const org = await boot(withParent)
+    await go(`/app/${org}/overview/p/1`)
+    await shownPage('overview')
+    await go(`/app/${org}/overview/tasks/qn-1`)
+    const project = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-task-crumb-project]'),
+      'the project link',
+    )
+    await act(async () => double.live?.forceProjectNav({ fail: true }))
+    await act(async () => {
+      project.focus()
+      project.click()
+    })
+    const retry = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-project-chooser-retry]'),
+      'Retry for the failed project lookup',
+    )
+    expect(location.pathname).toBe(`/app/${org}/board/p/99`)
+    expect(document.querySelector('[data-task-title]')).toBeNull()
+    expect(document.activeElement?.textContent?.trim()).toBe('Board')
+    await act(async () => {
+      retry.focus()
+      retry.click()
+      double.live?.forceProjectNav(null)
+    })
+    const board = await shownPage('kanban')
+    await waitFor(() => board.querySelector('[data-board-revealed]'), 'the highlighted task')
+    expect(document.activeElement?.textContent?.trim()).toBe('Board')
   })
 
   it('opens the phone Roadmap agenda when leaving the Board before the linked task arrives', async () => {
