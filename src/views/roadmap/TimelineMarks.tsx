@@ -30,6 +30,12 @@ const projectKnown = (id: string) => {
 
 export const BAR_RING = 4
 
+export type RevealEdge = (
+  side: 'before' | 'after',
+  endpoint: number,
+  trigger: HTMLButtonElement,
+) => void
+
 const timelineX = (event: PointerEvent, landscape: LandscapeViewport | null) =>
   landscape ? landscape.toLocal(event.clientX, event.clientY).x : event.clientX / appScale()
 
@@ -44,7 +50,7 @@ export function WeekCountEdge({
   side: 'before' | 'after'
   fade: number
   ring?: string
-  onReveal: (side: 'before' | 'after', endpoint: number) => void
+  onReveal: RevealEdge
 }) {
   const { it, edges, shape, end, paint, pressure, paused, notes } = bar
   const before = side === 'before'
@@ -99,15 +105,7 @@ export function WeekCountEdge({
       }
       aria-label={`${it.title}, ${notes}. ${endpoint(P.weekLabel(edge.endpoint))}. ${explanation}. Show ${before ? 'earlier' : 'later'} weeks`}
       title={endpoint(P.weekNumLabel(edge.endpoint))}
-      onClick={(event) => {
-        if (document.activeElement === event.currentTarget) {
-          event.currentTarget
-            .closest('[data-roadmap-task-top]')
-            ?.querySelector<HTMLButtonElement>('[data-roadmap-task-open]')
-            ?.focus({ preventScroll: true })
-        }
-        onReveal(side, edge.endpoint)
-      }}
+      onClick={(event) => onReveal(side, edge.endpoint, event.currentTarget)}
     >
       <span className="roadmap-week-count">
         {before && <Icon name="chevronLeft" size={12} />}

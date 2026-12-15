@@ -551,6 +551,55 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(shownWeeks()).toEqual([4, 5])
   })
 
+  const revealLaunch = async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push({
+        ...taskRow(snap, 'launch', 'todo', 1),
+        start_week: week(4),
+        end_week: week(4),
+      })
+      for (let n = 2; n <= 65; n++) {
+        const done = n > 30
+        const date = week(done ? 3 : 0)
+        snap.issues.push({
+          ...taskRow(snap, `task-${n}`, done ? 'done' : 'todo', n),
+          start_week: date,
+          end_week: date,
+        })
+      }
+    })
+    board.P.saveUINow({
+      roadmapWin: { start: { mode: 'weeks', value: 0 }, end: { mode: 'weeks', value: 1 } },
+    })
+    await renderRoadmap(board, { hideDone: false })
+    expect(rows()).toHaveLength(30)
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await act(async () => {
+      const right = arrow('after')
+      right?.focus()
+      right?.click()
+    })
+    expect(state()).toBe('refreshing')
+    expect(document.activeElement?.getAttribute('data-roadmap-task-open')).toBe('QN-1')
+    return board
+  }
+
+  it('keeps focus on the task after its edge arrow brings in earlier Done rows', async () => {
+    const board = await revealLaunch()
+    await board.answer()
+    expect(rows()).toHaveLength(65)
+    expect(document.activeElement?.getAttribute('data-roadmap-task-open')).toBe('QN-1')
+  })
+
+  it('leaves focus where it moved while the edge arrow waited for Done rows', async () => {
+    const board = await revealLaunch()
+    const forward = document.querySelector<HTMLElement>('[data-win="fwd"]')
+    await act(async () => forward?.focus())
+    await board.answer()
+    expect(rows()).toHaveLength(65)
+    expect(document.activeElement).toBe(forward)
+  })
+
   it('names a finished task Done on its bar and edge arrow when tracking delay', async () => {
     const board = await loadBoard(network, (snap) => {
       snap.projects[0].track_delay = true

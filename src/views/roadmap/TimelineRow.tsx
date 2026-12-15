@@ -7,7 +7,7 @@ import { type IssueVM, P, type ProjectFacts } from '../../store/planner'
 import type { StoreVersion } from '../../store/updates'
 import { GUTTER_W, HEAD_STICK, LABEL_W, SUB_STICK } from './layout'
 import type { RowObserver } from './rowObserver'
-import { BAR_RING, Bar, WeekCountEdge } from './TimelineMarks'
+import { BAR_RING, Bar, type RevealEdge, WeekCountEdge } from './TimelineMarks'
 import { taskBar } from './taskBar'
 
 export type Row = {
@@ -57,7 +57,7 @@ type Props = {
   onOpen: (id: string) => void
   onSchedule: (id: string, start: number, end: number) => void
   onCommit: (id: string, epoch: number) => void
-  onEdgeReveal: (side: 'before' | 'after', endpoint: number) => void
+  onEdgeReveal: RevealEdge
 }
 
 function TimelineRowView({

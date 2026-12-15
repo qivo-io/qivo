@@ -88,7 +88,7 @@ import { PlanCard, type PlanSession } from './roadmap/PlanCard'
 import { DoneHiddenNote, RoadmapNote } from './roadmap/RoadmapNote'
 import { type MarkerState, markerLine, markerProjects } from './roadmap/roadmapMilestones'
 import { createRowObserver } from './roadmap/rowObserver'
-import { FlagBand, MilestoneFlag } from './roadmap/TimelineMarks'
+import { FlagBand, MilestoneFlag, type RevealEdge } from './roadmap/TimelineMarks'
 import { TimelineRow } from './roadmap/TimelineRow'
 import { useRoadmapMilestones } from './roadmap/useRoadmapMilestones'
 import {
@@ -628,6 +628,8 @@ function Roadmap({
     const m = P.metaOf(projectId)
     return m ? m.id : projectId
   }
+  const pinnedHeight = (project: string) =>
+    ROW_H.track + 1 + (trackIdOf(project) !== project ? ROW_H.sub + 1 : 0)
   const jump = Math.max(1, Math.ceil(NW * 0.2)) // pan = 20% of the span
   const isDefaultWin = P.sameWin(win, winDefault)
   // whether the DEFAULT itself has been moved off the one everybody starts on
@@ -861,13 +863,38 @@ function Roadmap({
      default window. */
   const weekW = paneW ? Math.max(MIN_WEEK_W, (paneW - GRID_X - GUTTER_W) / NW) : BASE_WEEK_W
 
-  const revealEdge = useCallback(
-    (side: 'before' | 'after', endpoint: number) => {
+  const edgeFocus = useRefR<string | null>(null)
+  const revealEdge = useCallback<RevealEdge>(
+    (side, endpoint, trigger) => {
+      const row =
+        document.activeElement === trigger ? trigger.closest('[data-roadmap-task-top]') : null
+      const title = row?.querySelector<HTMLButtonElement>('[data-roadmap-task-open]')
+      title?.focus({ preventScroll: true })
+      edgeFocus.current = title?.dataset.roadmapTaskOpen ?? null
       setWin(P.shiftWin(win, endpoint - (side === 'before' ? w0 : w1)))
       syncRailClip(side === 'before' ? 0 : Math.max(0, GRID_X + NW * weekW + GUTTER_W - paneW))
     },
     [win, w0, w1, NW, weekW, paneW],
   )
+  useLayoutEffectR(() => {
+    const id = edgeFocus.current
+    if (!id) return
+    edgeFocus.current = null
+    const pane: HTMLElement | null = paneElRef.current
+    const title = pane?.querySelector<HTMLButtonElement>(`[data-roadmap-task-open="${id}"]`)
+    const row = title?.closest<HTMLElement>('[data-roadmap-task-top]')
+    const task = taskOf(id)
+    if (!pane || !title || !row || !task) return
+    if (document.activeElement === document.body) title.focus({ preventScroll: true })
+    if (document.activeElement !== title) return
+    if (view.state === 'refreshing') edgeFocus.current = id
+    const top = Number(row.dataset.roadmapTaskTop)
+    const bottom = top + ROW_H.task + 1
+    const sticky = pinnedHeight(task.project)
+    if (top < pane.scrollTop + sticky) pane.scrollTop = top - sticky
+    else if (bottom > pane.scrollTop + pane.clientHeight)
+      pane.scrollTop = bottom - pane.clientHeight
+  })
 
   // live (uncommitted) drag positions; committed values live on the issues
   const [live, setLive] = useStateR({})
@@ -1345,7 +1372,7 @@ function Roadmap({
   const bringIntoView = (it: IssueVM, done?: () => void) => {
     const id = it.id
     panTo(it.start, it.end)
-    const track = trackIdOf(it.project)
+    const stickyH = pinnedHeight(it.project)
     let r1 = 0,
       r2 = 0
     r1 = requestAnimationFrame(() => {
@@ -1356,7 +1383,6 @@ function Roadmap({
           el?.closest('[data-roadmap-task-top]') ||
           pane?.querySelector(`[data-roadmap-revealed="${id}"]`)
         if (pane && row) {
-          const stickyH = ROW_H.track + 1 + (track !== it.project ? ROW_H.sub + 1 : 0)
           // Layout coordinates also work in the phone's rotated timeline.
           // Center below pinned headings and to the right of the name rail;
           // the scrollport clamps naturally at either end of a short list.
@@ -2823,6 +2849,9 @@ function Roadmap({
           <div
             data-scroll
             ref={paneRef}
+            onBlur={(e) => {
+              if (document.activeElement !== e.target) edgeFocus.current = null
+            }}
             onScroll={(e) => {
               syncRailClip(e.currentTarget.scrollLeft)
               syncPinnedHeaders()
