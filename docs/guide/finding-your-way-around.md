@@ -319,8 +319,10 @@ chose first. It shows and searches no email address.
 **Me only** applies the same filter as **My tasks**; **Anyone** removes the
 people restriction. My tasks and selected assignees are mutually exclusive.
 Both match the reviewer while a task is In Review with one ([Task ownership](./how-work-is-organized.md#the-task)).
-**Priority** selects one level. **Stale** selects unfinished tasks untouched
-for more than 120 days.
+**Priority** selects one level. On the Roadmap timeline, open **Options →
+Priority** and choose a level. The button then shows that level in place
+of **Options**. Choose **All priorities** or use the **×** beside the level
+to clear it. **Stale** selects unfinished tasks untouched for more than 120 days.
 
 Press **My tasks**, **Stale** or **Focus** again to turn it off. Use the
 **×** on Assignee, Priority or the text field to clear that filter.
@@ -336,8 +338,8 @@ track the filters hide takes its milestones with it. When nothing matches, use
 **Focus** hides Board's Backlog and Done columns. It starts off, stays as you
 set it across devices and reloads, and does not affect Roadmap. A **Plan on
 roadmap** session bypasses filters for its task. To plan a Backlog task,
-turn off **Hide Backlog in Roadmap** under **Settings → Your preferences →
-Appearance** or move the task to another status.
+turn on **Options → Show Backlog** on the timeline or move the task to
+another status.
 
 ## Search palette
 

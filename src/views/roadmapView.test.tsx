@@ -100,6 +100,12 @@ const ROW: IssueFilters = {
 const rootEl = () => document.querySelector<HTMLElement>('[data-roadmap-root]')
 const state = () => rootEl()?.dataset.roadmapState
 const busy = () => rootEl()?.getAttribute('aria-busy') === 'true'
+const click = (selector: string) =>
+  act(async () => {
+    const control = document.querySelector<HTMLElement>(selector)
+    if (!control) throw new Error(`Missing ${selector}`)
+    control.click()
+  })
 const title = () => document.querySelector('[data-empty-state-title]')?.textContent
 const rows = () =>
   [
@@ -181,14 +187,16 @@ async function renderRoadmap(
             info={info}
             filters={filters}
             actions={all}
-            filterControls={(phone) =>
+            filterControls={(phone, timeline) =>
               phone && (
                 <ViewFilters
                   info={info}
                   filters={filters}
                   setFilters={() => {}}
                   hideSearch
-                  hide={['mine', 'stale', 'focus']}
+                  hide={
+                    timeline ? ['mine', 'stale', 'focus', 'priority'] : ['mine', 'stale', 'focus']
+                  }
                 />
               )
             }
@@ -506,6 +514,31 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(rows()).toEqual(['QN-2'])
   })
 
+  it('keeps Options open while saving projection, Show Done and Show Backlog', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.saveUINow({ roadmapProjection: false })
+    await renderRoadmap(board, { hideBacklog: false })
+    const checked = (selector: string) =>
+      document.querySelector(selector)?.getAttribute('aria-checked')
+    await click('[data-roadmap-options]')
+    expect(checked('[data-roadmap-projection]')).toBe('false')
+    expect(checked('[data-roadmap-show-done]')).toBe('false')
+    expect(checked('[data-roadmap-show-backlog]')).toBe('true')
+
+    await click('[data-roadmap-projection]')
+    expect(board.P.loadUI().roadmapProjection).toBe(true)
+    network.mutation.mockClear().mockResolvedValue(null)
+    await click('[data-roadmap-show-done]')
+    expect(network.mutation).toHaveBeenCalledWith(expect.anything(), { roadmap_hide_done: false })
+    await renderRoadmap(board, { hideDone: false, hideBacklog: false })
+    expect(checked('[data-roadmap-show-done]')).toBe('true')
+    await click('[data-roadmap-show-backlog]')
+    expect(network.mutation).toHaveBeenCalledWith(expect.anything(), { roadmap_hide_backlog: true })
+    await renderRoadmap(board, { hideDone: false })
+    expect(checked('[data-roadmap-show-backlog]')).toBe('false')
+    expect(checked('[data-roadmap-show-done]')).toBe('true')
+  })
+
   const pastPlan = async (from: number, to: number, hours: number) => {
     const board = await loadBoard(network, (snap) => {
       snap.projects[0].track_delay = true
@@ -556,7 +589,8 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     })
     expect(shownWeeks()).toEqual([3, 4])
     expect(document.activeElement).toBe(document.querySelector('[data-roadmap-task-open="QN-1"]'))
-    await act(async () => document.querySelector<HTMLElement>('[data-roadmap-projection]')?.click())
+    await click('[data-roadmap-options]')
+    await click('[data-roadmap-projection]')
     expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'outside', edgeFilled: 'false' })
     expect(arrow('before')?.getAttribute('aria-label')).toContain('2 weeks between')
     await act(async () => arrow('before')?.click())
@@ -2941,6 +2975,27 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
       '378px',
       '200px',
     ])
+  })
+
+  it('keeps Priority on Back and clears it with All priorities in phone Options', async () => {
+    const board = await loadBoard(network, plan, { scope: 'mine' })
+    const setPriorityFilter = vi.fn()
+    await renderRoadmap(board, {
+      filters: { ...ROW, mine: true, priority: 'high' },
+      actions: { setPriorityFilter },
+    })
+    await click('.mobile-roadmap-open-timeline button')
+    await click('.mobile-roadmap-timeline-tools summary')
+    await click('[data-roadmap-options]')
+    await click('[data-filter-prio-menu]')
+    await click('[data-roadmap-options-back]')
+    expect(setPriorityFilter).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-filter-prio-menu]')?.textContent).toContain('High')
+    await click('[data-filter-prio-menu]')
+    await click('[data-filter-anyprio]')
+    expect(setPriorityFilter).toHaveBeenCalledWith(null)
+    const options = document.querySelector('[data-roadmap-options]')
+    expect(options?.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('keeps focus on Priority as a phone filter brings the Roadmap under the limit', async () => {

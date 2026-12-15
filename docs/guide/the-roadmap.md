@@ -14,18 +14,23 @@ collapse it. The double chevron in the **Task** header collapses or expands
 all groups, including groups inside collapsed projects. Filters hide groups
 with no matching tasks; clearing a filter restores their previous collapsed state.
 
-**Backlog and Done tasks are hidden by default.** Choose which to show in
-**Settings → Your preferences → Appearance → Roadmap**. Each switch follows
-your account across organizations and devices, in projects and **My view**,
+**Backlog and Done tasks are hidden by default.** Open **Options** on the
+timeline to change what you see. The menu stays open while you adjust the
+switches. Your choices follow your account across organizations and devices,
 including the phone's full-screen timeline and **Task schedule**.
 
-- Turn off **Hide Backlog in Roadmap** to see scheduled and unplanned
+- Turn on **Show Backlog** to see scheduled and unplanned
   Backlog tasks. You can then use **Plan on roadmap** without changing
   their status. Like To Do, In Progress and In Review tasks, scheduled
   Backlog tasks outside the window are available through edge arrows.
-- Turn off **Hide Done in Roadmap** to see Done tasks whose planned period
+- Turn on **Show Done** to see Done tasks whose planned period
   overlaps the visible window, including its first and last weeks. Undated
   Done tasks stay hidden.
+
+You can also change these choices in **Settings → Your preferences →
+Appearance → Roadmap**. Turning on **Show Done** turns off **Hide Done in
+Roadmap** there. **Show Backlog** and **Hide Backlog in Roadmap** work the
+same way.
 
 Filters cannot bring hidden tasks back. A task with subtasks follows its
 subtasks. It is never hidden as Backlog and counts as Done only when all
@@ -154,7 +159,7 @@ project does not track delay, the run-on is a faint dashed stretch in the
 status color. The run-on is not part of the plan: it follows the bar, a drag
 on it moves nothing, and the plan still ends where the gray ends.
 
-**Projected delay** in the toolbar draws diagonal stripes in the same yellow
+**Options → Projected delay** draws diagonal stripes in the same yellow
 or red from the end of a Behind plan or Late bar, or its run-on, to the end of
 the task's projected finish week, which the hover text names. The stripes
 assume that in an overbooked week each of the owner's tasks gets the same

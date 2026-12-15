@@ -24,7 +24,6 @@ import {
   useState as useStateR,
 } from 'react'
 import { Button } from '@/components/ui/button'
-import { Toggle } from '@/components/ui/toggle'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { closeQuestion, currentQuestion } from '@/lib/discardQuestion'
 import { focusAround } from '@/lib/focusWhenGone'
@@ -45,7 +44,7 @@ import { useLatest } from '@/lib/useLatest'
 import { useMobile } from '@/lib/useMobile'
 import { useViewVisibility } from '@/lib/viewVisibility'
 import type { PlannedTask } from '../../convex/lib/roadmap'
-import { menuControl, toggleVariant } from '../components/ground'
+import { menuControl } from '../components/ground'
 import { MenuLabel } from '../components/MenuLabel'
 import { NoProjects } from '../components/NoProjects'
 import { EmptyState, Icon } from '../components/qivo'
@@ -89,6 +88,7 @@ import {
 import { GRID_X, GUTTER_W, HEAD_STICK, LABEL_W, ROW_H, SUB_STICK } from './roadmap/layout'
 import { PlanCard, type PlanSession } from './roadmap/PlanCard'
 import { DoneHiddenNote, RoadmapNote } from './roadmap/RoadmapNote'
+import { RoadmapOptions } from './roadmap/RoadmapOptions'
 import type { RoadmapPlan } from './roadmap/roadmapArgs'
 import { type MarkerState, markerLine, markerProjects } from './roadmap/roadmapMilestones'
 import { createRowObserver } from './roadmap/rowObserver'
@@ -293,7 +293,7 @@ function Roadmap({
   info: ScopeInfo
   filters: IssueFilters
   actions: Record<string, (...args: unknown[]) => void>
-  filterControls: (mobile: boolean) => React.ReactNode
+  filterControls: (mobile: boolean, timeline: boolean) => React.ReactNode
   /** Plan a task from its window: its handle, a nonce, the key the
       sentence names when the Roadmap does not show the task, and what its
       window knew of it (RoadmapRequest) */
@@ -316,7 +316,6 @@ function Roadmap({
   const mobile = phone || mobileLayout !== null
   useEffectR(() => () => setMobileLayout(null), [])
   const filters = mobile ? { ...rawFilters, search: '' } : rawFilters
-  const filterControls = renderFilterControls(mobile)
   const canvasPadX = mobile ? 12 : CANVAS_PAD_X
   const canvasPadB = mobile ? 12 : CANVAS_PAD_B
   const [mobileAgendaSection, setMobileAgendaSection] = useStateR<'milestones' | 'tasks'>(
@@ -1842,7 +1841,7 @@ function Roadmap({
         className="flex min-w-0 flex-wrap items-center justify-center gap-1 rounded-md border border-border bg-background p-1"
       >
         <div data-filter-group className="flex min-w-0 flex-wrap items-center justify-center gap-1">
-          {filterControls}
+          {renderFilterControls(mobile, true)}
         </div>
 
         {/* the verbs wear the well's shape — quiet, the tighter radius its
@@ -1868,17 +1867,12 @@ function Roadmap({
               <MenuLabel>Milestone</MenuLabel>
             </Button>
           )}
-          <Toggle
-            variant={toggleVariant('well')}
-            className={menuControl('well')}
-            pressed={showProjection}
-            onPressedChange={setShowProjection}
-            data-roadmap-projection
-            title="Stripes to a late or behind-plan task's projected finish"
-          >
-            <Icon name="projection" size={16} />
-            <MenuLabel>Projected delay</MenuLabel>
-          </Toggle>
+          <RoadmapOptions
+            priority={filters.priority}
+            onPriority={actions.setPriorityFilter}
+            showProjection={showProjection}
+            onProjection={setShowProjection}
+          />
           {/* "Auto-move" (deviation #236; "Auto-correct" before that, and
             "Auto-schedule" before that): it MOVES the tasks whose dates
             contradict a dependency they already have — after their blockers —
@@ -1988,7 +1982,7 @@ function Roadmap({
       hiddenDone={empty ? [] : hiddenDone}
       settled={view.current}
       filtered={clearable}
-      filterControls={filterControls}
+      filterControls={renderFilterControls(mobile, false)}
       overLimit={view.state === 'over_ceiling' || view.state === 'over_budget'}
       actions={actions}
       onTimeline={() => setMobileLayout('timeline')}

@@ -37,8 +37,6 @@ type SetFilters = (f: IssueFilters | ((prev: IssueFilters) => IssueFilters)) => 
 
 type ClearFilter = { kind: string; label: string; onClear: () => void }
 
-/* The clear action sits over the trigger's trailing padding as a sibling
-   button. It shares the trigger's surface without nesting interactive controls. */
 /** The first name of the one chosen assignee as useChosenPeople names
     them, "Loading…" while their details are on their way, PERSON_FAILED
     after a failed read and "Unknown user" for one the server says is in
@@ -90,7 +88,7 @@ function ClearX({ kind, label, onClear }: ClearFilter) {
 /* Radix and the landscape popover pass their trigger props/ref through to the
    menu button. Clearing remains a separate keyboard stop and returns focus to
    that button before the clear action disappears. */
-const FilterMenuButton = forwardRef<
+export const FilterMenuButton = forwardRef<
   HTMLButtonElement,
   ComponentPropsWithoutRef<typeof Button> & { clear?: ClearFilter; lit?: boolean; ground: Ground }
 >(function FilterMenuButton({ clear, lit, ground, className, children, ...props }, ref) {
@@ -265,38 +263,38 @@ function PeopleRows({
 /* One level at a time, so a pick is a decision and the popover closes on it
    (`onPick`) — unlike the roster beside it, where several picks in one visit is
    the point. */
-function PriorityRows({
-  filters,
-  setFilters,
+export function PriorityRows({
+  priority,
+  showFlag = false,
   onPick,
 }: {
-  filters: IssueFilters
-  setFilters: SetFilters
-  onPick?: () => void
+  priority: IssueFilters['priority']
+  showFlag?: boolean
+  onPick: (priority: IssueFilters['priority']) => void
 }) {
   return (
     <>
       <MenuItem
         data-filter-anyprio
-        active={!filters.priority}
-        onClick={() => {
-          setFilters({ ...filters, priority: null })
-          onPick?.()
-        }}
+        active={!priority}
+        aria-pressed={!priority}
+        onClick={() => onPick(null)}
       >
+        {showFlag && <Icon name="flag" size={16} />}
         All priorities
       </MenuItem>
       {Object.values(P.PRIORITIES).map((pr) => (
         <MenuItem
           key={pr.id}
-          active={filters.priority === pr.id}
+          active={priority === pr.id}
+          aria-pressed={priority === pr.id}
+          aria-label={pr.name}
           data-filter-prio={pr.id}
-          onClick={() => {
-            setFilters({ ...filters, priority: filters.priority === pr.id ? null : pr.id })
-            onPick?.()
-          }}
+          onClick={() => onPick(pr.id)}
         >
-          <PriorityIcon priority={pr.id} />
+          <span className="pointer-events-none inline-flex">
+            <PriorityIcon priority={pr.id} />
+          </span>
           {pr.name}
         </MenuItem>
       ))}
@@ -338,9 +336,8 @@ function FocusButton({
 /* ── the row: one button per filter ─────────────────────────────────────────
    `hide` DROPS a button, and it is legitimate on two conditions only:
 
-   · the control has a second door — `mine` on the roadmap, where the Assignee
-     roster's `Me only` row throws the same flag and the trigger reads
-     "Me only" while it is on, so nothing becomes unreachable or invisible;
+   · the control is available elsewhere, as My tasks is under Assignee
+     and Priority is under Options on the Roadmap timeline;
 
    · or the view does not apply the flag at all — `stale` and `focus` on the
      roadmap, which App hands `stale: false` and `focus: false` (deviations
@@ -472,38 +469,46 @@ function ViewFilters({
         </>
       )}
 
-      <Popover
-        width={170}
-        align="right"
-        button={(t: () => void, open: boolean) => (
-          <FilterMenuButton
-            type="button"
-            lit={!!filters.priority}
-            ground={ground}
-            onClick={t}
-            data-filter-prio-menu
-            aria-expanded={open}
-            clear={
-              filters.priority
-                ? {
-                    kind: 'priority',
-                    label: 'Clear priority filter',
-                    onClear: () => setFilters({ ...filters, priority: null }),
-                  }
-                : undefined
-            }
-          >
-            <Icon name="flag" size={16} />
-            <MenuLabel reserve={P.PRIORITIES.medium.name}>
-              {filters.priority ? P.PRIORITIES[filters.priority].name : 'Priority'}
-            </MenuLabel>
-          </FilterMenuButton>
-        )}
-      >
-        {(close: () => void) => (
-          <PriorityRows filters={filters} setFilters={setFilters} onPick={close} />
-        )}
-      </Popover>
+      {!off('priority') && (
+        <Popover
+          width={170}
+          align="right"
+          button={(t, open) => (
+            <FilterMenuButton
+              type="button"
+              lit={!!filters.priority}
+              ground={ground}
+              onClick={t}
+              data-filter-prio-menu
+              aria-expanded={open}
+              clear={
+                filters.priority
+                  ? {
+                      kind: 'priority',
+                      label: 'Clear priority filter',
+                      onClear: () => setFilters({ ...filters, priority: null }),
+                    }
+                  : undefined
+              }
+            >
+              <Icon name="flag" size={16} />
+              <MenuLabel reserve={P.PRIORITIES.medium.name}>
+                {filters.priority ? P.PRIORITIES[filters.priority].name : 'Priority'}
+              </MenuLabel>
+            </FilterMenuButton>
+          )}
+        >
+          {(close) => (
+            <PriorityRows
+              priority={filters.priority}
+              onPick={(value) => {
+                setFilters({ ...filters, priority: filters.priority === value ? null : value })
+                close()
+              }}
+            />
+          )}
+        </Popover>
+      )}
 
       {!off('stale') && (
         <Toggle
@@ -524,10 +529,4 @@ function ViewFilters({
   )
 }
 
-/* Only the component is exported. `activeCount` and the pieces above are
-   deliberately kept private: a module that exports a component AND something
-   else cannot be Fast Refreshed — vite says so out loud ("activeCount export is
-   incompatible") and falls back to invalidating the module, which reloads App
-   with it. Nothing outside this file needs the number anyway; whether Clear is
-   offered is where it is read. */
 export { ViewFilters }
