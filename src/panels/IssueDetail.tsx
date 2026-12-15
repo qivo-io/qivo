@@ -2565,7 +2565,17 @@ function IssueDetail({
             const anywhere = { cell: null, status: null, place: null, index: -1 }
             if (restoreTaskFocus({ ...title, ...anywhere }, { scroll })) return
           }
-          if (previousMark) restoreTaskFocus(previousMark, { scroll, beside: true })
+          if (previousMark && restoreTaskFocus(previousMark, { scroll, beside: true })) return
+          // The Board may still be loading. Keep focus visible now without
+          // taking it back from a control the person uses before the card arrives.
+          if (
+            document.activeElement === document.body &&
+            document.querySelector('[data-workspace-view="kanban"]')
+          ) {
+            restoreFocus(
+              document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]'),
+            )
+          }
         })
       }
     }

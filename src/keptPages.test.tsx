@@ -173,7 +173,10 @@ function windowTask(snap: Snapshot, ref: string) {
 
 /** Boots App on the fixture workspace, with what `prepare` adds. Answers
     the organization's slug. */
-async function boot(prepare: (snap: Snapshot) => void = () => {}) {
+async function boot(
+  prepare: (snap: Snapshot) => void = () => {},
+  holdBoard?: (answer: () => void) => void,
+) {
   vi.resetModules()
   const snap = plannerFixture()
   for (let n = 1; n <= 3; n++) snap.issues.push(taskRow(snap, `t${n}`, 'todo', n))
@@ -195,8 +198,11 @@ async function boot(prepare: (snap: Snapshot) => void = () => {}) {
     if (name === 'workspace:whole') {
       publishWhole = () => next(structuredClone(snap))
       publishWhole()
-    } else if (name === 'tasks:board') next(boardStandIn(snap, args as BoardArgs))
-    else if (name === 'teamSync:agenda') {
+    } else if (name === 'tasks:board') {
+      const answer = () => next(boardStandIn(snap, args as BoardArgs))
+      if (holdBoard) holdBoard(answer)
+      else answer()
+    } else if (name === 'teamSync:agenda') {
       // the agenda judges sight by the server's rule, as the server does,
       // not by what the store's project cache has read so far
       const levels = oracleLevels(snap)
@@ -877,10 +883,10 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
-  it('returns focus to the parent on the Board after opening a subtask from Overview', async () => {
+  async function openParentBoard(holdBoard?: (answer: () => void) => void) {
     const org = await boot((snap) => {
       snap.issues[0].parent_id = 't2'
-    })
+    }, holdBoard)
     await go(`/app/${org}/overview/mine`)
     const overview = await shownPage('overview')
     const child = await waitFor(
@@ -903,16 +909,45 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
       'the project link on the parent',
     )
     await act(async () => project.click())
-    const board = await shownPage('kanban')
-    const heading = await waitFor(
-      () => board.querySelector('[data-parent-heading="QN-2"]'),
-      'the parent heading',
-    )
+    return shownPage('kanban')
+  }
+
+  async function closeTask() {
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
     await waitFor(() => !document.querySelector('[data-task-title]'), 'the task window closed')
+  }
+
+  it('returns focus to the parent on the Board after opening a subtask from Overview', async () => {
+    const board = await openParentBoard()
+    const heading = await waitFor(
+      () => board.querySelector('[data-parent-heading="QN-2"]'),
+      'the parent heading',
+    )
+    await closeTask()
     expect(heading.contains(document.activeElement)).toBe(true)
+  })
+
+  it('keeps focus on the Board when closing before its tasks load', async () => {
+    let send: (() => void) | undefined
+    const board = await openParentBoard((answer) => {
+      send = answer
+    })
+    const answer = await waitFor(() => send, 'the Board request')
+    await closeTask()
+    expect(document.activeElement?.textContent?.trim()).toBe('Board')
+    const filter = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-filter-row] input'),
+      'the task filter',
+    )
+    await act(async () => filter.focus())
+    await act(async () => answer())
+    await waitFor(
+      () => board.querySelector('[data-board-revealed] [data-parent-heading="QN-2"]'),
+      'the highlighted parent',
+    )
+    expect(document.activeElement).toBe(filter)
   })
 
   it("asks before another page hides My view's Overview with remaining hours it could not save, and Discard puts the saved hours back", async () => {
