@@ -50,7 +50,8 @@ and window, or My view. Backlog tasks count only when you choose to show
 them. Done tasks in the window count even when hidden. A selection past
 that, or one Qivo could not read within the Roadmap's
 limits, shows no tasks and says so instead of showing part of it. Choose one of the sub-projects it offers or narrow your filters,
-such as Priority or the text filter. A shorter window rarely helps, as
+such as Priority or the text filter. On a phone, open **Filters** above
+the limit message to choose a priority. A shorter window rarely helps, as
 unfinished tasks show whatever their dates and only Done tasks follow the
 window ([Limits](./limits.md)). When you move the window or type more of the
 text filter, the Roadmap keeps its timeline until the new answer arrives;

@@ -1654,7 +1654,7 @@ function IssueDetail({
   // which reaches health too
   usePlannerVersion('health')
   const windowRefreshing = P.windowRefreshing()
-  const hideBacklog = hidesBacklog(useAppearance().preferences)
+  const { preferences, preferencesState } = useAppearance()
   const mobile = useMobile()
   const [mobileTab, setMobileTab] = useStateID('activity')
   const [mobileViewport, setMobileViewport] = useStateID(() => ({
@@ -4522,7 +4522,11 @@ function IssueDetail({
                           const dueWeek = it.due ? P.isoToWeek(it.due) : null
                           const scheduled = it.start != null && it.end != null
                           const group = P.isGroup(it)
-                          const nothingToPlan = !group && doneWithoutDates(it)
+                          const planBlock = doneWithoutDates(it)
+                            ? DONE_WITHOUT_DATES
+                            : it.status === 'backlog' && preferencesState === 'loading'
+                              ? 'Loading Roadmap preferences…'
+                              : undefined
                           const planTip = group ? 'Dates come from subtasks' : roTip
                           const rejectPastDue = () => {
                             window.showToast?.("The end date can't be after the due date", 'error')
@@ -4611,7 +4615,7 @@ function IssueDetail({
                                       variant="ghost"
                                       data-plan-on-roadmap
                                       className="text-text-1 h-control-sm"
-                                      disabled={archived || stale || saving || nothingToPlan}
+                                      disabled={archived || stale || saving || !!planBlock}
                                       title={
                                         archived || stale
                                           ? archived
@@ -4619,12 +4623,10 @@ function IssueDetail({
                                             : WAITS_FOR_CHECK
                                           : saving
                                             ? WAITS_FOR_SAVE
-                                            : nothingToPlan
-                                              ? DONE_WITHOUT_DATES
-                                              : undefined
+                                            : planBlock
                                       }
                                       onClick={() => {
-                                        if (hideBacklog && it.status === 'backlog')
+                                        if (it.status === 'backlog' && hidesBacklog(preferences))
                                           window.showToast?.(BACKLOG_HIDDEN, 'info')
                                         else onPlanOnRoadmap?.(it.id)
                                       }}

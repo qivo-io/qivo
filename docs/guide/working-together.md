@@ -198,7 +198,8 @@ keep this persistent cache.
 
 Under **Roadmap**, **Hide Backlog in Roadmap** and **Hide Done in Roadmap**
 are both on by default. Turn either off to show those tasks on
-[the Roadmap](./the-roadmap.md). Backlog includes unplanned tasks.
+[the Roadmap](./the-roadmap.md). When you show Backlog, Backlog tasks
+without dates appear as unplanned rows.
 Done tasks appear as dim gray bars when their dates overlap the window.
 Both choices follow your account across organizations and devices.
 

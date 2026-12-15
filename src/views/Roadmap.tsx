@@ -533,17 +533,23 @@ function Roadmap({
   // for the callbacks that keep one identity across renders
   const taskOfRef = useRefR(taskOf)
   taskOfRef.current = taskOf
-  const planningHiddenBacklog = hideBacklog && sessionModel?.status === 'backlog'
   // a task that gains a subtask mid-session takes its dates from it from then
   // on, so there is nothing left to plan
   const planningGroup = !!sessionModel && isIssueGroup(sessionModel)
+  const planningHiddenBacklog = hideBacklog && !planningGroup && sessionModel?.status === 'backlog'
   useEffectR(() => {
-    if (!sessionRef.current) return
+    const s = sessionRef.current
+    if (!s) return
     if (P.roadmapUndo.disabled || planningHiddenBacklog || planningGroup) {
       sessionRef.current = null
       plannedWrites.current = null
       setSession(null)
       closePlannedQuestion('')
+      if (planningHiddenBacklog)
+        window.showToast?.(
+          `${s.key} is in Backlog, and Backlog tasks are hidden on the Roadmap. Its dates stay as they were saved.`,
+          'info',
+        )
     }
   }, [P.roadmapUndo.disabled, planningHiddenBacklog, planningGroup])
   /* Is a filter the Clear button can undo switched on? The same question the
@@ -1384,9 +1390,13 @@ function Roadmap({
      window have laid out (a task with no bar centers its revealed row).
      `done` runs in that same frame; the returned cleanup cancels the frames,
      so a consumer that clears its signal must do it through `done`. */
-  const bringIntoView = (it: IssueVM, done?: () => void) => {
+  const bringIntoView = (
+    it: IssueVM,
+    done: () => void,
+    dates: Pick<IssueVM, 'start' | 'end'> = it,
+  ) => {
     const id = it.id
-    panTo(it.start, it.end)
+    panTo(dates.start, dates.end)
     const stickyH = pinnedHeight(it.project)
     let r1 = 0,
       r2 = 0
@@ -1396,7 +1406,7 @@ function Roadmap({
         const el = pane?.querySelector(`[data-bar="${id}"]`)
         const row =
           el?.closest('[data-roadmap-task-top]') ||
-          pane?.querySelector(`[data-roadmap-revealed="${id}"]`)
+          pane?.querySelector(`[data-roadmap-revealed="${id}"], [data-roadmap-planning="${id}"]`)
         if (pane && row) {
           // Layout coordinates also work in the phone's rotated timeline.
           // Center below pinned headings and to the right of the name rail;
@@ -1412,7 +1422,7 @@ function Roadmap({
             behavior: 'smooth',
           })
         }
-        done?.()
+        done()
       })
     })
     return () => {
@@ -1550,6 +1560,8 @@ function Roadmap({
       const it = view.tasks.find((t) => (req.uuid ? t.uuid === req.uuid : t.id === req.id))
       const hidden = !!it && hideDone && P.isDone(it)
       if (it && !hidden) {
+        if (req.kind === 'plan' && !P.isGroup(it) && P.projectState(it.project) === 'loading')
+          continue
         done()
         setResolved((was) => ({ ...was, [req.kind]: { req, id: it.id } }))
         continue
@@ -1576,9 +1588,8 @@ function Roadmap({
       else if (req.kind === 'plan' || req.key) notOnRoadmap(req.key)
     }
   })
-  /* Acts on the request resolved: a reveal, or a plan request for a group,
-     whose dates come from its subtasks, shows the task read-only and leaves
-     any open session alone; a plan request opens a session over the task. */
+  /* A reveal, a group or a task without edit access leaves any open
+     planning session alone. */
   const resolvedReveal = resolved.reveal
   useEffectR(() => {
     if (!resolvedReveal || acted.current.has(resolvedReveal.req.n)) return
@@ -1607,7 +1618,8 @@ function Roadmap({
       consumed()
       return
     }
-    if (req.kind === 'reveal' || P.isGroup(it)) {
+    if (req.kind === 'reveal' || P.isGroup(it) || !P.canWrite(it.project)) {
+      if (req.kind === 'plan' && clearable) actions.clearFilters()
       openTo(it)
       setRevealed({ id: it.id, n: req.n })
       return bringIntoView(it, consumed)
@@ -1622,6 +1634,7 @@ function Roadmap({
     // can't show is a bar the session can't plan
     openTo(it)
     const wasUnscheduled = it.start == null
+    let starter: { start: number; end: number } | undefined
     const orig = it.planDates
     plannedWrites.current = { id: it.id, writes: [] }
     setSessionDates(NO_DATES)
@@ -1631,7 +1644,8 @@ function Roadmap({
       const dueWeek = it.due ? P.isoToWeek(it.due) : null
       let end = P.TODAY_WEEK + 1
       if (dueWeek != null) end = Math.min(end, dueWeek)
-      sendDates(it.id, { start: Math.min(P.TODAY_WEEK, end), end })
+      starter = { start: Math.min(P.TODAY_WEEK, end), end }
+      sendDates(it.id, starter)
     }
     // the session it replaces, if any, ends here, its dates as they were
     // saved, and this one sends its task with the read from now on
@@ -1650,7 +1664,7 @@ function Roadmap({
     // Pan to the (possibly just placed) bar and center it. Consuming earlier
     // changes focusPlan and cancels these frames in the effect cleanup
     // before the task can be scrolled into view.
-    return bringIntoView(it, consumed)
+    return bringIntoView(it, consumed, starter)
   }
   /* A session whose task an answer for its arguments no longer holds, as it
      moved where the filter row hides it or left the selection, or whose
@@ -1959,6 +1973,7 @@ function Roadmap({
       settled={view.current}
       filtered={clearable}
       filterControls={filterControls}
+      overLimit={view.state === 'over_ceiling' || view.state === 'over_budget'}
       actions={actions}
       onTimeline={() => setMobileLayout('timeline')}
       corrections={corrections}

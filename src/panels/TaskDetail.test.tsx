@@ -1280,6 +1280,18 @@ describe('the task window on a task the workspace does not hold', { timeout: 30_
     expect(item('Archive or delete…')).toBeUndefined()
   })
 
+  it('waits for appearance before offering to plan Backlog, without blocking other open tasks', async () => {
+    await load()
+    const row = far({ status: 'backlog' })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    const roadmap = () => document.querySelector<HTMLButtonElement>('[data-plan-on-roadmap]')
+    expect(roadmap()?.disabled).toBe(true)
+    expect(await hintOf(roadmap())).toBe('Loading Roadmap preferences…')
+    await answer('taskWindow:task', okAnswer({ ...row, status: 'todo' }))
+    expect(roadmap()?.disabled).toBe(false)
+  })
+
   it('turns Plan on roadmap off for a Done task without dates, saying why, and on once it has dates', async () => {
     await load()
     const row = far({ status: 'done' })

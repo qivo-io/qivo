@@ -159,6 +159,7 @@ async function renderRoadmap(
   } = {},
 ) {
   const { Roadmap } = await import('./Roadmap')
+  const { ViewFilters } = await import('../components/viewFilters')
   const { WorkspaceShell } = await import('../components/WorkspaceShell')
   const { UnsentScopeContext } = await import('../lib/leaveGuard')
   const appearance = await import('../lib/appearanceContext')
@@ -174,7 +175,17 @@ async function renderRoadmap(
             info={info}
             filters={filters}
             actions={all}
-            filterControls={() => null}
+            filterControls={(phone) =>
+              phone && (
+                <ViewFilters
+                  info={info}
+                  filters={filters}
+                  setFilters={() => {}}
+                  hideSearch
+                  hide={['mine', 'stale', 'focus']}
+                />
+              )
+            }
             focusPlan={focusPlan}
             revealTask={revealTask}
             onFocusConsumed={consumedPlans}
@@ -1103,6 +1114,39 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.querySelector('[data-roadmap-revealed="QN-1"]')).not.toBeNull()
   })
 
+  it('brings the starter bar of an undated Backlog task into a future window', async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push({ ...taskRow(snap, 'one-1', 'backlog', 1), assignee_id: undefined })
+    })
+    board.P.roadmapContext(true, false)
+    board.P.saveUINow({
+      roadmapWin: { start: { mode: 'weeks', value: 12 }, end: { mode: 'weeks', value: 18 } },
+    })
+    const focusPlan = { ...planOne(board), start: null, end: null, status: 'backlog' }
+    await renderRoadmap(board, { hideBacklog: false, focusPlan })
+    await flush()
+    expect(datesSent('one-1')).toEqual([{ start_week: week(0), end_week: week(1) }])
+    expect(document.querySelector('[data-bar="QN-1"]')).not.toBeNull()
+    expect(document.querySelector('[data-roadmap-edge="QN-1"]')).toBeNull()
+  })
+
+  it('shows a Viewer an undated Backlog task without starting a session or assigning dates', async () => {
+    const board = await loadBoard(network, (snap) => {
+      plan(snap)
+      snap.profiles[0].org_role = 'viewer'
+      snap.access.push({ project_id: 'plan', profile_id: snap.profiles[0].id, level: 'viewer' })
+      snap.issues[0] = taskRow(snap, 'one-1', 'backlog', 1)
+    })
+    board.P.roadmapContext(true, false)
+    const focusPlan = { ...planOne(board), start: null, end: null, status: 'backlog' }
+    await renderRoadmap(board, { hideBacklog: false, focusPlan })
+    await flush()
+    expect(board.P.levelOn(focusPlan.project)).toBe('viewer')
+    expect(datesSent('one-1')).toEqual([])
+    expect(planCard()).toBeNull()
+    expect(document.querySelector('[data-roadmap-revealed="QN-1"]')).not.toBeNull()
+  })
+
   it('plans and drags a visible Backlog task, then ends planning without another write when hidden', async () => {
     const board = await loadBoard(network, (snap) => {
       plan(snap)
@@ -1120,6 +1164,10 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(planCard()).toBeNull()
     expect(rows()).not.toContain('QN-1')
     expect(datesSent('one-1')).toHaveLength(1)
+    expect(window.showToast).toHaveBeenCalledWith(
+      'QN-1 is in Backlog, and Backlog tasks are hidden on the Roadmap. Its dates stay as they were saved.',
+      'info',
+    )
   })
 })
 
@@ -2702,6 +2750,9 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.querySelector('[data-empty-state]')?.textContent).toContain(
       'Narrow your filters, such as Priority, or open a project.',
     )
+    const filters = document.querySelector<HTMLElement>('.mobile-roadmap-tools summary')
+    await act(async () => filters?.click())
+    expect(document.querySelector('details[open] [data-filter-prio-menu]')).not.toBeNull()
     // the landscape timeline over the same answer
     board.server.roadmap.force = []
     await board.answer()

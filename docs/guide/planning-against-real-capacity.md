@@ -2,8 +2,11 @@
 
 **Plan on roadmap** opens the timeline and highlights the task, on the
 Roadmap of the project, sub-project or My view you are on when that holds
-the task, else on the task's top-level project. The task
-stays on the timeline for the session whatever the filters, and the Roadmap
+the task, else on the task's top-level project. With Viewer access,
+you can see the task there without starting a session or changing its dates.
+
+When you can edit the task, it stays on the timeline for the session
+whatever the filters, and the Roadmap
 moves its window to the task first if needed. Unscheduled tasks receive a starter bar.
 To plan a Backlog task without changing its status, turn off **Hide Backlog
 in Roadmap** under **Settings → Your preferences → Appearance**. While the

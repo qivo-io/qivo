@@ -116,7 +116,7 @@ export type AutoMove = { id: string; start: number; end: number }
     touch opens no tooltip, so on a phone the button shows only its count
     and the guide explains Auto-move. */
 export function autoMoveTitle(moves: number): string {
-  if (!moves) return 'No task starts before its blocker ends'
+  if (!moves) return 'No blocked tasks can be moved automatically'
   const tasks = moves > 1 ? `${moves} blocked tasks` : '1 blocked task'
   return `Move ${tasks} after their blockers, including dependent tasks`
 }
