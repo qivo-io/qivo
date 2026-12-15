@@ -1199,7 +1199,7 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(datesSent('one-1')).toEqual([])
   })
 
-  it('keeps the active task and its leave prompt while highlighting a read-only sibling', async () => {
+  it('keeps the active plan during a read-only highlight until its task becomes hidden Done', async () => {
     const board = await loadBoard(
       network,
       (snap) => {
@@ -1220,7 +1220,13 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { ...options, focusPlan: { ...planOne(board), status: 'backlog' } })
     await flush()
     expect(board.P.levelOn('two')).toBe('viewer')
+    network.mutation.mockImplementation((ref) =>
+      getFunctionName(ref) === 'roadmap:change'
+        ? Promise.resolve({ count: 1 })
+        : new Promise(() => {}),
+    )
     await dragBar('QN-1', 1)
+    await settle()
     Object.assign(board.snapshot.issues[0], { start_week: week(1), end_week: week(1) })
     await board.deliver()
     await settle()
@@ -1242,6 +1248,20 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(planCard()?.textContent).toContain('Task one-1')
     expect(unsent.held()).toEqual(['planned dates for QN-1'])
     expect(datesSent('two-1')).toEqual([])
+    network.mutation.mockClear()
+    board.snapshot.issues[0].status = 'done'
+    await board.deliver()
+    await settle()
+    await flush()
+    expect(document.querySelector('[data-roadmap-revealed="QN-2"]')).not.toBeNull()
+    expect(rows()).toEqual(['QN-2'])
+    expect(planCard()).toBeNull()
+    expect(unsent.held()).toEqual([])
+    expect(datesSent('one-1')).toEqual([])
+    expect(window.showToast).toHaveBeenCalledWith(
+      'QN-1 is Done, and Done tasks are hidden on the Roadmap. Its dates stay as they were saved.',
+      'info',
+    )
   })
 
   it('ends planning when access changes to Viewer before the first auto-fit', async () => {

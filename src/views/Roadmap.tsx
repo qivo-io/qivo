@@ -89,6 +89,7 @@ import {
 import { GRID_X, GUTTER_W, HEAD_STICK, LABEL_W, ROW_H, SUB_STICK } from './roadmap/layout'
 import { PlanCard, type PlanSession } from './roadmap/PlanCard'
 import { DoneHiddenNote, RoadmapNote } from './roadmap/RoadmapNote'
+import type { RoadmapPlan } from './roadmap/roadmapArgs'
 import { type MarkerState, markerLine, markerProjects } from './roadmap/roadmapMilestones'
 import { createRowObserver } from './roadmap/rowObserver'
 import { FlagBand, MilestoneFlag, type RevealEdge } from './roadmap/TimelineMarks'
@@ -491,7 +492,7 @@ function Roadmap({
     ? { id: session.uuid, project_id: sessionModel?.project ?? session.project }
     : null
   const requested = planAsk ?? revealed?.planned
-  const planned =
+  const planned: RoadmapPlan | null =
     requested &&
     active &&
     active.id !== requested.id &&
@@ -1676,22 +1677,19 @@ function Roadmap({
     // before the task can be scrolled into view.
     return bringIntoView(it, consumed, starter)
   }
-  /* A session whose task an answer for its arguments no longer holds, as it
-     moved where the filter row hides it or left the selection, or whose
-     Roadmap shows a note instead, ends with a word, writing nothing more.
-     So does one whose task became Done while Hide Done in Roadmap hides it,
-     as soon as the tasks on screen say so. While a plan request sends its
-     own task instead, the answer cannot say so, and the session stays
-     until that request resolves. */
+  /* A missing row only ends planning if the read asked for the session's
+     task. A separate highlight can put that task second or push the read
+     over the limit, so a failed highlight alone cannot end the session. */
   useEffectR(() => {
     const s = sessionRef.current
-    if (!s || planned?.id !== s.uuid) return
+    if (!s) return
     const hidden = hiddenDone.some((t) => t.uuid === s.uuid)
+    const primary = planned?.id === s.uuid
     const gone =
       hidden ||
       (view.state === 'ok'
-        ? !rowTasks.some((t) => t.uuid === s.uuid)
-        : cannotPlanReason(view) !== null)
+        ? (primary || planned?.active?.id === s.uuid) && !rowTasks.some((t) => t.uuid === s.uuid)
+        : primary && cannotPlanReason(view) !== null)
     if (!gone) return
     sessionRef.current = null
     plannedWrites.current = null
