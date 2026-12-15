@@ -341,9 +341,8 @@ function Roadmap({
      answer on screen holds their task or says it cannot (`pending`), one
      of each kind, and the ones it resolved, which the effect below acts on
      once each (`resolved`). The task a plan request names goes with the
-     Roadmap's read from the request on (`planAsk`), in place of an open
-     session's, so the answer it waits for keeps the task past the filter
-     row, until the request resolves. */
+     Roadmap's read from the request on (`planAsk`), so the answer it
+     waits for keeps the task past the filters until the request resolves. */
   type Requests<T> = { plan: T | null; reveal: T | null }
   const [pending, setPendingState] = useStateR<Requests<PendingRequest>>(NO_REQUESTS)
   /* The requests as the latest change left them. A request taken in the
@@ -483,16 +482,22 @@ function Roadmap({
   const NW = w1 - w0 + 1
   /* What the Roadmap shows, from the server's answer for the selection, the
      filter row and this window. Planning can bypass the toolbar filters,
-     but never the roadmap's status rule. The read can keep one task past
-     the filters. A plan request takes that place from an open session
-     until it starts a new session or its read-only highlight ends. */
+     but never the roadmap's status rule. A read-only highlight does not
+     replace the current session, whose row also holds its leave prompt. */
   const sessionModel = session
     ? (P.anyTask(session.issueId) ?? P.viewTask(ROADMAP_SLOT, session.uuid))
     : undefined
-  const planned: PlannedTask | null =
-    planAsk ??
-    revealed?.planned ??
-    (session ? { id: session.uuid, project_id: sessionModel?.project ?? session.project } : null)
+  const active = session
+    ? { id: session.uuid, project_id: sessionModel?.project ?? session.project }
+    : null
+  const requested = planAsk ?? revealed?.planned
+  const planned =
+    requested &&
+    active &&
+    active.id !== requested.id &&
+    (revealed?.planned || !P.canWrite(requested.project_id))
+      ? { ...requested, active }
+      : (requested ?? active)
   /* Both switches arrive together. Until then the read uses the default
      without Backlog and neither its rows nor a plan request can act. */
   const appearance = useAppearance()
@@ -1290,7 +1295,7 @@ function Roadmap({
     plannedWrites.current = null
     // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
-    const now = it && !P.isGroup(it) && P.canWrite(it.project) ? it.planDates : null
+    const now = it && !P.isGroup(it) ? it.planDates : null
     /* Only dates the session gave the task are its to undo (sessionDates).
        The restore names them as the dates it replaces, also where the
        task's window holds a copy of the task with other dates. */

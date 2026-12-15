@@ -278,13 +278,11 @@ export function roadmapStandIn(
       return false
     return true
   }
-  // the planning session's task skips the filter row alone, where it is in
-  // the sub-project the caller names and the selection
   const kept = (t: Task) =>
-    planned !== undefined &&
-    t.id === planned.id &&
-    t.project_id === planned.project_id &&
-    (scope.kind === 'mine' || subProjects.some((p) => p.id === planned.project_id))
+    [planned, args.active_plan].some(
+      (task) => task && t.id === task.id && t.project_id === task.project_id,
+    ) &&
+    (scope.kind === 'mine' || subProjects.some((p) => p.id === t.project_id))
   const rows = selected.filter((t) => (passes(t) || kept(t)) && visible(t)).sort(byNumber)
   if (rows.length > ceiling) return { state: 'over_ceiling', ceiling, ...projects }
 

@@ -19,6 +19,8 @@ import { useRested } from '../../lib/useRested'
 import type { IssueFilters, ScopeInfo } from '../../store/planner'
 import { BOARD_SEARCH_DELAY_MS } from '../board/boardArgs'
 
+export type RoadmapPlan = PlannedTask & { active?: PlannedTask }
+
 /** What the Roadmap asks for. */
 export type RoadmapRequest =
   /** a text filter past LIMITS.search, which the server refuses */
@@ -31,7 +33,7 @@ export type RoadmapRequest =
  * The Roadmap's request for the selection `info`, the filter row `filters`
  * as the Roadmap applies it on screen (App's roadmapFilters, the phone's
  * without a text filter), the window `win` of weeks on the grid of now
- * (resolveWin's capped weeks) and the planning session's task `planned`,
+ * (resolveWin's capped weeks) and the tasks kept by Plan on roadmap,
  * with `search` as the text to send, which the desktop's typing delays.
  * The people filter is sent deduplicated and sorted, as the server matches
  * each id exactly; the text trimmed, as the server trims it; the window as
@@ -42,7 +44,7 @@ export function roadmapRequest(
   info: Pick<ScopeInfo, 'mine' | 'id'> & { proj: { org: string } | null },
   filters: IssueFilters,
   win: { w0: number; w1: number },
-  planned: PlannedTask | null,
+  planned: RoadmapPlan | null,
   includeBacklog = false,
   search: string = filters.search,
 ): RoadmapRequest {
@@ -68,6 +70,7 @@ export function roadmapRequest(
     window: { from: weekToISO(win.w0), to: weekToISO(win.w1) },
     ...(includeBacklog ? { include_backlog: true } : {}),
     ...(planned ? { planned_task: { id: planned.id, project_id: planned.project_id } } : {}),
+    ...(planned?.active ? { active_plan: planned.active } : {}),
   }
   return { kind: 'ask', key: JSON.stringify(args), deps: JSON.stringify({ scope }) }
 }
@@ -129,7 +132,7 @@ export function useRoadmapRequest(
   info: Pick<ScopeInfo, 'mine' | 'id'> & { proj: { org: string } | null },
   filters: IssueFilters,
   win: { w0: number; w1: number },
-  planned: PlannedTask | null,
+  planned: RoadmapPlan | null,
   includeBacklog: boolean,
 ): { want: RoadmapRequest; send: RoadmapRequest } {
   const rested = useRested(filters.search.trim(), BOARD_SEARCH_DELAY_MS)

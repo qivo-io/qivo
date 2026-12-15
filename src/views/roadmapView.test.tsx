@@ -28,10 +28,13 @@ import type { RoadmapRequest } from './Roadmap'
    landscape timeline show the same answer. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
-vi.mock('../lib/convex', async () => ({
-  convex: network,
-  live: (await import('../store/guard/liveDouble.setup')).liveOver(network),
+const double = vi.hoisted(() => ({
+  live: null as ReturnType<typeof import('../store/guard/liveDouble.setup').liveOver> | null,
 }))
+vi.mock('../lib/convex', async () => {
+  double.live = (await import('../store/guard/liveDouble.setup')).liveOver(network)
+  return { convex: network, live: double.live }
+})
 vi.mock('../lib/auth', () => ({
   armConvexAuth: async () => true,
   authClient: {
@@ -77,6 +80,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount())
+  double.live?.forceProjectNav(null)
   vi.useRealTimers()
   container.remove()
   document.body.style.removeProperty('--app-scale')
@@ -1193,6 +1197,51 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await flush()
     expect(rows()).toEqual(['QN-2'])
     expect(datesSent('one-1')).toEqual([])
+  })
+
+  it('keeps the active task and its leave prompt while highlighting a read-only sibling', async () => {
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        plan(snap)
+        const me = snap.profiles[0]
+        me.org_role = 'user'
+        for (const project of snap.projects.slice(1)) Reflect.deleteProperty(project, 'lead_id')
+        snap.access.push({ project_id: 'plan', profile_id: me.id, level: 'viewer' })
+        snap.issues[0].status = 'backlog'
+        Object.assign(snap.issues[1], { status: 'backlog', assignee_id: undefined })
+      },
+      { scope: 'plan' },
+    )
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const unsent = createUnsentScope()
+    const options = { hideBacklog: false, filters: { ...ROW, priority: 'high' as const }, unsent }
+    await renderRoadmap(board, { ...options, focusPlan: { ...planOne(board), status: 'backlog' } })
+    await flush()
+    expect(board.P.levelOn('two')).toBe('viewer')
+    await dragBar('QN-1', 1)
+    Object.assign(board.snapshot.issues[0], { start_week: week(1), end_week: week(1) })
+    await board.deliver()
+    await settle()
+    expect(unsent.held()).toEqual(['planned dates for QN-1'])
+    const focusPlan = {
+      ...planOne(board, 2),
+      id: 'QN-2',
+      uuid: 'two-1',
+      key: 'QN-2',
+      project: 'two',
+      status: 'backlog',
+    }
+    await renderRoadmap(board, { ...options, focusPlan })
+    await board.answer()
+    await settle()
+    await flush()
+    expect(document.querySelector('[data-roadmap-revealed="QN-2"]')).not.toBeNull()
+    expect(rows().sort()).toEqual(['QN-1', 'QN-2'])
+    expect(planCard()?.textContent).toContain('Task one-1')
+    expect(unsent.held()).toEqual(['planned dates for QN-1'])
+    expect(datesSent('two-1')).toEqual([])
   })
 
   it('ends planning when access changes to Viewer before the first auto-fit', async () => {
@@ -2626,6 +2675,32 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(currentQuestion()).toBeNull()
     expect(go).not.toHaveBeenCalled()
     expect(datesSent('one-1')).toEqual(saved)
+  })
+
+  it('restores a saved move on Cancel while project access reloads', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    await renderRoadmap(board, { focusPlan: planOne(board) })
+    await flush()
+    await dragBar('QN-1', 1)
+    expect(datesSent('one-1')).toEqual([{ start_week: week(1) }])
+    Object.assign(board.snapshot.issues[0], { start_week: week(1) })
+    await board.deliver()
+    await settle()
+    await act(async () => double.live?.forceProjectNav({ byIdsLoading: true }))
+    for (const value of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    }
+    expect(board.P.projectState(board.snapshot.projects[0].id)).toBe('loading')
+    network.mutation.mockClear()
+    const cancel = [...(planCard()?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Cancel',
+    )
+    await act(async () => cancel?.click())
+    await settle()
+    expect(planCard()).toBeNull()
+    expect(datesSent('one-1')).toEqual([{ start_week: week(0) }])
   })
 
   it('says so when Cancel cannot restore the dates from before the changes', async () => {

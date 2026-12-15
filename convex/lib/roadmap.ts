@@ -227,6 +227,7 @@ export type RoadmapArgs = {
   window: RoadmapWindow
   include_backlog?: boolean
   planned_task?: PlannedTask
+  active_plan?: PlannedTask
 }
 
 /** What tasks.ts roadmap answers. */
@@ -235,13 +236,8 @@ export type RoadmapAnswer =
       state: 'ok'
       /** every task the Roadmap shows, groups included, by number, then
        * organization and id, the selection's tasks that pass the filter row
-       * and isRoadmapTaskVisible in the window. The planned task, the one
-       * the caller's planning session plans (readRoadmap's `planned_task`),
-       * skips the filter row alone, as the app's Roadmap keeps the
-       * session's task (src/views/Roadmap.tsx passes): it is a row where it
-       * is in the sub-project the caller names and in the selection, in the
-       * reader's working set and kept by isRoadmapTaskVisible, and it
-       * counts toward the ceiling like any other row */
+       * and isRoadmapTaskVisible in the window. The requested task and
+       * any active plan skip only the filters and count toward the ceiling. */
       rows: ViewRow[]
       /** the shown parents of rows that are not rows themselves, as the
        * Board's parents */
@@ -457,9 +453,9 @@ const selectionSeat = (at: Scoped): ViewAccess => {
  *   and its sentence where a bound of the reader's own access reads stopped
  *   a check (lib/access.ts accessUnchecked). Never a smaller Roadmap.
  *
- * `planned_task` names the task the caller's planning session plans, with
- * its sub-project, which keeps its row past the filter row alone
- * (keepPlanned). One that names no such task changes nothing.
+ * `planned_task` names the requested task. A read-only highlight can
+ * overlap a separate editing session (`active_plan`). Each keeps its row
+ * past the filters alone (keepPlanned).
  *
  * Refuses more than ROADMAP.owners owners, a search past LIMITS.search
  * (lib/viewFilters.ts filtersOf) and a window windowOf refuses.
@@ -562,6 +558,7 @@ async function roadmapOf(
       await read.take(noting(ownTasks(ctx, guard, seat, ISSUE_STATUSES), taken))
   const got = await read.finish()
   if (planned !== undefined) await keepPlanned(ctx, guard, at, f, rule, got, planned)
+  if (args.active_plan) await keepPlanned(ctx, guard, at, f, rule, got, args.active_plan)
   const held =
     selection === null ? await heldSubProjects(ctx, guard, seats, taken, got.subtasks) : null
   const remaining: Figure<{ tenths: Record<string, number> }> =
@@ -590,10 +587,8 @@ async function* noting(
 }
 
 /**
- * Adds the planned task, the task `planned` names that the caller's
- * planning session plans, to `got`'s rows where the filter row alone hid
- * it, as the app's Roadmap keeps the session's task past the toolbar
- * filters (src/views/Roadmap.tsx passes). Never past the scope, the
+ * Adds the task `planned` names to `got`'s rows where the filter row
+ * alone hid it. Never past the scope, the
  * reader's working set or the Roadmap's visibility rule: in a project
  * selection it must be an active task of a selected sub-project, and in My
  * view a task of the person's own ranges that they own by the Reviewer

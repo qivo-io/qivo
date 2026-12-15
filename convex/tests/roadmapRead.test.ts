@@ -510,6 +510,32 @@ describe('filters', () => {
 /* ------------------------------------------------------------ the planned task */
 
 describe('the planned task', () => {
+  it('keeps the active plan alongside a requested task within access, visibility and row limits', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const sibling = await plantHiddenSibling(t, f, f.guest)
+    const active = await task(t, f.sub, { title: 'Active', status: 'backlog' })
+    const target = await task(t, f.sub, { title: 'Target' })
+    const hidden = await task(t, sibling, { title: 'Hidden' })
+    const caller = as(t, f.guest)
+    const args = {
+      scope: projectScope(f.guest, f.meta.id),
+      filters: { ...NO_ROADMAP_FILTERS, search: 'unmatched' },
+      window: DEFAULT_WINDOW,
+      planned_task: plannedOf(target),
+      active_plan: plannedOf(active),
+      include_backlog: true,
+    }
+    const read = (changes: Partial<typeof args> = {}) =>
+      caller.query(api.tasks.roadmap, { ...args, ...changes })
+    expect(titles(await read())).toEqual(['Active', 'Target'])
+    expect(titles(await read({ include_backlog: false }))).toEqual(['Target'])
+    expect(titles(await read({ active_plan: plannedOf(hidden) }))).toEqual(['Target'])
+    ROADMAP.ceiling = 1
+    expect((await read()).state).toBe('over_ceiling')
+    expect(titles(await read({ active_plan: plannedOf(target) }))).toEqual(['Target'])
+  })
+
   it('keeps the planning session’s task past the filter row only, never a task the caller does not hold, one the window hides, one named with another sub-project or an id of nothing', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)

@@ -4,8 +4,9 @@
 Roadmap of the project, sub-project or My view you are on when that holds
 the task, else on the task's top-level project. With Viewer access, the
 Roadmap highlights the task without starting a session or changing its dates.
-Your filters stay in place. If they exclude the task, it appears only
-while highlighted.
+Your filters stay in place. If they exclude the task, it disappears when
+the Roadmap refreshes after the highlight. A planning session for another
+task on the same Roadmap stays open.
 
 When you can edit the task, it stays on the timeline for the session
 whatever the filters, and the Roadmap
