@@ -66,6 +66,7 @@ it('uses the account default only for code and lets the reader toggle each block
         : {
             mode: 'dark' as const,
             image_source: 'daily' as const,
+            roadmap_hide_backlog: true,
             roadmap_hide_done: true,
             collapse_code_blocks: collapse,
             custom_image: null,

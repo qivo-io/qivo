@@ -26,7 +26,7 @@
   background: var(--accent-soft);
 }
 
-.roadmap-view [data-roadmap-planning] {
+.roadmap-view :is([data-roadmap-planning], [data-roadmap-revealed]) {
   --roadmap-row: var(--accent-soft);
   --roadmap-planning-edge: color-mix(in oklab, var(--primary) 65%, var(--border));
   border-bottom-color: var(--roadmap-planning-edge);
@@ -34,7 +34,7 @@
 }
 /* The row supplies the tint once. Keep the leading marker on the sticky
    name cell so it remains visible while the timeline scrolls horizontally. */
-.roadmap-view [data-roadmap-planning] > :first-child {
+.roadmap-view :is([data-roadmap-planning], [data-roadmap-revealed]) > :first-child {
   box-shadow: inset 3px 0 var(--primary);
 }
 

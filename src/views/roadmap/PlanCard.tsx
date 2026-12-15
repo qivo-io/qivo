@@ -61,6 +61,7 @@ function PlanSwitch({
 // read keeps it in past the filter row until the task's model says another.
 export type PlanSession = {
   issueId: string
+  org: string
   uuid: string
   key: string
   project: string
@@ -267,8 +268,6 @@ export function PlanCard({
                       'h plannable'
                     : 'No weekly capacity limit for auto-fit'}
             </div>
-            {/* a guest or Viewer reads another person's load without the
-                projects they cannot see, so the free time may be less */}
             {!loading && load && planLoad?.ownOnly && (
               <div data-plan-own-only className="[font-size:var(--fs-xs)] [color:var(--text-3)]">
                 Counts only projects you can see.

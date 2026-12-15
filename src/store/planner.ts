@@ -9307,6 +9307,16 @@ function updateViewTask(id: string, patch: IssuePatch, opts: UpdateOptions): Pro
       },
     },
   }
+  return sendViewTaskPatch(row, wire, view, opts)
+}
+
+function sendViewTaskPatch(
+  row: { id: string; org_id: string },
+  wire: IssueWirePatch,
+  view: View,
+  opts: UpdateOptions,
+): Promise<boolean> {
+  const uuid = row.id
   const over = overOf('issues', row, Object.keys(wire), opts.seen)
   const planningOnly = Object.keys(wire).every((key) => ['start_week', 'end_week'].includes(key))
   return (
@@ -10836,6 +10846,20 @@ export const PLANNER = {
   /** Moves a task only the Roadmap's dependency answer holds, for
       Auto-move, in a recording visit's journal only (moveDependencyTask). */
   moveDependencyTask,
+  restoreUnloadedPlan: (
+    org: string,
+    id: string,
+    orig: IssueVM['planDates'],
+    seen: IssueVM['planDates'],
+  ): Promise<boolean> => {
+    if (refusePausedEdit()) return Promise.resolve(false)
+    return sendViewTaskPatch(
+      { id, org_id: org },
+      { start_week: orig.start, end_week: orig.end },
+      {},
+      { seen: { start_week: seen.start, end_week: seen.end } },
+    )
+  },
   undoRoadmap: (all = false) => {
     expireRoadmapHistory()
     const visit = roadmapVisit
@@ -15338,6 +15362,10 @@ export const PLANNER = {
     }),
   setInboxFilters: (inbox_filters: NonNullable<AppearancePreferences['inbox_filters']>) =>
     sendAwaited(api.appearance.setInboxFilters, { inbox_filters }, 'none', {
+      onError: (e) => toastWriteError(e, false),
+    }),
+  setRoadmapHideBacklog: (hide: boolean) =>
+    sendAwaited(api.appearance.setRoadmapHideBacklog, { roadmap_hide_backlog: hide }, 'none', {
       onError: (e) => toastWriteError(e, false),
     }),
   /** Saves Hide Done in Roadmap for the account. The appearance watch, not

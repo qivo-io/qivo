@@ -9,15 +9,17 @@ import { ISSUE_PRIORITIES, type IssuePriority } from '../../../convex/lib/enums'
 import { LIMITS } from '../../../convex/lib/limits'
 import type {
   PlannedTask,
+  RoadmapArgs,
   RoadmapFilters,
   RoadmapScope,
-  RoadmapWindow,
 } from '../../../convex/lib/roadmap'
 import { weekToISO } from '../../lib/dates'
 import { overLimit } from '../../lib/fieldLimits'
 import { useRested } from '../../lib/useRested'
 import type { IssueFilters, ScopeInfo } from '../../store/planner'
 import { BOARD_SEARCH_DELAY_MS } from '../board/boardArgs'
+
+export type RoadmapPlan = PlannedTask & { active?: PlannedTask }
 
 /** What the Roadmap asks for. */
 export type RoadmapRequest =
@@ -27,19 +29,11 @@ export type RoadmapRequest =
       order), and the dependency read's, its scope alone */
   | { kind: 'ask'; key: string; deps: string }
 
-/** The arguments of a Roadmap read as its key holds them. */
-type RoadmapArgs = {
-  scope: RoadmapScope
-  filters: RoadmapFilters
-  window: RoadmapWindow
-  planned_task?: PlannedTask
-}
-
 /**
  * The Roadmap's request for the selection `info`, the filter row `filters`
  * as the Roadmap applies it on screen (App's roadmapFilters, the phone's
  * without a text filter), the window `win` of weeks on the grid of now
- * (resolveWin's capped weeks) and the planning session's task `planned`,
+ * (resolveWin's capped weeks) and the tasks kept by Plan on roadmap,
  * with `search` as the text to send, which the desktop's typing delays.
  * The people filter is sent deduplicated and sorted, as the server matches
  * each id exactly; the text trimmed, as the server trims it; the window as
@@ -50,7 +44,8 @@ export function roadmapRequest(
   info: Pick<ScopeInfo, 'mine' | 'id'> & { proj: { org: string } | null },
   filters: IssueFilters,
   win: { w0: number; w1: number },
-  planned: PlannedTask | null,
+  planned: RoadmapPlan | null,
+  includeBacklog = false,
   search: string = filters.search,
 ): RoadmapRequest {
   const text = search.trim()
@@ -73,7 +68,9 @@ export function roadmapRequest(
     scope,
     filters: sent,
     window: { from: weekToISO(win.w0), to: weekToISO(win.w1) },
+    ...(includeBacklog ? { include_backlog: true } : {}),
     ...(planned ? { planned_task: { id: planned.id, project_id: planned.project_id } } : {}),
+    ...(planned?.active ? { active_plan: planned.active } : {}),
   }
   return { kind: 'ask', key: JSON.stringify(args), deps: JSON.stringify({ scope }) }
 }
@@ -85,7 +82,7 @@ const wordsOf = (search: string) => search.toLowerCase().split(/\s+/).filter(Boo
 /**
  * Whether the Roadmap keeps the answer for the arguments `from` (a key of
  * roadmapRequest) on screen, marked refreshing, while the answer for `to`
- * is on its way. It keeps it for the same scope and filter row with
+ * is on its way. It keeps it for the same scope, Backlog setting and filter row with
  * another window or planned task, and for typing that only narrows the
  * text filter, every other filter the same, so the Roadmap's own check
  * of what it shows can only drop a task the server keeps (the Board's
@@ -103,6 +100,7 @@ export function keepsRoadmap(from: string, to: string): boolean {
     return false
   }
   if (JSON.stringify(a.scope) !== JSON.stringify(b.scope)) return false
+  if (a.include_backlog !== b.include_backlog) return false
   const rest = (f: RoadmapFilters) => JSON.stringify({ ...f, search: '' })
   if (rest(a.filters) !== rest(b.filters)) return false
   if (a.filters.search === b.filters.search) return true
@@ -134,10 +132,12 @@ export function useRoadmapRequest(
   info: Pick<ScopeInfo, 'mine' | 'id'> & { proj: { org: string } | null },
   filters: IssueFilters,
   win: { w0: number; w1: number },
-  planned: PlannedTask | null,
+  planned: RoadmapPlan | null,
+  includeBacklog: boolean,
 ): { want: RoadmapRequest; send: RoadmapRequest } {
   const rested = useRested(filters.search.trim(), BOARD_SEARCH_DELAY_MS)
-  const want = roadmapRequest(info, filters, win, planned)
-  const send = want.kind === 'ask' ? roadmapRequest(info, filters, win, planned, rested) : want
+  const want = roadmapRequest(info, filters, win, planned, includeBacklog)
+  const send =
+    want.kind === 'ask' ? roadmapRequest(info, filters, win, planned, includeBacklog, rested) : want
   return { want, send }
 }

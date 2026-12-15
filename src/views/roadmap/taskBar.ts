@@ -4,6 +4,7 @@ import { type BarShapeInput, barShape } from './barShape'
 
 type BarPaint = 'done' | 'late' | 'behind' | 'unknown' | 'todo' | 'progress' | 'review'
 const STATUS_PAINT: Record<string, BarPaint> = {
+  backlog: 'todo',
   todo: 'todo',
   progress: 'progress',
   review: 'review',

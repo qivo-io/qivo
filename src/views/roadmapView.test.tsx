@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DependencyAnswer, RoadmapAnswer } from '../../convex/lib/roadmap'
 import { TODAY_WEEK, weekToISO } from '../lib/dates'
 import type { UnsentScope } from '../lib/leaveGuard'
+import { REVEAL_MS } from '../lib/reveal'
 import { MOBILE_QUERY } from '../lib/useMobile'
 import type { IssueFilters } from '../store/planner'
 import type { Snapshot } from '../store/plannerFixture.setup'
@@ -27,10 +28,13 @@ import type { RoadmapRequest } from './Roadmap'
    landscape timeline show the same answer. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
-vi.mock('../lib/convex', async () => ({
-  convex: network,
-  live: (await import('../store/guard/liveDouble.setup')).liveOver(network),
+const double = vi.hoisted(() => ({
+  live: null as ReturnType<typeof import('../store/guard/liveDouble.setup').liveOver> | null,
 }))
+vi.mock('../lib/convex', async () => {
+  double.live = (await import('../store/guard/liveDouble.setup')).liveOver(network)
+  return { convex: network, live: double.live }
+})
 vi.mock('../lib/auth', () => ({
   armConvexAuth: async () => true,
   authClient: {
@@ -76,6 +80,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount())
+  double.live?.forceProjectNav(null)
+  vi.useRealTimers()
   container.remove()
   document.body.style.removeProperty('--app-scale')
   Reflect.deleteProperty(document, 'visibilityState')
@@ -146,6 +152,7 @@ async function renderRoadmap(
     revealTask = null,
     actions = {},
     hideDone,
+    hideBacklog,
     unsent = null,
   }: {
     filters?: IssueFilters
@@ -153,10 +160,12 @@ async function renderRoadmap(
     revealTask?: RoadmapRequest | null
     actions?: Record<string, (...args: unknown[]) => void>
     hideDone?: boolean | null
+    hideBacklog?: boolean
     unsent?: UnsentScope | null
   } = {},
 ) {
   const { Roadmap } = await import('./Roadmap')
+  const { ViewFilters } = await import('../components/viewFilters')
   const { WorkspaceShell } = await import('../components/WorkspaceShell')
   const { UnsentScopeContext } = await import('../lib/leaveGuard')
   const appearance = await import('../lib/appearanceContext')
@@ -165,14 +174,24 @@ async function renderRoadmap(
   }) as Parameters<typeof Roadmap>[0]['actions']
   // the shell holds the toolbar row the Roadmap's toolbar portals into
   await board.renderView(root, (info) => (
-    <Appearance context={appearance} hide={hideDone}>
+    <Appearance context={appearance} hide={hideDone} hideBacklog={hideBacklog}>
       <WorkspaceShell header={null}>
         <UnsentScopeContext.Provider value={unsent}>
           <Roadmap
             info={info}
             filters={filters}
             actions={all}
-            filterControls={() => null}
+            filterControls={(phone) =>
+              phone && (
+                <ViewFilters
+                  info={info}
+                  filters={filters}
+                  setFilters={() => {}}
+                  hideSearch
+                  hide={['mine', 'stale', 'focus']}
+                />
+              )
+            }
             focusPlan={focusPlan}
             revealTask={revealTask}
             onFocusConsumed={consumedPlans}
@@ -1040,6 +1059,330 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     board.server.roadmap.hold = false
     await board.answer()
     expect(state()).toBe('ok')
+  })
+})
+
+describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
+  it('reloads the rows in both directions without changing which Done tasks show', async () => {
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        plan(snap)
+        snap.issues[0].status = 'backlog'
+        snap.issues[1].status = 'done'
+        snap.issues.push(taskRow(snap, 'one-2', 'todo', 3))
+      },
+      { scope: 'plan' },
+    )
+    await renderRoadmap(board)
+    expect(rows()).toEqual(['QN-3'])
+    expect(roadmapAsks(board).at(-1)).not.toHaveProperty('include_backlog')
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await renderRoadmap(board, { hideBacklog: false })
+    expect(state()).toBe('loading')
+    expect(rows()).toEqual([])
+    expect(roadmapAsks(board).at(-1)).toMatchObject({ include_backlog: true })
+    await board.answer()
+    expect(rows().sort()).toEqual(['QN-1', 'QN-3'])
+    expect(document.querySelector('[data-bar="QN-1"]')?.getAttribute('aria-label')).toContain(
+      ', Backlog',
+    )
+    await renderRoadmap(board, { hideBacklog: false, hideDone: false })
+    expect(rows().sort()).toEqual(['QN-1', 'QN-2', 'QN-3'])
+    await renderRoadmap(board, { hideDone: false })
+    expect(state()).toBe('loading')
+    expect(rows()).toEqual([])
+    await board.answer()
+    expect(rows().sort()).toEqual(['QN-2', 'QN-3'])
+  })
+
+  it('explains a hidden Backlog jump from Team sync without moving the window', async () => {
+    const board = await loadBoard(network, (snap) => {
+      plan(snap)
+      Object.assign(snap.issues[0], { status: 'backlog', start_week: week(30), end_week: week(31) })
+    })
+    const revealTask = {
+      ...planOne(board),
+      status: 'backlog',
+      done: false,
+      start: TODAY_WEEK + 30,
+      end: TODAY_WEEK + 31,
+    }
+    await renderRoadmap(board, { revealTask })
+    await flush()
+    expect(window.showToast).toHaveBeenCalledWith(
+      expect.stringContaining('turn off Hide Backlog in Roadmap'),
+      'info',
+    )
+    expect(board.P.loadUI().roadmapWin).toBeUndefined()
+    await renderRoadmap(board, { hideBacklog: false, revealTask: { ...revealTask, n: 2 } })
+    await flush()
+    expect(document.querySelector('[data-roadmap-revealed="QN-1"]')).not.toBeNull()
+  })
+
+  it('brings the starter bar of an undated Backlog task into a future window', async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push({ ...taskRow(snap, 'one-1', 'backlog', 1), assignee_id: undefined })
+    })
+    board.P.roadmapContext(true, false)
+    board.P.saveUINow({
+      roadmapWin: { start: { mode: 'weeks', value: 12 }, end: { mode: 'weeks', value: 18 } },
+    })
+    const focusPlan = { ...planOne(board), start: null, end: null, status: 'backlog' }
+    await renderRoadmap(board, { hideBacklog: false, focusPlan })
+    await flush()
+    expect(datesSent('one-1')).toEqual([{ start_week: week(0), end_week: week(1) }])
+    expect(document.querySelector('[data-bar="QN-1"]')).not.toBeNull()
+    expect(document.querySelector('[data-roadmap-edge="QN-1"]')).toBeNull()
+  })
+
+  it('shows a Viewer an undated Backlog task without starting a session or assigning dates', async () => {
+    const board = await loadBoard(network, (snap) => {
+      plan(snap)
+      snap.profiles[0].org_role = 'viewer'
+      snap.access.push({ project_id: 'plan', profile_id: snap.profiles[0].id, level: 'viewer' })
+      snap.issues[0] = taskRow(snap, 'one-1', 'backlog', 1)
+    })
+    board.P.roadmapContext(true, false)
+    const focusPlan = { ...planOne(board), start: null, end: null, status: 'backlog' }
+    const clearFilters = vi.fn()
+    await renderRoadmap(board, {
+      hideBacklog: false,
+      focusPlan,
+      filters: { ...ROW, priority: 'medium' },
+      actions: { clearFilters },
+    })
+    await flush()
+    expect(board.P.levelOn(focusPlan.project)).toBe('viewer')
+    expect(clearFilters).not.toHaveBeenCalled()
+    expect(datesSent('one-1')).toEqual([])
+    expect(planCard()).toBeNull()
+    expect(document.querySelector('[data-roadmap-revealed="QN-1"]')).not.toBeNull()
+  })
+
+  it('waits for a filtered-out Backlog task and shows it to a Viewer only during the highlight', async () => {
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        plan(snap)
+        snap.profiles[0].org_role = 'viewer'
+        snap.access.push({ project_id: 'plan', profile_id: snap.profiles[0].id, level: 'viewer' })
+        snap.issues[0] = taskRow(snap, 'one-1', 'backlog', 1)
+      },
+      { scope: 'plan' },
+    )
+    const filters = { ...ROW, priority: 'high' as const }
+    const clearFilters = vi.fn()
+    const options = { hideBacklog: false, filters, actions: { clearFilters } }
+    await renderRoadmap(board, options)
+    await flush()
+    expect(rows()).toEqual(['QN-2'])
+    const scroll = vi.fn()
+    Element.prototype.scrollTo = scroll
+    consumedPlans.mockClear()
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    const focusPlan = { ...planOne(board), start: null, end: null, status: 'backlog' }
+    await renderRoadmap(board, { ...options, focusPlan })
+    await flush()
+    expect(consumedPlans).not.toHaveBeenCalled()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    board.server.roadmap.hold = false
+    await board.answer()
+    await flush()
+    expect(document.querySelector('[data-roadmap-revealed="QN-1"]')).not.toBeNull()
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }))
+    expect(consumedPlans).toHaveBeenCalledWith(focusPlan.n)
+    expect(clearFilters).not.toHaveBeenCalled()
+    await act(async () => vi.advanceTimersByTime(REVEAL_MS))
+    await flush()
+    expect(rows()).toEqual(['QN-2'])
+    expect(datesSent('one-1')).toEqual([])
+  })
+
+  async function planWithViewerSibling(history: 'recording' | 'cleared' = 'recording') {
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        plan(snap)
+        const me = snap.profiles[0]
+        me.org_role = 'user'
+        for (const project of snap.projects.slice(1)) Reflect.deleteProperty(project, 'lead_id')
+        snap.access.push({ project_id: 'plan', profile_id: me.id, level: 'viewer' })
+        snap.issues[0].status = 'backlog'
+        Object.assign(snap.issues[1], { status: 'backlog', assignee_id: undefined })
+      },
+      { scope: 'plan' },
+    )
+    board.P.roadmapContext(true, false)
+    const { createUnsentScope } = await import('../lib/leaveGuard')
+    const unsent = createUnsentScope()
+    const options = { hideBacklog: false, filters: { ...ROW, priority: 'high' as const }, unsent }
+    network.mutation.mockImplementation((ref) => {
+      if (getFunctionName(ref) === 'roadmap:change') return Promise.resolve({ count: 1 })
+      if (getFunctionName(ref) === 'issues:update') return Promise.resolve()
+      return new Promise(() => {})
+    })
+    if (history === 'cleared') {
+      await renderRoadmap(board, { hideBacklog: false })
+      await flush()
+      await act(async () => {
+        await board.P.updateIssue('QN-1', { remaining: 3 })
+      })
+      board.snapshot.issues[0].remaining_hours = 3
+      await board.deliver()
+      await settle()
+      expect(board.P.roadmapUndo.disabled).toBe(true)
+    }
+    await renderRoadmap(board, { ...options, focusPlan: { ...planOne(board), status: 'backlog' } })
+    await flush()
+    expect(board.P.levelOn('two')).toBe('viewer')
+    await dragBar('QN-1', 1)
+    await settle()
+    Object.assign(board.snapshot.issues[0], { start_week: week(1), end_week: week(1) })
+    await board.deliver()
+    await settle()
+    expect(unsent.held()).toEqual(['planned dates for QN-1'])
+    const focusPlan = {
+      ...planOne(board, 2),
+      id: 'QN-2',
+      uuid: 'two-1',
+      key: 'QN-2',
+      project: 'two',
+      status: 'backlog',
+    }
+    return { board, options, focusPlan, unsent }
+  }
+
+  it('keeps the active plan during a read-only highlight until its task becomes hidden Done', async () => {
+    const { board, options, focusPlan, unsent } = await planWithViewerSibling()
+    await renderRoadmap(board, { ...options, focusPlan })
+    await board.answer()
+    await settle()
+    await flush()
+    expect(document.querySelector('[data-roadmap-revealed="QN-2"]')).not.toBeNull()
+    expect(rows().sort()).toEqual(['QN-1', 'QN-2'])
+    expect(planCard()?.textContent).toContain('Task one-1')
+    expect(unsent.held()).toEqual(['planned dates for QN-1'])
+    expect(datesSent('two-1')).toEqual([])
+    network.mutation.mockClear()
+    board.snapshot.issues[0].status = 'done'
+    await board.deliver()
+    await settle()
+    await flush()
+    expect(document.querySelector('[data-roadmap-revealed="QN-2"]')).not.toBeNull()
+    expect(rows()).toEqual(['QN-2'])
+    expect(planCard()).toBeNull()
+    expect(unsent.held()).toEqual([])
+    expect(datesSent('one-1')).toEqual([])
+    expect(window.showToast).toHaveBeenCalledWith(
+      'QN-1 is Done, and Done tasks are hidden on the Roadmap. Its dates stay as they were saved.',
+      'info',
+    )
+  })
+
+  async function discardAfterFailedHighlight(history: 'recording' | 'cleared') {
+    const { board, options, focusPlan, unsent } = await planWithViewerSibling(history)
+    const { closeOrAsk, currentQuestion, discardAndClose } = await import('../lib/discardQuestion')
+    board.server.roadmap.fail = new Error('down')
+    await renderRoadmap(board, { ...options, focusPlan })
+    await settle()
+    await flush()
+    expect(state()).toBe('error')
+    expect(rows()).toEqual([])
+    network.mutation.mockClear()
+    const leave = vi.fn()
+    await act(async () => void closeOrAsk([unsent], leave))
+    await settle()
+    await settle()
+    expect(leave).not.toHaveBeenCalled()
+    const ask = currentQuestion()
+    expect(ask?.what).toEqual(['planned dates for QN-1'])
+    if (!ask) throw new Error('Missing planning question')
+    await act(async () => discardAndClose(ask))
+    await settle()
+    expect(leave).toHaveBeenCalledOnce()
+    return board
+  }
+
+  it('offers Discard for saved dates when a read-only highlight fails to load', async () => {
+    await discardAfterFailedHighlight('recording')
+    expect(network.mutation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        operations: [
+          {
+            kind: 'task',
+            id: 'one-1',
+            patch: { start_week: week(0), end_week: week(1) },
+            expected: { start_week: week(1), end_week: week(1) },
+          },
+        ],
+      }),
+    )
+  })
+
+  it('restores saved dates on Discard after an edit cleared Undo and a highlight failed', async () => {
+    const board = await discardAfterFailedHighlight('cleared')
+    expect(network.mutation).toHaveBeenCalledWith(expect.anything(), {
+      org_id: board.snapshot.issues[0].org_id,
+      id: 'one-1',
+      patch: { start_week: week(0), end_week: week(1) },
+      expected: { start_week: week(1), end_week: week(1) },
+    })
+    expect(getFunctionName(network.mutation.mock.calls[0][0])).toBe('issues:update')
+  })
+
+  it('ends planning when access changes to Viewer before the first auto-fit', async () => {
+    const board = await loadBoard(network, (snap) => {
+      plan(snap)
+      snap.issues[0] = { ...taskRow(snap, 'one-1', 'backlog', 1), remaining_hours: 100 }
+    })
+    board.P.roadmapContext(true, false)
+    board.server.holdLoads = true
+    const focusPlan = { ...planOne(board), start: null, end: null, status: 'backlog' }
+    await renderRoadmap(board, { hideBacklog: false, focusPlan })
+    await flush()
+    expect(planCard()?.textContent).toContain('Loading…')
+    const starter = { start_week: week(0), end_week: week(1) }
+    expect(datesSent('one-1')).toEqual([starter])
+    Object.assign(board.snapshot.issues[0], starter)
+    const me = board.snapshot.profiles[0]
+    me.org_role = 'viewer'
+    board.snapshot.access.push({ project_id: 'plan', profile_id: me.id, level: 'viewer' })
+    board.server.holdLoads = false
+    await board.deliver()
+    await settle()
+    await flush()
+    expect(board.P.levelOn(focusPlan.project)).toBe('viewer')
+    expect(planCard()).toBeNull()
+    expect(datesSent('one-1')).toEqual([starter])
+    expect(window.showToast).toHaveBeenCalledWith(
+      'You now have Viewer access to QN-1. Planning ended and its dates stay as they were saved.',
+      'info',
+    )
+  })
+
+  it('plans and drags a visible Backlog task, then ends planning without another write when hidden', async () => {
+    const board = await loadBoard(network, (snap) => {
+      plan(snap)
+      Object.assign(snap.issues[0], { status: 'backlog', assignee_id: undefined })
+    })
+    board.P.roadmapContext(true, false)
+    const focusPlan = { ...planOne(board), status: 'backlog' }
+    await renderRoadmap(board, { hideBacklog: false, focusPlan })
+    await flush()
+    expect(planCard()?.textContent).toContain('Task one-1')
+    network.mutation.mockClear()
+    await dragBar('QN-1', 1)
+    expect(datesSent('one-1')).toEqual([{ start_week: week(1), end_week: week(2) }])
+    await renderRoadmap(board)
+    expect(planCard()).toBeNull()
+    expect(rows()).not.toContain('QN-1')
+    expect(datesSent('one-1')).toHaveLength(1)
+    expect(window.showToast).toHaveBeenCalledWith(
+      'QN-1 is in Backlog, and Backlog tasks are hidden on the Roadmap. Its dates stay as they were saved.',
+      'info',
+    )
   })
 })
 
@@ -2422,6 +2765,32 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     expect(datesSent('one-1')).toEqual(saved)
   })
 
+  it('restores a saved move on Cancel while project access reloads', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    await renderRoadmap(board, { focusPlan: planOne(board) })
+    await flush()
+    await dragBar('QN-1', 1)
+    expect(datesSent('one-1')).toEqual([{ start_week: week(1) }])
+    Object.assign(board.snapshot.issues[0], { start_week: week(1) })
+    await board.deliver()
+    await settle()
+    await act(async () => double.live?.forceProjectNav({ byIdsLoading: true }))
+    for (const value of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    }
+    expect(board.P.projectState(board.snapshot.projects[0].id)).toBe('loading')
+    network.mutation.mockClear()
+    const cancel = [...(planCard()?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Cancel',
+    )
+    await act(async () => cancel?.click())
+    await settle()
+    expect(planCard()).toBeNull()
+    expect(datesSent('one-1')).toEqual([{ start_week: week(0) }])
+  })
+
   it('says so when Cancel cannot restore the dates from before the changes', async () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     board.P.roadmapContext(true, false)
@@ -2574,13 +2943,35 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     ])
   })
 
+  it('keeps focus on Priority as a phone filter brings the Roadmap under the limit', async () => {
+    const board = await loadBoard(network, plan, { scope: 'mine' })
+    board.server.roadmap.force = ['over_ceiling']
+    const filters = { ...ROW, mine: true }
+    await renderRoadmap(board, { filters })
+    const summary = document.querySelector<HTMLElement>('.mobile-roadmap-tools summary')!
+    await act(async () => summary.click())
+    const priority = document.querySelector<HTMLButtonElement>('[data-filter-prio-menu]')!
+    priority.focus()
+    expect(document.activeElement).toBe(priority)
+    board.server.roadmap.force = []
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await renderRoadmap(board, { filters: { ...filters, priority: 'high' } })
+    expect(state()).toBe('loading')
+    expect(document.activeElement).toBe(priority)
+    await board.answer()
+    await flush()
+    expect(state()).toBe('ok')
+    expect(document.activeElement).toBe(priority)
+    expect(priority.textContent).toContain('High')
+    expect(document.querySelector('[data-roadmap-row="QN-2"]')?.textContent).toContain('Task two-1')
+  })
+
   it("lists the answer's tasks with Planned and Unplanned, says why past the ceiling, and turns to the same timeline", async () => {
     const board = await loadBoard(
       network,
       (snap) => {
         plan(snap)
-        // an unplanned task of the person's
-        snap.issues.push(taskRow(snap, 'one-2', 'todo', 3))
+        snap.issues.push(taskRow(snap, 'one-2', 'backlog', 3))
       },
       { scope: 'mine' },
     )
@@ -2593,6 +2984,8 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
       [...document.querySelectorAll<HTMLElement>('.mobile-roadmap-task-list [data-roadmap-row]')]
         .map((el) => el.dataset.roadmapRow)
         .sort()
+    expect(agenda()).toEqual(['QN-1', 'QN-2'])
+    await renderRoadmap(board, { filters: { ...ROW, mine: true }, hideBacklog: false })
     expect(agenda()).toEqual(['QN-1', 'QN-2', 'QN-3'])
     const show = async (value: string) => {
       const select = document.querySelector<HTMLSelectElement>('#mobile-roadmap-task-state')
@@ -2621,6 +3014,9 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.querySelector('[data-empty-state]')?.textContent).toContain(
       'Narrow your filters, such as Priority, or open a project.',
     )
+    const filters = document.querySelector<HTMLElement>('.mobile-roadmap-tools summary')
+    await act(async () => filters?.click())
+    expect(document.querySelector('details[open] [data-filter-prio-menu]')).not.toBeNull()
     // the landscape timeline over the same answer
     board.server.roadmap.force = []
     await board.answer()

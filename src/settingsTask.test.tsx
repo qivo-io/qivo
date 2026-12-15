@@ -13,6 +13,8 @@ import {
   isProjectNavRead,
   queryProjectNav,
 } from './store/projectNavStandIn.setup'
+import { answerRoadmap } from './store/roadmapStandIn.setup'
+import { Appearance } from './views/appearanceStandIn.setup'
 
 /* The task window a Settings › Archived tasks row opens, over Settings,
    in the whole App on the real store. The server holds two archived tasks
@@ -92,7 +94,7 @@ function readAnswer(ref: string): unknown {
 /** Boots App on the workspace with the project the person leads, its
     sub-project Firmware and two archived tasks there, and goes to
     Archived tasks. */
-async function boot() {
+async function boot(hideBacklog = true) {
   vi.resetModules()
   snap = plannerFixture()
   ORG = snap.orgs[0].id
@@ -129,6 +131,8 @@ async function boot() {
       setTimeout(() => next(readAnswer(args.ref)), 0)
     } else if (isProjectNavRead(name)) answerProjectNav(snap, name, args, next, fail)
     else if (name === 'tasks:board') next(boardStandIn(snap, args as BoardArgs))
+    else if (name === 'tasks:roadmap' || name === 'tasks:roadmapDependencies')
+      next(answerRoadmap(snap, name, args))
     return () => {}
   })
   network.query.mockImplementation(async (ref, args) => {
@@ -165,12 +169,15 @@ async function boot() {
   const { syncStatus } = await import('./lib/syncStatus')
   syncStatus.setSocket({ connected: true, everConnected: true })
   const { default: App } = await import('./App')
+  const appearance = await import('./lib/appearanceContext')
   // the question about unsent text, which main.tsx mounts beside App
   const { DiscardPrompt } = await import('./components/DiscardPrompt')
   await act(async () =>
     root.render(
       <TooltipProvider>
-        <App />
+        <Appearance context={appearance} hideBacklog={hideBacklog}>
+          <App />
+        </Appearance>
         <DiscardPrompt />
       </TooltipProvider>,
     ),
@@ -354,9 +361,8 @@ describe('an Archived tasks row', { timeout: 30_000 }, () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
-  it('keeps Settings and the window where Plan on roadmap only says why', async () => {
-    const { address } = await boot()
-    // the task comes back in Backlog, which the roadmap does not plan
+  async function planRestoredBacklog(hideBacklog: boolean) {
+    const { address } = await boot(hideBacklog)
     archive = archive.map((t) => (t.id === 'arch-42' ? { ...t, status: 'backlog' as const } : t))
     await click(find('[data-archive-open="arch-42"]'))
     const dialog = await waitFor(archivedWindow, 'the archived task window')
@@ -375,19 +381,28 @@ describe('an Archived tasks row', { timeout: 30_000 }, () => {
       'Plan on roadmap in the restored task',
     )
     await click(plan)
-    await waitFor(
-      () =>
-        document.body.textContent?.includes(
-          'Move this task out of Backlog before planning it on the roadmap',
-        )
-          ? true
-          : null,
-      'the Backlog toast',
+    return address
+  }
+
+  it('keeps Settings and the window open and explains how to show a hidden Backlog task', async () => {
+    const address = await planRestoredBacklog(true)
+    expect(document.body.textContent).toContain(
+      'turn off Hide Backlog in Roadmap in Settings → Your preferences → Appearance',
     )
     // the toast shows over Settings, and nothing closed
     expect(document.querySelector('[data-settings-page="projects-archived-tasks"]')).not.toBeNull()
     expect(document.querySelector('[role="dialog"] [data-plan-on-roadmap]')).not.toBeNull()
     expect(location.pathname).toBe(address)
+  })
+
+  it('leaves Settings to plan a restored Backlog task when Backlog is visible', async () => {
+    const address = await planRestoredBacklog(false)
+    expect(location.pathname).not.toBe(address)
+    const card = await waitFor(
+      () => document.querySelector('[data-plan-card="QN-42"]'),
+      'the planning card',
+    )
+    expect(card.textContent).toContain('Measure the drift')
   })
 
   it('asks before a close of the window throws away a comment typed in it', async () => {

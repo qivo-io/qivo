@@ -27,12 +27,12 @@
      selection, the window on screen and the filter row, so an edit or a
      pan hides a bar at once. That only narrows. A task shaped from a row has
      no text or labels, so the text filter is the answer's alone. The
-     planning session's task skips the filter row alone, as the server keeps
-     it (`planned`). A task the person's own pending writes changed shows as
+     requested task and any active plan skip only the filters, as on the
+     server (`planned`). A task the person's own pending writes changed shows as
      the rows on screen say, both ways (P.ownPaintedTasks).
    - An answer counts only for the arguments it was sent with. While the
      answer for a new window or planned task is on its way, the Roadmap
-     keeps the last answer for the same scope and filter row on screen,
+     keeps the last answer for the same scope, Backlog setting and filter row on screen,
      marked refreshing, and so it does while typing only narrows the text
      filter, narrowed by its own text check (roadmapArgs.ts keepsRoadmap).
      A page shown again keeps the rows its read kept, marked refreshing.
@@ -45,12 +45,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { LIMITS } from '../../../convex/lib/limits'
-import type {
-  AutoMoveInputs,
-  DependencyAnswer,
-  PlannedTask,
-  RoadmapAnswer,
-} from '../../../convex/lib/roadmap'
+import type { AutoMoveInputs, DependencyAnswer, RoadmapAnswer } from '../../../convex/lib/roadmap'
 import { limitSentence } from '../../lib/fieldLimits'
 import { type GroupSpan, groupSpan, isIssueGroup } from '../../lib/issueGroups'
 import { isRoadmapTaskVisible } from '../../lib/roadmapVisibility'
@@ -68,7 +63,7 @@ import {
 import { type ScopeGroup, scopeGroups } from '../../store/scopeGroups'
 import { before, shownText, useStall } from '../board/useBoardView'
 import { useViewsNews } from '../useViewsNews'
-import { keepsRoadmap, textChanged, useRoadmapRequest } from './roadmapArgs'
+import { keepsRoadmap, type RoadmapPlan, textChanged, useRoadmapRequest } from './roadmapArgs'
 
 /** Where the Roadmap stands, as its root's data-roadmap-state names it. */
 export type RoadmapState =
@@ -218,16 +213,17 @@ function familyOver(byId: Readonly<Record<string, IssueVM>>): RoadmapFamily {
 
 /** What the Roadmap of `info` shows in the weeks `w0` to `w1` with the
     filter row `filters` as it applies them on screen (App's roadmapFilters,
-    the phone's without a text filter), where `planned` names the task its
-    planning session plans, which skips the filter row alone. */
+    the phone's without a text filter), where `planned` names the tasks
+    that skip the filters alone. */
 export function useRoadmapView(
   info: ScopeInfo,
   filters: IssueFilters,
   w0: number,
   w1: number,
-  planned: PlannedTask | null,
+  planned: RoadmapPlan | null,
+  includeBacklog: boolean,
 ): RoadmapView {
-  const { want, send } = useRoadmapRequest(info, filters, { w0, w1 }, planned)
+  const { want, send } = useRoadmapRequest(info, filters, { w0, w1 }, planned, includeBacklog)
   const asks = send.kind === 'ask' ? send : null
   const { read, deps: depsRead, retry } = useRoadmapReads(asks?.key ?? null, asks?.deps ?? null)
   const wantKey = want.kind === 'ask' ? want.key : null
@@ -237,8 +233,6 @@ export function useRoadmapView(
   const current = mine && read.current ? read : null
   const kept = mine && !read.current && read.value?.state === 'ok' ? read.value : null
   const answer = current?.value ?? null
-  // the last answer for the same scope and filter row while the one for a
-  // new window, planned task or narrower text is on its way
   const lastKey = read.key
   const carried =
     !mine &&
@@ -290,18 +284,19 @@ export function useRoadmapView(
   // the text filter is the answer's for every task: the server
   // matched the whole text, label and assignee names included, which the
   // store cannot read, so the store's filters take no text
+  const keptByPlan = (it: IssueVM) => planned?.id === it.uuid || planned?.active?.id === it.uuid
   const passes = (it: IssueVM) =>
     (selection === null || selection.has(it.project)) &&
     (!info.only || info.only(it)) &&
-    isRoadmapTaskVisible(it, P.isDone(it), w0, w1) &&
-    (planned?.id === it.uuid || P.passesFilters(it, { ...filters, search: '' }))
+    isRoadmapTaskVisible(it, P.isDone(it), w0, w1, includeBacklog) &&
+    (keptByPlan(it) || P.passesFilters(it, { ...filters, search: '' }))
   // the Roadmap's own text check of a kept answer while typing narrows it,
   // over the fields a row sends; a task whose assignee's name has not
   // loaded may match by it, so it stays until the answer for the text
   // decides
   const textOk = (it: IssueVM) =>
     !narrowing ||
-    planned?.id === it.uuid ||
+    keptByPlan(it) ||
     matchesAllWords(shownText(it.key, it, P.isGroup(it), it.assignee), filters.search) ||
     nameUnknown(P.person(it.assignee, it.org))
 

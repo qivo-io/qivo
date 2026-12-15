@@ -26,7 +26,6 @@ import { announce } from '../lib/announce'
 import { useAppearance, usePreview } from '../lib/appearanceContext'
 import { assertDemoFileSize, DEMO_FILE_MIB } from '../lib/demoMode'
 import { useUnsaved } from '../lib/leaveGuard'
-import { hidesDone } from '../lib/roadmapVisibility'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { type AppearancePreferences, P } from '../store/planner'
 import { Toggle } from './settings/controls'
@@ -232,7 +231,10 @@ function PrivatePreview({ image }: { image: NonNullable<AppearancePreferences['c
   )
 }
 
-type AppearanceSwitches = Pick<AppearancePreferences, 'roadmap_hide_done' | 'collapse_code_blocks'>
+type AppearanceSwitches = Pick<
+  AppearancePreferences,
+  'roadmap_hide_backlog' | 'roadmap_hide_done' | 'collapse_code_blocks'
+>
 
 export function AppearanceSettings() {
   const id = useId()
@@ -315,7 +317,8 @@ export function AppearanceSettings() {
     setBusy(true)
     setPending({ [choice]: value })
     try {
-      if (choice === 'roadmap_hide_done') await P.setRoadmapHideDone(value)
+      if (choice === 'roadmap_hide_backlog') await P.setRoadmapHideBacklog(value)
+      else if (choice === 'roadmap_hide_done') await P.setRoadmapHideDone(value)
       else await P.setCollapseCodeBlocks(value)
       window.showToast?.('Appearance saved.')
     } catch {
@@ -328,14 +331,14 @@ export function AppearanceSettings() {
     }
   }
   const preferenceSwitch = (choice: keyof AppearanceSwitches, label: string, hint: string) => {
-    const roadmap = choice === 'roadmap_hide_done'
-    const on =
-      pending[choice] ??
-      (roadmap ? hidesDone(preferences) : (preferences?.collapse_code_blocks ?? true))
+    const on = pending[choice] ?? preferences?.[choice] ?? true
+    const saving = pending[choice] !== undefined
+    const state = on ? 'on' : 'off'
     const controlId = `${id}-${choice}`
     return (
       <div
-        data-appearance-hide-done={roadmap ? (on ? 'on' : 'off') : undefined}
+        data-appearance-hide-backlog={choice === 'roadmap_hide_backlog' ? state : undefined}
+        data-appearance-hide-done={choice === 'roadmap_hide_done' ? state : undefined}
         className="flex items-center justify-between gap-6"
       >
         <div className="min-w-0">
@@ -351,7 +354,8 @@ export function AppearanceSettings() {
           aria-label={label}
           aria-describedby={`${controlId}-hint`}
           on={on}
-          disabled={busy || stale}
+          disabled={stale || (busy && !saving)}
+          saving={saving}
           onClick={() => void toggle(choice, !on)}
         />
       </div>
@@ -532,11 +536,18 @@ export function AppearanceSettings() {
             </div>
           </SettingsGroup>
           <SettingsGroup legend="Roadmap">
-            {preferenceSwitch(
-              'roadmap_hide_done',
-              'Hide Done in Roadmap',
-              'Done tasks take no row on the Roadmap.',
-            )}
+            <div className="space-y-4">
+              {preferenceSwitch(
+                'roadmap_hide_backlog',
+                'Hide Backlog in Roadmap',
+                'Backlog tasks take no row on the Roadmap.',
+              )}
+              {preferenceSwitch(
+                'roadmap_hide_done',
+                'Hide Done in Roadmap',
+                'Done tasks take no row on the Roadmap.',
+              )}
+            </div>
           </SettingsGroup>
           <SettingsGroup legend="Descriptions and comments">
             {preferenceSwitch(

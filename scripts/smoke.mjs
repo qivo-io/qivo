@@ -1797,7 +1797,9 @@ try {
       `Roadmap task scrolling overlaps or moves its header: ${JSON.stringify(roadmapScroll)}`,
     )
   log('A: Roadmap scrolls below its fixed, width-aligned task and week header')
-  const roadmapEdges = await pageA.locator('.roadmap-view').evaluate((view) => {
+  const roadmapEdges = await pageA.locator('.roadmap-view').evaluate(async (view) => {
+    const { convex } = await import('/src/lib/convex.ts')
+    const { roadmap_hide_backlog } = await convex.query('appearance:get', {})
     const errors = []
     const near = (a, b) => Math.abs(a - b) <= 1
     const cells = [...view.querySelectorAll('[data-roadmap-header] [data-wkcell]')]
@@ -1845,7 +1847,7 @@ try {
       const done = task && p.isDone(task)
       if (
         task &&
-        ((!p.isGroup(task) && task.status === 'backlog') ||
+        ((roadmap_hide_backlog !== false && !p.isGroup(task) && task.status === 'backlog') ||
           (done && (task.start == null || task.end == null || task.end < w0 || task.start > w1)))
       )
         errors.push(`${task.title}: task status and planned period exclude it from this roadmap`)

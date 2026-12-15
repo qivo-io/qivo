@@ -30,11 +30,9 @@ import type {
   AutoMoveInputs,
   DependencyAnswer,
   DependencyRow,
-  PlannedTask,
   RoadmapAnswer,
-  RoadmapFilters,
+  RoadmapArgs,
   RoadmapScope,
-  RoadmapWindow,
 } from '../../convex/lib/roadmap'
 import { isRoadmapTaskVisible } from '../../convex/lib/roadmapVisibility'
 import { allWordsMatcher, taskSearchText } from '../../convex/lib/search'
@@ -44,13 +42,7 @@ import { groupProgress, isIssueDone } from '../lib/issueGroups'
 import { ACCESS_UNCHECKED_MESSAGE, spanOf } from './boardStandIn.setup'
 import type { Whole } from './guard/liveDouble.setup'
 
-/** The arguments tasks.roadmap takes. */
-export type RoadmapArgs = {
-  scope: RoadmapScope
-  filters: RoadmapFilters
-  window: RoadmapWindow
-  planned_task?: PlannedTask
-}
+export type { RoadmapArgs }
 
 /** The arguments tasks.roadmapDependencies takes. */
 export type DependencyArgs = { scope: RoadmapScope }
@@ -207,9 +199,10 @@ function rowOf(t: Task, tasks: ReturnType<typeof tasksOf>, shown: (id: string) =
  */
 export function roadmapStandIn(
   workspace: Snapshot,
-  { scope, filters: f, window: win, planned_task: planned }: RoadmapArgs,
+  args: RoadmapArgs,
   { sees, force = [], ceiling = ROADMAP_TASKS }: RoadmapStandInOptions = {},
 ): RoadmapAnswer {
+  const { scope, filters: f, window: win, planned_task: planned } = args
   const forced = new Set(force)
   const tasks = tasksOf(workspace, sees)
   const subProjects = selectionOf(workspace, scope, tasks)
@@ -249,6 +242,7 @@ export function roadmapStandIn(
       t.status === 'done',
       0,
       last,
+      args.include_backlog,
     )
   }
 
@@ -284,13 +278,11 @@ export function roadmapStandIn(
       return false
     return true
   }
-  // the planning session's task skips the filter row alone, where it is in
-  // the sub-project the caller names and the selection
   const kept = (t: Task) =>
-    planned !== undefined &&
-    t.id === planned.id &&
-    t.project_id === planned.project_id &&
-    (scope.kind === 'mine' || subProjects.some((p) => p.id === planned.project_id))
+    [planned, args.active_plan].some(
+      (task) => task && t.id === task.id && t.project_id === task.project_id,
+    ) &&
+    (scope.kind === 'mine' || subProjects.some((p) => p.id === t.project_id))
   const rows = selected.filter((t) => (passes(t) || kept(t)) && visible(t)).sort(byNumber)
   if (rows.length > ceiling) return { state: 'over_ceiling', ceiling, ...projects }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoMoves, type ScheduleTask, solvablePairs } from './schedule'
+import { autoMoves, autoMoveTitle, type ScheduleTask, solvablePairs } from './schedule'
 
 const pair = (blocker: string, blocked: string) => ({ blocker, blocked })
 
@@ -155,6 +155,9 @@ describe('autoMoves', () => {
       const fixed = task('fixed', 2, 4, { status })
       const after = task('after', 3, 5)
       blocks(a, fixed)
+      const moves = solve([a, fixed])
+      expect(moves).toEqual([])
+      expect(autoMoveTitle(moves.length)).toBe('No blocked tasks can be moved automatically')
       blocks(fixed, after)
       // the fixed task keeps its dates and its conflict; what follows it moves
       expect(solve([a, fixed, after])).toEqual([{ id: 'after', start: 5, end: 7 }])

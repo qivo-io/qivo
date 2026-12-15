@@ -662,6 +662,7 @@ export default defineSchema({
     mode: v.union(vAppearanceMode, v.literal('blue'), v.literal('image')),
     image_source: vImageSource,
     custom_image_id: v.optional(v.string()),
+    roadmap_hide_backlog: v.optional(v.boolean()),
     // Hide Done in Roadmap; absent reads as on (model/appearance.ts)
     roadmap_hide_done: v.optional(v.boolean()),
     inbox_filters: v.optional(vInboxFilters),

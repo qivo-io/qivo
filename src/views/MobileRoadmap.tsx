@@ -43,6 +43,7 @@ type MobileRoadmapProps = {
       hidden Done tasks offers it */
   filtered?: boolean
   filterControls: React.ReactNode
+  overLimit?: boolean
   actions: { [name: string]: (...args: unknown[]) => void; newIssue?: (init: NewTaskInit) => void }
   onTimeline: () => void
   onAutoCorrect: () => void
@@ -162,6 +163,7 @@ export function MobileRoadmap({
   settled = true,
   filtered = false,
   filterControls,
+  overLimit = false,
   actions,
   onTimeline,
   onAutoCorrect,
@@ -350,10 +352,19 @@ export function MobileRoadmap({
       )}
     </section>
   )
+  const filters = (
+    <details key="filters" className="mobile-roadmap-tools">
+      <summary onClick={overLimit ? () => onSectionChange('tasks') : undefined}>
+        <Icon name="filter" size={16} /> Filters
+      </summary>
+      <div className="mobile-roadmap-filter-controls">{filterControls}</div>
+    </details>
+  )
   if (empty)
     return (
       <div ref={scroller} data-scroll data-screen-label="Roadmap" className="mobile-roadmap-agenda">
         {toolbar}
+        {(overLimit || section === 'tasks') && <section key="tasks">{filters}</section>}
         {empty}
         {ms.stands
           ? milestoneSection
@@ -404,17 +415,12 @@ export function MobileRoadmap({
       {section === 'milestones' ? (
         milestoneSection
       ) : (
-        <section className="mobile-roadmap-section">
+        <section key="tasks" className="mobile-roadmap-section">
           <h2>Task schedule</h2>
           <p className="mobile-roadmap-note">
             Open a task to edit its dates, remaining hours or linked tasks.
           </p>
-          <details className="mobile-roadmap-tools">
-            <summary>
-              <Icon name="filter" size={16} /> Filters
-            </summary>
-            <div className="mobile-roadmap-filter-controls">{filterControls}</div>
-          </details>
+          {filters}
           <div className="mobile-roadmap-task-filter">
             <label htmlFor="mobile-roadmap-task-state">Show</label>
             <NativeSelect

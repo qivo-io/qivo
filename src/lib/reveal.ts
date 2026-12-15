@@ -14,13 +14,15 @@ export const REVEAL_MS = 2400
     task, its uuid, sub-project and weeks, so the Roadmap pans to it and
     finds it in its answer before it shows it. `done` says whether the
     source showed the task Done, as P.isDone judges it, so the Roadmap can
-    say at once that Hide Done in Roadmap hides it. */
+    say at once that Hide Done in Roadmap hides it. Only a task without
+    subtasks supplies its own status, since a group's status is dormant. */
 export type RevealRequest = {
   id: string
   n: number
   atOnce?: boolean
   key?: string
   done?: boolean
+  status?: string
 } & Partial<TaskPlace>
 
 /** Where a task is, as a view that sends it to the Roadmap knows it: its

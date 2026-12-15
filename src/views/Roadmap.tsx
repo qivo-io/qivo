@@ -31,9 +31,11 @@ import { focusAround } from '@/lib/focusWhenGone'
 import { UnsentScopeContext } from '@/lib/leaveGuard'
 import { REVEAL_MS } from '@/lib/reveal'
 import {
+  BACKLOG_HIDDEN,
   DONE_WITHOUT_DATES,
   doneWithoutDates,
   hideDoneSetting,
+  hidesBacklog,
   isRoadmapTaskVisible,
   TURN_OFF_HIDE_DONE,
   withoutDone,
@@ -87,6 +89,7 @@ import {
 import { GRID_X, GUTTER_W, HEAD_STICK, LABEL_W, ROW_H, SUB_STICK } from './roadmap/layout'
 import { PlanCard, type PlanSession } from './roadmap/PlanCard'
 import { DoneHiddenNote, RoadmapNote } from './roadmap/RoadmapNote'
+import type { RoadmapPlan } from './roadmap/roadmapArgs'
 import { type MarkerState, markerLine, markerProjects } from './roadmap/roadmapMilestones'
 import { createRowObserver } from './roadmap/rowObserver'
 import { FlagBand, MilestoneFlag, type RevealEdge } from './roadmap/TimelineMarks'
@@ -106,11 +109,20 @@ import '../styles/mobile-views.css'
 import './Roadmap.css'
 
 type DateSpan = ReturnType<typeof captureWeekDates>
-/** A pair of dates a planning session gave its task, as its datesKey. */
-type SentDates = { key: string }
-const NO_DATES: readonly SentDates[] = []
+const NO_DATES: readonly DateSpan[] = []
 const datesKey = (span: DateSpan) => `${span.start}|${span.end}`
 const sameDates = (a: DateSpan, b: DateSpan) => a.start === b.start && a.end === b.end
+const sessionGave = (dates: readonly DateSpan[], span: DateSpan) =>
+  dates.some((sent) => sameDates(sent, span))
+
+/* A failed highlight can release the only row for an open session.
+   Keep its leave question and let the server check the last dates sent
+   if the person discards before the row returns. */
+function restorableDates(s: PlanSession, task: IssueVM | undefined, dates: readonly DateSpan[]) {
+  if (task && isIssueGroup(task)) return null
+  const now = task ? task.planDates : dates.at(-1)
+  return now && !sameDates(now, s.orig) && sessionGave(dates, now) ? now : null
+}
 
 /** The facts a track shows under a heading while the project cache has
     not answered for its project (store/scopeGroups.ts): it says it is
@@ -154,9 +166,9 @@ const PANEL_GAP = 8
     roadmap (focusPlan) or Team sync's jump (revealTask): its handle, a
     nonce, the key a sentence names it by, and what its source knows of it,
     its uuid, sub-project and weeks, so the Roadmap pans to it and asks the
-    server to keep it before it looks it up, for a plan request its status,
-    so a Done task without dates hears why it cannot be planned, and for a
-    reveal whether it is Done (lib/reveal.ts RevealRequest). */
+    server to keep it before it looks it up. A task without subtasks can
+    send its status, and a reveal can say whether the task counts as Done
+    (lib/reveal.ts RevealRequest). */
 export type RoadmapRequest = {
   id: string
   n: number
@@ -339,9 +351,8 @@ function Roadmap({
      answer on screen holds their task or says it cannot (`pending`), one
      of each kind, and the ones it resolved, which the effect below acts on
      once each (`resolved`). The task a plan request names goes with the
-     Roadmap's read from the request on (`planAsk`), in place of an open
-     session's, so the answer it waits for keeps the task past the filter
-     row, until the request resolves. */
+     Roadmap's read from the request on (`planAsk`), so the answer it
+     waits for keeps the task past the filters until the request resolves. */
   type Requests<T> = { plan: T | null; reveal: T | null }
   const [pending, setPendingState] = useStateR<Requests<PendingRequest>>(NO_REQUESTS)
   /* The requests as the latest change left them. A request taken in the
@@ -357,6 +368,11 @@ function Roadmap({
     useStateR<Requests<{ req: PendingRequest; id: string }>>(NO_REQUESTS)
   const acted = useRefR<Set<number>>(new Set())
   const [planAsk, setPlanAsk] = useStateR<PlannedTask | null>(null)
+  const [revealed, setRevealed] = useStateR<{
+    id: string
+    n: number
+    planned: PlannedTask | null
+  } | null>(null)
   /* The planning session's task and the answers to its date changes, so
      Confirm says it was planned only once every change saved. */
   const plannedWrites = useRefR<{ id: string; writes: Promise<boolean>[] } | null>(null)
@@ -384,12 +400,10 @@ function Roadmap({
      since a week's index changes when the current week does. */
   const [sessionDates, setSessionDatesState] = useStateR(NO_DATES)
   const sessionDatesRef = useRefR(sessionDates)
-  const setSessionDates = (dates: readonly SentDates[]) => {
+  const setSessionDates = (dates: readonly DateSpan[]) => {
     sessionDatesRef.current = dates
     setSessionDatesState(dates)
   }
-  const sessionGave = (dates: readonly SentDates[], span: DateSpan) =>
-    dates.some((sent) => sent.key === datesKey(span))
   /* Keeps the answer and the dates of a date write when it is of the
      session's task. */
   const noteSessionSend = (
@@ -399,7 +413,7 @@ function Roadmap({
   ) => {
     if (plannedWrites.current?.id !== id) return
     plannedWrites.current.writes.push(saved)
-    const sent: SentDates = { key: datesKey(captureWeekDates(patch)) }
+    const sent = captureWeekDates(patch)
     setSessionDates([...sessionDatesRef.current, sent])
     void saved.then((accepted) => {
       const all = sessionDatesRef.current
@@ -426,6 +440,7 @@ function Roadmap({
       setPending(NO_REQUESTS)
       setResolved(NO_REQUESTS)
       setPlanAsk(null)
+      setRevealed(null)
     },
     [],
   )
@@ -475,23 +490,28 @@ function Roadmap({
   const NW = w1 - w0 + 1
   /* What the Roadmap shows, from the server's answer for the selection, the
      filter row and this window. Planning can bypass the toolbar filters,
-     but never the roadmap's status rule. The task a plan request names, or
-     else the session's task, goes with the read (`planned`), by its current
-     sub-project, and skips the filters on screen too. A request taken while
-     a session is open sends its own task, so the answer it waits for holds
-     it, and the session it replaces ends once the new one starts. */
+     but never the roadmap's status rule. A read-only highlight does not
+     replace the current session, whose row also holds its leave prompt. */
   const sessionModel = session
     ? (P.anyTask(session.issueId) ?? P.viewTask(ROADMAP_SLOT, session.uuid))
     : undefined
-  const planned: PlannedTask | null =
-    planAsk ??
-    (session ? { id: session.uuid, project_id: sessionModel?.project ?? session.project } : null)
-  /* Hide Done in Roadmap, null until the account's appearance answered.
-     Meanwhile an answer with tasks shows as loading and the requests wait,
-     so neither a row, the note that Done tasks are hidden nor a request
-     follows the setting before the Roadmap knows it. */
-  const hideDone = hideDoneSetting(useAppearance())
-  const answered = useRoadmapView(info, filters, w0, w1, planned)
+  const active = session
+    ? { id: session.uuid, project_id: sessionModel?.project ?? session.project }
+    : null
+  const requested = planAsk ?? revealed?.planned
+  const planned: RoadmapPlan | null =
+    requested &&
+    active &&
+    active.id !== requested.id &&
+    (revealed?.planned || !P.canWrite(requested.project_id))
+      ? { ...requested, active }
+      : (requested ?? active)
+  /* Both switches arrive together. Until then the read uses the default
+     without Backlog and neither its rows nor a plan request can act. */
+  const appearance = useAppearance()
+  const hideDone = hideDoneSetting(appearance)
+  const hideBacklog = hidesBacklog(appearance.preferences)
+  const answered = useRoadmapView(info, filters, w0, w1, planned, !hideBacklog)
   const view: RoadmapView =
     hideDone === null && (answered.state === 'ok' || answered.state === 'refreshing')
       ? {
@@ -531,18 +551,31 @@ function Roadmap({
   // for the callbacks that keep one identity across renders
   const taskOfRef = useRefR(taskOf)
   taskOfRef.current = taskOf
-  const planningBacklog = !!session && sessionModel?.status === 'backlog'
   // a task that gains a subtask mid-session takes its dates from it from then
   // on, so there is nothing left to plan
   const planningGroup = !!sessionModel && isIssueGroup(sessionModel)
+  const planningHiddenBacklog = hideBacklog && !planningGroup && sessionModel?.status === 'backlog'
+  const planningReadOnly = !!sessionModel && P.levelOn(sessionModel.project) === 'viewer'
   useEffectR(() => {
-    if (!sessionRef.current) return
-    if (P.roadmapUndo.disabled || planningBacklog || planningGroup) {
+    const s = sessionRef.current
+    if (!s) return
+    if (P.roadmapUndo.disabled || planningHiddenBacklog || planningGroup || planningReadOnly) {
       sessionRef.current = null
+      plannedWrites.current = null
       setSession(null)
       closePlannedQuestion('')
+      if (planningHiddenBacklog)
+        window.showToast?.(
+          `${s.key} is in Backlog, and Backlog tasks are hidden on the Roadmap. Its dates stay as they were saved.`,
+          'info',
+        )
+      else if (planningReadOnly)
+        window.showToast?.(
+          `You now have Viewer access to ${s.key}. Planning ended and its dates stay as they were saved.`,
+          'info',
+        )
     }
-  }, [P.roadmapUndo.disabled, planningBacklog, planningGroup])
+  }, [P.roadmapUndo.disabled, planningHiddenBacklog, planningGroup, planningReadOnly])
   /* Is a filter the Clear button can undo switched on? The same question the
      board asks (its `clearable`), and it gates the same two things here: the
      pruning below, and the zero-match note. **Focus** is not one of them: it
@@ -958,7 +991,7 @@ function Roadmap({
       const it = taskOfRef.current(id)
       if (!it) return false
       const done = P.isDone(it)
-      return isRoadmapTaskVisible(it, done, w0, w1) && !(hideDone && done)
+      return isRoadmapTaskVisible(it, done, w0, w1, !hideBacklog) && !(hideDone && done)
     })
     if (shown.length === entries.length) return
     const next = Object.fromEntries(shown)
@@ -978,7 +1011,7 @@ function Roadmap({
     }
     const it = taskOfRef.current(id)
     // a bar that gained a subtask mid-drag now takes its dates from it
-    if (!l || !it || P.isGroup(it)) return
+    if (!l || !it || P.isGroup(it) || !P.canWrite(it.project)) return
     const sess = sessionRef.current
     const load = planLoadRef.current
     // auto-fit: the planned issue's end follows the owner's workload — a
@@ -1177,7 +1210,7 @@ function Roadmap({
   useEffectR(() => () => P.watchPlanLoad(null), [])
   /* The session owner's load as the panel and auto-fit read it: still
      loading, unavailable (no items), or the owner's work with hours. A
-     guest or Viewer reads another person's load without the projects they
+     guest reads another person's load without the projects they
      cannot see (`ownOnly`). */
   const planLoad = (() => {
     if (!sessionModel || !sessionOwner || !sessionOrg) return null
@@ -1203,7 +1236,7 @@ function Roadmap({
     if (end !== null && end !== it.end) sendDates(it.id, { start: it.start, end })
   }
   /** Session `s`'s task as the Roadmap's answer names it, while no note
-      takes the Roadmap's place and Hide Done in Roadmap does not hide it,
+      takes the Roadmap's place and the account's settings do not hide it,
       else undefined. Auto-fit places only this task. One the answer no
       longer names, as after another person moved it out of the selection,
       or one that became Done, keeps the dates it has, and the session ends
@@ -1211,7 +1244,9 @@ function Roadmap({
       still hold the task (taskOf). */
   const sessionTask = (s: PlanSession): IssueVM | undefined => {
     const it = cannotPlanReason(view) === null ? view.family.byId[s.issueId] : undefined
-    return it && !(hideDone && P.isDone(it)) ? it : undefined
+    if (!it || !P.canWrite(it.project)) return
+    if ((hideBacklog && it.status === 'backlog') || (hideDone && P.isDone(it))) return
+    return it
   }
   // The first fit of an unscheduled task, once an answer names the task.
   // While the owner's weekly hours are unknown (capacityFor), it waits
@@ -1266,22 +1301,22 @@ function Roadmap({
     const s = sessionRef.current
     sessionRef.current = null
     plannedWrites.current = null
-    // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
-    const now = it && !P.isGroup(it) ? it.planDates : null
-    /* Only dates the session gave the task are its to undo (sessionDates).
-       The restore names them as the dates it replaces, also where the
-       task's window holds a copy of the task with other dates. */
-    if (s && it && now && sessionGave(sessionDatesRef.current, now) && !sameDates(now, s.orig))
-      void P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
-        seen: { start_week: now.start, end_week: now.end },
-      }).then((restored) => {
+    const now = s && restorableDates(s, it, sessionDatesRef.current)
+    if (s && now) {
+      const restore = it
+        ? P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
+            seen: { start_week: now.start, end_week: now.end },
+          })
+        : P.restoreUnloadedPlan(s.org, s.uuid, s.orig, now)
+      void restore.then((restored) => {
         if (!restored)
           window.showToast?.(
-            `Qivo could not restore the dates ${it.key} had before your changes, so its dates stay as they were saved.`,
+            `Qivo could not restore the dates ${it?.key ?? s.key} had before your changes, so its dates stay as they were saved.`,
             'error',
           )
       })
+    }
     setSession(null)
   }
   /* The planning lease: while the session's task has dates the session
@@ -1317,10 +1352,8 @@ function Roadmap({
     setSessionDates(NO_DATES)
   }, [sessionNowKey])
   const changedKey =
-    session && sessionModel && sessionNow && sessionNowKey !== null
-      ? sessionGave(sessionDates, sessionNow) && !sameDates(sessionNow, session.orig)
-        ? sessionModel.key
-        : null
+    session && restorableDates(session, sessionModel, sessionDates)
+      ? (sessionModel?.key ?? session.key)
       : null
   const plannedName = (key: string) => `planned dates for ${key}`
   const discardPlan = useLatest(cancelPlanning)
@@ -1380,9 +1413,13 @@ function Roadmap({
      window have laid out (a task with no bar centers its revealed row).
      `done` runs in that same frame; the returned cleanup cancels the frames,
      so a consumer that clears its signal must do it through `done`. */
-  const bringIntoView = (it: IssueVM, done?: () => void) => {
+  const bringIntoView = (
+    it: IssueVM,
+    done: () => void,
+    dates: Pick<IssueVM, 'start' | 'end'> = it,
+  ) => {
     const id = it.id
-    panTo(it.start, it.end)
+    panTo(dates.start, dates.end)
     const stickyH = pinnedHeight(it.project)
     let r1 = 0,
       r2 = 0
@@ -1392,7 +1429,7 @@ function Roadmap({
         const el = pane?.querySelector(`[data-bar="${id}"]`)
         const row =
           el?.closest('[data-roadmap-task-top]') ||
-          pane?.querySelector(`[data-roadmap-revealed="${id}"]`)
+          pane?.querySelector(`[data-roadmap-revealed="${id}"], [data-roadmap-planning="${id}"]`)
         if (pane && row) {
           // Layout coordinates also work in the phone's rotated timeline.
           // Center below pinned headings and to the right of the name rail;
@@ -1408,7 +1445,7 @@ function Roadmap({
             behavior: 'smooth',
           })
         }
-        done?.()
+        done()
       })
     })
     return () => {
@@ -1417,13 +1454,6 @@ function Roadmap({
     }
   }
 
-  /* ---------- read-only reveal (Team sync's Roadmap jump) ----------
-     The planning spotlight without the session: show the task and ring its
-     bar for a moment. No card opens, nothing is written, and an unscheduled
-     task keeps no bar (its row is scrolled to instead). Keyed on
-     revealTask.n like focusPlan; `revealed` holds the ring after the signal
-     is consumed. */
-  const [revealed, setRevealed] = useStateR<{ id: string; n: number } | null>(null)
   /* Says that the task asked for is not on the roadmap any more, when a
      current answer for the arguments on screen does not hold it, rather
      than dropping the request without a word. */
@@ -1445,11 +1475,10 @@ function Roadmap({
       else undefined. */
   const sourceDone = (req: PendingRequest): boolean | undefined =>
     req.kind === 'plan' ? (req.status === undefined ? undefined : req.status === 'done') : req.done
-  /** Whether request `req` names a Done task Hide Done in Roadmap hides,
-      as its source showed it, which the Roadmap says at once. A Done task
-      without dates hears instead that it has nothing to plan. */
+  /** A Done task without dates hears instead that it has nothing to plan. */
   const hiddenAtOnce = (req: PendingRequest) =>
-    !!hideDone && sourceDone(req) === true && !(req.kind === 'plan' && doneWithoutDates(req))
+    (hideBacklog && req.status === 'backlog') ||
+    (!!hideDone && sourceDone(req) === true && !(req.kind === 'plan' && doneWithoutDates(req)))
   /** Takes request `req`: pans the window to the weeks its source knows,
       sends a task to plan with the Roadmap's read from now on, so the answer
       keeps it past the filter row, and waits until an answer on screen
@@ -1460,6 +1489,7 @@ function Roadmap({
       window where it was. */
   const take = (req: PendingRequest) => {
     if (mobile) setMobileLayout('timeline')
+    setRevealed(null)
     const ask = askOf(req)
     if (ask) setPlanAsk(ask)
     if (!hideDone || sourceDone(req) === false) panTo(req.start, req.end ?? req.start)
@@ -1477,10 +1507,8 @@ function Roadmap({
       sends its task again. */
   const dropPlanAsk = (req: PendingRequest) =>
     setPlanAsk((was) => (was && was.id === req.uuid ? null : was))
-  /** Resolves request `req` for a Done task Hide Done in Roadmap hides at
-      once, without taking it, so the window stays: it replaces the request
-      of its kind the Roadmap still waits on, as taking it would, and says
-      why it does not show. An open planning session stays. */
+  /** A request for a hidden task replaces the pending request of its
+      kind, but keeps the window and any open planning session. */
   const refuseHidden = (req: PendingRequest) => {
     const was = pendingRef.current[req.kind]
     if (was) {
@@ -1490,7 +1518,10 @@ function Roadmap({
     if (req.kind === 'plan') onFocusConsumed?.(req.n)
     else onRevealConsumed?.(req.n)
     // a reveal without a key, such as a task window's, says nothing
-    if (req.kind === 'plan' || req.key) sayDoneHidden(req)
+    if (req.kind === 'plan' || req.key) {
+      if (req.status === 'backlog') window.showToast?.(BACKLOG_HIDDEN, 'info')
+      else sayDoneHidden(req)
+    }
   }
   useEffectR(() => {
     if (!revealTask || hideDone === null) return
@@ -1546,6 +1577,8 @@ function Roadmap({
       const it = view.tasks.find((t) => (req.uuid ? t.uuid === req.uuid : t.id === req.id))
       const hidden = !!it && hideDone && P.isDone(it)
       if (it && !hidden) {
+        if (req.kind === 'plan' && !P.isGroup(it) && P.projectState(it.project) === 'loading')
+          continue
         done()
         setResolved((was) => ({ ...was, [req.kind]: { req, id: it.id } }))
         continue
@@ -1572,9 +1605,8 @@ function Roadmap({
       else if (req.kind === 'plan' || req.key) notOnRoadmap(req.key)
     }
   })
-  /* Acts on the request resolved: a reveal, or a plan request for a group,
-     whose dates come from its subtasks, shows the task read-only and leaves
-     any open session alone; a plan request opens a session over the task. */
+  /* A reveal, a group or a task without edit access leaves any open
+     planning session alone. */
   const resolvedReveal = resolved.reveal
   useEffectR(() => {
     if (!resolvedReveal || acted.current.has(resolvedReveal.req.n)) return
@@ -1603,14 +1635,14 @@ function Roadmap({
       consumed()
       return
     }
-    if (req.kind === 'reveal' || P.isGroup(it)) {
+    if (req.kind === 'reveal' || P.isGroup(it) || !P.canWrite(it.project)) {
       openTo(it)
-      setRevealed({ id: it.id, n: req.n })
+      setRevealed({ id: it.id, n: req.n, planned: askOf(req) })
       return bringIntoView(it, consumed)
     }
     // The task can change after the detail window requested planning.
-    if (it.status === 'backlog') {
-      window.showToast?.('Move this task out of Backlog before planning it on the roadmap', 'error')
+    if (hideBacklog && it.status === 'backlog') {
+      window.showToast?.(BACKLOG_HIDDEN, 'info')
       consumed()
       return
     }
@@ -1618,6 +1650,7 @@ function Roadmap({
     // can't show is a bar the session can't plan
     openTo(it)
     const wasUnscheduled = it.start == null
+    let starter: { start: number; end: number } | undefined
     const orig = it.planDates
     plannedWrites.current = { id: it.id, writes: [] }
     setSessionDates(NO_DATES)
@@ -1627,12 +1660,14 @@ function Roadmap({
       const dueWeek = it.due ? P.isoToWeek(it.due) : null
       let end = P.TODAY_WEEK + 1
       if (dueWeek != null) end = Math.min(end, dueWeek)
-      sendDates(it.id, { start: Math.min(P.TODAY_WEEK, end), end })
+      starter = { start: Math.min(P.TODAY_WEEK, end), end }
+      sendDates(it.id, starter)
     }
     // the session it replaces, if any, ends here, its dates as they were
     // saved, and this one sends its task with the read from now on
     const started: PlanSession = {
       issueId: it.id,
+      org: it.org,
       uuid: it.uuid,
       key: it.key,
       project: it.project,
@@ -1646,24 +1681,21 @@ function Roadmap({
     // Pan to the (possibly just placed) bar and center it. Consuming earlier
     // changes focusPlan and cancels these frames in the effect cleanup
     // before the task can be scrolled into view.
-    return bringIntoView(it, consumed)
+    return bringIntoView(it, consumed, starter)
   }
-  /* A session whose task an answer for its arguments no longer holds, as it
-     moved where the filter row hides it or left the selection, or whose
-     Roadmap shows a note instead, ends with a word, writing nothing more.
-     So does one whose task became Done while Hide Done in Roadmap hides it,
-     as soon as the tasks on screen say so. While a plan request sends its
-     own task instead, the answer cannot say so, and the session stays
-     until that request resolves. */
+  /* A missing row only ends planning if the read asked for the session's
+     task. A separate highlight can put that task second or push the read
+     over the limit, so a failed highlight alone cannot end the session. */
   useEffectR(() => {
     const s = sessionRef.current
-    if (!s || planned?.id !== s.uuid) return
+    if (!s) return
     const hidden = hiddenDone.some((t) => t.uuid === s.uuid)
+    const primary = planned?.id === s.uuid
     const gone =
       hidden ||
       (view.state === 'ok'
-        ? !rowTasks.some((t) => t.uuid === s.uuid)
-        : cannotPlanReason(view) !== null)
+        ? (primary || planned?.active?.id === s.uuid) && !rowTasks.some((t) => t.uuid === s.uuid)
+        : primary && cannotPlanReason(view) !== null)
     if (!gone) return
     sessionRef.current = null
     plannedWrites.current = null
@@ -1955,6 +1987,7 @@ function Roadmap({
       settled={view.current}
       filtered={clearable}
       filterControls={filterControls}
+      overLimit={view.state === 'over_ceiling' || view.state === 'over_budget'}
       actions={actions}
       onTimeline={() => setMobileLayout('timeline')}
       corrections={corrections}

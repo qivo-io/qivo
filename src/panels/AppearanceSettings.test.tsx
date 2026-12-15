@@ -23,6 +23,7 @@ import { AppearanceSettings } from './AppearanceSettings'
 const store = vi.hoisted(() => ({
   deliver: null as ((value: AppearancePreferences) => void) | null,
   save: vi.fn(),
+  hideBacklog: vi.fn(),
   hideDone: vi.fn(),
   upload: vi.fn(),
   mint: vi.fn(async () => null),
@@ -30,6 +31,7 @@ const store = vi.hoisted(() => ({
 vi.mock('../store/planner', () => ({
   P: {
     setAppearance: store.save,
+    setRoadmapHideBacklog: store.hideBacklog,
     setRoadmapHideDone: store.hideDone,
     uploadAppearanceImage: store.upload,
     mintAppearanceImageUrl: store.mint,
@@ -79,6 +81,7 @@ const custom = (
 ): AppearancePreferences => ({
   mode: 'dark',
   image_source: 'custom',
+  roadmap_hide_backlog: true,
   roadmap_hide_done: true,
   collapse_code_blocks: true,
   custom_image: {
@@ -102,6 +105,7 @@ let root: Root
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   store.save.mockReset()
+  store.hideBacklog.mockReset()
   store.hideDone.mockReset()
   store.upload.mockReset()
   store.mint.mockClear()
@@ -232,6 +236,26 @@ describe('Settings › Appearance', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull()
   })
 
+  it('saves Hide Backlog in Roadmap independently of Done and restores it on refusal', async () => {
+    const toggle = (status: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `[role="switch"][aria-label="Hide ${status} in Roadmap"]`,
+      )
+    await deliver(custom({}))
+    expect(toggle('Backlog')?.getAttribute('aria-checked')).toBe('true')
+    await act(async () => toggle('Backlog')?.click())
+    expect(store.hideBacklog).toHaveBeenCalledWith(false)
+    await deliver({ ...custom({}), roadmap_hide_backlog: false })
+    expect(toggle('Backlog')?.getAttribute('aria-checked')).toBe('false')
+    expect(toggle('Done')?.getAttribute('aria-checked')).toBe('true')
+    store.hideBacklog.mockRejectedValueOnce(new Error('Save refused'))
+    await act(async () => toggle('Backlog')?.click())
+    expect(store.hideBacklog).toHaveBeenLastCalledWith(true)
+    expect(toggle('Backlog')?.getAttribute('aria-checked')).toBe('false')
+    expect(store.hideDone).not.toHaveBeenCalled()
+    expect(window.showToast).toHaveBeenCalledTimes(1)
+  })
+
   it("saves Hide Done in Roadmap's switch, which shows the account's value and the new one while it saves", async () => {
     const toggle = () =>
       container.querySelector<HTMLButtonElement>(
@@ -248,7 +272,10 @@ describe('Settings › Appearance', () => {
     await act(async () => toggle()?.click())
     expect(store.hideDone).toHaveBeenCalledWith(false)
     expect(toggle()?.getAttribute('aria-checked')).toBe('false')
-    expect(toggle()?.disabled).toBe(true)
+    expect(toggle()?.disabled).toBe(false)
+    expect(toggle()?.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => toggle()?.click())
+    expect(store.hideDone).toHaveBeenCalledTimes(1)
     await deliver({ ...custom({}), roadmap_hide_done: false })
     await act(async () => answer())
     expect(window.showToast).toHaveBeenCalledWith('Appearance saved.')
@@ -269,6 +296,7 @@ describe('Settings › Appearance', () => {
     await deliver({
       mode: 'dark',
       image_source: 'custom',
+      roadmap_hide_backlog: true,
       roadmap_hide_done: true,
       collapse_code_blocks: true,
       custom_image: null,
@@ -404,6 +432,7 @@ describe('Settings › Appearance', () => {
     await deliver({
       mode: 'dark',
       image_source: 'daily',
+      roadmap_hide_backlog: true,
       roadmap_hide_done: true,
       collapse_code_blocks: true,
       custom_image: null,
@@ -439,6 +468,7 @@ describe('Settings › Appearance', () => {
     await deliver({
       mode: 'dark',
       image_source: 'daily',
+      roadmap_hide_backlog: true,
       roadmap_hide_done: true,
       collapse_code_blocks: true,
       custom_image: null,

@@ -116,7 +116,7 @@ export type AutoMove = { id: string; start: number; end: number }
     touch opens no tooltip, so on a phone the button shows only its count
     and the guide explains Auto-move. */
 export function autoMoveTitle(moves: number): string {
-  if (!moves) return 'No task starts before its blocker ends'
+  if (!moves) return 'No blocked tasks can be moved automatically'
   const tasks = moves > 1 ? `${moves} blocked tasks` : '1 blocked task'
   return `Move ${tasks} after their blockers, including dependent tasks`
 }
@@ -128,8 +128,8 @@ const FIXED_STATUSES: ReadonlySet<string> = new Set(['done', 'backlog'])
     cascading. Leaves are the only work units: a group's bounds are the
     earliest start and latest end of the leaves under it, and pushing a group
     shifts those leaves by the same weeks, so positions inside a family are
-    kept. Done and Backlog tasks never move: finished work keeps the plan it
-    ran to, and Backlog is hidden from the Roadmap. Both still block others.
+    kept. Done and Backlog tasks never move, even when visible on the
+    Roadmap. Both still block others.
     A pair whose push would move such a leaf, or one `canWrite` refuses, is
     skipped and keeps its red conflict, so a batch never holds a read-only,
     Done or Backlog task. Weeks are unbounded, so nothing clamps the result

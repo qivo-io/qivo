@@ -35,9 +35,8 @@
  *   rule (lib/roadmapVisibility.ts), groups included and counted toward
  *   its ceiling, with the shown parents, the shown subtasks of its groups
  *   that are not rows, My view's sub-projects and the headings' Remaining.
- *   The task a planning session plans, named by `planned_task` with its
- *   sub-project, skips the filter row alone, as the app's Roadmap keeps it,
- *   and never the selection, the caller's access or the visibility rule.
+ *   A requested task and a simultaneous active plan skip the filters,
+ *   never the selection, the caller's access or the visibility rule.
  *   It reads what board reads with every status, each passing group's
  *   subtree for its facts, the counts (overview_counts
  *   by_project_owner_shard of each selected sub-project, or in My view the
@@ -103,6 +102,8 @@ export const board = authedQuery({
   handler: (ctx, args) => readBoard(ctx, ctx.myProfiles, args),
 })
 
+const vPlannedTask = v.object({ id: v.string(), project_id: v.string() })
+
 export const roadmap = authedQuery({
   args: {
     scope: vViewScope,
@@ -113,7 +114,9 @@ export const roadmap = authedQuery({
       search: v.string(),
     }),
     window: v.object({ from: v.string(), to: v.string() }),
-    planned_task: v.optional(v.object({ id: v.string(), project_id: v.string() })),
+    include_backlog: v.optional(v.boolean()),
+    planned_task: v.optional(vPlannedTask),
+    active_plan: v.optional(vPlannedTask),
   },
   handler: (ctx, args) => readRoadmap(ctx, ctx.myProfiles, args),
 })

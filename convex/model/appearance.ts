@@ -36,6 +36,7 @@ export async function customPreviewVersion(ctx: QueryCtx, image: Doc<'custom_bac
 export type AppearanceSettings = {
   mode: AppearanceMode
   image_source: ImageSource
+  roadmap_hide_backlog: boolean
   /** whether the Roadmap gives Done tasks no row (Hide Done in Roadmap) */
   roadmap_hide_done: boolean
   inbox_filters?: Doc<'account_appearance'>['inbox_filters']
@@ -70,6 +71,7 @@ export async function appearanceSettings(
     // Dark is the default, and it stands in for the retired Blue and Canvas themes.
     mode: settings?.mode === 'light' ? 'light' : 'dark',
     image_source: settings?.image_source ?? 'daily',
+    roadmap_hide_backlog: settings?.roadmap_hide_backlog !== false,
     roadmap_hide_done: settings?.roadmap_hide_done !== false,
     ...(settings?.inbox_filters && { inbox_filters: settings.inbox_filters }),
     collapse_code_blocks: settings?.collapse_code_blocks ?? true,

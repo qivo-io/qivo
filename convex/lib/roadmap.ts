@@ -221,19 +221,23 @@ export type RoadmapWindow = { from: string; to: string }
  * (keepPlanned). */
 export type PlannedTask = { id: string; project_id: string }
 
+export type RoadmapArgs = {
+  scope: RoadmapScope
+  filters: RoadmapFilters
+  window: RoadmapWindow
+  include_backlog?: boolean
+  planned_task?: PlannedTask
+  active_plan?: PlannedTask
+}
+
 /** What tasks.ts roadmap answers. */
 export type RoadmapAnswer =
   | {
       state: 'ok'
       /** every task the Roadmap shows, groups included, by number, then
        * organization and id, the selection's tasks that pass the filter row
-       * and isRoadmapTaskVisible in the window. The planned task, the one
-       * the caller's planning session plans (readRoadmap's `planned_task`),
-       * skips the filter row alone, as the app's Roadmap keeps the
-       * session's task (src/views/Roadmap.tsx passes): it is a row where it
-       * is in the sub-project the caller names and in the selection, in the
-       * reader's working set and kept by isRoadmapTaskVisible, and it
-       * counts toward the ceiling like any other row */
+       * and isRoadmapTaskVisible in the window. The requested task and
+       * any active plan skip only the filters and count toward the ceiling. */
       rows: ViewRow[]
       /** the shown parents of rows that are not rows themselves, as the
        * Board's parents */
@@ -355,6 +359,7 @@ const weekIn = (win: Window, iso: string): number => Math.floor((dayNumber(iso) 
  */
 function visibleIn(
   win: Window,
+  includeBacklog: boolean,
   t: Doc<'issues'>,
   group: boolean,
   facts: GroupFacts | undefined,
@@ -380,6 +385,7 @@ function visibleIn(
     t.status === 'done',
     0,
     win.last,
+    includeBacklog,
   )
 }
 
@@ -447,9 +453,9 @@ const selectionSeat = (at: Scoped): ViewAccess => {
  *   and its sentence where a bound of the reader's own access reads stopped
  *   a check (lib/access.ts accessUnchecked). Never a smaller Roadmap.
  *
- * `planned_task` names the task the caller's planning session plans, with
- * its sub-project, which keeps its row past the filter row alone
- * (keepPlanned). One that names no such task changes nothing.
+ * `planned_task` names the requested task. A read-only highlight can
+ * overlap a separate editing session (`active_plan`). Each keeps its row
+ * past the filters alone (keepPlanned).
  *
  * Refuses more than ROADMAP.owners owners, a search past LIMITS.search
  * (lib/viewFilters.ts filtersOf) and a window windowOf refuses.
@@ -457,19 +463,12 @@ const selectionSeat = (at: Scoped): ViewAccess => {
 export async function readRoadmap(
   ctx: QueryCtx,
   profiles: ReadonlyMap<string, Doc<'profiles'>>,
-  args: {
-    scope: RoadmapScope
-    filters: RoadmapFilters
-    window: RoadmapWindow
-    planned_task?: PlannedTask
-  },
+  args: RoadmapArgs,
 ): Promise<RoadmapAnswer> {
-  const f = filtersOf(args.filters, ROADMAP.owners)
-  const win = windowOf(args.window)
   // a project selection's sub-projects, once known
   const known: { projects?: string[] } = {}
   try {
-    return await roadmapOf(ctx, profiles, args.scope, f, win, args.planned_task, known)
+    return await roadmapOf(ctx, profiles, args, known)
   } catch (e) {
     const projects = known.projects === undefined ? {} : { projects: known.projects }
     if (e instanceof OverCeiling)
@@ -488,9 +487,9 @@ export async function readRoadmap(
  * effective completion and calculated span, and every row counts toward
  * ROADMAP.ceiling, groups included.
  */
-const roadmapRule = (win: Window): RowRule => ({
+const roadmapRule = (win: Window, includeBacklog: boolean): RowRule => ({
   facts: true,
-  row: (t, group, facts) => visibleIn(win, t, group, facts),
+  row: (t, group, facts) => visibleIn(win, includeBacklog, t, group, facts),
   counts: () => true,
   ceiling: ROADMAP.ceiling,
 })
@@ -512,12 +511,12 @@ async function countsRead(
 async function roadmapOf(
   ctx: QueryCtx,
   profiles: ReadonlyMap<string, Doc<'profiles'>>,
-  scope: RoadmapScope,
-  f: Filters,
-  win: Window,
-  planned: PlannedTask | undefined,
+  args: RoadmapArgs,
   known: { projects?: string[] },
 ): Promise<RoadmapAnswer> {
+  const { scope, planned_task: planned, include_backlog: includeBacklog = false } = args
+  const f = filtersOf(args.filters, ROADMAP.owners)
+  const win = windowOf(args.window)
   const guard = viewBudget(ctx, ROADMAP.reads)
   const at = await scoped(ctx, guard, profiles, scope, known)
   if (at === null) return UNAVAILABLE
@@ -526,17 +525,16 @@ async function roadmapOf(
   const counts = await countsRead(() =>
     selection === null ? mineCounts(ctx, guard, seats) : projectCounts(ctx, guard, selection),
   )
-  // The counts bound, where it costs no read. Every counted To do, In
-  // progress and In review leaf is a row whatever its dates, in a project
-  // selection without a filter, and in My view without the people filter,
-  // Priority or a search, so a sum past the ceiling establishes it
+  // With no further filters, every unfinished leaf except hidden Backlog
+  // is a row regardless of dates, so the counts alone can prove the excess.
   const unfiltered = f.owners.size === 0 && f.priority === null && f.search === ''
   if (counts instanceof Map && unfiltered && (selection === null || !f.mine)) {
     let open = 0
-    for (const c of counts.values()) open += c.leaves.todo + c.leaves.progress + c.leaves.review
+    for (const { leaves } of counts.values())
+      open += leaves.todo + leaves.progress + leaves.review + (includeBacklog ? leaves.backlog : 0)
     if (open > ROADMAP.ceiling) throw new OverCeiling()
   }
-  const rule = roadmapRule(win)
+  const rule = roadmapRule(win, includeBacklog)
   const read = filterRead(ctx, guard, seats, f, {
     mine: selection === null || f.mine,
     whole: selection !== null && !f.mine,
@@ -559,7 +557,8 @@ async function roadmapOf(
     for (const seat of seats.values())
       await read.take(noting(ownTasks(ctx, guard, seat, ISSUE_STATUSES), taken))
   const got = await read.finish()
-  if (planned !== undefined) await keepPlanned(ctx, guard, at, f, win, got, planned)
+  if (planned !== undefined) await keepPlanned(ctx, guard, at, f, rule, got, planned)
+  if (args.active_plan) await keepPlanned(ctx, guard, at, f, rule, got, args.active_plan)
   const held =
     selection === null ? await heldSubProjects(ctx, guard, seats, taken, got.subtasks) : null
   const remaining: Figure<{ tenths: Record<string, number> }> =
@@ -588,11 +587,9 @@ async function* noting(
 }
 
 /**
- * Adds the planned task, the task `planned` names that the caller's
- * planning session plans, to `got`'s rows where the filter row alone hid
- * it, as the app's Roadmap keeps the session's task past the toolbar
- * filters (src/views/Roadmap.tsx passes). Never past the scope, the
- * reader's working set or isRoadmapTaskVisible in `win`: in a project
+ * Adds the task `planned` names to `got`'s rows where the filter row
+ * alone hid it. Never past the scope, the
+ * reader's working set or the Roadmap's visibility rule: in a project
  * selection it must be an active task of a selected sub-project, and in My
  * view a task of the person's own ranges that they own by the Reviewer
  * rule, as their other rows, and in both it must be in the sub-project
@@ -613,7 +610,7 @@ async function keepPlanned(
   guard: ViewBudget,
   at: Scoped,
   f: Filters,
-  win: Window,
+  rule: RowRule,
   got: FilterResult,
   planned: PlannedTask,
 ): Promise<void> {
@@ -638,8 +635,8 @@ async function keepPlanned(
   const group = isGroupIn(got.subtasks, t.id) === true
   if (selection === null && !ownedBy(t, group, seats.get(t.org_id)?.me.id ?? '')) return
   if (group) await got.factsOf([t])
-  if (!visibleIn(win, t, group, got.facts.get(t.id))) return
-  if (got.rows.length + 1 > ROADMAP.ceiling) throw new OverCeiling()
+  if (!rule.row(t, group, got.facts.get(t.id))) return
+  if (got.rows.length + 1 > rule.ceiling) throw new OverCeiling()
   got.rows.push(t)
 }
 
