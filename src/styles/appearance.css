@@ -438,17 +438,54 @@ html[data-appearance] .planner-subproject > button {
 }
 
 /* ---- Ink-state component rules -----------------------------------------
-   Every planner palette paints lines and hover as translucent ink over
-   opaque control fills: components that swap an opaque fill for the bare
-   ink, or paint a hard-coded fill, are corrected here for every theme. The
-   per-theme touches follow (Light's floating surfaces, lettering on lit
-   chips, checkbox rims, inline fields and Overview milestones). */
+   Keep the control fill under translucent hover states so the ground or
+   photograph cannot show through. */
+
+html[data-appearance="dark"][data-background-state="ready"]
+  :is(
+    [data-slot="select-item"]:focus,
+    [data-slot="native-select"] option:enabled:is(:focus, :hover),
+    [data-slot="command-item"][data-selected="true"],
+    [data-project-picker]:has([data-project-picker-search]:focus) [data-active],
+    [data-project-picker-list] [data-active]:hover,
+    .mentionpop-row.active
+  ) {
+  box-shadow: inset 0 0 0 2px var(--primary);
+  &:where(html[data-focus-modality="pointer"] *, option:not(:focus)) {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+}
+
+@media (hover: hover) {
+  html[data-appearance="dark"][data-background-state="ready"]
+    :is([data-slot="popover-content"], [data-anchoredpop-backdrop] + [data-floating-surface])
+    .hover\:bg-hover:hover:not(
+      :disabled,
+      [aria-disabled="true"],
+      [data-on],
+      [data-state="on"],
+      [data-active]
+    ) {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+
+  html[data-appearance="dark"]
+    :is(
+      .directory-line,
+      .directory-child,
+      [data-project-row]:not([data-on]),
+      [data-subproject-row]:not([data-on]),
+      [data-message]:not([data-selected]),
+      [data-related-task]
+    )
+    [data-variant="ghost"]:enabled:hover {
+    border-color: var(--border-strong);
+  }
+}
 
 /* Controls on the opaque control fill that hover with the hover:bg-hover
    utility: default and provider Buttons, and the other controls marked
-   data-control-fill. The utility swaps the rest fill for the bare ink,
-   which over the photo or the ground turns the control see-through; the ink
-   lies over the rest fill instead. Outline Buttons composite over their own
+   data-control-fill. Outline Buttons composite over their own
    --background. Left alone: lit (data-on) and disabled controls, the next
    Overview milestone (its primary-soft fill), the filter row, roadmap
    toolbar, All projects' toolbar row and Inbox rows, whose fill the rules

@@ -1199,18 +1199,14 @@ function CalendarPop({
         aria-current={isToday ? 'date' : undefined}
         onKeyDown={takesFocus ? (e) => moveFrom(iso, e) : undefined}
         onClick={() => onPick(iso)}
-        onMouseEnter={(e) => {
-          if (!isSel) e.currentTarget.style.background = 'var(--hover)'
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.background = isSel ? 'var(--primary)' : 'transparent'
-        }}
         style={{
           border: `1px solid ${isToday && !isSel ? 'var(--primary)' : 'transparent'}`,
-          background: isSel ? 'var(--primary)' : 'transparent',
           color: isSel ? '#fff' : inMonth ? 'var(--text-1)' : 'var(--text-3)',
         }}
-        className="grid size-control place-items-center rounded-sm p-0 text-sm font-mono cursor-pointer"
+        className={cn(
+          'grid size-control place-items-center rounded-sm p-0 text-sm font-mono cursor-pointer',
+          isSel ? 'bg-primary' : 'bg-transparent hover:bg-hover',
+        )}
         variant="unstyled"
       >
         {d.getDate()}
