@@ -1635,9 +1635,9 @@ function IssueDetail({
       window over this one on the same task (the Inbox's pop-out) */
   onReturnUnread?: (start: UnreadStart) => void
   onPopOut?: () => void
-  /** Shows the project's Board and reveals `issueKey`'s card, with the
-      task's window open over it unless `keepOpen` is false */
-  onShowOnBoard?: (projectId: string, issueKey?: string, keepOpen?: boolean) => void
+  /** Shows the task over the Board unless the breadcrumb asks to close it.
+      Calls `onCloseForBoard` only after the unsaved changes check passes. */
+  onShowOnBoard?: (projectId: string, issueKey?: string, onCloseForBoard?: () => void) => void
   holdThread?: boolean
   closeLabel?: string
   modalActive?: boolean
@@ -2025,6 +2025,7 @@ function IssueDetail({
   // Keep the open task through close, even while its read is pending.
   // Its number can belong to another card by the time focus returns.
   const lastShown = useRefID({ open: issueId, mobile })
+  const closingForBoard = useRefID(false)
   useLayoutEffectID(() => {
     if (issueId) lastShown.current = { open: boardTask ?? issueId, mobile }
   }, [boardTask, issueId, mobile])
@@ -2541,6 +2542,13 @@ function IssueDetail({
       // only while it was modal (release), so that counts as nothing.
       const active = document.activeElement
       if (staysOpen.current && active && active !== document.body && active !== dialog) return
+      // The breadcrumb scrolls to the displayed task. Its opener may be
+      // another card that will scroll out of sight.
+      if (closingForBoard.current) {
+        previousFocus = null
+        previousMark = null
+        closingForBoard.current = false
+      }
       if (
         previousFocus?.isConnected &&
         previousFocus !== document.body &&
@@ -2548,8 +2556,8 @@ function IssueDetail({
       ) {
         restoreFocus(previousFocus)
       } else {
-        // The opener went with its card. This cleanup can run while React
-        // still commits the close, so search once that commit is done and
+        // The opener is gone or the breadcrumb left it behind. React
+        // may still be closing the window, so wait until it finishes and
         // the Board shows the tasks where they are now: the opener's task,
         // else the title of the task the window showed last, and only then
         // the card or row that took the opener's place, or what is beside
@@ -3593,7 +3601,9 @@ function IssueDetail({
                       onClick={(e) => {
                         if (!onShowOnBoard || !plainCrumbClick(e)) return
                         e.preventDefault()
-                        onShowOnBoard(p.id, boardTask, false)
+                        onShowOnBoard(p.id, boardTask, () => {
+                          closingForBoard.current = true
+                        })
                       }}
                       className={crumbClass}
                     >

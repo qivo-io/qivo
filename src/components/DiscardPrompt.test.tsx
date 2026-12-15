@@ -41,10 +41,10 @@ afterEach(async () => {
 
 const prompt = () => document.querySelector('[data-discard-prompt]')
 /** Asks to close, and lets the two ticks pass that a blur's save gets. */
-async function close(go: () => void) {
+async function close(go: () => void, scopes = [scope]) {
   let now = false
   await act(async () => {
-    now = closeOrAsk([scope], go)
+    now = closeOrAsk(scopes, go)
     vi.runAllTimers()
   })
   return now
@@ -116,6 +116,31 @@ describe('closing a window with unsent text', () => {
       'It is not saved yet. If you discard it, Qivo keeps no copy.',
     )
     expect(buttons()).toEqual(['Keep editing', 'Discard', 'Save'])
+  })
+
+  it('counts each comment once when closing the pane, the window and its editor', async () => {
+    const popout = createUnsentScope()
+    const editor = createUnsentScope(popout)
+    scope.hold('comment', undefined, { run: () => true, verb: 'save' })
+    editor.hold('comment', undefined, { run: () => true, verb: 'save' })
+    await close(vi.fn(), [scope, popout, editor])
+    expect(prompt()?.querySelector('h2')?.textContent).toBe('Save your 2 comments?')
+    expect(prompt()?.querySelector('p')?.textContent).toBe(
+      'They are not saved yet. If you discard them, Qivo keeps no copy.',
+    )
+    await press('[data-discard-keep]')
+  })
+
+  it('warns about both comments when one cannot be saved', async () => {
+    scope.hold('comment', undefined, { run: () => true, verb: 'save' })
+    scope.hold('comment')
+    await close(vi.fn())
+    expect(prompt()?.querySelector('h2')?.textContent).toBe('Discard your 2 unsent comments?')
+    expect(prompt()?.querySelector('p')?.textContent).toBe(
+      'They were not sent, and Qivo keeps no copy.',
+    )
+    expect(buttons()).toEqual(['Keep editing', 'Discard'])
+    await press('[data-discard-keep]')
   })
 
   /** A Roadmap planning session's save, which brings words of its own. */

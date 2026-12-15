@@ -272,7 +272,7 @@ async function openShown(id: string) {
    `onShowOnBoard` for its crumb's press where given. */
 async function openWindow(
   first: string,
-  onShowOnBoard?: (projectId: string, issueKey?: string, keepOpen?: boolean) => void,
+  onShowOnBoard?: (projectId: string, issueKey?: string, onCloseForBoard?: () => void) => void,
 ) {
   const { IssueDetail } = await import('./IssueDetail')
   const { usePlannerVersion } = await import('../store/usePlannerVersion')
@@ -3180,10 +3180,11 @@ describe('the task window on a task whose project the workspace does not hold', 
     expect(await offersNewSubtask(held, 'Wire the mast')).toBe(true)
   })
 
-  it("opens a crumb's project at once by the open rule, with no check of the server's", async () => {
+  it('handles a plain project link click by asking to show the task on the Board and close its window', async () => {
     await loadLab()
     const shown = vi.fn()
-    await openWindow(await noteTask(inLab()), shown)
+    const ref = await noteTask(inLab())
+    await openWindow(ref, shown)
     await answer('taskWindow:task', okAnswer(inLab()))
     await answer('snapshot:threadComments', { comments: [], earlier: false })
     await answer('projectNav:byIds', labRows())
@@ -3198,11 +3199,7 @@ describe('the task window on a task whose project the workspace does not hold', 
     await act(async () => crumb.dispatchEvent(press))
     expect(press.defaultPrevented).toBe(true)
     expect(shown).toHaveBeenCalledTimes(1)
-    expect(shown.mock.calls[0]?.[0]).toBe('lab-work')
-    expect(
-      network.query.mock.calls.filter(([ref]) => getFunctionName(ref) === 'projectNav:resolve'),
-    ).toEqual([])
-    expect(P.project('lab-work')?.name).toBe('Lab work')
+    expect(shown).toHaveBeenCalledWith('lab-work', ref, expect.any(Function))
   })
 
   it("says it is read-only where the task's answer gives View, while the project loads", async () => {

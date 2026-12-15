@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from './components/ui/tooltip'
 import { TODAY_WEEK, weekToISO } from './lib/dates'
+import { MOBILE_QUERY } from './lib/useMobile'
 import { editorOf } from './panels/taskEditor.setup'
 import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
 import { answerMilestones, isMilestoneRead } from './store/milestoneStandIn.setup'
@@ -940,11 +941,18 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     return board
   }
 
-  it('closes the parent and focuses its heading on the already open sub-project Board', async () => {
+  it('focuses the parent on the same Board instead of returning to the subtask that opened the window', async () => {
     const org = await boot(withParent)
-    await go(`/app/${org}/board/tasks/qn-1`)
+    await go(`/app/${org}/board/p/1`)
     const board = await shownPage('kanban')
-    await waitFor(() => board.querySelector('[data-parent-heading="QN-2"]'), 'the parent heading')
+    const child = await waitFor(
+      () => board.querySelector<HTMLElement>('[data-card="QN-1"] [data-focus-key="title"]'),
+      'the subtask title',
+    )
+    await act(async () => {
+      child.focus()
+      child.click()
+    })
     const shown = await followParentToBoard('sub-project')
     const heading = await waitFor(
       () => shown.querySelector('[data-board-revealed] [data-parent-heading="QN-2"]'),
@@ -952,6 +960,36 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     )
     expect(location.pathname).toBe(`/app/${org}/board/p/1`)
     expect(heading.contains(document.activeElement)).toBe(true)
+  })
+
+  it('opens the phone Roadmap agenda when leaving the Board before the linked task arrives', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === MOBILE_QUERY,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    let send: (() => void) | undefined
+    await boot(withParent, (answer) => {
+      send = answer
+    })
+    await go('/app/testbed/overview/tasks/qn-1')
+    await followParentToBoard('sub-project')
+    await waitFor(() => send, 'the Board request')
+    const switcher = await waitFor(
+      () =>
+        [...document.querySelectorAll<HTMLButtonElement>('[data-view-switch] button')].find(
+          (button) => button.textContent?.trim() === 'Roadmap',
+        ),
+      'the Roadmap button',
+    )
+    await act(async () => switcher.click())
+    const roadmap = await shownPage('roadmap')
+    await waitFor(
+      () => roadmap.querySelector('[data-roadmap-root][data-roadmap-state="ok"]'),
+      'the Roadmap tasks',
+    )
+    expect(location.pathname).toBe('/app/testbed/roadmap/p/1')
+    expect(roadmap.querySelector('[data-agenda-milestones]')).not.toBeNull()
   })
 
   it('closes the task from Overview and keeps focus on the project Board while it loads', async () => {

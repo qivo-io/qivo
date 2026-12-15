@@ -170,14 +170,15 @@ the task to its new card if a change in the window moved it.
 
 In the [task window](./the-task-window.md), select the project or sub-project
 in the breadcrumb to open its Board and close the task. Qivo asks about
-unsaved changes first. The Board scrolls to the card and briefly rings it.
+unsaved changes first. If the task appears on the Board, the Board scrolls
+to its card and briefly rings it.
 If you can no longer open the Board, the page says so. In a subtask,
 selecting the parent's title opens the parent task.
 
 For a subtask, the Board rings just that subtask's card. For a parent,
 it rings the first card that shows the parent's heading and subtasks.
-On phones the task list does the same with the task's row. Nothing is
-highlighted when a filter or the scope hides the task.
+On phones the task list does the same with the task's row. The Board
+shows no ring for archived tasks or tasks hidden by a filter or the scope.
 
 ## Stale tasks fade
 
