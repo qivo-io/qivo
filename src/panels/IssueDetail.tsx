@@ -2549,42 +2549,38 @@ function IssueDetail({
         previousMark = null
         closingForBoard.current = false
       }
-      if (
-        previousFocus?.isConnected &&
-        previousFocus !== document.body &&
-        !previousFocus.closest(OUT_OF_USE)
-      ) {
-        restoreFocus(previousFocus)
-      } else {
-        // The opener is gone or the breadcrumb left it behind. React
-        // may still be closing the window, so wait until it finishes and
-        // the Board shows the tasks where they are now: the opener's task,
-        // else the title of the task the window showed last, and only then
-        // the card or row that took the opener's place, or what is beside
-        // the place it left empty (restoreTaskFocus).
-        const { open: shown, mobile: phone } = lastShown.current
-        queueMicrotask(() => {
-          const scroll = !lastInputWasPointer()
-          if (previousMark && restoreTaskFocus(previousMark, { scroll, nearby: false })) return
-          const taskId = shown && boardRevealHandle(phone ? 'phone' : 'desktop', shown)
-          if (taskId) {
-            const title = { taskId, row: 'card', control: 'title' } as const
-            const anywhere = { cell: null, status: null, place: null, index: -1 }
-            if (restoreTaskFocus({ ...title, ...anywhere }, { scroll })) return
-          }
-          if (previousMark && restoreTaskFocus(previousMark, { scroll, beside: true })) return
-          // The Board may still be loading. Keep focus visible now without
-          // taking it back from a control the person uses before the card arrives.
-          if (
-            document.activeElement === document.body &&
-            document.querySelector('[data-workspace-view="kanban"]')
-          ) {
-            restoreFocus(
-              document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]'),
-            )
-          }
-        })
-      }
+      // The discard prompt can still hold focus until this commit finishes.
+      // By then the Board also shows any cards that moved during the close.
+      const { open: shown, mobile: phone } = lastShown.current
+      queueMicrotask(() => {
+        if (
+          previousFocus?.isConnected &&
+          previousFocus !== document.body &&
+          !previousFocus.closest(OUT_OF_USE)
+        ) {
+          restoreFocus(previousFocus)
+          return
+        }
+        const scroll = !lastInputWasPointer()
+        if (previousMark && restoreTaskFocus(previousMark, { scroll, nearby: false })) return
+        const taskId = shown && boardRevealHandle(phone ? 'phone' : 'desktop', shown)
+        if (taskId) {
+          const title = { taskId, row: 'card', control: 'title' } as const
+          const anywhere = { cell: null, status: null, place: null, index: -1 }
+          if (restoreTaskFocus({ ...title, ...anywhere }, { scroll })) return
+        }
+        if (previousMark && restoreTaskFocus(previousMark, { scroll, beside: true })) return
+        // The Board may still be loading. Keep focus visible now without
+        // taking it back from a control the person uses before the card arrives.
+        if (
+          document.activeElement === document.body &&
+          document.querySelector('[data-workspace-view="kanban"]')
+        ) {
+          restoreFocus(
+            document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]'),
+          )
+        }
+      })
     }
     // `mobile` only picks the first focus target when the window opens
   }, [modal])

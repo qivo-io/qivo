@@ -941,7 +941,7 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     return board
   }
 
-  it('focuses the parent on the same Board instead of returning to the subtask that opened the window', async () => {
+  async function openChildFromBoard() {
     const org = await boot(withParent)
     await go(`/app/${org}/board/p/1`)
     const board = await shownPage('kanban')
@@ -953,6 +953,37 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
       child.focus()
       child.click()
     })
+    return { org, child }
+  }
+
+  it('returns to the original card on Close after cancelling the project link', async () => {
+    const { child } = await openChildFromBoard()
+    const parent = await waitFor(
+      () => document.querySelector<HTMLElement>('[data-task-crumb-parent]'),
+      'the parent link',
+    )
+    await act(async () => parent.click())
+    await waitFor(() => document.querySelector('[data-section="subtasks"]'), 'the parent task')
+    const composer = await editorOf('Leave a comment')
+    await act(async () => composer.commands.insertContent('Please check the release notes'))
+    async function press(selector: string) {
+      const control = await waitFor(() => document.querySelector<HTMLElement>(selector), selector)
+      await act(async () => {
+        control.focus()
+        control.click()
+      })
+    }
+    await press('[data-task-crumb-project]')
+    await press('[data-discard-keep]')
+    expect(composer.getText()).toBe('Please check the release notes')
+    await press('[data-task-close]')
+    await press('[data-discard-confirm]')
+    await waitFor(() => !document.querySelector('[data-task-title]'), 'the closed task')
+    expect(document.activeElement === child).toBe(true)
+  })
+
+  it('focuses the parent on the same Board instead of returning to the subtask that opened the window', async () => {
+    const { org } = await openChildFromBoard()
     const shown = await followParentToBoard('sub-project')
     const heading = await waitFor(
       () => shown.querySelector('[data-board-revealed] [data-parent-heading="QN-2"]'),
