@@ -2,8 +2,10 @@
 
 **Plan on roadmap** opens the timeline and highlights the task, on the
 Roadmap of the project, sub-project or My view you are on when that holds
-the task, else on the task's top-level project. With Viewer access,
-you can see the task there without starting a session or changing its dates.
+the task, else on the task's top-level project. With Viewer access, the
+Roadmap highlights the task without starting a session or changing its dates.
+Your filters stay in place. If they exclude the task, it appears only
+while highlighted.
 
 When you can edit the task, it stays on the timeline for the session
 whatever the filters, and the Roadmap
@@ -22,6 +24,7 @@ is past the Roadmap's 1,000-task limit, Qivo says why and starts no
 session. If the task leaves the Roadmap during the
 session, for example because someone moved it to another sub-project that
 your filters hide, the session ends and its dates stay as they were saved.
+The same applies if your access changes to Viewer.
 Planning another task while a session is open moves the session to that
 task once the Roadmap shows it; the first task's dates stay as they were
 saved. A change saved in a task's window, or an owner changed through a
@@ -79,9 +82,9 @@ The planning panel offers:
   projects appear as anonymous **Other projects** hours where your role allows
   it ([Delay projections](./will-it-be-ready-in-time-the-delay-status.md#how-the-projection-works)). The free-hours summary uses that person's plannable week.
   These figures update while you plan: your own changes count at once, and
-  changes others make to the owner's work show as they save. As a guest or
-  organization Viewer looking at someone else's work, the panel says
-  **Counts only projects you can see**.
+  changes others make to the owner's work show as they save. If you're a
+  guest with edit access and the task belongs to someone else, the panel
+  says **Counts only projects you can see**.
 - **Confirm** to keep the dates or **Cancel** to restore the dates from
   before your changes, including an unscheduled state. Dates the task got
   from outside the session meanwhile stay, and **Cancel** then goes back

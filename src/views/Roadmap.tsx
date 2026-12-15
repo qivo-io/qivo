@@ -359,6 +359,11 @@ function Roadmap({
     useStateR<Requests<{ req: PendingRequest; id: string }>>(NO_REQUESTS)
   const acted = useRefR<Set<number>>(new Set())
   const [planAsk, setPlanAsk] = useStateR<PlannedTask | null>(null)
+  const [revealed, setRevealed] = useStateR<{
+    id: string
+    n: number
+    planned: PlannedTask | null
+  } | null>(null)
   /* The planning session's task and the answers to its date changes, so
      Confirm says it was planned only once every change saved. */
   const plannedWrites = useRefR<{ id: string; writes: Promise<boolean>[] } | null>(null)
@@ -428,6 +433,7 @@ function Roadmap({
       setPending(NO_REQUESTS)
       setResolved(NO_REQUESTS)
       setPlanAsk(null)
+      setRevealed(null)
     },
     [],
   )
@@ -477,16 +483,15 @@ function Roadmap({
   const NW = w1 - w0 + 1
   /* What the Roadmap shows, from the server's answer for the selection, the
      filter row and this window. Planning can bypass the toolbar filters,
-     but never the roadmap's status rule. The task a plan request names, or
-     else the session's task, goes with the read (`planned`), by its current
-     sub-project, and skips the filters on screen too. A request taken while
-     a session is open sends its own task, so the answer it waits for holds
-     it, and the session it replaces ends once the new one starts. */
+     but never the roadmap's status rule. The read can keep one task past
+     the filters. A plan request takes that place from an open session
+     until it starts a new session or its read-only highlight ends. */
   const sessionModel = session
     ? (P.anyTask(session.issueId) ?? P.viewTask(ROADMAP_SLOT, session.uuid))
     : undefined
   const planned: PlannedTask | null =
     planAsk ??
+    revealed?.planned ??
     (session ? { id: session.uuid, project_id: sessionModel?.project ?? session.project } : null)
   /* Both switches arrive together. Until then the read uses the default
      without Backlog and neither its rows nor a plan request can act. */
@@ -537,10 +542,11 @@ function Roadmap({
   // on, so there is nothing left to plan
   const planningGroup = !!sessionModel && isIssueGroup(sessionModel)
   const planningHiddenBacklog = hideBacklog && !planningGroup && sessionModel?.status === 'backlog'
+  const planningReadOnly = !!sessionModel && P.levelOn(sessionModel.project) === 'viewer'
   useEffectR(() => {
     const s = sessionRef.current
     if (!s) return
-    if (P.roadmapUndo.disabled || planningHiddenBacklog || planningGroup) {
+    if (P.roadmapUndo.disabled || planningHiddenBacklog || planningGroup || planningReadOnly) {
       sessionRef.current = null
       plannedWrites.current = null
       setSession(null)
@@ -550,8 +556,13 @@ function Roadmap({
           `${s.key} is in Backlog, and Backlog tasks are hidden on the Roadmap. Its dates stay as they were saved.`,
           'info',
         )
+      else if (planningReadOnly)
+        window.showToast?.(
+          `You now have Viewer access to ${s.key}. Planning ended and its dates stay as they were saved.`,
+          'info',
+        )
     }
-  }, [P.roadmapUndo.disabled, planningHiddenBacklog, planningGroup])
+  }, [P.roadmapUndo.disabled, planningHiddenBacklog, planningGroup, planningReadOnly])
   /* Is a filter the Clear button can undo switched on? The same question the
      board asks (its `clearable`), and it gates the same two things here: the
      pruning below, and the zero-match note. **Focus** is not one of them: it
@@ -987,7 +998,7 @@ function Roadmap({
     }
     const it = taskOfRef.current(id)
     // a bar that gained a subtask mid-drag now takes its dates from it
-    if (!l || !it || P.isGroup(it)) return
+    if (!l || !it || P.isGroup(it) || !P.canWrite(it.project)) return
     const sess = sessionRef.current
     const load = planLoadRef.current
     // auto-fit: the planned issue's end follows the owner's workload — a
@@ -1186,7 +1197,7 @@ function Roadmap({
   useEffectR(() => () => P.watchPlanLoad(null), [])
   /* The session owner's load as the panel and auto-fit read it: still
      loading, unavailable (no items), or the owner's work with hours. A
-     guest or Viewer reads another person's load without the projects they
+     guest reads another person's load without the projects they
      cannot see (`ownOnly`). */
   const planLoad = (() => {
     if (!sessionModel || !sessionOwner || !sessionOrg) return null
@@ -1220,7 +1231,8 @@ function Roadmap({
       still hold the task (taskOf). */
   const sessionTask = (s: PlanSession): IssueVM | undefined => {
     const it = cannotPlanReason(view) === null ? view.family.byId[s.issueId] : undefined
-    if (!it || (hideBacklog && it.status === 'backlog') || (hideDone && P.isDone(it))) return
+    if (!it || !P.canWrite(it.project)) return
+    if ((hideBacklog && it.status === 'backlog') || (hideDone && P.isDone(it))) return
     return it
   }
   // The first fit of an unscheduled task, once an answer names the task.
@@ -1278,7 +1290,7 @@ function Roadmap({
     plannedWrites.current = null
     // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
-    const now = it && !P.isGroup(it) ? it.planDates : null
+    const now = it && !P.isGroup(it) && P.canWrite(it.project) ? it.planDates : null
     /* Only dates the session gave the task are its to undo (sessionDates).
        The restore names them as the dates it replaces, also where the
        task's window holds a copy of the task with other dates. */
@@ -1431,13 +1443,6 @@ function Roadmap({
     }
   }
 
-  /* ---------- read-only reveal (Team sync's Roadmap jump) ----------
-     The planning spotlight without the session: show the task and ring its
-     bar for a moment. No card opens, nothing is written, and an unscheduled
-     task keeps no bar (its row is scrolled to instead). Keyed on
-     revealTask.n like focusPlan; `revealed` holds the ring after the signal
-     is consumed. */
-  const [revealed, setRevealed] = useStateR<{ id: string; n: number } | null>(null)
   /* Says that the task asked for is not on the roadmap any more, when a
      current answer for the arguments on screen does not hold it, rather
      than dropping the request without a word. */
@@ -1473,6 +1478,7 @@ function Roadmap({
       window where it was. */
   const take = (req: PendingRequest) => {
     if (mobile) setMobileLayout('timeline')
+    setRevealed(null)
     const ask = askOf(req)
     if (ask) setPlanAsk(ask)
     if (!hideDone || sourceDone(req) === false) panTo(req.start, req.end ?? req.start)
@@ -1619,9 +1625,8 @@ function Roadmap({
       return
     }
     if (req.kind === 'reveal' || P.isGroup(it) || !P.canWrite(it.project)) {
-      if (req.kind === 'plan' && clearable) actions.clearFilters()
       openTo(it)
-      setRevealed({ id: it.id, n: req.n })
+      setRevealed({ id: it.id, n: req.n, planned: askOf(req) })
       return bringIntoView(it, consumed)
     }
     // The task can change after the detail window requested planning.

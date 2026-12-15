@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DependencyAnswer, RoadmapAnswer } from '../../convex/lib/roadmap'
 import { TODAY_WEEK, weekToISO } from '../lib/dates'
 import type { UnsentScope } from '../lib/leaveGuard'
+import { REVEAL_MS } from '../lib/reveal'
 import { MOBILE_QUERY } from '../lib/useMobile'
 import type { IssueFilters } from '../store/planner'
 import type { Snapshot } from '../store/plannerFixture.setup'
@@ -76,6 +77,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount())
+  vi.useRealTimers()
   container.remove()
   document.body.style.removeProperty('--app-scale')
   Reflect.deleteProperty(document, 'visibilityState')
@@ -1139,12 +1141,88 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     })
     board.P.roadmapContext(true, false)
     const focusPlan = { ...planOne(board), start: null, end: null, status: 'backlog' }
-    await renderRoadmap(board, { hideBacklog: false, focusPlan })
+    const clearFilters = vi.fn()
+    await renderRoadmap(board, {
+      hideBacklog: false,
+      focusPlan,
+      filters: { ...ROW, priority: 'medium' },
+      actions: { clearFilters },
+    })
     await flush()
     expect(board.P.levelOn(focusPlan.project)).toBe('viewer')
+    expect(clearFilters).not.toHaveBeenCalled()
     expect(datesSent('one-1')).toEqual([])
     expect(planCard()).toBeNull()
     expect(document.querySelector('[data-roadmap-revealed="QN-1"]')).not.toBeNull()
+  })
+
+  it('waits for a filtered-out Backlog task and shows it to a Viewer only during the highlight', async () => {
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        plan(snap)
+        snap.profiles[0].org_role = 'viewer'
+        snap.access.push({ project_id: 'plan', profile_id: snap.profiles[0].id, level: 'viewer' })
+        snap.issues[0] = taskRow(snap, 'one-1', 'backlog', 1)
+      },
+      { scope: 'plan' },
+    )
+    const filters = { ...ROW, priority: 'high' as const }
+    const clearFilters = vi.fn()
+    const options = { hideBacklog: false, filters, actions: { clearFilters } }
+    await renderRoadmap(board, options)
+    await flush()
+    expect(rows()).toEqual(['QN-2'])
+    const scroll = vi.fn()
+    Element.prototype.scrollTo = scroll
+    consumedPlans.mockClear()
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    const focusPlan = { ...planOne(board), start: null, end: null, status: 'backlog' }
+    await renderRoadmap(board, { ...options, focusPlan })
+    await flush()
+    expect(consumedPlans).not.toHaveBeenCalled()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    board.server.roadmap.hold = false
+    await board.answer()
+    await flush()
+    expect(document.querySelector('[data-roadmap-revealed="QN-1"]')).not.toBeNull()
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }))
+    expect(consumedPlans).toHaveBeenCalledWith(focusPlan.n)
+    expect(clearFilters).not.toHaveBeenCalled()
+    await act(async () => vi.advanceTimersByTime(REVEAL_MS))
+    await flush()
+    expect(rows()).toEqual(['QN-2'])
+    expect(datesSent('one-1')).toEqual([])
+  })
+
+  it('ends planning when access changes to Viewer before the first auto-fit', async () => {
+    const board = await loadBoard(network, (snap) => {
+      plan(snap)
+      snap.issues[0] = { ...taskRow(snap, 'one-1', 'backlog', 1), remaining_hours: 100 }
+    })
+    board.P.roadmapContext(true, false)
+    board.server.holdLoads = true
+    const focusPlan = { ...planOne(board), start: null, end: null, status: 'backlog' }
+    await renderRoadmap(board, { hideBacklog: false, focusPlan })
+    await flush()
+    expect(planCard()?.textContent).toContain('Loading…')
+    const starter = { start_week: week(0), end_week: week(1) }
+    expect(datesSent('one-1')).toEqual([starter])
+    Object.assign(board.snapshot.issues[0], starter)
+    const me = board.snapshot.profiles[0]
+    me.org_role = 'viewer'
+    board.snapshot.access.push({ project_id: 'plan', profile_id: me.id, level: 'viewer' })
+    board.server.holdLoads = false
+    await board.deliver()
+    await settle()
+    await flush()
+    expect(board.P.levelOn(focusPlan.project)).toBe('viewer')
+    expect(planCard()).toBeNull()
+    expect(datesSent('one-1')).toEqual([starter])
+    expect(window.showToast).toHaveBeenCalledWith(
+      'You now have Viewer access to QN-1. Planning ended and its dates stay as they were saved.',
+      'info',
+    )
   })
 
   it('plans and drags a visible Backlog task, then ends planning without another write when hidden', async () => {
@@ -2700,6 +2778,29 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
       '378px',
       '200px',
     ])
+  })
+
+  it('keeps focus on Priority as a phone filter brings the Roadmap under the limit', async () => {
+    const board = await loadBoard(network, plan, { scope: 'mine' })
+    board.server.roadmap.force = ['over_ceiling']
+    const filters = { ...ROW, mine: true }
+    await renderRoadmap(board, { filters })
+    const summary = document.querySelector<HTMLElement>('.mobile-roadmap-tools summary')!
+    await act(async () => summary.click())
+    const priority = document.querySelector<HTMLButtonElement>('[data-filter-prio-menu]')!
+    priority.focus()
+    expect(document.activeElement).toBe(priority)
+    board.server.roadmap.force = []
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await renderRoadmap(board, { filters: { ...filters, priority: 'high' } })
+    expect(state()).toBe('loading')
+    expect(document.activeElement).toBe(priority)
+    await board.answer()
+    await flush()
+    expect(state()).toBe('ok')
+    expect(document.activeElement).toBe(priority)
+    expect(priority.textContent).toContain('High')
+    expect(document.querySelector('[data-roadmap-row="QN-2"]')?.textContent).toContain('Task two-1')
   })
 
   it("lists the answer's tasks with Planned and Unplanned, says why past the ceiling, and turns to the same timeline", async () => {

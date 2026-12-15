@@ -353,8 +353,8 @@ export function MobileRoadmap({
     </section>
   )
   const filters = (
-    <details className="mobile-roadmap-tools">
-      <summary>
+    <details key="filters" className="mobile-roadmap-tools">
+      <summary onClick={overLimit ? () => onSectionChange('tasks') : undefined}>
         <Icon name="filter" size={16} /> Filters
       </summary>
       <div className="mobile-roadmap-filter-controls">{filterControls}</div>
@@ -364,7 +364,7 @@ export function MobileRoadmap({
     return (
       <div ref={scroller} data-scroll data-screen-label="Roadmap" className="mobile-roadmap-agenda">
         {toolbar}
-        {overLimit && filters}
+        {(overLimit || section === 'tasks') && <section key="tasks">{filters}</section>}
         {empty}
         {ms.stands
           ? milestoneSection
@@ -415,7 +415,7 @@ export function MobileRoadmap({
       {section === 'milestones' ? (
         milestoneSection
       ) : (
-        <section className="mobile-roadmap-section">
+        <section key="tasks" className="mobile-roadmap-section">
           <h2>Task schedule</h2>
           <p className="mobile-roadmap-note">
             Open a task to edit its dates, remaining hours or linked tasks.
