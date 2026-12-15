@@ -109,11 +109,20 @@ import '../styles/mobile-views.css'
 import './Roadmap.css'
 
 type DateSpan = ReturnType<typeof captureWeekDates>
-/** A pair of dates a planning session gave its task, as its datesKey. */
-type SentDates = { key: string }
-const NO_DATES: readonly SentDates[] = []
+const NO_DATES: readonly DateSpan[] = []
 const datesKey = (span: DateSpan) => `${span.start}|${span.end}`
 const sameDates = (a: DateSpan, b: DateSpan) => a.start === b.start && a.end === b.end
+const sessionGave = (dates: readonly DateSpan[], span: DateSpan) =>
+  dates.some((sent) => sameDates(sent, span))
+
+/* A failed highlight can release the only row for an open session.
+   Keep its leave question and let the server check the last dates sent
+   if the person discards before the row returns. */
+function restorableDates(s: PlanSession, task: IssueVM | undefined, dates: readonly DateSpan[]) {
+  if (task && isIssueGroup(task)) return null
+  const now = task ? task.planDates : dates.at(-1)
+  return now && !sameDates(now, s.orig) && sessionGave(dates, now) ? now : null
+}
 
 /** The facts a track shows under a heading while the project cache has
     not answered for its project (store/scopeGroups.ts): it says it is
@@ -391,12 +400,10 @@ function Roadmap({
      since a week's index changes when the current week does. */
   const [sessionDates, setSessionDatesState] = useStateR(NO_DATES)
   const sessionDatesRef = useRefR(sessionDates)
-  const setSessionDates = (dates: readonly SentDates[]) => {
+  const setSessionDates = (dates: readonly DateSpan[]) => {
     sessionDatesRef.current = dates
     setSessionDatesState(dates)
   }
-  const sessionGave = (dates: readonly SentDates[], span: DateSpan) =>
-    dates.some((sent) => sent.key === datesKey(span))
   /* Keeps the answer and the dates of a date write when it is of the
      session's task. */
   const noteSessionSend = (
@@ -406,7 +413,7 @@ function Roadmap({
   ) => {
     if (plannedWrites.current?.id !== id) return
     plannedWrites.current.writes.push(saved)
-    const sent: SentDates = { key: datesKey(captureWeekDates(patch)) }
+    const sent = captureWeekDates(patch)
     setSessionDates([...sessionDatesRef.current, sent])
     void saved.then((accepted) => {
       const all = sessionDatesRef.current
@@ -1294,22 +1301,22 @@ function Roadmap({
     const s = sessionRef.current
     sessionRef.current = null
     plannedWrites.current = null
-    // a task that became a group has calculated dates, so nothing to restore
     const it = s ? taskOf(s.issueId) : undefined
-    const now = it && !P.isGroup(it) ? it.planDates : null
-    /* Only dates the session gave the task are its to undo (sessionDates).
-       The restore names them as the dates it replaces, also where the
-       task's window holds a copy of the task with other dates. */
-    if (s && it && now && sessionGave(sessionDatesRef.current, now) && !sameDates(now, s.orig))
-      void P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
-        seen: { start_week: now.start, end_week: now.end },
-      }).then((restored) => {
+    const now = s && restorableDates(s, it, sessionDatesRef.current)
+    if (s && now) {
+      const restore = it
+        ? P.updateIssue(s.issueId, restoreWeekDates(s.orig), {
+            seen: { start_week: now.start, end_week: now.end },
+          })
+        : P.restoreUnloadedPlan(s.uuid, s.orig, now)
+      void restore.then((restored) => {
         if (!restored)
           window.showToast?.(
-            `Qivo could not restore the dates ${it.key} had before your changes, so its dates stay as they were saved.`,
+            `Qivo could not restore the dates ${it?.key ?? s.key} had before your changes, so its dates stay as they were saved.`,
             'error',
           )
       })
+    }
     setSession(null)
   }
   /* The planning lease: while the session's task has dates the session
@@ -1345,10 +1352,8 @@ function Roadmap({
     setSessionDates(NO_DATES)
   }, [sessionNowKey])
   const changedKey =
-    session && sessionModel && sessionNow && sessionNowKey !== null
-      ? sessionGave(sessionDates, sessionNow) && !sameDates(sessionNow, session.orig)
-        ? sessionModel.key
-        : null
+    session && restorableDates(session, sessionModel, sessionDates)
+      ? (sessionModel?.key ?? session.key)
       : null
   const plannedName = (key: string) => `planned dates for ${key}`
   const discardPlan = useLatest(cancelPlanning)

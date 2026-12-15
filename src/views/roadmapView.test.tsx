@@ -1199,7 +1199,7 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(datesSent('one-1')).toEqual([])
   })
 
-  it('keeps the active plan during a read-only highlight until its task becomes hidden Done', async () => {
+  async function planWithViewerSibling() {
     const board = await loadBoard(
       network,
       (snap) => {
@@ -1239,6 +1239,11 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
       project: 'two',
       status: 'backlog',
     }
+    return { board, options, focusPlan, unsent }
+  }
+
+  it('keeps the active plan during a read-only highlight until its task becomes hidden Done', async () => {
+    const { board, options, focusPlan, unsent } = await planWithViewerSibling()
     await renderRoadmap(board, { ...options, focusPlan })
     await board.answer()
     await settle()
@@ -1261,6 +1266,42 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(window.showToast).toHaveBeenCalledWith(
       'QN-1 is Done, and Done tasks are hidden on the Roadmap. Its dates stay as they were saved.',
       'info',
+    )
+  })
+
+  it('offers Discard for saved dates when a read-only highlight fails to load', async () => {
+    const { board, options, focusPlan, unsent } = await planWithViewerSibling()
+    const { closeOrAsk, currentQuestion, discardAndClose } = await import('../lib/discardQuestion')
+    board.server.roadmap.fail = new Error('down')
+    await renderRoadmap(board, { ...options, focusPlan })
+    await settle()
+    await flush()
+    expect(state()).toBe('error')
+    expect(rows()).toEqual([])
+    network.mutation.mockClear()
+    const leave = vi.fn()
+    await act(async () => void closeOrAsk([unsent], leave))
+    await settle()
+    await settle()
+    expect(leave).not.toHaveBeenCalled()
+    const ask = currentQuestion()
+    expect(ask?.what).toEqual(['planned dates for QN-1'])
+    if (!ask) throw new Error('Missing planning question')
+    await act(async () => discardAndClose(ask))
+    await settle()
+    expect(leave).toHaveBeenCalledOnce()
+    expect(network.mutation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        operations: [
+          {
+            kind: 'task',
+            id: 'one-1',
+            patch: { start_week: week(0), end_week: week(1) },
+            expected: { start_week: week(1), end_week: week(1) },
+          },
+        ],
+      }),
     )
   })
 

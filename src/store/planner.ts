@@ -10836,6 +10836,24 @@ export const PLANNER = {
   /** Moves a task only the Roadmap's dependency answer holds, for
       Auto-move, in a recording visit's journal only (moveDependencyTask). */
   moveDependencyTask,
+  restoreUnloadedPlan: (
+    id: string,
+    orig: IssueVM['planDates'],
+    seen: IssueVM['planDates'],
+  ): Promise<boolean> => {
+    if (refusePausedEdit()) return Promise.resolve(false)
+    return (
+      recordRoadmapChange(
+        {
+          kind: 'task',
+          id,
+          patch: { start_week: orig.start, end_week: orig.end },
+          expected: { start_week: seen.start, end_week: seen.end },
+        },
+        {},
+      ) ?? Promise.resolve(false)
+    )
+  },
   undoRoadmap: (all = false) => {
     expireRoadmapHistory()
     const visit = roadmapVisit
