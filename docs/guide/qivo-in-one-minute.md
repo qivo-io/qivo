@@ -291,9 +291,10 @@ listed as the Overview lists them, 10 upcoming at a time with **Load more**
 and a collapsed **Past** ([Overview
 milestones](./the-overview-project-health-at-a-glance.md)), My view's from
 the projects that hold your own tasks; **Task schedule** lists planned and unplanned work; a very long schedule
-fills in below the first screen as **My tasks** does. Backlog is hidden, and
-so is Done while **Hide Done in Roadmap** is on. With it off, Done appears
-only when its planned period overlaps the Roadmap window ([The Roadmap](./the-roadmap.md)).
+fills in below the first screen as **My tasks** does. Backlog and Done are
+hidden by default. In **Settings → Your preferences → Appearance**, turn off
+**Hide Backlog in Roadmap** or **Hide Done in Roadmap** to show either.
+Done tasks need dates that overlap the [Roadmap](./the-roadmap.md) window.
 When a scope has nothing to schedule, for example a project without
 sub-projects or My view with nothing assigned to you, Roadmap says why, as it
 does on a computer. It keeps **Undo** and **Auto-move**, and lists the

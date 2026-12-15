@@ -46,6 +46,7 @@ const USER_CONFLICT =
 const DEFAULT = {
   mode: 'dark',
   image_source: 'daily',
+  roadmap_hide_backlog: true,
   roadmap_hide_done: true,
   collapse_code_blocks: true,
   custom_image: null,
@@ -290,6 +291,10 @@ describe('account appearance preferences', () => {
     )
     await expectRefusal(t.mutation(api.appearance.removeCustom, {}), 'forbidden')
     await expectRefusal(
+      t.mutation(api.appearance.setRoadmapHideBacklog, { roadmap_hide_backlog: false }),
+      'forbidden',
+    )
+    await expectRefusal(
       t.mutation(api.appearance.setRoadmapHideDone, { roadmap_hide_done: false }),
       'forbidden',
     )
@@ -308,13 +313,41 @@ describe('account appearance preferences', () => {
     })
     await owner.caller.mutation(api.appearance.save, { mode: 'light', image_source: 'none' })
     expect(await settings(owner.caller)).toEqual({
+      ...DEFAULT,
       mode: 'light',
       image_source: 'none',
       roadmap_hide_done: false,
       collapse_code_blocks: false,
-      custom_image: null,
     })
     expect(await settings(other.caller)).toEqual(DEFAULT)
+  })
+
+  it('keeps Hide Backlog in Roadmap across seats independently of Done and older appearance saves', async () => {
+    const { t, owner, other, org } = await setup()
+    const guest = await plantSeat(t, {
+      org_id: org.otherOrg.id,
+      auth_user_id: owner.id,
+      org_role: 'guest',
+    })
+    await owner.caller.mutation(api.appearance.setRoadmapHideDone, { roadmap_hide_done: false })
+    expect(await settings(owner.caller)).toEqual({ ...DEFAULT, roadmap_hide_done: false })
+    await as(t, guest).mutation(api.appearance.setRoadmapHideBacklog, {
+      roadmap_hide_backlog: false,
+    })
+    expect(await settings(owner.caller)).toEqual({
+      ...DEFAULT,
+      roadmap_hide_backlog: false,
+      roadmap_hide_done: false,
+    })
+    await owner.caller.mutation(api.appearance.setRoadmapHideDone, { roadmap_hide_done: true })
+    await owner.caller.mutation(api.appearance.save, { mode: 'light', image_source: 'none' })
+    const light = { ...DEFAULT, mode: 'light', image_source: 'none' }
+    expect(await settings(owner.caller)).toEqual({ ...light, roadmap_hide_backlog: false })
+    expect(await settings(other.caller)).toEqual(DEFAULT)
+    await owner.caller.mutation(api.appearance.setRoadmapHideBacklog, {
+      roadmap_hide_backlog: true,
+    })
+    expect(await settings(as(t, guest))).toEqual(light)
   })
 
   it('keeps Hide Done in Roadmap for the login across its seats, apart from its theme and Canvas', async () => {

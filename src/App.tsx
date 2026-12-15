@@ -959,7 +959,7 @@ function App() {
   scopeRef.current = scope
   const mobileRef = useRef(mobile)
   mobileRef.current = mobile
-  // focus (hide Backlog & Done on board/roadmap) is a per-user persisted mode
+  // focus (hide Backlog & Done on the Board) is a per-user persisted mode
   // riding in the filters object so P.passesFilters sees it; the ephemeral
   // filters reset with Clear, focus follows the user via user_prefs
   const [filters, setFilters] = useState({
@@ -2182,10 +2182,6 @@ function App() {
     const it = P.taskShown(id)
     if (!it) return
     const group = P.isGroup(it)
-    if (!group && it.status === 'backlog') {
-      window.showToast?.('Move this task out of Backlog before planning it on the roadmap', 'error')
-      return
-    }
     // the task's top-level project from the project cache, which the task
     // window names; the Roadmap then opens as any scope does, at once
     const meta = P.topLevelOf(it.project)
@@ -2370,7 +2366,7 @@ function App() {
       setOpenIssue(task)
       // the task as the views hold it once the move lands, as it can
       // change while the move asks about unsent text, so its weeks and
-      // whether it is Done come from one answer
+      // status come from one answer
       const now = P.anyTask(handle)
       const shown = now ?? it
       reveal({
@@ -2380,6 +2376,7 @@ function App() {
         key: v === 'roadmap' ? shown.key : undefined,
         ...taskPlaceOf(shown),
         done: v === 'roadmap' && now ? P.isDone(now) : undefined,
+        status: v === 'roadmap' && now && !P.isGroup(now) ? now.status : undefined,
       })
     })
   }
@@ -3128,14 +3125,8 @@ function App() {
               onClose={closeSettingsTask}
               onOpen={(id) => closeOrAsk([unsent.task], () => setSettingsTask(id))}
               onPlanOnRoadmap={(id) => {
-                // planOnRoadmap's own checks: a Backlog task only gets its
-                // toast, over Settings, and a task or project the store
-                // lacks gets nothing
                 const it = P.taskShown(id)
-                const acts =
-                  it && P.topLevelOf(it.project) && (P.isGroup(it) || it.status !== 'backlog')
-                if (acts) leaveSettingsFor(() => planOnRoadmap(id))
-                else planOnRoadmap(id)
+                if (it && P.topLevelOf(it.project)) leaveSettingsFor(() => planOnRoadmap(id))
               }}
               unread={undefined}
               onPopOut={undefined}

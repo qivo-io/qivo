@@ -12,6 +12,7 @@
  * rules. */
 
 import { afterEach, describe, expect, it } from 'vitest'
+import { api } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { OWN_READS } from '../lib/access'
@@ -31,6 +32,7 @@ import { unstampOverview } from '../model/overviewCounts'
 import { SHAPES } from './accessShapes.setup'
 import { boardFor, plantTasks, projectScope, type ReadFigures } from './board.setup'
 import {
+  as,
   expectRefusal,
   NOW,
   newT,
@@ -392,6 +394,42 @@ describe('visibility', () => {
     )
   })
 
+  it('shows Backlog on request regardless of dates, with only the planned task exempt from filters', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const backlog = { status: 'backlog', assignee_id: f.guest.id } as const
+    const outside = dayPlus(DEFAULT_WINDOW.to, 7)
+    await task(t, f.sub, { ...backlog, title: 'Inside', start_week: NOW_WEEK, end_week: NOW_WEEK })
+    await task(t, f.sub, { ...backlog, title: 'Outside', start_week: outside, end_week: outside })
+    await task(t, f.sub, { ...backlog, title: 'Undated' })
+    const theirs = await task(t, f.sub, { ...backlog, title: 'Theirs', assignee_id: f.user.id })
+    const group = await task(t, f.sub, { ...backlog, title: 'Group' })
+    await task(t, f.sub, { title: 'Open', parent_id: group.id })
+    await task(t, f.sub, { title: 'Done', ...doneIn(outside), assignee_id: f.guest.id })
+    const caller = as(t, f.guest)
+    const args = {
+      scope: projectScope(f.guest, f.sub.id),
+      filters: { ...NO_ROADMAP_FILTERS, mine: true },
+      window: DEFAULT_WINDOW,
+    }
+    expect(titles(await caller.query(api.tasks.roadmap, args))).toEqual(['Group'])
+    const included = { ...args, include_backlog: true }
+    expect(titles(await caller.query(api.tasks.roadmap, included))).toEqual([
+      'Group',
+      'Inside',
+      'Outside',
+      'Undated',
+    ])
+    const planned_task = plannedOf(theirs)
+    expect(titles(await caller.query(api.tasks.roadmap, { ...included, planned_task }))).toEqual([
+      'Group',
+      'Inside',
+      'Outside',
+      'Theirs',
+      'Undated',
+    ])
+  })
+
   it('floors a stored day into the reader’s weeks, whatever day the week starts on', async () => {
     const { t, f } = await visibilityCase()
     const scope = projectScope(f.guest, f.sub.id)
@@ -653,6 +691,7 @@ describe('the ceiling', () => {
     me: Doc<'profiles'>,
     scope: RoadmapScope,
     filters: Partial<RoadmapFilters> = {},
+    includeBacklog = false,
   ) =>
     t.run(async (ctx) => {
       let ranges = 0
@@ -674,11 +713,27 @@ describe('the ceiling', () => {
           scope,
           filters: { ...NO_ROADMAP_FILTERS, ...filters },
           window: DEFAULT_WINDOW,
+          include_backlog: includeBacklog,
         },
       )
       const m = await ctx.meta.getTransactionMetrics()
       return { answer, issueRanges: ranges, ranges: m.databaseQueries.used }
     })
+
+  it('counts Backlog toward the ceiling before reading tasks only when requested', async () => {
+    const t = newT({ transactionLimits: true })
+    const f = await withReadingAdmin(t)
+    ROADMAP.ceiling = 1
+    await task(t, f.sub, { title: 'Open', assignee_id: f.guest.id })
+    await task(t, f.sub, { title: 'Later', status: 'backlog', assignee_id: f.guest.id })
+    await countOrg(t, f.org.id)
+    for (const scope of [projectScope(f.guest, f.sub.id), { kind: 'mine' } as const]) {
+      expect(titles((await issueRanges(t, f.guest, scope)).answer)).toEqual(['Open'])
+      const included = await issueRanges(t, f.guest, scope, {}, true)
+      expect(included.answer.state).toBe('over_ceiling')
+      expect(included.issueRanges).toBe(0)
+    }
+  })
 
   it('answers over_ceiling from the counts with no task read, and falls back to the read while counting, under Priority and under a text filter', async () => {
     const t = newT({ transactionLimits: true })

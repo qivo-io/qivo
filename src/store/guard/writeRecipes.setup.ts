@@ -1158,6 +1158,13 @@ export const recipes: Recipe[] = [
       }).catch(() => {}),
   },
   {
+    mutation: 'appearance:setRoadmapHideBacklog',
+    mutator: 'setRoadmapHideBacklog',
+    what: 'a Hide Backlog in Roadmap choice',
+    pause: 'U-all',
+    act: (P) => P.setRoadmapHideBacklog(false).catch(() => {}),
+  },
+  {
     mutation: 'appearance:setRoadmapHideDone',
     mutator: 'setRoadmapHideDone',
     what: 'a Hide Done in Roadmap choice',

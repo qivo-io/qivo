@@ -128,8 +128,8 @@ const FIXED_STATUSES: ReadonlySet<string> = new Set(['done', 'backlog'])
     cascading. Leaves are the only work units: a group's bounds are the
     earliest start and latest end of the leaves under it, and pushing a group
     shifts those leaves by the same weeks, so positions inside a family are
-    kept. Done and Backlog tasks never move: finished work keeps the plan it
-    ran to, and Backlog is hidden from the Roadmap. Both still block others.
+    kept. Done and Backlog tasks never move, even when visible on the
+    Roadmap. Both still block others.
     A pair whose push would move such a leaf, or one `canWrite` refuses, is
     skipped and keeps its red conflict, so a batch never holds a read-only,
     Done or Backlog task. Weeks are unbounded, so nothing clamps the result

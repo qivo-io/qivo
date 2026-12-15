@@ -146,6 +146,7 @@ async function renderRoadmap(
     revealTask = null,
     actions = {},
     hideDone,
+    hideBacklog,
     unsent = null,
   }: {
     filters?: IssueFilters
@@ -153,6 +154,7 @@ async function renderRoadmap(
     revealTask?: RoadmapRequest | null
     actions?: Record<string, (...args: unknown[]) => void>
     hideDone?: boolean | null
+    hideBacklog?: boolean
     unsent?: UnsentScope | null
   } = {},
 ) {
@@ -165,7 +167,7 @@ async function renderRoadmap(
   }) as Parameters<typeof Roadmap>[0]['actions']
   // the shell holds the toolbar row the Roadmap's toolbar portals into
   await board.renderView(root, (info) => (
-    <Appearance context={appearance} hide={hideDone}>
+    <Appearance context={appearance} hide={hideDone} hideBacklog={hideBacklog}>
       <WorkspaceShell header={null}>
         <UnsentScopeContext.Provider value={unsent}>
           <Roadmap
@@ -1040,6 +1042,84 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     board.server.roadmap.hold = false
     await board.answer()
     expect(state()).toBe('ok')
+  })
+})
+
+describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
+  it('reloads the rows in both directions without changing which Done tasks show', async () => {
+    const board = await loadBoard(
+      network,
+      (snap) => {
+        plan(snap)
+        snap.issues[0].status = 'backlog'
+        snap.issues[1].status = 'done'
+        snap.issues.push(taskRow(snap, 'one-2', 'todo', 3))
+      },
+      { scope: 'plan' },
+    )
+    await renderRoadmap(board)
+    expect(rows()).toEqual(['QN-3'])
+    expect(roadmapAsks(board).at(-1)).not.toHaveProperty('include_backlog')
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await renderRoadmap(board, { hideBacklog: false })
+    expect(state()).toBe('loading')
+    expect(rows()).toEqual([])
+    expect(roadmapAsks(board).at(-1)).toMatchObject({ include_backlog: true })
+    await board.answer()
+    expect(rows().sort()).toEqual(['QN-1', 'QN-3'])
+    expect(document.querySelector('[data-bar="QN-1"]')?.getAttribute('aria-label')).toContain(
+      ', Backlog',
+    )
+    await renderRoadmap(board, { hideBacklog: false, hideDone: false })
+    expect(rows().sort()).toEqual(['QN-1', 'QN-2', 'QN-3'])
+    await renderRoadmap(board, { hideDone: false })
+    expect(state()).toBe('loading')
+    expect(rows()).toEqual([])
+    await board.answer()
+    expect(rows().sort()).toEqual(['QN-2', 'QN-3'])
+  })
+
+  it('explains a hidden Backlog jump from Team sync without moving the window', async () => {
+    const board = await loadBoard(network, (snap) => {
+      plan(snap)
+      Object.assign(snap.issues[0], { status: 'backlog', start_week: week(30), end_week: week(31) })
+    })
+    const revealTask = {
+      ...planOne(board),
+      status: 'backlog',
+      done: false,
+      start: TODAY_WEEK + 30,
+      end: TODAY_WEEK + 31,
+    }
+    await renderRoadmap(board, { revealTask })
+    await flush()
+    expect(window.showToast).toHaveBeenCalledWith(
+      expect.stringContaining('turn off Hide Backlog in Roadmap'),
+      'info',
+    )
+    expect(board.P.loadUI().roadmapWin).toBeUndefined()
+    await renderRoadmap(board, { hideBacklog: false, revealTask: { ...revealTask, n: 2 } })
+    await flush()
+    expect(document.querySelector('[data-roadmap-revealed="QN-1"]')).not.toBeNull()
+  })
+
+  it('plans and drags a visible Backlog task, then ends planning without another write when hidden', async () => {
+    const board = await loadBoard(network, (snap) => {
+      plan(snap)
+      Object.assign(snap.issues[0], { status: 'backlog', assignee_id: undefined })
+    })
+    board.P.roadmapContext(true, false)
+    const focusPlan = { ...planOne(board), status: 'backlog' }
+    await renderRoadmap(board, { hideBacklog: false, focusPlan })
+    await flush()
+    expect(planCard()?.textContent).toContain('Task one-1')
+    network.mutation.mockClear()
+    await dragBar('QN-1', 1)
+    expect(datesSent('one-1')).toEqual([{ start_week: week(1), end_week: week(2) }])
+    await renderRoadmap(board)
+    expect(planCard()).toBeNull()
+    expect(rows()).not.toContain('QN-1')
+    expect(datesSent('one-1')).toHaveLength(1)
   })
 })
 
@@ -2579,8 +2659,7 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
       network,
       (snap) => {
         plan(snap)
-        // an unplanned task of the person's
-        snap.issues.push(taskRow(snap, 'one-2', 'todo', 3))
+        snap.issues.push(taskRow(snap, 'one-2', 'backlog', 3))
       },
       { scope: 'mine' },
     )
@@ -2593,6 +2672,8 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
       [...document.querySelectorAll<HTMLElement>('.mobile-roadmap-task-list [data-roadmap-row]')]
         .map((el) => el.dataset.roadmapRow)
         .sort()
+    expect(agenda()).toEqual(['QN-1', 'QN-2'])
+    await renderRoadmap(board, { filters: { ...ROW, mine: true }, hideBacklog: false })
     expect(agenda()).toEqual(['QN-1', 'QN-2', 'QN-3'])
     const show = async (value: string) => {
       const select = document.querySelector<HTMLSelectElement>('#mobile-roadmap-task-state')

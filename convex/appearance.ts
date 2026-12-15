@@ -111,6 +111,16 @@ export const save = authedMutation({
   },
 })
 
+export const setRoadmapHideBacklog = authedMutation({
+  args: { roadmap_hide_backlog: v.boolean() },
+  handler: async (ctx, { roadmap_hide_backlog }): Promise<AppearanceSettings> => {
+    await requireAppearanceAccount(ctx, ctx.authUserId)
+    const settings = await ensureSettings(ctx, ctx.authUserId)
+    await ctx.db.patch(settings._id, { roadmap_hide_backlog, updated_at: new Date().toISOString() })
+    return appearanceSettings(ctx, ctx.authUserId)
+  },
+})
+
 /* Hide Done in Roadmap alone, so a change of it never writes back a theme
  * or Canvas choice from an older copy. */
 export const setRoadmapHideDone = authedMutation({

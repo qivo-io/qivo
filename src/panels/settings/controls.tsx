@@ -219,6 +219,7 @@ export function TextField({
 export function Toggle({
   on,
   disabled,
+  saving,
   onClick,
   title,
   id,
@@ -227,6 +228,7 @@ export function Toggle({
 }: {
   on: boolean
   disabled?: boolean
+  saving?: boolean
   onClick: () => void
   title?: string
 } & Pick<React.ComponentProps<typeof Button>, 'id' | 'aria-label' | 'aria-describedby'>) {
@@ -237,15 +239,16 @@ export function Toggle({
       id={id}
       aria-checked={on}
       disabled={disabled}
-      onClick={onClick}
+      aria-disabled={saving || undefined}
+      onClick={saving ? undefined : onClick}
       aria-label={ariaLabel ?? title}
       aria-describedby={ariaDescribedBy}
       title={title}
       style={
         {
           '--toggle-color': on ? 'var(--primary)' : 'var(--switch-off, var(--surface-3))',
-          opacity: disabled ? 0.5 : 1,
-          cursor: disabled ? 'default' : 'pointer',
+          opacity: disabled || saving ? 0.5 : 1,
+          cursor: disabled || saving ? 'default' : 'pointer',
         } as React.CSSProperties
       }
       className="flex h-8 w-[34px] shrink-0 items-center rounded-md border-0 bg-transparent p-0"

@@ -31,9 +31,11 @@ import { focusAround } from '@/lib/focusWhenGone'
 import { UnsentScopeContext } from '@/lib/leaveGuard'
 import { REVEAL_MS } from '@/lib/reveal'
 import {
+  BACKLOG_HIDDEN,
   DONE_WITHOUT_DATES,
   doneWithoutDates,
   hideDoneSetting,
+  hidesBacklog,
   isRoadmapTaskVisible,
   TURN_OFF_HIDE_DONE,
   withoutDone,
@@ -154,9 +156,9 @@ const PANEL_GAP = 8
     roadmap (focusPlan) or Team sync's jump (revealTask): its handle, a
     nonce, the key a sentence names it by, and what its source knows of it,
     its uuid, sub-project and weeks, so the Roadmap pans to it and asks the
-    server to keep it before it looks it up, for a plan request its status,
-    so a Done task without dates hears why it cannot be planned, and for a
-    reveal whether it is Done (lib/reveal.ts RevealRequest). */
+    server to keep it before it looks it up. A task without subtasks can
+    send its status, and a reveal can say whether the task counts as Done
+    (lib/reveal.ts RevealRequest). */
 export type RoadmapRequest = {
   id: string
   n: number
@@ -486,12 +488,12 @@ function Roadmap({
   const planned: PlannedTask | null =
     planAsk ??
     (session ? { id: session.uuid, project_id: sessionModel?.project ?? session.project } : null)
-  /* Hide Done in Roadmap, null until the account's appearance answered.
-     Meanwhile an answer with tasks shows as loading and the requests wait,
-     so neither a row, the note that Done tasks are hidden nor a request
-     follows the setting before the Roadmap knows it. */
-  const hideDone = hideDoneSetting(useAppearance())
-  const answered = useRoadmapView(info, filters, w0, w1, planned)
+  /* Both switches arrive together. Until then the read uses the default
+     without Backlog and neither its rows nor a plan request can act. */
+  const appearance = useAppearance()
+  const hideDone = hideDoneSetting(appearance)
+  const hideBacklog = hidesBacklog(appearance.preferences)
+  const answered = useRoadmapView(info, filters, w0, w1, planned, !hideBacklog)
   const view: RoadmapView =
     hideDone === null && (answered.state === 'ok' || answered.state === 'refreshing')
       ? {
@@ -531,18 +533,19 @@ function Roadmap({
   // for the callbacks that keep one identity across renders
   const taskOfRef = useRefR(taskOf)
   taskOfRef.current = taskOf
-  const planningBacklog = !!session && sessionModel?.status === 'backlog'
+  const planningHiddenBacklog = hideBacklog && sessionModel?.status === 'backlog'
   // a task that gains a subtask mid-session takes its dates from it from then
   // on, so there is nothing left to plan
   const planningGroup = !!sessionModel && isIssueGroup(sessionModel)
   useEffectR(() => {
     if (!sessionRef.current) return
-    if (P.roadmapUndo.disabled || planningBacklog || planningGroup) {
+    if (P.roadmapUndo.disabled || planningHiddenBacklog || planningGroup) {
       sessionRef.current = null
+      plannedWrites.current = null
       setSession(null)
       closePlannedQuestion('')
     }
-  }, [P.roadmapUndo.disabled, planningBacklog, planningGroup])
+  }, [P.roadmapUndo.disabled, planningHiddenBacklog, planningGroup])
   /* Is a filter the Clear button can undo switched on? The same question the
      board asks (its `clearable`), and it gates the same two things here: the
      pruning below, and the zero-match note. **Focus** is not one of them: it
@@ -958,7 +961,7 @@ function Roadmap({
       const it = taskOfRef.current(id)
       if (!it) return false
       const done = P.isDone(it)
-      return isRoadmapTaskVisible(it, done, w0, w1) && !(hideDone && done)
+      return isRoadmapTaskVisible(it, done, w0, w1, !hideBacklog) && !(hideDone && done)
     })
     if (shown.length === entries.length) return
     const next = Object.fromEntries(shown)
@@ -1203,7 +1206,7 @@ function Roadmap({
     if (end !== null && end !== it.end) sendDates(it.id, { start: it.start, end })
   }
   /** Session `s`'s task as the Roadmap's answer names it, while no note
-      takes the Roadmap's place and Hide Done in Roadmap does not hide it,
+      takes the Roadmap's place and the account's settings do not hide it,
       else undefined. Auto-fit places only this task. One the answer no
       longer names, as after another person moved it out of the selection,
       or one that became Done, keeps the dates it has, and the session ends
@@ -1211,7 +1214,8 @@ function Roadmap({
       still hold the task (taskOf). */
   const sessionTask = (s: PlanSession): IssueVM | undefined => {
     const it = cannotPlanReason(view) === null ? view.family.byId[s.issueId] : undefined
-    return it && !(hideDone && P.isDone(it)) ? it : undefined
+    if (!it || (hideBacklog && it.status === 'backlog') || (hideDone && P.isDone(it))) return
+    return it
   }
   // The first fit of an unscheduled task, once an answer names the task.
   // While the owner's weekly hours are unknown (capacityFor), it waits
@@ -1445,11 +1449,10 @@ function Roadmap({
       else undefined. */
   const sourceDone = (req: PendingRequest): boolean | undefined =>
     req.kind === 'plan' ? (req.status === undefined ? undefined : req.status === 'done') : req.done
-  /** Whether request `req` names a Done task Hide Done in Roadmap hides,
-      as its source showed it, which the Roadmap says at once. A Done task
-      without dates hears instead that it has nothing to plan. */
+  /** A Done task without dates hears instead that it has nothing to plan. */
   const hiddenAtOnce = (req: PendingRequest) =>
-    !!hideDone && sourceDone(req) === true && !(req.kind === 'plan' && doneWithoutDates(req))
+    (hideBacklog && req.status === 'backlog') ||
+    (!!hideDone && sourceDone(req) === true && !(req.kind === 'plan' && doneWithoutDates(req)))
   /** Takes request `req`: pans the window to the weeks its source knows,
       sends a task to plan with the Roadmap's read from now on, so the answer
       keeps it past the filter row, and waits until an answer on screen
@@ -1477,10 +1480,8 @@ function Roadmap({
       sends its task again. */
   const dropPlanAsk = (req: PendingRequest) =>
     setPlanAsk((was) => (was && was.id === req.uuid ? null : was))
-  /** Resolves request `req` for a Done task Hide Done in Roadmap hides at
-      once, without taking it, so the window stays: it replaces the request
-      of its kind the Roadmap still waits on, as taking it would, and says
-      why it does not show. An open planning session stays. */
+  /** A request for a hidden task replaces the pending request of its
+      kind, but keeps the window and any open planning session. */
   const refuseHidden = (req: PendingRequest) => {
     const was = pendingRef.current[req.kind]
     if (was) {
@@ -1490,7 +1491,10 @@ function Roadmap({
     if (req.kind === 'plan') onFocusConsumed?.(req.n)
     else onRevealConsumed?.(req.n)
     // a reveal without a key, such as a task window's, says nothing
-    if (req.kind === 'plan' || req.key) sayDoneHidden(req)
+    if (req.kind === 'plan' || req.key) {
+      if (req.status === 'backlog') window.showToast?.(BACKLOG_HIDDEN, 'info')
+      else sayDoneHidden(req)
+    }
   }
   useEffectR(() => {
     if (!revealTask || hideDone === null) return
@@ -1609,8 +1613,8 @@ function Roadmap({
       return bringIntoView(it, consumed)
     }
     // The task can change after the detail window requested planning.
-    if (it.status === 'backlog') {
-      window.showToast?.('Move this task out of Backlog before planning it on the roadmap', 'error')
+    if (hideBacklog && it.status === 'backlog') {
+      window.showToast?.(BACKLOG_HIDDEN, 'info')
       consumed()
       return
     }

@@ -30,11 +30,9 @@ import type {
   AutoMoveInputs,
   DependencyAnswer,
   DependencyRow,
-  PlannedTask,
   RoadmapAnswer,
-  RoadmapFilters,
+  RoadmapArgs,
   RoadmapScope,
-  RoadmapWindow,
 } from '../../convex/lib/roadmap'
 import { isRoadmapTaskVisible } from '../../convex/lib/roadmapVisibility'
 import { allWordsMatcher, taskSearchText } from '../../convex/lib/search'
@@ -44,13 +42,7 @@ import { groupProgress, isIssueDone } from '../lib/issueGroups'
 import { ACCESS_UNCHECKED_MESSAGE, spanOf } from './boardStandIn.setup'
 import type { Whole } from './guard/liveDouble.setup'
 
-/** The arguments tasks.roadmap takes. */
-export type RoadmapArgs = {
-  scope: RoadmapScope
-  filters: RoadmapFilters
-  window: RoadmapWindow
-  planned_task?: PlannedTask
-}
+export type { RoadmapArgs }
 
 /** The arguments tasks.roadmapDependencies takes. */
 export type DependencyArgs = { scope: RoadmapScope }
@@ -207,9 +199,10 @@ function rowOf(t: Task, tasks: ReturnType<typeof tasksOf>, shown: (id: string) =
  */
 export function roadmapStandIn(
   workspace: Snapshot,
-  { scope, filters: f, window: win, planned_task: planned }: RoadmapArgs,
+  args: RoadmapArgs,
   { sees, force = [], ceiling = ROADMAP_TASKS }: RoadmapStandInOptions = {},
 ): RoadmapAnswer {
+  const { scope, filters: f, window: win, planned_task: planned } = args
   const forced = new Set(force)
   const tasks = tasksOf(workspace, sees)
   const subProjects = selectionOf(workspace, scope, tasks)
@@ -249,6 +242,7 @@ export function roadmapStandIn(
       t.status === 'done',
       0,
       last,
+      args.include_backlog,
     )
   }
 

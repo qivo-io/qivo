@@ -196,10 +196,11 @@ centered layout, if no image is available. Your browser may cache your
 chosen background and preview for your account. The public demo does not
 keep this persistent cache.
 
-**Roadmap → Hide Done in Roadmap** gives Done tasks no row on the Roadmap. It
-is on by default and, like the theme, follows your account across
-organizations and devices. Turn it off to show Done tasks as dim gray bars
-([The Roadmap](./the-roadmap.md)).
+Under **Roadmap**, **Hide Backlog in Roadmap** and **Hide Done in Roadmap**
+are both on by default. Turn either off to show those tasks on
+[the Roadmap](./the-roadmap.md). Backlog includes unplanned tasks.
+Done tasks appear as dim gray bars when their dates overlap the window.
+Both choices follow your account across organizations and devices.
 
 ## Your inbox
 

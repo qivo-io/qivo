@@ -113,6 +113,7 @@ export const roadmap = authedQuery({
       search: v.string(),
     }),
     window: v.object({ from: v.string(), to: v.string() }),
+    include_backlog: v.optional(v.boolean()),
     planned_task: v.optional(v.object({ id: v.string(), project_id: v.string() })),
   },
   handler: (ctx, args) => readRoadmap(ctx, ctx.myProfiles, args),

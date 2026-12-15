@@ -32,7 +32,7 @@
      the rows on screen say, both ways (P.ownPaintedTasks).
    - An answer counts only for the arguments it was sent with. While the
      answer for a new window or planned task is on its way, the Roadmap
-     keeps the last answer for the same scope and filter row on screen,
+     keeps the last answer for the same scope, Backlog setting and filter row on screen,
      marked refreshing, and so it does while typing only narrows the text
      filter, narrowed by its own text check (roadmapArgs.ts keepsRoadmap).
      A page shown again keeps the rows its read kept, marked refreshing.
@@ -226,8 +226,9 @@ export function useRoadmapView(
   w0: number,
   w1: number,
   planned: PlannedTask | null,
+  includeBacklog: boolean,
 ): RoadmapView {
-  const { want, send } = useRoadmapRequest(info, filters, { w0, w1 }, planned)
+  const { want, send } = useRoadmapRequest(info, filters, { w0, w1 }, planned, includeBacklog)
   const asks = send.kind === 'ask' ? send : null
   const { read, deps: depsRead, retry } = useRoadmapReads(asks?.key ?? null, asks?.deps ?? null)
   const wantKey = want.kind === 'ask' ? want.key : null
@@ -237,8 +238,6 @@ export function useRoadmapView(
   const current = mine && read.current ? read : null
   const kept = mine && !read.current && read.value?.state === 'ok' ? read.value : null
   const answer = current?.value ?? null
-  // the last answer for the same scope and filter row while the one for a
-  // new window, planned task or narrower text is on its way
   const lastKey = read.key
   const carried =
     !mine &&
@@ -293,7 +292,7 @@ export function useRoadmapView(
   const passes = (it: IssueVM) =>
     (selection === null || selection.has(it.project)) &&
     (!info.only || info.only(it)) &&
-    isRoadmapTaskVisible(it, P.isDone(it), w0, w1) &&
+    isRoadmapTaskVisible(it, P.isDone(it), w0, w1, includeBacklog) &&
     (planned?.id === it.uuid || P.passesFilters(it, { ...filters, search: '' }))
   // the Roadmap's own text check of a kept answer while typing narrows it,
   // over the fields a row sends; a task whose assignee's name has not

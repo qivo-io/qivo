@@ -1,9 +1,12 @@
-/* The Roadmap's visibility rule, which lives in
-   convex/lib/roadmapVisibility.ts so the server's Roadmap read (tasks.roadmap)
-   shows the tasks the app's timeline shows, and the person's Hide Done in
-   Roadmap on top of it, which only the app applies, so the server's answer
-   and its counts are the same either way. */
+/* Backlog visibility affects the server's row limit, so the server and
+   the timeline apply it together. Only the app hides Done rows. */
 export { isRoadmapTaskVisible } from '../../convex/lib/roadmapVisibility'
+
+export const hidesBacklog = (preferences: { roadmap_hide_backlog?: boolean } | null | undefined) =>
+  preferences?.roadmap_hide_backlog !== false
+
+export const BACKLOG_HIDDEN =
+  'Backlog tasks are hidden. To show them, turn off Hide Backlog in Roadmap in Settings → Your preferences → Appearance.'
 
 /** Whether task `it`, one without subtasks, has nothing to plan on the
     Roadmap, as it is Done without both dates, which the Roadmap's status

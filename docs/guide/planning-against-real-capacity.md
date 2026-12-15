@@ -5,8 +5,10 @@ Roadmap of the project, sub-project or My view you are on when that holds
 the task, else on the task's top-level project. The task
 stays on the timeline for the session whatever the filters, and the Roadmap
 moves its window to the task first if needed. Unscheduled tasks receive a starter bar.
-A Backlog task must first move to another status; trying to plan it leaves
-its dates unchanged.
+To plan a Backlog task without changing its status, turn off **Hide Backlog
+in Roadmap** under **Settings → Your preferences → Appearance**. While the
+task is hidden, **Plan on roadmap** leaves its dates unchanged.
+
 Done tasks that have dates can still be moved on the Roadmap while **Hide
 Done in Roadmap** is off. While it is on, the Roadmap says the task is Done
 and hidden, and where to turn the setting off, and starts no session. A Done
@@ -369,13 +371,10 @@ Use the row controls to change tasks without opening them:
   scrolled into view and ringed until a moment after the window closes
   ([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)).
   Roadmap finds its bar or unplanned row without starting a planning session.
-  If the task has become Done since its row was drawn, for example in a
-  meeting that no longer updates, and **Hide Done in Roadmap** is on, the
-  Roadmap shows no row for it. Where it can tell that the task is Done, it
-  says that Done tasks are hidden and where to turn the setting off
-  ([The Roadmap](./the-roadmap.md)). Otherwise, as for a Done task without
-  dates whose row still showed it open, it says that the task is not on the
-  roadmap any more.
+  If the task is in Backlog or Done and you hide that status, the Roadmap
+  tells you where to turn off the setting when it knows the task's status
+  ([The Roadmap](./the-roadmap.md)). If the task changed since the meeting
+  last updated and the Roadmap can no longer find it, it says so.
 - The **review tick** marks the task reviewed without changing it.
 
 A row's **Board** and **Roadmap** links open the task's sub-project. The

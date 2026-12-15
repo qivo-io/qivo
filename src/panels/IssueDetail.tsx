@@ -48,6 +48,7 @@ import {
   UnreadDivider,
 } from '../components/qivo'
 import { ViewBoundary } from '../components/ViewBoundary'
+import { useAppearance } from '../lib/appearanceContext'
 import { appRect, appScale } from '../lib/appScale'
 import { fmtSize, useWindowDropGuard } from '../lib/attachments'
 import { copyText } from '../lib/clipboard'
@@ -67,7 +68,12 @@ import {
 } from '../lib/leaveGuard'
 import { subtaskBlock } from '../lib/relationCandidates'
 import { remainingPatchFromInput, remainingValue } from '../lib/remaining'
-import { DONE_WITHOUT_DATES, doneWithoutDates } from '../lib/roadmapVisibility'
+import {
+  BACKLOG_HIDDEN,
+  DONE_WITHOUT_DATES,
+  doneWithoutDates,
+  hidesBacklog,
+} from '../lib/roadmapVisibility'
 import { buildPath, issueLink, sameTask } from '../lib/router'
 import {
   itemUnreadStart,
@@ -1648,6 +1654,7 @@ function IssueDetail({
   // which reaches health too
   usePlannerVersion('health')
   const windowRefreshing = P.windowRefreshing()
+  const hideBacklog = hidesBacklog(useAppearance().preferences)
   const mobile = useMobile()
   const [mobileTab, setMobileTab] = useStateID('activity')
   const [mobileViewport, setMobileViewport] = useStateID(() => ({
@@ -4616,7 +4623,11 @@ function IssueDetail({
                                               ? DONE_WITHOUT_DATES
                                               : undefined
                                       }
-                                      onClick={() => onPlanOnRoadmap?.(it.id)}
+                                      onClick={() => {
+                                        if (hideBacklog && it.status === 'backlog')
+                                          window.showToast?.(BACKLOG_HIDDEN, 'info')
+                                        else onPlanOnRoadmap?.(it.id)
+                                      }}
                                     >
                                       <Icon name="timeline" size={16} />
                                       Plan on roadmap

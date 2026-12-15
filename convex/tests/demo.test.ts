@@ -194,6 +194,7 @@ describe('public demo ownership and authentication', () => {
     expect(await login.as.query(api.appearance.get, {})).toEqual({
       mode: 'dark',
       image_source: 'daily',
+      roadmap_hide_backlog: true,
       roadmap_hide_done: true,
       collapse_code_blocks: true,
       custom_image: null,

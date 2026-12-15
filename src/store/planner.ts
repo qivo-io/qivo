@@ -15340,6 +15340,10 @@ export const PLANNER = {
     sendAwaited(api.appearance.setInboxFilters, { inbox_filters }, 'none', {
       onError: (e) => toastWriteError(e, false),
     }),
+  setRoadmapHideBacklog: (hide: boolean) =>
+    sendAwaited(api.appearance.setRoadmapHideBacklog, { roadmap_hide_backlog: hide }, 'none', {
+      onError: (e) => toastWriteError(e, false),
+    }),
   /** Saves Hide Done in Roadmap for the account. The appearance watch, not
       this answer, owns what Settings and the Roadmap show. */
   setRoadmapHideDone: (hide: boolean) =>

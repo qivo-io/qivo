@@ -333,8 +333,9 @@ track the filters hide takes its milestones with it. When nothing matches, use
 
 **Focus** hides Board's Backlog and Done columns. It starts off, stays as you
 set it across devices and reloads, and does not affect Roadmap. A **Plan on
-roadmap** session bypasses filters for its task; move a Backlog task to
-another status before starting one.
+roadmap** session bypasses filters for its task. To plan a Backlog task,
+turn off **Hide Backlog in Roadmap** under **Settings → Your preferences →
+Appearance** or move the task to another status.
 
 ## Search palette
 
