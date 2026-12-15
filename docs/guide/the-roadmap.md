@@ -61,7 +61,8 @@ limits, shows no tasks and says so instead of showing part of it. Choose
 one of the sub-projects it offers or narrow your filters. On desktop, use
 **Options → Priority** or the text filter. On the phone timeline, open
 **Filters & planning → Options → Priority**. On the phone agenda, open
-**Filters** above the limit message to choose a priority. Once the selection fits, the
+**Filters → Priority** above the limit message. If a priority is already
+selected, its name replaces **Priority**. Once the selection fits, the
 **Task schedule** opens with your filters in place. A shorter window rarely helps, as
 unfinished tasks show whatever their dates and only Done tasks follow the
 window ([Limits](./limits.md)). When you move the window or type more of the

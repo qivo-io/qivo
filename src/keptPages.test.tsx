@@ -1479,7 +1479,7 @@ describe('Plan on roadmap while the Roadmap reads its answer', { timeout: 30_000
       () =>
         [...document.querySelectorAll('[data-toast-tone]')].some((toast) =>
           toast.textContent?.includes(
-            'QN-5 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn on Options → Show Done.',
+            'QN-5 is Done, and Done tasks are hidden on the Roadmap. To plan it, open Options and turn on Show Done.',
           ),
         ),
       'the word that QN-5 is hidden',

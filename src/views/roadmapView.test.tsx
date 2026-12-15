@@ -576,10 +576,12 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
       expect(row?.getAttribute('aria-checked')).toBe('true')
       expect(row?.getAttribute('aria-disabled')).toBe('true')
     }
-    const saves: (() => void)[] = []
-    network.mutation
-      .mockClear()
-      .mockImplementation(() => new Promise<void>((resolve) => saves.push(resolve)))
+    const saves: { name: string; resolve: () => void }[] = []
+    network.mutation.mockImplementation((ref) => {
+      const name = getFunctionName(ref)
+      if (name === 'prefs:save') return Promise.resolve(null)
+      return new Promise<void>((resolve) => saves.push({ name, resolve }))
+    })
     await click('[data-roadmap-options]')
     await click(done)
     await click(backlog)
@@ -593,11 +595,14 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     pending(backlog)
     await click(done)
     await click(backlog)
-    expect(network.mutation).toHaveBeenCalledTimes(2)
-    await act(async () => saves[0]())
+    expect(saves.map((save) => save.name)).toEqual([
+      'appearance:setRoadmapHideDone',
+      'appearance:setRoadmapHideBacklog',
+    ])
+    await act(async () => saves[0].resolve())
     expect(document.querySelector(done)?.hasAttribute('aria-disabled')).toBe(false)
     pending(backlog)
-    await act(async () => saves[1]())
+    await act(async () => saves[1].resolve())
     expect(document.querySelector(backlog)?.hasAttribute('aria-disabled')).toBe(false)
   })
 
@@ -1207,7 +1212,7 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { revealTask })
     await flush()
     expect(window.showToast).toHaveBeenCalledWith(
-      expect.stringContaining('turn on Options → Show Backlog'),
+      expect.stringContaining('open Options and turn on Show Backlog'),
       'info',
     )
     expect(board.P.loadUI().roadmapWin).toBeUndefined()
@@ -1630,7 +1635,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(rows()).toEqual([])
     expect(note()?.textContent).toContain('Done tasks are hidden')
     expect(note()?.textContent).toContain(
-      'No other tasks are on this Roadmap. To show Done tasks, turn on Options → Show Done.',
+      'No other tasks are on this Roadmap. To show Done tasks, open Options and turn on Show Done.',
     )
     // the scope's headings stay above it
     expect(
@@ -1640,7 +1645,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { filters: { ...ROW, priority: 'high' }, actions: { clearFilters } })
     await board.answer()
     expect(note()?.textContent).toContain('No other tasks match your filters.')
-    expect(note()?.textContent).toContain('High → Show Done')
+    expect(note()?.textContent).toContain('open Options (shown as High) and turn on Show Done')
     expect(document.querySelector('[data-no-match]')).toBeNull()
     const clear = [...(note()?.querySelectorAll('button') ?? [])].find(
       (b) => b.textContent === 'Clear filters',
@@ -1725,7 +1730,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
       await board.answer()
       await flush()
       expect(window.showToast).toHaveBeenCalledWith(
-        'QN-1 is Done, and Done tasks are hidden on the Roadmap. To show it, turn on Options → Show Done.',
+        'QN-1 is Done, and Done tasks are hidden on the Roadmap. To show it, open Options and turn on Show Done.',
         'info',
       )
       expect(rows()).toEqual(['QN-2'])
@@ -1766,7 +1771,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await board.answer()
     await flush()
     expect(window.showToast).toHaveBeenCalledWith(
-      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn on Options → Show Done.',
+      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, open Options and turn on Show Done.',
       'info',
     )
     expect(consumedPlans).toHaveBeenCalledWith(2)
@@ -1814,7 +1819,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
       },
     })
     expect(window.showToast).toHaveBeenCalledWith(
-      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn on High → Show Done.',
+      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, open Options (shown as High) and turn on Show Done.',
       'info',
     )
     // the read asks for one-1 no more, and an answer that holds it plans nothing
@@ -3061,6 +3066,17 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(options?.getAttribute('aria-expanded')).toBe('false')
   })
 
+  it('names the visible priority button when the phone agenda still exceeds the limit', async () => {
+    const board = await loadBoard(network, plan, { scope: 'mine' })
+    board.server.roadmap.force = ['over_ceiling']
+    await renderRoadmap(board, { filters: { ...ROW, mine: true, priority: 'high' } })
+    expect(document.querySelector('[data-empty-state]')?.textContent).toContain('Filters → High')
+    await click('.mobile-roadmap-tools summary')
+    expect(document.querySelector('details[open] [data-filter-prio-menu]')?.textContent).toContain(
+      'High',
+    )
+  })
+
   it('keeps focus on Priority as a phone filter brings the Roadmap under the limit', async () => {
     const board = await loadBoard(network, plan, { scope: 'mine' })
     board.server.roadmap.force = ['over_ceiling']
@@ -3130,7 +3146,7 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await board.answer()
     expect(agenda()).toEqual([])
     expect(document.querySelector('[data-empty-state]')?.textContent).toContain(
-      'Narrow your filters, such as Priority, or open a project.',
+      'Narrow your filters, such as Filters → Priority, or open a project.',
     )
     const filters = document.querySelector<HTMLElement>('.mobile-roadmap-tools summary')
     await act(async () => filters?.click())

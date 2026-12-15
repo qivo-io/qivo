@@ -1495,12 +1495,13 @@ function Roadmap({
     setPending({ ...pendingRef.current, [req.kind]: req })
   }
   const agendaHints = mobile && mobileLayout !== 'timeline'
-  const optionsLabel = filters.priority ? P.PRIORITIES[filters.priority].name : 'Options'
+  const priorityName = filters.priority && P.PRIORITIES[filters.priority].name
+  const optionsLabel = priorityName ? `Options (shown as ${priorityName})` : 'Options'
   const optionsPath = mobile ? `Filters & planning → ${optionsLabel}` : optionsLabel
-  const showDone = `turn on ${optionsPath} → Show Done`
+  const showDone = `open ${optionsPath} and turn on Show Done`
   const backlogHidden = agendaHints
     ? BACKLOG_HIDDEN
-    : `Backlog tasks are hidden. To show them, turn on ${optionsPath} → Show Backlog.`
+    : `Backlog tasks are hidden. To show them, open ${optionsPath} and turn on Show Backlog.`
   const sayDoneHidden = (req: PendingRequest) =>
     window.showToast?.(
       `${req.key ?? 'This task'} is Done, and Done tasks are hidden on the Roadmap. To ${req.kind === 'plan' ? 'plan' : 'show'} it, ${agendaHints ? TURN_OFF_HIDE_DONE : showDone}.`,
@@ -2111,7 +2112,9 @@ function Roadmap({
       info={info}
       actions={actions}
       phone={mobile}
-      priorityPath={showMobileAgenda ? 'Priority' : `${optionsPath} → Priority`}
+      priorityPath={
+        showMobileAgenda ? `Filters → ${priorityName ?? 'Priority'}` : `${optionsPath} → Priority`
+      }
     />
   )
   let emptyNote: React.ReactNode = null

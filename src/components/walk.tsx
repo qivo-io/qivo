@@ -111,7 +111,7 @@ export function WalkRail({
           }
           className={cn(
             'size-8 shrink-0 cursor-pointer rounded-sm border-none bg-transparent p-0 aria-[current=true]:shadow-[0_0_0_2px_var(--primary)]',
-            i > 0 && u.isAgent && !visible[i - 1].isAgent && 'ml-2',
+            !inBar && i > 0 && u.isAgent && !visible[i - 1].isAgent && 'ml-2',
           )}
           variant="unstyled"
         >
@@ -129,10 +129,7 @@ export function WalkRail({
               variant="quiet"
               data-sync-more
               aria-label={`${more.length} more participant${more.length === 1 ? '' : 's'}`}
-              className={cn(
-                'menu-control gap-1.5 border-none px-1.5 text-base tabular-nums has-[>svg]:px-1.5',
-                !visible.some((p) => p.isAgent) && more.some((p) => p.isAgent) && 'ml-2',
-              )}
+              className="menu-control ml-2 gap-1.5 border-none px-1.5 text-base tabular-nums has-[>svg]:px-1.5"
             >
               <MenuLabel reserve="+999">{`+${more.length}`}</MenuLabel>
               <DropdownChevron />
