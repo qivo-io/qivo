@@ -10,6 +10,10 @@ import { installFocusVisibility } from '@perf/lib/focusVisibility'
 import * as planner from '@perf/store/planner'
 
 async function boot() {
+  const scale = import.meta.glob<{ installAppScale: () => void }>('@perf/lib/appScale.ts', {
+    eager: true,
+  })
+  for (const module of Object.values(scale)) module.installAppScale()
   // as src/main.tsx does: views tell pointer from keyboard input by it
   installFocusVisibility()
   const parameters = new URLSearchParams(location.search)

@@ -507,7 +507,7 @@ function TopBar({
                       title="Arrange tasks on the board"
                     >
                       <Icon name="layers" size={16} />
-                      <MenuLabel>
+                      <MenuLabel reserve="By assignee">
                         {
                           {
                             swimlanes: 'By project',
@@ -2523,6 +2523,8 @@ function App() {
       })
     },
     clearFilters,
+    setPriorityFilter: (priority: IssueFilters['priority']) =>
+      setFilters((current) => ({ ...current, priority })),
     setScope: navScope,
     openProject: (id) =>
       move({ ...leftInbox(), scope: id, ...(mobile ? { view: 'kanban' } : {}) }, () => {
@@ -3027,27 +3029,13 @@ function App() {
         if (!viewInfo) return null
         // its tasks, arrows and Team's loads come from the server
         return (
-          /* The roadmap's toolbar row is its own — the window controls and
-             the Auto-move count are both local to it and cannot be handed up
-             to the bar. So the bar hands the FILTERS
-             down instead, ready-made: App holds the state, the roadmap holds
-             the row, and the controls themselves have one definition shared
-             with the board, in the same order — but three of them are left
-             out here. `My tasks` is HIDDEN: the Assignee roster's
-             `Me only` row throws the same flag and its trigger reads
-             "Me only" while it is on, so nothing is lost. `Stale` and
-             `Focus` are hidden AND inert: the roadmap takes
-             `roadmapFilters`, the effective filters with `stale` and
-             `focus` forced off, because a filter this view does not show
-             must not narrow it (deviations #236 and #241) — see the note
-             above ViewFilters.
-             `filters` (not effFilters) on purpose — the controls edit the raw
-             object for the same reason TopBar does. */
+          /* Controls edit the raw filters so the Roadmap's overrides
+             cannot replace the Board's choices. */
           <Roadmap
             info={viewInfo}
             filters={roadmapFilters}
             actions={actions}
-            filterControls={(phone) => (
+            filterControls={(phone, timeline) => (
               <ViewFilters
                 info={viewInfo}
                 filters={filters}
@@ -3055,7 +3043,9 @@ function App() {
                 actions={actions}
                 searchWidth={180}
                 hideSearch={phone}
-                hide={['mine', 'stale', 'focus']}
+                hide={
+                  timeline ? ['mine', 'stale', 'focus', 'priority'] : ['mine', 'stale', 'focus']
+                }
               />
             )}
             focusPlan={focusPlan}

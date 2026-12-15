@@ -93,7 +93,9 @@ export function InboxToolbar({
             onClick={toggle}
           >
             <SortIcon size={16} aria-hidden />
-            <MenuLabel>{choices.oldest ? 'Oldest first' : 'Newest first'}</MenuLabel>
+            <MenuLabel reserve="Newest first">
+              {choices.oldest ? 'Oldest first' : 'Newest first'}
+            </MenuLabel>
             <DropdownChevron />
           </Button>
         )}

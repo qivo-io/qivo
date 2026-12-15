@@ -201,7 +201,9 @@ are both on by default. Turn either off to show those tasks on
 [the Roadmap](./the-roadmap.md). When you show Backlog, Backlog tasks
 without dates appear as unplanned rows.
 Done tasks appear as dim gray bars when their dates overlap the window.
-Both choices follow your account across organizations and devices.
+Both choices follow your account across organizations and devices. On the
+timeline, **Options → Show Backlog** and **Options → Show Done** change
+these same preferences.
 
 ## Your inbox
 

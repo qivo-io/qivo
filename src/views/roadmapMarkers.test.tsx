@@ -430,6 +430,8 @@ describe("My view's milestones", { timeout: 30_000 }, () => {
     expect(ranges()).toHaveLength(1)
     // the Roadmap's answer for the new filter row waits
     holdRoadmap = true
+    const options = () => document.querySelector<HTMLElement>('[data-roadmap-options]')
+    await act(async () => options()?.click())
     const menu = await waitFor(
       () => document.querySelector<HTMLElement>('[data-filter-prio-menu]'),
       'Priority',
@@ -440,6 +442,8 @@ describe("My view's milestones", { timeout: 30_000 }, () => {
       'Medium',
     )
     await act(async () => medium.click())
+    expect(options()?.getAttribute('aria-expanded')).toBe('false')
+    expect(options()?.textContent).toContain('Medium')
     await waitFor(
       () => document.querySelector('[data-workspace-view] [data-roadmap-state="loading"]'),
       'the reload',
@@ -467,6 +471,7 @@ describe("My view's milestones", { timeout: 30_000 }, () => {
     )
     await act(async () => clear.click())
     await roadmap()
+    expect(options()?.textContent).toContain('Options')
     await waitFor(() => flag('m-luma'), "Luma's flag again")
     expect(ranges()).toHaveLength(1)
   })

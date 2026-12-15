@@ -1138,7 +1138,7 @@ export function Inbox({ showOnBoard, onExit, openTask, openIssue, onPlanOnRoadma
                     variant="quiet"
                     data-on={filterCount ? '' : undefined}
                     onClick={t}
-                    className="menu-control h-control"
+                    className="menu-control h-control w-16"
                   >
                     <Icon name="filter" size={16} />
                     {filterCount > 0 && <span className="font-semibold">({filterCount})</span>}

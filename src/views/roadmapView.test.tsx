@@ -100,6 +100,12 @@ const ROW: IssueFilters = {
 const rootEl = () => document.querySelector<HTMLElement>('[data-roadmap-root]')
 const state = () => rootEl()?.dataset.roadmapState
 const busy = () => rootEl()?.getAttribute('aria-busy') === 'true'
+const click = (selector: string) =>
+  act(async () => {
+    const control = document.querySelector<HTMLElement>(selector)
+    if (!control) throw new Error(`Missing ${selector}`)
+    control.click()
+  })
 const title = () => document.querySelector('[data-empty-state-title]')?.textContent
 const rows = () =>
   [
@@ -153,6 +159,7 @@ async function renderRoadmap(
     actions = {},
     hideDone,
     hideBacklog,
+    retryPreferences,
     unsent = null,
   }: {
     filters?: IssueFilters
@@ -161,6 +168,7 @@ async function renderRoadmap(
     actions?: Record<string, (...args: unknown[]) => void>
     hideDone?: boolean | null
     hideBacklog?: boolean
+    retryPreferences?: () => void
     unsent?: UnsentScope | null
   } = {},
 ) {
@@ -174,21 +182,28 @@ async function renderRoadmap(
   }) as Parameters<typeof Roadmap>[0]['actions']
   // the shell holds the toolbar row the Roadmap's toolbar portals into
   await board.renderView(root, (info) => (
-    <Appearance context={appearance} hide={hideDone} hideBacklog={hideBacklog}>
+    <Appearance
+      context={appearance}
+      hide={hideDone}
+      hideBacklog={hideBacklog}
+      retryPreferences={retryPreferences}
+    >
       <WorkspaceShell header={null}>
         <UnsentScopeContext.Provider value={unsent}>
           <Roadmap
             info={info}
             filters={filters}
             actions={all}
-            filterControls={(phone) =>
+            filterControls={(phone, timeline) =>
               phone && (
                 <ViewFilters
                   info={info}
                   filters={filters}
                   setFilters={() => {}}
                   hideSearch
-                  hide={['mine', 'stale', 'focus']}
+                  hide={
+                    timeline ? ['mine', 'stale', 'focus', 'priority'] : ['mine', 'stale', 'focus']
+                  }
                 />
               )
             }
@@ -478,7 +493,7 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await board.answer()
     expect(document.body.textContent).not.toContain('Nothing assigned to you')
     expect(document.querySelector('[data-empty-state]')?.textContent).toContain(
-      'Narrow your filters, such as Priority or the text filter, or open a project.',
+      'Narrow your filters, such as Options → Priority or the text filter, or open a project.',
     )
   })
 
@@ -504,6 +519,91 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.querySelector('[data-no-match]')).toBeNull()
     await board.answer()
     expect(rows()).toEqual(['QN-2'])
+  })
+
+  it('keeps Options open while saving projection, Show Done and Show Backlog', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.saveUINow({ roadmapProjection: false })
+    await renderRoadmap(board, { hideBacklog: false })
+    const checked = (selector: string) =>
+      document.querySelector(selector)?.getAttribute('aria-checked')
+    await click('[data-roadmap-options]')
+    expect(checked('[data-roadmap-projection]')).toBe('false')
+    expect(checked('[data-roadmap-show-done]')).toBe('false')
+    expect(checked('[data-roadmap-show-backlog]')).toBe('true')
+
+    await click('[data-roadmap-projection]')
+    expect(board.P.loadUI().roadmapProjection).toBe(true)
+    network.mutation.mockClear().mockResolvedValue(null)
+    await click('[data-roadmap-show-done]')
+    expect(network.mutation).toHaveBeenCalledWith(expect.anything(), { roadmap_hide_done: false })
+    await renderRoadmap(board, { hideDone: false, hideBacklog: false })
+    expect(checked('[data-roadmap-show-done]')).toBe('true')
+    await click('[data-roadmap-show-backlog]')
+    expect(network.mutation).toHaveBeenCalledWith(expect.anything(), { roadmap_hide_backlog: true })
+    await renderRoadmap(board, { hideDone: false })
+    expect(checked('[data-roadmap-show-backlog]')).toBe('false')
+    expect(checked('[data-roadmap-show-done]')).toBe('true')
+  })
+
+  it('retries failed preferences in Options before enabling the visibility switches', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    const retryPreferences = vi.fn()
+    await renderRoadmap(board, { retryPreferences })
+    await click('[data-roadmap-options]')
+    const done = () => document.querySelector('[data-roadmap-show-done]')
+    expect(done()?.getAttribute('aria-disabled')).toBe('true')
+    const retry = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Try again',
+    )
+    if (!retry) throw new Error('No retry in Options')
+    retry.focus()
+    await act(async () => retry.click())
+    expect(retryPreferences).toHaveBeenCalledOnce()
+    await renderRoadmap(board, { hideDone: false })
+    expect(done()?.getAttribute('aria-checked')).toBe('true')
+    expect(done()?.hasAttribute('aria-disabled')).toBe(false)
+    expect(document.activeElement).toBe(done())
+  })
+
+  it('keeps unsaved visibility choices through Priority and reopening Options', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    await renderRoadmap(board)
+    const done = '[data-roadmap-show-done]'
+    const backlog = '[data-roadmap-show-backlog]'
+    const pending = (selector: string) => {
+      const row = document.querySelector(selector)
+      expect(row?.getAttribute('aria-checked')).toBe('true')
+      expect(row?.getAttribute('aria-disabled')).toBe('true')
+    }
+    const saves: { name: string; resolve: () => void }[] = []
+    network.mutation.mockImplementation((ref) => {
+      const name = getFunctionName(ref)
+      if (name === 'prefs:save') return Promise.resolve(null)
+      return new Promise<void>((resolve) => saves.push({ name, resolve }))
+    })
+    await click('[data-roadmap-options]')
+    await click(done)
+    await click(backlog)
+    await click('[data-filter-prio-menu]')
+    await click('[data-roadmap-options-back]')
+    pending(done)
+    pending(backlog)
+    await click('[data-roadmap-options]')
+    await click('[data-roadmap-options]')
+    pending(done)
+    pending(backlog)
+    await click(done)
+    await click(backlog)
+    expect(saves.map((save) => save.name)).toEqual([
+      'appearance:setRoadmapHideDone',
+      'appearance:setRoadmapHideBacklog',
+    ])
+    await act(async () => saves[0].resolve())
+    expect(document.querySelector(done)?.hasAttribute('aria-disabled')).toBe(false)
+    pending(backlog)
+    await act(async () => saves[1].resolve())
+    expect(document.querySelector(backlog)?.hasAttribute('aria-disabled')).toBe(false)
   })
 
   const pastPlan = async (from: number, to: number, hours: number) => {
@@ -556,7 +656,8 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     })
     expect(shownWeeks()).toEqual([3, 4])
     expect(document.activeElement).toBe(document.querySelector('[data-roadmap-task-open="QN-1"]'))
-    await act(async () => document.querySelector<HTMLElement>('[data-roadmap-projection]')?.click())
+    await click('[data-roadmap-options]')
+    await click('[data-roadmap-projection]')
     expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'outside', edgeFilled: 'false' })
     expect(arrow('before')?.getAttribute('aria-label')).toContain('2 weeks between')
     await act(async () => arrow('before')?.click())
@@ -1111,7 +1212,7 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { revealTask })
     await flush()
     expect(window.showToast).toHaveBeenCalledWith(
-      expect.stringContaining('turn off Hide Backlog in Roadmap'),
+      expect.stringContaining('open Options and turn on Show Backlog'),
       'info',
     )
     expect(board.P.loadUI().roadmapWin).toBeUndefined()
@@ -1534,7 +1635,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(rows()).toEqual([])
     expect(note()?.textContent).toContain('Done tasks are hidden')
     expect(note()?.textContent).toContain(
-      'No other tasks are on this Roadmap. To show Done tasks, turn off Hide Done in Roadmap in Settings → Your preferences → Appearance.',
+      'No other tasks are on this Roadmap. To show Done tasks, open Options and turn on Show Done.',
     )
     // the scope's headings stay above it
     expect(
@@ -1544,6 +1645,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { filters: { ...ROW, priority: 'high' }, actions: { clearFilters } })
     await board.answer()
     expect(note()?.textContent).toContain('No other tasks match your filters.')
+    expect(note()?.textContent).toContain('open Options (shown as High) and turn on Show Done')
     expect(document.querySelector('[data-no-match]')).toBeNull()
     const clear = [...(note()?.querySelectorAll('button') ?? [])].find(
       (b) => b.textContent === 'Clear filters',
@@ -1628,7 +1730,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
       await board.answer()
       await flush()
       expect(window.showToast).toHaveBeenCalledWith(
-        'QN-1 is Done, and Done tasks are hidden on the Roadmap. To show it, turn off Hide Done in Roadmap in Settings → Your preferences → Appearance.',
+        'QN-1 is Done, and Done tasks are hidden on the Roadmap. To show it, open Options and turn on Show Done.',
         'info',
       )
       expect(rows()).toEqual(['QN-2'])
@@ -1669,7 +1771,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await board.answer()
     await flush()
     expect(window.showToast).toHaveBeenCalledWith(
-      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn off Hide Done in Roadmap in Settings → Your preferences → Appearance.',
+      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, open Options and turn on Show Done.',
       'info',
     )
     expect(consumedPlans).toHaveBeenCalledWith(2)
@@ -1717,7 +1819,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
       },
     })
     expect(window.showToast).toHaveBeenCalledWith(
-      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn off Hide Done in Roadmap in Settings → Your preferences → Appearance.',
+      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, open Options (shown as High) and turn on Show Done.',
       'info',
     )
     // the read asks for one-1 no more, and an answer that holds it plans nothing
@@ -2943,6 +3045,38 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     ])
   })
 
+  it('keeps Priority on Back and clears it with All priorities in phone Options', async () => {
+    const board = await loadBoard(network, plan, { scope: 'mine' })
+    const setPriorityFilter = vi.fn()
+    await renderRoadmap(board, {
+      filters: { ...ROW, mine: true, priority: 'high' },
+      actions: { setPriorityFilter },
+    })
+    await click('.mobile-roadmap-open-timeline button')
+    await click('.mobile-roadmap-timeline-tools summary')
+    await click('[data-roadmap-options]')
+    await click('[data-filter-prio-menu]')
+    await click('[data-roadmap-options-back]')
+    expect(setPriorityFilter).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-filter-prio-menu]')?.textContent).toContain('High')
+    await click('[data-filter-prio-menu]')
+    await click('[data-filter-anyprio]')
+    expect(setPriorityFilter).toHaveBeenCalledWith(null)
+    const options = document.querySelector('[data-roadmap-options]')
+    expect(options?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('names the visible priority button when the phone agenda still exceeds the limit', async () => {
+    const board = await loadBoard(network, plan, { scope: 'mine' })
+    board.server.roadmap.force = ['over_ceiling']
+    await renderRoadmap(board, { filters: { ...ROW, mine: true, priority: 'high' } })
+    expect(document.querySelector('[data-empty-state]')?.textContent).toContain('Filters → High')
+    await click('.mobile-roadmap-tools summary')
+    expect(document.querySelector('details[open] [data-filter-prio-menu]')?.textContent).toContain(
+      'High',
+    )
+  })
+
   it('keeps focus on Priority as a phone filter brings the Roadmap under the limit', async () => {
     const board = await loadBoard(network, plan, { scope: 'mine' })
     board.server.roadmap.force = ['over_ceiling']
@@ -3012,7 +3146,7 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await board.answer()
     expect(agenda()).toEqual([])
     expect(document.querySelector('[data-empty-state]')?.textContent).toContain(
-      'Narrow your filters, such as Priority, or open a project.',
+      'Narrow your filters, such as Filters → Priority, or open a project.',
     )
     const filters = document.querySelector<HTMLElement>('.mobile-roadmap-tools summary')
     await act(async () => filters?.click())
@@ -3034,6 +3168,11 @@ describe('the phone over the answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
         .map((el) => el.dataset.roadmapTaskOpen)
         .sort(),
     ).toEqual(['QN-1', 'QN-3'])
+    board.server.roadmap.force = ['over_ceiling']
+    await board.answer()
+    expect(landscape?.querySelector('[data-empty-state]')?.textContent).toContain(
+      'Filters & planning → Options → Priority',
+    )
   })
 
   it('offers Clear filters where a filter leaves only Done tasks in the Task schedule', async () => {

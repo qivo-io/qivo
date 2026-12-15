@@ -111,7 +111,7 @@ export function WalkRail({
           }
           className={cn(
             'size-8 shrink-0 cursor-pointer rounded-sm border-none bg-transparent p-0 aria-[current=true]:shadow-[0_0_0_2px_var(--primary)]',
-            i > 0 && u.isAgent && !visible[i - 1].isAgent && 'ml-2',
+            !inBar && i > 0 && u.isAgent && !visible[i - 1].isAgent && 'ml-2',
           )}
           variant="unstyled"
         >
@@ -129,9 +129,9 @@ export function WalkRail({
               variant="quiet"
               data-sync-more
               aria-label={`${more.length} more participant${more.length === 1 ? '' : 's'}`}
-              className="menu-control gap-1.5 border-none px-1.5 text-base has-[>svg]:px-1.5"
+              className="menu-control ml-2 gap-1.5 border-none px-1.5 text-base tabular-nums has-[>svg]:px-1.5"
             >
-              <MenuLabel>{`+${more.length}`}</MenuLabel>
+              <MenuLabel reserve="+999">{`+${more.length}`}</MenuLabel>
               <DropdownChevron />
             </Button>
           )}
@@ -269,24 +269,28 @@ export function WalkNavigation({
 }: {
   inBar: boolean
   reviewed: number
-  total: number
+  total: number | null
   atStart: boolean
   /** the last step: Next reads Done */
   last: boolean
   onPrev: () => void
   onNext: () => void
 }) {
+  const progress =
+    total === null
+      ? '…'
+      : total === 0
+        ? '0 tasks reviewed'
+        : `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed`
   return (
     <>
-      {inBar && total > 0 && <span className="workspace-bar-divider" />}
-      {(!inBar || total > 0) && (
-        <span
-          {...hook('progress')}
-          className={cn('text-sm text-text-1', inBar && 'px-2 tabular-nums')}
-        >
-          {total ? `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed` : ''}
-        </span>
-      )}
+      {inBar && <span className="workspace-bar-divider" />}
+      <span
+        {...hook('progress')}
+        className={cn('text-sm text-text-1 tabular-nums', inBar && 'px-2')}
+      >
+        {inBar ? <MenuLabel reserve="1000 of 1000 tasks reviewed">{progress}</MenuLabel> : progress}
+      </span>
       {inBar ? <span className="workspace-bar-divider" /> : <div className="[flex:1]" />}
       <Button
         type="button"
@@ -306,17 +310,9 @@ export function WalkNavigation({
         onClick={onNext}
         className="font-semibold"
       >
-        {last ? (
-          <>
-            <Icon name="check" size={16} />
-            Done
-          </>
-        ) : (
-          <>
-            Next
-            <Icon name="chevronRight" size={16} />
-          </>
-        )}
+        {last && <Icon name="check" size={16} />}
+        <MenuLabel reserve="Done">{last ? 'Done' : 'Next'}</MenuLabel>
+        {!last && <Icon name="chevronRight" size={16} />}
       </Button>
     </>
   )

@@ -24,7 +24,6 @@ import {
   useState as useStateR,
 } from 'react'
 import { Button } from '@/components/ui/button'
-import { Toggle } from '@/components/ui/toggle'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { closeQuestion, currentQuestion } from '@/lib/discardQuestion'
 import { focusAround } from '@/lib/focusWhenGone'
@@ -45,7 +44,7 @@ import { useLatest } from '@/lib/useLatest'
 import { useMobile } from '@/lib/useMobile'
 import { useViewVisibility } from '@/lib/viewVisibility'
 import type { PlannedTask } from '../../convex/lib/roadmap'
-import { menuControl, toggleVariant } from '../components/ground'
+import { menuControl } from '../components/ground'
 import { MenuLabel } from '../components/MenuLabel'
 import { NoProjects } from '../components/NoProjects'
 import { EmptyState, Icon } from '../components/qivo'
@@ -89,6 +88,7 @@ import {
 import { GRID_X, GUTTER_W, HEAD_STICK, LABEL_W, ROW_H, SUB_STICK } from './roadmap/layout'
 import { PlanCard, type PlanSession } from './roadmap/PlanCard'
 import { DoneHiddenNote, RoadmapNote } from './roadmap/RoadmapNote'
+import { RoadmapOptions } from './roadmap/RoadmapOptions'
 import type { RoadmapPlan } from './roadmap/roadmapArgs'
 import { type MarkerState, markerLine, markerProjects } from './roadmap/roadmapMilestones'
 import { createRowObserver } from './roadmap/rowObserver'
@@ -293,7 +293,7 @@ function Roadmap({
   info: ScopeInfo
   filters: IssueFilters
   actions: Record<string, (...args: unknown[]) => void>
-  filterControls: (mobile: boolean) => React.ReactNode
+  filterControls: (mobile: boolean, timeline: boolean) => React.ReactNode
   /** Plan a task from its window: its handle, a nonce, the key the
       sentence names when the Roadmap does not show the task, and what its
       window knew of it (RoadmapRequest) */
@@ -316,7 +316,6 @@ function Roadmap({
   const mobile = phone || mobileLayout !== null
   useEffectR(() => () => setMobileLayout(null), [])
   const filters = mobile ? { ...rawFilters, search: '' } : rawFilters
-  const filterControls = renderFilterControls(mobile)
   const canvasPadX = mobile ? 12 : CANVAS_PAD_X
   const canvasPadB = mobile ? 12 : CANVAS_PAD_B
   const [mobileAgendaSection, setMobileAgendaSection] = useStateR<'milestones' | 'tasks'>(
@@ -1495,11 +1494,17 @@ function Roadmap({
     if (!hideDone || sourceDone(req) === false) panTo(req.start, req.end ?? req.start)
     setPending({ ...pendingRef.current, [req.kind]: req })
   }
-  /** Says that request `req` names a Done task Hide Done in Roadmap hides,
-      and where to turn it off. */
+  const agendaHints = mobile && mobileLayout !== 'timeline'
+  const priorityName = filters.priority && P.PRIORITIES[filters.priority].name
+  const optionsLabel = priorityName ? `Options (shown as ${priorityName})` : 'Options'
+  const optionsPath = mobile ? `Filters & planning → ${optionsLabel}` : optionsLabel
+  const showDone = `open ${optionsPath} and turn on Show Done`
+  const backlogHidden = agendaHints
+    ? BACKLOG_HIDDEN
+    : `Backlog tasks are hidden. To show them, open ${optionsPath} and turn on Show Backlog.`
   const sayDoneHidden = (req: PendingRequest) =>
     window.showToast?.(
-      `${req.key ?? 'This task'} is Done, and Done tasks are hidden on the Roadmap. To ${req.kind === 'plan' ? 'plan' : 'show'} it, ${TURN_OFF_HIDE_DONE}.`,
+      `${req.key ?? 'This task'} is Done, and Done tasks are hidden on the Roadmap. To ${req.kind === 'plan' ? 'plan' : 'show'} it, ${agendaHints ? TURN_OFF_HIDE_DONE : showDone}.`,
       'info',
     )
   /** Stops sending the task of plan request `req` with the read, once it
@@ -1519,7 +1524,7 @@ function Roadmap({
     else onRevealConsumed?.(req.n)
     // a reveal without a key, such as a task window's, says nothing
     if (req.kind === 'plan' || req.key) {
-      if (req.status === 'backlog') window.showToast?.(BACKLOG_HIDDEN, 'info')
+      if (req.status === 'backlog') window.showToast?.(backlogHidden, 'info')
       else sayDoneHidden(req)
     }
   }
@@ -1642,7 +1647,7 @@ function Roadmap({
     }
     // The task can change after the detail window requested planning.
     if (hideBacklog && it.status === 'backlog') {
-      window.showToast?.(BACKLOG_HIDDEN, 'info')
+      window.showToast?.(backlogHidden, 'info')
       consumed()
       return
     }
@@ -1842,7 +1847,7 @@ function Roadmap({
         className="flex min-w-0 flex-wrap items-center justify-center gap-1 rounded-md border border-border bg-background p-1"
       >
         <div data-filter-group className="flex min-w-0 flex-wrap items-center justify-center gap-1">
-          {filterControls}
+          {renderFilterControls(mobile, true)}
         </div>
 
         {/* the verbs wear the well's shape — quiet, the tighter radius its
@@ -1868,17 +1873,12 @@ function Roadmap({
               <MenuLabel>Milestone</MenuLabel>
             </Button>
           )}
-          <Toggle
-            variant={toggleVariant('well')}
-            className={menuControl('well')}
-            pressed={showProjection}
-            onPressedChange={setShowProjection}
-            data-roadmap-projection
-            title="Stripes to a late or behind-plan task's projected finish"
-          >
-            <Icon name="projection" size={16} />
-            <MenuLabel>Projected delay</MenuLabel>
-          </Toggle>
+          <RoadmapOptions
+            priority={filters.priority}
+            onPriority={actions.setPriorityFilter}
+            showProjection={showProjection}
+            onProjection={setShowProjection}
+          />
           {/* "Auto-move" (deviation #236; "Auto-correct" before that, and
             "Auto-schedule" before that): it MOVES the tasks whose dates
             contradict a dependency they already have — after their blockers —
@@ -1912,11 +1912,13 @@ function Roadmap({
           >
             <Icon name="arrowRightFromLine" size={16} />
             <MenuLabel>Auto-move</MenuLabel>
-            {moves.length > 0 && (
-              <span className="!font-mono font-medium [font-size:var(--fs-xs)] [background:var(--accent-soft)] [color:var(--text-1)] [padding:1px_6px] [border-radius:var(--r-lg)]">
-                {moves.length}
-              </span>
-            )}
+            <span className="flex w-[calc(4ch+12px)] !font-mono font-medium text-xs">
+              {moves.length > 0 && (
+                <span className="rounded-lg bg-primary-soft px-1.5 py-px text-text-1">
+                  {moves.length}
+                </span>
+              )}
+            </span>
           </Button>
           <RoadmapUndo ground="well" onUndo={undoPlanning} />
         </div>
@@ -1986,7 +1988,7 @@ function Roadmap({
       hiddenDone={empty ? [] : hiddenDone}
       settled={view.current}
       filtered={clearable}
-      filterControls={filterControls}
+      filterControls={renderFilterControls(mobile, false)}
       overLimit={view.state === 'over_ceiling' || view.state === 'over_budget'}
       actions={actions}
       onTimeline={() => setMobileLayout('timeline')}
@@ -2104,7 +2106,17 @@ function Roadmap({
      with no project shows the note alone in My view (emptyFrame). The
      phone's agenda lists
      the scope's milestones under its note. */
-  const note = <RoadmapNote view={view} info={info} actions={actions} phone={mobile} />
+  const note = (
+    <RoadmapNote
+      view={view}
+      info={info}
+      actions={actions}
+      phone={mobile}
+      priorityPath={
+        showMobileAgenda ? `Filters → ${priorityName ?? 'Priority'}` : `${optionsPath} → Priority`
+      }
+    />
+  )
   let emptyNote: React.ReactNode = null
   // My view holds nothing of mine: whether the person sees any project or
   // sub-project at all is the server's word (useHolds)
@@ -3066,7 +3078,11 @@ function Roadmap({
                     style={{ width: paneW || GRID_X + timelineW + GUTTER_W }}
                   >
                     {emptyNote ?? (
-                      <DoneHiddenNote filtered={clearable} onClear={actions.clearFilters} />
+                      <DoneHiddenNote
+                        filtered={clearable}
+                        onClear={actions.clearFilters}
+                        showDone={showDone}
+                      />
                     )}
                   </div>
                 ) : (

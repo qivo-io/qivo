@@ -723,7 +723,7 @@ export function TeamSync({
     <WalkNavigation
       inBar={inBar}
       reviewed={reviewed.count(walked)}
-      total={meeting.counted ? walked.length : 0}
+      total={meeting.counted ? walked.length : null}
       atStart={idx <= 0}
       last={last}
       onPrev={() => go(steps[Math.max(0, idx - 1)])}

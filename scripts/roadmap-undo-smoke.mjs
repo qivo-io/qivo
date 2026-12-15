@@ -382,8 +382,8 @@ try {
   )
   await page.locator('aside').getByText(fixture.name, { exact: true }).click()
   await selectView('Roadmap')
-  await page.locator('[data-roadmap-toolbar]').waitFor()
-  await page.getByPlaceholder('Filter tasks…').fill(prefix)
+  const toolbar = page.locator('[data-roadmap-toolbar]')
+  await toolbar.getByPlaceholder('Filter tasks…').fill(prefix)
   // the run's tasks by their handles, from the Roadmap's answer
   const [parent, child, leaf] = await roadmapHandles()
   await settled(0)
@@ -393,6 +393,28 @@ try {
 
   await spanFollows(parent, child, 'Parent span does not match its subtask before planning')
 
+  const toolbarLayout = () =>
+    toolbar.evaluate((row) => {
+      const items = row.querySelectorAll('[data-filter-well], input, button:not([data-filter-x])')
+      return [...items].map((control) => {
+        const { x, y, width, height } = control.getBoundingClientRect()
+        return { x, y, width, height }
+      })
+    })
+  const layout = await toolbarLayout()
+  const options = toolbar.locator('[data-roadmap-options]')
+  await options.hover()
+  assert.deepEqual(await toolbarLayout(), layout, 'Hovering Options moved Roadmap controls')
+  await options.click()
+  await page.locator('[data-filter-prio-menu]').click()
+  await page.locator('[data-filter-prio="low"]').click()
+  const clear = toolbar.locator('[data-filter-x="priority"]')
+  await clear.waitFor()
+  assert.deepEqual(await toolbarLayout(), layout, 'Filtering by Low moved Roadmap controls')
+  await clear.click()
+  await clear.waitFor({ state: 'detached' })
+  assert.deepEqual(await toolbarLayout(), layout, 'Clearing Priority moved Roadmap controls')
+
   // The leaf blocks the parent, so Auto-move must move the parent's subtask.
   await page.locator('[data-auto-correct]').click()
   await settled(1)
@@ -401,6 +423,8 @@ try {
   assert.notEqual(corrected.tasks[1].start, baseline.tasks[1].start, 'Auto-move left the subtask')
   assert.deepEqual(corrected.tasks[2], baseline.tasks[2], 'Auto-move moved its blocker')
   await spanFollows(parent, child, 'Parent span did not follow the subtask Auto-move moved')
+  await undoShows(true, 'Undo is unavailable after Auto-move')
+  assert.deepEqual(await toolbarLayout(), layout, 'Changing the counts moved Roadmap controls')
   await undo().click()
   await settled(0)
   assert.deepEqual(await persisted(), baseline, 'Auto-move undo did not restore the subtask')
