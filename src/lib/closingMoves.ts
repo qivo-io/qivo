@@ -1,18 +1,15 @@
 import { unsentList } from './discardQuestion'
 import type { UnsentScope } from './leaveGuard'
-import { sameTask, type UiState } from './router'
+import type { UiState } from './router'
 
 /* Which windows a move in the app closes. The task window (floating, or the
    Inbox with its pane) and the page under it each keep the leases of the
    text typed in them (lib/leaveGuard), so App asks before a move that closes
    one of them while it holds unsent text (components/DiscardPrompt). */
 
-function closesTaskWindow(here: UiState, next: UiState) {
-  if (here.settingsPage || (!here.inboxOpen && !here.openIssue)) return false
-  if (next.settingsPage || !!here.inboxOpen !== !!next.inboxOpen) return true
-  if (!here.openIssue) return !!next.openIssue
-  return !sameTask(here.openIssue, next.openIssue)
-}
+/** The task window a place shows: floating, or the Inbox with its pane. */
+const taskWindowAt = (p: UiState) =>
+  p.settingsPage ? null : p.inboxOpen ? `inbox:${p.openIssue ?? ''}` : (p.openIssue ?? null)
 
 export const isPreferencesPage = (page: string) => page === 'account' || page.startsWith('account-')
 
@@ -41,8 +38,9 @@ export function closedBy(
   scopes: { task: UnsentScope; page: UnsentScope },
   narrow = true,
 ): UnsentScope[] {
+  const task = taskWindowAt(here)
   return [
-    ...(closesTaskWindow(here, next) ? [scopes.task] : []),
+    ...(task && taskWindowAt(next) !== task ? [scopes.task] : []),
     ...(pageAt(next, narrow) !== pageAt(here, narrow) ? [scopes.page] : []),
   ]
 }

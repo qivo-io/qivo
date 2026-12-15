@@ -2237,6 +2237,9 @@ function App() {
     if (!projectId) return
     const revealed = issueKey || null
     const target = keepOpen ? revealed : null
+    // The address's read may still be the only answer keeping the editor
+    // open. Replacing it with the Board's reference would drop that answer.
+    const keepWindow = !settingsPage && !inboxOpen && sameTask(openIssue, target)
     move(
       {
         scope: projectId,
@@ -2244,7 +2247,7 @@ function App() {
         projectsOpen: false,
         inboxOpen: false,
         sync: null,
-        openIssue: target,
+        openIssue: keepWindow ? openIssue : target,
       },
       () => {
         setScope(projectId)
@@ -2252,7 +2255,7 @@ function App() {
         setProjectsOpen(false)
         setInboxOpen(false)
         setSync(null)
-        setOpenIssue(target)
+        if (!keepWindow) setOpenIssue(target)
         if (revealed) reveal(revealed, !keepOpen)
       },
     )
