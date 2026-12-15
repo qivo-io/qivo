@@ -67,7 +67,7 @@
 }
 
 @media (forced-colors: none) {
-  :root[data-appearance="dark"] {
+  :root[data-appearance] {
     [data-delay-measure]::before {
       content: attr(data-label);
     }
