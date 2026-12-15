@@ -77,9 +77,9 @@ current week and the stripes shown when **Projected delay** is on. Neither
 extension changes the planned dates.
 
 Click a joined arrow on the left to see where the bar starts or one on the
-right to see where it ends. The end may be the planned end, the current week or the
-projected finish. Hover over the arrow or focus it with the keyboard to read
-the week. The number of visible weeks stays the same.
+right to see where it ends. The end may be the planned end, the current
+week or the projected finish. Hover over the arrow or focus it with the
+keyboard to read the week. The number of visible weeks stays the same.
 
 A detached arrow means the whole bar lies outside the window. Click it to
 see the nearest end of the bar. The arrow is filled if the bar reaches the
@@ -157,9 +157,11 @@ share of the hours it asks for, the rest moving to later weeks, and that
 remaining hours count from the week they were last updated
 ([How the projection works](./will-it-be-ready-in-time-the-delay-status.md#how-the-projection-works)).
 With 16 hours in a week and asks of 24 and 8 hours, the tasks get 12 and 4.
-It is on by default. Switching it off hides the stripes and the projected
-finish week in the hover text, and nothing else, for your account, in every
-project, in My view and on the phone's full-screen timeline.
+**Projected delay** is on by default. Switching it off hides the stripes
+and the projected finish week in the hover text. The arrows follow the
+shorter bar, including any run-on through the current week. This setting
+applies to your account in every project, in My view and on the phone's
+full-screen timeline.
 
 With Hide Done in Roadmap off, **Done bars are dim gray**, including groups
 whose descendant work is all Done. A finished bar in the past never has a
