@@ -530,8 +530,13 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(document.querySelector('[data-bar-tail="QN-1"] .roadmap-bar-stripes')).not.toBeNull()
     expect(arrow('before')?.dataset.edgeKind).toBe('continuation')
     expect(arrow('after')?.getAttribute('aria-label')).toContain('Projected finish')
-    await act(async () => arrow('after')?.click())
+    await act(async () => {
+      const right = arrow('after')
+      right?.focus()
+      right?.click()
+    })
     expect(shownWeeks()).toEqual([3, 4])
+    expect(document.activeElement).toBe(document.querySelector('[data-roadmap-task-open="QN-1"]'))
     await act(async () => document.querySelector<HTMLElement>('[data-roadmap-projection]')?.click())
     expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'outside', edgeFilled: 'false' })
     expect(arrow('before')?.getAttribute('aria-label')).toContain('2 weeks between')
@@ -544,6 +549,25 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'outside', edgeFilled: 'true' })
     await act(async () => arrow('before')?.click())
     expect(shownWeeks()).toEqual([4, 5])
+  })
+
+  it('names a finished task Done on its bar and edge arrow when tracking delay', async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.projects[0].track_delay = true
+      snap.issues.push({
+        ...taskRow(snap, 'finished', 'done', 1),
+        start_week: week(-1),
+        end_week: week(0),
+      })
+    })
+    board.P.saveUINow({
+      roadmapWin: { start: { mode: 'weeks', value: 0 }, end: { mode: 'weeks', value: 1 } },
+    })
+    await renderRoadmap(board, { hideDone: false })
+    expect(document.querySelector('[data-bar="QN-1"]')?.getAttribute('aria-label')).toContain(
+      ', Done',
+    )
+    expect(arrow('before')?.getAttribute('aria-label')).toContain(', Done.')
   })
 
   it("reads the headings' Remaining from the answer's tenths, and says counting or unknown, never zero", async () => {

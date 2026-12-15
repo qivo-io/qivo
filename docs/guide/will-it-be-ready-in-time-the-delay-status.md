@@ -93,7 +93,7 @@ Roadmap due line says that Qivo could not read all of its subtasks.
 ## Where you see it
 
 - **Roadmap** colors a bar yellow or red from the today line on, and its
-  unplanned marker and edge badges with it. A bar whose plan ended before
+  unplanned marker and edge arrows with it. A bar whose plan ended before
   the current week runs on to the end of the current week. **Projected
   delay**, on by default, adds diagonal stripes to the end of the projected
   finish week ([Scheduling by hand](./the-roadmap.md#scheduling-by-hand)).

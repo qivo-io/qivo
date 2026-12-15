@@ -18,7 +18,7 @@ with no matching tasks; clearing a filter restores their previous collapsed stat
 too while **Hide Done in Roadmap** is on (below). With it off, **Done tasks
 appear only when their planned period overlaps the visible window**, including
 its first and last weeks. Undated Done tasks are hidden. To Do, In Progress
-and In Review tasks outside the window remain available through edge badges
+and In Review tasks outside the window remain available through edge arrows
 or unplanned rows. Filters cannot bring hidden Backlog or Done tasks back. A task with
 subtasks follows its subtasks instead of its own hidden status: it is never
 hidden as Backlog, and it counts as Done only when all its subtask work is
@@ -71,8 +71,8 @@ Use the controls on the timeline to change it:
   The reset button appears only when the view differs from your default.
 - At your saved default, **Forget my default** restores the standard range.
 
-An arrow joined to a bar means the bar continues beyond that edge of the
-window. This includes unfinished work that runs past its plan into the
+An edge arrow joined to a bar means the bar continues beyond the visible
+weeks. This includes unfinished work that runs past its plan into the
 current week and the stripes shown when **Projected delay** is on. Neither
 extension changes the planned dates.
 
@@ -158,7 +158,7 @@ remaining hours count from the week they were last updated
 ([How the projection works](./will-it-be-ready-in-time-the-delay-status.md#how-the-projection-works)).
 With 16 hours in a week and asks of 24 and 8 hours, the tasks get 12 and 4.
 **Projected delay** is on by default. Switching it off hides the stripes
-and the projected finish week in the hover text. The arrows follow the
+and the projected finish week in the hover text. The edge arrows follow the
 shorter bar, including any run-on through the current week. This setting
 applies to your account in every project, in My view and on the phone's
 full-screen timeline.
@@ -167,7 +167,7 @@ With Hide Done in Roadmap off, **Done bars are dim gray**, including groups
 whose descendant work is all Done. A finished bar in the past never has a
 run-on, which tells it apart from unfinished work. A **paused** task's planned bar keeps its color under diagonal
 lines and, where it is wide enough, shows a pause sign at its start. A run-on
-and stripes after it have no pause lines. A filled arrow shows pause lines
+and stripes after it have no pause lines. A filled edge arrow shows pause lines
 only where it represents planned time.
 
 A task with subtasks takes its dates from them. Its bar runs from the

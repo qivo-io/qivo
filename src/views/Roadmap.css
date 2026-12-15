@@ -386,8 +386,7 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
       --bar-forecast: var(--roadmap-bar-forecast);
     }
   }
-  .roadmap-week-edge:is([data-edge-part="projection"], [data-edge-part="run"]:not([data-plain]))
-    svg,
+  .roadmap-week-edge[data-edge-part="projection"] svg,
   :root[data-appearance="dark"]
     .roadmap-week-edge[data-edge-filled="true"]:not(
       [data-bar-paint="past"],

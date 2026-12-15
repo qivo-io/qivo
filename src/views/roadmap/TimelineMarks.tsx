@@ -99,7 +99,15 @@ export function WeekCountEdge({
       }
       aria-label={`${it.title}, ${notes}. ${endpoint(P.weekLabel(edge.endpoint))}. ${explanation}. Show ${before ? 'earlier' : 'later'} weeks`}
       title={endpoint(P.weekNumLabel(edge.endpoint))}
-      onClick={() => onReveal(side, edge.endpoint)}
+      onClick={(event) => {
+        if (document.activeElement === event.currentTarget) {
+          event.currentTarget
+            .closest('[data-roadmap-task-top]')
+            ?.querySelector<HTMLButtonElement>('[data-roadmap-task-open]')
+            ?.focus({ preventScroll: true })
+        }
+        onReveal(side, edge.endpoint)
+      }}
     >
       <span className="roadmap-week-count">
         {before && <Icon name="chevronLeft" size={12} />}

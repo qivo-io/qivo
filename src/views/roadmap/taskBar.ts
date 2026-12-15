@@ -30,7 +30,7 @@ export function taskBar(
       : unknown
         ? 'unknown'
         : (STATUS_PAINT[status] ?? 'todo')
-  const statusNote = done ? (tracked ? 'complete' : 'Done') : (P.statusOf(status)?.name ?? 'To Do')
+  const statusNote = done ? 'Done' : (P.statusOf(status)?.name ?? 'To Do')
   const delayNote =
     !tracked || done
       ? ''

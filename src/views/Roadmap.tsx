@@ -2308,7 +2308,7 @@ function Roadmap({
     const wkEnd = endW != null ? P.weekToDate(endW + 1).getTime() - 86400000 : null
     const di = P.tracksDelay(iss) ? P.delayOf(iss) : null
     let state: string
-    if (P.isDone(iss)) state = 'complete'
+    if (P.isDone(iss)) state = 'Done'
     // the owner's load could not be read, so the plan says nothing either way
     else if (P.delayUnknown(iss)) state = 'Delay unknown'
     else if (di && di.status === 'late')
