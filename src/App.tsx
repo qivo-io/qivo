@@ -936,8 +936,7 @@ function App() {
   >(null)
   const focusN = useRef(0)
   // Show a task in the view: its bar on the Roadmap (Team sync's jump,
-  // a task that gained subtasks during planning), or its card on the Board
-  // behind its window (Team sync, the Inbox, a project crumb, search).
+  // a task that gained subtasks during planning), or its card on the Board.
   // The nonce comes from the same counter as focusPlan.
   const [revealTask, setRevealTask] = useState<RevealRequest | null>(null)
   const reveal = (id: string, atOnce = false, key?: string, place?: TaskPlace, done?: boolean) => {
@@ -979,10 +978,8 @@ function App() {
   const [modal, setModal] = useState(null)
   // the sub-project New sub-project created last, for afterNewSubProject
   const createdProject = useRef<string | null>(null)
-  /* Where focus goes in the commit that moves App into a project that has
-     finished saving (projectTarget), when it is nowhere or in a page that
-     move hides, such as the Projects page with its New project or a row's
-     menu button. A kept view hidden behind another page takes no focus. */
+  /* Where focus goes when a move leaves it nowhere or in a page that
+     move hides. A kept view hidden behind another page takes no focus. */
   const focusAfterMove = useRef<(() => HTMLElement | null | 'waits') | null>(null)
   /* The sidebar's request to focus a project's row once its tree shows it
      (components/SidebarProjects.tsx), which the server's list brings only
@@ -2036,7 +2033,7 @@ function App() {
      is new with that pane: while the window floated, its scrim covered the
      sidebar and none of these were reachable with a task open. Every entry
      that closes the inbox goes through here — the one exception is
-     showOnBoard, which names the task it wants and sets it right after.
+     showOnBoard, which sets the Board's open task or clears it.
      Team sync owns the screen the same way, so every one of them leaves it
      too (a task window over it floats, and stays with the window's own close). */
   const leaveInbox = () => {
@@ -2232,14 +2229,11 @@ function App() {
   }
 
   // Keep the reference until the Board has its rows. A new task's number
-  // can change while the Board loads, even after the phone closed its window.
+  // can change while the Board loads, even after its window closed.
   const showOnBoard = (projectId: string, issueKey?: string, keepOpen = true) => {
     if (!projectId) return
     const revealed = issueKey || null
     const target = keepOpen ? revealed : null
-    // The address's read may still be the only answer keeping the editor
-    // open. Replacing it with the Board's reference would drop that answer.
-    const keepWindow = !settingsPage && !inboxOpen && sameTask(openIssue, target)
     move(
       {
         scope: projectId,
@@ -2247,7 +2241,7 @@ function App() {
         projectsOpen: false,
         inboxOpen: false,
         sync: null,
-        openIssue: keepWindow ? openIssue : target,
+        openIssue: target,
       },
       () => {
         setScope(projectId)
@@ -2255,7 +2249,11 @@ function App() {
         setProjectsOpen(false)
         setInboxOpen(false)
         setSync(null)
-        if (!keepWindow) setOpenIssue(target)
+        setOpenIssue(target)
+        // The desktop Inbox pane has no modal close to return focus.
+        if (inboxOpen && !keepOpen)
+          focusAfterMove.current = () =>
+            document.querySelector<HTMLElement>('[data-view-switch] button[aria-checked="true"]')
         if (revealed) reveal(revealed, !keepOpen)
       },
     )
@@ -2334,10 +2332,10 @@ function App() {
      the task is on it: the task's own sub-project. Filters left from
      before the sync are
      cleared, Focus kept, since nothing on the sync could show why the task
-     is missing. The Board opens the task window over it, as showOnBoard
-     does, and reveals its card behind it; the Roadmap reveals its bar
-     read-only. Either way the task is scrolled into view and ringed for a
-     moment: no planning session, nothing written. A task only Team sync's
+     is missing. The Board opens the task window and reveals the card
+     behind it. The Roadmap reveals the bar read-only. Either way the task
+     is scrolled into view and ringed for a moment without a planning
+     session or a write. A task only Team sync's
      agenda brings is found among the views' models (P.anyTask), and its
      window opens through the window's own read (P.openTarget). */
   const showTaskOn = (v: 'kanban' | 'roadmap', handle: string) => {

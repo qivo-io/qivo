@@ -2,11 +2,15 @@ Open a task to read its discussion and details. In a subtask, the breadcrumb
 at the top left shows the parent task's title after the project and
 sub-project. Select the title to open the parent task.
 
-Select the project or sub-project in the breadcrumb to open its Board.
-In the desktop layout, the window stays open over the Board with the task's
-card behind it. In the [phone layout](./qivo-in-one-minute.md#using-qivo-on-a-phone),
-the window closes and the Board shows the task's row
+Select the project or sub-project in the breadcrumb to open its Board and
+close the task. The Board highlights the task's card or, on a phone, its row
 ([Showing a task on the Board](./the-board.md#showing-a-task-on-the-board)).
+
+Before switching to the Board, Qivo checks for unsaved changes just as it
+does when you close the task. **Keep editing** leaves you where you are
+with your draft. **Discard** drops the draft and opens the Board. If you
+choose **Save** when offered, Qivo opens the Board only after the save
+succeeds. If it fails, the task stays open with your draft.
 
 Click the task's own title to edit it. The header also contains the
 **Followers** eye button ([Following tasks](./working-together.md#your-inbox)), the task ID and an

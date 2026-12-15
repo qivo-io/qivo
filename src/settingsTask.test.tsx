@@ -21,7 +21,7 @@ import {
    window's own read (taskWindow:task) answers them archived, and a restore
    (issues:unarchive) moves one back into the workspace and delivers it. The
    project picker reads the navigation reads from their stand-in, and the
-   Board, where Show on board leads, reads tasks.board from its stand-in
+   Board, where the sub-project link leads, reads tasks.board from its stand-in
    over the workspace. Writes other than the restore never answer. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
@@ -324,8 +324,8 @@ describe('an Archived tasks row', { timeout: 30_000 }, () => {
     ).toHaveLength(asked + 1)
   })
 
-  it('leaves Settings for the board with the task revealed when Show on board acts', async () => {
-    const { address } = await boot()
+  it('leaves Settings and closes the restored task on its sub-project Board', async () => {
+    await boot()
     await click(find('[data-archive-open="arch-42"]'))
     const dialog = await waitFor(archivedWindow, 'the archived task window')
     const restore = [...dialog.querySelectorAll('button')].find(
@@ -333,7 +333,6 @@ describe('an Archived tasks row', { timeout: 30_000 }, () => {
     )
     if (!restore) throw new Error('no Restore in the window')
     await click(restore)
-    // restored, the window names the task's project, which shows it on the board
     const crumb = await waitFor(
       () =>
         archivedWindow()
@@ -346,18 +345,13 @@ describe('an Archived tasks row', { timeout: 30_000 }, () => {
       () => (document.querySelector('[data-settings-page]') ? null : true),
       'Settings to close',
     )
-    // the window over Settings went with it, and the board of the task's
-    // project shows its card revealed, with the task's own window over it
-    expect(location.pathname).toBe(`/app/${address.split('/')[2]}/board/tasks/qn-42`)
-    // the ring is on the card that holds the task's row
-    await waitFor(
+    const card = await waitFor(
       () => document.querySelector('[data-card="QN-42"]')?.closest('[data-board-revealed]'),
       'the revealed card',
     )
-    const windows = document.querySelectorAll('[role="dialog"]')
-    expect(windows).toHaveLength(1)
-    expect(windows[0].hasAttribute('data-task-archived')).toBe(false)
-    expect(windows[0].textContent).toContain('Measure the drift')
+    expect(card.textContent).toContain('Measure the drift')
+    expect(location.pathname).toBe('/app/testbed/board/p/2')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it('keeps Settings and the window where Plan on roadmap only says why', async () => {

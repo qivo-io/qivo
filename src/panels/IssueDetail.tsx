@@ -31,7 +31,6 @@ import type { DescEditorHandle, DescriptionHistory } from '../components/descEdi
 import { IssueSubscribers } from '../components/IssueSubscribers'
 import { LimitedTextarea } from '../components/LimitedField'
 import { Markdown, type MarkdownCaret } from '../components/markdown'
-import { useNavOpen } from '../components/projectNavRows'
 import {
   Avatar,
   DateInput,
@@ -2623,11 +2622,6 @@ function IssueDetail({
   const parentRef = parentRow ? taskWindowRef(parentRow.uuid, parentRow.org, parentRow.num) : null
   const meta = it ? P.metaOf(it.project) : null
   const numberPending = !!it && P.createOnItsWay(it.uuid)
-  // a project crumb opens the Board at once through the
-  // lists' open rule (components/projectNavRows.tsx)
-  const crumbOpen = useNavOpen((id) => {
-    if (boardTask) onShowOnBoard?.(id, boardTask, !mobile)
-  })
   // A task lives in its sub-project. The parent may be navigation-only for a
   // child grant, so all task edits follow the task's own write level. A
   // task takes edits from its answer, for someone both the answer and the
@@ -3594,25 +3588,12 @@ function IssueDetail({
                   {i > 0 && <Icon name="chevronRight" size={12} color="var(--text-3)" />}
                   <HoverTooltip content={`Show ${p.name} on the board`}>
                     <a
-                      // the place a plain click goes: the Board with this task's
-                      // window over it, or on a phone, where the window fills
-                      // the screen, the task list without it
-                      href={buildPath({
-                        scope: p.id,
-                        view: 'kanban',
-                        openIssue: mobile ? null : boardTask,
-                      })}
+                      href={buildPath({ scope: p.id, view: 'kanban' })}
                       data-task-crumb-project={p.id}
                       onClick={(e) => {
                         if (!onShowOnBoard || !plainCrumbClick(e)) return
                         e.preventDefault()
-                        crumbOpen({
-                          id: p.id,
-                          org_id: p.org,
-                          name: p.name,
-                          num: p.num,
-                          parent_id: p.parent ?? null,
-                        })
+                        onShowOnBoard(p.id, boardTask, false)
                       }}
                       className={crumbClass}
                     >

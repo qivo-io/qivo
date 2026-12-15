@@ -164,18 +164,20 @@ the task window over its sub-project's Board with the task's card behind
 it. Picking an active task in Search while a Board is open shows the
 window and card on that Board.
 
-In the task window's breadcrumb, select the project or sub-project to open
-its Board at once. The page says so if you can no longer open it. In a
-subtask, selecting the parent's title opens the parent task.
-
 Once the Board has its tasks, it scrolls the card to the middle of the
 screen and rings it until a moment after you close the window, following
-the task to its new card if a change in the window moved it. A subtask under a parent heading
-rings its own card, and a parent task rings the first card that shows its
-heading, with the subtasks in it.
-On phones the task list does the same with the task's row. Selecting the
-project or sub-project in the breadcrumb closes the full-screen task window
-first. Nothing is shown when a filter or the scope hides the task.
+the task to its new card if a change in the window moved it.
+
+In the [task window](./the-task-window.md), select the project or sub-project
+in the breadcrumb to open its Board and close the task. Qivo asks about
+unsaved changes first. The Board scrolls to the card and briefly rings it.
+If you can no longer open the Board, the page says so. In a subtask,
+selecting the parent's title opens the parent task.
+
+For a subtask, the Board rings just that subtask's card. For a parent,
+it rings the first card that shows the parent's heading and subtasks.
+On phones the task list does the same with the task's row. Nothing is
+highlighted when a filter or the scope hides the task.
 
 ## Stale tasks fade
 
