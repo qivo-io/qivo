@@ -16,6 +16,7 @@ export type BarShape = {
   past: number
   /** an unfinished task's time from its plan's end to the current week's end */
   runOn: BarPart | null
+  solidEnd: number
   /** stripes from where the plan or its run-on ends to the end of `stripesTo` */
   projection: BarPart | null
   /** the week the stripes run to, also when they lie outside the window */
@@ -56,19 +57,18 @@ export function barShape(it: BarShapeInput): BarShape {
     return width > 0 ? { left, width, cutStart: from < 0, cutEnd: to > right } : null
   }
   const plan = part(x(it.start), endX(it.end))
-  if (it.done) return { plan, past: 0, runOn: null, projection: null, stripesTo: null }
   let past = 0
-  if (plan) {
+  if (plan && !it.done) {
     past = Math.min(Math.max(x(it.todayPos) - plan.left, 0), plan.width)
     if (it.end >= it.todayWeek && !plan.cutEnd)
       past = Math.min(past, Math.max(plan.width - NOW_MIN, 0))
   }
-  const runOn = it.end < it.todayWeek ? part(endX(it.end), endX(it.todayWeek)) : null
-  const solidEnd = Math.max(it.end, it.todayWeek)
+  const solidEnd = it.done ? it.end : Math.max(it.end, it.todayWeek)
+  const runOn = it.end < solidEnd ? part(endX(it.end), endX(solidEnd)) : null
   const stripesTo =
-    it.showProjection && it.finish !== null && it.finish > solidEnd ? it.finish : null
+    !it.done && it.showProjection && it.finish !== null && it.finish > solidEnd ? it.finish : null
   const projection = stripesTo === null ? null : part(endX(solidEnd), endX(stripesTo))
-  return { plan, past, runOn, projection, stripesTo }
+  return { plan, past, runOn, solidEnd, projection, stripesTo }
 }
 
 /** A press on a bar's run-on or stripes: where it began, whether it ever

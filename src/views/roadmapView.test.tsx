@@ -487,6 +487,168 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(rows()).toEqual(['QN-2'])
   })
 
+  const pastPlan = async (from: number, to: number, hours: number) => {
+    const board = await loadBoard(network, (snap) => {
+      snap.projects[0].track_delay = true
+      snap.profiles[0].plannable_hours = 10
+      snap.issues.push({
+        ...taskRow(snap, 'past', 'progress', 1),
+        start_week: week(-3),
+        end_week: week(-1),
+        remaining_hours: hours,
+      })
+    })
+    board.P.saveUINow({
+      roadmapWin: { start: { mode: 'weeks', value: from }, end: { mode: 'weeks', value: to } },
+    })
+    await renderRoadmap(board)
+  }
+  const arrow = (side: 'before' | 'after') =>
+    document.querySelector<HTMLButtonElement>(
+      `[data-roadmap-edge="QN-1"][data-edge-side="${side}"]`,
+    )
+  const shownWeeks = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-roadmap-header] [data-wkcell]')].map(
+      (cell) => Number(cell.dataset.wkcell) - TODAY_WEEK,
+    )
+
+  it("joins this week's run-on to last week's plan and reveals either end of the bar", async () => {
+    await pastPlan(0, 1, 5)
+    expect(document.querySelector<HTMLElement>('[data-bar-tail="QN-1"]')?.dataset.barPaint).toBe(
+      'behind',
+    )
+    expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'continuation', barPaint: 'past' })
+    await act(async () => arrow('before')?.click())
+    expect(shownWeeks()).toEqual([-3, -2])
+    expect(arrow('after')?.getAttribute('aria-label')).toContain('this week')
+    await act(async () => arrow('after')?.click())
+    expect(shownWeeks()).toEqual([-1, 0])
+  })
+
+  it('joins both arrows to visible stripes and reveals the projected finish until hidden', async () => {
+    await pastPlan(2, 3, 45)
+    expect(document.querySelector('[data-bar-tail="QN-1"] .roadmap-bar-stripes')).not.toBeNull()
+    expect(arrow('before')?.dataset.edgeKind).toBe('continuation')
+    expect(arrow('after')?.getAttribute('aria-label')).toContain('Projected finish')
+    await act(async () => {
+      const right = arrow('after')
+      right?.focus()
+      right?.click()
+    })
+    expect(shownWeeks()).toEqual([3, 4])
+    expect(document.activeElement).toBe(document.querySelector('[data-roadmap-task-open="QN-1"]'))
+    await act(async () => document.querySelector<HTMLElement>('[data-roadmap-projection]')?.click())
+    expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'outside', edgeFilled: 'false' })
+    expect(arrow('before')?.getAttribute('aria-label')).toContain('2 weeks between')
+    await act(async () => arrow('before')?.click())
+    expect(shownWeeks()).toEqual([0, 1])
+  })
+
+  it('fills a detached arrow next to the projected finish and jumps to that week', async () => {
+    await pastPlan(5, 6, 45)
+    expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'outside', edgeFilled: 'true' })
+    await act(async () => arrow('before')?.click())
+    expect(shownWeeks()).toEqual([4, 5])
+  })
+
+  const revealLaunch = async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push({
+        ...taskRow(snap, 'launch', 'todo', 1),
+        start_week: week(4),
+        end_week: week(4),
+      })
+      for (let n = 2; n <= 65; n++) {
+        const done = n > 30
+        const date = week(done ? 3 : 0)
+        snap.issues.push({
+          ...taskRow(snap, `task-${n}`, done ? 'done' : 'todo', n),
+          start_week: date,
+          end_week: date,
+        })
+      }
+    })
+    board.P.saveUINow({
+      roadmapWin: { start: { mode: 'weeks', value: 0 }, end: { mode: 'weeks', value: 1 } },
+    })
+    await renderRoadmap(board, { hideDone: false })
+    expect(rows()).toHaveLength(30)
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await act(async () => {
+      const right = arrow('after')
+      right?.focus()
+      right?.click()
+    })
+    expect(state()).toBe('refreshing')
+    expect(document.activeElement?.getAttribute('data-roadmap-task-open')).toBe('QN-1')
+    return board
+  }
+
+  it('keeps focus on the task after its edge arrow brings in earlier Done rows', async () => {
+    const board = await revealLaunch()
+    await board.answer()
+    expect(rows()).toHaveLength(65)
+    expect(document.activeElement?.getAttribute('data-roadmap-task-open')).toBe('QN-1')
+  })
+
+  it('leaves focus where it moved while the edge arrow waited for Done rows', async () => {
+    const board = await revealLaunch()
+    const forward = document.querySelector<HTMLElement>('[data-win="fwd"]')
+    await act(async () => forward?.focus())
+    await board.answer()
+    expect(rows()).toHaveLength(65)
+    expect(document.activeElement).toBe(forward)
+  })
+
+  it('keeps the reading position chosen while the new weeks load', async () => {
+    const board = await revealLaunch()
+    const pane = document.activeElement!.closest<HTMLElement>('[data-scroll]')!
+    await act(async () => {
+      pane.scrollTop = 350
+      pane.dispatchEvent(new Event('scroll'))
+    })
+    await board.answer()
+    expect(rows()).toHaveLength(65)
+    expect(pane.scrollTop).toBe(350)
+    expect(document.activeElement?.getAttribute('data-roadmap-task-open')).toBe('QN-1')
+  })
+
+  it('keeps the destination in view when a larger pane reduces the scroll offset', async () => {
+    const board = await revealLaunch()
+    const pane = document.activeElement!.closest<HTMLElement>('[data-scroll]')!
+    await act(async () => {
+      Object.defineProperty(pane, 'clientHeight', { value: 700 })
+      pane.scrollTop = 391
+      pane.dispatchEvent(new Event('scroll'))
+    })
+    await board.answer()
+    expect(rows()).toHaveLength(65)
+    expect(document.activeElement?.getAttribute('data-roadmap-task-open')).toBe('QN-1')
+    const row = document.activeElement!.closest<HTMLElement>('[data-roadmap-task-top]')!
+    const top = Number(row.dataset.roadmapTaskTop)
+    expect(top).toBeGreaterThanOrEqual(pane.scrollTop)
+    expect(top).toBeLessThan(pane.scrollTop + pane.clientHeight)
+  })
+
+  it('names a finished task Done on its bar and edge arrow when tracking delay', async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.projects[0].track_delay = true
+      snap.issues.push({
+        ...taskRow(snap, 'finished', 'done', 1),
+        start_week: week(-1),
+        end_week: week(0),
+      })
+    })
+    board.P.saveUINow({
+      roadmapWin: { start: { mode: 'weeks', value: 0 }, end: { mode: 'weeks', value: 1 } },
+    })
+    await renderRoadmap(board, { hideDone: false })
+    expect(document.querySelector('[data-bar="QN-1"]')?.getAttribute('aria-label')).toContain(
+      ', Done',
+    )
+    expect(arrow('before')?.getAttribute('aria-label')).toContain(', Done.')
+  })
+
   it("reads the headings' Remaining from the answer's tenths, and says counting or unknown, never zero", async () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     await renderRoadmap(board)

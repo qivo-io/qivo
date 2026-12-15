@@ -60,6 +60,7 @@ describe('barShape', () => {
       plan: { left: 0, width: 94, cutStart: false, cutEnd: false },
       past: 0,
       runOn: null,
+      solidEnd: 9,
       projection: null,
       stripesTo: null,
     })

@@ -1842,20 +1842,23 @@ try {
       const task = label && p.anyTask(label.dataset.roadmapTaskOpen)
       if (label && !task)
         errors.push(`Rendered task ${label.dataset.roadmapTaskOpen} is missing from the planner`)
+      const done = task && p.isDone(task)
       if (
         task &&
-        (task.status === 'backlog' ||
-          (task.status === 'done' &&
-            (task.start == null || task.end == null || task.end < w0 || task.start > w1)))
+        ((!p.isGroup(task) && task.status === 'backlog') ||
+          (done && (task.start == null || task.end == null || task.end < w0 || task.start > w1)))
       )
         errors.push(`${task.title}: task status and planned period exclude it from this roadmap`)
       const expected = []
       if (task && task.start != null && task.end != null) {
-        if (task.end < w0) expected.push(['before', 'outside', w0 - task.end - 1])
+        const finish =
+          ui.roadmapProjection !== false && p.delayColor(task) ? p.delayOf(task)?.fin : null
+        const end = done ? task.end : Math.max(task.end, p.TODAY_WEEK, finish ?? task.end)
+        if (end < w0) expected.push(['before', 'outside', w0 - end - 1])
         else if (task.start > w1) expected.push(['after', 'outside', task.start - w1 - 1])
         else {
           if (task.start < w0) expected.push(['before', 'continuation', w0 - task.start])
-          if (task.end > w1) expected.push(['after', 'continuation', task.end - w1])
+          if (end > w1) expected.push(['after', 'continuation', end - w1])
         }
       }
       const actual = [...row.querySelectorAll('[data-roadmap-edge]')]
@@ -1864,20 +1867,38 @@ try {
         errors.push(`${task?.title || 'Project heading'} has the wrong number of edge markers`)
       for (const [side, kind, count] of expected) {
         const marker = actual.find((item) => item.dataset.edgeSide === side)
+        const badge = marker?.querySelector('.roadmap-week-count')
         if (
-          !marker ||
+          !badge ||
           marker.dataset.roadmapEdge !== task.id ||
           marker.dataset.edgeKind !== kind ||
+          !new RegExp(`\\b${count} weeks?\\b`).test(marker.getAttribute('aria-label')) ||
           marker.textContent.trim() !== ''
-        )
+        ) {
           errors.push(`${task.title}: expected ${side} ${kind} ${count}w`)
-        const badge = marker?.querySelector('.roadmap-week-count')
-        if (badge) {
-          const background = getComputedStyle(badge).backgroundColor
-          const filled = background !== 'rgba(0, 0, 0, 0)' && background !== 'transparent'
-          if (filled !== (kind === 'continuation' || count === 0))
-            errors.push(`${task.title}: ${side} ${kind} ${count}w has the wrong fill`)
+          continue
         }
+        const { backgroundColor, backgroundImage } = getComputedStyle(badge)
+        const filled =
+          backgroundImage !== 'none' ||
+          (backgroundColor !== 'rgba(0, 0, 0, 0)' && backgroundColor !== 'transparent')
+        if (filled !== (kind === 'continuation' || count === 0))
+          errors.push(`${task.title}: ${side} ${kind} ${count}w has the wrong fill`)
+        const arrow = badge.getBoundingClientRect()
+        const parts = row.querySelectorAll(
+          '.roadmap-bar-past, .roadmap-bar-now, .roadmap-bar-run, .roadmap-bar-stripes',
+        )
+        if (kind === 'outside') {
+          if (parts.length)
+            errors.push(`${task.title}: detached ${side} arrow beside a visible bar`)
+        } else if (
+          ![...parts].some((part) => {
+            const bar = part.getBoundingClientRect()
+            const gap = side === 'before' ? bar.left - arrow.right : arrow.left - bar.right
+            return Math.abs(gap) < 0.5 && near(arrow.top, bar.top) && near(arrow.bottom, bar.bottom)
+          })
+        )
+          errors.push(`${task.title}: ${side} arrow does not meet the bar`)
       }
     }
     return {

@@ -4,6 +4,9 @@
   will-change: transform;
 }
 
+.roadmap-view {
+  --roadmap-arrow-width: 46px;
+}
 .roadmap-view [data-roadmap-task-top] {
   /* Titles remain available to Tab and Find; full controls hydrate once near
      the viewport. Intrinsic height preserves offscreen row geometry. */
@@ -77,7 +80,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
+  width: var(--roadmap-arrow-width);
   height: 22px;
   border: 1px solid color-mix(in oklab, var(--roadmap-edge-color) 53%, var(--border));
   border-radius: var(--bar-radius, var(--r-sm));
@@ -260,8 +263,19 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
 .roadmap-bar > .roadmap-bar-stripes {
   left: var(--bar-run);
   right: 0;
+  --stripe-offset: var(--roadmap-arrow-width);
+}
+/* Start each piece of the pattern where the preceding one leaves off. */
+.roadmap-bar > .roadmap-bar-stripes,
+.roadmap-week-edge[data-edge-filled="true"][data-edge-part="projection"] .roadmap-week-count {
   border: 0;
-  background: repeating-linear-gradient(135deg, var(--bar-fill) 0 5px, var(--bar-stripe) 5px 10px);
+  background:
+    var(
+      --bar-forecast,
+      repeating-linear-gradient(135deg, var(--bar-fill) 0 5px, var(--bar-stripe) 5px 10px)
+    )
+    right / calc(100% + var(--stripe-offset, 0px)) 100%,
+    var(--bar-fill);
 }
 .roadmap-bar[data-bar-paint="unknown"]
   > :is(.roadmap-bar-past, .roadmap-bar-now, .roadmap-bar-run) {
@@ -269,7 +283,8 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
 }
 /* A run-on without Behind plan or Late to show, as where the project does not
    track delay: a faint, dashed stretch, so it never reads as planned time. */
-.roadmap-bar > .roadmap-bar-run[data-plain] {
+.roadmap-bar > .roadmap-bar-run[data-plain],
+.roadmap-week-edge[data-edge-filled="true"][data-plain] .roadmap-week-count {
   border-style: dashed;
   background: color-mix(in oklab, var(--bar-fill) 40%, var(--roadmap-bar-ground));
 }
@@ -344,7 +359,8 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
     & > .roadmap-bar-now[data-split] {
       clip-path: inset(-2px -2px -2px 0);
     }
-    &[data-bar-tail]:has(> [data-plain]) {
+    &[data-bar-tail]:has(> [data-plain]),
+    &[data-plain] .roadmap-week-count {
       outline-style: dashed;
     }
     & > .roadmap-bar-run {
@@ -361,16 +377,25 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
     }
     & > .roadmap-bar-now,
     & > .roadmap-bar-run:not([data-plain]),
-    &[data-edge-filled="true"]:not([data-bar-paint="past"]) .roadmap-week-count {
+    & > .roadmap-bar-stripes,
+    &[data-edge-filled="true"]:not([data-bar-paint="past"], [data-plain]) .roadmap-week-count {
       --bar-fill: var(--bar-gradient), var(--background);
     }
-    & > .roadmap-bar-stripes {
-      background: var(--roadmap-bar-forecast), var(--bar-gradient), var(--background);
+    & > .roadmap-bar-stripes,
+    &[data-edge-filled="true"][data-edge-part="projection"] .roadmap-week-count {
+      --bar-forecast: var(--roadmap-bar-forecast);
     }
-    &[data-edge-filled="true"]:not([data-bar-paint="past"]) svg {
-      background: var(--background);
-      border-radius: 3px;
-    }
+  }
+  .roadmap-week-edge[data-edge-part="projection"] svg,
+  :root[data-appearance="dark"]
+    .roadmap-week-edge[data-edge-filled="true"]:not(
+      [data-bar-paint="past"],
+      [data-bar-paint="done"],
+      [data-unknown]
+    )
+    svg {
+    background: var(--background);
+    border-radius: 3px;
   }
   :root[data-appearance="dark"] .roadmap-due {
     box-shadow: 0 0 0 1px var(--roadmap-bar-ground);
@@ -407,9 +432,6 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
     border-color: GrayText;
     background: GrayText;
   }
-  .roadmap-bar > .roadmap-bar-run[data-plain] {
-    background: Canvas;
-  }
   .roadmap-bar-pause {
     color: CanvasText;
   }
@@ -422,12 +444,20 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
   .roadmap-week-edge[data-edge-filled="true"] .roadmap-week-count {
     color: Canvas;
   }
+  .roadmap-bar > .roadmap-bar-run[data-plain],
+  .roadmap-week-edge[data-edge-filled="true"][data-plain] .roadmap-week-count {
+    background: Canvas;
+  }
   .roadmap-week-edge[data-edge-filled="true"]:is(
       [data-bar-paint="done"],
-      [data-bar-paint="unknown"]
+      [data-bar-paint="unknown"],
+      [data-plain]
     )
     .roadmap-week-count {
     color: CanvasText;
+  }
+  .roadmap-week-edge[data-edge-part="projection"] svg {
+    background: CanvasText;
   }
   .roadmap-due {
     background: CanvasText;
