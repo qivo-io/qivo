@@ -727,17 +727,14 @@ html[data-appearance="light"]
   .menu-label::before {
   font-weight: 650;
 }
-:is([data-filter-assignee-menu], [data-sync-scope-name]) .menu-label-text {
+[data-roadmap-undo] .menu-label-text {
+  justify-content: start;
+}
+:is([data-filter-assignee-menu][data-on], [data-sync-scope-name]) .menu-label-text {
   display: block;
   overflow: hidden;
   text-align: start;
   text-overflow: ellipsis;
-}
-[data-roadmap-undo] .menu-label-text {
-  justify-content: start;
-}
-[data-sync-progress] .menu-label-text {
-  justify-content: end;
 }
 
 /* Light: unchecked checkboxes get a 3:1 rim; focus and invalid keep theirs. */

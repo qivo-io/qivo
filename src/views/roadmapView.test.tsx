@@ -486,7 +486,7 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await board.answer()
     expect(document.body.textContent).not.toContain('Nothing assigned to you')
     expect(document.querySelector('[data-empty-state]')?.textContent).toContain(
-      'Narrow your filters, such as Priority or the text filter, or open a project.',
+      'Narrow your filters, such as Options → Priority or the text filter, or open a project.',
     )
   })
 
@@ -537,6 +537,41 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { hideDone: false })
     expect(checked('[data-roadmap-show-backlog]')).toBe('false')
     expect(checked('[data-roadmap-show-done]')).toBe('true')
+  })
+
+  it('keeps unsaved visibility choices through Priority and reopening Options', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    await renderRoadmap(board)
+    const done = '[data-roadmap-show-done]'
+    const backlog = '[data-roadmap-show-backlog]'
+    const pending = (selector: string) => {
+      const row = document.querySelector(selector)
+      expect(row?.getAttribute('aria-checked')).toBe('true')
+      expect(row?.getAttribute('aria-disabled')).toBe('true')
+    }
+    const saves: (() => void)[] = []
+    network.mutation
+      .mockClear()
+      .mockImplementation(() => new Promise<void>((resolve) => saves.push(resolve)))
+    await click('[data-roadmap-options]')
+    await click(done)
+    await click(backlog)
+    await click('[data-filter-prio-menu]')
+    await click('[data-roadmap-options-back]')
+    pending(done)
+    pending(backlog)
+    await click('[data-roadmap-options]')
+    await click('[data-roadmap-options]')
+    pending(done)
+    pending(backlog)
+    await click(done)
+    await click(backlog)
+    expect(network.mutation).toHaveBeenCalledTimes(2)
+    await act(async () => saves[0]())
+    expect(document.querySelector(done)?.hasAttribute('aria-disabled')).toBe(false)
+    pending(backlog)
+    await act(async () => saves[1]())
+    expect(document.querySelector(backlog)?.hasAttribute('aria-disabled')).toBe(false)
   })
 
   const pastPlan = async (from: number, to: number, hours: number) => {
@@ -1145,7 +1180,7 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { revealTask })
     await flush()
     expect(window.showToast).toHaveBeenCalledWith(
-      expect.stringContaining('turn off Hide Backlog in Roadmap'),
+      expect.stringContaining('turn on Options → Show Backlog'),
       'info',
     )
     expect(board.P.loadUI().roadmapWin).toBeUndefined()
@@ -1568,7 +1603,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(rows()).toEqual([])
     expect(note()?.textContent).toContain('Done tasks are hidden')
     expect(note()?.textContent).toContain(
-      'No other tasks are on this Roadmap. To show Done tasks, turn off Hide Done in Roadmap in Settings → Your preferences → Appearance.',
+      'No other tasks are on this Roadmap. To show Done tasks, turn on Options → Show Done.',
     )
     // the scope's headings stay above it
     expect(
@@ -1662,7 +1697,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
       await board.answer()
       await flush()
       expect(window.showToast).toHaveBeenCalledWith(
-        'QN-1 is Done, and Done tasks are hidden on the Roadmap. To show it, turn off Hide Done in Roadmap in Settings → Your preferences → Appearance.',
+        'QN-1 is Done, and Done tasks are hidden on the Roadmap. To show it, turn on Options → Show Done.',
         'info',
       )
       expect(rows()).toEqual(['QN-2'])
@@ -1703,7 +1738,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await board.answer()
     await flush()
     expect(window.showToast).toHaveBeenCalledWith(
-      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn off Hide Done in Roadmap in Settings → Your preferences → Appearance.',
+      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn on Options → Show Done.',
       'info',
     )
     expect(consumedPlans).toHaveBeenCalledWith(2)
@@ -1751,7 +1786,7 @@ describe('Hide Done in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
       },
     })
     expect(window.showToast).toHaveBeenCalledWith(
-      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn off Hide Done in Roadmap in Settings → Your preferences → Appearance.',
+      'QN-2 is Done, and Done tasks are hidden on the Roadmap. To plan it, turn on Options → Show Done.',
       'info',
     )
     // the read asks for one-1 no more, and an answer that holds it plans nothing

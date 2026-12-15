@@ -381,7 +381,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
               className={rowClass}
             >
               <Icon name="people" size={14} />
-              <span className="min-w-0 flex-1 truncate">{row.name}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere whitespace-normal">{row.name}</span>
               {check(key)}
             </CommandItem>
           )
@@ -404,7 +404,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
               }}
               className={rowClass}
             >
-              <span className="min-w-0 flex-1 truncate">{labelOf(p)}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere whitespace-normal">{labelOf(p)}</span>
               {check(key)}
             </CommandItem>
           )

@@ -11,13 +11,13 @@ task on the same Roadmap stays open.
 When you can edit the task, it stays on the timeline for the session
 whatever the filters, and the Roadmap
 moves its window to the task first if needed. Unscheduled tasks receive a starter bar.
-To plan a Backlog task without changing its status, turn off **Hide Backlog
-in Roadmap** under **Settings → Your preferences → Appearance**. While the
-task is hidden, **Plan on roadmap** leaves its dates unchanged.
+To plan a Backlog task without changing its status, turn on **Options →
+Show Backlog** on the timeline. While the task is hidden, **Plan on
+roadmap** leaves its dates unchanged.
 
-Done tasks that have dates can still be moved on the Roadmap while **Hide
-Done in Roadmap** is off. While it is on, the Roadmap says the task is Done
-and hidden, and where to turn the setting off, and starts no session. A Done
+Done tasks with dates can still be moved on the Roadmap while **Options →
+Show Done** is on. While it is off, the Roadmap says the task is Done
+and hidden, explains how to show it and starts no session. A Done
 task without dates cannot be planned there, so its button is off and says
 why.
 When the task cannot show on that Roadmap, for example because the project
@@ -151,7 +151,7 @@ Roadmap filter controls let you keep the selection while adjusting filters.
 If a filter hides the person, their highlights disappear. Changing scope,
 date window or layout clears the week lock. Team also lists a person whose
 tasks in the window all sit under collapsed projects or sub-projects, or are
-Done tasks that **Hide Done in Roadmap** hides. Selecting them dims no rows
+Done tasks hidden while **Show Done** is off. Selecting them dims no rows
 until one of their tasks shows a row, for example when you expand its
 sub-project.
 

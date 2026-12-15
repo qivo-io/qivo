@@ -36,6 +36,7 @@ import {
   hideDoneSetting,
   hidesBacklog,
   isRoadmapTaskVisible,
+  SHOW_DONE,
   TURN_OFF_HIDE_DONE,
   withoutDone,
 } from '@/lib/roadmapVisibility'
@@ -1494,11 +1495,13 @@ function Roadmap({
     if (!hideDone || sourceDone(req) === false) panTo(req.start, req.end ?? req.start)
     setPending({ ...pendingRef.current, [req.kind]: req })
   }
-  /** Says that request `req` names a Done task Hide Done in Roadmap hides,
-      and where to turn it off. */
+  const agendaHints = mobile && mobileLayout !== 'timeline'
+  const backlogHidden = agendaHints
+    ? BACKLOG_HIDDEN
+    : 'Backlog tasks are hidden. To show them, turn on Options → Show Backlog.'
   const sayDoneHidden = (req: PendingRequest) =>
     window.showToast?.(
-      `${req.key ?? 'This task'} is Done, and Done tasks are hidden on the Roadmap. To ${req.kind === 'plan' ? 'plan' : 'show'} it, ${TURN_OFF_HIDE_DONE}.`,
+      `${req.key ?? 'This task'} is Done, and Done tasks are hidden on the Roadmap. To ${req.kind === 'plan' ? 'plan' : 'show'} it, ${agendaHints ? TURN_OFF_HIDE_DONE : SHOW_DONE}.`,
       'info',
     )
   /** Stops sending the task of plan request `req` with the read, once it
@@ -1518,7 +1521,7 @@ function Roadmap({
     else onRevealConsumed?.(req.n)
     // a reveal without a key, such as a task window's, says nothing
     if (req.kind === 'plan' || req.key) {
-      if (req.status === 'backlog') window.showToast?.(BACKLOG_HIDDEN, 'info')
+      if (req.status === 'backlog') window.showToast?.(backlogHidden, 'info')
       else sayDoneHidden(req)
     }
   }
@@ -1641,7 +1644,7 @@ function Roadmap({
     }
     // The task can change after the detail window requested planning.
     if (hideBacklog && it.status === 'backlog') {
-      window.showToast?.(BACKLOG_HIDDEN, 'info')
+      window.showToast?.(backlogHidden, 'info')
       consumed()
       return
     }

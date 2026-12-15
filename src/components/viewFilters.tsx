@@ -232,13 +232,15 @@ function PeopleRows({
           onClick={() => toggle(person.id)}
         >
           <Avatar id={person.id} size={28} />
-          {person.state === 'ok'
-            ? person.name
-            : person.state === 'failed'
-              ? PERSON_FAILED
-              : person.state === 'gone'
-                ? 'Unknown user'
-                : 'Loading…'}
+          <span className="min-w-0 wrap-anywhere whitespace-normal">
+            {person.state === 'ok'
+              ? person.name
+              : person.state === 'failed'
+                ? PERSON_FAILED
+                : person.state === 'gone'
+                  ? 'Unknown user'
+                  : 'Loading…'}
+          </span>
         </MenuItem>
       ))}
       {list.rows
@@ -252,7 +254,7 @@ function PeopleRows({
             onClick={() => toggle(row.id)}
           >
             <RowAvatar row={row} org={org} size={28} />
-            {row.name}
+            <span className="min-w-0 wrap-anywhere whitespace-normal">{row.name}</span>
           </MenuItem>
         ))}
       <ChoiceEnd end={end} tooLong={search.tooLong} list={list} words={ASSIGNEE_WORDS} />

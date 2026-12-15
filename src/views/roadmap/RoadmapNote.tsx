@@ -18,7 +18,7 @@ import { LIMITS } from '../../../convex/lib/limits'
 import { ViewNote } from '../../components/ViewNote'
 import { limitSentence } from '../../lib/fieldLimits'
 import { byNameOrder } from '../../lib/pagedList'
-import { TURN_OFF_HIDE_DONE } from '../../lib/roadmapVisibility'
+import { SHOW_DONE } from '../../lib/roadmapVisibility'
 import type { ScopeInfo } from '../../store/planner'
 import type { RoadmapView } from './useRoadmapView'
 
@@ -31,7 +31,7 @@ function narrowing(view: RoadmapView, info: ScopeInfo, phone: boolean) {
     return {
       hint: phone
         ? 'Narrow your filters, such as Priority, or open a project.'
-        : 'Narrow your filters, such as Priority or the text filter, or open a project.',
+        : 'Narrow your filters, such as Options → Priority or the text filter, or open a project.',
     }
   if (info.isMeta) {
     // the answer's sub-projects the project cache names, in the sidebar's
@@ -170,7 +170,7 @@ export function DoneHiddenNote({ filtered, onClear }: { filtered: boolean; onCle
       </span>
       <span className="max-w-[440px] text-sm text-text-3">
         {filtered ? 'No other tasks match your filters.' : 'No other tasks are on this Roadmap.'} To
-        show Done tasks, {TURN_OFF_HIDE_DONE}.
+        show Done tasks, {SHOW_DONE}.
       </span>
       {filtered && (
         <Button type="button" onClick={onClear}>

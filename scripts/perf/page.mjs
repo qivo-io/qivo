@@ -25,7 +25,7 @@ export async function buildPage(source, outDir, temporary) {
   const base = /<base\b[^>]*>/i.exec(app)?.[0] ?? ''
   await writeFile(
     join(temporary, 'index.html'),
-    `<html><head>${base}</head><body><div id="root"></div><script type="module" src="${entry}"></script></body></html>`,
+    `<html><head>${base}</head><body data-planner><div id="root"></div><script type="module" src="${entry}"></script></body></html>`,
   )
   await build({
     configFile: false,

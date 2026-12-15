@@ -10,6 +10,29 @@ import { type IssueFilters, P } from '@/store/planner'
 
 const row = 'h-9 w-full justify-start px-2 text-base font-normal has-[>svg]:px-2'
 
+type SwitchState = {
+  checked: boolean
+  disabled?: boolean
+  onChange: (value: boolean) => void
+}
+
+function useVisibilitySwitch(
+  hidden: boolean,
+  unavailable: boolean,
+  saveHidden: (hide: boolean) => Promise<unknown>,
+): SwitchState {
+  const [pending, setPending] = useState<boolean>()
+  return {
+    checked: pending ?? !hidden,
+    disabled: unavailable || pending !== undefined,
+    onChange(show) {
+      setPending(show)
+      const settled = () => setPending(undefined)
+      void saveHidden(!show).then(settled, settled)
+    },
+  }
+}
+
 function OptionSwitch({
   icon,
   label,
@@ -17,33 +40,20 @@ function OptionSwitch({
   disabled,
   onChange,
   ...props
-}: {
+}: SwitchState & {
   icon: ReactNode
   label: string
-  checked: boolean
-  disabled?: boolean
-  onChange: (value: boolean) => undefined | Promise<unknown>
   [key: `data-${string}`]: unknown
 }) {
-  const [pending, setPending] = useState<boolean>()
-  const blocked = disabled || pending !== undefined
-  const toggle = () => {
-    const save = onChange(!checked)
-    if (save) {
-      setPending(!checked)
-      const settled = () => setPending(undefined)
-      void save.then(settled, settled)
-    }
-  }
   return (
     <Button
       {...props}
       type="button"
       variant="ghost"
       role="switch"
-      aria-checked={pending ?? checked}
-      aria-disabled={blocked || undefined}
-      onClick={blocked ? undefined : toggle}
+      aria-checked={checked}
+      aria-disabled={disabled || undefined}
+      onClick={disabled ? undefined : () => onChange(!checked)}
       className={cn(row, 'group aria-disabled:cursor-default aria-disabled:opacity-55')}
     >
       <span aria-hidden className="pointer-events-none grid size-4 place-items-center text-text-2">
@@ -72,10 +82,10 @@ function OptionsMenu({
   onPriority,
   showProjection,
   onProjection,
+  done,
+  backlog,
   close,
-}: OptionsProps & { close: () => void }) {
-  const { preferences, preferencesState, preferencesCurrent } = useAppearance()
-  const unavailable = !preferences || preferencesState !== 'ok' || !preferencesCurrent
+}: OptionsProps & { done: SwitchState; backlog: SwitchState; close: () => void }) {
   const [choosing, setChoosing] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   const wasChoosing = useRef(false)
@@ -97,7 +107,7 @@ function OptionsMenu({
             type="button"
             variant="ghost"
             className={cn(row, 'font-semibold')}
-            aria-label="Back to Options"
+            aria-label="Priority, back to Options"
             data-roadmap-options-back
             onClick={() => setChoosing(false)}
           >
@@ -121,26 +131,19 @@ function OptionsMenu({
             icon={<Icon name="projection" size={18} />}
             label="Projected delay"
             checked={showProjection}
-            onChange={(show) => {
-              onProjection(show)
-              return undefined
-            }}
+            onChange={onProjection}
           />
           <OptionSwitch
             data-roadmap-show-done
             icon={<StatusDot status="done" size={17} />}
             label="Show Done"
-            checked={!hidesDone(preferences)}
-            disabled={unavailable}
-            onChange={(show) => P.setRoadmapHideDone(!show)}
+            {...done}
           />
           <OptionSwitch
             data-roadmap-show-backlog
             icon={<StatusDot status="backlog" size={17} />}
             label="Show Backlog"
-            checked={!hidesBacklog(preferences)}
-            disabled={unavailable}
-            onChange={(show) => P.setRoadmapHideBacklog(!show)}
+            {...backlog}
           />
           <MenuDivider />
           <Button
@@ -164,6 +167,14 @@ function OptionsMenu({
 }
 
 export function RoadmapOptions(props: OptionsProps) {
+  const { preferences, preferencesState, preferencesCurrent } = useAppearance()
+  const unavailable = !preferences || preferencesState !== 'ok' || !preferencesCurrent
+  const done = useVisibilitySwitch(hidesDone(preferences), unavailable, P.setRoadmapHideDone)
+  const backlog = useVisibilitySwitch(
+    hidesBacklog(preferences),
+    unavailable,
+    P.setRoadmapHideBacklog,
+  )
   const selected = props.priority ? P.PRIORITIES[props.priority] : null
   return (
     <Popover
@@ -203,7 +214,7 @@ export function RoadmapOptions(props: OptionsProps) {
         </FilterMenuButton>
       )}
     >
-      {(close) => <OptionsMenu {...props} close={close} />}
+      {(close) => <OptionsMenu {...props} done={done} backlog={backlog} close={close} />}
     </Popover>
   )
 }

@@ -40,9 +40,9 @@ work, including Backlog. Dependency arrows to and from hidden tasks are
 not drawn.
 
 **Team utilization** still counts the people who own hidden Done tasks,
-so changing **Hide Done in Roadmap** leaves those figures unchanged. Where every
+so changing **Show Done** leaves those figures unchanged. Where every
 task the Roadmap would show is Done, it says **Done tasks are hidden** and
-where to turn the setting off, with **Clear filters** while a filter is on.
+how to show them, with **Clear filters** while a filter is on.
 If you choose **Plan on roadmap** for a hidden Done task, Qivo tells you
 the task is hidden and the Roadmap keeps its window where it was. A Team
 sync jump to a task that has become Done since its row was drawn says so
@@ -55,7 +55,8 @@ and window, or My view. Backlog tasks count only when you choose to show
 them. Done tasks in the window count even when hidden. A selection past
 that, or one Qivo could not read within the Roadmap's
 limits, shows no tasks and says so instead of showing part of it. Choose one of the sub-projects it offers or narrow your filters,
-such as Priority or the text filter. On a phone, open **Filters** above
+such as **Options → Priority** or the text filter on the timeline.
+On the phone agenda, open **Filters** above
 the limit message to choose a priority. Once the selection fits, the
 **Task schedule** opens with your filters in place. A shorter window rarely helps, as
 unfinished tasks show whatever their dates and only Done tasks follow the
@@ -173,7 +174,7 @@ shorter bar, including any run-on through the current week. This setting
 applies to your account in every project, in My view and on the phone's
 full-screen timeline.
 
-With Hide Done in Roadmap off, **Done bars are dim gray**, including groups
+With **Show Done** on, **Done bars are dim gray**, including groups
 whose descendant work is all Done. A finished bar in the past never has a
 run-on, which tells it apart from unfinished work. A **paused** task's planned bar keeps its color under diagonal
 lines and, where it is wide enough, shows a pause sign at its start. A run-on

@@ -279,24 +279,16 @@ export function WalkNavigation({
   onPrev: () => void
   onNext: () => void
 }) {
+  const progress = total ? `${reviewed} of ${total} task${total === 1 ? '' : 's'} reviewed` : ''
   return (
     <>
-      {inBar && total > 0 && <span className="workspace-bar-divider" />}
-      {(!inBar || total > 0) && (
-        <span
-          {...hook('progress')}
-          className={cn('text-sm text-text-1', inBar && 'px-2 tabular-nums')}
-        >
-          {total > 0 && (
-            <>
-              <span className="inline-block tabular-nums">
-                <MenuLabel reserve={String(total)}>{String(reviewed)}</MenuLabel>
-              </span>{' '}
-              of {total} task{total === 1 ? '' : 's'} reviewed
-            </>
-          )}
-        </span>
-      )}
+      {inBar && <span className="workspace-bar-divider" />}
+      <span
+        {...hook('progress')}
+        className={cn('text-sm text-text-1 tabular-nums', inBar && 'px-2')}
+      >
+        {inBar ? <MenuLabel reserve="1000 of 1000 tasks reviewed">{progress}</MenuLabel> : progress}
+      </span>
       {inBar ? <span className="workspace-bar-divider" /> : <div className="[flex:1]" />}
       <Button
         type="button"
