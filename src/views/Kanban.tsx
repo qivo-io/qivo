@@ -503,7 +503,7 @@ function LaneHeader({
         top: stick,
         zIndex: Z_LANE_HEAD,
       }}
-      className="board-panel-heading [display:flex] [align-items:center] [gap:8px] [padding:8px] [background:var(--surface-1)] [position:sticky]"
+      className={`board-panel-heading [display:flex] [align-items:center] [gap:8px] ${proj || loading ? '[padding:8px_8px_8px_16px]' : '[padding:8px]'} [background:var(--surface-1)] [position:sticky]`}
     >
       {/* the lid is a fixed-height bar now, so the name has to be one line —
           a wrapped project name (and across all projects a lane IS a project,
@@ -524,7 +524,7 @@ function LaneHeader({
           type="button"
           data-lane-open={proj.id}
           onClick={() => onOpen?.(proj.id)}
-          className="-mx-1 h-control-xs min-w-0 justify-start rounded-sm border-0 px-1 text-md font-semibold"
+          className="-mx-1 h-control-xs min-w-0 shrink justify-start rounded-sm border-0 px-1 text-md font-semibold"
           variant="ghost"
         >
           <span className="truncate">
@@ -1304,7 +1304,7 @@ function KanbanBoard({
                         top: CANVAS_PAD_T,
                         zIndex: Z_LANE_HEAD,
                       }}
-                      className="board-panel-heading [display:flex] [align-items:center] [gap:8px] [padding:8px] [background:var(--surface-1)] [position:sticky]"
+                      className="board-panel-heading [display:flex] [align-items:center] [gap:8px] [padding:8px_8px_8px_16px] [background:var(--surface-1)] [position:sticky]"
                     >
                       {/* pressable for the same reason the swimlane lid is, and by
                       the same hook: a heading that names a project is the way
@@ -1314,7 +1314,7 @@ function KanbanBoard({
                           type="button"
                           data-lane-open={proj.id}
                           onClick={() => actions.setScope(proj.id)}
-                          className="-mx-1 h-control-xs min-w-0 justify-start rounded-sm border-0 px-1 text-md font-semibold"
+                          className="-mx-1 h-control-xs min-w-0 shrink justify-start rounded-sm border-0 px-1 text-md font-semibold"
                           variant="ghost"
                         >
                           <span className="truncate">

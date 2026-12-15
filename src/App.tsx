@@ -25,6 +25,7 @@ import {
 } from '@/lib/keptPages'
 import { BillingNotice } from './components/BillingNotice'
 import { KeptInPlace, ViewKeeper } from './components/KeptView'
+import { MenuLabel } from './components/MenuLabel'
 import { MobileHeader, MobileNavigation, MobileTaskList } from './components/MobileWorkspace'
 import { navRow } from './components/navRow'
 import { type ChooserShows, ProjectChooser } from './components/ProjectChooser'
@@ -193,8 +194,9 @@ function Sidebar({
   // return, as it does under the directory. A row of the project tree
   // (components/SidebarProjects.tsx) lights by scopeOn.
   const allOn = !inboxOpen && !syncOpen && projectsOpen
-  const mineOn = !inboxOpen && !syncOpen && !projectsOpen && P.isMineScope(scope)
-  const scopeOn = (id: string) => !syncOpen && !projectsOpen && scope === id
+  const showingScope = !inboxOpen && !syncOpen && !projectsOpen
+  const mineOn = showingScope && P.isMineScope(scope)
+  const scopeOn = (id: string) => showingScope && scope === id
   /* No rule down the rail's right edge (deviation #63). In the flat layout
      of No image the edge of the sheet beside it divides them
      (styles/flat.css). */
@@ -345,7 +347,7 @@ function Sidebar({
               type="button"
               data-settings-nav
               onClick={() => actions.openSettings()}
-              className="w-full justify-start border-0 px-2 font-normal text-text-2 shadow-none forced-colors:border has-[>svg]:px-2"
+              className="menu-control w-full justify-start border-0 px-2 font-normal text-text-2 shadow-none forced-colors:border has-[>svg]:px-2"
             >
               <Icon name="cog" size={16} />
               Settings
@@ -432,6 +434,7 @@ function TopBar({
             part of one, and no chip only for a current, complete zero. */}
         <div data-view-switch className="[justify-self:center]">
           <Seg
+            menu
             fit
             value={inboxOpen ? 'inbox' : syncOpen ? 'sync' : view}
             onChange={(v) => (v === 'inbox' ? actions.openInbox() : setView(v))}
@@ -498,20 +501,22 @@ function TopBar({
                     <Button
                       type="button"
                       variant="quiet"
-                      className="rounded-sm pr-2 has-[>svg]:pr-2"
+                      className="menu-control rounded-sm pr-2 has-[>svg]:pr-2"
                       data-group-menu
                       onClick={t}
                       title="Arrange tasks on the board"
                     >
                       <Icon name="layers" size={16} />
-                      {
+                      <MenuLabel>
                         {
-                          swimlanes: 'By project',
-                          assignees: 'By assignee',
-                          pool: 'Pooled',
-                          sideboards: 'Separated',
-                        }[tweaks.metaViz]
-                      }
+                          {
+                            swimlanes: 'By project',
+                            assignees: 'By assignee',
+                            pool: 'Pooled',
+                            sideboards: 'Separated',
+                          }[tweaks.metaViz]
+                        }
+                      </MenuLabel>
                       <DropdownChevron />
                     </Button>
                   )}

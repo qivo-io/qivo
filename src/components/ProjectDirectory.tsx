@@ -98,7 +98,8 @@ import { useMobile } from '../lib/useMobile'
 import { useHiddenViewMark } from '../lib/viewHidden'
 import { type NamedPerson, P, type ProjectSettingsAnswer } from '../store/planner'
 import { FilterSearch } from './FilterSearch'
-import { groundRadius } from './ground'
+import { menuControl } from './ground'
+import { MenuLabel } from './MenuLabel'
 import { type HeldLine, PageFold } from './pageFold'
 import { pagesState, useMoveFocus } from './pageMoves'
 import {
@@ -584,10 +585,11 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
       ref={newProject}
       data-new-project
       variant={ground === 'well' ? 'quiet' : 'default'}
-      className={groundRadius(ground)}
+      className={ground === 'well' ? menuControl(ground) : undefined}
       onClick={() => actions.newProject({ kind: 'program' })}
     >
-      <Icon name="plus" size={16} /> New project
+      <Icon name="plus" size={16} />
+      <MenuLabel>New project</MenuLabel>
     </Button>
   )
   return (

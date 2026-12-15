@@ -8,3 +8,4 @@ export const menuVariant = (ground: Ground) => (ground === 'well' ? 'quiet' : 'd
 export const toggleVariant = (ground: Ground) => (ground === 'well' ? 'quiet' : 'outline')
 /* a well's controls take the tighter radius its own corners leave room for */
 export const groundRadius = (ground: Ground) => (ground === 'well' ? 'rounded-sm' : 'rounded-md')
+export const menuControl = (ground: Ground) => `menu-control ${groundRadius(ground)}`

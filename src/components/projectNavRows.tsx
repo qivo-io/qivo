@@ -69,14 +69,12 @@ export const CHILDREN_WORDS = {
   partFailed: "Couldn't load part of the sub-projects.",
 } as const
 
-/** A project's number tag, `#12`, beside its name. */
+const tagClass = 'whitespace-nowrap !font-mono text-xs leading-none font-normal text-text-2'
+
 function tagSpan(tag: string) {
   // line-height 1 keeps the mono number from deepening the line it sits on
   return (
-    <span
-      data-project-tag
-      className="whitespace-nowrap !font-mono text-xs leading-none font-normal text-text-2"
-    >
+    <span data-project-tag className={tagClass}>
       {tag}
     </span>
   )
@@ -112,6 +110,17 @@ export function tagged({
       <span className="truncate">{name}</span>
       <span className="w-1.5 overflow-hidden whitespace-pre"> </span>
       {tagSpan(tag)}
+    </span>
+  )
+}
+
+export function subprojectLabel(name: string, tag?: string) {
+  return (
+    <span className="menu-subproject">
+      <span>{tagged({ name, tag })}</span>
+      <span aria-hidden="true" data-label={name}>
+        {tag && <span className={tagClass} data-tag={tag} />}
+      </span>
     </span>
   )
 }

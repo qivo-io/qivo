@@ -41,6 +41,7 @@ import { LimitedInput } from '../../components/LimitedField'
 import { navRowDiv } from '../../components/navRow'
 import { PageFold } from '../../components/pageFold'
 import { pagesState, useMoveFocus } from '../../components/pageMoves'
+import { subprojectLabel } from '../../components/projectNavRows'
 import { Icon, MenuItem, Popover } from '../../components/qivo'
 import { FieldHint, PageTitle, SettingsSection } from '../../components/settingsPage'
 import { dayInSentence, deletedAtFull } from '../../lib/deletedTime'
@@ -824,7 +825,7 @@ function SettingsSubProjects({
     <SubProjectRow
       key={id}
       id={id}
-      name={<TaggedName name={name} tag={tags.get(id)} />}
+      name={subprojectLabel(name, tags.get(id))}
       setPage={setPage}
       onOpenArchivedTasks={onOpenArchivedTasks}
     />

@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
    it, and the branch lines are drawn edge to edge on each row, where a
    border, even an invisible one, would leave a gap in the line between
    rows. No row in the rail carries hover help. */
-export const navRow = 'w-full justify-start gap-2 px-2 text-base'
+export const navRow = 'menu-control w-full justify-start gap-2 px-2 text-base'
 export const navRowDiv = cn(
   buttonVariants({ variant: 'quiet', size: null }),
   'flex min-h-control border-0',

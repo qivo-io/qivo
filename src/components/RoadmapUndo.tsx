@@ -1,5 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { P } from '../store/planner'
+import { menuControl } from './ground'
+import { MenuLabel } from './MenuLabel'
 import { Icon } from './qivo'
 
 /* `ground` follows ViewFilters (deviation #232): inside the roadmap
@@ -25,14 +27,14 @@ export function RoadmapUndo({
     <Button
       type="button"
       variant={ground === 'well' ? 'quiet' : 'default'}
-      className={ground === 'well' ? 'rounded-sm' : undefined}
+      className={ground === 'well' ? menuControl(ground) : undefined}
       data-roadmap-undo
       disabled={unavailable}
       title={reason ?? 'Undo the last roadmap change'}
       onClick={onUndo}
     >
       <Icon name="rotateCcw" size={16} />
-      Undo{count > 0 ? ` (${count})` : ''}
+      <MenuLabel>{count > 0 ? `Undo (${count})` : 'Undo'}</MenuLabel>
     </Button>
   )
 }

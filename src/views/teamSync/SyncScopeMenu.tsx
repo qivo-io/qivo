@@ -33,6 +33,7 @@
    page's sentence, also after the trigger named it. */
 
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { MenuLabel } from '@/components/MenuLabel'
 import { navCursors, navTags, seedNavRow } from '@/components/projectNavRows'
 import { Icon, Popover } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
@@ -177,7 +178,7 @@ export function SyncScopeMenu({
             className={cn(
               'flex h-control w-fit cursor-pointer items-center justify-between gap-2 rounded-md border py-0 pr-2 pl-2.5 text-left whitespace-nowrap text-text-1 outline-none transition-[color,box-shadow]',
               inBar
-                ? 'max-w-full border-transparent bg-transparent text-base font-[550] hover:bg-hover aria-expanded:bg-hover'
+                ? 'menu-control max-w-full border-transparent bg-transparent text-base font-[550] text-text-2 hover:bg-hover aria-expanded:bg-hover'
                 : 'max-w-[260px] border-input bg-surface-1 text-sm shadow-xs',
               shown.label === SCOPE_WORDS.choose && 'text-muted-foreground',
             )}
@@ -185,7 +186,7 @@ export function SyncScopeMenu({
             <span className="flex min-w-0 items-center gap-2">
               {shown.icon}
               <span className="truncate" data-sync-scope-name="">
-                {shown.label}
+                <MenuLabel>{shown.label}</MenuLabel>
               </span>
             </span>
             <DropdownChevron />

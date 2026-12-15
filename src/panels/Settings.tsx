@@ -3,6 +3,7 @@ import { useEffect as useEffectS, useRef as useRefS, useState as useStateS } fro
 import { Button } from '@/components/ui/button'
 import { DOCS_PAGE } from '../../convex/lib/legalPages'
 import { MoreBelow } from '../components/MoreBelow'
+import { navRow } from '../components/navRow'
 import { Icon } from '../components/qivo'
 import { WorkspacePageHeader, WorkspaceShell } from '../components/WorkspaceShell'
 import type { ApiAccessEntry } from '../lib/apiAccess'
@@ -316,7 +317,7 @@ function SettingsScreen({
             onClick={onExit}
             data-settings-back
             title="Back to the planner (esc)"
-            className="w-full justify-start"
+            className="menu-control w-full justify-start text-text-2"
           >
             <Icon name="chevronRight" size={16} className="[transform:rotate(180deg)]" />
             Back
@@ -352,7 +353,7 @@ function SettingsScreen({
                     // a quiet row lit by `data-on`, like every other "you are
                     // here" control (deviation #232)
                     variant="quiet"
-                    className="w-full justify-start gap-2 rounded-sm px-2 text-base"
+                    className={`${navRow} rounded-sm`}
                   >
                     <Icon name={item.icon} size={16} />
                     <span className="[overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
@@ -372,7 +373,7 @@ function SettingsScreen({
           asChild
           noTooltip
           variant="quiet"
-          className="settings-docs-link w-full justify-start gap-2 rounded-sm px-2 text-base"
+          className={`${navRow} settings-docs-link rounded-sm`}
         >
           {/* a new tab, or the system browser in the desktop app, keeps
               unsent text on the page */}

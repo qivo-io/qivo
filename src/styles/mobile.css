@@ -306,14 +306,6 @@
     font-size: var(--fs-xs);
     color: var(--text-2);
   }
-  /* the shared lit chip (deviation #232); the rule lives here because the
-     item's colour is set above, outside the utility layer */
-  .mobile-nav-item[aria-current="page"] {
-    color: var(--text-1);
-    font-weight: 600;
-    background: var(--lit);
-    box-shadow: var(--qivo-shadow-card);
-  }
   .mobile-unread-badge {
     position: absolute;
     top: -5px;
@@ -324,6 +316,7 @@
     background: var(--primary);
     color: var(--primary-foreground);
     font-size: 10px;
+    font-weight: var(--menu-weight, inherit);
     line-height: 14px;
   }
   .mobile-task-list {

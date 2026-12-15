@@ -532,13 +532,6 @@ html[data-appearance="dark"][data-background-state="ready"]
     background-image: linear-gradient(var(--hover), var(--hover));
   }
 }
-/* The phone Filters button stands on the photo: lit, it lays --lit over its
-   opaque rest fill. */
-html[data-appearance] .mobile-task-tools [data-on] {
-  background-color: var(--surface-1);
-  background-image: linear-gradient(var(--lit), var(--lit));
-}
-
 /* The palette's esc key rests on its rim alone. Its --background would be a
    hole in the palette's floating fill, darker in Dark and greyer in Light.
    Hovered, it keeps the bare hover ink over the palette. The search rule
@@ -598,19 +591,144 @@ html[data-appearance="light"]
   background: var(--popover);
   border-color: var(--float-border);
 }
-/* Light: lit and current chips letter in deep primary, so "current" carries
-   the accent while the chip keeps the slate --lit fill; a lit filter chip's
-   clear x follows its chip. A step darker than primary keeps 4.5:1 on glass
-   over darker photos. */
 html[data-appearance="light"]
   :is(
     [data-on],
     [data-slot="toggle"][data-state="on"],
     [data-slot="toggle-group-item"][data-state="on"]
-  ),
-html[data-appearance="light"] [data-on] ~ [data-filter-x] {
+  ) {
   color: #18338b;
 }
+
+@media (forced-colors: active) {
+  .menu-control[data-on] {
+    --nav-mark: 2px solid Highlight;
+  }
+  @media (hover: hover) {
+    .menu-control:hover:not([data-on]) {
+      --nav-mark: 1px dashed ButtonText;
+    }
+  }
+  .menu-control:is([data-project-row], [data-subproject-row]) {
+    outline: var(--nav-mark, none);
+    outline-offset: -2px;
+  }
+  :is(.planner-sidebar, .settings-navigation) :is(button, a).menu-control {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 1px;
+      border: var(--nav-mark, none);
+      border-radius: inherit;
+      pointer-events: none;
+    }
+  }
+}
+
+@media (forced-colors: none) {
+  html[data-phone] :is(.settings-navigation, .mobile-filter-page, .mobile-task-tools) {
+    --menu-hover-text: var(--text-1);
+  }
+  html[data-appearance] .menu-control:not(:disabled, [aria-disabled="true"]) {
+    --menu-weight: 500;
+    &.font-normal {
+      --menu-weight: 400;
+    }
+    &.font-semibold {
+      --menu-weight: 600;
+    }
+    &[data-sync-scope-trigger] {
+      --menu-weight: 550;
+    }
+    &:is([data-on], [data-state="on"]) {
+      --menu-weight: 600;
+      /* The shadow utility combines this token with the keyboard focus ring. */
+      --qivo-shadow-card: var(--menu-shadow);
+      --menu-gradient: linear-gradient(to bottom, var(--menu-sheen), transparent 90%);
+      background-color: var(--lit);
+      background-image: var(--menu-gradient);
+      color: var(--text-1);
+    }
+    @media (hover: hover) {
+      &:hover {
+        font-weight: calc(var(--menu-weight) + 50);
+        --menu-sheen: var(--menu-hover-sheen);
+      }
+      &:hover:not([data-on], [data-state="on"]) {
+        color: var(--menu-hover-text);
+        background-color: var(--menu-hover);
+        &[data-variant="default"] {
+          background-color: var(--surface-1);
+          background-image: linear-gradient(var(--menu-hover), var(--menu-hover));
+        }
+      }
+    }
+  }
+  /* The phone Filters button stands directly on the photo. The translucent
+     fill needs an opaque ground under both layers. */
+  html[data-appearance] .mobile-task-tools .menu-control[data-on] {
+    background-color: var(--surface-1);
+    background-image: var(--menu-gradient), linear-gradient(var(--lit), var(--lit));
+  }
+  .menu-control[data-on] ~ [data-filter-x] {
+    color: var(--text-1);
+  }
+}
+
+@media (hover: hover) and (forced-colors: none) {
+  /* A sub-project can wrap. Size its row for both weights, including
+     the number that distinguishes two projects with the same name. */
+  .menu-subproject {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    & > span {
+      grid-area: 1 / 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & > [data-label] {
+      visibility: hidden;
+      font-weight: calc(var(--menu-weight) + 50);
+      &::before {
+        content: attr(data-label) " ";
+      }
+      & > [data-tag]::before {
+        content: attr(data-tag);
+      }
+    }
+  }
+  /* The label at rest sets the width, so hovering moves neither the icon
+     nor the next control. Only the visible text contributes to the name. */
+  .menu-control .menu-label {
+    position: relative;
+    display: block;
+    &::before {
+      content: attr(data-label);
+      visibility: hidden;
+      font-weight: var(--menu-weight);
+    }
+    & > span {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+  }
+  .menu-control [data-sync-scope-name] .menu-label {
+    &::before {
+      font-weight: calc(var(--menu-weight) + 50);
+    }
+    & > span {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}
+
 /* Light: unchecked checkboxes get a 3:1 rim; focus and invalid keep theirs. */
 html[data-appearance="light"]
   [data-slot="checkbox"]:not(

@@ -105,10 +105,6 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
     border-color: var(--primary);
     outline: 1px solid var(--primary);
   }
-  [data-inbox-toggle][aria-pressed="true"] {
-    background: var(--accent-soft);
-    color: color-mix(in srgb, var(--primary) 78%, var(--text-1));
-  }
   .inbox-check {
     display: grid;
     place-items: center;

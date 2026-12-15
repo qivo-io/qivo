@@ -12,6 +12,7 @@ import type { SyncUser } from '@/lib/teamSync'
 import { cn } from '@/lib/utils'
 import { type IssueVM, P } from '@/store/planner'
 import { LIMITS } from '../../convex/lib/limits'
+import { MenuLabel } from './MenuLabel'
 import { Avatar, Icon, MenuItem, Popover } from './qivo'
 
 /* One data hook of the walk, e.g. `data-sync-jump="<profile uuid>"`. */
@@ -128,9 +129,9 @@ export function WalkRail({
               variant="quiet"
               data-sync-more
               aria-label={`${more.length} more participant${more.length === 1 ? '' : 's'}`}
-              className="gap-1.5 border-none px-1.5 text-base has-[>svg]:px-1.5"
+              className="menu-control gap-1.5 border-none px-1.5 text-base has-[>svg]:px-1.5"
             >
-              +{more.length}
+              <MenuLabel>{`+${more.length}`}</MenuLabel>
               <DropdownChevron />
             </Button>
           )}
