@@ -600,10 +600,26 @@ html[data-appearance="light"]
   color: #18338b;
 }
 
+@media (forced-colors: active) {
+  .menu-control:is([data-project-row], [data-subproject-row]) {
+    outline-offset: -2px;
+    &[data-on] {
+      outline: 2px solid Highlight;
+    }
+    @media (hover: hover) {
+      &:hover:not([data-on]) {
+        outline: 1px dashed ButtonText;
+      }
+    }
+  }
+}
+
 @media (forced-colors: none) {
+  html[data-phone] :is(.settings-navigation, .mobile-filter-page, .mobile-task-tools) {
+    --menu-hover-text: var(--text-1);
+  }
   html[data-appearance] .menu-control:not(:disabled, [aria-disabled="true"]) {
     --menu-weight: 500;
-    color: var(--text-2);
     &.font-normal {
       --menu-weight: 400;
     }
@@ -654,6 +670,7 @@ html[data-appearance="light"]
   .menu-subproject {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    align-items: center;
     & > span {
       grid-area: 1 / 1;
       overflow: hidden;

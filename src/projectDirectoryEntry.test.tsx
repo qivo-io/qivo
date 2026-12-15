@@ -155,6 +155,29 @@ const remembered = (snap: Snapshot): string | undefined =>
   JSON.parse(localStorage.getItem(`planner.ui.v1:${snap.profiles[0].id}`) ?? '{}').lastProject
     ?.project_id
 
+it('keeps the project expanded but marks it current only after leaving Inbox for Board', async () => {
+  const snap = member()
+  await app(snap, '/app/testbed/board/p/2')
+  const row = '[data-project-row="plan"]'
+  const children = '[data-sidebar-children="plan"] [data-subproject-row]'
+  await element(children)
+  expect(lit(row)).toBe(true)
+  await act(async () => (await element('[data-view-switch] [aria-label^="Inbox"]')).click())
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/inbox'))
+  expect(shows(children)).toBe(true)
+  expect(lit(row)).toBe(false)
+  expect((await element(`${row} > button`)).getAttribute('aria-current')).toBeNull()
+  expect(remembered(snap)).toBe('plan')
+
+  const board = [...document.querySelectorAll<HTMLButtonElement>('[data-view-switch] button')].find(
+    (button) => button.textContent?.trim() === 'Board',
+  )
+  await act(async () => board?.click())
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/testbed/board/p/2'))
+  expect(lit(row)).toBe(true)
+  expect((await element(`${row} > button`)).getAttribute('aria-current')).toBe('page')
+})
+
 describe('the All projects entry', () => {
   it("opens the directory from the Projects tree's title, lit alone, and keeps the remembered project", async () => {
     const snap = member()

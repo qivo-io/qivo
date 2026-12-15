@@ -194,8 +194,9 @@ function Sidebar({
   // return, as it does under the directory. A row of the project tree
   // (components/SidebarProjects.tsx) lights by scopeOn.
   const allOn = !inboxOpen && !syncOpen && projectsOpen
-  const mineOn = !inboxOpen && !syncOpen && !projectsOpen && P.isMineScope(scope)
-  const scopeOn = (id: string) => !syncOpen && !projectsOpen && scope === id
+  const showingScope = !inboxOpen && !syncOpen && !projectsOpen
+  const mineOn = showingScope && P.isMineScope(scope)
+  const scopeOn = (id: string) => showingScope && scope === id
   /* No rule down the rail's right edge (deviation #63). In the flat layout
      of No image the edge of the sheet beside it divides them
      (styles/flat.css). */
