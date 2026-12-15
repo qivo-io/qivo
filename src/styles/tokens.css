@@ -147,10 +147,8 @@
   --load-line-near: var(--delay-banner-behind-block);
   --load-line-over: var(--delay-banner-late-block);
 
-  /* Roadmap bars (Roadmap.css). Mix translucent colours over the timeline
-     panel so week lines do not show through a bar. The past and Done
-     fills stay quiet, but their rims hold 3:1 on the panel and on the edge
-     badges' tint, over any Canvas photo too (a white one at worst). */
+  /* Mix translucent colours over the timeline panel so week lines do not
+     show through a Roadmap bar. */
   --roadmap-bar-ground: var(--workspace-panel);
   --roadmap-bar-past: color-mix(in oklab, var(--text-1) 13%, var(--roadmap-bar-ground));
   --roadmap-bar-past-rim: color-mix(in oklab, var(--text-1) 49%, var(--roadmap-bar-ground));
@@ -251,6 +249,11 @@
   :root {
     --border-hidden: Canvas;
   }
+  /* Unfilled edge arrows use the rim colour with forced-color-adjust: none. */
+  :root[data-appearance="light"] {
+    --roadmap-bar-behind-rim: #7f5400;
+    --roadmap-bar-late-rim: var(--danger);
+  }
 }
 
 /* Dark uses four graphite fills about 1.08 apart (ground < panel and
@@ -288,8 +291,22 @@
   --board-frame-fill: rgba(0, 0, 0, 0.2);
   /* A loose card is transparent on the lane's panel fill. */
   --board-subtask-fill: var(--workspace-panel);
+  --roadmap-due: #fff;
+
+  --float-border: var(--border);
+  --switch-off: rgba(230, 236, 244, 0.24);
+  /* The primary rim and check already mark the chosen theme, so its
+     card uses the quieter hover fill. */
+  --theme-choice-checked: var(--hover);
+}
+
+:root[data-appearance],
+[data-canvas-preview] {
   --roadmap-bar-todo: #5b6470;
+  --roadmap-bar-progress: #338ced;
   --roadmap-bar-review: #21ab96eb;
+  --roadmap-bar-behind: #ffb900;
+  --roadmap-bar-late: #ff454b;
   --task-fill-sheen: linear-gradient(to bottom, #fff9dd19, transparent 40%, #20122a11);
   --task-fill-todo:
     var(--task-fill-sheen),
@@ -323,16 +340,6 @@
     rgb(48 25 42 / 0.12) 0 4px,
     rgb(255 245 215 / 0.26) 4px 6px
   );
-  --roadmap-bar-progress: #338ced;
-  --roadmap-bar-behind: #ffb900;
-  --roadmap-bar-late: #ff454b;
-  --roadmap-due: #fff;
-
-  --float-border: var(--border);
-  --switch-off: rgba(230, 236, 244, 0.24);
-  /* The primary rim and check already mark the chosen theme, so its
-     card uses the quieter hover fill. */
-  --theme-choice-checked: var(--hover);
 }
 
 /* Light is a complete palette, including semantic states and floating surfaces.
@@ -392,22 +399,8 @@
      lightness (0.58), since #d49a00 gives 2.5:1 on white. */
   --load-line-normal: #3b74f0;
   --load-line-near: #a66e00;
-  /* Roadmap bars whose colour carries meaning hold 3:1 on the white panel:
-     To Do's grey, the blue and violet, and Behind plan's amber of the load line
-     beside them. Rims are a step darker than their fills. The past and
-     Done rims hold 3:1 on the frosted panel over a dark photo too (#e6e6e6
-     at worst), and on the edge badges' tint. */
   --roadmap-bar-past: color-mix(in oklab, var(--text-1) 14%, var(--roadmap-bar-ground));
   --roadmap-bar-past-rim: color-mix(in oklab, var(--text-1) 55%, var(--roadmap-bar-ground));
-  --roadmap-bar-todo: color-mix(in oklab, var(--text-1) 50%, var(--roadmap-bar-ground));
-  --roadmap-bar-todo-rim: color-mix(in oklab, var(--text-1) 70%, var(--roadmap-bar-ground));
-  --roadmap-bar-progress: #2f6fe4;
-  --roadmap-bar-progress-rim: var(--primary);
-  --roadmap-bar-review: #8b5cf6;
-  --roadmap-bar-review-rim: var(--status-review);
-  --roadmap-bar-behind: var(--load-line-near);
-  --roadmap-bar-behind-rim: #7f5400;
-  --roadmap-bar-late-rim: var(--danger);
   --roadmap-bar-unknown: color-mix(in oklab, var(--text-1) 16%, var(--roadmap-bar-ground));
   --roadmap-bar-done-rim: color-mix(in oklab, var(--text-1) 55%, var(--roadmap-bar-ground));
   --roadmap-dep: color-mix(in oklab, var(--text-1) 55%, transparent);
