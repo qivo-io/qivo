@@ -1,13 +1,12 @@
 export type RoadmapEdge = {
   kind: 'continuation' | 'outside'
-  /** Hidden task weeks for a continuation; complete intervening weeks otherwise. */
+  /** Hidden bar weeks for a continuation, complete intervening weeks otherwise. */
   weeks: number
-  /** The task endpoint to reveal when the marker is activated. */
+  /** The bar endpoint to reveal when the marker is activated. */
   endpoint: number
 }
 
-/** Compare a scheduled task with the visible window, both in inclusive week indexes.
- * These describe planned dates, independently of the task's completion status. */
+/** Compare the full bar and the visible window, both in inclusive week indexes. */
 export function roadmapEdges(
   start: number,
   end: number,

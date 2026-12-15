@@ -3,12 +3,12 @@ import { AssigneeAvatar } from '@/components/AssigneeAvatar'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { Icon, ProjectName } from '../../components/qivo'
-import { type RoadmapEdge, roadmapEdges } from '../../lib/roadmapEdges'
 import { type IssueVM, P, type ProjectFacts } from '../../store/planner'
 import type { StoreVersion } from '../../store/updates'
 import { GUTTER_W, HEAD_STICK, LABEL_W, SUB_STICK } from './layout'
 import type { RowObserver } from './rowObserver'
 import { BAR_RING, Bar, WeekCountEdge } from './TimelineMarks'
+import { taskBar } from './taskBar'
 
 export type Row = {
   kind: 'track' | 'sub' | 'task' | 'unsched'
@@ -147,30 +147,19 @@ function TimelineRowView({
     }
   }
   useLayoutEffect(() => () => cancelRelease.current(), [])
-  const edges =
-    row.kind === 'task' && start != null && end != null
-      ? roadmapEdges(start, end, w0, w1)
-      : { left: null, right: null }
+  // Committed row kind prevents ghost bars after remote unscheduling.
+  const bar =
+    ready && row.kind === 'task' && start != null && end != null
+      ? taskBar(row.issue, started, { start, end, w0, w1, weekW, showProjection })
+      : null
 
-  const edgeColumn = (side: 'before' | 'after', edge: RoadmapEdge | null) => (
+  const edgeColumn = (side: 'before' | 'after') => (
     <div
       className={`roadmap-edge-column roadmap-edge-${side} roadmap-row-edge`}
       style={{ width: GUTTER_W, height: h }}
     >
-      {edge && (
-        <WeekCountEdge
-          it={row.issue}
-          edge={edge}
-          side={side}
-          past={
-            (edge.kind === 'outside' ? edge.endpoint : side === 'before' ? w0 - 1 : w1 + 1) <
-            P.TODAY_WEEK
-          }
-          started={started}
-          fade={fade}
-          ring={ring}
-          onReveal={() => onEdgeReveal(side, edge.endpoint)}
-        />
+      {bar && (
+        <WeekCountEdge bar={bar} side={side} fade={fade} ring={ring} onReveal={onEdgeReveal} />
       )}
     </div>
   )
@@ -317,7 +306,7 @@ function TimelineRowView({
               </div>
             )}
           </div>
-          {edgeColumn('before', edges.left)}
+          {edgeColumn('before')}
           {/* Preserve bar rings at week edges; clip beneath the sticky rail. */}
           <div
             style={{
@@ -340,22 +329,8 @@ function TimelineRowView({
                 />
               </HoverTooltip>
             )}
-            {/* Committed row kind prevents ghost bars after remote unscheduling. */}
-            {row.kind === 'task' && start != null && end != null && (
-              <Bar
-                it={row.issue}
-                start={start}
-                end={end}
-                w0={w0}
-                w1={w1}
-                weekW={weekW}
-                showProjection={showProjection}
-                started={started}
-                onSched={onSchedule}
-                onCommit={onCommit}
-                onOpen={onOpen}
-                ring={ring}
-              />
+            {bar && (
+              <Bar bar={bar} onSched={onSchedule} onCommit={onCommit} onOpen={onOpen} ring={ring} />
             )}
             {/* Due lines paint above bars without intercepting drag pointers. */}
             {due && (
@@ -406,7 +381,7 @@ function TimelineRowView({
                 )
               })()}
           </div>
-          {edgeColumn('after', edges.right)}
+          {edgeColumn('after')}
         </>
       )}
     </div>

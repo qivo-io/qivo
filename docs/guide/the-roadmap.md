@@ -71,21 +71,21 @@ Use the controls on the timeline to change it:
   The reset button appears only when the view differs from your default.
 - At your saved default, **Forget my default** restores the standard range.
 
-Arrow badges at either edge describe tasks whose planned periods extend
-beyond the window. A badge joined to a bar means the task continues beyond
-that edge. A detached badge means the whole task lies outside the window.
-It is filled for an adjacent week and outlined when at least one full week
-separates the task from the window.
+An arrow joined to a bar means the bar continues beyond that edge of the
+window. This includes unfinished work that runs past its plan into the
+current week and the stripes shown when **Projected delay** is on. Neither
+extension changes the planned dates.
 
-Hover or keyboard-focus a badge to read its endpoint week. Click it to bring
-that endpoint into view without changing the number of visible weeks.
-**Ended W37** describes the plan, not whether the task is Done. Connected and
-adjacent badges match the bar where it meets the window's edge: gray for
-planned time before the current week, otherwise the bar's color. More distant
-badges are outlined, neutral unless delay tracking marks them yellow or red
-([Delay status](./will-it-be-ready-in-time-the-delay-status.md)). Badges
-count planned weeks only. A run-on or projected finish (below) that reaches
-past the window is cut at its edge.
+Click a joined arrow on the left to see where the bar starts or one on the
+right to see where it ends. The end may be the planned end, the current week or the
+projected finish. Hover over the arrow or focus it with the keyboard to read
+the week. The number of visible weeks stays the same.
+
+A detached arrow means the whole bar lies outside the window. Click it to
+see the nearest end of the bar. The arrow is filled if the bar reaches the
+adjacent week. If one or more full weeks separate the bar from the window,
+the arrow is outlined in a neutral color, yellow for **Behind plan** or red
+for **Late** ([Delay status](./will-it-be-ready-in-time-the-delay-status.md)).
 
 ## Weeks that match *your* calendar
 
@@ -165,8 +165,8 @@ With Hide Done in Roadmap off, **Done bars are dim gray**, including groups
 whose descendant work is all Done. A finished bar in the past never has a
 run-on, which tells it apart from unfinished work. A **paused** task's planned bar keeps its color under diagonal
 lines and, where it is wide enough, shows a pause sign at its start. A run-on
-and stripes after it have no lines. Its connected and adjacent edge badges get
-the lines too.
+and stripes after it have no pause lines. A filled arrow shows pause lines
+only where it represents planned time.
 
 A task with subtasks takes its dates from them. Its bar runs from the
 earliest start to the latest end of its active scheduled subtasks, at any

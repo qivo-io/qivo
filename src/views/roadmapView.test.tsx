@@ -487,6 +487,65 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(rows()).toEqual(['QN-2'])
   })
 
+  const pastPlan = async (from: number, to: number, hours: number) => {
+    const board = await loadBoard(network, (snap) => {
+      snap.projects[0].track_delay = true
+      snap.profiles[0].plannable_hours = 10
+      snap.issues.push({
+        ...taskRow(snap, 'past', 'progress', 1),
+        start_week: week(-3),
+        end_week: week(-1),
+        remaining_hours: hours,
+      })
+    })
+    board.P.saveUINow({
+      roadmapWin: { start: { mode: 'weeks', value: from }, end: { mode: 'weeks', value: to } },
+    })
+    await renderRoadmap(board)
+  }
+  const arrow = (side: 'before' | 'after') =>
+    document.querySelector<HTMLButtonElement>(
+      `[data-roadmap-edge="QN-1"][data-edge-side="${side}"]`,
+    )
+  const shownWeeks = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-roadmap-header] [data-wkcell]')].map(
+      (cell) => Number(cell.dataset.wkcell) - TODAY_WEEK,
+    )
+
+  it("joins this week's run-on to last week's plan and reveals either end of the bar", async () => {
+    await pastPlan(0, 1, 5)
+    expect(document.querySelector<HTMLElement>('[data-bar-tail="QN-1"]')?.dataset.barPaint).toBe(
+      'behind',
+    )
+    expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'continuation', barPaint: 'past' })
+    await act(async () => arrow('before')?.click())
+    expect(shownWeeks()).toEqual([-3, -2])
+    expect(arrow('after')?.getAttribute('aria-label')).toContain('this week')
+    await act(async () => arrow('after')?.click())
+    expect(shownWeeks()).toEqual([-1, 0])
+  })
+
+  it('joins both arrows to visible stripes and reveals the projected finish until hidden', async () => {
+    await pastPlan(2, 3, 45)
+    expect(document.querySelector('[data-bar-tail="QN-1"] .roadmap-bar-stripes')).not.toBeNull()
+    expect(arrow('before')?.dataset.edgeKind).toBe('continuation')
+    expect(arrow('after')?.getAttribute('aria-label')).toContain('Projected finish')
+    await act(async () => arrow('after')?.click())
+    expect(shownWeeks()).toEqual([3, 4])
+    await act(async () => document.querySelector<HTMLElement>('[data-roadmap-projection]')?.click())
+    expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'outside', edgeFilled: 'false' })
+    expect(arrow('before')?.getAttribute('aria-label')).toContain('2 weeks between')
+    await act(async () => arrow('before')?.click())
+    expect(shownWeeks()).toEqual([0, 1])
+  })
+
+  it('fills a detached arrow next to the projected finish and jumps to that week', async () => {
+    await pastPlan(5, 6, 45)
+    expect(arrow('before')?.dataset).toMatchObject({ edgeKind: 'outside', edgeFilled: 'true' })
+    await act(async () => arrow('before')?.click())
+    expect(shownWeeks()).toEqual([4, 5])
+  })
+
   it("reads the headings' Remaining from the answer's tenths, and says counting or unknown, never zero", async () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     await renderRoadmap(board)

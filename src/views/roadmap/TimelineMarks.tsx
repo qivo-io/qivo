@@ -6,9 +6,8 @@ import { appScale } from '@/lib/appScale'
 import { LandscapeContext, type LandscapeViewport } from '@/lib/landscape'
 import { cn } from '@/lib/utils'
 import { Icon } from '../../components/qivo'
-import type { RoadmapEdge } from '../../lib/roadmapEdges'
-import { type IssueVM, type MilestoneVM, P } from '../../store/planner'
-import { barShape, type TailPress, tailClickOpens } from './barShape'
+import { type MilestoneVM, P } from '../../store/planner'
+import { type TailPress, tailClickOpens } from './barShape'
 import {
   FLAG_LANE_H,
   type FlagPlace,
@@ -16,6 +15,7 @@ import {
   flagBandHeight,
   flagLanesShown,
 } from './flagLanes'
+import type { TaskBar } from './taskBar'
 
 /* Whether the store knows the caller's level on project `id`, which a bar
    that takes no drag says as ", read-only": the project cache's current
@@ -33,91 +33,42 @@ export const BAR_RING = 4
 const timelineX = (event: PointerEvent, landscape: LandscapeViewport | null) =>
   landscape ? landscape.toLocal(event.clientX, event.clientY).x : event.clientX / appScale()
 
-type BarPaint = 'done' | 'late' | 'behind' | 'unknown' | 'todo' | 'progress' | 'review'
-const STATUS_PAINT: Record<string, BarPaint> = {
-  todo: 'todo',
-  progress: 'progress',
-  review: 'review',
-}
-
-/* The paint of a task's bar from the today line on (Roadmap.css). A task
-   whose delay is unknown, its owner's load unread (P.delayUnknown), never
-   takes a status colour that would read as on track. A task with subtasks
-   shows no status of its own, so it reads as In Progress once one of its
-   subtasks has started (`started`), else as To Do. */
-const nowPaint = (it: IssueVM, started: boolean): BarPaint => {
-  if (P.isDone(it)) return 'done'
-  const pressure = P.delayColor(it) && P.delayOf(it)?.status
-  if (pressure === 'late' || pressure === 'behind') return pressure
-  if (P.delayUnknown(it)) return 'unknown'
-  if (P.isGroup(it)) return started ? 'progress' : 'todo'
-  return STATUS_PAINT[it.status] ?? 'todo'
-}
-
-/** What a bar's hover text and accessible name say of its status, which its
-    colour shows. A finished task in a project that tracks delay says
-    "complete" with its delay (delayNoteOf). */
-const statusNoteOf = (it: IssueVM, started: boolean) => {
-  if (P.isDone(it)) return P.tracksDelay(it) ? '' : ', Done'
-  if (P.isGroup(it)) return started ? ', In Progress' : ', To Do'
-  return `, ${P.statusOf(it.status)?.name ?? 'To Do'}`
-}
-
-/** What a bar's hover text and accessible name say of its delay. */
-const delayNoteOf = (it: IssueVM) => {
-  if (!P.tracksDelay(it)) return ''
-  const delay = P.delayOf(it)
-  return `, ${
-    delay
-      ? P.DELAY_LABELS[delay.status]
-      : P.isDone(it)
-        ? 'complete'
-        : P.delayUnknown(it)
-          ? 'Delay unknown'
-          : 'no delay signal'
-  }`
-}
-
 export function WeekCountEdge({
-  it,
-  edge,
+  bar,
   side,
-  past,
-  started,
   fade,
   ring,
   onReveal,
 }: {
-  it: IssueVM
-  edge: RoadmapEdge
+  bar: TaskBar
   side: 'before' | 'after'
-  /** the hidden week next to the window is before the current week */
-  past: boolean
-  /** a subtask of the task has started (Roadmap.tsx subtasksStarted) */
-  started: boolean
   fade: number
   ring?: string
-  onReveal: () => void
+  onReveal: (side: 'before' | 'after', endpoint: number) => void
 }) {
+  const { it, edges, shape, end, paint, pressure, paused, notes } = bar
   const before = side === 'before'
+  const edge = before ? edges.left : edges.right
+  if (!edge) return null
   const outside = edge.kind === 'outside'
   // A detached task still occupies the nearest hidden week when there is no gap.
   const filled = !outside || edge.weeks === 0
-  const paint = nowPaint(it, started)
-  const pressure = paint === 'behind' || paint === 'late'
-  const relation = outside
-    ? before
-      ? 'Planned period ended before this window'
-      : 'Planned period starts after this window'
-    : before
-      ? 'Continues from earlier weeks'
-      : 'Continues into later weeks'
+  const week = outside ? edge.endpoint : before ? bar.w0 - 1 : bar.w1 + 1
+  const part = week <= end ? 'plan' : week <= shape.solidEnd ? 'run' : 'projection'
+  const past = part === 'plan' && week < P.TODAY_WEEK && paint !== 'done'
+  const revealStart = outside ? !before : before
+  const endpoint = (label: string) =>
+    revealStart
+      ? `Planned start ${label}`
+      : shape.stripesTo !== null
+        ? `Projected finish ${label}`
+        : shape.solidEnd > end
+          ? `Extends through this week (${label})`
+          : `Planned end ${label}`
   const count = `${edge.weeks} ${edge.weeks === 1 ? 'week' : 'weeks'}`
   const explanation = outside
-    ? `${count} between the planned period and this window`
-    : `${count} of this task's plan ${before ? 'before' : 'after'} this window`
-  const verb = outside ? (before ? 'Ended' : 'Starts') : before ? 'Started' : 'Ends'
-  const endpoint = `${verb} ${P.weekLabel(edge.endpoint)}`
+    ? `${count} between the bar and this window`
+    : `${count} of the bar ${before ? 'before' : 'after'} this window`
   return (
     <Button
       type="button"
@@ -128,9 +79,11 @@ export function WeekCountEdge({
       data-edge-filled={filled}
       data-edge-side={side}
       data-offwin={outside ? it.id : undefined}
-      data-bar-paint={past && paint !== 'done' ? 'past' : paint}
+      data-bar-paint={past ? 'past' : paint}
+      data-edge-part={filled ? part : undefined}
+      data-plain={(filled && part === 'run' && !pressure) || undefined}
       data-unknown={paint === 'unknown' || undefined}
-      data-paused={P.isPaused(it) || undefined}
+      data-paused={(part === 'plan' && paused) || undefined}
       style={
         {
           opacity: fade,
@@ -138,11 +91,15 @@ export function WeekCountEdge({
           // a connected chip is the visible start or end of its bar, so a
           // ringed bar rings it too (Roadmap.css)
           '--roadmap-edge-ring': outside ? undefined : ring,
+          '--stripe-offset':
+            !before && shape.projection?.cutEnd
+              ? `calc(var(--roadmap-arrow-width) + ${shape.projection.width}px)`
+              : undefined,
         } as CSSProperties
       }
-      aria-label={`${it.title}${statusNoteOf(it, started)}${P.isPaused(it) ? ', paused' : ''}${delayNoteOf(it)}: ${relation}. ${explanation}. ${endpoint}. Show ${before ? 'earlier' : 'later'} weeks`}
-      title={`${verb} ${P.weekNumLabel(edge.endpoint)}`}
-      onClick={onReveal}
+      aria-label={`${it.title}, ${notes}. ${endpoint(P.weekLabel(edge.endpoint))}. ${explanation}. Show ${before ? 'earlier' : 'later'} weeks`}
+      title={endpoint(P.weekNumLabel(edge.endpoint))}
+      onClick={() => onReveal(side, edge.endpoint)}
     >
       <span className="roadmap-week-count">
         {before && <Icon name="chevronLeft" size={12} />}
@@ -153,48 +110,19 @@ export function WeekCountEdge({
 }
 
 export function Bar({
-  it,
-  start,
-  end,
-  w0,
-  w1,
-  weekW,
-  showProjection,
-  started,
+  bar,
   onSched,
   onCommit,
   onOpen,
   ring,
 }: {
-  it: IssueVM
-  start: number
-  end: number
-  w0: number
-  w1: number
-  weekW: number
-  /** whether the person shows a Behind plan or Late task's projected finish */
-  showProjection: boolean
-  /** a subtask of the task has started (Roadmap.tsx subtasksStarted) */
-  started: boolean
+  bar: TaskBar
   onSched: (id: string, start: number, end: number) => void
   onCommit: (id: string, epoch: number) => void
   onOpen: (id: string) => void
   ring?: string
 }) {
-  const paint = nowPaint(it, started)
-  const pressure = paint === 'behind' || paint === 'late'
-  const shape = barShape({
-    start,
-    end,
-    w0,
-    w1,
-    weekW,
-    todayWeek: P.TODAY_WEEK,
-    todayPos: P.TODAY_POS,
-    done: paint === 'done',
-    finish: pressure ? (P.delayOf(it)?.fin ?? null) : null,
-    showProjection,
-  })
+  const { it, start, end, w0, w1, weekW, paint, pressure, group, paused, notes, shape } = bar
   const drag = useRefR<{
     mode: 'move' | 'start' | 'end'
     x: number
@@ -207,14 +135,13 @@ export function Bar({
   const landscape = useContext(LandscapeContext)
   // Keep pointer handlers for read-only clicks, but gate all plan drags. A
   // group's dates come from its subtasks, so its bar is never dragged either.
-  const group = P.isGroup(it)
   const movable = P.canWrite(it.project) && !group
-  const paused = P.isPaused(it)
+  const runNote = shape.solidEnd > end ? ', extends through this week' : ''
   const finishNote =
     shape.stripesTo === null
       ? ''
       : `, projected to finish in the week of ${P.fmtDate(P.weekToDate(shape.stripesTo))}`
-  const label = `${it.title}, ${P.fmtRange(start, end)}${statusNoteOf(it, started)}${paused ? ', paused' : ''}${delayNoteOf(it)}${finishNote}${group ? ', dates from subtasks' : movable ? '' : projectKnown(it.project) ? ', read-only' : ', loading'}`
+  const label = `${it.title}, planned ${P.fmtRange(start, end)}, ${notes}${runNote}${finishNote}${group ? ', dates from subtasks' : movable ? '' : projectKnown(it.project) ? ', read-only' : ', loading'}`
   const { plan, runOn, projection } = shape
   const tail = runOn ?? projection
   const tailEnd = projection ?? runOn
