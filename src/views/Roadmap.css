@@ -386,14 +386,14 @@ html:not([data-focus-modality="pointer"]) .roadmap-bar:focus-visible::before {
       --bar-forecast: var(--roadmap-bar-forecast);
     }
   }
+  .roadmap-week-edge:is([data-edge-part="projection"], [data-edge-part="run"]:not([data-plain]))
+    svg,
   :root[data-appearance="dark"]
     .roadmap-week-edge[data-edge-filled="true"]:not(
       [data-bar-paint="past"],
       [data-bar-paint="done"],
       [data-unknown]
     )
-    svg,
-  .roadmap-week-edge:is([data-edge-part="projection"], [data-edge-part="run"]:not([data-plain]))
     svg {
     background: var(--background);
     border-radius: 3px;
