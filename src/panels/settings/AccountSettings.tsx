@@ -54,14 +54,14 @@ export function AccountPage({
   page,
   narrow = false,
   section,
-  profileScope,
+  draftScope,
   setPage,
   onBackPage = setPage,
 }: {
   page: PersonalSettingsPage
   narrow?: boolean
   section?: string
-  profileScope?: UnsentScope
+  draftScope?: UnsentScope
   setPage: (page: string) => void
   onBackPage?: (page: string) => void
 }) {
@@ -108,17 +108,16 @@ export function AccountPage({
     )
   }
   const shown: readonly PersonalSection[] = detail ? [detail] : sections
-  // On a phone each section is a page of its own and its name is the page
-  // title, so the sections carry no heading there.
-  const heading = (id: PersonalSection) => (narrow ? undefined : sectionDetails[id].label)
+  const sectionClass = narrow ? 'border-0 [&>legend]:hidden' : undefined
+  const keepProfile = detail === 'mcp' && !!draftScope?.held().length
   return (
     <div data-settings-account-detail={detail}>
       {narrow && <BackLink to={label} onClick={() => onBackPage(page)} />}
       <PageTitle>{detail ? sectionDetails[detail].label : label}</PageTitle>
-      {shown.includes('profile') && (
+      {(shown.includes('profile') || keepProfile) && (
         <SettingsSection
           title={sectionDetails.profile.label}
-          className={narrow ? 'border-0 [&>legend]:hidden' : undefined}
+          className={keepProfile ? 'hidden' : sectionClass}
         >
           <SettingsField label="Signed in as" width={400}>
             <div
@@ -167,7 +166,7 @@ export function AccountPage({
           {profile && (
             <div className="settings-profile-fields grid w-full max-w-[470px] grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-6 [&>.settings-field]:mb-0">
               <AvatarField user={profile} />
-              <UnsentScopeContext.Provider value={profileScope ?? pageScope}>
+              <UnsentScopeContext.Provider value={draftScope ?? pageScope}>
                 <NameField me={profile} />
               </UnsentScopeContext.Provider>
             </div>
@@ -175,23 +174,26 @@ export function AccountPage({
         </SettingsSection>
       )}
       {profile && shown.includes('appearance') && (
-        <SettingsSection title={heading('appearance')}>
-          <AppearanceSettings key={profile.id} />
+        <SettingsSection title={sectionDetails.appearance.label} className={sectionClass}>
+          <UnsentScopeContext.Provider value={draftScope ?? pageScope}>
+            <AppearanceSettings key={profile.id} />
+          </UnsentScopeContext.Provider>
         </SettingsSection>
       )}
       {profile && shown.includes('notifications') && (
-        <SettingsSection title={heading('notifications')}>
+        <SettingsSection title={sectionDetails.notifications.label} className={sectionClass}>
           <NotificationDeliveryField />
         </SettingsSection>
       )}
       {profile && shown.includes('inbox') && (
-        <SettingsSection title={heading('inbox')}>
+        <SettingsSection title={sectionDetails.inbox.label} className={sectionClass}>
           <RetentionField me={profile} />
         </SettingsSection>
       )}
       {shown.includes('mcp') && (
         <SettingsSection
-          title={heading('mcp')}
+          title={sectionDetails.mcp.label}
+          className={sectionClass}
           description={
             DEMO_MODE
               ? undefined

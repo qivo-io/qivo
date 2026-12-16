@@ -1018,12 +1018,14 @@ function App() {
     if (focusAfterMove.current === 'board') queueMicrotask(restoreMoveFocus)
     else restoreMoveFocus()
   })
-  // A resize can keep Profile open for a draft. The address must stay put
-  // because the next history entry remembers it for the phone's Back button.
-  const [settings, setSettings] = useState({ page: r0?.settings || null, keepProfile: false })
+  // The next history entry remembers the original address for the phone's
+  // Back button, even if a resize kept a different section open.
+  const [settings, setSettings] = useState<{ page: string | null; keptSection?: string }>({
+    page: r0?.settings || null,
+  })
   const settingsPage = settings.page
-  const shownSettingsPage = settings.keepProfile ? 'account-profile' : settingsPage
-  const setSettingsPage = (page: string | null) => setSettings({ page, keepProfile: false })
+  const shownSettingsPage = settings.keptSection ?? settingsPage
+  const setSettingsPage = (page: string | null) => setSettings({ page })
   // the tree's focus request while the desktop's rail shows the scope it
   // was made in; once not, it ends, so it never comes back
   const focusRowLive =
@@ -2893,11 +2895,14 @@ function App() {
                 <SettingsScreen
                   page={shownSettingsPage}
                   setPage={(page) => move({ settingsPage: page }, () => setSettingsPage(page))}
-                  resetPage={setSettingsPage}
-                  onKeepProfile={() => setSettings({ page: settingsPage, keepProfile: true })}
+                  resetPage={(page) => {
+                    replaceNextHistory.current = true
+                    setSettingsPage(page)
+                  }}
+                  onKeepSection={(keptSection) => setSettings({ page: settingsPage, keptSection })}
                   onBackPage={(page) =>
                     move({ settingsPage: page }, () => {
-                      if (settings.keepProfile && settingsPage === page) setSettingsPage(page)
+                      if (settings.keptSection && settingsPage === page) setSettingsPage(page)
                       else backOrSet({ settingsPage: page }, () => setSettingsPage(page))
                     })
                   }

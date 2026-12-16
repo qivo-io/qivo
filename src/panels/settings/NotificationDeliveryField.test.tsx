@@ -244,6 +244,7 @@ describe('Notification delivery', () => {
   it('in the desktop app, names its switch and changes no local switch', async () => {
     const update = vi.fn()
     window.qivoDesktop = {
+      isElectron: true,
       notifications: { supported: true, permission: 'denied', currentPermission: () => 'denied' },
       settings: { get: vi.fn(), update },
     } as unknown as QivoDesktopBridge
@@ -253,12 +254,31 @@ describe('Notification delivery', () => {
       'Show notifications is off in this desktop app.',
     )
     expect(container.textContent).toContain(
-      'Turn them on with Show notifications in Settings → My settings → Desktop app.',
+      'Turn them on with Show notifications in Settings → Desktop app.',
     )
     await choose('all')
     await act(async () => saves[0].answer())
     expect(update).not.toHaveBeenCalled()
   })
+
+  it.each([
+    { supported: true, settings: undefined },
+    { supported: false, settings: { get: vi.fn(), update: vi.fn() } },
+  ])(
+    'does not send people to an unavailable desktop switch (supported: $supported)',
+    async ({ supported, settings }) => {
+      window.qivoDesktop = {
+        isElectron: true,
+        notifications: { supported, permission: supported ? 'denied' : 'unsupported' },
+        settings,
+      } as unknown as QivoDesktopBridge
+      await load()
+      await render(field)
+      expect(text('[data-notification-capability]')).toBe("This desktop app can't show alerts.")
+      expect(container.textContent).not.toContain('Show notifications')
+      expect(select()?.value).toBe('recent')
+    },
+  )
 
   it('stops its read while the tab is hidden, while the leader’s watch goes on, and marks the held value refreshing on return', async () => {
     await load()

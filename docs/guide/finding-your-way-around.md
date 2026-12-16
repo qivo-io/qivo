@@ -74,12 +74,12 @@ for these pages.
 - **Preferences** for **Appearance**, **Notifications** and **Inbox**, with
   links to the [Terms of service](/terms/) and [Privacy notice](/privacy/).
 - **Account** for your [**Profile**](./working-together.md#who-a-person-is)
-  and **MCP access**. Open **Profile** to change your name, update your
-  picture or sign out.
+  and **MCP access**. In **Profile**, you can change your name, update
+  your picture or sign out.
 - [**Desktop app**](./qivo-in-one-minute.md#desktop-app) for startup, tray
   and notification settings in supported Windows and Linux desktop builds.
 
-The Settings menu also contains Organization settings and **Projects**,
+The Settings navigation also contains Organization settings and **Projects**,
 with **All projects**, **Archived projects**,
 **Archived tasks** ([Archiving](./the-task-window.md#archiving)) and
 **Deleted items** ([Deleted items](./how-work-is-organized.md#deleted-items)).

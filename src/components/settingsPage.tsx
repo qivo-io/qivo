@@ -73,8 +73,8 @@ export function SettingsField({
 /* A section of a page: an outlined box the panel shows through, its name on
    the border in the same 13px regular a field label uses, an optional one-line
    description under the name. Sections stack 24px apart (settings-layout.css).
-   A phone page that IS one section (its name is the page title) passes no
-   `title` and renders its content bare. */
+   Omitting `title` renders a bare section, replacing the fieldset and its
+   children. To keep controls mounted on resize, hide the legend instead. */
 export function SettingsSection({
   title,
   description,

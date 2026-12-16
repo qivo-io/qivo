@@ -8,6 +8,7 @@ import { TooltipProvider } from './components/ui/tooltip'
 import { pastCloseTicks } from './lib/discardQuestion.setup'
 import { MOBILE_QUERY } from './lib/useMobile'
 import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
+import { credentialListsStandIn, isCredentialListRead } from './store/credentialListsStandIn.setup'
 import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, type Snapshot } from './store/plannerFixture.setup'
 import {
@@ -251,6 +252,13 @@ async function boot(address: string, phone: boolean, second = false) {
   unheld = []
   network.query.mockImplementation(async (ref, args) => {
     const name = getFunctionName(ref)
+    if (isCredentialListRead(name))
+      return credentialListsStandIn(name, args, {
+        login: 'test-account',
+        seats: [snap.profiles[0].id],
+        tokens: [],
+        connections: [],
+      })
     // a project address by number resolves through projectNav.resolve
     if (name === 'projectNav:resolve') return queryProjectNav(snap, 'projectNav:resolve', args)
     if (name !== 'search:page') return null
@@ -273,6 +281,7 @@ async function boot(address: string, phone: boolean, second = false) {
   })
   network.mutation.mockImplementation((ref, args) => {
     const name = getFunctionName(ref)
+    if (name === 'tokens:createMcpToken') return Promise.resolve({ id: args.id })
     if (name.startsWith('comments:')) return new Promise(() => {})
     if (name !== 'issues:create') return Promise.resolve(null)
     // the server stores a create and delivers it before it answers with the
@@ -441,6 +450,71 @@ describe('a task someone else removes while the Inbox shows it', { timeout: 30_0
     expect(location.pathname).toBe('/app/testbed/inbox/tasks/qn-1')
     expect(history.length).toBe(entries)
   })
+})
+
+it('replaces an unavailable desktop page so Back returns to Account', async () => {
+  await boot('/app/~/settings/account', false)
+  await waitFor(() => document.querySelector('[data-account-name]'), 'Account')
+  await act(async () => {
+    history.pushState(null, '', '/app/~/settings/desktop')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await waitFor(() => document.querySelector('[data-appearance-settings]'), 'Preferences')
+  await act(async () => history.back())
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/account'))
+  expect(document.querySelector('[data-account-name]')).not.toBeNull()
+})
+
+it('keeps focus in Preferences when narrowing removes a focused field', async () => {
+  const live = await boot('/app/~/settings/preferences', false)
+  const retention = await waitFor(
+    () => document.querySelector<HTMLSelectElement>('[data-message-retention]'),
+    'Remove read messages',
+  )
+  retention.focus()
+  expect(document.activeElement).toBe(retention)
+  await live.resize(true)
+  expect(
+    document.activeElement?.closest('[data-settings-page]')?.getAttribute('data-settings-page'),
+  ).toBe('preferences')
+})
+
+it('keeps the one-time token visible when widening MCP access and narrowing again', async () => {
+  const live = await boot('/app/~/settings/account-mcp', true)
+  await press('New token')
+  const name = await waitFor(
+    () => document.querySelector<HTMLInputElement>('[data-new-mcp-token] input[aria-label="Name"]'),
+    'Name',
+  )
+  await type(name, 'Weekly planning')
+  await press('Create token')
+  const result = () => document.querySelector('[data-new-mcp-token="created"]')
+  await waitFor(result, 'Token created')
+  await live.resize(false)
+  expect(result()?.textContent).toContain('Weekly planning')
+  await live.resize(true)
+  expect(document.querySelector('[data-new-mcp-token="created"] [data-fresh-token]')).not.toBeNull()
+  await press('Done')
+  expect(result()).toBeNull()
+  expect(document.querySelector('[data-settings-account-detail="mcp"]')).not.toBeNull()
+})
+
+it('keeps both the New token dialog and a profile draft when narrowing Account', async () => {
+  const live = await boot('/app/~/settings/account', false)
+  const profile = () => document.querySelector<HTMLInputElement>('[data-account-name]')
+  await type(await waitFor(profile, 'Your name'), 'Planner Prime')
+  await press('New token')
+  const name = () =>
+    document.querySelector<HTMLInputElement>('[data-new-mcp-token] input[aria-label="Name"]')
+  await type(await waitFor(name, 'Name'), 'Weekly planning')
+  await live.resize(true)
+  expect(name()?.value).toBe('Weekly planning')
+  await press('Cancel')
+  expect(document.querySelector('[data-settings-account-detail="profile"]')).not.toBeNull()
+  expect(profile()?.value).toBe('Planner Prime')
+  await press('Back to Account')
+  await press('Discard')
+  expect(document.querySelector('[data-settings-account-section="profile"]')).not.toBeNull()
 })
 
 it('returns from All projects to the phone Settings menu after desktop Back and Forward', async () => {

@@ -57,16 +57,18 @@ function refusalText(error: unknown): string {
 
 /** The line that says whether this browser or desktop app can show alerts,
     which follows canNotify(). */
-function useCapabilityLine(): string {
+function useCapabilityLine(hasSwitch: boolean): string {
   const [can, setCan] = useState(canNotify)
   useEffect(() => {
     setCan(canNotify())
     return watchCapability(setCan)
   }, [])
-  if (typeof window !== 'undefined' && window.qivoDesktop)
-    return can
-      ? 'This desktop app can show alerts.'
-      : 'Show notifications is off in this desktop app.'
+  if (typeof window !== 'undefined' && window.qivoDesktop) {
+    if (can) return 'This desktop app can show alerts.'
+    return hasSwitch
+      ? 'Show notifications is off in this desktop app.'
+      : "This desktop app can't show alerts."
+  }
   return can ? 'This browser can show alerts.' : "This browser can't show alerts."
 }
 
@@ -77,7 +79,14 @@ export function NotificationDeliveryField() {
   // the last answer, which shows marked as refreshing until the next one
   const [held, setHeld] = useState<Delivery | null>(null)
   const [saving, setSaving] = useState<Delivery | null>(null)
-  const capability = useCapabilityLine()
+  const desktop = typeof window !== 'undefined' ? window.qivoDesktop : undefined
+  const hasSwitch = !!(
+    desktop?.isElectron &&
+    desktop.settings &&
+    desktop.notifications.supported &&
+    desktop.notifications.permission !== 'unsupported'
+  )
+  const capability = useCapabilityLine(hasSwitch)
   useUpdateBlocker(saving !== null)
   const current = view.value?.delivery
   useEffect(() => {
@@ -86,7 +95,6 @@ export function NotificationDeliveryField() {
   const failed = view.error !== undefined && current === undefined
   const shown = saving ?? current ?? held
   const refreshing = current === undefined && held !== null && !failed
-  const desktop = typeof window !== 'undefined' && !!window.qivoDesktop
 
   const choose = async (delivery: Delivery) => {
     if (saving !== null || current === undefined || delivery === current) return
@@ -135,9 +143,10 @@ export function NotificationDeliveryField() {
           <span id={hintId}>
             {HINTS[shown]}
             <br />
-            {desktop
-              ? 'This does not turn alerts on. Turn them on with Show notifications in Settings → My settings → Desktop app.'
-              : 'This does not turn alerts on. Turn them on with Enable notifications in Inbox, or with Show notifications in the desktop app.'}
+            This does not turn alerts on.
+            {hasSwitch && ' Turn them on with Show notifications in Settings → Desktop app.'}
+            {!desktop &&
+              ' Turn them on with Enable notifications in Inbox, or with Show notifications in the desktop app.'}
           </span>
         }
       >

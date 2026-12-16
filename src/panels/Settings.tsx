@@ -29,6 +29,7 @@ import { ArchivedProjectsPage, OrgProjectsPage } from './settings/ProjectLists'
 import { ProjectPage } from './settings/ProjectSettings'
 import { OrgTeamsPage, TeamPage } from './settings/TeamSettings'
 import { OrgUsersPage } from './settings/UsersSettings'
+import { McpDialogContext } from './settings/useMcpDialog'
 import { usePersonSettings } from './settings/usePersonSettings'
 import { useProjectSettings } from './settings/useProjectSettings'
 import { useTeamSettings } from './settings/useTeamSettings'
@@ -37,7 +38,7 @@ function SettingsScreen({
   page: requestedPage,
   setPage,
   resetPage = setPage,
-  onKeepProfile,
+  onKeepSection,
   onBackPage = setPage,
   onExit,
   onNewProject,
@@ -53,7 +54,7 @@ function SettingsScreen({
       holds unsent text */
   setPage: (page: string) => void
   resetPage?: (page: string) => void
-  onKeepProfile?: () => void
+  onKeepSection?: (page: string) => void
   onBackPage?: (page: string) => void
   onExit: () => void
   onNewProject: () => void
@@ -82,10 +83,14 @@ function SettingsScreen({
   onProjectGone?: (id: string, parent: string | null) => void
 }) {
   const narrow = useMobile()
-  const profileScope = useUnsentScope()
-  const key = settingsPageKey(requestedPage, narrow, profileScope.held().length > 0)
-  const personal = personalSettingsPage(key)
-  const page = narrow ? key : (personal ?? key)
+  const draftScope = useUnsentScope()
+  const [mcpDialog, setMcpDialog] = useStateS(false)
+  const page = settingsPageKey(requestedPage, narrow, {
+    draft: draftScope.held().length > 0,
+    mcpDialog,
+  })
+  const personal = personalSettingsPage(page)
+  const key = narrow && personal === page ? `${page}-menu` : (personal ?? page)
   const admin = P.isAdmin()
   const desktopSettings = window.qivoDesktop?.isElectron ? window.qivoDesktop.settings : undefined
   // Only home-organization team leaders and admins can open team settings.
@@ -118,25 +123,20 @@ function SettingsScreen({
   }, [onExit, taskOpen])
 
   useEffectS(() => {
-    if (narrow && page !== requestedPage) onKeepProfile?.()
-  }, [narrow, page, requestedPage, onKeepProfile])
+    if (narrow && page !== requestedPage) onKeepSection?.(page)
+  }, [narrow, page, requestedPage, onKeepSection])
 
-  // The wide Account page shares Profile's key so a resize keeps the name
-  // field and its draft mounted. Other pages mount fresh, so a control inside
-  // a page that opens another one, such as the Users link under "Who can
-  // create new projects?", a user row or a phone menu row, leaves with its
-  // page and focus falls to <body>. Hand focus to the new page's title so
-  // the keyboard carries on in the page that opened. The desktop rail stays
-  // mounted and keeps focus on its own.
+  // A page change or resize can remove the focused control. The desktop rail
+  // and sections that stay mounted keep focus on their own.
   const contentRef = useRefS<HTMLDivElement>(null)
-  const shownPage = useRefS(page)
+  const shownPage = useRefS({ page, narrow })
   useEffectS(() => {
-    if (shownPage.current === page) return
-    shownPage.current = page
+    if (shownPage.current.page === page && shownPage.current.narrow === narrow) return
+    shownPage.current = { page, narrow }
     const active = document.activeElement
     if (active && active !== document.body) return
     restoreFocus(contentRef.current?.querySelector<HTMLElement>('h1'))
-  }, [page])
+  }, [page, narrow])
 
   /* A project page whose Archive or delete window is open. Its project may
      leave the board meanwhile: the delivery of its own delete usually lands
@@ -240,14 +240,16 @@ function SettingsScreen({
   let content = null
   if (personal)
     content = (
-      <AccountPage
-        page={personal}
-        narrow={narrow}
-        section={page.startsWith('account-') ? page.slice(8) : undefined}
-        profileScope={profileScope}
-        setPage={setPage}
-        onBackPage={onBackPage}
-      />
+      <McpDialogContext.Provider value={setMcpDialog}>
+        <AccountPage
+          page={personal}
+          narrow={narrow}
+          section={page.startsWith('account-') ? page.slice(8) : undefined}
+          draftScope={draftScope}
+          setPage={setPage}
+          onBackPage={onBackPage}
+        />
+      </McpDialogContext.Provider>
     )
   else if (page === 'desktop' && desktopSettings)
     content = <DesktopSettingsPage settings={desktopSettings} />

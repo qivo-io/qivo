@@ -12,11 +12,17 @@ import type { UiState } from './router'
 const taskWindowAt = (p: UiState) =>
   p.settingsPage ? null : p.inboxOpen ? `inbox:${p.openIssue ?? ''}` : (p.openIssue ?? null)
 
-export function settingsPageKey(page: string, narrow: boolean, keepProfile = false) {
-  if (page === 'menu') return narrow ? page : 'preferences'
-  const personal = personalSettingsPage(page)
-  if (personal === 'account' && (!narrow || keepProfile)) return 'account-profile'
-  return narrow ? page : (personal ?? page)
+export function settingsPageKey(
+  page: string,
+  narrow: boolean,
+  active?: { draft: boolean; mcpDialog: boolean },
+) {
+  const parent = page === 'menu' ? 'preferences' : personalSettingsPage(page)
+  if (!narrow) return parent ?? page
+  if (parent === 'account' && active?.mcpDialog) return 'account-mcp'
+  if (parent === 'account' && active?.draft) return 'account-profile'
+  if (parent === 'preferences' && active?.draft) return 'account-appearance'
+  return page
 }
 
 /** The page a place shows under any task window. Each Team sync step shows

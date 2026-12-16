@@ -36,6 +36,7 @@ import { connectionScopeLabel } from '../lib/oauthConnection'
 import { type ListEnd, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { type ConnectedAppBatch, P } from '../store/planner'
+import { useMcpDialog } from './settings/useMcpDialog'
 
 /** One connected app as the list shows it (connectedApps.list). */
 type Connection = ConnectedAppBatch['rows'][number]
@@ -107,6 +108,7 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set())
   const rows = deleted.size === 0 ? list.rows : list.rows.filter((c) => !deleted.has(c.id))
   const [selected, setSelected] = useState<Connection | null>(null)
+  useMcpDialog(!!selected)
   // a refused delete, shown in the dialog only and cleared when it opens
   const [deleteError, setDeleteError] = useState('')
   const [busy, setBusy] = useState(false)
