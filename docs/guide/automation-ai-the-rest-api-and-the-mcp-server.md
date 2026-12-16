@@ -268,10 +268,11 @@ app on this device**, as it does for Claude's desktop app and Cursor, the
 browser opens that app and the page says you can close the tab. If the app
 did not open, start the connection again from the app.
 
-The connection request lasts 10 minutes from when the assistant opens it, and
-another 10 minutes once you have signed in. When it has run out, Qivo says
-**This connection request is invalid or expired. Reconnect from your app.**
-Start the connection again in the assistant.
+If you need to sign in, you have up to 10 minutes. Once signed in,
+you have up to 10 minutes to approve the connection. Reloading the
+approval page doesn't give you more time. If the request expires,
+Qivo says **This connection request is invalid or expired. Reconnect
+from your app.** Start a new connection in the assistant.
 
 If Microsoft sign-in asks for admin approval, send your Microsoft
 administrator the [Microsoft sign-in and administrator approval guide](./microsoft-sign-in-and-administrator-approval.md).

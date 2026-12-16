@@ -145,15 +145,15 @@ export async function registerOAuthCode(
 const invalid = (description = 'This connection is invalid or has been disconnected.') =>
   new APIError('BAD_REQUEST', { error: 'invalid_grant', error_description: description })
 
-/* Runs oauthConnections:ensure. A refusal it throws, such as a login in no
- * organization (lib/oauth.ts NO_ORGANIZATION), rolls its writes back and
- * answers as Better Auth's access_denied with the refusal's sentence;
- * anything else, a bare 500 otherwise, keeps failing as it is. */
+/* Translate refusals only after the mutation rolls back. An expired
+ * request is an invalid grant even when its page signature is still valid. */
 async function ensureConnection(ctx: GenericCtx<DataModel>, args: FunctionArgs<typeof ensureRef>) {
   try {
     return await requireRunMutationCtx(ctx).runMutation(ensureRef, args)
   } catch (error) {
     const data = error instanceof ConvexError ? error.data : null
+    if (data?.code === 'bad_request' && data.message === CONNECTION_REQUEST_INVALID)
+      throw invalid(CONNECTION_REQUEST_INVALID)
     if (data?.code === 'forbidden' && typeof data.message === 'string')
       throw new APIError('FORBIDDEN', { error: 'access_denied', error_description: data.message })
     if (data?.code === 'rule' && typeof data.message === 'string') {

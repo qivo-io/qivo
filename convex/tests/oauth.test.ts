@@ -1797,6 +1797,12 @@ describe('OAuth personal agent approval', () => {
       const context = () => f.as.mutation(api.oauthConnections.getContext, { oauth_query })
       expect(await context()).toMatchObject({ orgId: f.org.id })
       vi.advanceTimersByTime(60_000)
+      await expectRefusal(context(), 'bad_request', /invalid or expired/)
+      expect(await json(await consent(request, oauth_query))).toMatchObject({
+        error: 'invalid_grant',
+        error_description:
+          'This connection request is invalid or expired. Reconnect from your app.',
+      })
       await f.t
         .withIdentity({ subject: f.admin.auth_user_id! })
         .mutation(api.profiles.remove, { org_id: f.org.id, id: f.profile.id })

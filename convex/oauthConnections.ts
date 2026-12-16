@@ -54,13 +54,24 @@ async function savedRequest(ctx: QueryCtx, hash: string, refuse: typeof badReque
     .query('oauth_connections')
     .withIndex('by_authorization', (q) => q.eq('authorization_hash', hash))
     .unique()
-  if (connection) return connection
+  if (connection) {
+    if (!connection.revoked_at && requestExpired(connection, Date.now()))
+      throw badRequest(CONNECTION_REQUEST_INVALID)
+    return connection
+  }
   const cancelled = await ctx.db
     .query('oauth_cancelled_requests')
     .withIndex('by_authorization', (q) => q.eq('authorization_hash', hash))
     .first()
   if (cancelled) throw refuse(ORGANIZATION_GONE)
   return null
+}
+
+function requestExpired(row: Doc<'oauth_connections'>, at: number) {
+  return (
+    row.authorization_expires_at <= new Date(at).toISOString() ||
+    row._creationTime + OAUTH_REQUEST_MS <= at
+  )
 }
 
 export const getContext = authedMutation({
@@ -84,9 +95,6 @@ export const getContext = authedMutation({
     const connection = await savedRequest(ctx, hash, badRequest)
     if (connection?.revoked_at)
       throw badRequest('This connection was disconnected. Reconnect from your app.')
-    const now = Date.now()
-    if (connection && connection._creationTime + OAUTH_REQUEST_MS <= now)
-      throw badRequest(CONNECTION_REQUEST_INVALID)
     const profile = connection
       ? ctx.myProfiles.get(connection.org_id)
       : homeProfile([...ctx.myProfiles.values()])
@@ -99,6 +107,7 @@ export const getContext = authedMutation({
       throw badRequest(ORGANIZATION_GONE)
     const org = await byId(ctx, 'organizations', profile.org_id)
     if (!org) throw badRequest('This organization is no longer available.')
+    const now = Date.now()
     if (!connection)
       await ctx.db.insert('oauth_connections', {
         id: newUuid(),
@@ -248,7 +257,6 @@ export const ensure = internalMutation({
     if (
       row &&
       (row.revoked_at ||
-        row.authorization_expires_at <= now ||
         row.auth_user_id !== args.authUserId ||
         row.client_id !== args.clientId ||
         row.resource !== args.resource)
@@ -286,7 +294,7 @@ export const ensure = internalMutation({
         authorization_expires_at: oauthRequestEnd(args.exp, at),
       })
       row = await ctx.db.get(id)
-      if (!row || row.authorization_expires_at <= now) return null
+      if (!row || requestExpired(row, at)) return null
     }
     if (args.approve) {
       refuseDemoFeature()
