@@ -1,5 +1,6 @@
 import { CircleAlert, X } from 'lucide-react'
 import { type EffectCallback, type ReactNode, useLayoutEffect } from 'react'
+import { useAfterPress } from '../lib/afterPress'
 import { useHiddenNotice } from '../lib/hiddenNotice'
 import { cn } from '../lib/utils'
 import { Button } from './ui/button'
@@ -46,6 +47,7 @@ export function NoticeCard({
   onShow?: EffectCallback
 }) {
   const [hidden, hide] = useHiddenNotice(about === undefined ? [] : [about])
+  const interactive = useAfterPress(!hidden && !deferred, false)
   useLayoutEffect(() => {
     if (!hidden && !deferred) return onShow?.()
   }, [deferred, hidden, onShow])
@@ -57,7 +59,8 @@ export function NoticeCard({
       // The notice is outside any modal's DOM. A press here must not close
       // the dialog or window that holds the person's draft.
       onPointerDown={(event) => event.stopPropagation()}
-      className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl"
+      style={{ pointerEvents: kind === 'offline' && !interactive ? 'none' : 'auto' }}
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl"
     >
       <div className="min-w-0 flex-1 basis-60 text-sm">
         <div className="flex items-center gap-2 font-semibold">

@@ -264,6 +264,63 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     }
   }
 
+  it('lets the first press reach a control under the offline notice', async () => {
+    const { socket, advance, input } = await connectedPage()
+    await socket(false)
+    await advance(4_000)
+    const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }
+    container.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
+    await input('pointerdown')
+    const pointerEvents = () => {
+      const notice = shown()
+      return notice ? getComputedStyle(notice).pointerEvents : 'none'
+    }
+    const duringPress = pointerEvents()
+    container.dispatchEvent(new PointerEvent('pointerup', pointer))
+    container.click()
+    await advance(0)
+    expect(duringPress).toBe('none')
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+    expect(pointerEvents()).toBe('auto')
+  })
+
+  it('keeps a refused change explained after a quick recovery during the return delay', async () => {
+    const { show, socket, advance, input } = await connectedPage()
+    let messages: Toast[] = []
+    window.showToast = (text, tone, options) => {
+      messages = withToast(messages, { id: 1, text, tone, ...options })
+    }
+    window.dismissToast = (key) => {
+      messages = messages.filter((message) => message.key !== key)
+    }
+    onTestFinished(() => {
+      window.dismissToast = null
+    })
+    await socket(false)
+    await show('hidden')
+    await advance(4_000)
+    await show('visible')
+    await input()
+    expect(await store.P.addTeam('Surveyors')).toBe(false)
+    await advance(100)
+    await socket(true)
+    expect(store.P.editsPaused()).toBe(false)
+    expect(messages.map((message) => message.text)).toEqual([
+      'That action didn’t go through. Try again in a moment.',
+    ])
+  })
+
+  it('gives settings actions a refusal that stays accurate after reconnection', async () => {
+    const { socket, advance, input } = await connectedPage()
+    await socket(false)
+    await advance(4_000)
+    await input()
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+    expect(store.P.cannotSaveText()).toBe('That action didn’t go through. Try again in a moment.')
+    await socket(true)
+    expect(store.P.cannotSaveText()).toBeNull()
+  })
+
   it('counts dropping a file from outside the app as the first interaction', async () => {
     const { socket, advance, input } = await connectedPage()
     await socket(false)
@@ -424,9 +481,8 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(shown()).toBeNull()
     expect(await store.P.addTeam('Surveyors')).toBe(false)
     expect(window.showToast).toHaveBeenCalledWith(
-      'Editing is paused. Try again in a moment.',
+      'That action didn’t go through. Try again in a moment.',
       'error',
-      { key: 'connection' },
     )
     await socket(true)
     expect(store.P.editsPaused()).toBe(true)
@@ -457,7 +513,7 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(store.P.hasUnsavedWork()).toBe(true)
     expect(store.P.editsPaused()).toBe(true)
     expect(shown()).toBeNull()
-    expect(store.P.cannotSaveText()).toBe('Editing is paused. Try again in a moment.')
+    expect(store.P.cannotSaveText()).toBe('That action didn’t go through. Try again in a moment.')
     await act(async () => saved())
     expect(store.P.editsPaused()).toBe(false)
     expect(store.P.hasUnsavedWork()).toBe(false)

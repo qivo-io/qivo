@@ -123,14 +123,16 @@ export function createSyncStatus(now = () => Date.now()) {
       if (!visibleWarnings) warning = 'quiet'
       showOfflineAfter = Math.max(showOfflineAfter, at + OFFLINE_DELAY_MS)
     }
+    // After a long idle outage, the first click can arrive during the check.
+    if (!down && downChanged) showOfflineAfter = Math.max(showOfflineAfter, at)
     if (!down && (fresh || kind !== 'offline')) awaitingReconnect = false
     // A confirmed reconnect can leave edits paused until earlier saves settle.
     // Keep an existing warning then, but never start one.
     if (!visible || (!down && (kind !== 'offline' || (fresh && warning !== 'shown'))))
       warning = 'quiet'
     if (warning === 'requested') {
-      // Allow the server check to finish when the socket returns just
-      // before the deadline, but never wait indefinitely for an answer.
+      // Give the server time to answer from the later of the warning
+      // deadline and the reconnect, even if nobody interacted until now.
       const deadline = down ? showOfflineAfter : showOfflineAfter + OFFLINE_DELAY_MS
       if (at >= deadline) warning = 'ready'
       else wake = Math.min(wake ?? deadline, deadline)

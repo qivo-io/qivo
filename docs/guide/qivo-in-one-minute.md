@@ -150,11 +150,11 @@ preferences still change on this device and save once the connection is back.
 Qivo shows **You’re offline** only if you tap, click, type, press a key,
 scroll or drop a file while disconnected. It waits at least two seconds after
 the connection drops and three seconds each time you return to Qivo.
-If the connection returns just before the warning is due, Qivo gives the
-server up to two more seconds to respond.
+If the connection returns before Qivo shows the warning, it gives the
+server up to two more seconds to respond, even after a long idle period.
 The notice counts changes still waiting to save. If you try to save while
 editing is paused but the notice hasn’t appeared yet, Qivo asks you to try
-again.
+again. That action still needs a retry even if Qivo reconnects right away.
 
 For example, unlocking your phone with an unfinished edit open won’t trigger
 an offline warning. If Qivo reconnects before you use it again or within those three

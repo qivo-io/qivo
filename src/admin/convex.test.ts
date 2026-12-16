@@ -121,7 +121,9 @@ describe('console changes', () => {
     expect(() => unchanged()).toThrow(gate.DROPPED_TEXT)
     socket(false)
     sync.syncStatus.interact()
-    expect(() => gate.beginChange()).toThrow('Editing is paused. Try again in a moment.')
+    expect(() => gate.beginChange()).toThrow(
+      'That action didn’t go through. Try again in a moment.',
+    )
     vi.advanceTimersByTime(sync.OFFLINE_DELAY_MS)
     expect(() => gate.beginChange()).toThrow(OFFLINE)
   })
@@ -131,7 +133,9 @@ describe('console changes', () => {
     sync.syncStatus.setVisible(true)
     socket(false)
     sync.syncStatus.interact()
-    expect(() => gate.beginChange()).toThrow('Editing is paused. Try again in a moment.')
+    expect(() => gate.beginChange()).toThrow(
+      'That action didn’t go through. Try again in a moment.',
+    )
     vi.advanceTimersByTime(3_000)
     expect(() => gate.beginChange()).toThrow(OFFLINE)
   })

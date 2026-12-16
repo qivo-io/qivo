@@ -6264,11 +6264,6 @@ const isUnpausedWrite = (name: string, trouble: SnapshotTrouble) =>
 /** Why Qivo cannot save now, or null (lib/syncStatus). */
 const savePause = (): SavePause | null => syncStatus.pause()
 
-function cannotSaveText() {
-  const pause = syncStatus.notice()
-  return pause ? pauseSentence(pause.kind, pause.deferred) : null
-}
-
 /** Whether send() refuses `name` now: every write while Qivo cannot save,
     and during snapshot trouble every write that does not go on. */
 const isPausedWrite = (name: string) =>
@@ -6281,8 +6276,8 @@ function pausedText(name?: string) {
     snapshotTrouble && (name === undefined || !isUnpausedWrite(name, snapshotTrouble))
       ? snapshotTrouble
       : null
-  const refusal = cannotSaveText()
-  if (!trouble && refusal) return refusal
+  const pause = syncStatus.notice()
+  if (!trouble && pause) return pauseSentence(pause.kind, pause.deferred)
   return trouble?.kind === 'no_access'
     ? (trouble.reason ?? NO_ACCESS_TEXT)
     : trouble?.kind === 'signed_out'
@@ -6314,8 +6309,7 @@ function toastPaused(text = pausedText()) {
   if (now - pausedToastAt < PAUSED_TOAST_GAP_MS) return
   if (text === OFFLINE_TEXT && now - offlineNoticeAt < PAUSED_TOAST_GAP_MS) return
   pausedToastAt = now
-  if (text === OFFLINE_TEXT || text === pauseSentence('offline', true))
-    connectionToast(text, 'error')
+  if (text === OFFLINE_TEXT) connectionToast(text, 'error')
   else toast(text)
 }
 
@@ -12785,9 +12779,12 @@ export const PLANNER = {
   },
   /** Whether edits pause: the snapshot is stale or Qivo cannot save. */
   editsPaused: () => snapshotTrouble !== null || savePause() !== null,
-  /** The pause's sentence while Qivo cannot save, else null, for a panel that
-      calls Convex directly and so does not pause during snapshot trouble. */
-  cannotSaveText,
+  /** Panels calling Convex directly can keep a refusal after reconnection,
+      so describe the refused action without claiming Qivo is still offline. */
+  cannotSaveText() {
+    const pause = savePause()
+    return pause ? pauseSentence(pause.kind, pause.kind === 'offline') : null
+  },
   /** Whether a change waits for the server's answer. */
   hasUnconfirmed: () => syncStatus.unconfirmed() > 0,
   /** Whether closing the page now would lose work, for the close warning

@@ -118,11 +118,12 @@ export function afterPress(work: () => void): () => void {
 
 /**
  * `value` as the page shows it: during a press, the value the page showed
- * when the press began, and the newest once the press is over. It compares
- * no values, so one made anew in each render holds too.
+ * when the press began (or `initial` on mount), and the newest once the
+ * press is over. It compares no values, so one made anew in each render
+ * holds too.
  */
-export function useAfterPress<T>(value: T): T {
-  const shownBefore = useRef(value)
+export function useAfterPress<T>(value: T, initial: T = value): T {
+  const shownBefore = useRef(initial)
   const [, render] = useState(0)
   const held = pressing()
   useLayoutEffect(() => {

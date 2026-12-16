@@ -27,8 +27,8 @@ const PAUSES: Record<SavePause['kind'], { title: string; paused: string }> = {
 /** The sentence a change refused during the pause `kind` shows, in the app
     (store/planner.ts OFFLINE_TEXT and SLOW_TEXT take it) and in the operator
     console. */
-export function pauseSentence(kind: SavePause['kind'], deferred = false): string {
-  if (deferred) return 'Editing is paused. Try again in a moment.'
+export function pauseSentence(kind: SavePause['kind'], retry = false): string {
+  if (retry) return 'That action didn’t go through. Try again in a moment.'
   return `${PAUSES[kind].title}. ${PAUSES[kind].paused}`
 }
 

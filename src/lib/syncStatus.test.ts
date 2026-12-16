@@ -107,6 +107,25 @@ describe('sync status', () => {
     expect(heard).toHaveBeenLastCalledWith('offline', false)
   })
 
+  it.each(['socket', 'browser'])(
+    'lets the first click after a long idle outage wait for the %s reconnect check',
+    async (source) => {
+      const { status, heard, answer } = await connected()
+      if (source === 'socket') status.setSocket(DOWN)
+      else status.setOnline(false)
+      vi.advanceTimersByTime(10_000)
+      if (source === 'socket') status.setSocket(UP)
+      else status.setOnline(true)
+      vi.advanceTimersByTime(100)
+      status.interact()
+      vi.advanceTimersByTime(500)
+      expect(status.notice()).toEqual({ kind: 'offline', waiting: 0, deferred: true })
+      await answer()
+      expect(status.pause()).toBeNull()
+      expect(heard).toHaveBeenLastCalledWith('offline', false)
+    },
+  )
+
   it('explains a continuing pause if the new connection never answers', async () => {
     const { status } = await connected()
     status.setVisible(false)
