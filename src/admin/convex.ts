@@ -61,7 +61,7 @@ function reconnected(): Promise<void> {
     let stop = () => {}
     const timer = setTimeout(() => {
       stop()
-      reject(pauseRefusal() ?? new Error(pauseSentence('offline')))
+      reject(pauseRefusal() ?? new Error(pauseSentence('offline', syncStatus.offlineDeferred())))
     }, OFFLINE_DELAY_MS)
     stop = convex.subscribeToConnectionState((state) => {
       if (!state.isWebSocketConnected) return
@@ -114,7 +114,8 @@ export function beginChange(): () => void {
   const refused = pauseRefusal()
   if (refused) throw refused
   const start = convex.connectionState()
-  if (!start.isWebSocketConnected) throw new Error(pauseSentence('offline'))
+  if (!start.isWebSocketConnected)
+    throw new Error(pauseSentence('offline', syncStatus.offlineDeferred()))
   return () => {
     const now = convex.connectionState()
     if (!now.isWebSocketConnected || now.connectionCount !== start.connectionCount)

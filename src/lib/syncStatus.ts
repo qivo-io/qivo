@@ -63,7 +63,7 @@ export function createSyncStatus(now = () => Date.now()) {
   let waiting = 0
   let visible = true
   let showOfflineAfter = 0
-  let offlineShown = false
+  let offlineDeferred = false
   let timer: ReturnType<typeof setTimeout> | null = null
   // `offline` holds every time the socket was down while the write waited
   const writes = new Map<symbol, { sentAt: number; counted: boolean; offline: OfflineWindow[] }>()
@@ -109,25 +109,26 @@ export function createSyncStatus(now = () => Date.now()) {
       if (at - oldest >= SLOW_SAVE_MS) kind = 'slow'
       else wake = oldest + SLOW_SAVE_MS
     } else if (fresh) kind = null
-    const wasShown = offlineShown
-    offlineShown = kind === 'offline' && visible && at >= showOfflineAfter
-    if (kind === 'offline' && visible && !offlineShown)
-      wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
+    const wasDeferred = offlineDeferred
+    offlineDeferred = (down || kind === 'offline') && (!visible || at < showOfflineAfter)
+    if (offlineDeferred && visible) wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
     if (timer) clearTimeout(timer)
     timer = wake === null ? null : setTimeout(evaluate, Math.max(0, wake - at))
     const count = countWaiting()
     if (downChanged) for (const listener of downListeners) listener()
     // the count shows only during a pause
-    if (kind === before && offlineShown === wasShown && (count === waiting || !kind)) return
+    if (kind === before && offlineDeferred === wasDeferred && (count === waiting || !kind)) return
     waiting = count
     const ended = before && !kind ? before : null
-    const announceRecovery = ended === 'slow' || (ended === 'offline' && wasShown && visible)
+    const announceRecovery = ended === 'slow' || (ended === 'offline' && !wasDeferred && visible)
     for (const listener of listeners) listener(ended, announceRecovery)
   }
 
   return {
     pause: (): SavePause | null => (kind ? { kind, waiting } : null),
-    notice: () => (kind ? { kind, waiting, deferred: kind === 'offline' && !offlineShown } : null),
+    notice: () =>
+      kind ? { kind, waiting, deferred: kind === 'offline' && offlineDeferred } : null,
+    offlineDeferred: () => offlineDeferred,
     setVisible(next: boolean) {
       if (next === visible) return
       visible = next

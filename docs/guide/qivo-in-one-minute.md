@@ -111,9 +111,11 @@ ready.
 
 Shortly after your workspace opens, Qivo downloads every view and dialog, so
 they still open if the connection drops later. One you open while the
-connection is down, before it has downloaded, says you're offline and opens
-once the connection is back. If a view or dialog fails to download, it offers
-**Reload**, the only way to retry it. Closing its message takes you back and
+connection is down, before it has downloaded, opens once the connection is
+back. It says **Loading view…** during the three-second wait when you return
+to Qivo, then **You’re offline** if the connection is still down. If a view
+or dialog fails to download, it offers **Reload**, the only way to retry it.
+Closing its message takes you back and
 leaves the page and other drafts open. Reload stays disabled while a draft or
 save needs to finish.
 

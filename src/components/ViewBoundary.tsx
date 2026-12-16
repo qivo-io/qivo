@@ -32,13 +32,24 @@ function ViewRecovery({ onBack, describedBy }: { onBack: () => void; describedBy
   )
 }
 
-/** What a view whose code waits for the connection shows until it is back. */
-function ViewWaiting({ onBack, describedBy }: { onBack: () => void; describedBy: string }) {
-  const { title, line } = viewOfflineWords()
+function WaitingTitle({ status }: { status: SyncStatus }) {
+  const deferred = useSyncExternalStore(status.subscribe, status.offlineDeferred)
+  return deferred ? 'Loading view…' : viewOfflineWords().title
+}
+
+function ViewWaiting({
+  onBack,
+  describedBy,
+  title,
+}: {
+  onBack: () => void
+  describedBy: string
+  title: ReactNode
+}) {
   return (
     <div role="alert" className="[padding:24px] [color:var(--text-2)]">
       <p className="[color:var(--text)] [font-weight:600]">{title}</p>
-      <p id={describedBy}>{line}</p>
+      <p id={describedBy}>{viewOfflineWords().line}</p>
       <div className="flex gap-2 mt-3">
         <Button variant="outline" onClick={onBack}>
           Back to workspace
@@ -115,8 +126,9 @@ export class ViewBoundary extends Component<
       throw error.cause
     }
     const { onBack, overlay } = this.props
+    const title = waiting ? <WaitingTitle status={this.status} /> : 'View unavailable'
     const content = waiting ? (
-      <ViewWaiting onBack={onBack} describedBy={this.describedBy} />
+      <ViewWaiting onBack={onBack} describedBy={this.describedBy} title={title} />
     ) : (
       <ViewRecovery onBack={onBack} describedBy={this.describedBy} />
     )
@@ -128,9 +140,7 @@ export class ViewBoundary extends Component<
           className="z-[101]"
           onEscapeKeyDown={(event) => event.stopPropagation()}
         >
-          <DialogTitle className="sr-only">
-            {waiting ? viewOfflineWords().title : 'View unavailable'}
-          </DialogTitle>
+          <DialogTitle className="sr-only">{title}</DialogTitle>
           {content}
         </DialogContent>
       </Dialog>
