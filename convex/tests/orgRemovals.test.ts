@@ -22,6 +22,7 @@ import {
   keepHeldFiles,
   newT,
   plantIssue,
+  plantSeat,
   type T,
   uuid,
   type withOrg,
@@ -1084,7 +1085,11 @@ describe('calls through access a running deletion has deleted', () => {
   ) =>
     (t as unknown as Http).fetch(path, {
       method: init.method ?? 'GET',
-      headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
       body: init.body,
     })
   const answer = async (response: Response) => [response.status, JSON.parse(await response.text())]
@@ -1334,6 +1339,68 @@ describe('calls through access a running deletion has deleted', () => {
       { error: 'Webhook credential is no longer valid' },
     ])
   })
+
+  it.each([
+    ['active', 403],
+    ['deactivated', 403],
+    ['banned', 401],
+    ['viewer', 401],
+  ] as const)(
+    'keep the personal key refusal throughout deletion when the owner is %s',
+    async (state, status) => {
+      const { t, f, step } = await deleting()
+      const agent = await plantSeat(t, {
+        org_id: f.org.id,
+        kind: 'agent',
+        name: 'Proofreader',
+        personal_owner_id: f.user.id,
+        plannable_hours: undefined,
+      })
+      const live = `qva_${'cafe'.repeat(12)}`
+      const revoked = `qva_${'fade'.repeat(12)}`
+      await t.run(async (ctx) => {
+        for (const secret of [live, revoked])
+          await ctx.db.insert('agent_keys', {
+            id: uuid(),
+            org_id: f.org.id,
+            profile_id: agent.id,
+            personal_owner_id: f.user.id,
+            name: secret === live ? 'Proofreading' : 'Old laptop',
+            key_prefix: `${secret.slice(0, 7)}...${secret.slice(-5)}`,
+            key_hash: await sha256hex(secret),
+            created_at: NOW,
+            revoked_at: secret === revoked ? NOW : undefined,
+          })
+        if (state === 'deactivated') await ctx.db.patch(f.user._id, { active: false })
+        if (state === 'viewer') await ctx.db.patch(f.user._id, { org_role: 'viewer' })
+      })
+      if (state === 'banned')
+        await t.mutation(components.betterAuth.adapter.updateOne, {
+          input: {
+            model: 'user',
+            where: [{ field: '_id', value: f.user.auth_user_id! }],
+            update: { banned: true },
+          },
+        })
+      REMOVAL_BUDGET.rows = 2
+      const organization = () => t.run((ctx) => ctx.db.get(f.org._id))
+      for (let i = 0; i < 100 && (await organization()); i++) {
+        const rest = await call(t, '/v1/me', live)
+        const mcp = await call(t, '/mcp', live, { method: 'POST', body: toolsList })
+        for (const reply of [rest, mcp]) {
+          expect(reply.status).toBe(status)
+          if (status === 403) expect(JSON.parse(await reply.text())).toEqual(DELETING)
+        }
+        expect((await call(t, '/v1/me', revoked)).status).toBe(401)
+        await step()
+      }
+      expect(await organization()).toBeNull()
+      expect(await answer(await call(t, '/v1/me', live))).toEqual([
+        401,
+        { error: 'unknown agent key' },
+      ])
+    },
+  )
 
   it("leave a banned login's personal token unknown once the deletion deletes it", async () => {
     const { t, f, secrets, step, profileGone } = await deleting()

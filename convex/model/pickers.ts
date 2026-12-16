@@ -69,17 +69,19 @@ import { byId } from '../lib/db'
 import { badRequest, rule } from '../lib/functions'
 import { BY_IDS_MAX, LIMITS, LIST_BATCH, MENTION_BATCH, MIB, overText } from '../lib/limits'
 import {
+  compareNamed,
   indexAfter,
   type ListBatch,
   listBatch,
   mergeNamed,
-  type NamedReads,
-  type NamedStream,
+  type NamedAt,
+  type NamedIndex,
   namedCeiling,
   type ReadGuard,
   readGuard,
 } from '../lib/namedPages'
 import { nameKey } from '../lib/nameKey'
+import { activeAgent, isPersonalAgentOwner, personalAgentsOf } from '../lib/personalAgents'
 import { taskOwnerId } from '../lib/review'
 import { allWordsMatcher, searchWords } from '../lib/search'
 import {
@@ -95,7 +97,7 @@ import {
   viewBudget,
 } from '../lib/viewReads'
 import { hasSubtasks, NO_WRITE_ACCESS, REVIEWER_ON_GROUP } from './issues'
-import { idTieOf, nameKeysReady, profileIndex, profileRoleIndex } from './nameKeys'
+import { type IdTie, idTieOf, nameKeysReady, profileIndex, profileRoleIndex } from './nameKeys'
 import { shownAvatarColor } from './people'
 import {
   type ListArgs,
@@ -178,7 +180,7 @@ export type PeopleBatch =
   | { state: 'refused'; message: string }
   | { state: 'not_ready' }
   | { state: 'over_budget' }
-  | ({ state: 'ready' } & ListBatch<PersonRow>)
+  | ({ state: 'ready'; delegate_id?: string } & ListBatch<PersonRow>)
 
 /** One person canOwn was asked about: their row, null for an id the
  * organization does not hold, and whether they could be chosen now. */
@@ -316,25 +318,60 @@ export type TaskOwnersArgs = ListArgs & { issue_id: string; field: OwnerField }
  * and cursors. */
 export type SyncRecipientsArgs = ListArgs & { issue_id: string }
 
-/* One batch of `ask` over `stream`, keeping each person `rule` lets in
- * whose name holds every word of the search, as a person row. A kept row
- * reads nothing more, so a batch costs one document a person it passes,
- * within NAMED_READ past what the request has read. */
-async function peopleBatch(
+type ChoiceTie = IdTie | readonly [owner: string, agentKey: string, agent: string]
+
+function choiceTieOf(at: NamedAt): ChoiceTie | null {
+  const [owner, key, agent] = at.tie
+  return at.tie.length === 3 &&
+    typeof owner === 'string' &&
+    typeof key === 'string' &&
+    typeof agent === 'string'
+    ? [owner, key, agent]
+    : idTieOf(at)
+}
+
+/* An agent extends the owner's position so a page can end between siblings.
+ * The public indexes resume past the owner, the agents past the full tie. */
+async function choiceBatch<Row>(
   ctx: QueryCtx,
-  ask: ListAsk,
-  stream: (reads: NamedReads) => NamedStream<Doc<'profiles'>>,
-  rule: Rule,
-): Promise<PeopleBatch> {
-  const matches = allWordsMatcher(nameKey(ask.search))
-  const batch = await listBatch(ctx, ask, {
-    stream,
-    keep: async (profile: Doc<'profiles'>) =>
-      rule(profile) && matches(nameKey(profile.name)) ? personRow(profile) : null,
-    limit: LIST_BATCH,
+  me: Doc<'profiles'>,
+  ask: ListAsk<ChoiceTie>,
+  options: {
+    indexes: NamedIndex<Doc<'profiles'>, IdTie>[]
+    agents: Doc<'profiles'>[]
+    rule: Rule
+    matches: (text: string) => boolean
+    text: (p: Doc<'profiles'>) => string
+    row: (p: Doc<'profiles'>) => Row
+    limit: number
+  },
+): Promise<ListBatch<Row>> {
+  const { after } = ask
+  const publicAfter: NamedAt<IdTie> | null = after && { key: after.key, tie: [after.tie[0]] }
+  const streams = options.indexes.map((index) => indexAfter(index, publicAfter))
+  async function* children() {
+    const key = nameKey(me.name)
+    const choices = options.agents.map((row) => ({
+      row,
+      at: { key, tie: [me.id, nameKey(row.name), row.id] },
+    }))
+    choices.sort((a, b) => compareNamed(a.at, b.at))
+    for (const choice of choices)
+      if (after === null || compareNamed(choice.at, after) > 0) yield choice
+  }
+  return await listBatch(ctx, ask, {
+    stream: (reads) => mergeNamed([...streams.map((stream) => stream(reads)), children()]),
+    keep: async (profile: Doc<'profiles'>) => {
+      const personal = profile.personal_owner_id !== undefined
+      if (!options.rule(personal ? me : profile)) return null
+      const text = options.text(profile)
+      if (!options.matches(personal ? `${text}\n${options.text(me)}` : text)) return null
+      const row = options.row(profile)
+      return personal ? { ...row, personal_owner_id: me.id } : row
+    },
+    limit: options.limit,
     ceiling: await namedCeiling(ctx),
   })
-  return { state: 'ready', ...batch }
 }
 
 /**
@@ -344,7 +381,7 @@ async function peopleBatch(
  *
  * 1. The arguments: a search past LIMITS.search is refused with that
  *    limit's sentence, and a cursor that is not one of this list's for the
- *    same organization, task, field and search with badRequest
+ *    same caller, organization, task, field and search with badRequest
  *    (model/projectSettings.ts orderedListAsk).
  * 2. The gate (pickerTask): `unavailable`, or `refused` with
  *    NO_WRITE_ACCESS or, for a reviewer on a group, REVIEWER_ON_GROUP.
@@ -352,8 +389,8 @@ async function peopleBatch(
  *    (model/nameKeys.ts nameKeysReady).
  * 4. The rule (ownerRule) within PICKERS.rule, else `over_budget`.
  * 5. The walk: the organization's admins, users and guests merged in name
- *    order (profileRoleIndex), after the cursor, keeping each person the
- *    rule lets in whose name matches the search. Past NAMED_READ it stops
+ *    order (profileRoleIndex), with the caller's active personal agents
+ *    immediately after them, searchable by both names. Past NAMED_READ it stops
  *    and says so.
  *
  * Its reads are the gate's, the rule's (a few index ranges for the task's
@@ -371,8 +408,8 @@ export async function taskOwnersOf(
   me: Doc<'profiles'>,
   a: TaskOwnersArgs,
 ): Promise<PeopleBatch> {
-  const ask = await orderedListAsk(TASK_OWNERS, [me.org_id, a.issue_id, a.field], a, {
-    tieOf: idTieOf,
+  const ask = await orderedListAsk(TASK_OWNERS, [me.org_id, me.id, a.issue_id, a.field], a, {
+    tieOf: choiceTieOf,
     refusal: OWNERS_CURSOR,
   })
   const gate = await pickerTask(ctx, me, a.issue_id, a.field)
@@ -380,15 +417,24 @@ export async function taskOwnersOf(
   if (!(await nameKeysReady(ctx, me.org_id))) return NOT_READY
   const rule = await withinRule(ctx, (guard) => ownerRule(ctx, gate, guard))
   if (rule === null) return OVER_BUDGET
-  const streams = HOLDER_ROLES.map((role) =>
-    indexAfter(profileRoleIndex(ctx, me.org_id, role), ask.after),
-  )
-  return await peopleBatch(
-    ctx,
-    ask,
-    (reads) => mergeNamed(streams.map((stream) => stream(reads))),
+  const agents = await personalAgentsOf(ctx, me)
+  const batch = await choiceBatch(ctx, me, ask, {
+    indexes: HOLDER_ROLES.map((role) => profileRoleIndex(ctx, me.org_id, role)),
+    agents,
     rule,
-  )
+    matches: allWordsMatcher(nameKey(ask.search)),
+    text: (p) => nameKey(p.name),
+    row: personRow,
+    limit: LIST_BATCH,
+  })
+  const delegate = gate.task[`${a.field}_agent_id`]
+  return {
+    state: 'ready',
+    ...batch,
+    ...(gate.task[`${a.field}_id`] === me.id && agents.some((p) => p.id === delegate)
+      ? { delegate_id: delegate }
+      : {}),
+  }
 }
 
 /**
@@ -396,7 +442,7 @@ export async function taskOwnersOf(
  * sync's Mention window may notify about the task (recipientRule), in name
  * order, with a search. Its steps are taskOwnersOf's, with the gate's
  * Edit check (a mention is sent in a comment, which needs Edit) and no
- * group check, and the walk over every profile of the organization
+ * group check, and the walk over the organization's public roster
  * (profileIndex), since an organization viewer who sees the task receives
  * mentions; agents and switched-off people are read and left out.
  *
@@ -425,7 +471,14 @@ export async function syncRecipientsOf(
   if (!(await nameKeysReady(ctx, me.org_id))) return NOT_READY
   const rule = await withinRule(ctx, (guard) => recipientRule(ctx, me, gate, guard))
   if (rule === null) return OVER_BUDGET
-  return await peopleBatch(ctx, ask, indexAfter(profileIndex(ctx, me.org_id), ask.after), rule)
+  const matches = allWordsMatcher(nameKey(ask.search))
+  const batch = await listBatch(ctx, ask, {
+    stream: indexAfter(profileIndex(ctx, me.org_id), ask.after),
+    keep: async (p: Doc<'profiles'>) => (rule(p) && matches(nameKey(p.name)) ? personRow(p) : null),
+    limit: LIST_BATCH,
+    ceiling: await namedCeiling(ctx),
+  })
+  return { state: 'ready', ...batch }
 }
 
 /* ------------------------------------------------------------- the check */
@@ -443,8 +496,9 @@ export type CanOwnArgs = { issue_id: string; field: PickerField; ids: readonly s
  * recipient's too, since a mention is sent in a comment, which needs Edit;
  * then the rule and one lookup an id, all within PICKERS.rule, else
  * `over_budget`. An id the organization does not hold, unknown or another
- * organization's alike, answers `person: null` and not eligible. An id it
- * holds answers its row, also when the person is switched off or no longer
+ * organization's alike, answers `person: null` and not eligible. Personal
+ * agents answer the same except for the caller's own active agents in an
+ * owner field. A public profile answers its row even when switched off or no longer
  * eligible, so a current holder stays readable; `eligible: false` for
  * them means readable, not a new choice, and the write still accepts the
  * holder sent unchanged. It reads no name key, so it never answers
@@ -468,11 +522,24 @@ export async function canOwnOf(
     for (const id of new Set(a.ids)) {
       if (share.full) throw new RuleFull()
       const profile = await share.lookup(() => byId(ctx, 'profiles', id))
-      out.push(
-        profile === null || profile.org_id !== me.org_id
-          ? { id, person: null, eligible: false }
-          : { id, person: personRow(profile), eligible: rule(profile) },
-      )
+      if (profile === null || profile.org_id !== me.org_id) {
+        out.push({ id, person: null, eligible: false })
+      } else if (profile.personal_owner_id === undefined) {
+        out.push({ id, person: personRow(profile), eligible: rule(profile) })
+      } else if (
+        a.field !== 'recipient' &&
+        profile.personal_owner_id === me.id &&
+        isPersonalAgentOwner(me) &&
+        activeAgent(profile)
+      ) {
+        out.push({
+          id,
+          person: { ...personRow(profile), personal_owner_id: me.id },
+          eligible: rule(me),
+        })
+      } else {
+        out.push({ id, person: null, eligible: false })
+      }
     }
     return out
   })
@@ -488,6 +555,7 @@ export async function canOwnOf(
  * no team, level, task or project. */
 export type MentionRow = {
   id: string
+  personal_owner_id?: string
   name: string
   initials: string
   color: string
@@ -553,7 +621,7 @@ const MENTIONS_CURSOR =
  *
  * 1. The arguments: a search past LIMITS.search is refused with that
  *    limit's sentence, and a cursor that is not one of these suggestions'
- *    for the same organization, task and search with badRequest
+ *    for the same caller, organization, task and search with badRequest
  *    (model/projectSettings.ts orderedListAsk). The cursor's scope holds
  *    the search as the match reads it (lib/search.ts searchWords), so
  *    "Café" and "cafe", which match different people here, never share a
@@ -567,7 +635,7 @@ const MENTIONS_CURSOR =
  *    has access to a project they have access to themselves.
  * 3. `not_ready` until the organization's names are keyed.
  * 4. The rule within PICKERS.rule, else `over_budget`, with no row.
- * 5. The walk over every profile of the organization in name key order,
+ * 5. The walk over the public roster and the caller's personal agents in name key order,
  *    ties by id (profileIndex), after the cursor, keeping each profile the
  *    rule lets in whose name and initials, one a line, hold every
  *    whitespace-separated word of the search in any order, ignoring case
@@ -575,8 +643,8 @@ const MENTIONS_CURSOR =
  *    stops and says so, with a cursor, and never answers an end it did not
  *    reach.
  *
- * Its reads are syncRecipientsOf's: the gate's, the rule's and one
- * document a person walked. The app reads it once a batch while the popup
+ * Its reads are syncRecipientsOf's plus the caller's active personal agents.
+ * The app reads it once a batch while the popup
  * is open and never subscribes. tests/mentionAccess.test.ts holds who it
  * offers to whom.
  */
@@ -585,9 +653,9 @@ export async function mentionsOf(
   me: Doc<'profiles'>,
   a: MentionsArgs,
 ): Promise<MentionBatch> {
-  const scope = [me.org_id, a.issue_id, searchWords(a.search ?? '')]
+  const scope = [me.org_id, me.id, a.issue_id, searchWords(a.search ?? '')]
   const ask = await orderedListAsk(MENTIONS, scope, a, {
-    tieOf: idTieOf,
+    tieOf: choiceTieOf,
     refusal: MENTIONS_CURSOR,
   })
   const gate = await pickerTask(ctx, me, a.issue_id, 'mention')
@@ -598,13 +666,14 @@ export async function mentionsOf(
     canSeeProjectFor(ctx, gate.project, { guard, reads: projectLevelReads() }),
   )
   if (sees === null) return OVER_BUDGET
-  const matches = allWordsMatcher(ask.search)
-  const batch = await listBatch(ctx, ask, {
-    stream: indexAfter(profileIndex(ctx, me.org_id), ask.after),
-    keep: async (profile: Doc<'profiles'>) =>
-      profile.active && sees(profile) && matches(mentionText(profile)) ? mentionRow(profile) : null,
+  const batch = await choiceBatch(ctx, me, ask, {
+    indexes: [profileIndex(ctx, me.org_id)],
+    agents: await personalAgentsOf(ctx, me),
+    rule: (p) => p.active && sees(p),
+    matches: allWordsMatcher(ask.search),
+    text: mentionText,
+    row: mentionRow,
     limit: MENTION_BATCH,
-    ceiling: await namedCeiling(ctx),
   })
   return { state: 'ready', ...batch }
 }
@@ -684,7 +753,10 @@ export async function viewOwnersOf(
     }
     const profiles = await byIdSteps(guard, [...owners], (id) => byId(ctx, 'profiles', id))
     const rows = profiles
-      .filter((p): p is Doc<'profiles'> => p !== null && p.org_id === me.org_id)
+      .filter(
+        (p): p is Doc<'profiles'> =>
+          p !== null && p.org_id === me.org_id && p.personal_owner_id === undefined,
+      )
       .filter((p) => matches(mentionText(p)))
       .sort((x, y) => compareValues([nameKey(x.name), x.id], [nameKey(y.name), y.id]))
       .map(mentionRow)
@@ -765,7 +837,7 @@ const FOLLOWERS_CURSOR =
  *    task's followers (canManageOwnProjectAccess), the write's check.
  * 3. `not_ready` until the organization's names are keyed.
  * 4. The rule within PICKERS.rule, else `over_budget`.
- * 5. The walk over every profile of the organization in name order
+ * 5. The walk over the organization's public roster in name order
  *    (profileIndex), keeping each person the rule lets in whose name
  *    holds every word of the search in any order, ignoring case and
  *    accents, never their email, and whose follow of the task one

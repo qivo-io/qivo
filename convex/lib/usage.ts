@@ -55,11 +55,12 @@ export const retentionCutoff = (now: number): string => monthOf(now - USAGE_RETE
  * and stored bytes are counted when the row is computed, which for a closed
  * month is just after it ended; the rest count what happened during the
  * month.
- * - billable: the seats Qivo bills (lib/billableUsers.ts), agents included
- * - guests, agents: active guest and agent profiles
- * - active_people: profiles that made a change, wrote a comment or made a
+ * - billable: the seats Qivo bills, organization agents included
+ * - guests, agents: active guests and organization agents
+ * - active_people: seats that made a change, wrote a comment or made a
  *   REST or MCP call in the month, and active profiles whose login had a
- *   sign-in session created or refreshed in it while it held the seat. A
+ *   sign-in session created or refreshed in it while it held the seat.
+ *   A personal agent's activity counts toward its owner's seat. A
  *   session names no organization, so a sign-in counts in every
  *   organization where the login holds an active seat.
  * - active_tasks, live_projects: org_counters, null until it is counted

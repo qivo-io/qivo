@@ -20,8 +20,8 @@
  * because a row without a key sorts first and a search by name misses it.
  *
  * The indexes of keyed rows that name-ordered readers walk are defined here
- * once (lib/namedPages.ts NamedIndex): an organization's people, all of them
- * or one role, its teams, a team's members, and a project's user grants and
+ * once (lib/namedPages.ts NamedIndex): an organization's public roster,
+ * all roles or one, its teams, a team's members, and a project's user grants and
  * team shares, each ordered by its name key and then one id. */
 
 import { makeFunctionReference } from 'convex/server'
@@ -238,26 +238,29 @@ function keyedAt(key: string | undefined, id: string, what: string): NamedAt<IdT
   return { key, tie: [id] }
 }
 
-/** The people and agents of organization `orgId` in name order
- * (profiles.by_org_name): name key, then id. */
+/** The organization's roster in name order, excluding personal agents. */
 export function profileIndex(ctx: QueryCtx, orgId: string): NamedIndex<Doc<'profiles'>, IdTie> {
   const profiles = () => ctx.db.query('profiles')
   return {
-    all: () => profiles().withIndex('by_org_name', (q) => q.eq('org_id', orgId)),
+    all: () =>
+      profiles().withIndex('by_org_public_name', (q) =>
+        q.eq('org_id', orgId).eq('personal_owner_id', undefined),
+      ),
     after: ({ key, tie: [id] }) => [
       () =>
-        profiles().withIndex('by_org_name', (q) =>
-          q.eq('org_id', orgId).eq('name_key', key).gt('id', id),
+        profiles().withIndex('by_org_public_name', (q) =>
+          q.eq('org_id', orgId).eq('personal_owner_id', undefined).eq('name_key', key).gt('id', id),
         ),
-      () => profiles().withIndex('by_org_name', (q) => q.eq('org_id', orgId).gt('name_key', key)),
+      () =>
+        profiles().withIndex('by_org_public_name', (q) =>
+          q.eq('org_id', orgId).eq('personal_owner_id', undefined).gt('name_key', key),
+        ),
     ],
     at: (profile) => keyedAt(profile.name_key, profile.id, 'profile'),
   }
 }
 
-/** The people and agents of organization `orgId` with role `role` in name
- * order (profiles.by_org_role_name): name key, then id. Several roles merge
- * into one list with lib/namedPages.ts mergeNamed. */
+/** The same public roster as profileIndex, restricted to one role. */
 export function profileRoleIndex(
   ctx: QueryCtx,
   orgId: string,
@@ -266,15 +269,26 @@ export function profileRoleIndex(
   const profiles = () => ctx.db.query('profiles')
   return {
     all: () =>
-      profiles().withIndex('by_org_role_name', (q) => q.eq('org_id', orgId).eq('org_role', role)),
+      profiles().withIndex('by_org_public_role_name', (q) =>
+        q.eq('org_id', orgId).eq('personal_owner_id', undefined).eq('org_role', role),
+      ),
     after: ({ key, tie: [id] }) => [
       () =>
-        profiles().withIndex('by_org_role_name', (q) =>
-          q.eq('org_id', orgId).eq('org_role', role).eq('name_key', key).gt('id', id),
+        profiles().withIndex('by_org_public_role_name', (q) =>
+          q
+            .eq('org_id', orgId)
+            .eq('personal_owner_id', undefined)
+            .eq('org_role', role)
+            .eq('name_key', key)
+            .gt('id', id),
         ),
       () =>
-        profiles().withIndex('by_org_role_name', (q) =>
-          q.eq('org_id', orgId).eq('org_role', role).gt('name_key', key),
+        profiles().withIndex('by_org_public_role_name', (q) =>
+          q
+            .eq('org_id', orgId)
+            .eq('personal_owner_id', undefined)
+            .eq('org_role', role)
+            .gt('name_key', key),
         ),
     ],
     at: (profile) => keyedAt(profile.name_key, profile.id, 'profile'),

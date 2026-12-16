@@ -30,15 +30,7 @@ import type { QueryCtx } from '../_generated/server'
 import { latestComment } from '../model/comments'
 import { descriptionAndRows } from '../model/descriptions'
 import { accessOf } from './access'
-import {
-  labelOrder,
-  namesOf,
-  type ReadCeiling,
-  roomOf,
-  rosterOf,
-  scannedLabels,
-  searchFields,
-} from './archivedTasks'
+import { labelOrder, type ReadCeiling, roomOf, scannedLabels, searchFields } from './archivedTasks'
 import {
   type ActiveListOpts,
   type Caller,
@@ -47,6 +39,7 @@ import {
   type McpListRow,
   type McpListView,
   type RestIssueJson,
+  taskListPeople,
 } from './core'
 import { byId } from './db'
 import { badRequest } from './functions'
@@ -193,7 +186,8 @@ async function cursorPosition(
  * ranges `opening` at a time and checking the page's budget before each
  * batch, so it refuses with TASK_LIST_UNREADABLE when they cannot all open
  * rather than place a task without every head. With an assignee filter a
- * project's range holds that person's tasks alone, and with an owner filter
+ * project's range holds the responsible person's tasks, including delegated
+ * work. Filters then compare the roles the caller sees. With an owner filter
  * alone a project opens two, the owner's tasks as assignee and those In
  * Review as reviewer, the only ones a reviewer owns (lib/review.ts
  * taskOwnerId), merged in list order with a task both hold taken once. Then it takes the tasks in order, and each one the filters
@@ -284,8 +278,7 @@ export async function listActiveIssuesCore(
   ].filter(readable)
   // what the list reads before its page: the roster, the organization and
   // a search's labels
-  const profiles = await rosterOf(ctx, me.org_id)
-  const names = namesOf(profiles)
+  const { profiles, names, roles, indexedId } = await taskListPeople(ctx, me)
   const org = await byId(ctx, 'organizations', me.org_id)
   const pieces = search === null ? [] : searchPieces(search, o.stars)
   const holdsPiece = (label: Doc<'labels'>) => {
@@ -338,24 +331,25 @@ export async function listActiveIssuesCore(
     if (task.org_id !== me.org_id || !readable(task.project_id)) return false
     if (o.scope === null && projectOf(task.project_id)?.archived_at !== undefined) return false
     if (o.priority && task.priority !== o.priority) return false
-    if (o.assignee && task.assignee_id !== o.assignee) return false
+    const shown = roles(task)
+    if (o.assignee && shown.assignee_id !== o.assignee) return false
     if (statuses !== null && (!statuses.includes(task.status) || (await groupOf(task))))
       return false
     // a group stays with its assignee, as in the app
     if (o.owner) {
-      const group = ownerSettled(task) ? false : await groupOf(task)
-      if (taskOwnerId(task, group) !== o.owner) return false
+      const group = ownerSettled(shown) ? false : await groupOf(task)
+      if (taskOwnerId(shown, group) !== o.owner) return false
     }
     if (matches === null) return true
-    return await matches(task, textOf, groupOf)
+    return await matches(shown, textOf, groupOf)
   }
 
   const people: People = o.assignee
-    ? [{ role: 'assignee', id: o.assignee }]
+    ? [{ role: 'assignee', id: indexedId(o.assignee) }]
     : o.owner
       ? [
-          { role: 'assignee', id: o.owner },
-          { role: 'reviewer', id: o.owner },
+          { role: 'assignee', id: indexedId(o.owner) },
+          { role: 'reviewer', id: indexedId(o.owner) },
         ]
       : [null]
   const streams: AsyncGenerator<Doc<'issues'>, void>[] = []
@@ -442,6 +436,7 @@ export async function listActiveIssuesCore(
           project: projectOf(task.project_id),
           projectOf,
           names,
+          roles,
           orgSlug: org?.slug,
           tasks: reads.tasks,
           lastComments,

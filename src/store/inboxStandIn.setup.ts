@@ -74,6 +74,7 @@
    cannot load. */
 
 import { ConvexError } from 'convex/values'
+import { inboxSender } from '../../convex/lib/actors'
 import {
   inboxSearchText,
   itemKinds,
@@ -94,6 +95,16 @@ import type { Whole } from './guard/liveDouble.setup'
     summary and the item may leave out, and no `messages` holds none. */
 export type InboxWorkspace = Pick<Whole, 'myProfileIds' | 'profiles'> &
   Partial<Pick<Whole, 'messages' | 'issues' | 'projects'>>
+
+function senderOf(w: InboxWorkspace, orgId: string, id: string | undefined) {
+  const actor = id && w.profiles.find((p) => p.id === id && p.org_id === orgId)
+  if (!actor) return inboxSender({ name: null, owner: null })
+  const owner =
+    actor.kind === 'agent' && actor.personal_owner_id !== undefined
+      ? w.profiles.find((p) => p.id === actor.personal_owner_id && p.org_id === orgId)
+      : null
+  return inboxSender({ name: actor.name, owner: owner?.kind === 'person' ? owner : null })
+}
 
 /** A state the stand-in answers whatever the workspace says. */
 export type ForcedInbox =
@@ -304,6 +315,7 @@ export type PageRow = {
     dropped: number
     actor_id: string | null
     actor_name: string | null
+    personal_agent?: true
   }
   unread_count: number
   dropped: number
@@ -458,10 +470,6 @@ export function inboxPageStandIn(
   const notReady = force === 'notReady' && seats.length > 0 ? [seats[0]] : []
   const tasks = new Map((w.issues ?? []).map((task) => [`${task.org_id}:${task.id}`, task]))
   const projects = new Map((w.projects ?? []).map((p) => [`${p.org_id}:${p.id}`, p]))
-  const nameOf = (orgId: string, actorId: string | undefined) =>
-    actorId === undefined
-      ? null
-      : (w.profiles.find((p) => p.id === actorId && p.org_id === orgId)?.name ?? null)
   // the items of the index ranges the page reads, in its order, after `after`
   const walk = seatItems(
     w,
@@ -514,17 +522,17 @@ export function inboxPageStandIn(
     checkedTo = item.sortAt
     const parent = project.parent_id ? projects.get(`${orgId}:${project.parent_id}`) : undefined
     const latest = item.latest
-    const actorName = nameOf(orgId, latest.actor_id)
+    const sender = senderOf(w, orgId, latest.actor_id)
     if (
       matcher !== null &&
       !matcher(
         inboxSearchText({
           title: task.title,
           key: issueKey(task.num),
-          line: messageLine(latest, actorName),
+          line: messageLine({ ...latest, ...sender }, sender.actor_name),
           places: [parent?.name, project.name],
           messages: item.messages.map((m) => ({
-            actor_name: nameOf(orgId, m.actor_id),
+            actor_name: senderOf(w, orgId, m.actor_id).actor_name,
             detail: m.detail,
           })),
         }),
@@ -552,7 +560,7 @@ export function inboxPageStandIn(
         detail: latest.detail,
         dropped: latest.dropped ?? 0,
         actor_id: latest.actor_id ?? null,
-        actor_name: actorName,
+        ...sender,
       },
       unread_count: item.unread.length,
       dropped: item.unread.reduce((n, m) => n + (m.dropped ?? 0), 0),
@@ -649,10 +657,6 @@ export function inboxFeedStandIn(
       const orgId = seat.org_id
       const task = tasks.get(`${orgId}:${item.latest.issue_id}`)
       if (!task || task.archived_at) continue
-      const nameOf = (actorId: string | undefined) =>
-        actorId === undefined
-          ? null
-          : (w.profiles.find((p) => p.id === actorId && p.org_id === orgId)?.name ?? null)
       const events: FeedEventAnswer[] = []
       for (const m of item.unread)
         if (m.created_at > from)
@@ -661,7 +665,7 @@ export function inboxFeedStandIn(
             at: Date.parse(m.created_at),
             kind: m.kind,
             title: task.title,
-            actor_name: nameOf(m.actor_id),
+            actor_name: senderOf(w, orgId, m.actor_id).actor_name,
             detail: messageDetail(m.detail),
           })
       if (item.wokeAt !== null && item.wokeAt > from)

@@ -1192,6 +1192,28 @@ textarea {
 .mentionpop-row.active {
   background: var(--accent);
 }
+[data-agent-child] {
+  position: relative;
+  padding-left: 44px;
+}
+[data-agent-child]::before,
+[data-agent-child]:has(+ [data-agent-child])::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 22px;
+  width: 15px;
+  height: 50%;
+  border-left: 1px solid var(--border-strong);
+}
+[data-agent-child]::before {
+  border-bottom: 1px solid var(--border-strong);
+  border-bottom-left-radius: var(--r-sm);
+}
+[data-agent-child]:has(+ [data-agent-child])::after {
+  top: 40%;
+  height: 60%;
+}
 .mentionpop-av {
   display: inline-grid;
   place-items: center;

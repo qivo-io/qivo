@@ -108,8 +108,9 @@ person's planned hours this week across every project you can see, as a
 line and a percentage of their week, and how many tasks of Needs attention
 are theirs. The figure is the one the Roadmap's Team utilization shows for
 the week ([Team utilization](./planning-against-real-capacity.md)), so it
-counts no work in projects you cannot see. Highest load first; an agent
-shows hours only. A person whose load Qivo could not read shows
+counts no work in projects you cannot see. Highest load first. An organization
+agent shows hours only. Work delegated to a personal agent counts toward
+its owner's load. A person whose load Qivo could not read shows
 **unknown**. It shows 8 people, and **Show all** the rest.
 
 **Milestones** lists upcoming milestones with a line under each, such as

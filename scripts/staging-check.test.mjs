@@ -1543,7 +1543,7 @@ describe('staging check REST contract', () => {
     for (const mark of [
       'data-owner-list={shown}',
       "const OWNER_SEARCH = 'data-owner-search'",
-      'data-owner-choice={person.id}',
+      'data-owner-choice={current ? undefined : person.id}',
       'data-fieldselect',
       'data-owner-field={field}',
     ])
@@ -1578,6 +1578,7 @@ describe('staging check REST contract', () => {
     expect(step).toContain('eq(await comments(), before')
     // it assigns only the run's agent and Nora, and posts no comment
     expect(step).not.toMatch(/'POST', `\/tasks\/[^`]*\/comments`/)
+    expect(step).toContain(`[data-owner-choice="\${id}"]`)
     expect(step).toContain("pick(field('Assignee'), std.name, std.id)")
   })
 

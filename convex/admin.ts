@@ -19,7 +19,6 @@ import { v } from 'convex/values'
 import { components } from './_generated/api'
 import { internalMutation, query } from './_generated/server'
 import { markBillingMembershipChanged } from './lib/billableUsers'
-import { byId } from './lib/db'
 import { isDemoDeployment, refuseDemoFeature } from './lib/demo'
 import {
   badRequest,
@@ -31,7 +30,7 @@ import {
 } from './lib/functions'
 import { audit, operatorEmail } from './model/admin'
 import { leaveAllTeams } from './model/orgs'
-import { adminElsewhere, homeElsewhere } from './model/people'
+import { adminElsewhere, homeElsewhere, organizationSeat } from './model/people'
 
 /* ------------------------------------------------------------------ the gate */
 
@@ -65,7 +64,7 @@ export const isOperator = query({
 export const promoteOrgAdmin = platformMutation({
   args: { profile_id: v.string() },
   handler: async (ctx, { profile_id }): Promise<null> => {
-    const profile = await byId(ctx, 'profiles', profile_id)
+    const profile = await organizationSeat(ctx, profile_id)
     require(profile !== null, notFound('profile not found'))
     require(profile.kind !== 'agent', rule(
       'an agent cannot be an organization admin, because it reaches only the projects it is added to',

@@ -27,6 +27,7 @@ import { useLatest } from '@/lib/useLatest'
 import { cn } from '@/lib/utils'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
 import { LIMITS, MIB } from '../../convex/lib/limits'
+import { nameKey } from '../../convex/lib/nameKey'
 import type { DescEditorHandle, DescriptionHistory } from '../components/descEditor'
 import { IssueSubscribers } from '../components/IssueSubscribers'
 import { LimitedTextarea } from '../components/LimitedField'
@@ -97,7 +98,7 @@ import { OUT_OF_USE } from '../lib/viewHidden'
 import { loadDescEditor } from '../lib/workspaceChunks'
 import '../styles/mobile-issue.css'
 import { OwnerField } from '../components/AssigneeAvatar'
-import { nameOf, personLabel, usePeople } from '../components/usePeople'
+import { nameOf, personLabel, roleAgent, usePeople } from '../components/usePeople'
 import {
   type ActivityVM,
   type CommentsEarlier,
@@ -106,6 +107,7 @@ import {
   type IssueVM,
   NEEDS_EDIT_ACCESS,
   P,
+  type PersonView,
   type RelatedTaskVM,
   type SectionAttachmentVM,
   type SectionName,
@@ -787,23 +789,83 @@ function evIcon(verb: string) {
    here without touching them. */
 const spineNodeRing: React.CSSProperties = { position: 'relative', zIndex: 1 }
 
-function EventRow({ e }: { e: ActivityVM }) {
-  const actor = personLabel(P.person(e.actor), 'Someone')
+function taskAttributions(people: PersonView[]) {
+  const labels = new Map<string, string>()
+  const groups = new Map<string, string[]>()
+  const retired = new Set<string>()
+  for (const person of people) {
+    if (person.state !== 'ok' || labels.has(person.id)) continue
+    const { id, personalOwnerId } = person
+    let label = ''
+    if (personalOwnerId) {
+      const owner = person.personalOwnerName ?? nameOf(P.person(personalOwnerId, person.org))
+      if (owner) label = ` · ${owner}’s agent`
+      if (!person.active) {
+        label += ' · Retired'
+        retired.add(id)
+      }
+    }
+    labels.set(id, label)
+    const text = nameKey(
+      (person.name + label).replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, ''),
+    )
+    const group = groups.get(text)
+    if (group) group.push(id)
+    else groups.set(text, [id])
+  }
+  const used = new Set(groups.keys())
+  for (const [text, ids] of groups) {
+    if (ids.length === 1 && !retired.has(ids[0])) continue
+    for (const id of ids.sort()) {
+      let short = ''
+      for (const part of id.split('-')) {
+        short = short ? `${short}-${part}` : part
+        if (!used.has(`${text} (${short})`)) break
+      }
+      let suffix = ` (${short})`
+      for (let n = 2; used.has(text + suffix); n++) suffix = ` (${short} #${n})`
+      used.add(text + suffix)
+      labels.set(id, (labels.get(id) ?? '') + suffix)
+    }
+  }
+  return (id: string | null | undefined) => (id && labels.get(id)) || ''
+}
+
+function ActorName({ person, attribution }: { person: PersonView | null; attribution: string }) {
+  return (
+    <>
+      {personLabel(person, 'Someone')}
+      {attribution && <span className="text-sm font-normal text-text-2">{attribution}</span>}
+    </>
+  )
+}
+
+function EventRow({ e, org, attribution }: { e: ActivityVM; org: string; attribution: string }) {
+  const actor = P.person(e.actor, org)
+  const personal = actor?.state === 'ok' && actor.personalOwnerId
   return (
     <div
       data-event={e.id}
       className="[display:flex] [align-items:center] [gap:10px] [min-height:28px]"
     >
-      <span
-        style={{ ...spineNodeRing }}
-        className="[width:28px] [height:28px] [display:grid] [place-items:center] [background:var(--surface-2)] [border:1px_solid_var(--border)] [border-radius:50%] [color:var(--text-3)] [flex-shrink:0]"
-      >
-        <Icon name={evIcon(e.verb)} size={11} />
-      </span>
+      {personal ? (
+        <span className="grid size-7 shrink-0 place-items-center">
+          <Avatar id={e.actor} size={20} />
+        </span>
+      ) : (
+        <span
+          style={{ ...spineNodeRing }}
+          className="[width:28px] [height:28px] [display:grid] [place-items:center] [background:var(--surface-2)] [border:1px_solid_var(--border)] [border-radius:50%] [color:var(--text-3)] [flex-shrink:0]"
+        >
+          <Icon name={evIcon(e.verb)} size={11} />
+        </span>
+      )}
       <span className="[font-size:var(--fs-sm)] [color:var(--text-3)] [min-width:0] [overflow-wrap:anywhere]">
-        {/* same grammar as the activity bell (actor · verb · object · detail),
-            with "this issue" for the object — the title is the modal itself */}
-        <b className="[color:var(--text-1)] [font-weight:500]">{actor}</b> {e.verb} this task
+        <b className="[color:var(--text-1)] [font-weight:500]">
+          <ActorName person={actor} attribution={attribution} />
+        </b>{' '}
+        {personal && <Icon name={evIcon(e.verb)} size={11} className="inline-block align-middle" />}{' '}
+        {e.verb} this task
         {e.detail ? ` ${e.detail}` : ''}
         <HoverTooltip content={new Date(e.ts).toLocaleString()}>
           <span className="[font-size:var(--fs-xs)]">, {P.fmtAgo(e.ts)}</span>
@@ -818,9 +880,10 @@ function EventRow({ e }: { e: ActivityVM }) {
    author. It names no role: the store holds no one else's level, and
    comments an organization admin edited before admins lost project access
    keep an editor who was no lead. */
-function EditedGlyph({ c }: { c: CommentVM }) {
+function EditedGlyph({ c, attribution }: { c: CommentVM; attribution: string }) {
   const foreign = !!c.editedBy && c.editedBy !== c.author
-  const editor = personLabel(P.person(c.editedBy), 'someone')
+  const person = P.person(c.editedBy)
+  const editor = personLabel(person, 'someone') + attribution
   const tip = `Edited ${new Date(c.editedTs).toLocaleString()}${foreign ? ` by ${editor}` : ''}`
   return (
     <Button
@@ -1455,13 +1518,15 @@ function restoreEditButton(button: React.RefObject<HTMLButtonElement | null>) {
     newer brought, or an edit of another comment leaves the other rows
     alone. Its props are its comment object, which the store keeps while
     the comment is unchanged (store/stable.ts keepItems), the task's
-    organization, the rights and the edit in place it shows, the store's
+    organization, the author and editor labels, the rights and the edit in place, the store's
     context (P.contextVersion, for the author's name and picture and the
     signed-in person's own profiles) and its age as the row shows it
     (P.fmtAgo), which the window tells on each of its renders, so a row
     renders again exactly when its own age's label changes. */
 const CommentRow = memo(function CommentRow({
   c,
+  authorLabel,
+  editorLabel,
   org,
   task,
   canLead,
@@ -1473,6 +1538,8 @@ const CommentRow = memo(function CommentRow({
   age,
 }: {
   c: CommentVM
+  authorLabel: string
+  editorLabel: string
   org: string
   /** the comment's task, by uuid, whose project's people its editor's @
       offers */
@@ -1495,7 +1562,7 @@ const CommentRow = memo(function CommentRow({
   // mine = authored by ANY of my seats (0081): a comment I left in a
   // foreign project is authored by my guest profile there, not CURRENT_USER
   const own = !!c.author && P.myProfileIds.includes(c.author)
-  const author = personLabel(P.person(c.author), 'Someone')
+  const author = P.person(c.author, org)
   const canEdit = !locked && (own || canLead)
   return (
     <div
@@ -1516,15 +1583,15 @@ const CommentRow = memo(function CommentRow({
       </span>
       <div className="[flex:1] [min-width:0]">
         <div className="[display:flex] [align-items:center] [gap:8px] [min-height:32px]">
-          <span className="[font-size:var(--fs-base)] [font-weight:600] [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]">
-            {author}
+          <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
+            <ActorName person={author} attribution={authorLabel} />
           </span>
           <HoverTooltip content={new Date(c.ts).toLocaleString()}>
             <span className="[font-size:var(--fs-xs)] [color:var(--text-3)] [flex-shrink:0]">
               {age}
             </span>
           </HoverTooltip>
-          {c.editedTs != null && <EditedGlyph c={c} />}
+          {c.editedTs != null && <EditedGlyph c={c} attribution={editorLabel} />}
           {canEdit && !editing && (
             <div
               style={{ opacity: hover ? 1 : 0 }}
@@ -2656,7 +2723,9 @@ function IssueDetail({
   const canLead = !!it && !archived && answerLevel === 'lead' && storeLeads(it.project)
   // the Inbox pane's owner, named by id (store/planner.ts P.person), so one not loaded never reads as
   // unassigned; the window names its people below (usePeople)
+  const delegate = it && roleAgent(it, it.ownerField)
   const ownerName = it?.owner ? P.person(it.owner, it.org) : null
+  const delegateName = delegate ? P.person(delegate, it.org) : null
   // one sentence for every control the read-only case switches off, so a
   // viewer is told WHY rather than left prodding a dead field. A task shown
   // from its answer says, to someone who could change it, that it waits
@@ -2956,10 +3025,13 @@ function IssueDetail({
   // and reporter, the loaded comments' authors and editors, the loaded
   // history's actors, the listed files' uploaders and the owners of the
   // Parent row and of the listed subtasks and linked tasks
-  usePeople(
+  const people = usePeople(
     it
       ? [
-          ...[it.assignee, it.reviewer, it.reporter].map((id) => ({ org: it.org, id: id ?? '' })),
+          ...[it.assignee, it.reviewer, it.reporter, delegate].map((id) => ({
+            org: it.org,
+            id: id ?? '',
+          })),
           ...comments.flatMap((c) => [
             { org: it.org, id: c.author ?? '' },
             { org: it.org, id: c.editedBy ?? '' },
@@ -2973,6 +3045,7 @@ function IssueDetail({
         ]
       : [],
   )
+  const attribution = taskAttributions(people)
   const all = actFilter === 'all'
   // whether everything the filter shows has arrived, and whether the thread
   // says it is loading: under All also while the history is on its way,
@@ -3377,6 +3450,8 @@ function IssueDetail({
                 <CommentRow
                   key={s.id}
                   c={s.c}
+                  authorLabel={attribution(s.c.author)}
+                  editorLabel={attribution(s.c.editedBy)}
                   org={it.org}
                   task={it.uuid}
                   canLead={canLead}
@@ -3389,7 +3464,7 @@ function IssueDetail({
                   age={P.fmtAgo(s.c.ts)}
                 />
               ) : (
-                <EventRow key={s.id} e={s.e} />
+                <EventRow key={s.id} e={s.e} org={it.org} attribution={attribution(s.e.actor)} />
               )
             // one index, so the mark can only ever be drawn once
             const rows =
@@ -4175,7 +4250,7 @@ function IssueDetail({
                         data-task-assignee
                         className="[display:flex] [align-items:center] [gap:12px] [margin-bottom:16px] [min-width:0]"
                       >
-                        {it.owner && <Avatar id={it.owner} size={40} />}
+                        {it.owner && <Avatar id={delegate || it.owner} size={40} />}
                         <div className="min-w-0">
                           <div className="mb-1 text-sm text-text-2">
                             {it.ownerField === 'reviewer' ? 'Reviewer' : 'Assignee'}
@@ -4184,7 +4259,17 @@ function IssueDetail({
                             data-task-assignee-name
                             className="text-base font-semibold text-text-1 break-words"
                           >
-                            {personLabel(ownerName, 'Unassigned')}
+                            {delegateName ? (
+                              <>
+                                {personLabel(delegateName, 'Unassigned')}
+                                <span className="font-normal text-text-2">
+                                  {' '}
+                                  for {personLabel(ownerName, 'you')}
+                                </span>
+                              </>
+                            ) : (
+                              personLabel(ownerName, 'Unassigned')
+                            )}
                           </div>
                         </div>
                       </div>
@@ -4301,7 +4386,18 @@ function IssueDetail({
                       {/* Keep the original field order and shared value edge. */}
                       <div className="task-properties">
                         {!P.isGroup(it) && (
-                          <DetailField label="Status">{statusControl()}</DetailField>
+                          <DetailField label="Status">
+                            {statusControl()}
+                            {delegateName?.state === 'ok' &&
+                              ownerName?.state === 'ok' &&
+                              it.status !== 'done' && (
+                                <span className="basis-full text-sm text-text-2 [overflow-wrap:anywhere]">
+                                  {delegateName.name}{' '}
+                                  {it.ownerField === 'reviewer' ? 'reviews' : 'works'} for{' '}
+                                  {ownerName.name}
+                                </span>
+                              )}
+                          </DetailField>
                         )}
                         <DetailField label="Priority">
                           <FieldSelect

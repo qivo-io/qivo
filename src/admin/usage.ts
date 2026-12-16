@@ -9,7 +9,7 @@ export type Column = { key: UsageField; label: string; bytes?: boolean; hint: st
 export const USAGE_COLUMNS: readonly Column[] = [
   { key: 'billable', label: 'Billable', hint: 'Seats billed when the row was computed' },
   { key: 'guests', label: 'Guests', hint: 'Active guests' },
-  { key: 'agents', label: 'Agents', hint: 'Active agents' },
+  { key: 'agents', label: 'Agents', hint: 'Active organization agents' },
   {
     key: 'active_people',
     label: 'Active',

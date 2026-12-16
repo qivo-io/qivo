@@ -94,6 +94,8 @@ export type PersonView =
       /** whether the picture is the demo's sample portrait */
       sample: boolean
       kind: Row<'profiles'>['kind']
+      personalOwnerId?: string
+      personalOwnerName?: string
       orgRole: Row<'profiles'>['org_role']
       active: boolean
       pending: boolean
@@ -180,6 +182,10 @@ export const personOfFace = (
   avatar: face.avatar,
   sample: !face.avatar && !!face.sample_avatar,
   kind: face.kind,
+  ...(face.personal_owner_id && {
+    personalOwnerId: face.personal_owner_id,
+    personalOwnerName: face.personal_owner_name,
+  }),
   orgRole: face.org_role,
   active: face.active,
   pending: face.pending,
@@ -203,6 +209,7 @@ export const personOfName = (org: string, row: PersonRow, reading: boolean): Per
   avatar: null,
   sample: false,
   kind: row.kind,
+  ...(row.personal_owner_id && { personalOwnerId: row.personal_owner_id }),
   orgRole: row.org_role,
   active: row.active,
   pending: row.pending,
@@ -395,6 +402,8 @@ export const shapeIssue = (i: Row<'issues'>, ctx: IssueShapeCtx) => {
     // their own pickers (#314). `ownerField` names which one `owner` is.
     assignee: i.assignee_id,
     reviewer: i.reviewer_id,
+    ...(i.assignee_agent_id && { assigneeAgent: i.assignee_agent_id }),
+    ...(i.reviewer_agent_id && { reviewerAgent: i.reviewer_agent_id }),
     owner: taskOwnerId(i, isGroup),
     ownerField: reviewerOwns(i, isGroup) ? ('reviewer' as const) : ('assignee' as const),
     reporter: i.reporter_id,

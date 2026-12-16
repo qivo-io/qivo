@@ -88,10 +88,21 @@ import { limitedMarkdown, limitedText } from '../lib/limitRules'
 import { grouped, LIMITS, PARENT_IS_SUBTASK, SUBTASK_WITH_SUBTASKS } from '../lib/limits'
 import { countsAsSubtask, liveLink } from '../lib/liveTasks'
 import { tooManyMentions } from '../lib/mentions'
+import { activeAgent, isPersonalAgentOwner } from '../lib/personalAgents'
 import { reviewStamp } from '../lib/review'
+import { effectiveRoleId, type TaskRole } from '../lib/taskDelegation'
 import { issueKey, PRIORITY_NAMES, STATUS_NAMES } from '../lib/taskRefs'
 import { parentLink } from '../lib/workingSet'
-import { excerpt, issueChanges, logActivity, machineDetail, narratedChange } from './activity'
+import {
+  createdDelegation,
+  excerpt,
+  issueChanges,
+  logActivity,
+  machineDetail,
+  narratedChange,
+  signedDetail,
+  taskRoleName,
+} from './activity'
 import { scheduleMarkClears } from './archiveMarks'
 import { recheckParent } from './archiveRechecks'
 import { startCount } from './commentLimits'
@@ -318,9 +329,8 @@ export function taskSentKeys(body: Readonly<Record<string, unknown>>): string[] 
 
 const nullableText = v.optional(v.union(v.string(), v.null()))
 
-/** The app's `expected` for a task edit (TASK_FIELDS): the title and the
- * description as their prints (lib/fieldPrints.ts), every other key as the
- * value read. */
+/** The app sends title and description prints, the stored role holders and,
+ * where the task window showed them, the caller's own delegates. */
 export const vTaskExpected = v.object({
   title: v.optional(v.string()),
   description: v.optional(v.string()),
@@ -328,6 +338,8 @@ export const vTaskExpected = v.object({
   priority: v.optional(vIssuePriority),
   assignee_id: nullableText,
   reviewer_id: nullableText,
+  assignee_agent_id: nullableText,
+  reviewer_agent_id: nullableText,
   start_week: nullableText,
   end_week: nullableText,
   due_date: nullableText,
@@ -385,7 +397,9 @@ export async function taskWriters(
  * was read (model/expected.ts assertExpected), naming who where an activity
  * row proves it. `next` holds the value the edit sends for each key; hours
  * cleared by an edit that enters Review compare as the review time the core
- * stores instead, from `destination` for a move. An `expected` that names
+ * stores instead, from `destination` for a move. A role and its delegate
+ * compare as one choice, so a change of only the delegate can conflict.
+ * An `expected` that names
  * the description compares the task's text (model/descriptions.ts
  * descriptionOf): `text` when the caller read it already, else read here. */
 export async function assertTaskExpected(
@@ -401,13 +415,39 @@ export async function assertTaskExpected(
   },
 ): Promise<void> {
   if (a.expected === undefined) return
-  const issue = !('description' in a.expected)
+  let issue = !('description' in a.expected)
     ? a.issue
     : a.text === undefined
       ? await withText(ctx.db, a.issue)
       : { ...a.issue, description: a.text }
   const read: Read = { ctx, me: a.me, view: a.view }
   let next = a.next
+  const expected = { ...a.expected }
+  for (const role of ['assignee', 'reviewer'] as const) {
+    const field = `${role}_id` as const
+    const companion = `${role}_agent_id` as const
+    const holder = issue[field]
+    if (a.view === 'app') {
+      if (!(companion in expected)) continue
+      if (!(field in next))
+        throw badRequest(`expected.${companion} applies only when the request sends ${field}`)
+      const delegate = expected[companion]
+      delete expected[companion]
+      if (!(field in expected)) expected[field] = a.me.id
+      if (expected[field] === a.me.id && delegate != null) expected[field] = delegate
+    } else if (!(field in expected)) continue
+    const shown = await effectiveRoleId(ctx, issue, role, a.me)
+    if (shown !== holder) {
+      issue = { ...issue, [field]: shown }
+      if (a.me.id !== holder && next[field] === holder) next = { ...next, [field]: shown }
+    } else if (
+      holder === (a.me.personal_owner_id ?? a.me.id) &&
+      issue[companion] !== undefined &&
+      expected[field] === issue[companion]
+    ) {
+      expected[field] = holder
+    }
+  }
   if (
     'remaining_hours' in next &&
     next.remaining_hours == null &&
@@ -424,7 +464,7 @@ export async function assertTaskExpected(
     id: issue.id,
     label: issueKey(issue.num),
     row: issue,
-    expected: a.expected,
+    expected,
     next,
     writers: async (fields) => {
       // the parent's writer wrote the value the check compared (shownParent);
@@ -446,6 +486,26 @@ export async function assertTaskExpected(
   })
 }
 
+async function roleHolder(
+  ctx: QueryCtx,
+  project: Doc<'projects'>,
+  profileId: string,
+  me?: Doc<'profiles'>,
+): Promise<Doc<'profiles'> | null> {
+  const p = await byId(ctx, 'profiles', profileId)
+  if (p === null || p.org_id !== project.org_id) return null
+  if (p.personal_owner_id === undefined) return p
+  if (
+    me === undefined ||
+    me.org_id !== p.org_id ||
+    me.id !== p.personal_owner_id ||
+    !isPersonalAgentOwner(me) ||
+    !activeAgent(p)
+  )
+    return null
+  return me
+}
+
 /* assertOwnUser + assertAssignable (core.ts:327-347). Checked in this order
  * so a uuid from another organization still gets the "not found" answer
  * rather than a report on that person's role (the 0056 no-existence-oracle
@@ -455,10 +515,11 @@ export async function assertAssignable(
   ctx: QueryCtx,
   project: Doc<'projects'>,
   profileId: string,
-  role: 'assignee' | 'reviewer' = 'assignee',
+  role: TaskRole = 'assignee',
+  me?: Doc<'profiles'>,
 ): Promise<void> {
-  const p = await byId(ctx, 'profiles', profileId)
-  if (p === null || p.org_id !== project.org_id) {
+  const p = await roleHolder(ctx, project, profileId, me)
+  if (p === null) {
     throw badRequest(`user "${profileId}" not found in your organization`)
   }
   if (!p.active) throw badRequest(`user "${profileId}" is switched off and can hold no new work`)
@@ -486,9 +547,10 @@ export async function assertAssignableChange(
   project: Doc<'projects'>,
   current: string | undefined,
   next: string,
-  role: 'assignee' | 'reviewer' = 'assignee',
+  role: TaskRole = 'assignee',
+  me?: Doc<'profiles'>,
 ): Promise<void> {
-  if (next !== current) await assertAssignable(ctx, project, next, role)
+  if (next !== current) await assertAssignable(ctx, project, next, role, me)
 }
 
 /* Reporter is immutable attribution, not workload: an inactive user or viewer
@@ -501,7 +563,7 @@ export async function assertReporter(
   profileId: string,
 ): Promise<void> {
   const p = await byId(ctx, 'profiles', profileId)
-  if (p === null || p.org_id !== project.org_id) {
+  if (p === null || p.org_id !== project.org_id || p.personal_owner_id !== undefined) {
     throw badRequest(`user "${profileId}" not found in your organization`)
   }
   if (!(await profileCanSeeProject(ctx, p, project))) {
@@ -519,11 +581,14 @@ export async function assertAssigneeRule(
   ctx: QueryCtx,
   project: Doc<'projects'>,
   profileId: string,
-  role: 'assignee' | 'reviewer' = 'assignee',
-): Promise<void> {
-  if (!(await canHoldTaskIn(ctx, project, profileId))) {
+  role: TaskRole = 'assignee',
+  me?: Doc<'profiles'>,
+): Promise<string> {
+  const holder = await roleHolder(ctx, project, profileId, me)
+  if (holder === null || !(await profileCanBeAssigned(ctx, holder, project))) {
     throw rule(role === 'reviewer' ? REVIEWER_RULE : ASSIGNEE_RULE)
   }
+  return holder.id
 }
 
 /** How full a change that walks a task's subtasks may let its transaction
@@ -665,8 +730,8 @@ async function canHoldTaskIn(
   project: Doc<'projects'>,
   profileId: string,
 ): Promise<boolean> {
-  const p = await byId(ctx, 'profiles', profileId)
-  return p !== null && p.org_id === project.org_id && (await profileCanBeAssigned(ctx, p, project))
+  const p = await roleHolder(ctx, project, profileId)
+  return p !== null && (await profileCanBeAssigned(ctx, p, project))
 }
 
 /* Creation-time reporter counterpart to assertAssigneeRule. One sentence
@@ -679,7 +744,10 @@ export async function assertReporterRule(
 ): Promise<void> {
   const p = await byId(ctx, 'profiles', profileId)
   const ok =
-    p !== null && p.org_id === project.org_id && (await profileCanSeeProject(ctx, p, project))
+    p !== null &&
+    p.org_id === project.org_id &&
+    p.personal_owner_id === undefined &&
+    (await profileCanSeeProject(ctx, p, project))
   if (!ok) throw rule("a task's reporter must be a user who can see its project")
 }
 
@@ -1121,8 +1189,7 @@ export async function browserVerbDetail(
   const { before, after, patch } = a
   const fmt = async () =>
     (await byId(ctx, 'organizations', before.org_id))?.date_format ?? 'YYYY-MM-DD'
-  const name = async (id: string | undefined) =>
-    id === undefined ? null : ((await byId(ctx, 'profiles', id))?.name ?? null)
+  const name = (id: string | undefined) => taskRoleName(ctx, id)
   const numOf = async (id: string | undefined) => {
     if (id === undefined) return null
     return (await byId(ctx, 'issues', id))?.num ?? null
@@ -1274,7 +1341,7 @@ export async function browserVerbDetail(
  * pass pattern as the seeds — so no browser call can ever reach it. Absent,
  * every core narrates exactly as before (browser verbs, no provenance).
  * Present:
- *   create  verb 'created', detail = the provenance string alone
+ *   create  verb 'created', detail = any delegation and the provenance
  *   update  verb 'changed' — or 'archived'/'restored' when `archive`
  *           actually toggles (the toggle verb wins over any field change,
  *           core.ts:510) — detail = machineDetail(issueChanges diff,
@@ -1412,20 +1479,20 @@ export async function createIssueCore(
     const parent = await assertParentChain(ctx, child, parent_id, me)
     assertParentActive(parent, undefined) // a fresh row is active
   }
-  const assignee_id = args.assignee_id ?? undefined
-  if (assignee_id !== undefined) await assertAssigneeRule(ctx, project, assignee_id)
-  const reviewer_id = args.reviewer_id ?? undefined
-  if (reviewer_id !== undefined) await assertAssigneeRule(ctx, project, reviewer_id, 'reviewer')
-  // Browser callers expose no override. Machine callers may credit a real
-  // profile with access at creation; omission uses the authenticated actor.
-  // Reporter attribution is immutable after this write, including on moves.
+  const assignee_id =
+    args.assignee_id == null
+      ? undefined
+      : await assertAssigneeRule(ctx, project, args.assignee_id, 'assignee', me)
+  const reviewer_id =
+    args.reviewer_id == null
+      ? undefined
+      : await assertAssigneeRule(ctx, project, args.reviewer_id, 'reviewer', me)
   if (args.reporter_id !== undefined && typeof args.reporter_id !== 'string') {
     throw badRequest('reporter_id must be a user uuid')
   }
-  const reporter_id = args.reporter_id ?? me.id
-  // the actor passes the rule already: the Edit the gate checked is a level
-  // on the project, which projectLevel gives only in its organization
-  if (reporter_id !== me.id) await assertReporterRule(ctx, project, reporter_id)
+  const reporter_id = args.reporter_id ?? me.personal_owner_id ?? me.id
+  if (reporter_id !== me.id || me.personal_owner_id !== undefined)
+    await assertReporterRule(ctx, project, reporter_id)
   const start_week = args.start_week ?? undefined
   const end_week = args.end_week ?? undefined
   assertWeekPair(start_week, end_week)
@@ -1450,6 +1517,10 @@ export async function createIssueCore(
       priority: args.priority ?? 'low',
       assignee_id,
       reviewer_id,
+      assignee_agent_id:
+        args.assignee_id === assignee_id ? undefined : (args.assignee_id ?? undefined),
+      reviewer_agent_id:
+        args.reviewer_id === reviewer_id ? undefined : (args.reviewer_id ?? undefined),
       parent_id,
       start_week,
       end_week,
@@ -1484,10 +1555,7 @@ export async function createIssueCore(
     target_type: 'issue' as const,
     target_id: issue.id,
     label: issue.title,
-    // machine creates sign themselves: detail is exactly the provenance
-    // string ('via MCP' / 'via the REST API (<keyName>)'); browser creates
-    // keep their detail-less row
-    detail: a.machine?.provenance,
+    detail: signedDetail(await createdDelegation(ctx, issue), a.machine?.provenance),
     project_id: issue.project_id,
     ts: now,
     named_task_nums: [],
@@ -1639,32 +1707,37 @@ export async function updateIssueCore(
   // dormant)
   let group: boolean | undefined
   const isGroup = async (): Promise<boolean> => (group ??= await hasSubtasks(ctx, issue))
-  if ('assignee_id' in patch) {
-    const next = patch.assignee_id ?? undefined
-    // fires only when the assignee actually CHANGES (0099/0102): deactivating
-    // someone leaves existing assignments alone
-    if (next !== undefined && next !== issue.assignee_id) {
-      await checkOnce(bulk, holderKey('assignee', next, issue.project_id), async () =>
-        assertAssigneeRule(ctx, await loadProject(), next),
-      )
-    }
-    w.assignee_id = next
-  }
-  if ('reviewer_id' in patch) {
-    const next = patch.reviewer_id ?? undefined
-    // the assignee's rule, on change only; a group has no reviewer of its
-    // own (clearing always passes, and one kept from its leaf days is
-    // dormant). Any change reads the group flag for the fan-out below.
-    if (next !== issue.reviewer_id) {
-      const onGroup = await isGroup()
-      if (next !== undefined) {
-        if (onGroup) throw rule(REVIEWER_ON_GROUP)
-        await checkOnce(bulk, holderKey('reviewer', next, issue.project_id), async () =>
-          assertAssigneeRule(ctx, await loadProject(), next, 'reviewer'),
+  const priorRoles: Pick<TaskFields, 'assignee_id' | 'reviewer_id'> = {}
+  const nextRoles: typeof priorRoles = {}
+  for (const role of ['assignee', 'reviewer'] as const) {
+    const field = `${role}_id` as const
+    if (!(field in patch)) continue
+    const companion = `${role}_agent_id` as const
+    const next = patch[field] ?? undefined
+    const current = issue[field]
+    if (next === current && (me.id !== current || issue[companion] === undefined)) continue
+    if (role === 'reviewer' && (await isGroup()) && next !== undefined && next !== current)
+      throw rule(REVIEWER_ON_GROUP)
+    let holder = next
+    if (next !== undefined && next !== current) {
+      const key = holderKey(role, next, issue.project_id)
+      if (!bulk?.checked.has(key)) {
+        holder = await assertAssigneeRule(
+          ctx,
+          await loadProject(),
+          next,
+          role,
+          bulk ? undefined : me,
         )
+        bulk?.checked.add(key)
       }
     }
-    w.reviewer_id = next
+    w[field] = holder
+    w[companion] = holder === next ? undefined : next
+    if (w[companion] !== issue[companion]) {
+      priorRoles[field] = await effectiveRoleId(ctx, issue, role)
+      nextRoles[field] = next
+    }
   }
   if ('remaining_hours' in patch) {
     const next = cleanRemaining(patch.remaining_hours)
@@ -1729,8 +1802,14 @@ export async function updateIssueCore(
     toggle === 'archived' ? now : toggle === 'restored' ? undefined : issue.archived_at
   w.done_at = doneStampUpdate(issue, { status: nextStatus, archived_at: nextArchivedAt }, now)
   // the review hand-off: entering Review, or a different reviewer while there
-  const nextReviewer = 'reviewer_id' in patch ? w.reviewer_id : issue.reviewer_id
-  w.review_at = reviewStamp(issue, { status: nextStatus, reviewer_id: nextReviewer }, now)
+  const nextReviewer = 'reviewer_id' in w ? w.reviewer_id : issue.reviewer_id
+  w.review_at = group
+    ? issue.review_at
+    : reviewStamp(
+        { ...issue, ...priorRoles },
+        { status: nextStatus, reviewer_id: nextReviewer, ...nextRoles },
+        now,
+      )
   // the status stamp: the status changed in this project (moveIssueCore
   // clears it). Set only on a change, because ctx.db.patch unsets a key
   // whose value is undefined.
@@ -1788,41 +1867,40 @@ export async function updateIssueCore(
     isGroup: group === true,
     preload: bulk?.preload,
   })
-  // -- activity: ONE row, or none when the save changed nothing the history
-  //    narrates (narratedChange). Machine grammar when the trusted override
-  //    is present (verb archived/restored wins, else 'changed'; multi-field
-  //    diff + provenance), else the browser verb/detail strings, ported
-  //    verbatim
-  if (!narratedChange(was, is)) return after
+  const beforeActivity = { ...was, ...priorRoles }
+  const afterActivity = { ...is, ...nextRoles }
+  if (!narratedChange(beforeActivity, afterActivity)) return after
   let verb: string
   let detail: string | undefined
   // the diff names no task (DIFF_FIELDS has no parent_id)
   let named: number[] = []
-  if (a.machine?.appGrammar === true) {
-    const browser = await browserVerbDetail(ctx, { before: was, after: is, patch })
-    verb = browser.verb
-    detail = machineDetail(browser.detail, a.machine.provenance)
-    named = browser.named
-  } else if (a.machine !== undefined) {
+  const multipleRoles = 'assignee_id' in patch && 'reviewer_id' in patch
+  const combinedDelegation =
+    Object.keys(nextRoles).length > 0 && (multipleRoles || 'status' in patch)
+  if ((a.machine !== undefined && !a.machine.appGrammar) || combinedDelegation) {
     // The diff's user labels — built from the before/after profile ids; a
     // missing profile leaves the uuid standing (issueChanges' own fallback).
     const names = new Map<string, string>()
     for (const pid of [
-      issue.assignee_id,
-      after.assignee_id,
-      issue.reviewer_id,
-      after.reviewer_id,
+      beforeActivity.assignee_id,
+      afterActivity.assignee_id,
+      beforeActivity.reviewer_id,
+      afterActivity.reviewer_id,
     ]) {
       if (pid !== undefined && !names.has(pid)) {
-        names.set(pid, (await byId(ctx, 'profiles', pid))?.name ?? pid)
+        names.set(pid, (await taskRoleName(ctx, pid)) ?? pid)
       }
     }
     verb = toggle ?? 'changed'
-    detail = machineDetail(issueChanges(was, is, names), a.machine.provenance)
+    detail = signedDetail(issueChanges(beforeActivity, afterActivity, names), a.machine?.provenance)
   } else {
-    const browser = await browserVerbDetail(ctx, { before: was, after: is, patch })
+    const browser = await browserVerbDetail(ctx, {
+      before: beforeActivity,
+      after: afterActivity,
+      patch,
+    })
     verb = browser.verb
-    detail = browser.detail
+    detail = signedDetail(browser.detail, a.machine?.provenance)
     named = browser.named
   }
   const event = {
@@ -1836,7 +1914,7 @@ export async function updateIssueCore(
     project_id: after.project_id,
     ts: now,
     named_task_nums: named,
-    field_prints: changedPrints(TASK_FIELDS, was, is),
+    field_prints: changedPrints(TASK_FIELDS, beforeActivity, afterActivity),
   }
   await logActivity(ctx, event)
   // a restore that left a full parent gets the row a detach writes
@@ -2094,7 +2172,8 @@ export async function moveIssueCore(
         await assertAssigneeRule(ctx, target, issue.reviewer_id, 'reviewer')
       }
     } else if (!(await canHoldTaskIn(ctx, target, issue.reviewer_id))) {
-      w.reviewer_id = undefined // ctx.db.patch unsets it
+      w.reviewer_id = undefined
+      w.reviewer_agent_id = undefined
     }
   }
   // the subtasks come along. They are read once, for the carry and the

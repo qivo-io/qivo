@@ -935,11 +935,13 @@ export async function managedProject(
   return (await canSeeProject(ctx, me, project)) ? project : null
 }
 
-/** A profile uuid in the caller's organization, else null. */
+/** A public roster profile in the caller's organization, else null. */
 export async function orgProfile(ctx: QueryCtx, me: Caller, ref: string) {
   if (!UUID.test(ref)) return null
   const profile = await byId(ctx, 'profiles', ref.toLowerCase())
-  return profile !== null && profile.org_id === me.org_id ? profile : null
+  return profile !== null && profile.org_id === me.org_id && profile.personal_owner_id === undefined
+    ? profile
+    : null
 }
 
 /** A team uuid in the caller's organization, else null. */

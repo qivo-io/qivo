@@ -128,8 +128,9 @@ const UNCHECKED = Symbol('unchecked')
  *
  * The rest holds what a question started below `room` may read once for the
  * page, OWN_READS' shared reads without navigation, and then the caller's
- * own reads, where REST and MCP read one profile per distinct actor
- * (machine/records.ts activityOut), up to 500 ranges. Inside the design
+ * own reads. REST and MCP read each distinct actor and personal owner
+ * once. They take the newest rows that leave room for both profiles
+ * per row (machine/records.ts activityOut). Inside the design
  * size the shared reads come to at most about 1,800 documents and 110
  * ranges (the person's grants tried at the steps, 675; the shares of their
  * 5 teams, 1,001; at most the organization's 50 teams asked, by membership
@@ -140,8 +141,8 @@ const UNCHECKED = Symbol('unchecked')
  * a person in 256 teams of an organization whose teams pass the read of the
  * organization's teams (the steps' grants, 675, and memberships, 419; the
  * teams' shares, 256 ranges and 1,001 documents; the organization's teams,
- * 4,001; 65 membership lookups; OWN_READS.teamReads' 128 ranges), and with
- * REST and MCP's profiles more than 819 ranges. There Convex's own read
+ * 4,001; 65 membership lookups; OWN_READS.teamReads' 128 ranges).
+ * If the shared reads alone exceed the room, Convex's own read
  * limit refuses the call, which widens nothing and shows nothing as
  * complete. Tests may lower it. */
 export const NAMED_TASK_ROOM = { room: 0.8 }

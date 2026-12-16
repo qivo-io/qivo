@@ -50,7 +50,7 @@ import { DEFAULT_MESSAGE_RETENTION_DAYS } from './lib/limits'
 import { named } from './lib/nameKey'
 import { audit } from './model/admin'
 import { newUuid } from './model/orgs'
-import { assertNameShape, cleanName } from './model/people'
+import { assertNameShape, cleanName, organizationSeat } from './model/people'
 import { forgetSignIns } from './model/usage'
 
 /* Web Crypto exists in the Convex isolate; convex/tsconfig's lib is ESNext
@@ -112,7 +112,7 @@ function seatRows(rows: Doc<'profiles'>[]): SeatRow[] {
 export const seatById = internalQuery({
   args: { profile_id: v.string() },
   handler: async (ctx, { profile_id }): Promise<SeatRow | null> => {
-    const p = await byId(ctx, 'profiles', profile_id)
+    const p = await organizationSeat(ctx, profile_id)
     return p && seatRow(p)
   },
 })

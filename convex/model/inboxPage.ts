@@ -21,8 +21,8 @@
  * step runs, seconds later, as the summary counts it. The project above a
  * sub-project is named without asking whether the seat sees it, as the
  * seat sees its sub-project, which shows the parent for navigation while
- * the reach rows are whole (lib/access.ts). Actors are named only by the
- * seat's own organization's profiles, whose roster every seat holds.
+ * the reach rows are whole (lib/access.ts). Actors and their personal
+ * owners are named only by the seat's own organization's profiles.
  *
  * The order. A page reads each ready seat's items in list time order
  * (sort_at, the newest message's time or a later wake), newest or oldest
@@ -77,6 +77,7 @@
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { isAccessUnchecked } from '../lib/access'
+import { actorLabel, actorNames, inboxSender } from '../lib/actors'
 import type { ReadCeiling } from '../lib/archivedTasks'
 import { byId } from '../lib/db'
 import type { MessageKind } from '../lib/enums'
@@ -255,15 +256,11 @@ export type InboxGroup = {
   parent: Doc<'projects'> | null
   /** the newest message by (created_at, id), the item's latest_id */
   latest: Doc<'messages'>
-  /** the newest message's actor's name, null where the seat's organization
-   * has no profile of that id (a machine caller or a removed profile) */
-  actor_name: string | null
+  sender: ReturnType<typeof inboxSender>
   /** the item's newest message's _creationTime, the cutoff readItem and
    * removeItem take (model/messages.ts itemMessages) */
   through: number
-  /** the name of another actor of the seat's organization, read once a
-   * page and counted, null as for actor_name */
-  nameOf: (actorId: string | undefined) => Promise<string | null>
+  actorOf: ReturnType<typeof actorNames>
 }
 
 /** One walk of the Inbox (inboxWalk): the batch, and what it says about
@@ -404,14 +401,13 @@ type Sight = {
   seat: Doc<'profiles'>
   scope: ReturnType<typeof inboxScope>
   asked: Set<string>
-  names: Map<string, Promise<string | null>>
+  actorOf?: ReturnType<typeof actorNames>
 }
 
 const sightOf = (ctx: QueryCtx, seat: Doc<'profiles'>): Sight => ({
   seat,
   scope: inboxScope(ctx, seat),
   asked: new Set(),
-  names: new Map(),
 })
 
 /* Notes that `sight`'s checks ask about project `id`, in `fresh` when they
@@ -444,25 +440,6 @@ async function judge(
   if (!(await scope.shows(task))) return null
   const project = await scope.project(task.project_id)
   return project === null ? null : { task, project }
-}
-
-/* The name of actor `actorId` for `sight`'s seat, read once a page and
- * counted, or null where the seat's organization has no such profile. */
-function nameOf(
-  ctx: QueryCtx,
-  sight: Sight,
-  actorId: string | undefined,
-  guard: ReadGuard,
-): Promise<string | null> {
-  if (actorId === undefined) return Promise.resolve(null)
-  let known = sight.names.get(actorId)
-  if (known === undefined) {
-    known = guard
-      .lookup(() => byId(ctx, 'profiles', actorId))
-      .then((p) => (p !== null && p.org_id === sight.seat.org_id ? p.name : null))
-    sight.names.set(actorId, known)
-  }
-  return known
 }
 
 /* Steps 5 and 6 of inboxWalk: the group's places, newest message and
@@ -505,6 +482,7 @@ async function nameGroup(
     if (named !== null && named.recipient_id === seat.id && named.issue_id === item.issue_id)
       latest = named
   }
+  sight.actorOf ??= actorNames(seat.org_id, (id) => guard.lookup(() => byId(ctx, 'profiles', id)))
   return {
     seat,
     item,
@@ -512,9 +490,9 @@ async function nameGroup(
     project,
     parent,
     latest,
-    actor_name: await nameOf(ctx, sight, latest.actor_id, guard),
+    sender: inboxSender(await sight.actorOf(latest.actor_id)),
     through: newest._creationTime,
-    nameOf: (actorId) => nameOf(ctx, sight, actorId, guard),
+    actorOf: sight.actorOf,
   }
 }
 
@@ -530,7 +508,7 @@ async function matches(
   const fields = {
     title: group.task.title,
     key: issueKey(group.task.num),
-    line: messageLine(group.latest, group.actor_name),
+    line: messageLine({ ...group.latest, ...group.sender }, group.sender.actor_name),
     places: [group.parent?.name, group.project.name],
   }
   if (matcher(inboxSearchText({ ...fields, messages: [] }))) return true
@@ -546,7 +524,7 @@ async function matches(
   }
   const messages = []
   for (const m of rows)
-    messages.push({ actor_name: await group.nameOf(m.actor_id), detail: m.detail })
+    messages.push({ actor_name: actorLabel(await group.actorOf(m.actor_id)), detail: m.detail })
   return matcher(inboxSearchText({ ...fields, messages }))
 }
 
@@ -582,6 +560,7 @@ export type InboxRow = {
     /** null where Qivo cannot name the actor, which the line writes as
      * "Someone" */
     actor_name: string | null
+    personal_agent?: true
   }
   unread_count: number
   /** the earlier unread updates the item cap deleted */
@@ -662,7 +641,7 @@ async function inboxRow(ctx: QueryCtx, group: InboxGroup, guard: ReadGuard): Pro
       detail: latest.detail,
       dropped: latest.dropped ?? 0,
       actor_id: latest.actor_id ?? null,
-      actor_name: group.actor_name,
+      ...group.sender,
     },
     unread_count: item.unread_count,
     dropped: item.dropped,

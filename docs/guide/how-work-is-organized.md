@@ -37,9 +37,12 @@ Tasks have these fields:
   planning, delay projections and **Team sync**. Task portraits show
   the reviewer, who also starts following the task ([Your inbox](./working-together.md#your-inbox)). Otherwise, the
   assignee owns it. Grouping parents have no reviewer of their own; set
-  reviewers on their subtasks.
-- **Reporter**. The person or agent credited with reporting the task. The
-  app sets this to the signed-in user. REST and MCP creation can name another
+  reviewers on their subtasks. You can delegate either role to a
+  [personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents).
+  You keep the workload and the agent gets the hand-off in its own Inbox.
+- **Reporter**. The person or organization agent credited with reporting
+  the task. The app sets this to the signed-in user. A task created by a
+  personal agent defaults to its owner as reporter. REST and MCP can name another
   user in the task's organization who can see its project, including a
   Viewer or switched-off user. Reporting grants no access and sends no
   notification. The reporter cannot be changed or cleared afterward, except

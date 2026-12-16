@@ -109,7 +109,8 @@ export function IssueSubscribers({
   }
   // A task takes no new follower by hand past LIMITS.followers.max; leaving it and
   // removing others still work. A new assignee or reviewer still follows.
-  const full = !!roster && (roster.more || roster.subscribers.length >= LIMITS.followers.max)
+  const full =
+    !!roster && (roster.full || roster.more || roster.subscribers.length >= LIMITS.followers.max)
   const fullTip = limitSentence(LIMITS.followers)
   // the followers as the answer names them, in its name order
   const others = (roster?.subscribers ?? []).filter((row) => row.id !== me)
@@ -291,8 +292,8 @@ export function IssueSubscribers({
               ))}
               {roster.more && (
                 <p data-task-subscribers-more className="px-2 py-1 text-sm text-text-2">
-                  Showing the {LIMITS.followers.max} earliest followers. Later ones show here as
-                  earlier ones unfollow.
+                  Showing followers from the earliest {LIMITS.followers.max}. Later ones show here
+                  as earlier ones unfollow.
                 </p>
               )}
             </>

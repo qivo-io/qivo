@@ -577,7 +577,7 @@ or View-only. The rules are the same. In the descriptions:
   "effective User or Lead access to" where they said "effective Edit or Lead
   permission on". `update_task` also says that a new `assignee_id` is
   checked against the destination when the call also moves the task, that
-  sending the current assignee again is not checked, and that a move
+  sending the current person or organization agent again is not checked, and that a move
   checks the assignee and the reviewer it keeps against the destination.
   Those were the rules before too.
 - `delete_attachment`, `start_attachment_upload` and `attach_text_file`
@@ -666,17 +666,29 @@ requested manual setup; agent keys give automation its own identity.
   only read. From its expiry a token is refused exactly like a revoked one,
   and it stays listed until its owner deletes it. The same token
   also authenticates the [organization REST API](rest-api.md) as that person.
-- **An agent's key.** An agent is a user of the organization that is not a
-  person — no email, no password — created by an org admin under **Settings →
-  Organization → Users**, where it is given a name and a key (`qva_…`,
-  migration 0100). The client acts as the agent, which reaches exactly the
-  projects the agent was given a role on. The
-  [organization REST API](rest-api.md) takes it too, so one key serves both
-  surfaces.
+- **An agent's key.** A `qva_` key acts as a named agent with its own
+  Inbox. It also works with the [organization REST API](rest-api.md).
+  An org admin adds an **organization agent** under **Settings →
+  Organization → Users** and gives it its own project access. A
+  [personal agent](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
+  uses its owner's current project access in that organization, including
+  team shares and projects they lead. It cannot receive separate grants,
+  join teams, create or lead projects, or change sharing. It gains no
+  organization admin rights from its owner.
+
+Each active Standard user or Org admin can have up to three active personal
+agents per organization. Only the owner can issue keys for them, in
+**Settings → Your preferences → MCP access → Personal agents**. The owner
+must remain eligible and able to sign in for calls and event deliveries
+to continue. Retiring an agent there permanently ends its access and
+revokes its keys. An OAuth approval or personal token always acts as the
+person.
 
 Organization admins see all three kinds for every member under **Settings →
 Organization → API access**, with each credential's owner, access, last use
-and calls per usage period, and can revoke any of them there. A connection or
+and calls per usage period, and can revoke any of them there. Personal
+agent keys and their calls appear under the human owner there and in
+Billing's account totals. A connection or
 token revoked that way stops working at once, and its owner sees it as revoked
 by an admin under **MCP access**.
 
@@ -751,7 +763,7 @@ leader of one of this person's teams can set their plannable hours`. As in the
 app, a Viewer person may still follow tasks, manage their own inbox and edit
 or delete comments they wrote. It is a ceiling, not a grant. It opens no
 project and only stops any other path (an individual or team grant, a
-project-lead title, a team leadership) from exceeding read. An **agent** can
+project-lead title, a team leadership) from exceeding read. An **organization agent** can
 be a viewer too, which is how a read-only key is made, with one setting on the
 Users page instead of a grant list audited project by project. That key's
 agent is then refused as a Viewer agent, as described above. The cap lives in
@@ -797,9 +809,10 @@ organization admins and to the person who deleted.
 
 ## Request limits and billing
 
-MCP and the organization REST API share **300 authenticated HTTP requests per
-profile per minute**, across that profile's agent keys, personal tokens and
-OAuth connections. A deployment-wide limit of about **6,000 requests per
+MCP and the organization REST API share **300 authenticated HTTP requests
+per minute** across a person's personal tokens, OAuth connections and all
+their personal agents' keys. Each organization agent has its own limit
+across its keys. A deployment-wide limit of about **6,000 requests per
 minute** applies before authentication. It is kept as 16 counters of 375
 requests each, and every request counts on one picked at random, so a busy
 minute can be refused a little before 6,000. Both limits use fixed minute
@@ -808,7 +821,7 @@ to POST requests; CORS preflights do not consume them.
 
 Rate limiting returns HTTP `429` with `Retry-After` set to the whole seconds
 left in the current minute, from 1 to 60, and the same number in its
-sentence. The per-profile limit answers such as `{"error": "too many requests,
+sentence. The shared per-seat limit answers such as `{"error": "too many requests,
 at most 300 a minute for one person or agent. Try again in 17 seconds."}`, and
 the deployment-wide limit such as `{"error": "Qivo is receiving too many
 requests right now. Try again in 17 seconds."}`. Wait that long before
@@ -816,7 +829,9 @@ retrying. Each authenticated POST that passes rate limiting counts as one API
 call, including discovery, invalid tool arguments, permission refusals and
 other protocol or routing errors. A batch is still one HTTP request. During a
 paid billing period, calls count toward the organization's pooled API
-allowance. Without a paid billing period, calls are counted per calendar month
+allowance. Personal agents use their owner's seat. Their calls and stored
+files count toward pooled usage without adding any allowance.
+Without a paid billing period, calls are counted per calendar month
 (UTC) and are never charged. Missing or invalid credentials, and requests
 refused by one of these two request limits, are not counted. A tool call
 refused by a limit of the data, such as a comment past the comment limits
@@ -886,8 +901,9 @@ access** on that account. **API access** shows each credential's calls in
 the current or an earlier period. MCP does not expose
 billing subscription management tools. While writes are paused, an
 organization admin can still revoke any credential on **API access**, revoke
-or delete agent keys and make users Inactive in the app, and people can still
-revoke their own personal tokens and OAuth connections. Each of these also
+or delete organization agent keys and make users Inactive in the app.
+People can still revoke their own personal tokens, OAuth connections
+and personal agents' keys or retire their personal agents. Each of these also
 stops reads with the affected credentials.
 
 An organization admin's personal token or OAuth connection can also take
@@ -996,7 +1012,7 @@ the range.
 | Webhook callback URL | 2,048 characters | a callback URL must be at most 2,048 characters. Use a shorter URL. |
 | Event subscription request | 16,384 characters | an event subscription request must be at most 16,384 characters. Send fewer or shorter parameters. |
 | Request body | 1 MiB | a request body must be at most 1 MiB. Send less in one request. |
-| Requests per person or agent | 300 requests per minute | too many requests, at most 300 a minute for one person or agent. Try again in 60 seconds. |
+| Requests per person (including personal agents) or organization agent | 300 requests per minute | too many requests, at most 300 a minute for one person or agent. Try again in 60 seconds. |
 
 <!-- limits:end -->
 
@@ -1837,27 +1853,27 @@ as `a task title must be at most 255 characters. Shorten it.`
 
 | Tool | What it does |
 |---|---|
-| `get_me` | Who the credential acts as, as `user` (the `list_users` row plus `email`, `null` for an agent), `organization`, `billing` and `credential`. See [Who am I](#who-am-i). Call it when you need your user id, one of these settings or whether the credential can make changes. Your own tasks need no call first |
+| `get_me` | Who the credential acts as, as `user`, with `organization`, `billing`, `credential` and, when present, `personal_agents`. See [Who am I](#who-am-i). Call it when you need your user id, one of these settings or whether the credential can make changes. Your own tasks need no call first |
 | `list_teams` | One page of the teams in your organization, as `{next_cursor, teams}`, each `{id, name, member_count}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). `member_count` is `null` for a moment while Qivo counts the team, never `0` for a count it does not have. Teams group users for project sharing and administration. A team's project grants are in `get_project`, and `list_project_users` shows who has access through them. Neither project type has an owning team (renamed from `list_workspaces` by migration 0078). See [Teams](#teams) |
 | `list_team_members` | One page of the members of `team_id`, as `{next_cursor, team, members}`, each member `{id, name, leader}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor`. `team` is the team as `list_teams` lists it, its `member_count` the whole team's whatever the search. See [Teams](#teams) |
 | `list_projects` | One page of the projects (meta + sub) you can see, `{next_cursor, projects}`, in tree order, each with its durable `num`; both types have a lead and a nullable legacy `team_id` that is `null` for new rows, while team sharing remains explicit access; ACTIVE ones by default; `archived: true` lists the ones that have been put away instead (0106). `search` finds projects by their own name or key; follow `next_cursor` until it is `null`. Each row has `archived` and your `access` (`read`, `write`) on that project, as REST's rows do. See [Projects, access and milestones](#projects-access-and-milestones) |
-| `list_tasks` | Filter by `project` (number/key/uuid; metas include their subs), `status` (one status or a list of them), `priority`, `assignee_id`, `owner_id`, `search` (all word fragments across the fields the app's task filter searches: task ID, title, description, status name except on a task with subtasks, priority name, assignee name and label names; case-insensitive and in any order; `*` stays literal), `limit` (25 by default, at most 200) and `cursor`; every result includes reporter, assignee, reviewer and owner. A row leaves out the task's `description` unless the call passes `include_description: true`; `get_task` answers one task's full text. `assignee_id` matches the stored assignee, also while a reviewer owns the task; `owner_id` matches whose work it is, the reviewer while the task is in review with one and the assignee otherwise. Both take a user id, or `me` for the user you act as. Every result also has `progress` (for a group, the done and total tasks without subtasks under it), `delay` (the app's projected delay when the task's project tracks it, `unavailable` when Qivo did not read the owner's other work) and `last_comment_at`. Answers `{next_cursor, tasks}`; pass `next_cursor` back as `cursor` until it is `null`, even after a short or empty page. `offset` is refused unless `0`. Active tasks only by default, oldest first by creation. `archived: true` lists archived tasks instead (0070), one `project` at a time with all its sub-projects you can read (see [Task results](#task-results)). Tasks in an ARCHIVED PROJECT are left out of active lists unless `project` names that project (0106). That is a different axis, and the one without a flag |
+| `list_tasks` | Filter by `project` (number/key/uuid; metas include their subs), `status` (one status or a list of them), `priority`, `assignee_id`, `owner_id`, `search` (all word fragments across the fields the app's task filter searches: task ID, title, description, status name except on a task with subtasks, priority name, assignee name and label names; case-insensitive and in any order; `*` stays literal), `limit` (25 by default, at most 200) and `cursor`; every result includes reporter, assignee, reviewer and owner. A row leaves out the task's `description` unless the call passes `include_description: true`; `get_task` answers one task's full text. `assignee_id` matches the [visible assignee](#personal-agent-delegation), also while a reviewer owns the task; `owner_id` matches whose work it is, the reviewer while the task is in review with one and the assignee otherwise. Both take a user id, or `me` for the user you act as. Every result also has `progress` (for a group, the done and total tasks without subtasks under it), `delay` (the app's projected delay when the task's project tracks it, `unavailable` when Qivo did not read the owner's other work) and `last_comment_at`. Answers `{next_cursor, tasks}`; pass `next_cursor` back as `cursor` until it is `null`, even after a short or empty page. `offset` is refused unless `0`. Active tasks only by default, oldest first by creation. `archived: true` lists archived tasks instead (0070), one `project` at a time with all its sub-projects you can read (see [Task results](#task-results)). Tasks in an ARCHIVED PROJECT are left out of active lists unless `project` names that project (0106). That is a different axis, and the one without a flag |
 | `get_project` | One `project` (number/key/uuid) you read or manage, as the `list_projects` row plus `lead_id`, `lead_name`, `review_hours` (its own, `null` when it uses its parent's or the default), `effective_review_hours`, `track_delay`, `completion` (how much of the project is Done: its active tasks without subtasks and how many of them are Done, `status: "counting"` for a moment after any project is archived or restored, or `status: "unavailable"` in a project with very many sub-projects or one you manage without reading), the first 50 of the top-level project's `milestones` (`null` for a project you manage without reading) and of its own `grants`, each list with its cursor (`milestones_next_cursor`, `user_grants_next_cursor`, `team_grants_next_cursor`) that `list_project_related` continues. See [Projects, access and milestones](#projects-access-and-milestones) |
 | `list_project_related` | One page of one of a `project`'s lists, which `list` names: `milestones`, `user_grants` or `team_grants`, as `{next_cursor, <list>}`, with `limit` (50 by default, at most 200) and `cursor`, such as `get_project`'s `user_grants_next_cursor`. Milestones are the top-level project's by date; grants are the project's own by name, each with its `level`. See [Projects, access and milestones](#projects-access-and-milestones) |
-| `create_project` | Create a top-level project from `name` (at most 80 characters), or with `parent` (number/key/uuid) a sub-project; optional `lead_id` (you by default) and `description`. Answers like `get_project` |
+| `create_project` | Personal agents cannot create projects. Create a top-level project from `name` (at most 80 characters), or with `parent` (number/key/uuid) a sub-project; optional `lead_id` (you by default) and `description`. Answers like `get_project` |
 | `update_project` | Change a project you manage, as its lead or an organization admin: `name` (at most 80 characters), `description`, `review_hours`, `track_delay`, `archived: true/false` to archive or restore it, and `lead_id` to hand over the lead (people only). An archive or restore and a rename in one call share one budget of 2,000 sub-projects and access entries (see [Limits](#limits)) and of the data one change can read; a project tree past that data is refused with `this project, or the top-level project above it, has sub-projects that hold more data than one change can read, so it cannot be archived or restored at once. Shorten the longest project names or descriptions there, or delete some of those sub-projects first.` and nothing changes. When a call that archives or restores and renames is refused on that budget, make the archive or restore and the rename two calls, which each get the whole budget. A top-level project that more people have among their favorites than one change can update is refused with `more people have this project among their favorites than one change can update, so it cannot be archived, restored or renamed at once. Contact support@qivo.io so we can help.` and nothing changes; one call that archives or restores and renames it updates each favorite once, so two calls would meet the same refusal. Answers like `get_project`. It takes no `archive_reason`, which only tasks take. `expected` holds what you last read of the fields it changes, `lead_id` as `get_project` shows it. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_project_access` | Give one `user_id` or `team_id` `level` `user` or `viewer` on a `project`, or with `level: null` remove it, settling the open tasks it hides by `on_held_tasks`. People only, as the project's lead or an organization admin; an agent's credential is refused whatever its role or grants. With a level, `expected` holds the `level` you last read in `get_project`'s `grants` or `list_project_related`, `null` only when neither lists one with `list_project_related` followed until `next_cursor` is `null`; with `level: null` it is refused. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_milestone` | Add a milestone (`name` of at most 80 characters, `date`) to a `project`'s top-level project, or with `milestone` rename or move one; then `expected` holds the `name` and `date` you last read of the fields it changes. A top-level project holds at most one milestone a week. See [Projects, access and milestones](#projects-access-and-milestones) and [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_milestone` | Delete a `milestone` of a `project`. `expected` holds the `name` and `date` you last read, either or both. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_team` | Without `team_id`, create a team called `name` (at most 80 characters, organization admins only); with `team_id`, rename it (an organization admin or a leader of the team), and then `expected` holds the `name` you last read. Answers the team as `list_teams` lists it, `{id, name, member_count}`, with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `set_team_member` | Add (`member: true`) or remove (`member: false`) one `user_id` in a team, and with `member: true` make or unmake them a leader (`leader`). People only, as an organization admin or a leader of the team. A removal settles the user's open tasks by `on_held_tasks` |
-| `list_users` | One page of the Qivo users in the organization, for general roster discovery, as `{next_cursor, users}` in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). The row is `id`, `name`, `org_role`, `kind`, `active` and `plannable_hours`, with no email address and no profile picture. Presence here does **not** prove access to a destination project; use `list_project_users` before writing `reporter_id`, `assignee_id` or `reviewer_id`. `plannable_hours` is the **whole** hours a week that user has for **planned project work** (the work week minus meetings and other overhead). It is what the planner divides by, so plan someone at most that many hours in a week, shared across every project they work on (0092). It is **`null` for an agent** (0103), whose capacity is unbounded, never zero. A user missing from the pages you have read is not gone until `next_cursor` is `null` |
-| `list_project_users` | One page of the users with access to `project` (number/key/uuid), and therefore valid non-null `reporter_id` values, as `{next_cursor, users}` in name order, with `limit` (50 by default, at most 200) and `cursor`; a user missing from the pages you have read is not ineligible until `next_cursor` is `null`. On a parent project these are the people with access to the parent itself (its lead and the people its individual or team grants reach, an organization admin only through these); someone who reaches the parent only through one of its sub-projects is listed under that sub-project. It returns the `list_users` shape plus `assignable`: only active users with effective User or Lead access to the project have `assignable: true` and are valid new `assignee_id` or `reviewer_id` selections. Inactive users and users with only Viewer access remain valid reporters when they can see the project, because reporter is attribution rather than work or permission |
+| `list_users` | One page of people and organization agents, for general roster discovery, as `{next_cursor, users}` in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). The row is `id`, `name`, `org_role`, `kind`, `active` and `plannable_hours`, with no email address and no profile picture. Presence here does **not** prove access to a destination project; use `list_project_users` to check eligibility and `get_me` for [delegation](#personal-agent-delegation). `plannable_hours` is the **whole** hours a week that user has for **planned project work** (the work week minus meetings and other overhead). It is what the planner divides by, so plan someone at most that many hours in a week, shared across every project they work on (0092). For an organization agent it is `null`, meaning no weekly limit. A user missing from the pages you have read is not gone until `next_cursor` is `null` |
+| `list_project_users` | One page of people and organization agents with access to `project` (number/key/uuid), and therefore valid non-null `reporter_id` values, as `{next_cursor, users}` in name order, with `limit` (50 by default, at most 200) and `cursor`; a user missing from the pages you have read is not ineligible until `next_cursor` is `null`. On a parent project these are the people with access to the parent itself (its lead and the people its individual or team grants reach, an organization admin only through these); someone who reaches the parent only through one of its sub-projects is listed under that sub-project. It returns the `list_users` shape plus `assignable`: only active users with effective User or Lead access to the project have `assignable: true` and are valid new `assignee_id` or `reviewer_id` selections. An eligible person can also [delegate either role](#personal-agent-delegation). Inactive users and users with only Viewer access remain valid reporters when they can see the project, because reporter is attribution rather than work or permission |
 | `get_task` | One task with full description and reporter, assignee and reviewer, `progress` for a group, `delay` and `last_comment_at`, plus its `labels`, whether you follow it (`following`), the first 50 of each of its `subtasks`, `links`, `followers` and `attachments` (with download links), each with its cursor before it (`subtasks_next_cursor` and so on, `null` when the list ends there, and `has_more_subtasks` when the subtasks go on), and, for a group, `group_remaining_hours` (see [Task results](#task-results)); `ref` is `QN-482`, `482`, or a uuid. It resolves archived tasks too (`archived_at` is non-null on them) |
 | `list_task_related` | One page of one of a task's lists, `list` being `subtasks`, `links`, `followers` or `attachments`, as `{next_cursor, <list>}` with the rows of `get_task`'s same list, in its order, `limit` of them (50 by default, at most 200). Pass `get_task`'s `<list>_next_cursor`, or the page's `next_cursor`, as `cursor` with the same `ref` and `list` until it is `null`. An archived group's subtask page can hold fewer rows than `limit`, or none, while `next_cursor` is set. `offset` is refused unless `0`. Download links are minted for the page's files alone. See [Task results](#task-results) |
 | `list_comments` | The task's newest comments, oldest first, with author and edit attribution. `limit` (50 by default, at most 50) caps how many, and `before`, a comment's `id`, reads the comments posted before it. See [Comments, inbox and following](#comments-inbox-and-following) |
 | `add_comment` | Comment on a task **as yourself** (the credential's user is the pinned author); markdown body of at most 20,000 characters, in which a mention is written as `@[Name](user:<user id>)`, while a plain @name, or a mention inside a code span or a fenced block, is only text; returns the comment `id`, task reference as `task`, and `created_at`; leaves no activity row, because the comment is its own feed entry. A task holds at most 1,000 comments, and you post at most 60 on one task in any 60 seconds (see [Comments, inbox and following](#comments-inbox-and-following)) |
-| `create_task` | New task in a sub-project you can write to; `project` names it directly, or names a meta with `sub_project` naming one of ITS subs. Another project's sub-project is a hard error; move a task later with `update_task`. `parent` (a task ref) makes it a subtask; you need User or Lead access to the parent's project, because the parent becomes a group and loses its own `remaining_hours`, and the parent must be in the same sub-project. `start_week` and `end_week` plan it (week starts, both or neither), and `paused` holds it. Optional `reporter_id` is a user returned by `list_project_users`; omission defaults it to the credential's user. `null` is refused, and the reporter cannot be changed after creation. Optional `reviewer_id` follows the `assignee_id` rule. Created straight into `review`, the task gets its project's review time as `remaining_hours` unless the call sends hours. `title` holds at most 255 characters and `description` 20,000 (see [Limits](#limits)). Returns `id` and `key` |
+| `create_task` | New task in a sub-project you can write to; `project` names it directly, or names a meta with `sub_project` naming one of ITS subs. Another project's sub-project is a hard error; move a task later with `update_task`. `parent` (a task ref) makes it a subtask; you need User or Lead access to the parent's project, because the parent becomes a group and loses its own `remaining_hours`, and the parent must be in the same sub-project. `start_week` and `end_week` plan it (week starts, both or neither), and `paused` holds it. Optional `reporter_id` is a user returned by `list_project_users`. It defaults to the credential's user or, for a personal agent, its human owner. `null` is refused, and the reporter cannot be changed after creation. Optional `reviewer_id` follows the `assignee_id` rule, including [delegation](#personal-agent-delegation). Created straight into `review`, the task gets its project's review time as `remaining_hours` unless the call sends hours. `title` holds at most 255 characters and `description` 20,000 (see [Limits](#limits)). Returns `id` and `key` |
 | `update_task` | Patch title/description/status/priority/assignee/reviewer/due date/plan weeks/remaining hours/paused (`paused: true` holds work; only a To Do, In Progress or In Review task without subtasks can be paused, and a move to Done or Backlog resumes it), plus `archived: true/false` to archive/restore (archiving carries the subtasks along; restoring surfaces the parent chain, and a subtask whose parent already has 100 active subtasks comes back without it) and `archive_reason`, posted as your comment when the call archives the task, which the comment limits can refuse, archiving nothing. It also moves the task (`project`, `sub_project`; its subtasks move along, and a subtask must leave its parent in the same call or get one in the destination), sets or clears its parent (`parent`, `null` detaches) and adds or removes labels (`add_labels`, `remove_labels`, label ids or names). See [Moving, parents and labels](#moving-parents-and-labels). The reporter is immutable: any `reporter_id` argument, including `null` or the current reporter, is refused before any other field is changed. `title` holds at most 255 characters, `description` 20,000 and `archive_reason` 500 (see [Limits](#limits)). The result's `updated` lists the fields you sent (`parent_id` for `parent`, `project_id` for a move, `labels` for label changes, and `archived_at` for a toggle), never a value the server set on its own, such as the review time. `expected` holds what you last read of the fields the call changes, keyed as `get_task` reads them, with `parent_id` for `parent` and `project_id` for a move. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 | `delete_task` | Move a task to Deleted items with its comments, attachments, links, labels and follows; its subtasks become top-level tasks, the active ones at once and the archived ones a moment later, and their followers hear of it moments later; its inbox messages are deleted. A person can restore it in the app for 30 days, and no tool restores. A restore does not bring the subtasks back under it. Answers `{deleted: true, key}` |
 | `set_task_link` | Add (`linked: true`) or remove (`linked: false`) the link between `ref` and `other`, with `kind` `blocks`, `blocked_by` or `relates` as seen from `ref`. Two tasks share at most one link. It needs read access to both tasks and User or Lead access to the project of either, the app's rule. Adding the link that exists, or removing one that does not, changes nothing; `changed` in the result says whether the call did. A different link between the same tasks is refused with `these tasks are already linked`. A task is an end of at most 100 links, and a new link to a full task is refused naming it, such as `QN-9 already has 100 links, the most a task can have. Remove one of its links first.`. `get_task` lists the first links, and `list_task_related` the rest |
@@ -1874,7 +1890,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `list_inbox` | One page of your inbox as `{next_cursor, items}`, one item per active task you can read, latest activity first, with `unread_only`, `include_snoozed`, `limit` (50 by default, at most 200), `cursor` and `offset` (refused unless 0) |
 | `update_inbox` | `read`, `unread`, `remove` or `snooze` your items about `tasks`, or with `all: true` mark every item read or remove every read item. `snooze` takes `until` |
 | `set_following` | Follow a task (`following: true`) or stop following it. It changes only your own following; in the app's Followers list, the lead of the task's project, or an organization admin who can see the task, adds or removes other followers |
-| `update_user` | Set a user's `plannable_hours`. Allowed for an **organization admin**, or a **leader of a team that person belongs to**. Nobody else may, your own account included. An agent is never an organization admin (0100/0102) and never leads a team (only people do), so a leaked agent key cannot rewrite the organization's capacity plan. The database decides (0094), so a refusal here is the same refusal the app gives; the value is a **whole number of hours**, 1 to 168, and the schema turns a fraction away (0095). It applies to **people only**. An agent has no plannable week and cannot be given one (0103, "an agent has no plannable week, because its capacity is unbounded"), refused by the tool and by the RPC underneath. Qivo checks a team leader against at most 256 of the person's teams in one request, so a leader setting the hours of a person in more teams is refused with "Qivo could not finish checking this person's teams in one request. Ask an organization admin to change these hours." `expected` holds the `plannable_hours` you last read. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
+| `update_user` | Set a user's `plannable_hours`. Allowed for an **organization admin**, or a **leader of a team that person belongs to**. Nobody else may, your own account included. An agent is never an organization admin (0100/0102) and never leads a team (only people do), so a leaked agent key cannot rewrite the organization's capacity plan. The database decides (0094), so a refusal here is the same refusal the app gives; the value is a **whole number of hours**, 1 to 168, and the schema turns a fraction away (0095). It applies to **people only**. A personal agent is not a valid target. An organization agent is refused with "an agent has no plannable week, because its capacity is unbounded". Qivo checks a team leader against at most 256 of the person's teams in one request, so a leader setting the hours of a person in more teams is refused with "Qivo could not finish checking this person's teams in one request. Ask an organization admin to change these hours." `expected` holds the `plannable_hours` you last read. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
 
 ### Tool annotations
 
@@ -2067,10 +2083,11 @@ at https://qivo.io/app.
   name, address, calendar, attachment limit, default planning hours and who
   can create projects, and exporting its data.
 - Billing, subscriptions and payment details.
-- Inviting people, adding agents, changing a user's name, email, role or
+- Inviting people, adding organization agents, changing a user's name, email, role or
   **Can create projects**, making a user Inactive and removing a user.
   Plannable weekly hours are the exception (`PATCH /v1/users/{id}`,
   `update_user`).
+- Creating, renaming or retiring personal agents.
 - Creating, revoking or deleting agent keys, and revoking credentials on
   **API access**.
 - A person's own name, picture, appearance, inbox retention and other
@@ -2081,7 +2098,8 @@ at https://qivo.io/app.
 
 ### Who am I
 
-`get_me` takes no arguments and answers four objects:
+`get_me` takes no arguments and returns the following four objects, plus
+`personal_agents` when applicable.
 
 ```json
 {
@@ -2103,6 +2121,14 @@ at https://qivo.io/app.
 }
 ```
 
+- `user.id` and `user.name` identify the credential's own profile. For a
+  personal agent, `user.personal_owner_id` and `user.personal_owner_name`
+  identify the human owner.
+- A person with active personal agents and those agents also get a
+  top-level `personal_agents` array of `{id, name}` pairs for all of that
+  person's active agents. This includes the caller if it is one of them.
+  Otherwise the field is absent. Use the IDs for mentions and, as the
+  person, for [delegation](#personal-agent-delegation).
 - `organization.week_start` is the **Workdays start on** setting, `0`
   (Sunday) through `6` (Saturday), the first day of every planning week.
   `week_one_rule` is **Week 1 of the year** (`first4day`, `jan1` or
@@ -2114,8 +2140,9 @@ at https://qivo.io/app.
 - `project_creators` is the **Who can create new projects?** setting
   (`admins`, `users`, the default, or `selected`). `can_create_projects` says
   whether this user may create a top-level project under it, by the same
-  rule as the app's **New project** button. A Standard user agent counts as
-  a standard user, and a Viewer agent never may.
+  rule as the app's **New project** button. An organization agent with the
+  Standard user role counts as a standard user. Viewer agents and personal
+  agents always get `false`.
 - `billing.read_only` is `true` while organization billing pauses editing,
   and while the organization is read-only before its deletion. `reason` is
   then the sentence writing tools are refused with, which names the deletion
@@ -2312,6 +2339,9 @@ only for its list, organization, caller and project, on MCP and REST alike,
 so a cursor of `get_project` or of `GET /v1/projects/{ref}/access/users`
 continues here. Pages are not a snapshot.
 
+`list_users`, `list_project_users` and `list_team_members` exclude personal
+agents. Use [`get_me`](#who-am-i) for your active agents.
+
 `list_project_users` answers one page of a project's users, `{next_cursor,
 users}`, the cursor first, in name order, ignoring case and accents, then
 by id, at most `limit` (50 by default, 1 to 200), paged as above. Who is
@@ -2368,15 +2398,16 @@ characters. Shorten it.`
 
 **Creating.** `create_project` without `parent` makes a top-level project,
 which follows the organization's **Who can create new projects?** setting
-(`get_me` reports it as `can_create_projects`). A Standard user agent counts
-as a standard user for it, including the **Can create projects** box under
-`selected`, and a Viewer agent never creates projects. With `parent` it makes
+(`get_me` reports it as `can_create_projects`). An organization agent with
+the Standard user role counts as a standard user, including the **Can create
+projects** box under `selected`. Viewer agents and personal agents cannot
+create projects or sub-projects. With `parent` the tool makes
 a sub-project, which needs managing that parent, as its lead or an
 organization admin (`requires lead access to this project` for someone who
 only reads it); a parent you neither read nor manage answers `parent project
 "<ref>" not found (or not visible to you)`. Qivo
 picks the number, the key (from the name) and the position. `lead_id`
-defaults to you, and only a person may name someone else. An agent always
+defaults to you, and only a person may name someone else. An organization agent always
 leads what it creates, and naming another lead gets `only people can change
 who has access, not agents`. An agent that leads projects cannot be made a
 Viewer until an organization admin hands them over, so setting it to
@@ -2623,6 +2654,28 @@ person who is an organization admin or a leader of the team; an agent gets
 `leader` with `member: false`, and `on_held_tasks` with `member: true`, are
 refused. Every membership change writes the app's activity row, signed `via
 MCP`.
+
+### Personal agent delegation
+
+Only the human owner can set `assignee_id` or `reviewer_id` in
+`create_task` or `update_task` to an active agent's UUID from
+`get_me`'s `personal_agents`. The person must be eligible for that role.
+Selecting their own human ID or `me` takes the role back. A personal agent
+cannot select itself with `me` or assign a personal agent by UUID. Omit
+unchanged roles on `update_task`.
+
+`get_task` and `list_tasks` show the delegated agent's ID and name in
+that role to the owner and their personal agents. Everyone else sees
+the person, as do all callers after retirement. `owner_id` follows the
+visible reviewer while In Review with one and the visible assignee
+otherwise. When updating a role, send the UUID you read in `expected`.
+The human keeps the workload.
+
+On active and archived lists, `assignee_id`, `owner_id` and assignee-name
+search match those visible values. With a personal agent key,
+`owner_id: "me"` finds work handed to that agent. With the human's token
+or OAuth connection it finds the person's own work, excluding roles
+delegated to their agents.
 
 ### Task results
 
@@ -3195,6 +3248,11 @@ rows the task window's **All** filter shows beside the comments
 ]
 ```
 
+For a personal agent, `actor_id` and `actor_name` identify the agent.
+The optional `actor_personal_owner_id` and `actor_personal_owner_name`
+identify its human owner for every task reader, including after retirement
+while both profiles exist.
+
 You receive the rows the task window's **All** filter shows you. Every
 user, an organization admin as anyone, does not receive a row that names a
 project they cannot access, such as where the task was before a move, or
@@ -3251,8 +3309,9 @@ at a time:
   remaining hours and is not archived. Its remaining hours spread evenly from
   the week of its `remaining_set_at`, or its start week if later, through its
   end week.
-- Compare `hours` with `plannable_hours`. An agent's is `null`, because
-  agents have no weekly limit.
+- Compare `hours` with `plannable_hours`. An organization agent's is `null`
+  because it has no weekly limit. Work delegated to a personal agent uses
+  the human owner's capacity.
 - Organization admins and Standard users also receive the hours of projects
   they cannot see, in `hours` and `hidden_hours`, without naming the task or
   project, and `hidden` is `counted`. `hidden_hours` is the part of `hours`
@@ -3268,7 +3327,7 @@ at a time:
   of a page alone, does not fit in one call. Never read `unavailable` as free
   time. With `project` a person can be unavailable because of open work
   outside it.
-- `people` lists every active user and agent, any inactive one with hours
+- `people` lists every active person and organization agent, any inactive one with hours
   in the window, and any inactive one whose hours are `unavailable`, in name
   order, ignoring case and accents, then by id.
 - A page holds at most `limit` people, 50 by default and 1 to 200. Pass
@@ -3286,6 +3345,10 @@ at a time:
   you page. Without it a page asked for after the week turns in UTC refuses
   the cursor. Pages are not a snapshot, so a person added or renamed while
   you page lands where their name puts them.
+- The paged list omits personal agents. A person and their agents can look
+  up any of their active agents directly with `person`. For a personal
+  agent, `person: "me"` identifies the agent and shows no separate
+  workload. Use `user.personal_owner_id` from `get_me` for the person's hours.
 - `person` (a user id from `list_users`, or `me` for the user you act as)
   answers that person alone with
   `next_cursor` `null`, also when they are inactive and have no hours. It
@@ -3313,6 +3376,13 @@ an empty list means there are no earlier comments. A `limit` that is not a
 whole number from 1 to 50 is refused with `limit must be a whole number of
 comments from 1 to 50.`, and a `before` that is not the id of a comment on
 this task with `before must be the id of a comment on this task`.
+
+If a personal agent wrote a comment, `author_id` and `author_name` identify
+the agent. The optional `author_personal_owner_id` and
+`author_personal_owner_name` identify its owner. A personal agent edit adds
+`edited_by_personal_owner_id` and `edited_by_personal_owner_name`. All task
+readers see this attribution, including after retirement while both
+profiles exist. `add_comment` returns only `id`, `task` and `created_at`.
 
 `update_comment` and `delete_comment` take the comment's `id` from
 `list_comments`. As in the app, the comment's author may edit or delete it,
@@ -3370,6 +3440,7 @@ their inbox. Qivo also makes you follow a task when you are assigned or
 handed it, mentioned on it or comment on it. You can change only your own
 follow; in the app's Followers list, the lead of the task's project, or an
 organization admin who can see the task, adds or removes other followers.
+Follower lists omit other people's personal agents.
 Following a task that has 100 followers or more, when you do not follow it
 yet, is refused with `this task has 100 followers or more. Following it, and
 adding a follower, work only while it has fewer than 100.`, and a comment or
@@ -3380,7 +3451,12 @@ A comment or description can mention at most 100 distinct people. A tool
 call whose text mentions more is refused with `a text can mention at most
 100 people. Remove some mentions and save again.` and saves nothing.
 
-`list_inbox` answers your inbox as the app's **Inbox** shows it, one page at
+`list_inbox` reads only the caller's Inbox. A personal agent receives
+delegated assignments and review hand-offs in its own Inbox, available
+only through REST and MCP. Reading or clearing it leaves its owner's Inbox
+unchanged. A mention or assignment does not start the agent.
+
+`list_inbox` answers one page at
 a time, the cursor first, one item per task, latest activity first. A page
 with one item:
 
@@ -3429,7 +3505,9 @@ messages about its tasks, and restoring it from Deleted items does not
 bring them back. `messages` holds every message of the item, oldest first,
 `kind` is `mention`, `comment` or `change`, `detail` is the line the app
 shows, and `actor_name` is the name of the person or agent of your
-organization who caused it, or `null`. `latest_at` is the newest message's
+organization who caused it, or `null`. When a personal agent sends the
+message, `actor_personal_owner_id` and `actor_personal_owner_name` identify
+its human owner. `latest_at` is the newest message's
 time, or the end of a snooze when that is later, and orders the list,
 newest first. Items with the same `latest_at` come in descending order of
 their task's `id`. Snoozed items are left out unless `include_snoozed` is
@@ -3543,7 +3621,8 @@ The nightly cleanup removes read messages after your retention period, which
 a person sets in the app. An agent has no settings page, so its read
 messages are removed after 7 days. Unread messages are never removed by it.
 
-Only an active Standard user agent receives inbox messages. A Viewer agent
+Personal agents need an eligible owner to receive messages. Of the
+organization agents, only active Standard users receive them. A Viewer agent
 and an Inactive one cannot mark messages read or remove them, so Qivo sends
 them no messages and does not make them followers, whether by a mention, a
 comment, an assignment or a project lead. Messages they already hold stay. A
@@ -3563,19 +3642,23 @@ For an import, resolve the destination project first, page
 `list_project_users` for that project until its `next_cursor` is `null`,
 and map source identities only to IDs returned by that tool. Then pass the mapped ID as `reporter_id` to
 `create_task`. A source name, email address, or external-system user ID is
-never accepted in a Qivo user field. Omit `reporter_id` to use the importing
-credential's user when there is no suitable mapping; an explicit `null` is
-refused. The same project-visibility rule applies to `assignee_id`, with the
+never accepted in a Qivo user field. Omitting `reporter_id` uses the
+credential's user, or the human owner if a personal agent creates the task.
+A personal agent cannot be the reporter. An explicit `null` is
+refused. Apart from [personal agent delegation](#personal-agent-delegation),
+the same project-visibility rule applies to `assignee_id`, with the
 additional requirement that its roster row says `assignable: true`: active
 with effective User or Lead access, including inherited team/parent
 access and the organization Viewer ceiling. Existing assignments survive a
 permission downgrade, a switched-off account and updates that omit
-`assignee_id`. Sending the task's current `assignee_id` again is not a change
-and passes even when that person is no longer eligible, as in the app,
+`assignee_id`. Resubmitting the current person or organization agent
+passes even when that user is no longer eligible, as in the app,
 unless the same call moves the task, which checks that person against the
-destination. Any other non-null `assignee_id` requires current eligibility.
-`reviewer_id` follows the same rule: only a row with `assignable: true` may be
-a reviewer, and `null` clears it. The refusal sentences are the assignee's,
+destination. Only the human owner can take delegated work back by
+selecting their own ID. Another caller resubmitting that person's ID
+keeps the delegation. Any new assignee must be eligible.
+`reviewer_id` follows the same rule, including delegation, and `null`
+clears it. The refusal sentences are the assignee's,
 except that the one about project access ends `to review work`. A reviewer may be
 the same user as the assignee. `assignee_id` and `reviewer_id` also take
 `me`, the user the credential acts as, under the same rules; `reporter_id`
@@ -3713,17 +3796,25 @@ Outside code, `C\+\+` and `C\++` both display as `C++`, and `\<` displays
 a literal `<`. Use inline code for paths such as `C:\Users\<name>\AppData`
 to keep every backslash visible.
 
-Mentions (0074/0075/0114): description and comment markdown may carry the
-app's mention form — `@[Display Name](user:<profile uuid>)` (uuids from
-`list_users`; the label may not contain square brackets, and mention
-syntax inside code spans or fenced blocks renders literally and does not
-notify). A mention delivers an inbox message to that user when they can
-see the task, and any task change or comment messages everyone
-**following** that task —
-attributed to **you**, the credential's user, exactly like the same edit in
-the app (never to yourself). Since 0114 that is the whole rule: followers,
-not "the assignee", who simply follows by having been assigned. Being
-@mentioned or leaving a comment makes you follow as well, so commenting through
+**Mentions (0074/0075/0114).** Use `@[Display Name](user:<profile uuid>)`
+in a description or comment to notify someone who can see the task. The
+label cannot contain square brackets. Plain `@Name` and mentions inside
+code spans or fenced blocks are only text.
+
+Only the owner and their personal agents can direct mentions to those
+agents. One can ask another to check a task with `add_comment`. Use the
+task's `ref` and Finch's actual `id` from `personal_agents` in `get_me`.
+
+```json
+{"ref":"QN-42","body":"@[Finch](user:f62e279a-4342-46c8-a0cc-c89aa5b62a6d) Please check the totals."}
+```
+
+A personal agent can mention its owner using `user.personal_owner_id`.
+The owner gets that mention even though Qivo skips routine follower
+updates from their own agents. Other followers still receive updates. The caller never
+gets a message for its own action.
+
+Being @mentioned or leaving a comment makes you follow as well, so commenting through
 `add_comment` starts sending you that task's news. Whoever a task passes to
 starts following it too: the reviewer when the task enters `review` with a
 reviewer set (or a reviewer is set while it is there), who reads `Ready for

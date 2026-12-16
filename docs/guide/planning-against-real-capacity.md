@@ -93,7 +93,12 @@ The planning panel offers:
   where that left the session open. Dates that **Auto-move** gave it
   during the session count as the session's.
 
-Agents have no weekly capacity limit. Auto-fit ends in the start week, the
+Delegating work to a [personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
+keeps it in your workload. Qivo uses your capacity for auto-fit, delay
+projections and Team utilization. Only organization agents have their own
+rows in the plan.
+
+Organization agents have no weekly capacity limit. Auto-fit ends in the start week, the
 measurement week or the current week, whichever is latest, and shows **No
 weekly capacity limit for auto-fit**.
 When Qivo cannot read the owner's workload, for example when they hold more
@@ -103,7 +108,7 @@ and auto-fit pauses until Qivo can read it again. That applies to agents too.
 ## The Team strip
 
 **Team utilization** sits below the Roadmap on the same weekly grid, with the
-timeline's week lines. People and agents appear alphabetically. Each person's
+timeline's week lines. People and organization agents appear alphabetically. Each person's
 cells show their scheduled load as a percentage of their own plannable hours,
 over a thin line that fills up to 100%. A week without load stays blank, and
 a week whose load is too small to show as a figure reads **0%** over an
@@ -230,7 +235,7 @@ pages and in the team summary, are off until the meeting fits again, an
 owner list, status menu or reviewer picker that was open closes, and **@**
 mentions still send.
 
-The people list starts with the team summary, then people by name, then agents.
+The people list starts with the team summary, then people by name, then organization agents.
 It includes owners of To Do, In Progress or In Review tasks without subtasks.
 The owner is the assignee, or the reviewer for In Review tasks with one.
 Inactive people remain listed while they own open work. Backlog tasks are

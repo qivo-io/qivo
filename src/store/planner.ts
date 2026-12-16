@@ -6241,6 +6241,8 @@ const UNPAUSED_WRITES = new Set([
   'projectNav:setFavorite',
   'oauthConnections:getContext',
   'oauthConnections:revoke',
+  'personalAgents:retire',
+  'personalAgents:revokeKey',
   'tokens:revokeAgentKey',
   'tokens:deleteAgentKey',
   'tokens:revokeMcpToken',
@@ -9142,6 +9144,57 @@ export type NewTaskInit = Pick<NewIssueInput, 'project' | 'status'>
    updated_at, done_at, remaining_set_at, review_at, status_at, archived_at
    have no slot in the validator either). */
 type IssueWirePatch = FunctionArgs<typeof api.issues.update>['patch']
+
+const TASK_ROLES = ['assignee', 'reviewer'] as const
+
+function personalChoiceOwner(org: string, id: string | null | undefined) {
+  if (!id) return undefined
+  const cached = profileCache.look(id, org)
+  const person =
+    cached.state === 'face' ? cached.face : cached.state === 'name' ? cached.name : null
+  return person?.personal_owner_id === profileIn(org) ? person.personal_owner_id : undefined
+}
+
+function shownField(shown: Record<string, unknown>, key: keyof IssueWirePatch) {
+  if (key === 'assignee_id') return shown.assignee_agent_id ?? shown.assignee_id
+  if (key === 'reviewer_id') return shown.reviewer_agent_id ?? shown.reviewer_id
+  return shown[key]
+}
+
+function taskOver(
+  row: { id: string; org_id: string },
+  wire: IssueWirePatch,
+  seen: UpdateOptions['seen'],
+  fromWindow: boolean,
+) {
+  const fields = Object.keys(wire)
+  const shown: Record<string, unknown> = { ...row, ...seen }
+  for (const role of TASK_ROLES) {
+    const key = `${role}_id` as const
+    const agent = `${role}_agent_id` as const
+    if (key in wire && shown[key] === profileIn(row.org_id) && (fromWindow || agent in shown))
+      fields.push(agent)
+  }
+  return overOf('issues', row, fields, seen)
+}
+
+function taskPaint(org: string, wire: IssueWirePatch, group: boolean) {
+  const fields = { ...wire }
+  if (group) delete fields.status
+  const delegates: Pick<Row<'issues'>, 'assignee_agent_id' | 'reviewer_agent_id'> = {}
+  for (const role of TASK_ROLES) {
+    const key = `${role}_id` as const
+    if (!(key in fields)) continue
+    const id = fields[key]
+    const owner = personalChoiceOwner(org, id)
+    if (owner) fields[key] = owner
+    delegates[`${role}_agent_id`] = owner && id ? id : undefined
+  }
+  const detail = { ...fields, ...delegates }
+  delete fields.description
+  return { detail, view: fields }
+}
+
 /* `patch` as the wire patch, or null when its `parent` names a task that
    parentUuidOf cannot resolve, which the caller refuses with
    PARENT_UNKNOWN rather than sending a detach. `parentRow` is the row a
@@ -9305,24 +9358,22 @@ function updateViewTask(id: string, patch: IssuePatch, opts: UpdateOptions): Pro
   if (!wire) return Promise.resolve(false)
   const shown: Record<string, unknown> = { ...row, ...opts.seen }
   for (const key of Object.keys(wire) as (keyof typeof wire)[])
-    if ((wire[key] ?? null) === (shown[key] ?? null)) delete wire[key]
+    if ((wire[key] ?? null) === (shownField(shown, key) ?? null)) delete wire[key]
   if (!Object.keys(wire).length) return Promise.resolve(true)
-  const paintDb = { ...wire }
-  // a group's status is dormant (updateIssue)
-  if (it.isGroup) delete paintDb.status
+  const paint = taskPaint(row.org_id, wire, it.isGroup)
   const at = new Date().toISOString()
   const uuid = it.uuid
   const hours = reviewHoursOfWrite()
   const view: View = {
     view: viewPaint([uuid], () => {
-      for (const copy of viewRows.edit(uuid)) stampTaskPatch(copy, paintDb, at, hours)
+      for (const copy of viewRows.edit(uuid)) stampTaskPatch(copy, paint.view, at, hours)
     }),
     // the window's own answer of the task, while a window shows it
     detail: {
       task: uuid,
       paint: () => {
         const shown = detailRows.task
-        if (shown?.task.id === uuid) stampTaskPatch(shown.task, paintDb, at, hours)
+        if (shown?.task.id === uuid) stampTaskPatch(shown.task, paint.detail, at, hours)
       },
     },
   }
@@ -9336,7 +9387,7 @@ function sendViewTaskPatch(
   opts: UpdateOptions,
 ): Promise<boolean> {
   const uuid = row.id
-  const over = overOf('issues', row, Object.keys(wire), opts.seen)
+  const over = taskOver(row, wire, opts.seen, false)
   const planningOnly = Object.keys(wire).every((key) => ['start_week', 'end_week'].includes(key))
   return (
     (planningOnly &&
@@ -9890,7 +9941,7 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
   // a field sent with the value the person saw stays unsent
   for (const key of Object.keys(wire) as (keyof typeof wire)[]) {
     const value = wire[key]
-    const shown = seenRow[key]
+    const shown = shownField(seenRow, key)
     const same =
       key === 'title'
         ? String(value ?? '').trim() === String(shown ?? '').trim()
@@ -9900,11 +9951,7 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
     if (same) delete wire[key]
   }
   if (!Object.keys(wire).length) return Promise.resolve(true)
-  const paintDb = { ...wire }
-  if (group) delete paintDb.status
-  // a view's row sends no text
-  const viewDb = { ...paintDb }
-  delete viewDb.description
+  const { detail: paintDb, view: viewDb } = taskPaint(a.org, wire, group)
   const parentChange = 'parent_id' in paintDb
   const newParent = paintDb.parent_id ?? null
   const at = new Date().toISOString()
@@ -9931,7 +9978,7 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
   const target = opts.draftImages ? 'none' : view
   return send(api.issues.update, { org_id: a.org, id: uuid, patch: wire }, target, {
     keep: opts.draftImages ? () => view : undefined,
-    over: overOf('issues', row, Object.keys(wire), opts.seen),
+    over: taskOver(row, wire, opts.seen, true),
     keepDraft: opts.keepDraft,
     keepUnsaved: opts.keepUnsaved,
     about: { task: uuid },
@@ -12816,6 +12863,7 @@ export const PLANNER = {
     emit('health')
   },
   refusePausedEdit,
+  refusalSentence,
   retrySnapshot,
 
   /* Groups retain a dormant workflow status; only their leaf work completes. */
@@ -12896,6 +12944,8 @@ export const PLANNER = {
     // review time (createIssueCore); the paint mirrors it
     const reviewStart = (it.status || 'backlog') === 'review' && !hasRemaining
     const reporterId = profileIn(orgRow.id) || undefined
+    const assigneeOwner = personalChoiceOwner(orgRow.id, it.assignee)
+    const reviewerOwner = personalChoiceOwner(orgRow.id, it.reviewer)
     const row: Row<'issues'> = {
       id: uuid,
       project_id: it.project,
@@ -12906,8 +12956,10 @@ export const PLANNER = {
       description: trimMarkdown(it.description || ''),
       status: it.status || 'backlog',
       priority: it.priority || 'low',
-      assignee_id: it.assignee || undefined,
-      reviewer_id: it.reviewer || undefined,
+      assignee_id: assigneeOwner || it.assignee || undefined,
+      reviewer_id: reviewerOwner || it.reviewer || undefined,
+      ...(assigneeOwner && it.assignee && { assignee_agent_id: it.assignee }),
+      ...(reviewerOwner && it.reviewer && { reviewer_agent_id: it.reviewer }),
       reporter_id: reporterId,
       created_by: profileIn(orgRow.id) || undefined,
       parent_id: parentId,
@@ -12976,8 +13028,8 @@ export const PLANNER = {
         description: row.description,
         status: row.status,
         priority: row.priority,
-        assignee_id: row.assignee_id ?? null,
-        reviewer_id: row.reviewer_id ?? null,
+        assignee_id: it.assignee || null,
+        reviewer_id: it.reviewer || null,
         parent_id: row.parent_id ?? null,
         start_week: row.start_week ?? null,
         end_week: row.end_week ?? null,
@@ -15726,6 +15778,33 @@ export const PLANNER = {
       return errData(e).code === 'not_found'
     }
   },
+
+  personalAgents: () => convex.query(api.personalAgents.list, { org_id: HOME_ORG }),
+  createPersonalAgent: (name: string) =>
+    sendAwaited(api.personalAgents.create, { org_id: HOME_ORG, name }, 'none'),
+  renamePersonalAgent: (agent_id: string, name: string) =>
+    sendAwaited(api.personalAgents.rename, { org_id: HOME_ORG, agent_id, name }, 'none'),
+  retirePersonalAgent: (agent_id: string) =>
+    sendAwaited(api.personalAgents.retire, { org_id: HOME_ORG, agent_id }, 'none'),
+  createPersonalAgentKey: withUpdateBlock(async (agent_id: string, name: string) => {
+    const org_id = HOME_ORG
+    const { id, secret, hash } = await mintCredential('qva')
+    await sendAwaited(
+      api.personalAgents.createKey,
+      {
+        org_id,
+        agent_id,
+        id,
+        name,
+        key_hash: hash,
+        key_prefix: `${secret.slice(0, 7)}...${secret.slice(-5)}`,
+      },
+      'none',
+    )
+    return secret
+  }),
+  revokePersonalAgentKey: (agent_id: string, id: string) =>
+    sendAwaited(api.personalAgents.revokeKey, { org_id: HOME_ORG, agent_id, id }, 'none'),
 
   /* ---- personal MCP tokens (Settings → Your preferences) ----
      Read a batch at a time on demand, as the connected apps are. The owner

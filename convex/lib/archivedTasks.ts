@@ -37,6 +37,7 @@ import { countsAsSubtask } from './liveTasks'
 import { taskOwnerId } from './review'
 import { allWordsMatcher, searchPieces, type TaskSearchFields, taskSearchText } from './search'
 import { issueKey, STATUS_NAMES } from './taskRefs'
+import { taskFields } from './workspaceParts'
 
 /** A task that has been archived. */
 export type ArchivedTask = Doc<'issues'> & { archived_at: string }
@@ -521,11 +522,13 @@ export async function matchingLabels(
   return out
 }
 
-/** The organization's roster, people and agents alike, for list rows. */
+/** The organization's public roster for task lists. */
 export const rosterOf = (ctx: QueryCtx, orgId: string): Promise<Doc<'profiles'>[]> =>
   ctx.db
     .query('profiles')
-    .withIndex('by_org', (q) => q.eq('org_id', orgId))
+    .withIndex('by_org_public_name', (q) =>
+      q.eq('org_id', orgId).eq('personal_owner_id', undefined),
+    )
     .collect()
 
 /** Profile uuid to name over a roster, for list rows and search. */
@@ -844,13 +847,10 @@ type RowRoom = { rows: number }
  * it. */
 const counted = (room: RowRoom): boolean => --room.rows >= 0
 
-/** An archived task as the Archived tasks page shows it: its stored fields
- * without the description, the parent or server-owned marks, and whether it
- * is a group. */
-export type ArchivedPageRow = Omit<
-  Doc<'issues'>,
-  '_id' | '_creationTime' | 'description' | 'parent_id' | 'relations_marked'
-> & { archived_at: string; is_group: boolean }
+export type ArchivedPageRow = ReturnType<typeof taskFields> & {
+  archived_at: string
+  is_group: boolean
+}
 
 /** An archived task as the app's Archived tasks page lists it: its row
  * (ArchivedPageRow) with where it lives, who owns it and whether the caller
@@ -1209,15 +1209,7 @@ async function listRow(
 
 /* `task` as the Archived tasks page shows it (ArchivedPageRow). */
 async function pageRow(task: ArchivedTask, facts: TaskFacts): Promise<ArchivedPageRow> {
-  const {
-    _id,
-    _creationTime,
-    description: _description,
-    parent_id: _parent,
-    relations_marked: _marks,
-    ...row
-  } = task
-  return { ...row, is_group: await facts.isGroup() }
+  return { ...taskFields(task), archived_at: task.archived_at, is_group: await facts.isGroup() }
 }
 
 /**

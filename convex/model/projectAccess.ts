@@ -49,6 +49,7 @@ import { logActivity, signedDetail } from './activity'
 import { assertExpected, exact, type Fields, oneOf } from './expected'
 import { assertAssigneeRule, hasSubtasks, holderKey, updateIssueCore } from './issues'
 import { newNotifyPreload } from './messages'
+import { organizationSeats } from './people'
 import { deleteGrant, deleteShare, grantBatch, insertGrant, insertShare } from './projectNav'
 import { assertGrantee, assertTeamGrantee } from './projects'
 
@@ -516,11 +517,8 @@ export async function peopleOf(
   }
   const people = new Map<string, Doc<'profiles'>>()
   if (members.size === 0) return people
-  const profiles = ctx.db
-    .query('profiles')
-    .withIndex('by_org', (q) => q.eq('org_id', subject.team.org_id))
   let read = 0
-  for await (const profile of profiles) {
+  for await (const profile of organizationSeats(ctx, subject.team.org_id)) {
     if (++read % ROW_GUARD_ROWS === 0) await assertRoom(ctx)
     if (members.has(profile.id)) people.set(profile.id, profile)
   }

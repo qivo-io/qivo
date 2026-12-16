@@ -33,6 +33,18 @@ import {
 } from './expected'
 import { isLabelColor } from './labels'
 
+export async function organizationSeat(ctx: QueryCtx, id: string): Promise<Doc<'profiles'> | null> {
+  const profile = await byId(ctx, 'profiles', id)
+  return profile?.personal_owner_id === undefined ? profile : null
+}
+
+export const organizationSeats = (ctx: QueryCtx, orgId: string) =>
+  ctx.db
+    .query('profiles')
+    .withIndex('by_org_public_name', (q) =>
+      q.eq('org_id', orgId).eq('personal_owner_id', undefined),
+    )
+
 export const normalizeEmail = (raw: string | null | undefined): string | undefined => {
   const e = (raw ?? '').trim().toLowerCase()
   return e === '' ? undefined : e

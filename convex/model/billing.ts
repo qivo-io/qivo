@@ -235,7 +235,7 @@ export async function billingDetailsOf(ctx: QueryCtx, orgId: string): Promise<Bi
  * plan before enrollment, else none), the seats they are sized by and the API
  * calls they include. The Billing and API access pages both use it, so their
  * allowances agree. A subscription's billed seats decide both figures, so
- * it counts the billable users (getBillableUsers, a walk of every profile)
+ * it counts the billable users (getBillableUsers, a walk of the public roster)
  * only without them: before enrollment, and while a subscription has
  * billed no seat yet. */
 export async function usageAllowance(

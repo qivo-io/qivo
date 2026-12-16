@@ -244,6 +244,8 @@ const issuesTable = defineTable({
   // same rule as the assignee (same org, active, never a viewer, Edit+);
   // owns the task while it is In Review (lib/review.ts)
   reviewer_id: v.optional(v.string()),
+  assignee_agent_id: v.optional(v.string()),
+  reviewer_agent_id: v.optional(v.string()),
   // no self-parent, same org, one level of subtasks (lib/limits.ts)
   parent_id: v.optional(v.string()),
   // (start absent) = (end absent), start <= end; dormant while the task has
@@ -1531,6 +1533,7 @@ export default defineSchema({
 
   profiles: defineTable({
     id: v.string(),
+    personal_owner_id: v.optional(v.string()),
     auth_user_id: v.optional(v.string()), // Better Auth user id; absent = unclaimed seat
     org_id: v.string(),
     email: v.optional(v.string()), // lowercase; (kind='agent') = (email absent) (0104)
@@ -1574,6 +1577,9 @@ export default defineSchema({
     // the organization's people in name order, all of them or one role
     .index('by_org_name', ['org_id', 'name_key', 'id'])
     .index('by_org_role_name', ['org_id', 'org_role', 'name_key', 'id'])
+    .index('by_personal_owner', ['personal_owner_id', 'active'])
+    .index('by_org_public_name', ['org_id', 'personal_owner_id', 'name_key', 'id'])
+    .index('by_org_public_role_name', ['org_id', 'personal_owner_id', 'org_role', 'name_key', 'id'])
     .index('by_auth', ['auth_user_id'])
     .index('by_role_active_kind_auth', ['org_role', 'active', 'kind', 'auth_user_id'])
     .index('by_email_active_auth', ['email', 'active', 'auth_user_id'])
@@ -1590,6 +1596,7 @@ export default defineSchema({
   // give it to a new seat. It has no org_id, because a removal also finishes
   // after its organization is deleted.
   profile_removals: defineTable({
+    personal_agents_org_id: v.optional(v.string()),
     profile_id: v.string(),
     removed_at: v.string(),
     phase: vRemovalPhase,
@@ -3041,6 +3048,7 @@ export default defineSchema({
    * credentialsKeyed). */
   agent_keys: defineTable({
     id: v.string(),
+    personal_owner_id: v.optional(v.string()),
     profile_id: v.string(), // always a kind='agent' profile
     org_id: v.optional(v.string()), // the agent's
     name: v.string(),
@@ -3057,6 +3065,8 @@ export default defineSchema({
     .index('by_uuid', ['id'])
     .index('by_profile', ['profile_id'])
     .index('by_hash', ['key_hash'])
+    .index('by_profile_revoked', ['profile_id', 'revoked_at'])
+    .index('by_personal_owner_name', ['personal_owner_id', 'name_key', 'id'])
     .index('by_created_by', ['created_by']) // removeProfile's SET NULL
     // API access: the organization's keys, or one agent's, in name order
     .index('by_org_name', ['org_id', 'name_key', 'id'])

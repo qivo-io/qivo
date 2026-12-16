@@ -6,6 +6,7 @@ import { byId } from '../lib/db'
 import { isDemoDeployment } from '../lib/demo'
 import { LIMITS } from '../lib/limits'
 import { nameKey } from '../lib/nameKey'
+import { personalOwner } from '../lib/personalAgents'
 
 export const MACHINE_WINDOW_MS = 60_000
 export const MACHINE_PROFILE_LIMIT = LIMITS.requestRate.max
@@ -438,9 +439,15 @@ export async function consumeMachineRequest(
   return true
 }
 
+/** The prefix keeps a personal key's account recognizable as a person
+ * even after the profile and key are gone. */
+export const usageCredentialId = (credential: string, personal: boolean) =>
+  personal ? `personal:${credential}` : credential
+
 /** One accepted authenticated HTTP request, including malformed/routing
- * refusals. All credentials belonging to a profile share the request limit;
- * per-key usage counts in the bucket `usagePeriod` picks. Every active
+ * refusals. All credentials of a seat, including its personal agents' keys,
+ * share the request limit and the account row.
+ * Per-key usage counts in the bucket `usagePeriod` picks. Every active
  * profile's call that passes the limit is counted, with or without a
  * subscription or plan.
  *
@@ -461,8 +468,11 @@ export async function recordApiCall(
   args: { profile_id: string; credential_id: string; credential_name: string },
 ): Promise<boolean> {
   if (isDemoDeployment()) return true
-  const profile = await byId(ctx, 'profiles', args.profile_id)
-  if (!profile?.active) return true // Dispatch retains the established 401 race refusal.
+  const caller = await byId(ctx, 'profiles', args.profile_id)
+  if (!caller?.active) return true // Dispatch retains the established 401 race refusal.
+  const personal = caller.personal_owner_id !== undefined
+  const profile = personal ? await personalOwner(ctx, caller) : caller
+  if (!profile) return true
   const now = Date.now()
   if (!(await consumeMachineRequest(ctx, `profile:${profile.id}`, MACHINE_PROFILE_LIMIT, now)))
     return false
@@ -472,7 +482,7 @@ export async function recordApiCall(
   const key: UsageRowKey = {
     org_id: profile.org_id,
     profile_id: profile.id,
-    credential_id: args.credential_id,
+    credential_id: usageCredentialId(args.credential_id, personal),
     period_start: period,
   }
   const usage = await ctx.db

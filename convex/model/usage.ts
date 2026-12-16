@@ -420,7 +420,8 @@ const SESSIONS_READ = 50
 const seatHeld = (p: Doc<'profiles'>, span: Span) =>
   p.active && (p.accepted_at ?? p.created_at) < span.to
 
-/** One page of profiles: guests and agents among the active ones, the
+/** One page of profiles: active guests and organization agents, the
+ * owners of active and retired personal agents for attributing activity,
  * bytes of their pictures, the ones signed in during the month, and the
  * ones whose login holds more sessions than the page read, with where to
  * read on (`unsure`). */
@@ -433,12 +434,17 @@ export async function profilesPage(ctx: QueryCtx, orgId: string, span: Span, cur
   let agents = 0
   let avatar_bytes = 0
   const active: string[] = []
+  const personal: { id: string; owner: string }[] = []
   const unsure: { id: string; auth_user_id: string; cursor: string }[] = []
   for (const p of page.page) {
-    if (p.active && p.org_role === 'guest') guests += 1
-    if (p.active && p.kind === 'agent') agents += 1
     if (p.avatar_storage_id !== undefined)
       avatar_bytes += (await ctx.db.system.get(p.avatar_storage_id))?.size ?? 0
+    if (p.personal_owner_id !== undefined) {
+      personal.push({ id: p.id, owner: p.personal_owner_id })
+      continue
+    }
+    if (p.active && p.org_role === 'guest') guests += 1
+    if (p.active && p.kind === 'agent') agents += 1
     const login = p.auth_user_id
     if (login === undefined || !seatHeld(p, span)) continue
     if (await keptSignIn(ctx, login, span)) {
@@ -449,7 +455,7 @@ export async function profilesPage(ctx: QueryCtx, orgId: string, span: Span, cur
     if (first.used) active.push(p.id)
     else if (first.next !== null) unsure.push({ id: p.id, auth_user_id: login, cursor: first.next })
   }
-  return { guests, agents, avatar_bytes, active, unsure, next: nextOf(page) }
+  return { guests, agents, avatar_bytes, active, personal, unsure, next: nextOf(page) }
 }
 
 /** One page of the month's activity rows, with the changes per actor. */

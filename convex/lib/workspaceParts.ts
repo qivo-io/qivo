@@ -19,6 +19,7 @@ import { shownAvatarColor } from '../model/people'
 import { accessUnchecked, OWN_READS } from './access'
 import { orgCreateFor, seatlessState } from './billingAccess'
 import { byId } from './db'
+import { taskDelegate } from './taskDelegation'
 
 type AppRow<T extends TableNames> = Omit<Doc<T>, '_id' | '_creationTime'>
 
@@ -78,12 +79,26 @@ export type TaskRow = Omit<AppRow<'issues'>, 'relations_marked' | 'parent_id'> &
   has_subtasks?: boolean
 }
 
-/** The fields of task `task` that every app row of it carries: its stored
- * fields without the server-owned ones, its parent and its text, which each
- * read adds as its rules allow (TaskRow, lib/taskWindow.ts ShortRow). */
 export function taskFields(task: Doc<'issues'>) {
-  const { parent_id: _parent, relations_marked: _marks, description: _stored, ...row } = rowOf(task)
+  const {
+    parent_id: _parent,
+    relations_marked: _marks,
+    description: _stored,
+    assignee_agent_id: _assigneeAgent,
+    reviewer_agent_id: _reviewerAgent,
+    ...row
+  } = rowOf(task)
   return row
+}
+
+export async function appDelegates(ctx: QueryCtx, me: Doc<'profiles'>, task: Doc<'issues'>) {
+  const fields: Pick<Doc<'issues'>, 'assignee_agent_id' | 'reviewer_agent_id'> = {}
+  for (const role of ['assignee', 'reviewer'] as const) {
+    if (task[`${role}_id`] !== me.id || task[`${role}_agent_id`] === undefined) continue
+    const agent = await taskDelegate(ctx, task, role)
+    if (agent !== null) fields[`${role}_agent_id`] = agent.id
+  }
+  return fields
 }
 
 // --- root -------------------------------------------------------------------

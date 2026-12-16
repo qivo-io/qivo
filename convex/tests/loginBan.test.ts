@@ -1,11 +1,3 @@
-/* A platform ban on a login (Better Auth `banned`, set by adminAuth.banUser)
- * stops that person's personal tokens exactly like a deactivated account. REST
- * and MCP refuse them with the deactivated sentences, nothing is stamped or
- * metered, and the webhook subscriptions they own receive no events and fail
- * their queued deliveries. A ban stops counting once its banExpires has
- * passed, lifting it restores everything, and agent keys, which belong to no
- * login, carry on. A login Better Auth no longer has stops its tokens the
- * same way. OAuth's ban checks are in tests/oauth.test.ts. */
 /// <reference types="vite/client" />
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -303,7 +295,7 @@ describe('a banned login’s personal tokens', () => {
 })
 
 describe('a platform ban', () => {
-  it('leaves agent keys working, including those the banned person created', async () => {
+  it('leaves organization agent keys working, including those the banned person created', async () => {
     const x = await fixture()
     await x.setBan(true)
     expect((await rest(x.t, x.token)).status).toBe(401)

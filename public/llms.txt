@@ -6,7 +6,7 @@ The website is https://qivo.io; the signed-in planner is at https://qivo.io/app.
 
 Task numbers are permanent within an organization. Credentials identify one user in one organization and do not grant access to every project. A credential either can make changes or can only read. A Viewer agent's key, an OAuth approval without write access and a personal token without change access can only read, and Qivo refuses their changes before looking up the task or project. A person chooses a personal token's access and optional expiry when creating it, and an expired token is refused like a revoked one. Call `get_me` (MCP) or `GET /v1/me` (REST) when you need the user id, the organization's calendar settings or whether the credential can make changes. Your own tasks need no call first, because `list_tasks` takes `"me"` as `assignee_id` or `owner_id`, and REST takes `assignee=me` or `owner=me`.
 
-When a person connects their assistant, OAuth is the preferred way to connect to `https://api.qivo.io/mcp`: add the remote MCP server in the assistant and complete Qivo's browser sign-in and approval. Personal tokens are a fallback for clients without compatible OAuth support and also work with the REST API, acting as their person; agent keys serve automation with its own identity.
+To act as a person, prefer OAuth for `https://api.qivo.io/mcp` and complete Qivo's browser sign-in and approval. Personal tokens also act as the person and work with MCP and REST. A `qva_` key acts as a named agent with its own Inbox. A personal agent uses its owner's current project access and leaves the workload with that person. An organization agent has its own access and workload.
 
 Task changes can arrive without polling through REST webhooks or the draft MCP Events extension. A receiving integration must host a public HTTPS callback. REST subscriptions default to no expiry; MCP subscriptions default to seven days. Both accept `ttlMs: null` for no expiry. Continued delivery failures across seven days disable subscriptions. Read the [task event workflow](https://qivo.io/skill.md#receive-task-events) for registration, status checks and recovery. An ordinary MCP tool connection does not automatically receive events.
 
@@ -15,7 +15,8 @@ Use the operating guide to choose between MCP, REST and the browser. Authenticat
 ## Start here
 
 - [Qivo operating skill](https://qivo.io/skill.md): Find, create, assign, update, move, link and label tasks. Attach files, read task history, check workload, follow tasks and work through the inbox. Manage projects, access, milestones and teams. Includes advice on choosing an interface and verifying changes, plus defaults and examples for presenting tasks in chat.
-- [Authentication and connection](https://qivo.io/auth.md): Connect a person's assistant using OAuth (preferred), use a personal token as a compatibility fallback or for REST as that person, or use an administrator-created agent key for automation.
+- [Authentication and connection](https://qivo.io/auth.md): OAuth, personal tokens and both kinds of agent keys.
+- [Personal agents](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents): Setup, delegation, mentions and retirement.
 - [Microsoft sign-in and administrator approval](https://qivo.io/docs/microsoft-sign-in-and-administrator-approval/): Help Microsoft 365 and Entra organizations approve Qivo using its admin consent link when sign-in says "Need admin approval". Microsoft approval is separate from Qivo membership, project access and assistant connection approval.
 - [Qivo in one minute](https://qivo.io/docs/qivo-in-one-minute/): Understand the product and its main views.
 - [How work is organized](https://qivo.io/docs/how-work-is-organized/): Organizations, teams, projects, sub-projects, tasks and groups.
@@ -31,7 +32,7 @@ Use the operating guide to choose between MCP, REST and the browser. Authenticat
 
 - [The Board](https://qivo.io/docs/the-board/): Task status, filtering and project layouts.
 - [The Roadmap](https://qivo.io/docs/the-roadmap/): Schedule work, inspect dependencies and manage milestones.
-- [Planning against real capacity](https://qivo.io/docs/planning-against-real-capacity/): Plan people's work across projects; agents have no weekly capacity limit.
+- [Planning against real capacity](https://qivo.io/docs/planning-against-real-capacity/): People's work across projects and organization agents with no weekly capacity limit.
 - [Projected delay](https://qivo.io/docs/will-it-be-ready-in-time-the-delay-status/): Interpret whether work is expected to finish within its planned window.
 
 ## Optional

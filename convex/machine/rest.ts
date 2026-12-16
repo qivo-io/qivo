@@ -61,7 +61,6 @@ import {
   CALLER_GONE,
   type Caller,
   type Catalogue,
-  commentNames,
   commentOut,
   credentialVia,
   destinationOf,
@@ -73,6 +72,7 @@ import {
   listCommentsCore,
   loadCatalogue,
   type MeJson,
+  machineActors,
   meCore,
   type ProjectUsersPageJson,
   projectUserPage,
@@ -89,6 +89,7 @@ import {
   UUID,
   userJson,
   userPage,
+  visibleUser,
 } from '../lib/core'
 import {
   type CredentialAccess,
@@ -347,9 +348,8 @@ function assertEffectiveWeekPair(f: Record<string, unknown>, current?: Doc<'issu
  * null clears. User references are lowercased before the by_uuid lookup
  * (stored uuids are lowercase; the SQL uuid type compared case-insensitively).
  * The shared model guards enforce that a selected user is eligible for work on
- * the project; only the last refusal sentence names the role. On PATCH,
- * `current` is the task. Resending its current assignee or reviewer is no
- * change and is not checked again, as in the app. */
+ * the project. Resending the stored holder skips the eligibility check,
+ * even when a person takes back a role from their own agent. */
 async function applyPerson(
   ctx: QueryCtx,
   me: Caller,
@@ -370,8 +370,8 @@ async function applyPerson(
   }
   const id = value.toLowerCase()
   const role = field === 'reviewer_id' ? 'reviewer' : 'assignee'
-  if (current === undefined) await assertAssignable(ctx, project, id, role)
-  else await assertAssignableChange(ctx, project, current[field], id, role)
+  if (current === undefined) await assertAssignable(ctx, project, id, role, me)
+  else await assertAssignableChange(ctx, project, current[field], id, role, me)
   f[field] = id
 }
 
@@ -578,14 +578,12 @@ export const listUsers = internalQuery({
   },
 })
 
-/* GET /v1/users/{id}: one profile of the caller's organization by its id,
- * in any case, read directly (machine/projects.ts orgProfile). An unknown
- * id, another organization's and text that is no uuid answer the same 404. */
+/* GET /v1/users/{id} includes personal agents the caller can address. */
 export const getUser = internalQuery({
   args: { callerId: v.string(), access: vCredentialAccess, ref: v.string() },
   handler: async (ctx, a): Promise<RestUserJson> => {
     const me = await asMachineCaller(ctx, a.callerId, a.access)
-    const one = await orgProfile(ctx, me, a.ref)
+    const one = await visibleUser(ctx, me, a.ref)
     if (one === null) throw notFound('user not found')
     return userJson(one)
   },
@@ -977,7 +975,7 @@ export const deleteIssue = internalMutation({
 /* GET /v1/tasks/{ref}/comments?limit=&before= answers the newest comments
  * of the discussion thread, or those before the comment `before` names,
  * oldest first (lib/core.ts listCommentsCore), naming their authors and
- * editors from their own profiles (commentNames). */
+ * editors from their own profiles (machineActors). */
 export const listComments = internalQuery({
   args: {
     callerId: v.string(),
@@ -994,10 +992,8 @@ export const listComments = internalQuery({
       limit: pageLimit(LIMITS.listComments, a.limit),
       before: a.before,
     })
-    const names = await commentNames(ctx, me, rows)
-    return (await Promise.all(
-      rows.map((c) => commentOut(ctx, c, { surface: 'rest', names })),
-    )) as RestCommentJson[]
+    const actor = machineActors(ctx, me)
+    return await Promise.all(rows.map((c) => commentOut(c, 'rest', actor)))
   },
 })
 
@@ -1024,7 +1020,7 @@ export const addComment = internalMutation({
     if (trimmed === '') throw badRequest('comment body must not be blank')
     const now = new Date().toISOString()
     const comment = await postComment(ctx, { issue, author: me, body: trimmed, now })
-    return (await commentOut(ctx, comment, { surface: 'rest' })) as RestCommentJson
+    return await commentOut(comment, 'rest', machineActors(ctx, me))
   },
 })
 

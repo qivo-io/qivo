@@ -66,7 +66,9 @@ that week on.
 The owner is the assignee, or the reviewer while the task is In Review with
 one. Without an owner, remaining hours or positive weekly capacity, the
 projection uses the planned end, or the current week if that end has passed.
-Agents have no weekly capacity limit, so every ask fits. An agent's task
+Work delegated to a personal agent uses the person's capacity.
+Organization agents have no weekly capacity limit, so every ask fits.
+An organization agent's task
 with remaining hours is projected to finish at its planned end, and
 competing workload does not extend it. Without a plan, or while paused, it
 is projected to finish in the current week, or at its planned start if that

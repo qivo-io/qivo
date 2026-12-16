@@ -16,7 +16,7 @@
  * usage rows in rank order (billing_usage by_org_period_rank, or
  * by_org_period_profile_rank for one person), then the credentials without
  * calls, read from the three credential tables in name order (by_org_name,
- * or by_profile_name for one person) and merged (lib/namedPages.ts
+ * or by_profile_name and by_personal_owner_name for one person) and merged (lib/namedPages.ts
  * mergeNamed). Both streams read only what follows the page's cursor, so the
  * page costs the same however long the list. The page fails closed while
  * internal/credentialKeysBackfill or internal/usageRanksBackfill has rows
@@ -67,6 +67,7 @@ import {
 } from './lib/namedPages'
 import { nameKey } from './lib/nameKey'
 import { connectionCollected } from './lib/oauth'
+import { activeAgent, isPersonalAgentOwner } from './lib/personalAgents'
 import { allWordsMatcher } from './lib/search'
 import { logActivity } from './model/activity'
 import { usageAllowance } from './model/billing'
@@ -77,6 +78,7 @@ import {
   periodCalls,
   type UsageKeyRange,
   type UsagePeriod,
+  usageCredentialId,
   usageKeyRange,
   usageKeyRanges,
   usagePeriod,
@@ -217,9 +219,7 @@ export type ApiAccessPeople =
 /* The person a credential of a gone or foreign profile is listed under. */
 const REMOVED_USER = 'Removed user'
 
-/* Usage rows name their credential as `<table>:<uuid>` (machine/auth.ts
- * touchCredential, billingMetering.ts oauthCall). */
-const CREDENTIAL_ID = /^(agent_keys|mcp_tokens|oauth_connections):(.+)$/
+const CREDENTIAL_ID = /^(?:personal:)?(agent_keys|mcp_tokens|oauth_connections):(.+)$/
 const parseCredentialId = (value: string): { table: CredentialTable; id: string } | null => {
   const match = CREDENTIAL_ID.exec(value)
   return match ? { table: match[1] as CredentialTable, id: match[2] } : null
@@ -335,7 +335,7 @@ async function pastAllowance(
  * (model/billingUsage.ts periodCalls), never from summing usage rows. The
  * current period's allowance follows the subscription's billed seats, or
  * counts billable users without them (model/billing.ts usageAllowance),
- * which reads every profile, at most 1,000 at the design size. */
+ * which reads the public roster, at most 1,000 at the design size. */
 export const summary = orgQuery({
   args: { period: v.optional(v.string()) },
   handler: async (ctx, args): Promise<ApiAccessSummary> => {
@@ -437,6 +437,12 @@ async function pageReady(
         .withIndex('by_profile_name', (q) => q.eq('profile_id', person).eq('name_key', undefined))
         .first(),
       ctx.db
+        .query('agent_keys')
+        .withIndex('by_personal_owner_name', (q) =>
+          q.eq('personal_owner_id', person).eq('name_key', undefined),
+        )
+        .first(),
+      ctx.db
         .query('mcp_tokens')
         .withIndex('by_profile_name', (q) => q.eq('profile_id', person).eq('name_key', undefined))
         .first(),
@@ -458,15 +464,15 @@ async function pageReady(
  * an agent. Null when neither. */
 async function personOf(ctx: QueryCtx, orgId: string, id: string): Promise<ApiAccessPerson | null> {
   const profile = await byId(ctx, 'profiles', id)
+  if (profile?.org_id === orgId && profile.personal_owner_id !== undefined) return null
   if (profile?.org_id === orgId)
     return { id, name: profile.name, agent: profile.kind === 'agent', removed: false }
   const used = await firstUsageOf(ctx, orgId, id)
   if (used === null) return null
-  // an agent's usage names only agent keys, a person's never does
   return {
     id,
     name: REMOVED_USER,
-    agent: parseCredentialId(used.credential_id)?.table === 'agent_keys',
+    agent: used.credential_id.startsWith('agent_keys:'),
     removed: true,
   }
 }
@@ -478,6 +484,15 @@ type CredentialDoc = Doc<'agent_keys'> | Doc<'mcp_tokens'> | Doc<'oauth_connecti
 /* The table a credential row belongs to, told by the field only it has. */
 const tableOf = (doc: CredentialDoc): CredentialTable =>
   'key_hash' in doc ? 'agent_keys' : 'token_hash' in doc ? 'mcp_tokens' : 'oauth_connections'
+
+const accountId = (doc: CredentialDoc) =>
+  'key_hash' in doc ? (doc.personal_owner_id ?? doc.profile_id) : doc.profile_id
+
+const usageCredential = (doc: CredentialDoc) =>
+  usageCredentialId(
+    `${tableOf(doc)}:${doc.id}`,
+    'key_hash' in doc && doc.personal_owner_id !== undefined,
+  )
 
 /* The profiles and OAuth clients one page reads, each once, counted by the
  * guard of the read that reads it first. */
@@ -511,24 +526,33 @@ function pageJoins(ctx: QueryCtx, orgId: string) {
 
 type PageJoins = ReturnType<typeof pageJoins>
 
+async function credentialProfile(
+  doc: CredentialDoc,
+  account: Doc<'profiles'>,
+  joins: PageJoins,
+  guard: ReadGuard,
+) {
+  if (account.personal_owner_id !== undefined || accountId(doc) !== account.id) return null
+  if ('client_id' in doc && !connectionCollected(doc)) return null
+  if (!('key_hash' in doc) || doc.personal_owner_id === undefined) return account
+  if (doc.org_id !== account.org_id || account.kind !== 'person') return null
+  const agent = await joins.member(doc.profile_id, guard)
+  return agent?.kind === 'agent' && agent.personal_owner_id === account.id ? agent : null
+}
+
 const stateOf = (
   row: { revoked_at?: string },
-  profile: Doc<'profiles'>,
+  active: boolean,
   expired = false,
 ): ApiCredentialState =>
-  row.revoked_at !== undefined
-    ? 'revoked'
-    : expired
-      ? 'expired'
-      : profile.active
-        ? 'active'
-        : 'inactive'
+  row.revoked_at !== undefined ? 'revoked' : expired ? 'expired' : active ? 'active' : 'inactive'
 
 /** The row of credential `doc` of `owner`, its owner in the organization,
  * with `calls`, as if its OAuth client exists (liveState checks that). */
 function credentialRow(
   doc: CredentialDoc,
   owner: Doc<'profiles'>,
+  profile: Doc<'profiles'>,
   calls: number,
   now: number,
 ): ApiCredential {
@@ -540,12 +564,17 @@ function credentialRow(
       ...shared,
       name: doc.name,
       prefix: doc.key_prefix,
-      access: credentialAccess({ table: 'agent_keys' }, owner),
+      access: credentialAccess({ table: 'agent_keys' }, profile),
       expires_at: null,
       last_used_at: doc.last_used_at ?? null,
       revoked_at: doc.revoked_at ?? null,
       revoked_by_admin: false,
-      state: stateOf(doc, owner),
+      state: stateOf(
+        doc,
+        profile.personal_owner_id === undefined
+          ? profile.active
+          : activeAgent(profile) && isPersonalAgentOwner(owner),
+      ),
     }
   if ('token_hash' in doc)
     return {
@@ -559,7 +588,7 @@ function credentialRow(
       last_used_at: doc.last_used_at ?? null,
       revoked_at: doc.revoked_at ?? null,
       revoked_by_admin: doc.revoked_by_admin === true,
-      state: stateOf(doc, owner, tokenExpired(doc, now)),
+      state: stateOf(doc, owner.active, tokenExpired(doc, now)),
     }
   return {
     table: 'oauth_connections',
@@ -572,7 +601,7 @@ function credentialRow(
     revoked_at: doc.revoked_at ?? null,
     revoked_by_admin: doc.revocation_reason === 'admin',
     // A connection its owner deleted shows only through its calls.
-    state: doc.revocation_reason === 'deleted' ? 'deleted' : stateOf(doc, owner),
+    state: doc.revocation_reason === 'deleted' ? 'deleted' : stateOf(doc, owner.active),
   }
 }
 
@@ -606,8 +635,7 @@ function goneRow(
     prefix: null,
     profile_id: usage.profile_id,
     person: owner?.name ?? REMOVED_USER,
-    // agent keys belong to agents only, so a gone profile's key still says so
-    agent: owner ? owner.kind === 'agent' : ref.table === 'agent_keys',
+    agent: owner ? owner.kind === 'agent' : usage.credential_id.startsWith('agent_keys:'),
     removed: owner === null,
     access: null,
     expires_at: null,
@@ -814,19 +842,15 @@ async function usagePart(
     if (ref === null || (ask.kind !== 'all' && ref.table !== ask.kind)) return null
     const owner = await joins.member(usage.profile_id, guard)
     const doc = owner === null ? null : await guard.lookup(() => byId(ctx, ref.table, ref.id))
-    // the calls belong to this row only when it is the same profile's, and
-    // a connection whose app collected its access rather than an
-    // unfinished authorization
-    const own =
-      owner !== null &&
-      doc !== null &&
-      doc.profile_id === usage.profile_id &&
-      !('client_id' in doc && !connectionCollected(doc))
-    if (!own) {
+    const profile =
+      owner && doc && usageCredential(doc) === usage.credential_id
+        ? await credentialProfile(doc, owner, joins, guard)
+        : null
+    if (!owner || !doc || !profile) {
       const gone = goneRow(usage, ref, owner)
       return passesState(ask, gone) && searched(ask, gone) ? gone : null
     }
-    const row = credentialRow(doc, owner, usage.calls, ask.now)
+    const row = credentialRow(doc, owner, profile, usage.calls, ask.now)
     if (!passesState(ask, row) || !searched(ask, row)) return null
     const live = await liveState(row, doc, joins, guard)
     return passesState(ask, live) ? live : null
@@ -858,13 +882,14 @@ async function usagePart(
 /* ------------------------------------------------ the zero-call stream */
 
 /** A place in the stream of credentials without calls: just after the row
- * with this name key and credential id `<table>:<uuid>`, the id usage rows
- * name it by. The three tables' rows thus have one order, name key first,
+ * with this name key and credential id `<table>:<uuid>`.
+ * The three tables' rows thus have one order, name key first,
  * and equal names keep a fixed order across pages. */
 type ZeroTie = readonly [credential: string]
 
 /** The credential table `table` in name order, the organization's rows
- * (by_org_name) or one person's (by_profile_name). After a position it reads
+ * (by_org_name) or one person's (by_profile_name and, for personal keys,
+ * by_personal_owner_name). After a position it reads
  * the rest of its name key past its credential id, then every greater key.
  * A connected app's client_name is shared by everyone who connected that
  * app, so the first range starts after the id rather than reading the whole
@@ -873,14 +898,28 @@ function credentialIndex(
   ctx: QueryCtx,
   table: CredentialTable,
   ask: PageAsk,
+  personalOwner?: string,
 ): NamedIndex<CredentialDoc, ZeroTie> {
   const person = ask.person
-  const scoped = () =>
-    person === undefined
+  const scoped = () => {
+    if (personalOwner !== undefined)
+      return ctx.db
+        .query('agent_keys')
+        .withIndex('by_personal_owner_name', (q) => q.eq('personal_owner_id', personalOwner))
+    return person === undefined
       ? ctx.db.query(table).withIndex('by_org_name', (q) => q.eq('org_id', ask.orgId))
       : ctx.db.query(table).withIndex('by_profile_name', (q) => q.eq('profile_id', person))
-  const named = (key: string, id: string | null) =>
-    person === undefined
+  }
+  const named = (key: string, id: string | null) => {
+    if (personalOwner !== undefined)
+      return ctx.db
+        .query('agent_keys')
+        .withIndex('by_personal_owner_name', (q) =>
+          id === null
+            ? q.eq('personal_owner_id', personalOwner).eq('name_key', key)
+            : q.eq('personal_owner_id', personalOwner).eq('name_key', key).gt('id', id),
+        )
+    return person === undefined
       ? ctx.db
           .query(table)
           .withIndex('by_org_name', (q) =>
@@ -895,14 +934,22 @@ function credentialIndex(
               ? q.eq('profile_id', person).eq('name_key', key)
               : q.eq('profile_id', person).eq('name_key', key).gt('id', id),
           )
-  const later = (key: string) =>
-    person === undefined
+  }
+  const later = (key: string) => {
+    if (personalOwner !== undefined)
+      return ctx.db
+        .query('agent_keys')
+        .withIndex('by_personal_owner_name', (q) =>
+          q.eq('personal_owner_id', personalOwner).gt('name_key', key),
+        )
+    return person === undefined
       ? ctx.db
           .query(table)
           .withIndex('by_org_name', (q) => q.eq('org_id', ask.orgId).gt('name_key', key))
       : ctx.db
           .query(table)
           .withIndex('by_profile_name', (q) => q.eq('profile_id', person).gt('name_key', key))
+  }
   const prefix = `${table}:`
   return {
     all: scoped,
@@ -1002,6 +1049,8 @@ async function zeroPart(
   const { joins } = walk
   const tables = ask.kind === 'all' ? CREDENTIAL_TABLES : [ask.kind]
   const indexes = tables.map((table) => credentialIndex(ctx, table, ask))
+  if (ask.person !== undefined && tables.includes('agent_keys'))
+    indexes.push(credentialIndex(ctx, 'agent_keys', ask, ask.person))
   // A past period stopped collecting calls at its end, the day after a
   // calendar month's last day. A credential created after that, with no
   // calls in it, did not exist then and is left out.
@@ -1027,16 +1076,17 @@ async function zeroPart(
       return null
     const created = 'client_id' in doc ? (doc.approved_at ?? doc.created_at) : doc.created_at
     if (Date.parse(created) >= closed) return null
-    const id = `${tableOf(doc)}:${doc.id}`
-    if (
-      (await guard.lookup(() => usageOf(ctx, ask.orgId, doc.profile_id, id, period.key))) !== null
-    )
+    const id = usageCredential(doc)
+    const account = accountId(doc)
+    if ((await guard.lookup(() => usageOf(ctx, ask.orgId, account, id, period.key))) !== null)
       return null
     // a candidate: what follows joins the credential's owner and client
     walk.candidates += 1
-    const owner = await joins.member(doc.profile_id, guard)
+    const owner = await joins.member(account, guard)
     if (owner === null) return null
-    const row = credentialRow(doc, owner, 0, ask.now)
+    const profile = await credentialProfile(doc, owner, joins, guard)
+    if (profile === null) return null
+    const row = credentialRow(doc, owner, profile, 0, ask.now)
     if (!passesState(ask, row) || !searched(ask, row)) return null
     const live = await liveState(row, doc, joins, guard)
     return passesState(ask, live) ? live : null
@@ -1327,6 +1377,17 @@ export const revoke = accessRemovalMutation({
     const row = await byId(ctx, table, id)
     const profile = row ? await byId(ctx, 'profiles', row.profile_id) : null
     if (!row || !profile || profile.org_id !== ctx.me.org_id) throw notFound('credential not found')
+    if ('key_hash' in row && row.personal_owner_id !== profile.personal_owner_id)
+      throw notFound('credential not found')
+    if (profile.personal_owner_id !== undefined) {
+      const owner = await byId(ctx, 'profiles', profile.personal_owner_id)
+      if (
+        row.org_id !== profile.org_id ||
+        owner?.org_id !== profile.org_id ||
+        owner.kind !== 'person'
+      )
+        throw notFound('credential not found')
+    }
     // an OAuth row whose app never collected its access is an unfinished
     // authorization, not a credential
     if ('client_id' in row && !connectionCollected(row)) throw notFound('credential not found')

@@ -318,7 +318,7 @@ describe('a field written from the window’s own answer', { timeout: 30_000 }, 
       [{ status: 'review' }, { status: 'review' }, { status: 'progress' }],
       [{ paused: true }, { paused: true }, { paused: false }],
       [{ priority: 'high' }, { priority: 'high' }, { priority: 'medium' }],
-      [{ assignee: EMIL }, { assignee_id: EMIL }, { assignee_id: MIRA }],
+      [{ assignee: EMIL }, { assignee_id: EMIL }, { assignee_id: MIRA, assignee_agent_id: null }],
       [{ reviewer: 'leo' }, { reviewer_id: 'leo' }, { reviewer_id: null }],
       [
         { start: week, end: week + 1 },
@@ -353,6 +353,41 @@ describe('a field written from the window’s own answer', { timeout: 30_000 }, 
     expect(card()?.priority).toBe('high')
     expect(card()?.assignee).toBe(EMIL)
     expect(sent('issues:update')).toHaveLength(cases.length)
+  })
+
+  it('switches personal reviewers without moving workload and rolls back a stale switch', async () => {
+    await load()
+    const row = far({ status: 'review', reviewer_id: MIRA })
+    await openBoard([viewRow(row)])
+    await openFar(okAnswer({ ...row, reviewer_agent_id: 'atlas' }))
+    P.takePeople(ORG, [
+      {
+        id: 'scout',
+        name: 'Scout',
+        kind: 'agent',
+        personal_owner_id: MIRA,
+        org_role: 'user',
+        active: true,
+        pending: false,
+      },
+    ])
+    const change = P.updateIssue(H, { reviewer: 'scout' })
+    expect(last('issues:update').args).toMatchObject({
+      patch: { reviewer_id: 'scout' },
+      expected: { reviewer_id: MIRA, reviewer_agent_id: 'atlas' },
+    })
+    expect(shown()).toMatchObject({ owner: MIRA, reviewer: MIRA, reviewerAgent: 'scout' })
+    expect(card()?.owner).toBe(MIRA)
+    last('issues:update').reject(conflict('reviewer_id'))
+    await expect(change).resolves.toBe(false)
+    expect(shown()).toMatchObject({ owner: MIRA, reviewer: MIRA, reviewerAgent: 'atlas' })
+    void P.updateIssue(H, { reviewer: null })
+    expect(last('issues:update').args).toMatchObject({
+      patch: { reviewer_id: null },
+      expected: { reviewer_id: MIRA, reviewer_agent_id: 'atlas' },
+    })
+    expect(shown().reviewer).toBeUndefined()
+    expect(shown().reviewerAgent).toBeUndefined()
   })
 
   it('sends the parent the window showed as expected.parent_id alone, saves Remove parent, and shows the parent again when the server refuses a stale one', async () => {

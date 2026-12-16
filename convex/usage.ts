@@ -28,8 +28,8 @@
  * The reads are in model/usage.ts. Each internal query is one transaction
  * over one bounded page, and an action strings them together, so no
  * transaction grows with an organization except the head, whose billable
- * seats come from getBillableUsers, the read Billing makes of every profile
- * of the organization in one transaction. A month's figures come from many
+ * seats come from getBillableUsers, the read Billing makes of the public
+ * roster in one transaction. A month's figures come from many
  * snapshots, so a write during a run may count in one figure and not yet in
  * another. Rows older than USAGE_RETENTION_DAYS are deleted monthly
  * (expire), and an organization's deletion takes its rows
@@ -299,8 +299,9 @@ export async function orgUsage(
     }
     return p
   }
+  const personalOwners = new Map<string, string>()
   const add = (list: PerPerson, field: 'changes' | 'comments') => {
-    for (const { id, n } of list) person(id)[field] += n
+    for (const { id, n } of list) person(personalOwners.get(id) ?? id)[field] += n
   }
   const counts: UsageCounts = {
     billable: top.billable,
@@ -326,6 +327,7 @@ export async function orgUsage(
       counts.agents += page.agents
       counts.avatar_bytes += page.avatar_bytes
       for (const id of page.active) person(id).signed_in = true
+      for (const { id, owner } of page.personal) personalOwners.set(id, owner)
       unsure.push(...page.unsure)
     },
   )
@@ -818,7 +820,7 @@ export const profileNames = internalQuery({
         .query('profiles')
         .withIndex('by_uuid', (q) => q.eq('id', id))
         .unique()
-      if (p?.org_id === org_id) out.push({ id, name: p.name })
+      if (p?.org_id === org_id && p.personal_owner_id === undefined) out.push({ id, name: p.name })
     }
     return out
   },

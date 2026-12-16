@@ -114,11 +114,10 @@ export const mintCredential = internalMutation({
       a.profile_id === undefined &&
       email === undefined
     ) {
-      // an agent has no email, so a caller without its profile id resolves
-      // it by name — a deliberate unindexed scan, acceptable in this
-      // deploy-key-gated test-only fn (the contract pass passes profile_id)
+      // Only this internal fixture lookup scans by name. Personal agents
+      // can share the organization's agent names.
       const agents = (await ctx.db.query('profiles').collect()).filter(
-        (p) => p.kind === 'agent' && p.name === a.agent_name,
+        (p) => p.kind === 'agent' && p.personal_owner_id === undefined && p.name === a.agent_name,
       )
       if (agents.length > 1) {
         throw badRequest(
@@ -127,7 +126,8 @@ export const mintCredential = internalMutation({
       }
       profile = agents[0] ?? null
     }
-    if (profile === null) throw notFound('profile not found')
+    if (profile === null || profile.personal_owner_id !== undefined)
+      throw notFound('profile not found')
     // insertUnique checks the pending form; a usable row may hold the plain one
     if ((await byStoredHash(ctx, a.kind, a.key_hash)) !== null) {
       throw badRequest(

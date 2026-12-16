@@ -48,15 +48,16 @@ can change it.
   create projects** turned on in **Organization → Users**
   ([Four ways to be a user](./administration-guard-rails-and-the-demo.md#four-ways-to-be-a-user)).
 
-An agent whose role is **Standard user** counts as a standard user, so it
+An organization agent whose role is **Standard user** counts as a standard user, so it
 can create projects through the REST API or MCP under **Standard users**, and
 under **Selected users** when its box is ticked. Viewers and guests never
-create projects, whatever the choice, and neither do **Viewer** agents.
+create projects, whatever the choice, and neither do **Viewer** agents or
+[personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents).
 Changing it leaves existing projects as they are, and project leads still
 create sub-projects under every choice
 ([Creating projects and sub-projects](./who-sees-what-the-access-model.md#creating-projects-and-sub-projects)).
 
-An agent leads every project it creates, and only a person can hand those
+An organization agent leads every project it creates, and only a person can hand those
 projects over. Until an organization admin does, the agent cannot be made a
 **Viewer**, so set it to **Inactive** to stop it at once
 ([Agent users](./administration-guard-rails-and-the-demo.md#agent-users)).
@@ -67,7 +68,7 @@ order. With more, it shows two names and counts the others exactly up to
 100, saying how many of them are agents, such as **Nora Berg, Leo Martins and
 37 more, including 2 agents, can create projects.** Past 100 it says **and
 more than 100 others**, naming agents when it saw some. Pending invitations
-and **Standard user** agents count, and an agent's name says so, such as
+and organization agents with the **Standard user** role count, and an agent's name says so, such as
 **Atlas (agent)**. Inactive users, viewers and guests do not. Right after
 you change the setting, the line says **Checking who can create projects…**
 until Qivo has counted under the new choice, and it says so when it cannot
@@ -90,7 +91,11 @@ The ZIP archive contains every project of the organization, also the ones you
 have not joined:
 
 - Projects and tasks, including archived work, comments and activity.
-- People and roles, including inactive people, agents and unclaimed seats.
+  When work is delegated to a personal agent, the task row names only the
+  person responsible for that role. Activity can name both the agent who
+  did the work and the agent chosen for an assignment or review.
+- People and roles, including inactive people, organization agents, personal
+  agents with their names and owners, and unclaimed seats.
 - Teams, access grants, labels, task relationships, milestones, organization
   settings, legacy billing metadata and agent-key metadata.
 - The organization's change history, including changes to the organization
@@ -230,7 +235,7 @@ the Team strip, auto-fit and delay projections. Enter a whole number from
 The **h/wk** field of the form that adds a person in **Organization → Users**
 shows the default until you change it, and the person starts on the hours it
 shows. An emptied field goes back to the default. **Add** stays off while
-the field holds anything but a whole number from 1 to 168. An agent has no
+the field holds anything but a whole number from 1 to 168. An organization agent has no
 weekly hours, so the form shows **no weekly limit** in their place.
 
 Set individual hours in the **h/wk** field in **Organization → Users** or a
@@ -252,7 +257,7 @@ stays off.
 A team's page shows its member count and lists 25 members at a time, with a
 search over the whole team and **Load more**. **Add member** lists 25 people
 at a time who can join the team, with a search and **Load more**. They are
-the organization's people, agents and Viewers who are not members yet,
+people and organization agents who are not members yet, Viewers included,
 switched-off and invited people included, and never guests. After 200
 members, or 500 people in **Add member**, the list asks you to search for the
 rest.
@@ -270,8 +275,9 @@ teams.
 
 Open **Settings → Organization → Teams → the team** to edit its name,
 membership, **Leader** checkboxes and planning hours. Organization admins and
-team leaders can manage the team. Only people can lead a team. An agent can be
-a member, but Qivo refuses to make it a leader. A team can have no leader, and
+team leaders can manage the team. Only people can lead a team. Organization
+agents can join teams. Personal agents use their owner's access to team
+projects without joining the team. A team can have no leader, and
 organization admins still manage it. Members receive access to projects shared
 with their team ([Project access](./who-sees-what-the-access-model.md)). Team leadership alone does not grant project authority.
 When you can share the team's projects and edit their tasks, removing a member

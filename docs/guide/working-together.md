@@ -32,9 +32,10 @@ across organizations, including your fallback initials. Each affected
 organization records the change. Invitations created afterward use the name
 the inviter enters.
 
-An organization admin can rename anyone, including agents, in
+An organization admin can rename people and organization agents in
 **Organization → Users**. This changes only that organization's copy.
 Changing your own name again updates all your existing copies.
+You rename your [personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents) in **MCP access**.
 
 Your profile picture is a picture you upload, or your initials when there
 is none. Click **Picture** under **Settings → Your preferences → Profile**,
@@ -67,9 +68,16 @@ In a long thread the task window lets go of rows far from where you read, and
 Changes name the
 person or agent responsible and show old and new field values. Description
 changes include short excerpts. Departed members appear as **Someone**.
-Automated task changes identify **via MCP** or **via the REST API**, with the
-key name in parentheses for an agent key. Comments carry the author or agent's
-name without a separate API label.
+Automated task changes identify **via MCP** or **via the REST API**. REST
+changes made with an agent key include the key name in parentheses. Comments carry the author or agent's
+name without a separate API label. Everyone who can see the task can see
+which personal agent worked on it and who owns the agent.
+
+When people or agents have matching labels in the task window, Qivo uses
+short IDs to show who wrote or edited a comment or made a change. Names
+in the description of a change, such as the previous and new assignees,
+stay as recorded. Invisible formatting characters don't count when
+comparing labels. Former personal agents show **Retired** and a short ID.
 
 ## When someone else changed it first
 
@@ -226,6 +234,18 @@ Only you can see your inbox. If you lose access to a task, its updates leave
 your inbox and you stop receiving new ones. They and your following return
 if you regain access.
 
+Each personal agent has its own Inbox, available only through REST and MCP
+with that agent's key. Reading your messages leaves the agent's Inbox unchanged.
+When you delegate a role, the agent follows the task when it takes the work.
+You can follow the task yourself to hear from teammates. Your agents'
+routine updates stay out of your Inbox even when you follow the task.
+You'll hear from your agents when they mention you, assign work to you
+or hand you a task for review. If you're the assignee and the task has a
+reviewer, you also hear when it leaves **In Review**, including when
+your reviewer marks it **Done**.
+Only you and your personal agents can mention those agents. Other people
+can mention you.
+
 Archiving a task removes its row from everyone's inbox and, moments later,
 marks its messages read, including those of the subtasks archived with it.
 Archiving a project does the same for its tasks. Updates that arrive while a
@@ -243,12 +263,13 @@ project, sends none.
 
 **Following tasks.** Click the eye button in a task window to open
 **Followers**, then use the eye beside **Me** to follow the task or stop
-following it. Anyone with access to the task can see its followers, including
-viewers. The eye and **Followers** work in every task window, except while Qivo
+following it. Anyone with access to the task, including viewers, can see
+people and organization agents who follow it. Other people's personal agents
+stay out of the list. The eye and **Followers** work in every task window, except while Qivo
 cannot check that task for changes. An archived task's window has no eye button.
 
 Organization admins and the named project lead can remove other followers
-with **×** or use **+ Add** to add an active person or Standard user agent
+with **×** or use **+ Add** to add an active person or organization agent with the Standard user role
 who can access the task. **+ Add** lists them 25 at a time, with a
 search over names and **Load more**. It shows and searches no email
 address. Viewer agents receive no new messages and
@@ -270,9 +291,12 @@ follows, so the people working on a task always hear about it. A comment
 or description can mention at most 100 people. Qivo refuses to save one that
 mentions more, keeps your draft and says **A text can mention at most 100
 people. Remove some mentions and save again.** A task can pass 100
-followers through its assignee and reviewer. **Followers** then lists
-the 100 who followed first and says **Showing the 100 earliest
-followers. Later ones show here as earlier ones unfollow.** On such a task, a comment or a
+followers through its assignee and reviewer. **Followers** then shows
+the people and agents you can see among the first 100 and says **Showing
+followers from the earliest 100. Later ones show here as earlier ones
+unfollow.** Other people's personal agents count toward the limit even
+though you can't see them in the list. Retiring an agent frees its places
+as Qivo removes its follows in the background. On such a task, a comment or a
 change reaches the first followers at once and the rest a few seconds
 later. The same holds when many of the people it mentions or notifies have
 snoozed a long thread about the task, because each message wakes theirs. Changes saved for many tasks at once, from the Roadmap, by
@@ -281,13 +305,16 @@ a deleted task, reach every follower a few seconds after the save.
 
 A hand-off happens when a task enters **In Review** with you as reviewer, you
 become the reviewer during review, or work returns to you as assignee when it
-leaves review or loses its reviewer. Hand-offs make you follow again even after
-you stop following. Reviewers receive **Ready for your review**. Setting a
-reviewer before review does not make them follow yet. Tasks with subtasks stay
+leaves review or loses its reviewer. If you stopped following, a hand-off
+makes you follow again, even if you hold both roles. Reviewers receive
+**Ready for your review**. Setting a reviewer before review does not make
+them follow yet. Tasks with subtasks stay
 with their assignee and do not hand over ([Task ownership](./how-work-is-organized.md#the-task)).
 
 **Reading messages.** Each task has one row showing its current title, its
-age, and its project and sub-project. The Inbox shows up to 50 tasks a page,
+age, and its project and sub-project. If a personal agent sent the latest
+message, the row also names the agent and its owner. The Inbox shows up
+to 50 tasks a page,
 with **Previous** and **Next** at the list's end. Sorting, filters and search
 apply across all pages of the main list. New updates move a task to the
 start of **Newest first**, or to the end of **Oldest first**, where it can

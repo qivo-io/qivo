@@ -207,6 +207,8 @@ describe('a task row', () => {
     priority: 'urgent',
     assignee_id: uuid(),
     reviewer_id: uuid(),
+    assignee_agent_id: uuid(),
+    reviewer_agent_id: uuid(),
     parent_id: uuid(),
     start_week: day,
     end_week: day,

@@ -69,6 +69,7 @@ import {
   findIssue,
   findProject,
   issueKey,
+  machineActors,
   RELATED_LIMITS,
   RELATED_NOUNS,
   relatedPage,
@@ -77,6 +78,7 @@ import {
   type TaskRefJson,
   type TaskRelatedList,
   UUID,
+  visibleUser,
 } from '../lib/core'
 import { byId } from '../lib/db'
 import { vCredentialAccess } from '../lib/enums'
@@ -610,6 +612,8 @@ type ActivityJson = {
   created_at: string
   actor_id: string | null
   actor_name: string | null
+  actor_personal_owner_id?: string
+  actor_personal_owner_name?: string
   verb: string
   detail: string | null
 }
@@ -632,19 +636,19 @@ async function activityOut(
   const anchor = before === undefined ? undefined : await historyAnchor(ctx, issue, before)
   const { rows, earlier } = await taskHistoryPage(ctx, me, issue, anchor)
   if (rows.length === 0 && earlier) throw rule(HISTORY_HIDDEN)
-  const names = new Map<string, string | null>()
+  const { databaseQueries, documentsRead } = await ctx.meta.getTransactionMetrics()
+  const profileReads = Math.min(databaseQueries.remaining, documentsRead.remaining)
+  const pairs = Math.max(1, Math.floor(profileReads / 2))
+  const actor = machineActors(ctx, me)
   const out: ActivityJson[] = []
-  for (const ev of rows) {
-    const actor = ev.actor_id
-    if (actor !== undefined && !names.has(actor)) {
-      names.set(actor, (await byId(ctx, 'profiles', actor))?.name ?? null)
-    }
-    const name = actor === undefined ? null : (names.get(actor) ?? null)
+  for (const ev of rows.slice(-pairs)) {
+    const { name, owner } = await actor(ev.actor_id)
     out.push({
       id: ev.id,
       created_at: ev.ts,
-      actor_id: name === null ? null : (actor ?? null),
+      actor_id: name === null ? null : (ev.actor_id ?? null),
       actor_name: name,
+      ...(owner && { actor_personal_owner_id: owner.id, actor_personal_owner_name: owner.name }),
       verb: ev.verb,
       detail: ev.detail ?? null,
     })
@@ -737,8 +741,8 @@ async function workloadPerson(
 ): Promise<Doc<'profiles'> | undefined> {
   if (ref === undefined || ref === '') return undefined
   const id = callerRef(ref, me.id)
-  const person = UUID.test(id) ? await byId(ctx, 'profiles', id.toLowerCase()) : null
-  if (person === null || person.org_id !== me.org_id) throw missing(ref)
+  const person = await visibleUser(ctx, me, id)
+  if (person === null) throw missing(ref)
   return person
 }
 
@@ -1024,7 +1028,7 @@ export const RECORD_TOOLS: McpTool[] = [
     def: {
       name: 'list_task_activity',
       title: 'List task activity',
-      description: `A task's newest history, oldest first: who changed what and when, as the app's Activity shows it. A page holds at most ${HISTORY_PAGE_MAX} rows. To read further back, pass the first row's \`id\` as \`before\`. An empty list means there is no earlier history. Comments are in list_comments.`,
+      description: `A task's newest history, oldest first: who changed what and when, as the app's Activity shows it. A personal agent's actions name the agent and its human owner. A page holds at most ${HISTORY_PAGE_MAX} rows. To read further back, pass the first row's \`id\` as \`before\`. An empty list means there is no earlier history. Comments are in list_comments.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -1052,7 +1056,7 @@ export const RECORD_TOOLS: McpTool[] = [
     def: {
       name: 'get_workload',
       title: 'Get workload',
-      description: `Each person's planned hours per week against their \`plannable_hours\`, from the week holding \`from_week\` (default this week) for \`weeks\` weeks (default ${WORKLOAD_WEEKS}), one page of people in name order. \`project\` limits it to one project. \`hours\` includes work in projects hidden from you; \`hidden_hours\` is that part, unnamed, and \`hidden\` says whether other people's hidden work is counted (\`counted\`) or only your own (\`own_only\`, for guests and Viewers). A person whose open work is too large to read in one call has \`status: "unavailable"\` and null hours, never zero. The answer is \`{next_cursor, week_starts, project, hidden, people}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` people (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listWorkload.max}), even none; pass \`from_week\` too while you page, or a new week can refuse the cursor. \`offset\` is refused unless 0. \`person\`, a user id from \`list_users\`, answers that one person alone, without paging.`,
+      description: `Each person's planned hours per week against their \`plannable_hours\`, from the week holding \`from_week\` (default this week) for \`weeks\` weeks (default ${WORKLOAD_WEEKS}), one page of people in name order. \`project\` limits it to one project. \`hours\` includes work in projects hidden from you; \`hidden_hours\` is that part, unnamed, and \`hidden\` says whether other people's hidden work is counted (\`counted\`) or only your own (\`own_only\`, for guests and Viewers). A person whose open work is too large to read in one call has \`status: "unavailable"\` and null hours, never zero. The answer is \`{next_cursor, week_starts, project, hidden, people}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` people (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listWorkload.max}), even none; pass \`from_week\` too while you page, or a new week can refuse the cursor. \`offset\` is refused unless 0. \`person\`, a user id from \`list_users\`, answers that one person alone, without paging. Delegated work counts toward the human owner. A personal agent can use \`user.personal_owner_id\` from \`get_me\` to read that workload.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',

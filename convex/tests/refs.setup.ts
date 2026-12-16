@@ -60,6 +60,7 @@ export const REF_EDGES: readonly RefEdge[] = [
   { table: 'team_counts', field: 'team_id', target: 'teams' },
   { table: 'team_counts', field: 'org_id', target: 'organizations' },
   { table: 'profiles', field: 'org_id', target: 'organizations' },
+  { table: 'profiles', field: 'personal_owner_id', target: 'profiles' },
   { table: 'projects', field: 'org_id', target: 'organizations' },
   { table: 'projects', field: 'team_id', target: 'teams' },
   { table: 'projects', field: 'parent_id', target: 'projects' },
@@ -80,6 +81,8 @@ export const REF_EDGES: readonly RefEdge[] = [
   { table: 'issues', field: 'org_id', target: 'organizations' },
   { table: 'issues', field: 'assignee_id', target: 'profiles' },
   { table: 'issues', field: 'reviewer_id', target: 'profiles' },
+  { table: 'issues', field: 'assignee_agent_id', target: 'profiles' },
+  { table: 'issues', field: 'reviewer_agent_id', target: 'profiles' },
   { table: 'issues', field: 'parent_id', target: 'issues' },
   { table: 'issues', field: 'created_by', target: 'profiles' },
   { table: 'issues', field: 'reporter_id', target: 'profiles' },
@@ -133,6 +136,7 @@ export const REF_EDGES: readonly RefEdge[] = [
   { table: 'inbox_state', field: 'profile_id', target: 'profiles' },
   { table: 'account_appearance', field: 'custom_image_id', target: 'custom_backgrounds' },
   { table: 'agent_keys', field: 'profile_id', target: 'profiles' },
+  { table: 'agent_keys', field: 'personal_owner_id', target: 'profiles' },
   { table: 'agent_keys', field: 'org_id', target: 'organizations' },
   { table: 'agent_keys', field: 'created_by', target: 'profiles' },
   { table: 'mcp_tokens', field: 'profile_id', target: 'profiles' },
@@ -231,6 +235,8 @@ export const EXCLUDED_REFS: ReadonlySet<string> = new Set([
   // the organization whose team counts still count the removed profile's
   // memberships left (model/teamCounts.ts), which may be deleted before them
   'profile_removals.counted_org_id',
+  // The retired agent sweep can finish after the organization is gone.
+  'profile_removals.personal_agents_org_id',
   // A pending removal names the label that is already gone, until its
   // background cleanup deletes the row (labelRemovals.ts).
   'label_removals.label_id',

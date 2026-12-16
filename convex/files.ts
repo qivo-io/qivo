@@ -104,7 +104,7 @@ import {
   restoreHoldEnd,
   restoreState,
 } from './model/fileHolds'
-import { assertProfileExpected } from './model/people'
+import { assertProfileExpected, organizationSeat } from './model/people'
 
 /* The byte-reference fence and the attach result live in the shared
  * attachment model (model/attachments.ts); other modules still import them
@@ -190,11 +190,11 @@ export const cancelAttachmentUpload = orgMutation({
 
 /* set_avatar's one sentence for absent AND invisible targets (0099:203, the
  * 0049 no-existence-oracle rule). authedMutation, not orgMutation: an admin
- * sets pictures for agents/unclaimed seats; the org resolves from the TARGET. */
+ * sets pictures for organization seats; the org resolves from the TARGET. */
 const AVATAR_RIGHT = 'only this person or an organization admin can change their picture'
 
 async function avatarTarget(ctx: AuthedCtx, profileId: string): Promise<Doc<'profiles'>> {
-  const target = await byId(ctx, 'profiles', profileId)
+  const target = await organizationSeat(ctx, profileId)
   if (target === null) throw forbidden(AVATAR_RIGHT)
   const me = ctx.myProfiles.get(target.org_id)
   const mine = me !== undefined && me.id === target.id

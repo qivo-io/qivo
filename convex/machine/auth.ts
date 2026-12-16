@@ -29,6 +29,8 @@ import {
   findAuthUser,
   liveCredentialRow,
   loginBanned,
+  personalOwnerAccess,
+  personalOwnerAllowsAccess,
   tokenExpired,
 } from '../lib/access'
 import { deletionBegun, removedWithOrg } from '../lib/billingAccess'
@@ -57,16 +59,10 @@ export const sha256hex = async (text: string): Promise<string> => {
  *   unknown     no row for the hash
  *   revoked     revoked_at set, or a personal token past its expires_at (an
  *               expired token answers exactly like a revoked one)
- *   wrong_kind  profile missing; agent leg: kind !== 'agent'; person leg:
- *               auth_user_id absent — a person's token is only good once the
- *               seat is actually claimed (an unclaimed profile has no login
- *               to impersonate)
- *   inactive    profile switched off — the profile IS the credential's state:
- *               a switched-off user needs no key revoked to go quiet. A
- *               person's token also answers inactive while a platform ban
- *               on the person's login is in force (lib/access.ts
- *               loginBanned), so lifting the ban restores it unchanged, and
- *               once Better Auth no longer has that login at all */
+ *   wrong_kind  missing profile, mismatched credential kind or unclaimed person
+ *   inactive    deactivated profile, ineligible personal agent owner or a
+ *               missing or banned login for the person or agent owner.
+ *               Lifting a ban restores access without issuing a new key. */
 export type AuthFail = 'missing' | 'unknown' | 'revoked' | 'inactive' | 'wrong_kind'
 
 export type MachineCredential = {
@@ -84,11 +80,9 @@ export type MachineCredential = {
   access: CredentialAccess
 }
 
-/* A credential that would still work but for its organization's deletion,
- * which has begun: the deletion already deleted it (removed_access), or its
- * profile is no longer active. Every surface refuses it with the deletion's
- * own sentence and status (lib/billingAccess.ts ORG_DELETING, 403), as it
- * refuses every other call into that organization, rather than with a 401. */
+/* During organization deletion, otherwise valid credentials keep the
+ * deletion's 403 even after their profiles are deactivated or the deletion
+ * removes the credential (removed_access). Independent refusals keep 401. */
 export type AuthResult =
   | { ok: true; cred: MachineCredential }
   | { ok: false; why: AuthFail; isAgent: boolean }
@@ -135,18 +129,22 @@ export const lookupCredential = internalQuery({
     }
     const profile = await byId(ctx, 'profiles', token.profile_id)
     const shapeOk =
-      profile !== null && (isAgent ? profile.kind === 'agent' : profile.auth_user_id !== undefined)
+      profile !== null &&
+      (isAgent
+        ? profile.kind === 'agent'
+        : profile.kind === 'person' &&
+          profile.personal_owner_id === undefined &&
+          profile.auth_user_id !== undefined)
     if (profile === null || !shapeOk) return { ok: false, why: 'wrong_kind', isAgent }
-    if (!profile.active) {
-      const deleting = await deletionBegun(ctx, profile.org_id)
-      return { ok: false, why: deleting ? 'org_deleting' : 'inactive', isAgent }
-    }
-    // A personal token acts as its person's login, so a platform ban stops
-    // it here, before touchCredential stamps or meters anything, and so does
-    // a login Better Auth no longer has, as for OAuth. This costs one Better
-    // Auth user read per personal token request, made last so refused tokens
-    // never pay it. Agent keys belong to no login, so a ban cannot reach
-    // them and they skip the read; the agent's active flag stops them.
+    const ownerAccess = agentKey && (await personalOwnerAccess(ctx, profile, nowMs, agentKey))
+    if (ownerAccess === 'denied') return { ok: false, why: 'inactive', isAgent }
+    const inactive = !profile.active || ownerAccess === 'deactivated'
+    if (
+      (inactive || profile.personal_owner_id !== undefined) &&
+      (await deletionBegun(ctx, profile.org_id))
+    )
+      return { ok: false, why: 'org_deleting', isAgent }
+    if (inactive) return { ok: false, why: 'inactive', isAgent }
     if (personal !== null && profile.auth_user_id !== undefined) {
       const user = await findAuthUser(ctx, profile.auth_user_id)
       if (user === null || loginBanned(user, nowMs)) return { ok: false, why: 'inactive', isAgent }
@@ -197,11 +195,9 @@ export async function goneWithDeletion(
   return again.ok === false && again.why === 'org_deleting'
 }
 
-/* PER-CALL stamp and usage accounting. A query cannot write, hence the
- * separate internalMutation. False means the profile's request rate is full;
- * the HTTP action returns 429 without dispatching or charging that request.
- * Null means the credential stopped being valid after lookup (revoked,
- * replaced or expired). */
+/** False means the shared request limit was reached. The HTTP action returns
+ * 429 without charging or dispatching. Null means the credential or its
+ * owner lost access between lookup and this mutation. */
 export const touchCredential = internalMutation({
   args: {
     table: v.union(v.literal('agent_keys'), v.literal('mcp_tokens')),
@@ -224,6 +220,14 @@ export const touchCredential = internalMutation({
       Date.parse(now),
     )
     if (row === null) return null
+    if ('key_hash' in row) {
+      const profile = await byId(ctx, 'profiles', profileId)
+      if (
+        profile?.kind !== 'agent' ||
+        !(await personalOwnerAllowsAccess(ctx, profile, Date.now(), row))
+      )
+        return null
+    }
     await ctx.db.patch(row._id, { last_used_at: now })
     return await recordApiCall(ctx, {
       profile_id: row.profile_id,

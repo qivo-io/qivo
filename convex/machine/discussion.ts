@@ -45,6 +45,7 @@ import {
   commentOut,
   findIssue,
   issueKey,
+  machineActors,
   machineShown,
   type RestCommentJson,
   type TaskRefJson,
@@ -133,6 +134,8 @@ type InboxMessageJson = {
   detail: string
   actor_id: string | null
   actor_name: string | null
+  actor_personal_owner_id?: string
+  actor_personal_owner_name?: string
   created_at: string
   read_at: string | null
 }
@@ -176,7 +179,7 @@ export const INBOX_NOT_READY =
 
 /* One inbox item as a machine row: the item's counts and every message the
  * caller holds about its task, oldest first, each actor named from the
- * caller's organization by id (InboxGroup nameOf, one profile read once a
+ * caller's organization by id (InboxGroup actorOf, one profile read once a
  * page). It reads the item's messages in one range, each counted by the
  * page's guard; the walk already read the task and the item. A row is read
  * whole once the walk starts it, so an item at the item cap, or one kept
@@ -199,16 +202,19 @@ async function inboxItemOf(
   }
   rows.sort((a, b) => (newerThan(a, b) ? 1 : newerThan(b, a) ? -1 : 0))
   const messages: InboxMessageJson[] = []
-  for (const m of rows)
+  for (const m of rows) {
+    const { name, owner } = await group.actorOf(m.actor_id)
     messages.push({
       id: m.id,
       kind: m.kind,
       detail: m.detail,
       actor_id: m.actor_id ?? null,
-      actor_name: await group.nameOf(m.actor_id),
+      actor_name: name,
+      ...(owner && { actor_personal_owner_id: owner.id, actor_personal_owner_name: owner.name }),
       created_at: m.created_at,
       read_at: m.read_at ?? null,
     })
+  }
   return {
     task: taskRefOf(group.task),
     unread_count: group.item.unread_count,
@@ -525,7 +531,7 @@ export const mcpUpdateComment = internalMutation({
       expected: a.expected,
       view: 'machine',
     })
-    const { id, ...out } = await commentOut(ctx, comment, { surface: 'mcp' })
+    const { id, ...out } = await commentOut(comment, 'mcp', machineActors(ctx, me))
     return toolText({ id, task: issueKey(found.issue.num), changed, ...out })
   },
 })
@@ -629,7 +635,7 @@ export const restUpdateComment = internalMutation({
       expected,
       view: 'machine',
     })
-    return (await commentOut(ctx, comment, { surface: 'rest' })) as RestCommentJson
+    return await commentOut(comment, 'rest', machineActors(ctx, me))
   },
 })
 

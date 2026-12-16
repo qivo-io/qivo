@@ -26,13 +26,18 @@ to act as the person. The person must still approve the connection in Qivo.
 | --- | --- | --- |
 | OAuth connection | The person who approves it | MCP and REST webhook management |
 | Personal token, `qvt_…` | The person who created it | MCP and the organization REST API |
-| Agent key, `qva_…` | A named agent user | MCP and the organization REST API |
+| Agent key, `qva_…` | A personal agent or organization agent | MCP and the organization REST API |
 
 Start with OAuth for a person's assistant. Use a personal token as a fallback
 when the client lacks compatible OAuth support but accepts a custom
 Authorization header, when the user explicitly requests manual setup, or for
-REST requests that should act as that person. Use an agent key for automation
-with its own identity, project access and attribution. Agents cannot be
+REST requests that should act as that person. Both OAuth and a personal
+token use the person's name and Inbox.
+
+Use an agent key for a separate identity, attribution and Inbox.
+A [personal agent](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
+uses its owner's current project access in one organization. An organization
+agent has its own seat, project access and workload. Agents cannot be
 organization admins, so actions only a person may take, such as setting
 someone's plannable hours, need a person's credential.
 
@@ -86,23 +91,29 @@ every approved connection renews.
 
 ## Manual credentials
 
-Use these steps for a personal-token fallback or a named agent's key:
+Sign in at [Qivo](https://qivo.io/app) and choose the intended identity.
 
-1. Have the user sign in at [Qivo](https://qivo.io/app).
-2. For a personal token, open **Settings → Your preferences → MCP access →
+- **Personal token.** Open **Settings → Your preferences → MCP access →
    Personal access tokens** and choose **New token**. Enter a name, leave
    **Allow changes** on unless the client only needs to read, and keep
    **Never** or pick the last day the token works. Neither choice can be
    changed later. Copy the token, which is shown only once. The same token
    works with MCP and the REST API.
-3. For an agent key, an organization admin opens **Settings → Organization →
+- **Personal agent key.** The owner opens **Settings → Your preferences →
+   MCP access → Personal agents**, adds a named agent if needed, then
+   chooses **New key** on that agent. Enter a key name, choose **Create key**
+   and **Copy key**. Each active Standard user or Org admin can have up to
+   three active personal agents per organization. Only the owner can issue
+   their keys.
+- **Organization agent key.** An organization admin opens **Settings → Organization →
    Users**, creates an **Agent**, and copies its key. Existing agents can
    receive another key from their row. Grant the agent the necessary project
    access directly or through a team using the project's **Project access**
    list. Set its organization role to **Viewer** for read-only automation.
    Its keys can then only read.
-4. Store the full secret in the client's credential settings or secret store.
-   It is shown once; Qivo retains only its hash and a display identifier.
+
+Store the full secret in the client's credential settings or secret store.
+It is shown once. Qivo retains only its hash and a display identifier.
 
 ## Connect and verify
 
@@ -204,8 +215,16 @@ signing keys.
 
 A credential belongs to its user's organization. A personal token does not
 combine all organizations visible in the browser. For automation in another
-organization, have that organization's admin create an appropriately granted
-agent there, and keep its credential and task references separate.
+organization, have that organization's admin create an organization agent
+with the necessary access there. Keep its credential and task references separate.
+
+A personal agent can reach its owner's projects even before any task is
+delegated. It has no separate grants, team memberships or admin rights.
+Its key and task event deliveries depend on the owner's continued access.
+The key stops working if the owner loses eligibility or is blocked from
+signing in. The owner and personal agents share one seat, its allowances
+and a combined limit of 300 REST and MCP requests per minute. All their
+calls count under the same metering rules.
 
 An OAuth connection is permanently bound to the organization shown during
 approval: the person's home account, or the first active guest account for a
@@ -297,11 +316,14 @@ too, so a corrected request needs a new approval. Once the nightly cleanup
 has removed a consumed refresh token's record, reusing it is refused without
 revoking the connection.
 
-Personal tokens are revoked on **MCP access**; admins revoke agent keys from
+Revoke personal tokens on **MCP access** and personal agent keys under
+**Personal agents** there. Retiring a personal agent permanently ends its
+access and revokes all its keys. Admins revoke organization agent keys from
 the agent's **Users** row. Organization admins can also revoke any member's
 personal token, connected app or agent key under **Settings → Organization →
-API access**, which lists every credential with its calls; the owner sees it
-as revoked by an admin. Revocation takes effect on subsequent requests.
+API access**, which lists every credential with its calls. Personal agent
+keys and calls are grouped under the human owner. Revocation takes effect
+on subsequent requests.
 Switching a user to **Inactive** disables all their credentials. Agent keys
 and personal tokens have no refresh-token flow. An agent key never expires on
 its own. A personal token created with a last day is refused once that day

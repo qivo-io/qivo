@@ -2830,6 +2830,273 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     sample_avatar: null,
     plannable_hours: 32,
   }
+  const scout = {
+    ...GINA,
+    id: 'scout',
+    name: 'Scout',
+    initials: 'S',
+    kind: 'agent',
+    personal_owner_id: 'mira',
+    personal_owner_name: 'Mira Holm',
+    plannable_hours: null,
+  }
+
+  it('lets the owner take a delegated task back from their agent', async () => {
+    await load()
+    const row = far({ assignee_agent_id: 'scout' })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [scout] }))
+    await repaint()
+    expect(field('Assignee')?.getAttribute('aria-label')).toBe('Assignee, Scout, for Mira Holm')
+    const me = { ...GINA, id: 'mira', name: 'Mira Holm' }
+    network.query.mockImplementation(async (ref) =>
+      getFunctionName(ref) === 'pickers:taskOwners'
+        ? { state: 'ready', rows: [me, scout], next: null, stopped: false, delegate_id: 'scout' }
+        : { state: 'ready', rows: [{ id: 'mira', person: me, eligible: true }] },
+    )
+    await click(field('Assignee'))
+    await settle()
+    expect(document.querySelector('[data-owner-holder]')?.textContent).toContain('Scout')
+    await click(document.querySelector('[data-owner-choice="mira"]'))
+    expect(sentArgs('issues:update').at(-1)).toMatchObject({
+      patch: { assignee_id: 'mira' },
+      expected: { assignee_id: 'mira', assignee_agent_id: 'scout' },
+    })
+  })
+
+  it('keeps a selected agent under its owner when the next page contains the agent', async () => {
+    await load()
+    const row = far({ assignee_agent_id: 'scout' })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [scout] }))
+    await repaint()
+    const me = { ...GINA, id: 'mira', name: 'Mira Holm' }
+    let page = 0
+    network.query.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) !== 'pickers:taskOwners')
+        return { state: 'ready', rows: [{ id: 'scout', person: scout, eligible: true }] }
+      const batch = { state: 'ready', stopped: false, delegate_id: 'scout' }
+      return page++ === 0
+        ? { ...batch, rows: [GINA, me], next: 'more' }
+        : { ...batch, rows: [scout], next: null }
+    })
+    await click(field('Assignee'))
+    await settle()
+    const check = () => {
+      const selected = document.querySelectorAll('[data-owner-holder]')
+      expect(selected).toHaveLength(1)
+      expect(selected[0].textContent).toContain('Scout')
+      expect(selected[0].previousElementSibling?.textContent).toContain('Mira Holm')
+      expect(selected[0].hasAttribute('data-agent-child')).toBe(true)
+    }
+    check()
+    await click(document.querySelector('[data-picker-more]'))
+    await settle()
+    expect(page).toBe(2)
+    check()
+  })
+
+  it('distinguishes a retired author from a replacement with the same name', async () => {
+    await load()
+    const row = far()
+    const retired = { ...scout, active: false, id: '1d2c344b-0582-4d69-b0b8-386afb323383' }
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR, retired.id, 'Ready to review.'),
+        comment('c-2', FAR, scout.id, 'Reviewed.'),
+      ],
+      earlier: false,
+    })
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [retired, scout] }))
+    await repaint()
+    expect(document.querySelector('[data-comment="c-1"]')?.textContent).toContain(
+      'Scout · Mira Holm’s agent · Retired (1d2c344b)',
+    )
+    const current = document.querySelector('[data-comment="c-2"]')?.textContent
+    expect(current).toContain('Scout · Mira Holm’s agent')
+    expect(current).not.toContain('Retired')
+  })
+
+  it('keeps owners distinct in author and editor text when names contain the separator', async () => {
+    await load()
+    const row = far()
+    const first = {
+      ...scout,
+      id: '5128ba71-32d8-427e-bb4f-925b13434bb1',
+      personal_owner_name: 'Platform · Mira Holm',
+    }
+    const second = {
+      ...scout,
+      id: '607dd08d-27f3-4f3d-b8e9-6d3fcf4f64ef',
+      name: 'Scout · Platform',
+      personal_owner_id: 'mira2',
+    }
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [
+        {
+          ...comment('c-1', FAR, first.id, 'Ready for review.'),
+          edited_by: second.id,
+          edited_at: AT,
+        },
+        comment('c-2', FAR, second.id, 'Reviewed.'),
+      ],
+      earlier: false,
+    })
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [first, second] }))
+    await repaint()
+    const labels = (id: string) =>
+      Array.from(document.querySelectorAll(`[data-comment="${id}"] span`), (s) => s.textContent)
+    expect(labels('c-1')).toContain(' · Platform · Mira Holm’s agent (5128ba71)')
+    expect(labels('c-2')).toContain(' · Mira Holm’s agent (607dd08d)')
+    expect(document.querySelector('[data-edited="c-1"]')?.getAttribute('aria-label')).toContain(
+      'by Scout · Platform · Mira Holm’s agent (607dd08d)',
+    )
+  })
+
+  it.each([
+    ['a word joiner', { ...scout, name: 'Scout\u2060' }],
+    ['a human name', { ...GINA, name: 'Scout · Mira Holm’s agent' }],
+    [
+      'an organization agent name',
+      { ...GINA, name: 'Scout · Mira Holm’s agent', kind: 'agent', plannable_hours: null },
+    ],
+  ] as const)('distinguishes a matching label with %s', async (_, profile) => {
+    await load()
+    const row = far()
+    const first = { ...scout, id: '5128ba71-32d8-427e-bb4f-925b13434bb1' }
+    const second = { ...profile, id: '607dd08d-27f3-4f3d-b8e9-6d3fcf4f64ef' }
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR, first.id, 'Ready for review.'),
+        comment('c-2', FAR, second.id, 'Reviewed.'),
+      ],
+      earlier: false,
+    })
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [first, second] }))
+    await repaint()
+    expect(document.querySelector('[data-comment="c-1"]')?.textContent).toContain(
+      'Scout · Mira Holm’s agent (5128ba71)',
+    )
+    expect(document.querySelector('[data-comment="c-2"]')?.textContent).toContain(
+      profile.name === 'Scout\u2060'
+        ? 'Scout\u2060 · Mira Holm’s agent (607dd08d)'
+        : 'Scout · Mira Holm’s agent (607dd08d)',
+    )
+  })
+
+  it('keeps a retired agent distinct from someone using its complete label as a name', async () => {
+    await load()
+    const row = far()
+    const retired = { ...scout, active: false, id: '5128ba71-32d8-427e-bb4f-925b13434bb1' }
+    const person = { ...GINA, name: 'Scout · Mira Holm’s agent · Retired (5128ba71)' }
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR, retired.id, 'Ready for review.'),
+        comment('c-2', FAR, person.id, 'Reviewed.'),
+      ],
+      earlier: false,
+    })
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [retired, person] }))
+    await repaint()
+    expect(document.querySelector('[data-comment="c-1"]')?.textContent).toContain(
+      'Scout · Mira Holm’s agent · Retired (5128ba71-32d8)',
+    )
+    expect(document.querySelector('[data-comment="c-2"]')?.textContent).toContain(person.name)
+  })
+
+  it('distinguishes agents whose names and owners’ names match across comments and history', async () => {
+    await load()
+    const row = far()
+    const first = { ...scout, id: '535e421f-a215-4e56-993d-ae835533e562' }
+    const second = {
+      ...scout,
+      id: 'b6f530c0-d6de-4e17-85e9-a0ec842daa5c',
+      personal_owner_id: 'mira2',
+    }
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [comment('c-1', FAR, first.id, 'Ready for review.')],
+      earlier: false,
+    })
+    await click(buttonNamed('All'))
+    await answer('snapshot:threadHistory', {
+      events: [
+        {
+          id: 'ev-1',
+          org_id: snap.orgs[0].id,
+          ts: AT,
+          actor_id: second.id,
+          verb: 'created',
+          target_type: 'issue',
+          target_id: FAR,
+          label: 'QN-40',
+        },
+      ],
+      earlier: false,
+      next: null,
+    })
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [first, second] }))
+    await repaint()
+    expect(document.querySelector('[data-comment="c-1"]')?.textContent).toContain(
+      'Scout · Mira Holm’s agent (535e421f)',
+    )
+    expect(document.querySelector('[data-event="ev-1"]')?.textContent).toContain(
+      'Scout · Mira Holm’s agent (b6f530c0)',
+    )
+  })
+
+  it('names another person’s agent on comments and activity while showing the human assignee', async () => {
+    await load()
+    const row = far({ assignee_id: 'leo' })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [comment('c-1', FAR, 'scout', 'Ready to review.')],
+      earlier: false,
+    })
+    await click(buttonNamed('All'))
+    await answer('snapshot:threadHistory', {
+      events: [
+        {
+          id: 'ev-1',
+          org_id: snap.orgs[0].id,
+          ts: AT,
+          actor_id: 'scout',
+          verb: 'created',
+          target_type: 'issue',
+          target_id: FAR,
+          label: 'QN-40',
+        },
+      ],
+      earlier: false,
+      next: null,
+    })
+    for (const read of byIds()) {
+      await act(async () =>
+        read.deliver({
+          rows: [
+            { ...GINA, id: 'leo', name: 'Leo Park' },
+            { ...scout, personal_owner_id: 'leo', personal_owner_name: 'Leo Park' },
+          ],
+        }),
+      )
+    }
+    await repaint()
+    expect(fieldName('Assignee')).toBe('Leo Park')
+    for (const selector of ['[data-comment="c-1"]', '[data-event="ev-1"]'])
+      expect(document.querySelector(selector)?.textContent).toContain('Scout · Leo Park’s agent')
+  })
 
   it('opens the shared owner list in a popover, keeping the field’s hooks, and writes a pick', async () => {
     await load(false, (next) => {

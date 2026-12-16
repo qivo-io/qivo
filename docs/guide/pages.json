@@ -107,7 +107,7 @@
       "slug": "automation-ai-the-rest-api-and-the-mcp-server",
       "title": "Automation & AI. The REST API and the MCP server",
       "order": 14,
-      "description": "Connect an assistant through MCP or use REST for scripts. Both act as a Qivo user with that user's project permissions. External connections require a…"
+      "description": "Connect an assistant as yourself, set up a personal agent or use an organization agent through MCP or REST."
     },
     {
       "file": "administration-guard-rails-and-the-demo.md",

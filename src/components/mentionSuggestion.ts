@@ -1,6 +1,6 @@
 /* @-mention suggestions for the description and comment editors. Typing "@"
    opens a list of the people who have access to the project of the
-   editor's task, by name alone, anchored under the caret (the suggestion plugin's managed mount handles positioning and
+   editor's task, anchored under the caret (the suggestion plugin's managed mount handles positioning and
    outside-click dismissal; Escape is handled by the plugin itself, which
    exits the suggestion without bubbling to the modal). Selecting inserts a
    mention node {id, label}, which the dialect stores as
@@ -9,11 +9,9 @@
 
    The people come from the server, 8 at a time in name order
    (pickers.mentions, through P.mentionChoices), never from the workspace's
-   roster. The server offers the active people and agents who see the
-   task's project, the caller too, and searches them with the popup's
-   match: every word of the text in the name or the initials, in any
-   order, ignoring case but not accents. It sends no email, and a row
-   shows the name alone, for everyone. An editor that names no task reads
+   roster. Personal agents come only in their owner's list, under the
+   owner or with their name when a search leaves the owner out.
+   An editor that names no task reads
    nothing and lists nobody, and a read for the person's own new task waits
    until the server took its create.
    The renderer reads
@@ -336,7 +334,8 @@ export const mentionSuggestion: Omit<
     }
 
     /** A person's row; an older text's row is dimmed and takes no press. */
-    function rowOf(u: MentionChoice, i: number, stale: boolean): HTMLButtonElement {
+    function rowOf(u: MentionChoice, i: number, shown: Shown): HTMLButtonElement {
+      const { stale, rows } = shown
       const row = document.createElement('button')
       row.type = 'button'
       row.className = `mentionpop-row${!stale && i === selected ? ' active' : ''}`
@@ -364,6 +363,21 @@ export const mentionSuggestion: Omit<
       const name = document.createElement('span')
       name.className = 'mentionpop-name'
       name.textContent = u.name
+      if (u.personal_owner_id) {
+        const owner = P.person(u.personal_owner_id, org)
+        const detail = owner?.state === 'ok' ? `for ${owner.name}` : 'Personal agent'
+        row.setAttribute('aria-label', `${u.name} ${detail}`)
+        if (rows.some((person) => person.id === u.personal_owner_id)) {
+          row.setAttribute('data-agent-child', '')
+        } else {
+          const note = document.createElement('span')
+          note.className = 'block truncate text-xs leading-[15px] text-text-2'
+          note.textContent = detail
+          name.appendChild(note)
+        }
+      } else if (rows.some((person) => person.personal_owner_id === u.id)) {
+        name.append(' (you)')
+      }
       row.append(av, name)
       // mousedown, not click: the editor must keep focus and selection
       if (stale) {
@@ -422,7 +436,7 @@ export const mentionSuggestion: Omit<
       el.setAttribute('data-mention-state', shown.state)
       const count = itemCount(shown)
       if (selected >= count) selected = Math.max(0, count - 1)
-      for (const [i, u] of shown.rows.entries()) el.appendChild(rowOf(u, i, shown.stale))
+      for (const [i, u] of shown.rows.entries()) el.appendChild(rowOf(u, i, shown))
       for (const text of shown.lines) {
         const end = document.createElement('div')
         end.className = 'mentionpop-empty'

@@ -21,6 +21,7 @@
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { isAccessUnchecked } from '../lib/access'
+import { actorLabel, actorNames } from '../lib/actors'
 import { byId } from '../lib/db'
 import { messageDetail } from '../lib/inbox'
 import { seatReady } from './inboxItems'
@@ -303,7 +304,7 @@ export async function missedActivity(
  * examines at most `items` unread items across the seats, and asks how
  * much the transaction has read before each `batch` of steps (a seat, an
  * item, a task check, a page of an item's unread messages, the newest
- * unread message a wake's detail needs, or an actor's profile), starting
+ * unread message a wake's detail needs, or an actor or owner profile), starting
  * none once more than `room` of any of Convex's limits is used, as
  * CATCH_UP does. Past either it answers `more`, never a shorter list as
  * whole.
@@ -395,9 +396,8 @@ const newestUnreadMessage = (ctx: QueryCtx, item: Doc<'inbox_items'>) =>
  * unread message after the floor less the minute (every one, not only the
  * newest, as a catch-up counts each) and one for its wake when woke_at is
  * after that time, whose detail is the item's newest unread message's. An
- * actor is named from the profile by id in the seat's organization, else
- * null, as the Inbox page names one (model/inboxPage.ts nameOf), each actor
- * read once a seat.
+ * actor is named as on the Inbox page, with each actor and personal
+ * owner profile read once per seat.
  *
  * It holds the FEED.events newest events so far, and once it holds that
  * many it passes, with the rest of its seat, an item whose sort_at is
@@ -430,7 +430,7 @@ const newestUnreadMessage = (ctx: QueryCtx, item: Doc<'inbox_items'>) =>
  * minute, a project check a project, the task of each item its project
  * lets through, for each shown item its unread messages after that time
  * (one range) and, for a wake with none there, its newest unread message
- * (one range), and the profiles of the actors. So it reruns when one of
+ * (one range), and the profiles of the actors and owners. So it reruns when one of
  * those changes, and when an item's sort_at crosses the floor less the
  * minute.
  */
@@ -469,20 +469,10 @@ export async function readInboxFeed(
     }
     if (!(await seatReady(ctx, me.id))) continue
     const scope = inboxScope(ctx, me)
-    const names = new Map<string, Promise<string | null>>()
-    /* the name of actor `id` in the seat's organization, a step a new one */
-    const nameOf = async (id: string | undefined): Promise<string | null> => {
-      if (id === undefined) return null
-      let known = names.get(id)
-      if (known === undefined) {
-        if (!(await step())) throw new FeedStop()
-        known = byId(ctx, 'profiles', id).then((p) =>
-          p !== null && p.org_id === me.org_id ? p.name : null,
-        )
-        names.set(id, known)
-      }
-      return await known
-    }
+    const actorOf = actorNames(me.org_id, async (id) => {
+      if (!(await step())) throw new FeedStop()
+      return byId(ctx, 'profiles', id)
+    })
     const unread = ctx.db
       .query('inbox_items')
       .withIndex('by_recipient_unread_list', (q) =>
@@ -516,7 +506,7 @@ export async function readInboxFeed(
             at: Date.parse(m.created_at),
             kind: m.kind,
             title: task.title,
-            actor_name: await nameOf(m.actor_id),
+            actor_name: actorLabel(await actorOf(m.actor_id)),
             detail: messageDetail(m.detail),
           })
         if (item.woke_at !== undefined && item.woke_at > from) {

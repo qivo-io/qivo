@@ -218,6 +218,10 @@ export async function plantCredential(
         ? await ctx.db.insert('agent_keys', {
             id,
             profile_id: profile.id,
+            ...(profile.personal_owner_id && {
+              personal_owner_id: profile.personal_owner_id,
+              org_id: profile.org_id,
+            }),
             name,
             key_prefix: 'qva_012...abcde',
             key_hash: hash,

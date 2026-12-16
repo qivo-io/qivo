@@ -2,12 +2,11 @@
  * server (createProjectCore behind projects.create, REST and MCP, and the
  * get_me flag) and the browser (P.canCreateProject, which shows every New
  * project button), so the button appears exactly when the server would
- * accept the create. The rule reads the organization role, never whether the
- * profile is a person or an agent. Sub-projects follow lead access on the
- * parent instead. It also holds the rule for what a profile update stores in
- * can_create_projects, shared by profiles.update and P.updateUser. src/
- * imports this module, so it must stay free of server runtime and import
- * only types. */
+ * accept the create. Personal agents cannot become project leads.
+ * Sub-projects follow lead access on the parent. It also holds the rule
+ * for what a profile update stores in can_create_projects, shared by
+ * profiles.update and P.updateUser. src/ imports this module, so it must
+ * stay free of server runtime and import only types. */
 
 import type { Doc } from '../_generated/dataModel'
 import type { OrgRole, ProjectCreators } from './enums'
@@ -29,16 +28,11 @@ export function isProjectCreators(value: unknown): value is ProjectCreators {
   return typeof value === 'string' && Object.hasOwn(REFUSALS, value)
 }
 
-/* May this profile create a top-level project under the setting? The rule
- * reads the role only, so a Standard user agent counts like a standard user
- * who is a person. Org admins always can. Otherwise only a standard user
- * qualifies: every one under 'users', only those with can_create_projects
- * under 'selected', and nobody under 'admins' or a value this code does not
- * know. Viewers, guests and unknown roles never do. */
 export function canCreateProjects(
-  me: Pick<Doc<'profiles'>, 'org_role' | 'can_create_projects'>,
+  me: Pick<Doc<'profiles'>, 'org_role' | 'can_create_projects' | 'personal_owner_id'>,
   setting: Setting,
 ): boolean {
+  if (me.personal_owner_id !== undefined) return false
   if (me.org_role === 'admin') return true
   if (me.org_role !== 'user') return false
   switch (setting ?? 'users') {

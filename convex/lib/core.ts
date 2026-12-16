@@ -56,6 +56,7 @@ import {
 } from '../model/issues'
 import { labelJson, setTaskLabel } from '../model/labels'
 import { linkKindFrom, type TaskLinkKind } from '../model/links'
+import { canAddress } from '../model/messages'
 import { type IdTie, idTieOf, nameKeysReady, profileIndex } from '../model/nameKeys'
 import { attachmentLimitMb } from '../model/orgs'
 import { familyCounts, OVERVIEW_SHARDS } from '../model/overviewCounts'
@@ -70,23 +71,26 @@ import {
   levelRank,
   liveCredentialRow,
   machineAccess,
+  personalOwnerAllowsAccess,
   projectLevelReads,
   projectLevelsForOrg,
   projectLevelsForProfiles,
   readOnlyRefusal,
 } from './access'
+import { actorNames } from './actors'
 import {
   ARCHIVED_SCOPE,
   type ArchiveCursor,
   archivedTaskMatcher,
   archivedTasksPage,
   ceilingGuard,
+  namesOf,
   parseArchiveCursor,
   projectsScope,
   type ReadCeiling,
   rangesLeft,
   roomOf,
-  rosterNames,
+  rosterOf,
 } from './archivedTasks'
 import {
   assertOrgAvailable,
@@ -140,9 +144,11 @@ import {
   readGuard,
 } from './namedPages'
 import { nameKey } from './nameKey'
+import { personalAgentsOf, personalOwner } from './personalAgents'
 import { canCreateProjects } from './projectCreators'
 import { taskOwnerId } from './review'
 import { allWordsMatcher } from './search'
+import { effectiveRoleId } from './taskDelegation'
 import type { EventOwner } from './taskEvents'
 import { INT4_MAX, issueKey, parseIssueRef, UUID } from './taskRefs'
 import { groupRemainingHours, linkShown, parentLink, type Shown } from './workingSet'
@@ -188,13 +194,8 @@ const callerGone = (): ConvexError<Refusal> =>
  * person changes access (lib/access.ts canChangeAccess), so the exception is
  * a person's.
  *
- * It does not read the caller's login for a platform ban. Each request
- * dispatches one call, and its credential lookup already refused a banned
- * or missing login (machine/auth.ts lookupCredential for personal tokens,
- * oauthAccess.lookupAccess for OAuth before every call). Rereading it
- * here would add a Better Auth query to every call, so a ban that lands
- * mid-request lets that request finish, like a revocation does. Agent keys
- * belong to no login.
+ * A personal agent depends on a second profile and its login. Both must
+ * still authorize it at dispatch, even on routes without a project check.
  */
 export async function asMachineCaller(
   ctx: QueryCtx,
@@ -211,7 +212,7 @@ export async function asMachineCaller(
   }
   // a deletion that has begun is the reason, whatever the profile's state
   await assertOrgAvailable(ctx, me.org_id)
-  if (!me.active) {
+  if (!me.active || !(await personalOwnerAllowsAccess(ctx, me, Date.now()))) {
     throw new ConvexError<Refusal>({
       code: 'forbidden',
       message: 'this agent has been deactivated',
@@ -424,10 +425,50 @@ export async function assertOwnUser(
   profileId: string,
 ): Promise<Doc<'profiles'>> {
   const p = await byId(ctx, 'profiles', profileId.toLowerCase())
-  if (p === null || p.org_id !== me.org_id) {
+  if (p === null || p.org_id !== me.org_id || p.personal_owner_id !== undefined) {
     throw badRequest(`user "${profileId}" not found in your organization`)
   }
   return p
+}
+
+export async function visibleUser(ctx: QueryCtx, me: Caller, ref: string): Promise<Caller | null> {
+  if (!UUID.test(ref)) return null
+  const profile = await byId(ctx, 'profiles', ref.toLowerCase())
+  if (profile === null || profile.org_id !== me.org_id) return null
+  if (profile.personal_owner_id === undefined) return profile
+  if (!canAddress(me, profile) || (await personalOwner(ctx, profile)) === null) return null
+  return profile
+}
+
+async function personalFamily(ctx: QueryCtx, me: Caller) {
+  const owner = me.personal_owner_id === undefined ? me : await personalOwner(ctx, me)
+  return { owner, agents: owner === null ? [] : await personalAgentsOf(ctx, owner) }
+}
+
+export async function taskListPeople(ctx: QueryCtx, me: Caller) {
+  const profiles = await rosterOf(ctx, me.org_id)
+  const { agents } = await personalFamily(ctx, me)
+  const names = namesOf(profiles)
+  const owners = new Map<string, string>()
+  for (const agent of agents) {
+    if (agent.personal_owner_id === undefined) continue
+    names.set(agent.id, agent.name)
+    owners.set(agent.id, agent.personal_owner_id)
+  }
+  const role = (holder: string | undefined, agent: string | undefined) =>
+    holder !== undefined && agent !== undefined && owners.get(agent) === holder ? agent : holder
+  return {
+    profiles,
+    names,
+    indexedId: (id: string) => owners.get(id) ?? id,
+    roles: <T extends Doc<'issues'>>(task: T) => {
+      const assignee_id = role(task.assignee_id, task.assignee_agent_id)
+      const reviewer_id = role(task.reviewer_id, task.reviewer_agent_id)
+      return assignee_id === task.assignee_id && reviewer_id === task.reviewer_id
+        ? task
+        : { ...task, assignee_id, reviewer_id }
+    },
+  }
 }
 
 /* ------------------------------------------------------------ shared reads
@@ -605,7 +646,7 @@ export async function listArchivedIssuesCore(
   if (o.scope.length > ARCHIVED_SCOPE.subProjects) throw badRequest(ARCHIVED_TOO_WIDE)
   const { cat, readable } = view
   const description = view.surface === 'rest' || view.description === true
-  const names = await rosterNames(ctx, me.org_id)
+  const { names, roles } = await taskListPeople(ctx, me)
   const orgSlug = (await byId(ctx, 'organizations', me.org_id))?.slug
   const projectOf = (id: string) => cat.byUuid.get(id)
   const statuses = o.statuses !== undefined && o.statuses.length > 0 ? o.statuses : null
@@ -626,11 +667,12 @@ export async function listArchivedIssuesCore(
       const project = projectOf(task.project_id)
       if (project === undefined || !readable(project.id)) return false
       if (o.priority && task.priority !== o.priority) return false
-      if (o.assignee && task.assignee_id !== o.assignee) return false
+      const shown = roles(task)
+      if (o.assignee && shown.assignee_id !== o.assignee) return false
       if (statuses !== null && (!statuses.includes(task.status) || (await facts.isGroup())))
         return false
-      if (o.owner && taskOwnerId(task, await facts.isGroup()) !== o.owner) return false
-      return matches === null || (await matches(task, facts))
+      if (o.owner && taskOwnerId(shown, await facts.isGroup()) !== o.owner) return false
+      return matches === null || (await matches(shown, facts))
     },
     row: async (task, facts, ceiling, first) => {
       // keeps found the project in the catalogue
@@ -654,6 +696,7 @@ export async function listArchivedIssuesCore(
         project,
         projectOf,
         names,
+        roles,
         orgSlug,
         // the text a search read already, or one more read
         texts: description ? new Map([[task.id, await facts.description()]]) : undefined,
@@ -777,16 +820,15 @@ export type UsersPageJson = { next_cursor: string | null; users: ReturnType<type
  * GET /v1/users and MCP list_users, after `p.cursor`, the next_cursor of an
  * earlier page, at most `p.limit` of them.
  *
- * Every profile of the organization is listed: people and agents, inactive
+ * The public roster includes people and organization agents, inactive
  * people, Viewers, guests and seats not yet claimed, each as userJson, with
  * no email, auth id or picture. Every seat reads the same pages, guests
  * and Viewers included, as the app's people window holds the whole roster
  * for every seat, and no row depends on what a caller may see, so every
- * caller's pages end at the same places. Not gated on a project grant, since
- * the roster is how an agent learns its own id. A user on it is not proof of
+ * caller's pages end at the same places. A user on it is not proof of
  * assignment eligibility (list_project_users answers that).
  *
- * The people come in name order (profiles.by_org_name, by the name key,
+ * The people come in name order (profiles.by_org_public_name, by the name key,
  * which ignores case and accents, in Convex's byte order, then the id).
  * With `p.search`, the rows are those whose name holds every
  * whitespace-separated word of it in any order, ignoring case and accents
@@ -865,7 +907,7 @@ export type ProjectUsersPageJson = { next_cursor: string | null; users: ProjectU
  * with PROJECT_USERS_TOO_LARGE rather than answered short.
  *
  * The page then walks the organization's people in name order
- * (profiles.by_org_name, by the name key, then the id, as userPage does)
+ * (profiles.by_org_public_name, by the name key, then the id, as userPage does)
  * within NAMED_READ, keeping the ones the rule lists, so a page can hold
  * fewer than `p.limit` people, or none, while next_cursor is set, and a
  * person missing from the pages read so far is not ineligible until
@@ -953,29 +995,9 @@ export async function listCommentsCore(
   return rows.reverse()
 }
 
-/** The names of the people a page of comments names, its authors and
- * editors, each profile read by id once, at most two a comment, never the
- * organization's roster. A profile of another organization is left out, so
- * its name reads null, as a removed person's does.
- * convex/tests/taskRelated.test.ts ("reads at the design size") logs what a
- * REST or MCP page of 50 comments by 50 authors reads in an organization of
- * 1,000 people. */
-export async function commentNames(
-  ctx: QueryCtx,
-  me: Caller,
-  rows: readonly Doc<'comments'>[],
-): Promise<Map<string, string>> {
-  const ids = new Set<string>()
-  for (const c of rows) {
-    if (c.author !== undefined) ids.add(c.author)
-    if (c.edited_by !== undefined) ids.add(c.edited_by)
-  }
-  const names = new Map<string, string>()
-  for (const id of ids) {
-    const profile = await byId(ctx, 'profiles', id)
-    if (profile !== null && profile.org_id === me.org_id) names.set(id, profile.name)
-  }
-  return names
+/** Task history and comments retain attribution after an agent retires. */
+export function machineActors(ctx: QueryCtx, me: Caller) {
+  return actorNames(me.org_id, (id) => byId(ctx, 'profiles', id))
 }
 
 /* ------------------------------------------------------------- projections
@@ -1077,6 +1099,7 @@ export type IssueOutPre = {
   projectOf?: (projectId: string) => Doc<'projects'> | undefined
   /** profile uuid → name, for list calls (skips per-row point reads) */
   names?: ReadonlyMap<string, string>
+  roles?: Awaited<ReturnType<typeof taskListPeople>>['roles']
   /** the organization's slug, for list calls (task links) */
   orgSlug?: string
   /** tasks by id a list already read; a parent found here is not read again */
@@ -1394,8 +1417,13 @@ export async function issueOut(
   const project = opts.project ?? (await byId(ctx, 'projects', issue.project_id))
   if (project === null) throw notFound('task not found') // unreachable: every issue joins a project
   const is_group = isGroupIn(opts.children, issue)
-  const assignee_name = await profileName(ctx, issue.assignee_id, opts.names)
-  const reviewer_name = await profileName(ctx, issue.reviewer_id, opts.names)
+  const roles = opts.roles?.(issue) ?? {
+    status: issue.status,
+    assignee_id: await effectiveRoleId(ctx, issue, 'assignee', opts.me),
+    reviewer_id: await effectiveRoleId(ctx, issue, 'reviewer', opts.me),
+  }
+  const assignee_name = await profileName(ctx, roles.assignee_id, opts.names)
+  const reviewer_name = await profileName(ctx, roles.reviewer_id, opts.names)
   const reporter_name = await profileName(ctx, issue.reporter_id, opts.names)
   const facts = !is_group
     ? null
@@ -1421,7 +1449,7 @@ export async function issueOut(
   const progress = facts === null ? null : progressOf(facts)
   const delay = await opts.forecast(issue, project, facts)
   const parent_id = await parentOut(ctx, issue, opts)
-  const owner_id = taskOwnerId(issue, is_group) ?? null
+  const owner_id = taskOwnerId(roles, is_group) ?? null
   const orgSlug = opts.orgSlug ?? (await byId(ctx, 'organizations', issue.org_id))?.slug ?? '~'
   const url = taskUrl(orgSlug, issue.num)
   const last_comment_at = opts.lastComments?.has(issue.id)
@@ -1442,9 +1470,9 @@ export async function issueOut(
       status: issue.status,
       is_group,
       priority: issue.priority,
-      assignee_id: issue.assignee_id ?? null,
+      assignee_id: roles.assignee_id ?? null,
       assignee_name,
-      reviewer_id: issue.reviewer_id ?? null,
+      reviewer_id: roles.reviewer_id ?? null,
       reviewer_name,
       owner_id,
       reporter_id: issue.reporter_id ?? null,
@@ -1475,9 +1503,9 @@ export async function issueOut(
     status: issue.status,
     is_group,
     priority: issue.priority,
-    assignee_id: issue.assignee_id ?? null,
+    assignee_id: roles.assignee_id ?? null,
     assignee_name,
-    reviewer_id: issue.reviewer_id ?? null,
+    reviewer_id: roles.reviewer_id ?? null,
     reviewer_name,
     owner_id,
     reporter_id: issue.reporter_id ?? null,
@@ -1938,7 +1966,8 @@ const readLinks: PageReader<TaskLinkJson> = async (ctx, a) => {
 /* The task's followers of its organization, each profile read by id, by
  * the name key of their name (lib/nameKey.ts nameKey), which ignores case
  * and accents, then by id. A follower who lost sight of the task stays
- * listed, as in the app. */
+ * listed, as in the app. Personal follows are visible only to the owner
+ * and their agents. */
 const readFollowers: PageReader<FollowerJson> = async (ctx, a) => {
   const { issue, room } = a
   if (!(await roomLeft(room))) return null
@@ -1959,7 +1988,7 @@ const readFollowers: PageReader<FollowerJson> = async (ctx, a) => {
     const profile = await byId(ctx, 'profiles', follow.profile_id)
     if (profile === null) continue
     room?.tally.doc(profile)
-    if (profile.org_id !== issue.org_id) continue
+    if (profile.org_id !== issue.org_id || !canAddress(a.me, profile)) continue
     rows.push({
       at: { key: nameKey(profile.name), tie: [profile.id] },
       row: { id: profile.id, name: profile.name },
@@ -2608,6 +2637,7 @@ export const userJson = (
   kind: ProfileKind
   active: boolean
   plannable_hours: number | null
+  personal_owner_id?: string
 } => ({
   id: m.id,
   name: m.name,
@@ -2615,52 +2645,63 @@ export const userJson = (
   kind: m.kind,
   active: m.active,
   plannable_hours: m.plannable_hours ?? null,
+  ...(m.personal_owner_id === undefined ? {} : { personal_owner_id: m.personal_owner_id }),
 })
 
 export type CommentOutCommon = {
   id: string
   author_id: string | null
   author_name: string | null
+  author_personal_owner_id?: string
+  author_personal_owner_name?: string
   body: string
   created_at: string
   edited_at: string | null
   edited_by_id: string | null
   edited_by_name: string | null
+  edited_by_personal_owner_id?: string
+  edited_by_personal_owner_name?: string
 }
 export type RestCommentJson = CommentOutCommon & { task_id: string }
 
-/* REST commentJson (rest:256-262) / MCP commentOut (mcp:104-108) — MCP drops
- * task_id and leads with body after id; each key order is its wire's. */
-export async function commentOut(
-  ctx: QueryCtx,
+export function commentOut(
   c: Doc<'comments'>,
-  opts: { surface: 'rest' | 'mcp'; names?: ReadonlyMap<string, string> },
+  surface: 'rest',
+  actor: ReturnType<typeof machineActors>,
+): Promise<RestCommentJson>
+export function commentOut(
+  c: Doc<'comments'>,
+  surface: 'mcp',
+  actor: ReturnType<typeof machineActors>,
+): Promise<CommentOutCommon>
+export async function commentOut(
+  c: Doc<'comments'>,
+  surface: 'rest' | 'mcp',
+  actor: ReturnType<typeof machineActors>,
 ): Promise<CommentOutCommon | RestCommentJson> {
-  const author_name = await profileName(ctx, c.author, opts.names)
-  const edited_by_name = await profileName(ctx, c.edited_by, opts.names)
-  if (opts.surface === 'rest') {
-    return {
-      id: c.id,
-      task_id: c.issue_id,
-      author_id: c.author ?? null,
-      author_name,
-      body: c.body,
-      created_at: c.created_at,
-      edited_at: c.edited_at ?? null,
-      edited_by_id: c.edited_by ?? null,
-      edited_by_name,
-    }
-  }
-  return {
-    id: c.id,
-    body: c.body,
+  const author = await actor(c.author)
+  const editor = await actor(c.edited_by)
+  const by = {
     author_id: c.author ?? null,
-    author_name,
+    author_name: author.name,
+    ...(author.owner && {
+      author_personal_owner_id: author.owner.id,
+      author_personal_owner_name: author.owner.name,
+    }),
+  }
+  const edit = {
     created_at: c.created_at,
     edited_at: c.edited_at ?? null,
     edited_by_id: c.edited_by ?? null,
-    edited_by_name,
+    edited_by_name: editor.name,
+    ...(editor.owner && {
+      edited_by_personal_owner_id: editor.owner.id,
+      edited_by_personal_owner_name: editor.owner.name,
+    }),
   }
+  return surface === 'rest'
+    ? { id: c.id, task_id: c.issue_id, ...by, body: c.body, ...edit }
+    : { id: c.id, body: c.body, ...by, ...edit }
 }
 
 /* --------------------------------------------------------------- who am I
@@ -2725,8 +2766,16 @@ export async function meCore(
   const org = await byId(ctx, 'organizations', me.org_id)
   if (org === null) throw callerGone()
   const block = await orgWriteBlock(ctx, org.id)
+  const { owner, agents } = await personalFamily(ctx, me)
   return {
-    user: { ...userJson(me), email: me.kind === 'person' ? (me.email ?? null) : null },
+    user: {
+      ...userJson(me),
+      email: me.kind === 'person' ? (me.email ?? null) : null,
+      ...(me.personal_owner_id !== undefined && owner && { personal_owner_name: owner.name }),
+    },
+    ...(agents.length > 0 && {
+      personal_agents: agents.map(({ id, name }) => ({ id, name })),
+    }),
     organization: {
       id: org.id,
       name: org.name,

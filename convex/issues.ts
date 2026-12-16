@@ -60,6 +60,7 @@ import { limitedText } from './lib/limitRules'
 import { LIMITS } from './lib/limits'
 import { liveLink } from './lib/liveTasks'
 import { nameKey } from './lib/nameKey'
+import { appDelegates, taskFields } from './lib/workspaceParts'
 import { assertArchiveReasonRoom, postArchiveReason } from './model/comments'
 import { cleanReason, moveTasksToTrash } from './model/deletedItems'
 import { descriptionOf } from './model/descriptions'
@@ -75,30 +76,17 @@ import {
   vTaskExpected,
 } from './model/issues'
 import { addLinkCore, removeLinkCore, storedLink, vTaskLinkKind } from './model/links'
-import { followTask, subscribeToIssue, unfollowTask } from './model/messages'
+import { canAddress, followTask, subscribeToIssue, unfollowTask } from './model/messages'
 import { type FollowerRow, followerRow, MANAGE_FOLLOWERS_RULE } from './model/pickers'
 
 type MeCtx = QueryCtx & { me: Doc<'profiles'> }
 
-/* System fields stay internal; optional columns come back ABSENT, like the
- * workspace's rows. relations_marked (the archive steps' bookkeeping) stays
- * internal too.
- * The text stays out: the app reads only the number, the parent's number
- * and the archive answer from a write, and the text is the task's
- * description row (model/descriptions.ts). */
-const pub = ({
-  _id,
-  _creationTime,
-  relations_marked: _marks,
-  description: _description,
-  ...row
-}: Doc<'issues'>) => row
+type WrittenTask = ReturnType<typeof taskFields> &
+  Pick<Doc<'issues'>, 'parent_id' | 'assignee_agent_id' | 'reviewer_agent_id'>
 
-/* A returned row names its parent only inside the task's own sub-project
- * (lib/liveTasks.ts liveLink), which the caller edits, so no task of
- * another sub-project leaves a write's result. */
-async function pubFor(ctx: QueryCtx, issue: Doc<'issues'>): Promise<ReturnType<typeof pub>> {
-  const { parent_id, ...row } = pub(issue)
+async function pubFor(ctx: MeCtx, issue: Doc<'issues'>): Promise<WrittenTask> {
+  const { parent_id } = issue
+  const row = { ...taskFields(issue), ...(await appDelegates(ctx, ctx.me, issue)) }
   if (parent_id === undefined) return row
   const parent = await byId(ctx, 'issues', parent_id)
   return parent !== null && liveLink(parent, issue) ? { ...row, parent_id } : row
@@ -619,9 +607,9 @@ async function subscriptionTarget(ctx: MeCtx, issueId: string) {
 /** The followers of task `issue_id` for the follower popover
  * (src/components/IssueSubscribers.tsx), and whether the caller may add
  * and remove other people's follows (`canManage`, a project lead or an
- * organization admin with the project in reach, the write's rule). Anyone
- * who sees the task reads them, as a follow is visible to every reader of
- * the task. Each follower is a row (model/pickers.ts FollowerRow, the name,
+ * organization admin with the project in reach, the write's rule). Personal
+ * agents' follows are private to their owner but count toward `full`.
+ * Each follower is a row (model/pickers.ts FollowerRow, the name,
  * initials, color and whether their seat is on), in name order, so the
  * popover names them without loading anyone's profile. Existing follows
  * stay listed after a loss of access or a deactivation, so a manager can
@@ -651,7 +639,8 @@ export const subscribers = orgQuery({
     const keys = new Map<string, string>()
     for (const row of rows.slice(0, most)) {
       const profile = await byId(ctx, 'profiles', row.profile_id)
-      if (profile === null || profile.org_id !== issue.org_id) continue
+      if (profile === null || profile.org_id !== issue.org_id || !canAddress(ctx.me, profile))
+        continue
       subscribers.push(followerRow(profile))
       keys.set(profile.id, nameKey(profile.name))
     }
@@ -660,7 +649,12 @@ export const subscribers = orgQuery({
       const kb = keys.get(b.id) ?? ''
       return ka < kb ? -1 : ka > kb ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
     })
-    return { canManage, subscribers, more: rows.length > most }
+    return {
+      canManage,
+      subscribers,
+      more: rows.length > most,
+      ...(rows.length >= most ? { full: true } : {}),
+    }
   },
 })
 
@@ -676,7 +670,7 @@ export const setSubscriber = orgMutation({
       throw forbidden(MANAGE_FOLLOWERS_RULE)
     }
     const profile = await byId(ctx, 'profiles', profile_id)
-    if (profile === null || profile.org_id !== issue.org_id) {
+    if (profile === null || profile.org_id !== issue.org_id || !canAddress(ctx.me, profile)) {
       throw notFound('follower not found')
     }
     if (subscribed) {

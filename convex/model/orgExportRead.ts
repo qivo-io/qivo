@@ -297,6 +297,8 @@ export function exportRow(
   // Login identifiers and credential hashes are not portable organization data.
   delete row.auth_user_id
   delete row.message_retention_days
+  delete row.assignee_agent_id
+  delete row.reviewer_agent_id
   // the retired Gravatar setting (schema.ts)
   delete row.gravatar_avatars
   // a task's archive-mark flag is the archive steps' bookkeeping
@@ -318,6 +320,7 @@ export function exportRow(
   // name-ordered index reads.
   if (section === 'agent_keys') {
     delete row.org_id
+    delete row.personal_owner_id
     delete row.name_key
   }
   delete row.key_hash

@@ -2,6 +2,7 @@ import { makeFunctionReference } from 'convex/server'
 import { streamIndexRange } from 'convex-helpers/server/stream'
 import type { Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
+import { profileIndex } from '../model/nameKeys'
 import schema from '../schema'
 import { subscriptionFor } from './billingAccess'
 import { isDemoDeployment } from './demo'
@@ -28,8 +29,8 @@ export type BillableUsers = {
 const hasHomeRole = (profile: Doc<'profiles'>): boolean =>
   profile.org_role === 'admin' || profile.org_role === 'user' || profile.org_role === 'viewer'
 
-/** Where one profile stands for the organization's bill:
- * - `member`, an active admin, standard user or Viewer, person or agent,
+/** Where one roster entry stands for the organization's bill:
+ * - `member`, an active admin, standard user or Viewer, person or organization agent,
  *   claimed or an invitation, who counts;
  * - `guest_without_home`, an active guest whose email has no active home
  *   membership in any organization, who counts;
@@ -37,8 +38,7 @@ const hasHomeRole = (profile: Doc<'profiles'>): boolean =>
  *   is, who does not count here;
  * - `inactive`, a profile an admin deactivated, whatever its role, who
  *   does not count.
- * The four partition an organization's roster, since every role is one of
- * admin, user, viewer and guest. */
+ * The roster excludes personal agents, who share their owner's seat. */
 export type BillingStanding = 'member' | 'guest_without_home' | 'guest_with_home' | 'inactive'
 
 /** The standings that count toward the bill. */
@@ -92,15 +92,14 @@ export async function billingStanding(
  * guest is exempt only while the same email has an active home membership
  * (billingStanding). Callers must enforce billing access. Only the
  * requested org's identities leave this helper; foreign membership details
- * never enter the breakdown. It reads every profile of the organization, the
+ * never enter the breakdown. It reads every entry in the public roster, the
  * seat count's whole-roster read that enrollment, checkout, reconciliation
  * and a period's profile_ids need. */
 export async function getBillableUsers(ctx: QueryCtx, orgId: string): Promise<BillableUsers> {
   const users: BillableUser[] = []
   let members = 0
   let guests = 0
-  const profiles = ctx.db.query('profiles').withIndex('by_org', (q) => q.eq('org_id', orgId))
-  for await (const profile of profiles) {
+  for await (const profile of profileIndex(ctx, orgId).all()) {
     const standing = await billingStanding(ctx, profile)
     if (standing === 'member') members += 1
     else if (standing === 'guest_without_home') guests += 1
@@ -128,8 +127,8 @@ export type RosterCounts = {
 }
 
 /** The counters Billing's Users section shows, from one walk of the
- * organization's profiles, each classified by billingStanding: the people
- * and agents who count toward the bill (`billable`, getBillableUsers'
+ * organization's roster, each classified by billingStanding: the people
+ * and organization agents who count toward the bill (`billable`, getBillableUsers'
  * total), the active ones whatever their standing (`active`), the
  * inactive ones and the active guests billed in their home organization
  * (`ownBilling`). It answers numbers only. At the design size it reads up
@@ -137,8 +136,7 @@ export type RosterCounts = {
  * profiles of its email. */
 export async function rosterCounts(ctx: QueryCtx, orgId: string): Promise<RosterCounts> {
   const counts = { billable: 0, active: 0, inactive: 0, ownBilling: 0 }
-  const profiles = ctx.db.query('profiles').withIndex('by_org', (q) => q.eq('org_id', orgId))
-  for await (const profile of profiles) {
+  for await (const profile of profileIndex(ctx, orgId).all()) {
     if (profile.active) counts.active += 1
     const standing = await billingStanding(ctx, profile)
     if (standing === 'inactive') counts.inactive += 1

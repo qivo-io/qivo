@@ -56,6 +56,8 @@ A view never shows a number it could not count whole as if it were complete. Whe
 | Comments and changes the task window keeps loaded | 150 comments and changes of the open task | The task window keeps about 150 comments and changes of a task loaded and lets go of those farthest from where you read. The page it loaded last and the rows on screen stay until it next lets rows go, so it can hold more for a while. Show earlier and Show newer load them again. |
 | Followers per task for following and adding followers | 100 followers | This task has 100 followers or more. Following it, and adding a follower, work only while it has fewer than 100. |
 | People mentioned in one text | 100 people | A text can mention at most 100 people. Remove some mentions and save again. |
+| Active personal agents per person in an organization | 3 agents | You already have 3 personal agents in this organization. Retire one before adding another. |
+| Active keys per personal agent | 50 keys | This personal agent already has 50 active keys. Revoke a key before creating another. |
 | Invitation emails per organization | 50 emails per hour | This organization sent 50 invitation emails in the last hour, the most it can send. Send this one again once the hour has passed. |
 | Milestones per project week | 1 milestone in each calendar week, for a project and its sub-projects together | This project already has a milestone in that week, and a project can have at most 1 milestone a week. Pick another week, or move that milestone first. |
 | Tasks one access removal reassigns | 120 tasks | A removal can reassign at most 120 tasks at once, fewer when the change is too large for one request. Keep the people as Viewers or reassign some of the tasks first. |
@@ -113,4 +115,4 @@ A view never shows a number it could not count whole as if it were complete. Whe
 | Webhook callback URL | 2,048 characters | a callback URL must be at most 2,048 characters. Use a shorter URL. |
 | Event subscription request | 16,384 characters | an event subscription request must be at most 16,384 characters. Send fewer or shorter parameters. |
 | Request body | 1 MiB | a request body must be at most 1 MiB. Send less in one request. |
-| Requests per person or agent | 300 requests per minute | too many requests, at most 300 a minute for one person or agent. Try again in 60 seconds. |
+| Requests per person (including personal agents) or organization agent | 300 requests per minute | too many requests, at most 300 a minute for one person or agent. Try again in 60 seconds. |
