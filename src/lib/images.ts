@@ -64,7 +64,7 @@ export function fitWithin(
   return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) }
 }
 
-function encodedName(name: string, suffix: '.webp' | '.png'): string {
+function encodedName(name: string, suffix: '.webp' | '.png' | '.jpg'): string {
   const stem = (name || 'image').replace(/\.[A-Za-z0-9]{1,5}$/, '') || 'image'
   const room = LIMITS.attachmentName.max - suffix.length
   let kept = ''
@@ -79,28 +79,27 @@ export function webpName(name: string): string {
   return encodedName(name, '.webp')
 }
 
-async function encodeCanvas(
-  bitmap: CanvasImageSource,
-  w: number,
-  h: number,
-  type: 'image/webp' | 'image/png',
-): Promise<Blob | null> {
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const off = new OffscreenCanvas(w, h)
-    const ctx = off.getContext('2d')
-    if (!ctx) return null
-    ctx.drawImage(bitmap, 0, 0, w, h)
-    return off.convertToBlob({ type, quality: WEBP_QUALITY })
+function drawCanvas(bitmap: CanvasImageSource, w: number, h: number) {
+  let canvas: OffscreenCanvas | HTMLCanvasElement
+  if (typeof OffscreenCanvas !== 'undefined') canvas = new OffscreenCanvas(w, h)
+  else {
+    if (typeof document === 'undefined') return null
+    canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
   }
-  if (typeof document === 'undefined') return null
-  const cv = document.createElement('canvas')
-  cv.width = w
-  cv.height = h
-  const ctx = cv.getContext('2d')
+  const ctx = canvas.getContext('2d')
   if (!ctx) return null
   ctx.drawImage(bitmap, 0, 0, w, h)
+  return { canvas, ctx }
+}
+
+type Format = 'image/webp' | 'image/png' | 'image/jpeg'
+
+async function encodeCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, type: Format) {
+  if ('convertToBlob' in canvas) return canvas.convertToBlob({ type, quality: WEBP_QUALITY })
   return new Promise<Blob | null>((resolve) => {
-    cv.toBlob(resolve, type, WEBP_QUALITY)
+    canvas.toBlob(resolve, type, WEBP_QUALITY)
   })
 }
 
@@ -114,20 +113,47 @@ export const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif
 export const AVATAR_EDGE = 256
 export const AVATAR_BYTES = 256 * 1024
 
+function opaque(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  w: number,
+  h: number,
+) {
+  try {
+    const { data } = ctx.getImageData(0, 0, w, h)
+    for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function fitAvatar(file: File, image: ImageBitmap | HTMLImageElement): Promise<File | null> {
   const width = 'naturalWidth' in image ? image.naturalWidth : image.width
   const height = 'naturalHeight' in image ? image.naturalHeight : image.height
   const { w, h } = fitWithin(width, height, AVATAR_EDGE)
   if (!w || !h) return null
   const original = w === width && h === height && file.size <= AVATAR_BYTES ? file : null
-  const encode = async (type: 'image/webp' | 'image/png') => {
-    const blob = await encodeCanvas(image, w, h, type).catch(() => null)
-    if (!blob?.size || blob.size > AVATAR_BYTES) return null
-    return blob.type === 'image/webp' || blob.type === 'image/png' ? blob : null
+  let drawn: ReturnType<typeof drawCanvas>
+  try {
+    drawn = drawCanvas(image, w, h)
+  } catch {
+    return original
   }
-  const blob = (await encode('image/webp')) ?? (original ? null : await encode('image/png'))
+  if (!drawn) return original
+  const encode = async (type: Format) => {
+    const blob = await encodeCanvas(drawn.canvas, type).catch(() => null)
+    if (!blob?.size || blob.size > AVATAR_BYTES) return null
+    return blob.type === type || blob.type === 'image/png' ? blob : null
+  }
+  let blob = await encode('image/webp')
+  if (blob?.type !== 'image/webp' && opaque(drawn.ctx, w, h)) {
+    const jpeg = await encode('image/jpeg')
+    if (jpeg && (!blob || jpeg.size < blob.size)) blob = jpeg
+  }
+  if (!blob && !original) blob = await encode('image/png')
   if (!blob || (original && blob.size >= original.size)) return original
-  return new File([blob], encodedName(file.name, blob.type === 'image/png' ? '.png' : '.webp'), {
+  const suffix = blob.type === 'image/png' ? '.png' : blob.type === 'image/jpeg' ? '.jpg' : '.webp'
+  return new File([blob], encodedName(file.name, suffix), {
     type: blob.type,
     lastModified: file.lastModified,
   })
@@ -182,7 +208,9 @@ export async function compressImage(file: File): Promise<File> {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
     const { w, h } = fitWithin(bitmap.width, bitmap.height)
     if (!w || !h) return file
-    const blob = await encodeCanvas(bitmap, w, h, 'image/webp')
+    const drawn = drawCanvas(bitmap, w, h)
+    if (!drawn) return file
+    const blob = await encodeCanvas(drawn.canvas, 'image/webp')
     // never hand back something bigger than what arrived
     if (blob?.type !== 'image/webp' || blob.size >= file.size) return file
     return new File([blob], webpName(file.name), {

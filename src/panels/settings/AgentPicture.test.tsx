@@ -166,6 +166,18 @@ it('shows initials instead of an unrelated robot until a saved upload is availab
   expect(preview()).toBe('/agent-portraits/03.webp')
 })
 
+it('tries a failed portrait again after the owner has used another picture', async () => {
+  const picture = () => button(trigger).querySelector('img')
+  await show()
+  await act(async () => picture()?.dispatchEvent(new Event('error')))
+  expect(button(trigger).textContent).toBe('AT')
+  await show(false, { ...agent, portrait: 3 })
+  expect(picture()?.getAttribute('src')).toBe('/agent-portraits/03.webp')
+  await act(async () => picture()?.dispatchEvent(new Event('load')))
+  await show()
+  expect(picture()?.getAttribute('src')).toBe('/agent-portraits/02.webp')
+})
+
 it('blocks unsupported files and only uploads the previewed picture on save', async () => {
   const create = vi.fn(() => 'blob:preview')
   const revoke = vi.fn()

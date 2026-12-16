@@ -158,6 +158,7 @@ function AgentRow({
   fallback: () => HTMLElement | null
 }) {
   const [expanded, setExpanded] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
   const full = agent.keys.length >= LIMITS.personalAgentKeys.max
   return (
     <fieldset
@@ -166,8 +167,14 @@ function AgentRow({
       className="min-w-0 rounded-md border border-border bg-surface-1 p-2 text-text-1"
     >
       <div className="flex items-center gap-1">
-        <AgentPicture agent={agent} readOnly={readOnly} reload={reload} fallback={fallback} />
+        <AgentPicture
+          agent={agent}
+          readOnly={readOnly}
+          reload={reload}
+          fallback={() => toggle.current ?? fallback()}
+        />
         <Button
+          ref={toggle}
           type="button"
           variant="ghost"
           data-agent-toggle=""

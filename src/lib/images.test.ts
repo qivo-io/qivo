@@ -53,6 +53,33 @@ describe('avatarImage', () => {
     expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 256, 160)
   })
 
+  it('uses a smaller JPEG only for opaque pictures when the browser substitutes PNG for WebP', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512 }))
+    const alpha = new Uint8ClampedArray(256 * 256 * 4).fill(255)
+    const element = {
+      getContext: () => ({ drawImage: vi.fn(), getImageData: () => ({ data: alpha }) }),
+      toBlob: (receive: BlobCallback, type: string) => {
+        const jpeg = type === 'image/jpeg'
+        receive(
+          new Blob([new Uint8Array(jpeg ? 12000 : 120000)], { type: jpeg ? type : 'image/png' }),
+        )
+      },
+    }
+    vi.stubGlobal('document', { createElement: () => element })
+    const file = new File([new Uint8Array(90000)], 'portrait.png', { type: 'image/png' })
+    expect(await avatarImage(file)).toMatchObject({
+      name: 'portrait.jpg',
+      type: 'image/jpeg',
+      size: 12000,
+    })
+    alpha[alpha.length - 1] = 128
+    expect(await avatarImage(file)).toMatchObject({
+      name: 'portrait.png',
+      type: 'image/png',
+      size: 120000,
+    })
+  })
+
   it('keeps only originals within both display limits when encoding fails', async () => {
     const bitmap = { width: 256, height: 256 }
     vi.stubGlobal('createImageBitmap', async () => bitmap)

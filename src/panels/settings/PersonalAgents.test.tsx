@@ -424,6 +424,26 @@ it('allows only revocation and retirement in a read-only organization', async ()
   expect(button('Retire').disabled).toBe(false)
 })
 
+it('keeps focus on the same agent when its focused picture becomes read-only', async () => {
+  agents = [agent('Atlas'), agent('Scout', 'scout')]
+  await openSettings()
+  const billing = network.onUpdate.mock.calls.find(
+    ([ref]) => getFunctionName(ref) === 'billing:status',
+  )
+  const update = (writable: boolean) => act(async () => billing?.[2]({ writable }))
+  const picture = () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Change Scout’s picture"]')
+  await act(async () => picture()?.focus())
+  expect(document.activeElement).toBe(picture())
+  await update(false)
+  expect(picture()).toBeNull()
+  expect(document.activeElement).toBe(button('Scout'))
+  await update(true)
+  await act(async () => button('Atlas').focus())
+  await update(false)
+  expect(document.activeElement).toBe(button('Atlas'))
+})
+
 it('keeps new keys disabled if the organization’s write status fails to load, then retries', async () => {
   const subscribe = network.onUpdate.getMockImplementation()
   let first = true

@@ -1,8 +1,9 @@
-import { type ChangeEvent, useEffect, useRef, useState } from 'react'
+import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { defaultPortrait, portraitUrl } from '@/lib/agentPortraits'
+import { useFocusWhenGone } from '@/lib/focusWhenGone'
 import { AVATAR_TYPES } from '@/lib/images'
 import { portraitNames } from '@/lib/portraitNames'
 import { P } from '@/store/planner'
@@ -23,14 +24,18 @@ type Props = {
 
 function SavedPicture({ agent, alt }: { agent: Props['agent']; alt: string }) {
   const src = P.agentPictureUrl(agent)
-  const [failed, setFailed] = useState<string>()
-  return src && failed !== src ? (
+  return <Picture key={src} src={src} initials={agent.initials} alt={alt} />
+}
+
+function Picture({ src, initials, alt }: { src: string | null; initials: string; alt: string }) {
+  const [failed, setFailed] = useState(false)
+  return src && !failed ? (
     <img
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
       className="size-full rounded-[inherit] bg-surface-2 object-cover"
-      onError={() => setFailed(src)}
+      onError={() => setFailed(true)}
     />
   ) : (
     <span
@@ -38,7 +43,7 @@ function SavedPicture({ agent, alt }: { agent: Props['agent']; alt: string }) {
       aria-label="Current picture unavailable"
       className="grid size-full place-items-center rounded-[inherit] bg-surface-2 font-semibold text-text-2"
     >
-      {agent.initials}
+      {initials}
     </span>
   )
 }
@@ -47,6 +52,12 @@ export function AgentPicture({ agent: saved, readOnly, reload, fallback }: Props
   const agent = { ...saved, ...P.agentPicture(saved) }
   const [editing, setEditing] = useState<Props['agent']>()
   const trigger = useRef<HTMLButtonElement>(null)
+  const heldFocus = useRef(false)
+  const setTrigger = useCallback((button: HTMLButtonElement | null) => {
+    heldFocus.current = !button && trigger.current === document.activeElement
+    trigger.current = button
+  }, [])
+  useFocusWhenGone(!readOnly, () => (heldFocus.current ? (fallback?.() ?? null) : null))
   const label = `Change ${agent.label}’s picture`
   return (
     <>
@@ -56,7 +67,7 @@ export function AgentPicture({ agent: saved, readOnly, reload, fallback }: Props
         </span>
       ) : (
         <Button
-          ref={trigger}
+          ref={setTrigger}
           type="button"
           variant="unstyled"
           className="avatarpick size-9 shrink-0 [[data-phone]_&]:size-11"
