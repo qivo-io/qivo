@@ -26,10 +26,9 @@
 // from root fields this server no longer sends, so it cannot load against
 // it (scripts/benchmark-browser.mjs --baseline). A read of a part this
 // server does not serve answers an error that says so (readPart). Measure
-// such a build in a checkout of its own. So it is for a baseline build from
-// before My view's Overview read Your work, whose Overview asks the
-// Overview's lists and delays (overview:risk, attention and paused), which
-// this server answers with an error that says so. It answers the task
+// such a build in a checkout of its own. The same applies to a baseline
+// that asks for retired Overview lists or a separate project health table.
+// This server answers the task
 // window's own queries (taskWindow:task, links and attachments) from the
 // workspace it holds through the stand-in the store tests share
 // (src/store/taskWindowStandIn.setup.ts), which a write sends again with
@@ -91,7 +90,7 @@
 //   overview             a state the Overview's queries answer whatever the
 //                        tasks say, for screenshots of states a seeded
 //                        backend cannot reach: counting, counts-budget,
-//                        overdue-budget, unknown (every owner's load
+//                        unknown (every owner's load
 //                        unreadable, so My view's Your projects read a
 //                        row's delays unknown where one of its tasks needs
 //                        a load, and a project's Sub-projects where one
@@ -832,7 +831,6 @@ const forcedOverview = (() => {
   for (const state of (parameters.get('overview') ?? '').split(',').filter(Boolean)) {
     if (state === 'counting') force.counts = 'counting'
     else if (state === 'counts-budget') force.counts = 'budget'
-    else if (state === 'overdue-budget') force.overdue = 'budget'
     else if (state === 'unknown') force.unknown = 'everyone'
     else if (state === 'work-over-budget') force.work = 'over_budget'
     else if (state === 'work-unknown') force.work = 'unknown'

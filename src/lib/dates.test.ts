@@ -19,7 +19,6 @@ import {
   TIMELINE_START,
   TODAY_POS,
   TODAY_WEEK,
-  WEEKS,
   weekNumberOf,
   weekStartOf,
   weekToDate,
@@ -54,7 +53,7 @@ describe('week grid', () => {
   })
 
   it('round-trips week index ↔ ISO Monday', () => {
-    for (const w of [0, 1, TODAY_WEEK, WEEKS - 1]) {
+    for (const w of [0, 1, TODAY_WEEK, 27]) {
       expect(isoToWeek(weekToISO(w))).toBe(w)
       expect(weekToDate(w).getDay()).toBe(1)
     }
@@ -89,10 +88,10 @@ describe('week grid', () => {
   it('nearestWeek is unbounded on both sides of the prototype grid', () => {
     const before = new Date(TIMELINE_START)
     before.setDate(before.getDate() - 30)
-    const after = new Date(weekToDate(WEEKS - 1))
+    const after = new Date(weekToDate(27))
     after.setDate(after.getDate() + 60)
     expect(nearestWeek(isoFromDate(before))).toBeLessThan(0)
-    expect(nearestWeek(isoFromDate(after))).toBeGreaterThan(WEEKS - 1)
+    expect(nearestWeek(isoFromDate(after))).toBeGreaterThan(27)
   })
 
   it('handles year boundaries (fixed known Mondays)', () => {
@@ -110,7 +109,7 @@ describe('org week settings', () => {
   it('re-anchors the whole grid to the configured week start', () => {
     setWeekConfig(0, 'jan1') // Sunday (US convention)
     expect(weekToDate(TODAY_WEEK).getDay()).toBe(0)
-    for (const w of [0, TODAY_WEEK, WEEKS - 1]) expect(isoToWeek(weekToISO(w))).toBe(w)
+    for (const w of [0, TODAY_WEEK, 27]) expect(isoToWeek(weekToISO(w))).toBe(w)
     setWeekConfig(6, 'first4day') // Saturday
     expect(weekToDate(TODAY_WEEK).getDay()).toBe(6)
   })

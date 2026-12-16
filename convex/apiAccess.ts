@@ -18,9 +18,8 @@
  * calls, read from the three credential tables in name order (by_org_name,
  * or by_profile_name and by_personal_owner_name for one person) and merged (lib/namedPages.ts
  * mergeNamed). Both streams read only what follows the page's cursor, so the
- * page costs the same however long the list. The page fails closed while
- * internal/credentialKeysBackfill or internal/usageRanksBackfill has rows
- * left to key or rank in its scope (pageReady).
+ * page costs the same however long the list. The page fails closed if it
+ * cannot verify the credential keys and usage ranks in its scope (pageReady).
  *
  * Revoking takes access away only, so it runs on accessRemovalMutation and
  * an admin can still revoke while billing has paused editing. A revoked
@@ -89,13 +88,13 @@ import { nameKeysReady, profileIndex } from './model/nameKeys'
 import { revokeConnectionTokens } from './oauthConnectionEnd'
 
 const CREDENTIAL_TABLES = ['agent_keys', 'mcp_tokens', 'oauth_connections'] as const
-export type CredentialTable = (typeof CREDENTIAL_TABLES)[number]
+type CredentialTable = (typeof CREDENTIAL_TABLES)[number]
 const vCredentialTable = v.union(...CREDENTIAL_TABLES.map((table) => v.literal(table)))
 
 /** The most credentials one page answers, and the most people one batch of
  * the person filter answers. A page size, not a limit on what the
  * organization holds. */
-export const API_ACCESS_PAGE = 25
+const API_ACCESS_PAGE = 25
 
 /**
  * What one page or people batch may read, as transaction totals: at most
@@ -124,7 +123,7 @@ export const API_ACCESS_SCAN: { candidates: number; read: ReadCeiling } = {
 
 /** One period the page can show. `current` marks the bucket calls are
  * recorded in now (usagePeriod); the others are past buckets with calls. */
-export type ApiUsagePeriod = {
+type ApiUsagePeriod = {
   key: string
   kind: UsagePeriod['kind'] | UsageKeyRange['kind']
   start: string
@@ -137,7 +136,7 @@ export type ApiUsagePeriod = {
  * whose row is gone (or an owner-deleted connected app) that still had calls
  * in the period, or a connected app whose OAuth client Qivo no longer has,
  * which can never act again (lib/access.ts oauthClientLive). */
-export type ApiCredentialState = 'active' | 'revoked' | 'expired' | 'inactive' | 'deleted'
+type ApiCredentialState = 'active' | 'revoked' | 'expired' | 'inactive' | 'deleted'
 
 /** One row of the page. `prefix` is the token prefix, the agent key's
  * fingerprint or the connected app's OAuth client id; a deleted credential
@@ -169,7 +168,7 @@ export type ApiCredential = {
  * the default plan, else none (`plan: null`); a past paid period's from the
  * plan and seats it was billed with, and other past periods have none.
  * `waived` says the period's calls are not charged. */
-export type ApiUsageSummary = {
+type ApiUsageSummary = {
   calls: number | null
   included_calls: number | null
   plan: {
@@ -183,22 +182,22 @@ export type ApiUsageSummary = {
 
 /** What summary answers: the periods and the figures of the one asked for,
  * or `period_unavailable` with the periods when no period has that key. */
-export type ApiAccessSummary =
+type ApiAccessSummary =
   | { state: 'ready'; periods: ApiUsagePeriod[]; period: string; summary: ApiUsageSummary }
   | { state: 'period_unavailable'; periods: ApiUsagePeriod[] }
 
 /** A person the page filters by or the person filter lists. `removed` is a
  * profile that left the organization whose usage still names it, shown as
  * 'Removed user'. */
-export type ApiAccessPerson = { id: string; name: string; agent: boolean; removed: boolean }
+type ApiAccessPerson = { id: string; name: string; agent: boolean; removed: boolean }
 
 /** What page answers. `period_unavailable` for a period key the summary
  * does not list, `unknown_person` for a person who is neither in the
- * organization nor named by its usage, `not_ready` while the backfills have
- * rows left in the page's scope. Otherwise the rows; `next`, the cursor of
- * the next page, or null at the end; and `stopped`, whether the read budget
- * (API_ACCESS_SCAN) ended the page before it held API_ACCESS_PAGE rows, so
- * the rows are every match up to `next`, possibly none. */
+ * organization nor named by its usage, `not_ready` when the page cannot
+ * verify its ordering keys. On a ready page, `next` is the cursor of the
+ * next page, or null at the end. `stopped` says the read budget
+ * (API_ACCESS_SCAN) ended the page before it held API_ACCESS_PAGE rows.
+ * The rows are every match up to `next`, possibly none. */
 export type ApiAccessPage =
   | { state: 'period_unavailable' }
   | { state: 'unknown_person' }
@@ -215,7 +214,7 @@ export type ApiAccessPage =
 /** What people answers: `not_ready` while the organization's profiles are
  * not all name keyed (model/nameKeys.ts nameKeysReady), else one batch with
  * `next` and `stopped` as on a page. */
-export type ApiAccessPeople =
+type ApiAccessPeople =
   | { state: 'not_ready' }
   | { state: 'ready'; rows: ApiAccessPerson[]; next: string | null; stopped: boolean }
 
@@ -380,12 +379,10 @@ export const summary = orgQuery({
 /* ------------------------------------------------------------ readiness */
 
 /** How many agent keys or personal tokens without an organization the
- * readiness check of an organization's page looks at in each table. Only a
- * row stored before credential keys existed lacks one, so after
- * internal/credentialKeysBackfill the rows left are those of profiles a
- * removal deleted and whose keys and tokens its background steps have not
- * deleted yet (the backfill's orphans), a handful at most. More than this
- * many means the backfill has not run, and every page answers not ready. */
+ * readiness check of an organization's page looks at in each table.
+ * A removed profile can leave a key or token behind until its background
+ * cleanup finishes. Past this bound the check cannot rule out a missing
+ * credential of a live profile, so the page answers not ready. */
 const UNKEYED_LOOK = 16
 
 /** Whether no agent key or personal token of a live profile of
@@ -414,11 +411,10 @@ async function credentialsKeyed(
 
 /** Whether every row a page of organization `orgId` in bucket `period`
  * reads holds the keys it is ordered by, for the whole organization or for
- * profile `person`. A row stored before the keys existed has none until
- * internal/credentialKeysBackfill or internal/usageRanksBackfill gives it
- * them, and such a row sorts first in each range, so one read of each range
- * answers, except for agent keys and personal tokens without an
- * organization, which credentialsKeyed finds deployment-wide. */
+ * profile `person`. A row without its key sorts first in each range, so
+ * one read of each range answers, except for agent keys and personal
+ * tokens without an organization, which credentialsKeyed finds
+ * deployment-wide. */
 async function pageReady(
   ctx: QueryCtx,
   orgId: string,
@@ -1227,8 +1223,8 @@ const vState = v.union(v.literal('all'), v.literal('active'))
  * organization, or 'Removed user' when the organization's usage still names
  * it. A page with no rows still names that person. A period the summary
  * does not list answers `period_unavailable`, and a person who is neither
- * `unknown_person`, never another period or everyone. While a backfill has
- * rows left to key or rank in the page's scope it answers `not_ready`
+ * `unknown_person`, never another period or everyone. If the page cannot
+ * verify its credential keys and usage ranks it answers `not_ready`
  * (pageReady), never a partial or misordered page.
  *
  * Calls change while an admin browses, so a credential whose calls change

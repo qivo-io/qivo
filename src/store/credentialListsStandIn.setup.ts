@@ -41,7 +41,7 @@ import type { ConnectedAppRow } from '../../convex/model/connectedApps'
 import type { PersonalTokenRow } from '../../convex/tokens'
 
 /** A personal token as the stand-in holds it: its row and its seat. */
-export type StandInToken = PersonalTokenRow & { seat: string }
+type StandInToken = PersonalTokenRow & { seat: string }
 
 /** A connection as the stand-in holds it: the fields its row shows, and
     what the server reads to answer them. */
@@ -90,7 +90,7 @@ export type CredentialWorld = {
 export type ForcedCredentialLists = { stop?: number; fail?: boolean; batch?: number }
 
 /** The reads the stand-in answers, by their function names. */
-export const CREDENTIAL_LIST_READS = ['tokens:personalTokens', 'connectedApps:list'] as const
+const CREDENTIAL_LIST_READS = ['tokens:personalTokens', 'connectedApps:list'] as const
 export type CredentialListRead = (typeof CREDENTIAL_LIST_READS)[number]
 
 /** Whether `name` is one of the reads the stand-in answers. */

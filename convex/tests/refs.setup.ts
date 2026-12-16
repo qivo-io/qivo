@@ -25,7 +25,7 @@ type RefEdge = {
   trashed?: true
 }
 
-export const REF_EDGES: readonly RefEdge[] = [
+const REF_EDGES: readonly RefEdge[] = [
   { table: 'billing_settings', field: 'default_plan_id', target: 'billing_plans' },
   { table: 'billing_subscriptions', field: 'org_id', target: 'organizations' },
   { table: 'billing_subscriptions', field: 'plan_id', target: 'billing_plans' },
@@ -170,7 +170,7 @@ export const REF_EDGES: readonly RefEdge[] = [
 ]
 
 /* Ref-shaped fields that are deliberately NOT integrity edges. */
-export const EXCLUDED_REFS: ReadonlySet<string> = new Set([
+const EXCLUDED_REFS: ReadonlySet<string> = new Set([
   // Polar resource IDs and webhook delivery IDs belong to the provider,
   // not to rows in this schema. Period subscription_id is also a Polar ID.
   'billing_plans.polar_product_id',

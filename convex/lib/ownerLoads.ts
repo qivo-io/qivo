@@ -1,10 +1,8 @@
 /* One owner's load as a caller may see it, read through that owner's own
- * open tasks and never the organization's. planning.ownerLoads and
- * planning.assigneeLoad (convex/planning.ts), the REST and MCP workload
- * pages (planning.ts workloadPage, through weeklyHours), the single-task
- * delay (lib/machineDelay.ts taskForecaster), and the Overview's and Team
- * sync's agenda's verdicts (lib/viewLoads.ts verdicts, the agenda's week
- * hours through weeklyHours) read it.
+ * open tasks and never the organization's. The app (planning.ownerLoads),
+ * the REST and MCP workload pages (planning.ts workloadPage), the task
+ * forecast (lib/machineDelay.ts taskForecaster), Overview and the Team
+ * sync agenda (lib/viewLoads.ts verdicts) all use this reader.
  *
  * For one owner it reads the owner's profile, their open tasks (five index
  * ranges: the tasks assigned to them in each status but Done, and the ones
@@ -14,11 +12,10 @@
  * answers pass the load fence (lib/loadRows.ts loadRowFor): ordinary tasks
  * owned (lib/review.ts taskOwnerId) by a profile of the caller's
  * organization, scheduled, neither Done nor paused, with remaining hours
- * above zero unless the caller keeps unestimated ones, not archived and in
- * a live project, which the caller may receive (loadShown). For
- * planning.ownerLoads alone (the `paused` option) it also answers the
- * owner's paused tasks in live projects the caller can see, which are not
- * groups, read and bounded with the others.
+ * above zero, not archived and in a live project, which the caller may
+ * receive (loadShown). Only planning.ownerLoads requests paused tasks.
+ * They must be leaves of live projects the caller can see and count
+ * toward the same bounds.
  *
  * Every read is bounded before it is made (OWNER_LOADS). An owner whose
  * reads pass a bound answers unavailable, never fewer tasks presented as all
@@ -131,14 +128,12 @@ export type OwnedTask = { task: Doc<'issues'>; project: Doc<'projects'>; visible
 /** An owner's load as one read answers it: `ok` with every task that passes
  * the fence (`tasks`), groups left out, and with the `paused` option the
  * owner's paused tasks in live projects the caller can see that are not
- * groups (`paused`, else empty), both in creation order; `unavailable` when
- * the owner's reads do not fit the bounds (`why` 'reads') or a check of the
- * caller's access a bound stopped (`why` 'access', lib/access.ts
- * accessUnchecked); `not_read` when the call ran out of room before this
- * owner, so a call with fewer owners can read it. */
+ * groups (`paused`, else empty), both in creation order. An owner is
+ * `unavailable` if their reads or the caller's access checks exceed a
+ * bound. A `not_read` owner can be retried in a call with fewer owners. */
 export type OwnedLoad =
   | { state: 'ok'; tasks: OwnedTask[]; paused: OwnedTask[] }
-  | { state: 'unavailable'; why: 'reads' | 'access' }
+  | { state: 'unavailable' }
   | { state: 'not_read' }
 
 /** What a read may still read on each count, given the transaction's
@@ -155,9 +150,8 @@ export type OwnedLoad =
  * `call` leaves out and the request's limits do not. */
 export type ReadRoom = (m: TransactionMetrics, shared: ReadCeiling, wide: boolean) => ReadCeiling
 
-/** The room of a call that reads nothing else of size first, as
- * planning.ownerLoads and planning.assigneeLoad: OWNER_LOADS.call past the
- * caller's shared reads. */
+/** The budget for calls like planning.ownerLoads that make no other
+ * substantial reads first. The caller's shared reads count separately. */
 export const callRoom: ReadRoom = (m, shared) => ({
   ranges: OWNER_LOADS.call.ranges - (m.databaseQueries.used - shared.ranges),
   documents: OWNER_LOADS.call.documents - (m.documentsRead.used - shared.documents),
@@ -197,8 +191,7 @@ class NoRoom extends Error {}
 const rank = (e: unknown) =>
   e instanceof NoRoom || isRoomSpent(e) ? 2 : isAccessUnchecked(e) ? 1 : 0
 
-const UNAVAILABLE = { state: 'unavailable', why: 'reads' } as const
-const UNCHECKED = { state: 'unavailable', why: 'access' } as const
+const UNAVAILABLE = { state: 'unavailable' } as const
 const NOT_READ = { state: 'not_read' } as const
 
 /* The open-task ranges of `ownerId`: one per open status of the tasks they
@@ -223,15 +216,12 @@ const openRanges = (ctx: QueryCtx, ownerId: string) => [
 /**
  * A reader of the owners' loads for caller `me`, through `access`, an
  * accessOf instance for `me` that the reads share, within `room` (callRoom
- * for a call of its own). `unestimated` keeps tasks without remaining hours
- * or with zero, as planning.assigneeLoad does. `paused` also answers the
- * owner's paused tasks in live projects `me` can see, whatever their
- * remaining hours, as planning.ownerLoads alone asks. Their projects' rows,
- * access questions and subtask checks count in the same bounds and room as
- * the load's, so an owner whose paused work passes one is unavailable or
- * not_read as a whole. Without it the reader reads no paused task's
- * project, access or subtasks. read() answers one owner by profile id; call
- * it for one owner after another, in the order asked.
+ * for a call of its own). `paused` also answers the owner's paused tasks
+ * in live projects `me` can see, whatever their remaining hours. Their
+ * project reads, access checks and subtask checks share the same bounds.
+ * If paused work exhausts the budget, the whole owner is unavailable or
+ * not_read. Without the option, paused tasks require none of those reads.
+ * Call read() for one owner at a time, in the order requested.
  */
 export function ownerLoadReader(
   ctx: QueryCtx,
@@ -239,7 +229,6 @@ export function ownerLoadReader(
     me: Doc<'profiles'>
     access: Access
     room: ReadRoom
-    unestimated?: boolean
     paused?: boolean
   },
 ) {
@@ -367,9 +356,7 @@ export function ownerLoadReader(
         task.end_week !== undefined &&
         task.status !== 'done',
     )
-    const candidates = planned.filter(
-      (task) => !task.paused && (o.unestimated === true || (task.remaining_hours ?? 0) > 0),
-    )
+    const candidates = planned.filter((task) => !task.paused && (task.remaining_hours ?? 0) > 0)
     // with the option, the paused ones whatever their hours, Backlog
     // included, as the app keeps a stored pause on a Backlog leaf
     const pausedCandidates = o.paused === true ? planned.filter((task) => task.paused) : []
@@ -444,11 +431,10 @@ export function ownerLoadReader(
         return await readOwner(ownerId)
       } catch (e) {
         if (!(e instanceof NoRoom) && !isRoomSpent(e)) {
-          // a check a bound of the caller's own rows stopped
-          if (isAccessUnchecked(e)) return UNCHECKED
+          if (isAccessUnchecked(e)) return UNAVAILABLE
           throw e
         }
-        if (first) return isRoomSpent(e) ? UNCHECKED : UNAVAILABLE
+        if (first) return UNAVAILABLE
         ended = true
         return NOT_READ
       }
@@ -504,7 +490,7 @@ export function loadRowsOf(me: Doc<'profiles'>, tasks: readonly OwnedTask[]): Or
 
 /** An owner's planned hours in each week of a window, and the part of them
  * from projects the caller cannot see. */
-export type WeeklyHours = { hours: number[]; hidden_hours: number[] }
+type WeeklyHours = { hours: number[]; hidden_hours: number[] }
 
 /**
  * The planned hours of `tasks`, an owned load that read() answered `ok` for

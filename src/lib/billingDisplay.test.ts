@@ -36,6 +36,8 @@ const paid = (bytes: number | null, at: string | null = START) => ({
   period_start: START,
   sampled_storage_bytes: bytes,
   sampled_storage_at: bytes === null ? null : at,
+  storage_basis: 'start' as const,
+  storage_average: null,
 })
 /* The time `ms` after the period's start. */
 const startPlus = (ms: number) => new Date(Date.parse(START) + ms).toISOString()
@@ -62,13 +64,8 @@ describe('storageSampleLine', () => {
     expect(storageSampleLine(paid(5, startPlus(SAMPLE_AT_START_MS - 1)), 'active')).toBe(
       '5 B measured at the start of this period.',
     )
-    // a sample without a time, which an earlier backend finished or an
-    // older backend answers without the field, measured the start
+    // a sample without a time measured the start
     expect(storageSampleLine(paid(5, null), 'active')).toBe(
-      '5 B measured at the start of this period.',
-    )
-    const { sampled_storage_at: _, ...older } = paid(5)
-    expect(storageSampleLine(older as Parameters<typeof storageSampleLine>[0], 'active')).toBe(
       '5 B measured at the start of this period.',
     )
   })
@@ -82,7 +79,13 @@ describe('storageSampleLine', () => {
   })
 })
 
-const usage = { api_overage_cents: 200, storage_overage_cents: 0, waived: false }
+const usage = {
+  api_overage_cents: 200,
+  storage_overage_cents: 0,
+  waived: false,
+  storage_basis: 'start' as const,
+  storage_average: null,
+}
 
 describe('usageHints', () => {
   it('reports the charges a paid period recorded', () => {
@@ -176,7 +179,7 @@ describe('storageAverageLine', () => {
     )
   })
 
-  it('shows no average for a period sampled at its start, an older backend, a month, a pending interval or a trial', () => {
+  it('shows no average for a period sampled at its start, a month, a pending interval or a trial', () => {
     // the case that fails if the daily text shows for a start-basis period
     expect(storageAverageLine({ ...daily(), storage_basis: 'start' }, 'active')).toBeNull()
     expect(storageAverageLine(paid(5), 'active')).toBeNull()
@@ -185,11 +188,8 @@ describe('storageAverageLine', () => {
     expect(storageAverageLine(daily(), 'trialing')).toBeNull()
   })
 
-  it('leaves the sample line to periods sampled at their start, an answer without a basis included', () => {
+  it('leaves the sample line to periods sampled at their start', () => {
     expect(storageSampleLine(daily(), 'active')).toBeNull()
-    expect(storageSampleLine({ ...paid(5), storage_basis: 'start' }, 'active')).toBe(
-      '5 B measured at the start of this period.',
-    )
     expect(storageSampleLine(paid(5), 'active')).toBe('5 B measured at the start of this period.')
   })
 })
@@ -212,11 +212,9 @@ describe('usageHints for a period charged on its daily average', () => {
   })
 
   it('keeps every other hint as it was', () => {
-    // a period sampled at its start, and an answer without a basis
-    for (const basis of [{ storage_basis: 'start' as const }, {}])
-      expect(usageHints({ ...charged, ...basis }, 'usd').storage).toBe(
-        'Extra storage charge recorded this period: $3, based on the storage measured for this period. Added to the invoice at the end of this period.',
-      )
+    expect(usageHints({ ...charged, storage_basis: 'start' as const }, 'usd').storage).toBe(
+      'Extra storage charge recorded this period: $3, based on the storage measured for this period. Added to the invoice at the end of this period.',
+    )
     expect(usageHints({ ...charged, ...daily(), waived: true }, 'usd').storage).toBe(
       'Storage is not charged at present. Recorded earlier this period: $3.',
     )

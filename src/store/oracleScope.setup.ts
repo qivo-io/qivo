@@ -21,7 +21,7 @@ import type { ProjectFacts } from './viewModels'
 /** A scope as the oracles read it: the store's ScopeInfo with the groups,
     sub-projects and top-level projects it held while it held every
     project. */
-export type OracleScope = ScopeInfo & {
+type OracleScope = ScopeInfo & {
   metas: ProjectFacts[]
   groups: { proj: ProjectFacts; subIds: string[] }[]
   subIds: string[]
@@ -32,7 +32,7 @@ export type OracleScope = ScopeInfo & {
 const MINE_SCOPE = 'mine'
 
 /** A stored project as the store's facts. */
-export const factsOf = (p: Row<'projects'>): ProjectFacts => ({
+const factsOf = (p: Row<'projects'>): ProjectFacts => ({
   id: p.id,
   org: p.org_id,
   name: p.name,
@@ -136,7 +136,7 @@ export function oracleScope(whole: Whole, scopeId: string): OracleScope | null {
 
 /** A live project as the store held it while it held every project the
     person sees: its facts, key and sub-projects. */
-export type OracleProject = ProjectFacts & { key: string; children: string[] | undefined }
+type OracleProject = ProjectFacts & { key: string; children: string[] | undefined }
 
 /**
  * The projects the person `whole` is published for sees, as the store

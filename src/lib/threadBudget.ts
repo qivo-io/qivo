@@ -117,7 +117,7 @@ export type ReleaseMove = 'down' | 'up' | 'top'
     pinned one included, and `apart`, the rows among them at an instant
     only the other kind's live rows hold, which the store holds apart at
     their time and counts in the budget. */
-export type KindAfter<R extends HeldRow = HeldRow> = {
+type KindAfter<R extends HeldRow = HeldRow> = {
   older: R[]
   gap: string[] | null
   newer: R[]
@@ -130,7 +130,7 @@ export type KindAfter<R extends HeldRow = HeldRow> = {
     history null while it is not held), the ids it must keep, the ids of
     the comments in an editor, which it passes over, the moves in order and
     the budget. */
-export type ReleaseAsk<C extends HeldRow, E extends HeldRow> = {
+type ReleaseAsk<C extends HeldRow, E extends HeldRow> = {
   comments: HeldKind<C>
   history: HeldKind<E> | null
   keep: ReadonlySet<string>
@@ -400,7 +400,7 @@ export function newerAnchor(gap: readonly string[], below: string | undefined): 
     a change in what the person may see makes, so the store starts the
     history over from the run below the gap rather than stitching across a
     gap it cannot prove. */
-export type NewerJoin<R> =
+type NewerJoin<R> =
   | { kind: 'join'; older: R[]; gap: string[] | null; added: R[] }
   | { kind: 'short' }
   | { kind: 'restart' }

@@ -76,7 +76,7 @@ export const isDeletedRead = (name: string): boolean =>
     the tasks of projects the seat may read, and a hidden task item's, which
     the stand-in leaves out of both (hiddenItem). `path` is where its hit
     says it sat. */
-export type DeletedTask = {
+type DeletedTask = {
   num: number
   title: string
   description: string
@@ -91,7 +91,7 @@ export type DeletedTask = {
     every task row of an admin's seat under `force.hidden`) may keep the
     item's title, status and reason, which the stand-in leaves out while
     it is hidden (shownRow) and shows once it is not. */
-export type DeletedFixtureItem = {
+type DeletedFixtureItem = {
   row: DeletedRow
   /** newer first among equal deletion times, as the server's _creationTime */
   order: number
@@ -129,7 +129,7 @@ export type ProjectBack = {
 }
 
 /** One seat of the login. */
-export type DeletedSeat = {
+type DeletedSeat = {
   org_id: string
   org_name: string
   me: string
@@ -464,7 +464,7 @@ function waitingFor(fx: DeletedFixture, id: string): Set<string> {
 
 /** deletedItems.purgeSummary over `fx`: null for no admin's seat and an
     item not ready or stuck. */
-export function deletedPurgeSummaryOf(fx: DeletedFixture, id: string): PurgeSummary | null {
+function deletedPurgeSummaryOf(fx: DeletedFixture, id: string): PurgeSummary | null {
   const item = fx.items.find((i) => i.row.id === id)
   if (!item) return null
   const seat = fx.seats.find((s) => s.org_id === item.row.org_id)
@@ -688,7 +688,7 @@ export function deletedPurge(
 /** The parts of a workspace deletedFixtureOf reads (convex/lib/
     workspaceJoin.ts Workspace): the grants and teams too, which give the
     seat its level on a project item's projects once they are back. */
-export type DeletedSource = NavWorkspace & {
+type DeletedSource = NavWorkspace & {
   orgs: readonly { id: string; name: string }[]
   issues: readonly {
     id: string

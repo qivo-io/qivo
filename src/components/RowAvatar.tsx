@@ -13,7 +13,7 @@ import type { AvatarSize } from './rowElements'
 
 /** What a row gives its portrait: the person's id, name, initials and the
     portrait's color as the server sends it. */
-export type PortraitRow = { id: string; name: string; initials: string; color: string }
+type PortraitRow = { id: string; name: string; initials: string; color: string }
 
 /** Row `row`'s portrait in organization `org`, `size` pixels square. */
 export function RowAvatar({

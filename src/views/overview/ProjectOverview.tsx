@@ -647,7 +647,7 @@ export function ProjectOverview({ info, actions }: { info: ScopeInfo; actions: O
   const { paneRef } = useOverviewPanelClipping(!mobile)
   const openIssue = useLatest((open: string) => actions.openIssue(open))
   const [filter, setFilter] = useState<Filter>('all')
-  const read = useOverviewRead(info, null, { kind: filter }, 'status')
+  const read = useOverviewRead(info, { kind: filter })
   const [subsShown, setSubsShown] = useState(OVERVIEW_BATCH)
   const ms = useScopeMilestones(info, OVERVIEW_MILESTONE_SLOTS)
   const newMilestone = useRef<HTMLButtonElement>(null)

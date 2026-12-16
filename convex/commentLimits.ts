@@ -12,8 +12,8 @@
  * restarts each count under way that has not moved for STALLED_MS, least
  * recently moved first, and counts the attempt: each halves the next
  * step's budget, and a count that keeps failing at the smallest one is
- * marked stuck and left for the backfill (internal/commentCountsBackfill),
- * which lists it. Its task's posts stay refused for now, as the cap needs.
+ * marked stuck. A post can proceed only if it can finish counting the
+ * thread within its own budget (model/commentLimits.ts commentRoom).
  * `begin` restarts a stalled count the same way (model/commentLimits.ts
  * restartStalled), so a caller that retries on every refusal brings a
  * failing count down to the smallest budget too.

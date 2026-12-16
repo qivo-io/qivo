@@ -598,7 +598,7 @@ const projectRows = async (ctx: MutationCtx, orgId: string, budget: RemovalBudge
  * true when it found one) as one row of `budget`, so the count reads as not
  * counted while the parent's rows go over several steps. It runs in each
  * step that reaches the parent, the one that deletes the parent included,
- * so a count a backfill wrote between two steps goes with the parent too. */
+ * so a count written between two steps goes with the parent too. */
 const countFirst = (budget: RemovalBudget, remove: () => Promise<boolean>) => async () => {
   if (await remove()) budget.rows -= 1
   return true

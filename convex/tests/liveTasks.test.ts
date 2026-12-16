@@ -18,7 +18,7 @@ import { issueKey } from '../lib/taskRefs'
 import { getProject } from '../machine/rest'
 import { moveSubtreeHolderRule, REVIEWER_RULE } from '../model/issues'
 import { finishedBefore, positionAfter } from '../overviewRegroup'
-import { assigneeLoad, LOAD_UNAVAILABLE, workloadPage } from '../planning'
+import { type OwnerLoadsJson, ownerLoads, workloadPage } from '../planning'
 import { boardFor, NO_FILTERS, projectScope } from './board.setup'
 import {
   as,
@@ -283,10 +283,15 @@ describe('reading only live tasks', () => {
     // someone else's work, which this read never needs
     await plantMany(fx, 300, { project_id: fx.sub2.id, assignee_id: fx.admin.id })
     const { rows, documents } = await as(fx.t, fx.admin).query(async (ctx) => {
-      const rows = await handlerOf<{ assignee_id: string }, { issue_id: string | null }[]>(
-        assigneeLoad,
-      )(ctx, { assignee_id: fx.user.id })
-      return { rows, documents: (await ctx.meta.getTransactionMetrics()).documentsRead.used }
+      const got = await handlerOf<{ org_id: string; owner_ids: string[] }, OwnerLoadsJson>(
+        ownerLoads,
+      )(ctx, { org_id: fx.org.id, owner_ids: [fx.user.id] })
+      const load = got.owners.find((o) => o.owner_id === fx.user.id)
+      if (load?.state !== 'ok') throw new Error(`expected ok load, got ${load?.state}`)
+      return {
+        rows: load.spans,
+        documents: (await ctx.meta.getTransactionMetrics()).documentsRead.used,
+      }
     })
     expect(rows.map((r) => r.issue_id).sort()).toEqual([leaf.id, archivedOnly.id].sort())
     expect(documents).toBeLessThan(60)
@@ -313,10 +318,15 @@ describe('reading only live tasks', () => {
       reviewer_id: fx.agent.id,
     })
     const { rows, documents } = await as(fx.t, fx.admin).query(async (ctx) => {
-      const rows = await handlerOf<{ assignee_id: string }, { issue_id: string | null }[]>(
-        assigneeLoad,
-      )(ctx, { assignee_id: fx.agent.id })
-      return { rows, documents: (await ctx.meta.getTransactionMetrics()).documentsRead.used }
+      const got = await handlerOf<{ org_id: string; owner_ids: string[] }, OwnerLoadsJson>(
+        ownerLoads,
+      )(ctx, { org_id: fx.org.id, owner_ids: [fx.agent.id] })
+      const load = got.owners.find((o) => o.owner_id === fx.agent.id)
+      if (load?.state !== 'ok') throw new Error(`expected ok load, got ${load?.state}`)
+      return {
+        rows: load.spans,
+        documents: (await ctx.meta.getTransactionMetrics()).documentsRead.used,
+      }
     })
     expect(rows.map((r) => r.issue_id).sort()).toEqual([open.id, reviewing.id].sort())
     expect(documents).toBeLessThan(60)
@@ -398,7 +408,12 @@ describe('reading only live tasks', () => {
   it("a busy person's load past the subtask checks is unavailable, read in few ranges", async () => {
     // 300 subtask checks would take more index ranges than the read may
     const fx = await setup(newT({ transactionLimits: { databaseQueries: 200 } }))
-    const plan = { assignee_id: fx.user.id, start_week: '2026-09-07', end_week: '2026-09-14' }
+    const plan = {
+      assignee_id: fx.user.id,
+      start_week: '2026-09-07',
+      end_week: '2026-09-14',
+      remaining_hours: 2,
+    }
     await plantMany(fx, 299, { project_id: fx.sub.id, ...plan })
     const group = await task(fx, plan)
     await task(fx, { parent_id: group.id })
@@ -407,17 +422,20 @@ describe('reading only live tasks', () => {
     await task(fx, { parent_id: archivedOnly.id, archived_at: NOW })
     const load = () =>
       as(fx.t, fx.admin).query((ctx) =>
-        handlerOf<{ assignee_id: string }, { issue_id: string | null }[]>(assigneeLoad)(ctx, {
-          assignee_id: fx.user.id,
+        handlerOf<{ org_id: string; owner_ids: string[] }, OwnerLoadsJson>(ownerLoads)(ctx, {
+          org_id: fx.org.id,
+          owner_ids: [fx.user.id],
         }),
       )
     const bounds = structuredClone(OWNER_LOADS)
     OWNER_LOADS.checks = 300
     try {
-      // 301 tasks to check, one past the bound: no fewer rows and no empty
-      // list, and none of the 301 checks is read
-      const refused = await expectRefusal(load(), 'rule')
-      expect((refused.data as { reason?: string }).reason).toBe(LOAD_UNAVAILABLE)
+      // 301 tasks to check, one past the bound: unavailable, never fewer rows
+      const got = await load()
+      expect(got.owners.find((o) => o.owner_id === fx.user.id)).toEqual({
+        owner_id: fx.user.id,
+        state: 'unavailable',
+      })
     } finally {
       Object.assign(OWNER_LOADS, bounds)
     }

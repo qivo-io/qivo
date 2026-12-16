@@ -293,11 +293,11 @@ export type NavPage = NavBatch<NavPageRow & { parent_id?: string | null }> | Nav
 /** What projectNav.page is asked for beside its cursors: `org_id`, the one
  * seat to list, and with it `team_id`, a team of that organization whose
  * own shares it lists. */
-export type NavPageArgs = NavCursorArgs & { org_id?: string; team_id?: string }
+type NavPageArgs = NavCursorArgs & { org_id?: string; team_id?: string }
 
 /** The team list's name, which seals its cursors with the organization and
  * the team. */
-export const TEAM_LIST = 'projectNav.page.team'
+const TEAM_LIST = 'projectNav.page.team'
 
 /** The refusal of a team_id without the org_id of its organization. */
 export const TEAM_WITHOUT_ORG = 'team_id needs org_id, the organization of the team'
@@ -722,7 +722,7 @@ export function subKeyIndex(
  * name key, then the sub-project id and then `orgId`, the organization of
  * the seat they are read for, as rootIndex ties a root row. The search
  * reads them, as does any list of a seat's sub-projects across parents. */
-export function childListIndex(
+function childListIndex(
   ctx: QueryCtx,
   g: Grantee,
   orgId: string,
@@ -770,7 +770,7 @@ export function childListIndex(
  * and a child reach row of it then share one position, which a merge with
  * ties hands out once. subProjectIndex reads the same rows with the id
  * alone as their tie, for projectNav.children. */
-export function seatSubProjectIndex(
+function seatSubProjectIndex(
   ctx: QueryCtx,
   parent: Pick<Doc<'projects'>, 'id' | 'org_id'>,
   orgId: string,
@@ -1035,7 +1035,7 @@ export async function rootRowProject(
  * the reader rule, which list it first. Rejects with accessUnchecked where
  * a check stopped. navSearchOf asks it too.
  */
-export async function restShows(
+async function restShows(
   ctx: QueryCtx,
   sight: SeatSight,
   row: Doc<'project_reach'>,
@@ -1135,12 +1135,12 @@ export async function navPageOf(
 }
 
 /** What projectNav.children is asked for: the project and the cursors. */
-export type NavChildrenArgs = NavCursorArgs & { project_id: string }
+type NavChildrenArgs = NavCursorArgs & { project_id: string }
 
 /** A children list's cursors opened, with the list's name and scope that
  * seal the next one (lib/namedPages.ts BatchAsk), positions tied by the
  * sub-project id. */
-export type ChildrenAsk = BatchAsk & {
+type ChildrenAsk = BatchAsk & {
   after: NamedAt<IdTie> | null
   through: NamedAt<IdTie> | null
 }
@@ -1754,7 +1754,7 @@ export type NavTargets = NavBatch<NavTargetRow> | NavRefusal
 /** What projectNav.targets is asked for: the cursors, the one seat to list
  * (`org_id`), a search of the sub-project's or its parent's name and the
  * one top-level project to list under (`parent_id`). */
-export type NavTargetsArgs = NavCursorArgs & {
+type NavTargetsArgs = NavCursorArgs & {
   org_id?: string
   search?: string
   parent_id?: string
@@ -1763,7 +1763,7 @@ export type NavTargetsArgs = NavCursorArgs & {
 /** The targets list's name, which seals its cursors with the login, the
  * organization asked for, the search's name key and, when asked, the
  * parent. */
-export const TARGETS_LIST = 'projectNav.targets'
+const TARGETS_LIST = 'projectNav.targets'
 
 const NOT_TARGETS_CURSOR =
   'after and through must be cursors from an earlier answer of projectNav.targets for the same organization, search and parent; start again from the first batch'

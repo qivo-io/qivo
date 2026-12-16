@@ -45,7 +45,6 @@ import {
   Inbox,
   Info,
   Key,
-  Keyboard,
   Layers,
   Link as LinkIcon,
   List,
@@ -77,7 +76,6 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import type { CSSProperties } from 'react'
 import { cn } from '@/lib/utils'
 
 /* A Roadmap bar with the stripes of a projected finish, which Lucide does
@@ -131,7 +129,6 @@ const LUCIDE_ICONS: Record<string, LucideIcon> = {
   copy: Copy,
   rotateCcw: RotateCcw,
   diamond: Diamond,
-  keyboard: Keyboard,
   key: Key,
   plug: Plug,
   command: CommandIcon,
@@ -169,14 +166,12 @@ function Icon({
   size = 16,
   color = 'currentColor',
   strokeWidth = 1.75,
-  style,
   className,
 }: {
   name: string
   size?: number
   color?: string
   strokeWidth?: number
-  style?: CSSProperties
   className?: string
 }) {
   const Glyph = LUCIDE_ICONS[name] ?? CircleHelp
@@ -185,7 +180,7 @@ function Icon({
       size={size}
       color={color}
       strokeWidth={strokeWidth}
-      style={{ width: size, height: size, color, ...style }}
+      style={{ width: size, height: size, color }}
       className={cn('[flex-shrink:0] [display:block]', className)}
       aria-hidden="true"
     />

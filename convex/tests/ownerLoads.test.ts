@@ -1,5 +1,4 @@
-/* The owner reader (lib/ownerLoads.ts) and the reads on it,
- * planning.ownerLoads and planning.assigneeLoad:
+/* The owner reader (lib/ownerLoads.ts) and planning.ownerLoads.
  *
  *   1. Each owner's spans are the organization-wide load rows of that owner
  *      (orgLoad.setup.ts orgLoadRows over the live tasks) and the app's rows
@@ -25,7 +24,6 @@ import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { isOrgStaff, OWN_READS } from '../lib/access'
 import { byId } from '../lib/db'
-import { liveIn } from '../lib/liveTasks'
 import type { OrgLoadRow } from '../lib/loadRows'
 import { UNAVAILABLE_DELAY } from '../lib/machineDelay'
 import { byLoadRow, OWNER_LOADS } from '../lib/ownerLoads'
@@ -33,9 +31,6 @@ import { taskOwnerId } from '../lib/review'
 import { restWorkload } from '../machine/records'
 import { getIssue } from '../machine/rest'
 import {
-  type AssigneeLoadRow,
-  assigneeLoad,
-  LOAD_UNAVAILABLE,
   type OwnerLoadSpan,
   type OwnerLoadsJson,
   type OwnerPausedSpan,
@@ -227,7 +222,10 @@ const orgOwner = (fx: Pick<Fx, 't'>, reader: Doc<'profiles'>, ownerId: string) =
       .filter((row) => row.owner_id === ownerId)
       .map(spanOf(projectOf))
       .sort(byLoadRow)
-    const projectLive = liveIn(view.byUuid)
+    const projectLive = (projectId: string) => {
+      const project = view.byUuid.get(projectId)
+      return project !== undefined && project.archived_at === undefined
+    }
     const isGroup = groupTest(live)
     const inOrg = roster.some((p) => p.id === ownerId)
     const paused = live
@@ -279,48 +277,6 @@ async function appOwner(t: T, reader: Doc<'profiles'>, ownerId: string) {
   if (snap === null) throw new Error(`${reader.name} has no workspace`)
   return appOwnerOf(snap, ownerId)
 }
-
-/* A row of assigneeLoad as the comparisons sort it, its fields in name
- * order. */
-const keyOf = (row: AssigneeLoadRow) =>
-  JSON.stringify(Object.fromEntries(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1))))
-
-/** assigneeLoad's rows by today's organization-wide rule, the fallback the
- * reader replaced: the person's scheduled tasks that are not Done or
- * paused among the organization's live tasks, groups by groupTest, with
- * title and project when the reader sees the project, sorted by keyOf. */
-const assigneeOracle = (fx: Fx, reader: Doc<'profiles'>, ownerId: string) =>
-  fx.t.run(async (ctx) => {
-    const me = (await byId(ctx, 'profiles', reader.id)) as Doc<'profiles'>
-    const owner = await byId(ctx, 'profiles', ownerId)
-    if (owner === null || owner.org_id !== me.org_id) return []
-    const view = await orgProjectView(ctx, me)
-    const live = await liveTasksOf(ctx, view.projects)
-    const isGroup = groupTest(live)
-    const rows: AssigneeLoadRow[] = []
-    for (const i of live) {
-      if (taskOwnerId(i) !== ownerId || i.start_week === undefined || i.end_week === undefined)
-        continue
-      if (i.status === 'done' || i.paused || isGroup(i)) continue
-      const vis = view.visible(i.project_id)
-      if (!(isOrgStaff(me) || vis || ownerId === me.id)) continue
-      rows.push({
-        issue_id: vis ? i.id : null,
-        title: vis ? i.title : null,
-        project_id: vis ? i.project_id : null,
-        project_name: vis ? (view.byUuid.get(i.project_id)?.name ?? null) : null,
-        start_week: i.start_week,
-        end_week: i.end_week,
-        remaining: i.remaining_hours ?? null,
-        remaining_set_at: i.remaining_set_at ?? null,
-        visible: vis,
-      })
-    }
-    return rows.map(keyOf).sort()
-  })
-
-const assigneeRows = async (t: T, reader: Doc<'profiles'>, ownerId: string) =>
-  (await as(t, reader).query(api.planning.assigneeLoad, { assignee_id: ownerId })).map(keyOf).sort()
 
 /* ------------------------------------------------------------ 1. parity */
 
@@ -421,9 +377,6 @@ describe('an owner’s spans are the organization’s rows of that owner', () =>
             expect(one.spans, `${label}, as the app derives it`).toEqual(app.spans)
             expect(one.paused, `${label}, paused`).toEqual(org.paused)
             expect(one.paused, `${label}, paused as the app derives it`).toEqual(app.paused)
-            expect(await assigneeRows(fx.t, reader, owner.id), `${label}, assigneeLoad`).toEqual(
-              await assigneeOracle(fx, reader, owner.id),
-            )
           }
         }
       }),
@@ -628,15 +581,11 @@ describe('who receives which spans', () => {
       for (const one of order === 'ba' ? [b, a] : [a, b]) await task(fx, one)
       return {
         user2: await loads(fx.t, fx, fx.user2, [fx.user.id]),
-        assignee: await as(fx.t, fx.user2).query(api.planning.assigneeLoad, {
-          assignee_id: fx.user.id,
-        }),
         ownerId: fx.user.id,
       }
     }
     const strip = (x: Awaited<ReturnType<typeof answer>>) => ({
       spans: x.user2.owners.map((o) => (o.state === 'ok' ? o.spans : o.state)),
-      assignee: x.assignee,
     })
     const ab = strip(await answer('ab'))
     expect(strip(await answer('ba'))).toEqual(ab)
@@ -681,7 +630,6 @@ describe('who receives which spans', () => {
       const [owner, task0] = [fx.user.id, ids.a]
       return {
         loads: (await loads(t, fx, fx.guest, [owner])).owners,
-        assignee: await as(t, fx.guest).query(api.planning.assigneeLoad, { assignee_id: owner }),
         delay: (
           await t.query(internal.machine.rest.getIssue, {
             callerId: fx.guest.id,
@@ -701,7 +649,6 @@ describe('who receives which spans', () => {
       loads: x.loads.map(({ owner_id: _, ...o }) =>
         o.state === 'ok' ? { ...o, spans: o.spans.map(({ project_id: _p, ...span }) => span) } : o,
       ),
-      assignee: x.assignee.map(({ project_id: _, ...row }) => row),
     })
     expect(strip(many)).toEqual(strip(few))
     expect(few.loads[0]?.state).toBe('ok')
@@ -728,15 +675,6 @@ describe('who receives which spans', () => {
           { owner_id: fx.user.id, state: 'unavailable' },
           { owner_id: fx.guest.id, state: 'not_read' },
         ],
-      })
-      const refused = await expectRefusal(
-        as(fx.t, reader).query(api.planning.assigneeLoad, { assignee_id: fx.user.id }),
-        'rule',
-      )
-      expect(refused.data).toEqual({
-        code: 'rule',
-        reason: LOAD_UNAVAILABLE,
-        message: "Qivo could not read all of this person's planned work in one request.",
       })
       const single = await fx.t.query(internal.machine.rest.getIssue, {
         callerId: reader.id,
@@ -1196,18 +1134,6 @@ describe('past a bound an owner is unavailable, never fewer spans', () => {
     expect(await state(fx.admin)).toBe('unavailable')
     Object.assign(OWNER_LOADS, { checks: 11 })
     expect((await okOf(fx, fx.admin, fx.user.id)).paused).toHaveLength(5)
-    // assigneeLoad keeps the unestimated ones, so it checks those too, and
-    // never the paused ones
-    Object.assign(OWNER_LOADS, { checks: 8 })
-    expect(
-      await as(fx.t, fx.admin).query(api.planning.assigneeLoad, { assignee_id: fx.user.id }),
-    ).toHaveLength(8)
-    Object.assign(OWNER_LOADS, { checks: 7 })
-    const refused = await expectRefusal(
-      as(fx.t, fx.admin).query(api.planning.assigneeLoad, { assignee_id: fx.user.id }),
-      'rule',
-    )
-    expect((refused.data as { reason?: string }).reason).toBe(LOAD_UNAVAILABLE)
   })
 
   it('asks about at most OWNER_LOADS.projects live projects', async () => {
@@ -1235,9 +1161,6 @@ describe('past a bound an owner is unavailable, never fewer spans', () => {
       await task(fx, { project_id: p.id, assignee_id: fx.user.id, paused: true, ...plan(1) })
     Object.assign(OWNER_LOADS, { projects: 4 })
     expect((await loads(fx.t, fx, fx.admin, [fx.user.id])).owners[0]?.state).toBe('unavailable')
-    expect(
-      await as(fx.t, fx.admin).query(api.planning.assigneeLoad, { assignee_id: fx.user.id }),
-    ).toHaveLength(4)
     Object.assign(OWNER_LOADS, { projects: 5 })
     const one = await okOf(fx, fx.admin, fx.user.id)
     expect(one.spans).toHaveLength(4)
@@ -1360,11 +1283,6 @@ describe('past a bound an owner is unavailable, never fewer spans', () => {
     }
     Object.assign(OWNER_LOADS, { call: { ...DEFAULT_LOADS.call, documents: after } })
     expect(await states([fx.guest.id, fx.user.id])).toEqual(['ok', 'not_read'])
-    // assigneeLoad asks nothing about them, and reads only their rows, so
-    // the user fits there alone
-    expect(
-      await as(fx.t, fx.user2).query(api.planning.assigneeLoad, { assignee_id: fx.user.id }),
-    ).toHaveLength(3)
     Object.assign(OWNER_LOADS, { call: { ...DEFAULT_LOADS.call, documents: alone } })
     expect((await loads(fx.t, fx, fx.user2, [fx.user.id])).owners).toEqual([
       { owner_id: fx.user.id, state: 'unavailable' },
@@ -1391,11 +1309,6 @@ describe('past a bound an owner is unavailable, never fewer spans', () => {
     await expect(loads(fx.t, fx, fx.admin, [fx.user.id])).rejects.toThrow(/Read too much data/)
     Object.assign(OWNER_LOADS, { call: { ...DEFAULT_LOADS.call, bytes: 4 * 1024 } })
     expect((await loads(fx.t, fx, fx.admin, [fx.user.id])).owners[0]?.state).toBe('unavailable')
-    const refused = await expectRefusal(
-      as(fx.t, fx.admin).query(api.planning.assigneeLoad, { assignee_id: fx.user.id }),
-      'rule',
-    )
-    expect((refused.data as { reason?: string }).reason).toBe(LOAD_UNAVAILABLE)
   })
 })
 
@@ -1411,11 +1324,6 @@ describe('an access check a bound stops', () => {
     expect((await loads(fx.t, fx, fx.guest, [fx.guest.id])).owners).toEqual([
       { owner_id: fx.guest.id, state: 'unavailable' },
     ])
-    await expectRefusal(
-      as(fx.t, fx.guest).query(api.planning.assigneeLoad, { assignee_id: fx.guest.id }),
-      'rule',
-      /could not finish checking which projects you can see/,
-    )
   })
 
   it('makes the owner unavailable when the check of a project only a paused task names stops', async () => {
@@ -1429,10 +1337,6 @@ describe('an access check a bound stops', () => {
     expect((await loads(fx.t, fx, fx.guest, [fx.guest.id])).owners).toEqual([
       { owner_id: fx.guest.id, state: 'unavailable' },
     ])
-    // assigneeLoad never asks about it
-    expect(
-      await as(fx.t, fx.guest).query(api.planning.assigneeLoad, { assignee_id: fx.guest.id }),
-    ).toHaveLength(1)
   })
 
   it('answers an owner whose check spent the instance’s room not_read after the first owner', async () => {
@@ -1503,13 +1407,6 @@ describe('the reads follow the owner’s open work, not the organization', () =>
           }),
         ),
       )
-      const assigneeRead = await as(fx.t, caller).query((ctx) =>
-        readsOf(ctx, () =>
-          handlerOf<{ assignee_id: string }, AssigneeLoadRow[]>(assigneeLoad)(ctx, {
-            assignee_id: fx.user.id,
-          }),
-        ),
-      )
       const singleRead = await as(fx.t, fx.admin).query((ctx) =>
         readsOf(ctx, () =>
           handlerOf<
@@ -1518,7 +1415,7 @@ describe('the reads follow the owner’s open work, not the organization', () =>
           >(getIssue)(ctx, { callerId: caller.id, access: 'read', today: TODAY, ref: single.id }),
         ),
       )
-      return { loads: loadsRead, assignee: assigneeRead, single: singleRead }
+      return { loads: loadsRead, single: singleRead }
     }
     const callers = [fx.admin, fx.user2, fx.guest]
     const before = []
@@ -1604,11 +1501,6 @@ describe('the readers that do not ask for paused work', () => {
             owner_ids: [fx.user.id],
           }),
         ),
-        assignee: await run((ctx) =>
-          handlerOf<{ assignee_id: string }, AssigneeLoadRow[]>(assigneeLoad)(ctx, {
-            assignee_id: fx.user.id,
-          }),
-        ),
         page: await run((ctx) =>
           handlerOf<Record<string, string>, WorkloadJson>(restWorkload)(ctx, {
             callerId: caller.id,
@@ -1644,7 +1536,7 @@ describe('the readers that do not ask for paused work', () => {
       const was = before[i]
       if (was === undefined) throw new Error('no reads before')
       const now = await measure(caller)
-      for (const key of ['assignee', 'page', 'single'] as const) {
+      for (const key of ['page', 'single'] as const) {
         const label = `${caller.name}, ${key}`
         expect(now[key].out, label).toEqual(was[key].out)
         // the paused rows add documents only
@@ -1838,16 +1730,6 @@ describe('at the design size', () => {
       expect(states[0]).toBe('ok')
       ids = read.out.owners.filter((o) => o.state === 'not_read').map((o) => o.owner_id)
     }
-    const assignee = await as(t, caller).query((ctx) =>
-      readsOf(ctx, () =>
-        handlerOf<{ assignee_id: string }, AssigneeLoadRow[]>(assigneeLoad)(ctx, {
-          assignee_id: busy.id,
-        }).then(
-          (rows) => rows.length,
-          (e: unknown) => String(e),
-        ),
-      ),
-    )
     const single = await as(t, caller).query((ctx) =>
       readsOf(ctx, () =>
         handlerOf<
@@ -1865,7 +1747,7 @@ describe('at the design size', () => {
       'owner loads at the design size, without paused work:',
       `alone ${countsOf(alone)};`,
       `the 50 owners in ${calls.length} calls, ${calls.map(countsOf).join('; ')};`,
-      `assigneeLoad ${countsOf(assignee)}; the single read ${countsOf(single)};`,
+      `the single read ${countsOf(single)};`,
       `a load span ${meanBytes(one.spans)} bytes of JSON`,
     )
     // one more open task
@@ -1876,13 +1758,12 @@ describe('at the design size', () => {
     // documents, 1.1 MB; the 50 owners in two calls, 26 of them and then
     // 24, 2,007 and 1,446 ranges, 3,469 and 1,336 documents, 1.7 and
     // 0.7 MB; the single read 878 ranges, 2,419 documents, 1.1 MB
-    for (const read of [alone, assignee, single, ...calls]) {
+    for (const read of [alone, single, ...calls]) {
       expect(read.ranges).toBeLessThan(4096)
       expect(read.documents).toBeLessThan(32_000)
       expect(read.bytes).toBeLessThan(16 * 1024 * 1024)
     }
     expect(calls.length).toBeGreaterThan(1)
-    expect(assignee.out).toBe(450)
     // the 450 leaves' 1,800 hours share the busy owner's 40-hour weeks from
     // 2026-09-07, so all of them finish in the 45th week
     expect(single.out).toEqual({ status: 'behind', projected_end_week: '2027-07-12' })
@@ -1890,7 +1771,7 @@ describe('at the design size', () => {
 
   it('reads an owner with everyday load and a paused task in each of the 200 sub-projects a person can read', async () => {
     const t = newT()
-    const { fx, subs, caller, call } = await designOrg(t)
+    const { fx, subs, call } = await designOrg(t)
     const owner = await plantSeat(t, { org_id: fx.org.id, name: 'Owner' })
     // the everyday load, 30 scheduled tasks in 3 sub-projects, and the one
     // figure raised, paused work that alone names every sub-project the
@@ -1916,34 +1797,20 @@ describe('at the design size', () => {
     expect(one.spans).toHaveLength(30)
     expect(one.paused).toHaveLength(200)
     expect(new Set(one.paused.map((p) => p.project_id)).size).toBe(200)
-    const assignee = await as(t, caller).query((ctx) =>
-      readsOf(ctx, () =>
-        handlerOf<{ assignee_id: string }, AssigneeLoadRow[]>(assigneeLoad)(ctx, {
-          assignee_id: owner.id,
-        }).then((rows) => rows.length),
-      ),
-    )
     console.log(
       'owner loads at the design size, a paused task in each of 200 sub-projects:',
-      `${countsOf(read)}; assigneeLoad ${countsOf(assignee)};`,
+      `${countsOf(read)};`,
       `a load span ${meanBytes(one.spans)} and a paused span ${meanBytes(one.paused)} bytes of JSON,`,
       `the answer ${JSON.stringify(read.out).length} bytes`,
     )
-    for (const r of [read, assignee]) {
-      expect(r.ranges).toBeLessThan(4096)
-      expect(r.documents).toBeLessThan(32_000)
-      expect(r.bytes).toBeLessThan(16 * 1024 * 1024)
-    }
-    expect(assignee.out).toBe(30)
+    expect(read.ranges).toBeLessThan(4096)
+    expect(read.documents).toBeLessThan(32_000)
+    expect(read.bytes).toBeLessThan(16 * 1024 * 1024)
     // one live project fewer than paused work names
     Object.assign(OWNER_LOADS, { projects: 199 })
     expect((await call([owner.id])).out.owners).toEqual([
       { owner_id: owner.id, state: 'unavailable' },
     ])
-    // the readers that do not ask for paused work never meet it
-    expect(
-      await as(t, caller).query(api.planning.assigneeLoad, { assignee_id: owner.id }),
-    ).toHaveLength(30)
   })
 
   it('reads the busy owner at the reader’s limit with one in twelve of its planned leaves paused', async () => {

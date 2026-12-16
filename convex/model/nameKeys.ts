@@ -51,7 +51,7 @@ export const NAME_COPIES = {
 }
 
 /** What a transaction may still spend on copies (NAME_COPIES). */
-export type CopyBudget = { rows: number; bytes: number }
+type CopyBudget = { rows: number; bytes: number }
 
 /** A fresh budget for one rename's transaction. */
 export const inlineBudget = (): CopyBudget => ({ ...NAME_COPIES.inline })
@@ -100,7 +100,7 @@ function staleRanges(ctx: QueryCtx, table: CopyTable, id: string, key: string) {
 
 /** Up to `n` rows of `table` that copy source `id`'s name key and do not
  * hold `key`. A row leaves the ranges once it holds `key`. */
-export async function staleCopies(
+async function staleCopies(
   ctx: QueryCtx,
   table: CopyTable,
   id: string,

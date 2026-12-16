@@ -211,7 +211,7 @@ function byIdsAnswerOf(
 }
 
 /** The inbox reads a test may force alone (forceInbox). */
-export type InboxRead = 'inbox:summary' | 'inbox:item' | 'inbox:page' | 'inbox:feed'
+type InboxRead = 'inbox:summary' | 'inbox:item' | 'inbox:page' | 'inbox:feed'
 
 /** What the inbox read `name` with `args` answers while the server holds
     `whole`, or INBOX_NO_ANSWER for none; throws a failure or a refusal. A

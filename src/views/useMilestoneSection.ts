@@ -70,11 +70,11 @@ export type MilestoneSection = {
     (MILESTONE_SECTION unless given), and whether its asks are live
     (`active`, true unless given), so a view can stop them and keep their
     answers while another part of its page shows. */
-export type SectionOptions = { sizes?: SectionSizes; active?: boolean }
+type SectionOptions = { sizes?: SectionSizes; active?: boolean }
 
 /** A section's slots: a prefix it numbers its slots under, or a kept
     page's pair of fixed slots it alternates. */
-export type SectionSlots = string | readonly [string, string]
+type SectionSlots = string | readonly [string, string]
 
 /** A slot's ask and attempt, as JSON, for its effect. */
 type Wanted = { ask: SectionAsk; attempt: number }

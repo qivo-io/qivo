@@ -69,7 +69,7 @@ import { ownerLoadsStandIn } from './ownerLoadsStandIn.setup'
 export const SYNC_CONTEXT = 2000
 
 /** The sentence an `access_unchecked` answer carries. */
-export const SYNC_ACCESS_UNCHECKED =
+const SYNC_ACCESS_UNCHECKED =
   'Qivo could not check all of your access in time. Try again in a moment.'
 
 /** The arguments teamSync.agenda takes (src/lib/teamSync.ts SyncAgendaArgs,

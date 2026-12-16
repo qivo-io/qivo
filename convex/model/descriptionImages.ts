@@ -43,7 +43,7 @@ export const DROPPED_KEEP_MS = 24 * 60 * 60 * 1000
 /** How long after its upload an image that no saved description names
  * stays counted for a draft that may still save it. A day outlives any
  * draft a person keeps open. */
-export const ORPHAN_AFTER_MS = 24 * 60 * 60 * 1000
+const ORPHAN_AFTER_MS = 24 * 60 * 60 * 1000
 
 /** The most dropped images one task keeps, a bound rather than a refusal.
  * A save that would keep more deletes the oldest at once, so a task holds

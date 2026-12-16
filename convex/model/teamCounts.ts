@@ -17,11 +17,10 @@
  * counts before the memberships (model/orgDeletion.ts,
  * internal/demoCleanup.ts), so none reads wrong meanwhile.
  *
- * While internal/teamCountsBackfill counts a team, its row's `through`
- * holds the _creationTime of the last membership it read. A write moves the
- * count only for a membership at or below it; the backfill reads every
- * later one, a new membership included. A missing row means the team is
- * not counted, and a write leaves it missing. */
+ * A partial count's `through` holds the _creationTime of the last
+ * membership counted. A write moves that count only for a membership
+ * at or below it. A missing row means the team is not counted, and a
+ * write leaves it missing. */
 
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
@@ -37,7 +36,7 @@ export const teamCountRow = (ctx: QueryCtx, teamId: string) =>
 
 /** The members of `team` as a reader may show them, from its team_counts
  * `row` (teamCountRow), or null while the team is not counted, its row
- * names another organization or the backfill is counting it, never 0 for a
+ * names another organization or its count is partial, never 0 for a
  * count it does not have. REST and MCP answer it as a team's member_count
  * (model/teams.ts teamSummary). */
 export const shownCount = (
@@ -101,8 +100,7 @@ export async function deleteTeamCount(ctx: MutationCtx, teamId: string): Promise
 }
 
 /** Moves team `teamId`'s count by `by` when `countedIn` is its
- * organization and `read` says the backfill counting it, if any, has read
- * the membership. */
+ * organization and any partial count covers the membership (`read`). */
 async function moveMembers(
   ctx: MutationCtx,
   teamId: string,
@@ -118,8 +116,8 @@ async function moveMembers(
 }
 
 /** Counts a membership of team `teamId` this transaction inserted.
- * `countedIn` is countingOrg of its profile. A backfill counting the team
- * reads the new row itself. */
+ * `countedIn` is countingOrg of its profile. New memberships always fall
+ * outside a partial count. */
 export const countMemberAdded = (ctx: MutationCtx, teamId: string, countedIn: string | null) =>
   moveMembers(ctx, teamId, 1, countedIn, () => false)
 

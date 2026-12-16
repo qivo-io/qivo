@@ -37,7 +37,7 @@ import type { SyncMeeting } from './useSyncMeeting'
 
 /** One scope a note offers: its key (lib/teamSync.ts parseSyncScope) and
     its name. */
-export type SyncChoice = { key: string; label: string; icon: string }
+type SyncChoice = { key: string; label: string; icon: string }
 
 /** The person's own teams of the home organization, by name, then All
     projects, a deliberate choice: what the picker offers. */

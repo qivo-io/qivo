@@ -16,7 +16,7 @@ import { P } from '../../store/planner'
 import { overviewClock } from '../overview/overviewArgs'
 
 /** What Team sync asks for. */
-export type SyncRequest =
+type SyncRequest =
   /** nothing to ask: no scope named (`none`), or an address's project the
       app cannot resolve (`unresolved`) */
   | { kind: 'choose'; why: 'none' | 'unresolved' }

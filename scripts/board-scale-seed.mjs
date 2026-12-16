@@ -716,11 +716,11 @@ export function planImages({ org, count, project, stored }) {
 }
 
 /** The bytes of --images image `n`: a 640 by 480 PNG. */
-export const seededImageBytes = (n) => pngOf(640, 480, 0.03, n + 1)
+const seededImageBytes = (n) => pngOf(640, 480, 0.03, n + 1)
 
 /** The bytes of the --pictures picture of person `n`: a 256-pixel PNG of
     about 20 KB, as the app's own pictures are 10 to 30 KB. */
-export const seededPictureBytes = (n) => pngOf(256, 256, 0.035, 1000 + n)
+const seededPictureBytes = (n) => pngOf(256, 256, 0.035, 1000 + n)
 
 /** The name of --files sub-project `n`, from 0: an accented one first, a
     word no other name has second, then what its files hold and a number,
@@ -1148,7 +1148,7 @@ const plannedCalls = (n) => 1 + (n % 4)
     owner with the local admin key `key`, and answers how many it added. A
     number is made when one of its credentials has all its calls in the
     usage rows; one that is not gets a credential named with its next try. */
-export async function seedCredentials(client, { key, org, actor, count, apiUrl, log }) {
+async function seedCredentials(client, { key, org, actor, count, apiUrl, log }) {
   // the system tables answer the admin itself, not a person it acts as
   client.setAdminAuth(key)
   const profiles = (await tableRows(client, 'profiles')).filter(
@@ -1278,7 +1278,7 @@ export function planApiAccounts({ org, count, profiles, used, removed = new Set(
     organization `org` (planApiAccounts), acting as `actor` with the local
     admin key `key`, and answers how many agents it changed. It logs the
     seeded agents it leaves removed. */
-export async function seedApiAccounts(client, { key, org, actor, count, apiUrl, log }) {
+async function seedApiAccounts(client, { key, org, actor, count, apiUrl, log }) {
   // the system tables answer the admin itself, not a person it acts as
   client.setAdminAuth(key)
   const profiles = new Map(
@@ -1352,7 +1352,7 @@ const day = (days) => new Date(Date.now() + days * 86_400_000).toISOString().sli
 
 /** The `n`th title the seed writes: a verb, an object and a tail, taken
     at different strides so neighbours differ. */
-export function seededTitle(n) {
+function seededTitle(n) {
   const part = (k) =>
     `${VERBS[(n + k) % VERBS.length]} ${OBJECTS[((n + k) * 5 + Math.floor((n + k) / VERBS.length)) % OBJECTS.length]}${TAILS[(n + k) % TAILS.length]}`
   if (n % 13) return part(0)
@@ -1504,7 +1504,7 @@ async function deletedTasksOf(client, org) {
 /** The archived tasks of organization `org`, which the workspace leaves
     out, read as the Convex CLI reads a table, each with its text
     (withDescriptions). */
-export async function archivedTasksOf(client, org) {
+async function archivedTasksOf(client, org) {
   return withDescriptions(
     client,
     (await tableRows(client, 'issues')).filter((row) => row.org_id === org && row.archived_at),

@@ -25,7 +25,7 @@ export function creatorName(creator: Pick<CreatorRow, 'name' | 'agent'>): string
 }
 
 /** One part of a name list, a name or the words that join the names. */
-export type NamePart = { text: string; name: boolean }
+type NamePart = { text: string; name: boolean }
 
 /** The summary's creators on one line. With no others counted, the
  * creators in full ("A", "A and B", "A, B and C"); otherwise the first two

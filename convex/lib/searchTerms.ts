@@ -31,7 +31,7 @@ export const CONVEX_TERMS = 16
  * index and its queries, so no search finds it, not even by a prefix
  * (checked on a local backend: 31 bytes were found, 32 were not). Search
  * here leaves such words out too, so it agrees with what Convex returns. */
-export const CONVEX_WORD_BYTES = 32
+const CONVEX_WORD_BYTES = 32
 
 /* How many bytes `word` takes in UTF-8. */
 function utf8Bytes(word: string): number {
@@ -59,7 +59,7 @@ export type SearchTerm = { word: string; text: string; prefix: boolean; num?: nu
  * Convex does not fold accents ("cafe" does not find "café", checked on a
  * local backend), so neither does this, or the server would accept words
  * Convex never returns. */
-export const wordOf = (word: string): string => word.toLowerCase()
+const wordOf = (word: string): string => word.toLowerCase()
 
 /* The words of `text` as it writes them, in order, without the words
  * Convex leaves out of its index (CONVEX_WORD_BYTES). */

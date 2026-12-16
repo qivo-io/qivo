@@ -39,17 +39,13 @@ type TaskOk = Extract<TaskAnswer, { state: 'ok' }>
 /* A task in the answer's lists (convex/lib/taskWindow.ts ShortRow). */
 type ShortRow = TaskOk['subtasks']['rows'][number]
 type TaskArchived = Extract<TaskAnswer, { state: 'archived' }>
-/** An archived answer as it may arrive: a backend from before this release
-    answers the page row alone (convex/lib/taskWindow.ts readWindowTask). */
-type ArchivedAnswer = Pick<TaskArchived, 'state' | 'task'> &
-  Partial<Pick<TaskArchived, 'description' | 'labels' | 'level' | 'project_archived'>>
 type LinksOk = Extract<FunctionReturnType<typeof api.taskWindow.links>, { state: 'ok' }>
 type AttachmentsOk = Extract<FunctionReturnType<typeof api.taskWindow.attachments>, { state: 'ok' }>
 
 /** Where the window's read of the task stands: before its first answer,
     what the last answer said, or that the read failed (P.retryTask runs it
     again) and, from Retry, that it runs again until the server answers. */
-export type TaskDetailState = 'loading' | 'ok' | 'archived' | 'unavailable' | 'failed' | 'retrying'
+type TaskDetailState = 'loading' | 'ok' | 'archived' | 'unavailable' | 'failed' | 'retrying'
 
 /** A task the workspace does not hold, as the window shows it from its own
     read. `answered` is what the last answer said, kept through a failure,
@@ -62,9 +58,6 @@ export type TaskDetailVM = {
   state: TaskDetailState
   answered: 'ok' | 'archived' | 'unavailable' | null
   view: IssueVM | null
-  /** an archived answer from a backend before this release, which holds
-      no text: the window says what became of the task and nothing more */
-  textless: boolean
   /** the caller's level on the task's project, by which the window offers
       comments and Restore, null without an answer */
   level: AccessLevel | null
@@ -99,10 +92,10 @@ export type TaskDetailVM = {
 }
 
 /** What shapeTaskDetail reads besides the answer. */
-export type DetailInputs = {
+type DetailInputs = {
   task: string
   org: string
-  answer: TaskOk | ArchivedAnswer | { state: 'unavailable' } | null
+  answer: TaskOk | TaskArchived | { state: 'unavailable' } | null
   failure: 'none' | 'failed' | 'retrying'
   /** whether `answer` is a creating answer (creatingAnswer) */
   saving?: boolean
@@ -232,16 +225,16 @@ function okView(answer: TaskOk, inputs: DetailInputs) {
 /** The view and facts of an `archived` answer, which holds no parent,
     subtasks, links or files. An archived group's dates and progress are
     unknown. */
-function archivedView(answer: ArchivedAnswer, inputs: DetailInputs) {
+function archivedView(answer: TaskArchived, inputs: DetailInputs) {
   const { is_group, ...page } = answer.task
-  const row: Row<'issues'> = { ...page, description: answer.description ?? '' }
+  const row: Row<'issues'> = { ...page, description: answer.description }
   const view = shapeIssue(
     row,
     contextOf(row.id, {
       handle: inputs.handleNow(row.id, row.org_id, row.num),
       key: `${ISSUE_PREFIX}-${row.num}`,
       group: is_group,
-      labels: labelsInOrder((answer.labels ?? []).map((label) => label.label_id)),
+      labels: labelsInOrder(answer.labels.map((label) => label.label_id)),
       follows: false,
     }),
   )
@@ -255,11 +248,10 @@ function archivedView(answer: ArchivedAnswer, inputs: DetailInputs) {
     partial: false,
     done: is_group ? null : view.status === 'done',
     parent: null,
-    level: answer.level ?? null,
+    level: answer.level,
     archivedAt: Date.parse(answer.task.archived_at),
     projectArchived: answer.project_archived === true,
     num: row.num,
-    textless: answer.description === undefined,
   }
 }
 
@@ -322,7 +314,6 @@ export function shapeTaskDetail(inputs: DetailInputs): TaskDetailVM {
     task: inputs.task,
     org: inputs.org,
     state,
-    textless: false,
     archivedAt: null,
     projectArchived: false,
     num: null,
@@ -349,7 +340,7 @@ export function shapeTaskDetail(inputs: DetailInputs): TaskDetailVM {
     on its project, their profile in its organization, and the short rows
     of its parent, for a subtask, and of its one subtask, for a new parent
     (P.createParent). */
-export type CreatingInputs = {
+type CreatingInputs = {
   row: Row<'issues'>
   level: AccessLevel
   me: string | undefined

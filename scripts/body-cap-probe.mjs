@@ -24,7 +24,7 @@ import { parseArgs } from 'node:util'
 export const MAX_TOTAL = 2_000
 
 /** The most requests one run keeps open at once. */
-export const MAX_CONCURRENCY = 16
+const MAX_CONCURRENCY = 16
 
 const BODY_MAX = 1024 * 1024
 const MIB_PLUS_ONE = BODY_MAX + 1

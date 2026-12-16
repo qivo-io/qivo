@@ -114,10 +114,8 @@ const projectsTable = defineTable({
   created_at: v.string(),
   // The name as name-ordered lists sort and search it (lib/nameKey.ts),
   // server-owned and written with the name. Never sent to clients, REST,
-  // MCP, webhooks or the export. A project stored before it had one has none
-  // until internal/nameKeysBackfill gives it one, and a restore from Deleted
-  // items computes it again from the name (model/deletedItems.ts
-  // cleanProject).
+  // MCP, webhooks or the export. A restore from Deleted items computes it
+  // again from the name (model/deletedItems.ts cleanProject).
   name_key: v.optional(v.string()),
   // Where the project stands in the archive (lib/enums.ts ARCHIVE_STATES),
   // server-owned and derived from archived_at and the parent's archived_at
@@ -127,9 +125,7 @@ const projectsTable = defineTable({
   // parent. Every writer of archived_at sets it (model/projects.ts archive
   // and restore), and a restore from Deleted items computes it again
   // (model/deletedItems.ts revealProjects). Never sent to clients, REST,
-  // MCP, webhooks or the export. A project stored before it had one has
-  // none until internal/navBackfill gives it one; readers wait for
-  // org_ready.nav_at.
+  // MCP, webhooks or the export. Readers wait for org_ready.nav_at.
   archive_state: v.optional(vArchiveState),
 })
   .index('by_uuid', ['id'])
@@ -329,10 +325,6 @@ const issuesTable = defineTable({
   .index('by_parent_num', ['parent_id', 'num'])
   // The nightly leaf guard asks whether a parent has an unarchived child.
   .index('by_parent_archived', ['parent_id', 'archived_at'])
-  // Nothing reads it any more. An earlier release read a task's children
-  // outside a project moving to Deleted items through it, which a subtask in
-  // its parent's sub-project never is.
-  .index('by_parent_project', ['parent_id', 'project_id'])
   // Profile refs for removeProfile's SET NULLs. The removal transaction
   // reads only open tasks (archived_at absent), the background steps the
   // whole range.
@@ -342,13 +334,6 @@ const issuesTable = defineTable({
   // ones (teamSync.ts lastComments).
   .index('by_assignee_archived_status', ['assignee_id', 'archived_at', 'status'])
   .index('by_reviewer_archived_status', ['reviewer_id', 'archived_at', 'status'])
-  // The Overview's lists and its overdue and projected figures read a
-  // sub-project's active tasks, paused or not, by due date (lib/overview.ts);
-  // a missing due date sorts before every day, so undated tasks are their
-  // own range.
-  .index('by_project_archived_paused_due', ['project_id', 'archived_at', 'paused', 'due_date'])
-  // The same for the tasks assigned to a person, in My view.
-  .index('by_assignee_archived_paused_due', ['assignee_id', 'archived_at', 'paused', 'due_date'])
   .index('by_created_by_archived', ['created_by', 'archived_at'])
   .index('by_reporter_archived', ['reporter_id', 'archived_at'])
   // main Search's title matches within an organization, narrowed to a
@@ -448,8 +433,7 @@ const milestonesTable = defineTable({
   // YYYY-MM-DD calendar day, usually the first day of its week. A top-level
   // project holds at most one milestone in each calendar week of its
   // organization (LIMITS.milestonesPerWeek), mutation-checked by
-  // model/milestones.ts assertWeekFree; internal/milestoneWeeks reports
-  // rows stored before the rule that break it.
+  // model/milestones.ts assertWeekFree.
   week: v.string(),
   created_at: v.string(),
 })
@@ -568,7 +552,6 @@ export default defineSchema({
     .index('by_uuid', ['id'])
     .index('by_demo', ['demo_id'])
     .index('by_storage', ['storage_id'])
-    .index('by_state_started', ['state', 'started_at'])
     .index('by_state_lease', ['state', 'lease_until'])
     .index('by_expiry', ['expires_at']),
 
@@ -984,11 +967,10 @@ export default defineSchema({
   // negated calls, so one ascending range reads calls descending, and the
   // credential name's key (lib/nameKey.ts). A ranked row's -neg_calls is in
   // its account's billing_usage_accounts row and, for a calendar month, in
-  // the organization's billing_month_totals; a row without them, stored
-  // before ranks existed, is in neither until the next call of its
-  // credential or internal/usageRanksBackfill ranks it. Such a row sorts
-  // first in the rank indexes, so one read of a bucket's range says whether
-  // the bucket's aggregates are complete (usageRanked).
+  // the organization's billing_month_totals. A row without a rank is in
+  // neither until the next call of its credential ranks it. Such a row
+  // sorts first in the rank indexes, so one read of a bucket's range says
+  // whether the bucket's aggregates are complete (usageRanked).
   billing_usage: defineTable({
     org_id: v.string(),
     profile_id: v.string(),
@@ -1000,7 +982,6 @@ export default defineSchema({
     name_key: v.optional(v.string()),
   })
     .index('by_org_period', ['org_id', 'period_start'])
-    .index('by_credential_period', ['credential_id', 'period_start'])
     .index('by_subject_credential_period', [
       'org_id',
       'profile_id',
@@ -1034,9 +1015,8 @@ export default defineSchema({
     calls: v.number(),
     reported_api_blocks: v.number(),
     // How many times the bucket's account rows were written
-    // (model/billingUsage.ts addRankedCalls). It only grows, so with `calls`
-    // it tells internal/usageRanksBackfill's check whether any write landed
-    // while it read the bucket. Absent until the first such write.
+    // (model/billingUsage.ts addRankedCalls). It only grows and is absent
+    // until the first such write.
     account_writes: v.optional(v.number()),
   }).index('by_org_period', ['org_id', 'period_start']),
 
@@ -1307,10 +1287,9 @@ export default defineSchema({
     // projects in the live tables, archived ones included, which Qivo
     // Admin's monthly usage reads (model/usage.ts). Every write that adds,
     // removes, archives or restores one keeps them (model/orgs.ts tallyRow,
-    // and numberNewTask for a new task). Absent until internal/liveCountsBackfill counts the organization.
-    // While it counts, `counted` holds the task and project numbers it has
-    // counted through, and a write moves the counts only for a row at or
-    // below them.
+    // and numberNewTask for a new task). When `counted` is set, writes
+    // adjust the counts only for rows at or below its task and project
+    // numbers. Monthly usage treats both counts as incomplete in that case.
     active_tasks: v.optional(v.number()),
     live_projects: v.optional(v.number()),
     counted: v.optional(v.object({ tasks: v.number(), projects: v.number() })),
@@ -1321,12 +1300,11 @@ export default defineSchema({
   // reader that depends on one refuses while its stamp is absent. Kept off
   // org_counters and the organization row, which every member's workspace
   // reads. `name_keys_at` says from when every profile, team, project,
-  // membership, grant and team share of the organization holds its name key
-  // (internal/nameKeysBackfill.ts). An organization created since every
-  // writer keeps them gets it at its creation. `nav_at` says the same of
+  // membership, grant and team share of the organization holds its name key.
+  // New organizations start with both this stamp and `nav_at`, which covers
   // every project's archive_state and every lead's, grant's and team share's
-  // project_reach rows (internal/navBackfill.ts); a reader in name order
-  // needs both (model/projectNav.ts navReady), and main Search's project
+  // project_reach rows. A reader in name order needs both
+  // (model/projectNav.ts navReady), and main Search's project
   // names wait for nav_at alone (model/projectNav.ts reachReady).
   // `overview_counts_at` says from when every task write keeps the
   // organization's overview_counts (internal/overviewCountsBackfill.ts);
@@ -1512,13 +1490,10 @@ export default defineSchema({
   // does not. A membership a profile removal left for its background steps
   // still counts until a step deletes it (profile_removals.counted_org_id),
   // though the member list, which finds its profile gone, leaves it out.
-  // Every write of a membership moves the count in its own transaction. A
-  // team has no row until internal/teamCountsBackfill counts it, and teams
-  // created since this release start with one. While the backfill counts a
-  // team, `through` holds the _creationTime of the last membership it
-  // counted, and a write moves the count only for a membership at or below
-  // it. `revision` goes up with every write of the row, so a dry run sees a
-  // change that ends where it began. REST and MCP read it as a team's
+  // Every write of a membership moves the count in its own transaction.
+  // New teams start with a row. If `through` is present, the count only
+  // covers memberships through that _creationTime. `revision` goes up with
+  // every write of the row. REST and MCP read the count as a team's
   // member_count, only for a row without `through` (model/teamCounts.ts
   // shownCount), never a missing row as zero.
   team_counts: defineTable({
@@ -1673,10 +1648,8 @@ export default defineSchema({
   // in its steps, and a restore writes them again before its reveal and
   // brings them in line again after it (model/deletedItems.ts
   // clearProjectRows, restoreAccess, restoreGrants). Not a stored table: nothing goes to
-  // deleted_rows. Teardowns delete them by organization. Rows written before
-  // this table existed are none; internal/navBackfill writes them, and
-  // readers wait for org_ready.nav_at. Never sent to clients, REST, MCP,
-  // webhooks or the export.
+  // deleted_rows. Teardowns delete them by organization. Readers wait for
+  // org_ready.nav_at. Never sent to clients, REST, MCP, webhooks or the export.
   project_reach: defineTable({
     org_id: v.string(), // the project's
     grantee_kind: vGranteeKind,
@@ -1745,8 +1718,7 @@ export default defineSchema({
   // projectNav.setFavorite, for a top-level project the seat sees through
   // ordinary access, and deletes it again (model/projectFavorites.ts); the
   // Northstar seed inserts its people's stars (model/projectFavorites.ts
-  // insertSeededFavorite), and internal/favoritesRepair deletes and patches
-  // what a rollback left. A rename, an archive or a restore of
+  // insertSeededFavorite). A rename, an archive or a restore of
   // the project brings the copies in line in its transaction, within its
   // tree budget (model/projectNav.ts treeFavorites, settleFavorites). A
   // loss of access leaves the row, so every reader shows one only for a
@@ -1858,10 +1830,7 @@ export default defineSchema({
   // Every write of an assignment, and every write that adds, deletes,
   // archives or restores a task (model/orgs.ts tallyRows), moves the counts
   // in its own transaction, except a create, whose task has no labels yet.
-  // A label has no row until internal/labelCountsBackfill counts its
-  // organization, and labels created since this release start with one.
-  // `revision` goes up with every write of the row, so a dry run sees a
-  // change that ends where it began.
+  // New labels start with a row. `revision` goes up with every write of it.
   // labels.settingsPage answers the count for Settings > Labels only while
   // its organization has no label_count_runs row (model/labelCounts.ts
   // shownCount), and never a missing row as zero.
@@ -1874,13 +1843,9 @@ export default defineSchema({
     .index('by_label', ['label_id'])
     .index('by_org', ['org_id']),
 
-  // An organization whose label counts internal/labelCountsBackfill is
-  // counting. It first sets every label's row to zero (`counting` false),
-  // then reads the active tasks in _creationTime order. `through` holds the
-  // _creationTime of the last task it counted, below every task until the
-  // first; a write moves a count only for a task at or below it. A recount
-  // sets a row it finds back to that start. The row is deleted once every
-  // task is counted, and with the organization.
+  // A row marks the organization's label counts as incomplete. A write
+  // moves a count only for a task whose _creationTime is at or below
+  // `through`, the time of the last task counted. Deleted with the organization.
   label_count_runs: defineTable({
     org_id: v.string(),
     counting: v.boolean(),
@@ -2108,28 +2073,24 @@ export default defineSchema({
    * number, which the organization never gives another project or task, so
    * one row holds one object's files for good. A new task or project that
    * takes the id of a purged one, in any organization, gets a row of its
-   * own, and no writer ever reads or changes another's. A row a purged
-   * object leaves behind goes with a recount of its organization, and the
-   * rows of an organization that is gone with the backfill's stray check.
+   * own, and no writer ever reads or changes another's.
    *
-   * One row per organization. No row means the organization is not counted
-   * yet. internal/storageTotalsBackfill counts it, and until then every
-   * writer leaves its totals alone. New organizations start counted
+   * One row per organization. If the row is missing, new attachments
+   * do not add to the totals. New organizations start counted
    * (model/orgs.ts insertOrgRows). */
   storage_org_totals: defineTable({
     org_id: v.string(),
     bytes: v.number(),
     files: v.number(),
     // Raised by every write to the organization's totals rows, its project
-    // and task rows included, so a dry run of the backfill can tell that
-    // they held still while it counted. It never goes back.
+    // and task rows included. It never goes back.
     revision: v.number(),
-    // The backfill run that began the organization's latest count; absent
-    // for an organization counted from its start
+    // The run that began the organization's latest count, absent for an
+    // organization counted from its start
     run: v.optional(v.string()),
-    // While the backfill counts, the task number it has counted through. A
-    // writer moves the totals only for a task numbered at or below it, and
-    // for any task that already has its storage_task_totals row.
+    // The last task number in a partial count. A writer moves the totals
+    // only for a task numbered at or below it, and for any task that
+    // already has its storage_task_totals row.
     counting: v.optional(v.object({ through: v.number() })),
   }).index('by_org', ['org_id']),
 
@@ -2143,8 +2104,8 @@ export default defineSchema({
   storage_project_totals: defineTable({
     org_id: v.string(),
     project_id: v.string(),
-    // the project's number; absent, as `name` is, when the backfill found no
-    // copy of the project, live or stored
+    // The project's number. Both this and `name` are absent if no live or
+    // stored copy of the project was found when the row was written.
     num: v.optional(v.number()),
     name: v.optional(v.string()),
     bytes: v.number(),
@@ -2196,8 +2157,7 @@ export default defineSchema({
     day: v.string(),
     bytes: v.number(),
     files: v.number(),
-    // the totals row's revision when read; a recount replaces that row with
-    // one created later, which counts again from 0
+    // the totals row's revision when read. A replacement row starts at 0.
     revision: v.number(),
     at: v.number(), // when the step read the totals, epoch milliseconds
     run: v.string(), // the run that took it
@@ -2233,8 +2193,8 @@ export default defineSchema({
     // without a sample: totals not complete, deletion begun, or a read that
     // failed. `revisions` adds each sampled organization's totals revision
     // less that of its sample of the latest day, the writes to its totals
-    // since then, and nothing for a first sample, for a totals row a recount
-    // replaced since or for a sample a late run takes after a later day's,
+    // since then, and nothing for a first sample, for a totals row replaced
+    // since or for a sample a late run takes after a later day's,
     // so each write counts once. The expiry steps the run's last step
     // started add `expired` and `expiry_steps`. The other five are what
     // Convex's transaction metrics measured of the steps and the expiry
@@ -2405,14 +2365,12 @@ export default defineSchema({
    * are only read to be deleted, by item (by_item_task): when a project
    * item's restore ends or its purge finishes (dropWaitingParents), and
    * with the item when its organization's Deleted items are cleared
-   * (clearOrgTrash). by_task is no longer read. */
+   * (clearOrgTrash). */
   deleted_item_parents: defineTable({
     item_id: v.string(),
     task_id: v.string(), // the task written back without its parent
     parent_id: v.string(), // the parent it had in Deleted items
-  })
-    .index('by_item_task', ['item_id', 'task_id'])
-    .index('by_task', ['task_id']),
+  }).index('by_item_task', ['item_id', 'task_id']),
 
   /* The archived subtasks a deleted task left, which background steps
    * detach (model/deletedItems.ts detachArchivedChildren). The delete writes
@@ -2482,8 +2440,7 @@ export default defineSchema({
     .index('by_item_table_grantee', ['item_id', 'table', 'grantee'])
     .index('by_row', ['table', 'row_id'])
     // one task's stored rows of a table, whichever item holds them. A
-    // project item can store them before the task
-    // (internal/storageTotalsBackfill.ts)
+    // project item can store them before the task.
     .index('by_table_org_owner', ['table', 'org_id', 'owner_id'])
     .index('by_storage', ['storage_id'])
     .index('by_org_key', ['org_id', 'project_key'])
@@ -2511,10 +2468,7 @@ export default defineSchema({
    * about 170 bytes, as Convex counts a document's size, with its two index
    * entries, for every task and project an organization creates.
    *
-   * Ids freed before this table existed are unknown and stay free. Live
-   * and stored tasks and projects from before it get their rows from
-   * internal/usedIdsBackfill, as do those an earlier release creates after
-   * a rollback, once the backfill runs again. */
+   * Ids freed before this table existed are unknown and stay free. */
   used_ids: defineTable({
     table: vUsedIdTable,
     row_id: v.string(), // the task's or project's uuid
@@ -2581,8 +2535,6 @@ export default defineSchema({
     .index('by_task', ['task_id'])
     .index('by_item', ['item_id'])
     .index('by_org_num', ['org_id', 'num'])
-    // nothing reads it any more (cross_project_id)
-    .index('by_org_cross_project', ['org_id', 'cross_project_id'])
     // an organization's tasks of one assignee, newest delete first
     .index('by_org_assignee', ['org_id', 'assignee_id', 'deleted_at'])
     // one item's tasks of one assignee, by number
@@ -2757,17 +2709,15 @@ export default defineSchema({
     // a comment _creationTime; Number.MIN_SAFE_INTEGER before the first page
     counted: v.optional(v.number()),
     // how many writes moved the count or the comments under it since the row
-    // was inserted, never less, so the backfill's dry run can tell a thread
-    // that changed while it counted from one that held still
+    // was inserted, never less
     revision: v.number(),
     // while a count is under way, when it last moved, in server
     // milliseconds, for its recovery; absent once it is exact or stuck
     progress_at: v.optional(v.number()),
     // recoveries since the count last moved; each halves a step's budget
     attempts: v.optional(v.number()),
-    // a count whose step kept failing at the smallest budget: recovery
-    // leaves it, posts on the task stay refused for now, and the backfill
-    // lists it
+    // Recovery stops retrying a count that kept failing at the smallest
+    // budget. A post still needs an exact count (model/commentLimits.ts).
     stuck: v.optional(v.literal(true)),
   })
     .index('by_issue', ['issue_id'])
@@ -2962,8 +2912,7 @@ export default defineSchema({
   // through the same walk, with each item's messages (machine/discussion.ts
   // inboxPage), and refuse with INBOX_NOT_READY a recipient whose rows are
   // not complete (model/inboxItems.ts seatReady), one whose inbox_state is
-  // not built or who holds messages and no inbox_state, until
-  // internal/inboxItemsBackfill builds it.
+  // not built or who holds messages and no inbox_state.
   inbox_items: defineTable({
     recipient_id: v.string(),
     issue_id: v.string(),
@@ -3012,15 +2961,11 @@ export default defineSchema({
     .index('by_recipient_unread_project', ['recipient_id', 'unread', 'snoozed', 'project_id']),
 
   // Whether a profile's inbox_items rows are complete, at most one row per
-  // profile. internal/inboxItemsBackfill builds a profile's items in task id
-  // order and records the last task it built in `built_through`, then sets
-  // `built`. A message write keeps an item only while this row covers its
-  // task, and the backfill reads the messages it builds from in the same
-  // transaction that moves the row, so Convex orders every write before or
-  // after a build and no change is lost or counted twice. A profile with no
-  // row has no complete items, except that the first message to a profile
-  // without messages adds the row, built (model/inboxItems.ts
-  // ensureInboxState). Deleted with its profile.
+  // profile. Message writes maintain every item when `built` is true and
+  // otherwise only tasks up to `built_through` in task id order. A profile
+  // without a row is ready only if it has no messages. Its first message
+  // adds a row with `built` set (model/inboxItems.ts ensureInboxState).
+  // Deleted with its profile.
   inbox_state: defineTable({
     profile_id: v.string(),
     built: v.boolean(),
@@ -3040,11 +2985,10 @@ export default defineSchema({
    * it (lib/nameKey.ts), which never changes either, because a credential
    * cannot be renamed. API access pages read them by organization or by
    * person in name order. Never sent to clients, REST, MCP, webhooks or the
-   * export. A row stored before they existed has neither until
-   * internal/credentialKeysBackfill gives it both, so a reader that pages by
-   * organization first checks that no row of its organization's live
-   * profiles is left without an org_id: it reads the rows of by_org_name
-   * with org_id undefined, a few at most, and their owners (apiAccess.ts
+   * export. To avoid skipping rows without an org_id, a reader that pages
+   * by organization checks the start of by_org_name and looks up the
+   * owners of those rows. The page is unavailable if one belongs to the
+   * organization or the check exceeds its bound (apiAccess.ts
    * credentialsKeyed). */
   agent_keys: defineTable({
     id: v.string(),
@@ -3129,10 +3073,9 @@ export default defineSchema({
     // client_name as name-ordered lists sort and search it (lib/nameKey.ts),
     // server-owned and written with the row, unfinished authorizations
     // included; client_name never changes. Never sent to clients or the
-    // export. A row stored before it existed has none until
-    // internal/credentialKeysBackfill gives it one, so a reader that pages
-    // in name order first checks that none of its organization's rows is
-    // left without one (one read of by_org_name with name_key undefined).
+    // export. A reader that pages by organization in name order first
+    // checks that every row has a key (one read of by_org_name with
+    // name_key undefined).
     name_key: v.optional(v.string()),
     resource: v.string(),
     requested_scopes: v.array(v.string()),
@@ -3246,9 +3189,7 @@ export default defineSchema({
     image_id: v.string(),
     updated_at: v.string(),
     updated_by: v.string(),
-  })
-    .index('by_day', ['day'])
-    .index('by_image', ['image_id']),
+  }),
 
   // Explicit platform curation authority, separate from org agent/MCP keys.
   // Secrets are revealed once; only SHA-256 + a display fingerprint persist.

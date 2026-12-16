@@ -1,5 +1,5 @@
 /* Login ↔ seat linking. A Better Auth user is the LOGIN (component tables,
- * never mirrored); a profile is a per-org SEAT, possibly unclaimed. The four
+ * never mirrored); a profile is a per-org SEAT, possibly unclaimed. The three
  * entry points:
  *
  *   claim loop      claimSeatsForLogin — the boot path, whose extra
@@ -8,7 +8,6 @@
  *   bootstrap       the predicate "no admin holding a login and no active
  *                   invited admin", framed as promote-the-adopted-seat
  *                   rather than create-a-profile
- *   acceptInvitation
  *   createOrganization  minus the cut domain gate; internals in model/orgs
  *
  * Adoption stamps accepted_at. The domain auto-join feature is absent, so a
@@ -25,7 +24,7 @@ import { deletionBegun, isHomeSeat } from './lib/billingAccess'
 import { byId, usedMoreThan } from './lib/db'
 import { isDemoDeployment, refuseDemoFeature } from './lib/demo'
 import { asciiEmail } from './lib/email'
-import { authedMutation, authedQuery, require, rule, sessionQuery } from './lib/functions'
+import { authedMutation, require, rule, sessionQuery } from './lib/functions'
 import { cutText, DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS } from './lib/limits'
 import { named } from './lib/nameKey'
 import { enrollOrganization } from './model/billing'
@@ -234,23 +233,6 @@ export const companyOrganizationStatus = sessionQuery({
   },
 })
 
-/* Round-trip gate (and later AdminGate): who am I, and which active seats do
- * I hold. */
-export const whoami = authedQuery({
-  args: {},
-  handler: async (ctx) => ({
-    authUserId: ctx.authUserId,
-    profiles: [...ctx.myProfiles.values()].map((p) => ({
-      id: p.id,
-      org_id: p.org_id,
-      org_role: p.org_role,
-      name: p.name,
-      email: p.email,
-      accepted_at: p.accepted_at,
-    })),
-  }),
-})
-
 /* public.create_organization (0118, minus the cut domain gate): guards in SQL
  * order, then org + admin profile + starter team, returning the org
  * uuid — both client call sites only truthiness-test the result. */
@@ -324,37 +306,5 @@ export const createOrganization = authedMutation({
     await enrollOrganization(ctx, orgId)
     await markBillingMembershipChanged(ctx, orgId, [em])
     return orgId
-  },
-})
-
-/* Say yes to a seat somebody invited you to (0118). Accepting is answering,
- * never claiming: the row must already carry the caller's login, and any
- * mismatch is uniformly not found — the id is not an existence oracle. */
-export const acceptInvitation = authedMutation({
-  args: { profile_id: v.string() },
-  handler: async (ctx, { profile_id }) => {
-    refuseDemoFeature()
-    const seat = await byId(ctx, 'profiles', profile_id)
-    if (seat === null || seat.auth_user_id !== ctx.authUserId) throw rule('invitation not found')
-    if (seat.accepted_at !== undefined) return
-    /* Home-org uniqueness re-checked at accept time — another ACCEPTED
-     * non-guest seat — but demote-to-guest instead of refusing. */
-    const mine = await seatsOf(ctx, ctx.authUserId)
-    const hasHome = mine.some((p) => p._id !== seat._id && isHomeSeat(p))
-    const role = seat.org_role !== 'guest' && hasHome ? 'guest' : seat.org_role
-    // A role change clears the project-creation right (profiles.update).
-    await ctx.db.patch(seat._id, {
-      accepted_at: new Date().toISOString(),
-      ...(role === seat.org_role ? {} : { org_role: role, can_create_projects: undefined }),
-    })
-    // Guests never belong to teams.
-    if (role === 'guest') await leaveAllTeams(ctx, seat)
-    if (role !== seat.org_role) {
-      await markBillingMembershipChanged(
-        ctx,
-        seat.org_id,
-        seat.email === undefined ? [] : [seat.email],
-      )
-    }
   },
 })

@@ -587,7 +587,7 @@ async function settling(step: () => Promise<void>): Promise<void> {
 /** What settling a removal did, besides the removal itself. `viewer_grants`
  * are the projects that received a Viewer grant, for the caller's
  * narration. */
-export type Settlement = Omit<AccessRemoval, 'removed'> & { viewer_grants: Doc<'projects'>[] }
+type Settlement = Omit<AccessRemoval, 'removed'> & { viewer_grants: Doc<'projects'>[] }
 
 /**
  * Takes access away with `remove` and settles, by `held`, the open tasks in

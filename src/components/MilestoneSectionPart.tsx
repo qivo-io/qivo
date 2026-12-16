@@ -40,7 +40,7 @@ const READ_TOO_LARGE = 'milestone_read_too_large'
 
 /** What a section's search box, empty line and notes say, beyond the
     window's. */
-export type SectionSentences = {
+type SectionSentences = {
   /** the empty line of an Upcoming whose first answer says its projects
       hold no past milestone, "No milestones yet." unless given */
   noneYet?: string

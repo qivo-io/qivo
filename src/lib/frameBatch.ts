@@ -4,7 +4,7 @@
    thousand times. */
 
 /** Runs a callback at the start of the next frame. */
-export type FrameScheduler = (callback: () => void) => void
+type FrameScheduler = (callback: () => void) => void
 
 /* requestAnimationFrame where the page has it, else a timer of about one
    frame, as in node tests and workers. */

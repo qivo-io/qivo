@@ -13,7 +13,7 @@ import { canLeadTeams } from '../lib/access'
 /** One team as REST and MCP listed it: its members by name, each with whether
  * they lead it. `leader` is effective leadership (lib/access.ts
  * canLeadTeams), so a leader row held by an agent or a viewer reads false. */
-export type TeamJson = {
+type TeamJson = {
   id: string
   name: string
   members: { id: string; name: string; leader: boolean }[]

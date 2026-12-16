@@ -115,7 +115,7 @@ export function uploadSize(size: number): number {
  * back ABSENT. */
 const pub = ({ _id, _creationTime, org_id: _orgId, ...row }: Doc<'issue_attachments'>) => row
 
-export type AttachmentRow = ReturnType<typeof pub>
+type AttachmentRow = ReturnType<typeof pub>
 
 /* The structured refusal an attach returns when the byte delete must commit
  * (the probe verdict above). The app's client toasts the message, REST

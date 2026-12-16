@@ -120,11 +120,8 @@ export const storedIssue = async (t: T, id: string) => {
 }
 export const liveTask = (t: T, id: string) => t.run((ctx) => byId(ctx, 'issues', id))
 
-/** Deletes every used_ids row of task or project id `id` (schema.ts), as
- * for an object stored before that table, whose id internal/usedIdsBackfill
- * has not recorded. A create refuses every recorded id, so only such an id
- * can come back once its object is gone, and the guards some tests check
- * cover it. */
+/** Simulates a task or project stored before used_ids. Only an unrecorded
+ * id can be reused after the original object is gone. */
 export const forgetUsedId = (t: T, id: string) =>
   t.run(async (ctx) => {
     for (const table of ['issues', 'projects'] as const)

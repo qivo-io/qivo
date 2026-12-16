@@ -24,7 +24,7 @@ export const KIND_LABEL: Record<NeedsKind, string> = {
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-export function daysSince(at: number, now: number): number {
+function daysSince(at: number, now: number): number {
   const a = new Date(at)
   const b = new Date(now)
   a.setHours(0, 0, 0, 0)
@@ -41,7 +41,7 @@ export const weekOf = (iso: string) => weekNumLabel(isoToWeek(iso))
 
 /** A task with what it needs, as a Needs attention row or a Your work
     row with a kind carries it. */
-export type FactRow = ViewRow & {
+type FactRow = ViewRow & {
   needs: { kind: NeedsKind; blocked_by: number; finish_week?: string | null }
 }
 
@@ -204,7 +204,7 @@ export function useRowFocus(
 }
 
 /** The Late tasks by due date a milestone line counts. */
-export type LateDays = readonly { due: string; count: number }[]
+type LateDays = readonly { due: string; count: number }[]
 
 /** The line under an upcoming milestone: how many Late tasks are due on or
     before the first day of its week, in the calendar of its organization,

@@ -85,19 +85,14 @@ export const offsetRefusal = (noun: string): string =>
 
 /** The refusal of a REST or MCP list in name order while its
  * organization's name keys are not all written (model/nameKeys.ts
- * nameKeysReady), so a page is never answered from rows without a key.
- * Every organization holds them from its creation or since
- * internal/nameKeysBackfill keyed it, so it is a fail-closed branch that no
- * ordinary call meets. */
+ * nameKeysReady), so a page is never answered from rows without a key. */
 export const NAMES_NOT_READY =
   "this list cannot be read until this organization's names are ready; try again in a few minutes"
 
 /** The refusal of REST GET /v1/projects and MCP list_projects while their
  * organization's reach rows and archive states are not all written
  * (model/projectNav.ts reachReady), so a page is never answered from rows
- * that are not there yet. New organizations hold them from their creation
- * and internal/navBackfill writes them for the others, so it is a
- * fail-closed branch that no ordinary call meets. */
+ * that are not there yet. */
 export const PROJECTS_NOT_READY =
   "this list cannot be read until this organization's projects are ready; try again in a few minutes"
 

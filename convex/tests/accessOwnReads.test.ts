@@ -70,8 +70,6 @@ async function levelOrRefused(levels: ReturnType<typeof projectLevelsOf>, id: st
   }
 }
 
-/* Stamps nav_at on organization `orgId`, as navBackfill does once its rows
- * are complete. */
 const stampNav = (t: T, orgId: string) =>
   t.run(async (ctx) => {
     const row = await ctx.db
@@ -532,8 +530,6 @@ describe('projectLevelsOf own reads', () => {
         team_id: id,
         level: 'user',
       })
-      // the rows planReach would write, which navBackfill refuses to plan
-      // over the twin
       await plantTeamReach(ctx, id, f.meta, [f.sub])
       await ctx.db.insert('org_ready', { org_id: f.org.id, nav_at: NOW })
       return id
@@ -1076,7 +1072,7 @@ describe('projectLevelsOf past its bounds of own rows', () => {
     const ask = () => t.run((ctx) => projectLevelsOf(ctx, me).level(f.sub.id))
     expect(await ask()).toBe('user')
     expect(await t.run((ctx) => projectLevel(ctx, me, f.sub))).toBe('user')
-    // a root row an earlier release left missing until a backfill run
+    // a root row an earlier release left missing
     await t.run(async (ctx) => {
       for (const row of await ctx.db.query('project_reach').collect())
         if (row.kind === 'root' && row.grantee_id === f.team.id) await ctx.db.delete(row._id)

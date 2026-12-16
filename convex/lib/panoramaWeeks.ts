@@ -1,6 +1,6 @@
 /* Recurring ISO weeks run Monday–Sunday. The fixed legacy reference year keeps
  * old MM-DD inputs deterministic while new assignments use explicit W01–W53. */
-export const LEGACY_CALENDAR_YEAR = 2026
+const LEGACY_CALENDAR_YEAR = 2026
 
 function parseDate(date: string): Date {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('use a date in YYYY-MM-DD format')
@@ -36,21 +36,4 @@ export function calendarWeekForKey(key: string): string {
   throw new Error(
     'choose a week from W01 to W53, or a valid month and day; February 29 is not a recurring key',
   )
-}
-
-export function calendarWeekDates(
-  year: number,
-  week: string,
-): { start: string; end: string } | null {
-  if (!/^W(?:0[1-9]|[1-4]\d|5[0-3])$/.test(week) || !Number.isInteger(year)) return null
-  const start = new Date(`${String(year).padStart(4, '0')}-01-04T00:00:00.000Z`)
-  if (!Number.isFinite(start.getTime())) return null
-  start.setUTCDate(
-    start.getUTCDate() - ((start.getUTCDay() + 6) % 7) + (Number(week.slice(1)) - 1) * 7,
-  )
-  const isoStart = start.toISOString().slice(0, 10)
-  if (isoWeekForDate(isoStart).year !== year) return null
-  const end = new Date(start)
-  end.setUTCDate(end.getUTCDate() + 6)
-  return { start: isoStart, end: end.toISOString().slice(0, 10) }
 }

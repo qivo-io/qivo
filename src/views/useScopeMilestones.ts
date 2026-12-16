@@ -19,7 +19,7 @@ import { type MilestoneSection, useMilestoneSection } from './useMilestoneSectio
 
 /** What a scope's milestone sections read: its top-level project, or My
     view's projects (`mine`). */
-export type ScopeMilestoneBase = { projects: readonly string[] } | { mine: true }
+type ScopeMilestoneBase = { projects: readonly string[] } | { mine: true }
 
 /** The base of `info`'s milestone sections: for a project or sub-project
     its top-level project, `info.topId ?? info.id`, so a sub-project whose
@@ -27,16 +27,14 @@ export type ScopeMilestoneBase = { projects: readonly string[] } | { mine: true 
     folds it, as the Roadmap's flags name it (roadmap/roadmapMilestones.ts
     markerProjects); and `mine` for My view, so the app never names My
     view's projects. */
-export function scopeMilestoneBase(
-  info: Pick<ScopeInfo, 'id' | 'mine' | 'topId'>,
-): ScopeMilestoneBase {
+function scopeMilestoneBase(info: Pick<ScopeInfo, 'id' | 'mine' | 'topId'>): ScopeMilestoneBase {
   if (info.mine) return { mine: true }
   return { projects: [info.topId ?? info.id] }
 }
 
 /** The slots of a page's milestone sections (store/planner.ts
     OVERVIEW_MILESTONE_SLOTS, AGENDA_MILESTONE_SLOTS). */
-export type ScopeMilestoneSlots = {
+type ScopeMilestoneSlots = {
   upcoming: readonly [string, string]
   past: readonly [string, string]
 }

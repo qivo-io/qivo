@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 
 /** How long a finished checkout's return counts after the tab came back,
     so a payment that never confirms does not keep saying it waits. */
-export const CHECKOUT_RETURN_MS = 30 * 60_000
+const CHECKOUT_RETURN_MS = 30 * 60_000
 
 const KEY = 'qivo:checkout-return'
 

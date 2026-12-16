@@ -25,7 +25,7 @@ export function grouped(n: number): string {
  * an entry met on no surface (the app splits its own calls by it, or no
  * console field meets it, such as the background curation API's, which
  * docs/rest-api.md describes in its own section) is listed nowhere. */
-export type Surface = 'app' | 'rest' | 'mcp' | 'operator'
+type Surface = 'app' | 'rest' | 'mcp' | 'operator'
 
 /** The sections of the Limits page, in order. */
 export const LIMIT_GROUPS = {
@@ -231,7 +231,7 @@ export const INBOX_PAGE_ROWS = 50
  * docstring states the rule the browser benchmark's thread phase
  * (scripts/benchmark-browser.mjs --thread) checks it by. It is the rule's
  * floor. Design specification row 441 holds it and the rule. */
-export const THREAD_ROWS = 150
+const THREAD_ROWS = 150
 
 /** Days a read inbox message is kept when the person has not chosen. */
 export const DEFAULT_MESSAGE_RETENTION_DAYS = 7
@@ -1001,8 +1001,6 @@ export const LIMITS = {
     on: MACHINE,
   },
 } as const satisfies Record<string, Limit>
-
-export type LimitName = keyof typeof LIMITS
 
 /** The refusal of a file over the organization's per-file limit of `capMb`
  * MiB, which an admin chooses from 1 to 20. */

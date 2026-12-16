@@ -1,7 +1,7 @@
 /* What the Overview asks the server (convex/overview.ts) for the scope on
    screen: the scope, and the client's day and weeks the figures are judged
    by. The store builds each query's arguments from them in a fixed key
-   order (store/overviewLists.ts overviewArgs), so equal arguments share
+   order (store/overviewLists.ts), so equal arguments share
    one subscription, and a new local day, a moved week grid or a new scope
    gives new ones. */
 
@@ -17,7 +17,7 @@ import { P, type ScopeInfo } from '../../store/planner'
 /** The Overview's scope for `info`: My view, or a top-level project or one
     sub-project, as views/board/boardArgs.ts boardRequest builds the
     Board's. */
-export function overviewScope(
+function overviewScope(
   info: Pick<ScopeInfo, 'mine' | 'id'> & { proj: { org: string } | null },
 ): OverviewScope {
   if (info.mine) return { kind: 'mine' }
@@ -42,7 +42,7 @@ export function overviewClock(): OverviewClock {
 
 /** What the Overview of `info` asks for: the scope and the clock, and
     their key (store/overviewLists.ts overviewKey). */
-export type OverviewRequest = { kind: 'ask'; base: OverviewBase; key: string }
+type OverviewRequest = { base: OverviewBase; key: string }
 
 /** The Overview's request for the scope `info`, on the clock now. */
 export function overviewRequest(
@@ -50,5 +50,5 @@ export function overviewRequest(
 ): OverviewRequest {
   const scope = overviewScope(info)
   const base = { scope, clock: overviewClock() }
-  return { kind: 'ask', base, key: overviewKey(base) }
+  return { base, key: overviewKey(base) }
 }

@@ -160,7 +160,7 @@ export async function readableEventProject(
 /** The unexpired subscriptions to `name` events in `orgId`, at most 200,
  * read once per mutation and shared with emitTaskEvent. An event checks
  * each one, so their number bounds what one event costs. */
-export function eventSubscriptions(
+function eventSubscriptions(
   ctx: MutationCtx,
   orgId: string,
   name: EventName,

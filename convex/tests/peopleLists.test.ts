@@ -135,15 +135,35 @@ const plantMembers = (
       })
   })
 
-/* Counts `team` again as internal/teamCountsBackfill does, step by step,
- * and answers the count. */
+/* Counts `team`'s current members directly into its team_counts row and
+ * answers the count. */
 async function recount(t: T, team: Doc<'teams'>): Promise<number> {
-  const step = (restart: boolean) =>
-    t.mutation(internal.internal.teamCountsBackfill.step, { team_id: team.id, restart })
-  let got = await step(true)
-  while (got === null) got = await step(false)
-  if (got === 'skipped') throw new Error('the team is gone')
-  return got
+  return await t.run(async (ctx) => {
+    const members = (
+      await ctx.db
+        .query('team_members')
+        .withIndex('by_team', (q) => q.eq('team_id', team.id))
+        .collect()
+    ).length
+    const existing = await ctx.db
+      .query('team_counts')
+      .withIndex('by_team', (q) => q.eq('team_id', team.id))
+      .unique()
+    if (existing !== null)
+      await ctx.db.patch(existing._id, {
+        members,
+        through: undefined,
+        revision: existing.revision + 1,
+      })
+    else
+      await ctx.db.insert('team_counts', {
+        team_id: team.id,
+        org_id: team.org_id,
+        members,
+        revision: 0,
+      })
+    return members
+  })
 }
 
 /* Teams of organization `orgId` with these names, keyed and counted with no
@@ -1184,7 +1204,7 @@ describe('the member counts', () => {
       )
     )?._id
     if (row === undefined) throw new Error('Hardware has no count row')
-    // a backfill counting the team
+    // a partial count cannot supply the team's total
     await fx.t.run((ctx) => ctx.db.patch(row, { through: 0 }))
     expect(await summary()).toBeNull()
     // a row of another organization, as only a delete by an earlier release leaves

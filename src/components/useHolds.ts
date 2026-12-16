@@ -18,10 +18,10 @@ import { useLiveView } from '../lib/liveView'
     top-level project), `no_sub` (a top-level project but no live
     sub-project), `some` (both), or `unknown` while the server has not
     confirmed either. */
-export type HoldsNote = 'none' | 'no_sub' | 'some' | 'unknown'
+type HoldsNote = 'none' | 'no_sub' | 'some' | 'unknown'
 
 /** What holds' answer `answer` says for a note. */
-export function holdsNote(answer: NavHolds | undefined): HoldsNote {
+function holdsNote(answer: NavHolds | undefined): HoldsNote {
   if (answer?.state !== 'ok') return 'unknown'
   if (!answer.top) return 'none'
   return answer.sub ? 'some' : 'no_sub'

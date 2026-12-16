@@ -195,7 +195,7 @@ export async function filesOf(t: T, parts: readonly Doc<'org_export_parts'>[]) {
 }
 
 /** The manifest of a format 4 archive as the tests read it. */
-export type ArchiveManifest = {
+type ArchiveManifest = {
   version: number
   consistency: string
   consistency_note: string
@@ -256,7 +256,7 @@ export async function archiveOf(t: T, exportId: string) {
 
 /** The archive key of a live section (lib/orgExport.ts JOB_ORDER), such
  * as `tasks` or `task_links`. */
-export type LiveKey = ReturnType<typeof exportName>
+type LiveKey = ReturnType<typeof exportName>
 
 /** Every bounded read the export job makes of live section `key` of
  * `orgId` (orgExport.ts readBatch) from its start to its end, in order,

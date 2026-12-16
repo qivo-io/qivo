@@ -530,7 +530,7 @@ const RESERVED = [
  * three index ranges, so a part reads at most 240 of the whole check's
  * about 920 ranges, which in one call could pass Convex's 1 s limit on a
  * loaded machine. */
-export const RESERVED_PART = 80
+const RESERVED_PART = 80
 
 /** How many parts the reserved-id check has (checkReserved). */
 export const RESERVED_PARTS = Math.ceil(RESERVED.length / RESERVED_PART)
@@ -549,7 +549,7 @@ type ReservedCheck = 'held' | 'empty' | 'absent'
 /* The refusal of a seed check step whose task or project id the demo
  * itself still holds in used_ids after its wipe: a row the wipe kept,
  * because something outside the demo, such as a detach of archived
- * subtasks, still names it, or one a backfill wrote since. */
+ * subtasks, still names it, or one recorded since the wipe. */
 const takenByDemo = (what: string) =>
   conflict(
     `marketing demo: reserved ${what} id is still taken by this demo, kept by its wipe or recorded since; use reset once nothing else names it`,
@@ -802,7 +802,7 @@ async function seedUsage(ctx: MutationCtx, org: Doc<'organizations'>, now: strin
  * version. A seed stores it with its step and refuses to resume when it
  * differs: a step index from another layout would write rows twice or
  * skip them. */
-export const SEED_LAYOUT = (() => {
+const SEED_LAYOUT = (() => {
   const text = JSON.stringify({
     version: MARKETING_DEMO_VERSION,
     part: RESERVED_PART,
@@ -840,7 +840,7 @@ const RESET_TO_CHANGE = 'marketing demo: use reset to change dates or dataset ve
  * pass. Every deleted row counts, and the used-id phase also counts each
  * id it keeps and each index range it reads for one (model/usedIds.ts).
  * It counts rows and bytes, not time. */
-export const WIPE_BUDGET = { rows: 128, bytes: 2 * 1024 * 1024 }
+const WIPE_BUDGET = { rows: 128, bytes: 2 * 1024 * 1024 }
 
 /* Seeds or wipes the owned demo's work, each call one transaction. There is
  * deliberately no single-call reset, and no single-call seed, so that no

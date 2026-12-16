@@ -1,47 +1,55 @@
 /* Reach row checks shared by the suites that write project_reach rows
  * (projectReach.test.ts, marketingDemo.test.ts and others), and withReach,
- * which writes them as a deployment's backfill does for the suites that
- * read them (archived.test.ts, mainSearch.test.ts). Two dots in the
+ * which prepares those rows for the suites that read them
+ * (archived.test.ts, mainSearch.test.ts). Two dots in the
  * basename keep the Convex CLI from deploying this module, as
  * helpers.setup.ts.
  *
- * The expected rows are worked out here from the sources themselves, the
+ * The expected reach rows are worked out here from the sources themselves, the
  * live projects with their leads, grants and team shares, without
  * model/projectNav.ts, so a mistake there cannot hide in its own check. A
  * second check holds the rows against lib/access.ts projectLevel for every
  * person who is not an organization admin. */
 
-import type { FunctionArgs } from 'convex/server'
 import { expect } from 'vitest'
-import { internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import { projectLevel } from '../lib/access'
 import { nameKey } from '../lib/nameKey'
+import { archiveStateOf } from '../model/projectNav'
 import { NOW, type T } from './helpers.setup'
 
-/** Writes every organization's archive states and project_reach rows, as
- * internal/navBackfill does on a deployment, stamps nav_at, and stamps its
- * name keys, so the reads that wait for navigation data take them
- * (model/projectNav.ts navReady, reachReady). A project, grant or share
- * planted after it gets no archive state or row, so call it after the last
- * one a case plants. */
+/** Writes every organization's archive states and project_reach rows,
+ * stamps nav_at, and stamps its name keys, so the reads that wait for
+ * navigation data take them (model/projectNav.ts navReady, reachReady). A
+ * project, grant or share planted after it gets no archive state or row,
+ * so call it after the last one a case plants. */
 export async function withReach(t: T): Promise<void> {
-  let cursor: FunctionArgs<typeof internal.internal.navBackfill.run>['cursor']
-  do {
-    const done = await t.action(internal.internal.navBackfill.run, {
-      dry_run: false,
-      ...(cursor ? { cursor } : {}),
-    })
-    cursor = done.cursor ?? undefined
-  } while (cursor !== undefined)
+  const rows = await expectedReach(t)
   await t.run(async (ctx) => {
-    for (const row of await ctx.db.query('org_ready').collect())
-      await ctx.db.patch(row._id, { name_keys_at: NOW })
+    const projects = await ctx.db.query('projects').collect()
+    const byId = new Map(projects.map((p) => [p.id, p]))
+    for (const p of projects) {
+      const parent = p.parent_id === undefined ? null : (byId.get(p.parent_id) ?? null)
+      const archive_state = archiveStateOf(p, parent)
+      if (p.archive_state !== archive_state) await ctx.db.patch(p._id, { archive_state })
+    }
+    for (const existing of await ctx.db.query('project_reach').collect())
+      await ctx.db.delete(existing._id)
+    for (const row of rows) await ctx.db.insert('project_reach', row)
+    for (const org of await ctx.db.query('organizations').collect()) {
+      const ready = await ctx.db
+        .query('org_ready')
+        .withIndex('by_org', (q) => q.eq('org_id', org.id))
+        .unique()
+      if (ready === null)
+        await ctx.db.insert('org_ready', { org_id: org.id, nav_at: NOW, name_keys_at: NOW })
+      else await ctx.db.patch(ready._id, { nav_at: NOW, name_keys_at: NOW })
+    }
   })
 }
 
 /** A reach row as the checks compare it. */
-export type ReachFields = Omit<Doc<'project_reach'>, '_id' | '_creationTime'>
+type ReachFields = Omit<Doc<'project_reach'>, '_id' | '_creationTime'>
 
 /** One row's identity, for sorting and messages. */
 const keyOf = (row: ReachFields) =>
@@ -63,7 +71,7 @@ export const reachRows = (t: T) =>
  * a child row for each source on a sub-project (a grant, a share or its
  * own lead_id) and a root row for each grantee with a source on the
  * top-level project (on_root) or a child row under it. */
-export const expectedReach = (t: T) =>
+const expectedReach = (t: T) =>
   t.run(async (ctx) => {
     const projects = await ctx.db.query('projects').collect()
     const byId = new Map(projects.map((p) => [p.id, p]))

@@ -73,7 +73,7 @@ export function messageLine(message: PreviewMessage, actorName: string | null): 
 }
 
 /** What an Inbox search reads of one row. */
-export type InboxSearchFields = {
+type InboxSearchFields = {
   /** the task's live title */
   title: string
   /** the task ID, such as QN-12 (lib/taskRefs.ts issueKey) */

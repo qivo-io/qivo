@@ -44,7 +44,7 @@ function metaOf(it: IssueVM, place: ProjectPlace | null) {
 
 /** The height of `group`'s card `cardWidth` pixels wide before it renders,
     with the delay banners and place lines it will show. */
-export function estimateBoardCard(
+function estimateBoardCard(
   group: BoardCellGroup<IssueVM>,
   place: (issue: IssueVM) => ProjectPlace | null,
   cardWidth: number,

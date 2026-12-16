@@ -83,7 +83,8 @@ describe('durable task events', () => {
   it('keeps task references valid when event hooks load before the machine API', async () => {
     vi.resetModules()
     await import('../model/taskEvents')
-    const { parseIssueRef, issueKey } = await import('../lib/core')
+    const { issueKey } = await import('../lib/core')
+    const { parseIssueRef } = await import('../lib/taskRefs')
     expect(issueKey(482)).toBe('QN-482')
     expect(parseIssueRef('QN-482')).toEqual({ num: 482 })
     expect(parseIssueRef('qn-482')).toEqual({ num: 482 })

@@ -96,7 +96,7 @@ export async function enrollOrganization(ctx: MutationCtx, orgId: string, planId
 /** How long before a free period ends its two reminders go out, and its end,
  * when the expired notice goes out and the members' pages refresh
  * (billingSync.ts reminders). */
-export const REMINDER_THRESHOLDS = [7 * DAY_MS, DAY_MS, 0]
+const REMINDER_THRESHOLDS = [7 * DAY_MS, DAY_MS, 0]
 
 /** The time of the first reminder of a free period ending at `until` that
  * comes after `after`, or null when none is left. Stored as remind_at. */
@@ -269,7 +269,7 @@ export async function usageAllowance(
  * billing_events row of the bucket for the recorded charges, one row per
  * started block of API overage and per storage charge. `sub` is the
  * organization's subscription. */
-export async function periodHead(
+async function periodHead(
   ctx: QueryCtx,
   orgId: string,
   sub: Doc<'billing_subscriptions'> | null,

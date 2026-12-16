@@ -65,7 +65,7 @@
   margin-left: auto;
 }
 
-:is(.mobile-roadmap-open-timeline, .mobile-roadmap-timeline-heading) p,
+.mobile-roadmap-open-timeline p,
 .mobile-roadmap-note {
   margin: 8px 0 0;
   color: var(--text-2);
@@ -101,8 +101,7 @@
 }
 
 .mobile-roadmap-sections,
-.mobile-roadmap-timeline-tools,
-.mobile-roadmap-timeline-heading {
+.mobile-roadmap-timeline-tools {
   box-shadow: var(--workspace-panel-shadow);
   -webkit-backdrop-filter: var(--workspace-panel-blur);
   backdrop-filter: var(--workspace-panel-blur);

@@ -21,9 +21,8 @@
  * one row and writes nothing. A tick never resumes an earlier day's run.
  * Each step reads its page of organizations and, for each, its removal,
  * its totals row and its samples. It writes nothing for an organization
- * whose deletion has begun or whose totals are not complete, as before the
- * backfill counted it or while a recount runs, and writes at most one
- * sample per organization and day. An organization whose reads fail is
+ * whose deletion has begun or whose totals are incomplete. It writes at
+ * most one sample per organization and day. An organization whose reads fail is
  * logged with its id and the error's name and counted in `failed`, and the
  * step goes on with the others. A step with a full page schedules the next
  * in its own transaction; the step after the last organization marks the
@@ -157,8 +156,8 @@ type Tally = Partial<SampleCounts>
  * sample already. Reads its removal, its totals row, its sample of the day
  * and its sample of the latest day, and inserts at most one row. Its
  * `revisions` are the totals' revisions since that latest sample, so each
- * write counts once. There are none for a first sample, for a totals row a
- * recount replaced since, or for a sample a late run takes after a later
+ * write counts once. There are none for a first sample, for a totals row
+ * replaced since, or for a sample a late run takes after a later
  * day's sample, since that one counted the writes up to its own reading
  * and the next sample counts from it. */
 async function sampleOrg(
@@ -182,9 +181,8 @@ async function sampleOrg(
     at,
     run,
   })
-  // A recount deletes the totals row and counts the organization again in a
-  // new one from revision 0, so a row created after the previous sample adds
-  // nothing, whatever revision its count ended at. The two creation times
+  // A new totals row starts at revision 0. A row created after the
+  // previous sample adds nothing to the change in revisions. The two creation times
   // follow the order Convex inserted the rows in, which `at` could tie. A
   // later day's run took any sample of a later day before this one, so this
   // late one adds nothing either.

@@ -16,10 +16,10 @@ import { countsAsSubtask } from '../lib/liveTasks'
 import { taskOwnerId } from '../lib/review'
 import {
   addCounts,
+  familyCounts,
   type LeafCounts,
   noCounts,
   OVERVIEW_SHARDS,
-  subProjectCounts,
 } from '../model/overviewCounts'
 import type { T } from './helpers.setup'
 
@@ -51,7 +51,7 @@ export async function countOrg(t: T, org_id: string): Promise<void> {
 
 /** Count rows as a test compares them: by sub-project, owner and shard,
  * all-zero rows left out. */
-export type Rows = Record<string, LeafCounts>
+type Rows = Record<string, LeafCounts>
 
 const isZero = (c: LeafCounts) =>
   c.paused === 0 && c.left_tenths === 0 && ISSUE_STATUSES.every((s) => c.leaves[s] === 0)
@@ -103,7 +103,7 @@ export const truth = (t: T, orgId: string) =>
 /** What the organization's count rows hold, and the tasks its task rows
  * hold as groups, those of an earlier project or task with the same id left
  * out. */
-export const stored = (t: T, orgId: string) =>
+const stored = (t: T, orgId: string) =>
   t.run(async (ctx) => {
     const rows: Rows = {}
     for (const row of await ctx.db
@@ -142,7 +142,7 @@ export async function expectCountsExact(t: T, orgId: string, label = ''): Promis
       .withIndex('by_org', (q) => q.eq('org_id', orgId))
       .collect())
       if (p.parent_id !== undefined && p.archived_at === undefined)
-        out[p.id] = await subProjectCounts(ctx.db, p)
+        out[p.id] = (await familyCounts(ctx.db, p.org_id, p.parent_id, [p]))?.get(p.id) ?? null
     return out
   })
   for (const [projectId, counts] of Object.entries(read)) {

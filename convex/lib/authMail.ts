@@ -31,9 +31,9 @@ export type AuthMailOutcome = 'sent' | 'unsent' | 'uncertain' | 'unavailable'
  * success. */
 export type AuthMailState = { outcome: AuthMailOutcome | null }
 
-export const SIGN_UP = '/sign-up/email'
-export const SIGN_IN = '/sign-in/email'
-export const RESET = '/request-password-reset'
+const SIGN_UP = '/sign-up/email'
+const SIGN_IN = '/sign-in/email'
+const RESET = '/request-password-reset'
 export const RESEND = '/send-verification-email'
 type MailPath = typeof SIGN_UP | typeof SIGN_IN | typeof RESET | typeof RESEND
 
@@ -84,7 +84,7 @@ const isMailPath = (path: string | undefined): path is MailPath =>
 /** The refusal for a failed outcome on `path`. A sign-in keeps the 403 of
  * the unconfirmed address it replaces (Better Auth keeps an endpoint's own
  * refusal status anyway); the others are 503, mail being out of service. */
-export function authMailRefusal(path: MailPath, outcome: Exclude<AuthMailOutcome, 'sent'>) {
+function authMailRefusal(path: MailPath, outcome: Exclude<AuthMailOutcome, 'sent'>) {
   return APIError.from(path === SIGN_IN ? 'FORBIDDEN' : 'SERVICE_UNAVAILABLE', {
     code: outcome === 'unavailable' ? 'AUTH_MAIL_UNAVAILABLE' : 'AUTH_MAIL_NOT_SENT',
     message: REFUSALS[path][outcome],

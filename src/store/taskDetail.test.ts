@@ -480,7 +480,6 @@ describe('a task the workspace does not hold, in the store', () => {
       )
       expect(detail('far-1')).toMatchObject({
         state: 'archived',
-        textless: false,
         parent: null,
         archivedAt: Date.parse('2026-09-14T09:00:00.000Z'),
         level: 'user',
@@ -492,10 +491,6 @@ describe('a task the workspace does not hold, in the store', () => {
       })
       expect(detail('far-1')).toMatchObject({ datesKnown: false, done: null })
       expect(detail('far-1')?.view).toMatchObject({ isGroup: true, start: null, end: null })
-      // an older backend answers the page row alone: the window says what
-      // became of the task, and nothing more
-      one('taskWindow:task').deliver({ state: 'archived', task: archivedAnswer('far-1', 40).task })
-      expect(detail('far-1')).toMatchObject({ state: 'archived', textless: true, level: null })
     })
   })
 

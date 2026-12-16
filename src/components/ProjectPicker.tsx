@@ -253,7 +253,7 @@ function BatchNote({
 }
 
 /** What the panel asks of its caller. */
-export type ProjectPickerPanelProps = {
+type ProjectPickerPanelProps = {
   pick: ProjectPick | null
   onPick: (pick: ProjectPick | null) => void
   rules: PickRules
@@ -822,7 +822,7 @@ export function ProjectPickerPanel({
 }
 
 /** What ProjectPicker asks of its caller, beside the panel's props. */
-export type ProjectPickerProps = Omit<ProjectPickerPanelProps, 'onDone'> & {
+type ProjectPickerProps = Omit<ProjectPickerPanelProps, 'onDone'> & {
   /** the trigger's attributes: its id and its data attribute */
   trigger: { id?: string } & Record<`data-${string}`, string>
   /** the trigger's label, which its accessible name joins with what it
@@ -897,11 +897,11 @@ export function ProjectPicker({
 }
 
 /** How many picked projects PickChips shows before Show all. */
-export const CHIPS_SHOWN = 6
+const CHIPS_SHOWN = 6
 
 /** The data attributes of a page's chips: the row, each chip's remove
     button (with the project's id) and Show all. */
-export type ChipHooks = { row: `data-${string}`; chip: `data-${string}`; more: `data-${string}` }
+type ChipHooks = { row: `data-${string}`; chip: `data-${string}`; more: `data-${string}` }
 
 /**
  * The picked projects of a picker of several, as chips under its trigger,

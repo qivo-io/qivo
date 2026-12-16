@@ -17,11 +17,11 @@
   },
   "src/components/qivo/icon.tsx": {
     "count": 1,
-    "reason": "Qivo icon geometry and color, and forwarded caller styles"
+    "reason": "Qivo icon geometry and color"
   },
   "src/components/qivo/index.tsx": {
-    "count": 15,
-    "reason": "Qivo calendar geometry and data colors, configurable control sizes and forwarded caller styles; popup anchor coordinates, menu widths and measured landscape height"
+    "count": 9,
+    "reason": "Qivo calendar geometry and data colors and configurable control sizes; popup anchor coordinates, menu widths and measured landscape height"
   },
   "src/components/RowAvatar.tsx": {
     "count": 1,

@@ -45,11 +45,7 @@ async function levelOf(
 /** Whether `seat` manages `p` by the writes' rule: Lead by projectLevel,
  * or an active organization admin of `p`'s organization with `p` in a
  * meta tree (a top-level meta, or a sub-project of one). */
-export async function leads(
-  ctx: QueryCtx,
-  seat: Doc<'profiles'>,
-  p: Doc<'projects'>,
-): Promise<boolean> {
+async function leads(ctx: QueryCtx, seat: Doc<'profiles'>, p: Doc<'projects'>): Promise<boolean> {
   try {
     if ((await projectLevel(ctx, seat, p, false)) === 'lead') return true
   } catch {
@@ -92,7 +88,7 @@ const projectsOf = (ctx: QueryCtx, seat: Doc<'profiles'>) =>
     .collect()
 
 /** A row of Settings › Projects as the rule names it. */
-export type ExpectedProject = {
+type ExpectedProject = {
   id: string
   name: string
   num: number
@@ -184,7 +180,7 @@ async function archivedBeneath(
  * projects: an admin every archived top-level meta of their organization,
  * anyone else one they hold a level on for a reason of their own, or on an
  * archived sub-project beneath it. */
-export async function archiveSees(
+async function archiveSees(
   ctx: QueryCtx,
   seat: Doc<'profiles'>,
   p: Doc<'projects'>,
@@ -196,7 +192,7 @@ export async function archiveSees(
 
 /** A row of Archived projects as the rule names it, with its project's
  * archive position. */
-export type ExpectedArchived = {
+type ExpectedArchived = {
   id: string
   name: string
   num: number

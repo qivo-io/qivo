@@ -42,7 +42,7 @@ import type { WatchSharing } from './liveQueries'
 import { useViewVisibility } from './viewVisibility'
 
 /** What a live view read holds now. */
-export type LiveView<T> = {
+type LiveView<T> = {
   /** the arguments' key the value or error answers; null while the read
       holds no current result */
   key: string | null
@@ -168,7 +168,7 @@ export function useLiveView<T>(ref: FunctionReference<'query'>, key: string | nu
 }
 
 /** What useLiveViews holds now. */
-export type LiveViews<T> = {
+type LiveViews<T> = {
   /** each key's current value or error, absent while it holds none */
   held: ReadonlyMap<string, LiveResult<T>>
   /** Subscribes every key afresh, as useLiveView's Try again does. */
@@ -227,7 +227,7 @@ export function useLiveViews<T>(
     the key, `ok` with a current one, `refreshing` while it keeps an
     earlier answer and has no current one, and `failed` once the read
     failed, with the answer it kept, if any. */
-export type KeptLiveView<T> = {
+type KeptLiveView<T> = {
   state: 'loading' | 'ok' | 'refreshing' | 'failed'
   value: T | null
   error?: unknown

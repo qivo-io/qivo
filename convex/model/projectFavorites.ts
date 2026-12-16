@@ -8,8 +8,7 @@
  * setFavoriteCore is the one writer (projectNav.setFavorite): it stars a
  * top-level project the seat sees through ordinary access and unstars any
  * project. The Northstar seed writes its people's stars through
- * insertSeededFavorite, and internal/favoritesRepair.ts deletes and patches
- * the rows a rollback past the favorites release left. A rename, an archive or a restore of a starred project brings
+ * insertSeededFavorite. A rename, an archive or a restore of a starred project brings
  * the rows' copies in line (model/projectNav.ts treeFavorites,
  * settleFavorites). The teardowns delete rows through the ranges below:
  * profile removal by seat (favoritesOfProfile), the organization teardowns
@@ -61,9 +60,7 @@
  *
  * This release never stamps a row before its seat's created_at. A star
  * writes the star's time, and so does a star that resets a row, and the
- * seed writes the later of its time and the seat's. The favorites repair
- * (internal/favoritesRepair.ts profile_newer) deletes a row its seat's
- * created_at follows, as an earlier seat's row on an id taken again. */
+ * seed writes the later of its time and the seat's. */
 
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'

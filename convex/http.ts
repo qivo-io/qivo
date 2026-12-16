@@ -207,10 +207,7 @@ http.route({
 registerAuthRoutes(http, authRoute, {
   // the local development app, beside the app origins
   allowedOrigins: isDemoDeployment() ? [] : ['http://localhost:5199'],
-  // Demo frontends from before country attribution was removed send this
-  // header, for example during a deployment or after a Vercel Instant
-  // Rollback. Allowing it keeps their sign-in working; Convex ignores it.
-  allowedHeaders: isDemoDeployment() ? ['X-Qivo-Demo-Visitor'] : ['X-Qivo-Connection'],
+  allowedHeaders: isDemoDeployment() ? [] : ['X-Qivo-Connection'],
 })
 
 /* A dedicated demo can display the main app's approved weekly/default photo

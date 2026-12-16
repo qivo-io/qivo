@@ -1,4 +1,4 @@
-export const OAUTH_CONNECT_PATH = '/app/~/connect'
+const OAUTH_CONNECT_PATH = '/app/~/connect'
 
 /** Preserve the provider-signed request through login without carrying the
  * cross-domain one-time token or unrelated callback parameters. The backend

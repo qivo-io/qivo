@@ -100,7 +100,7 @@ const bodyBlock = fc.oneof(
     }),
   ),
 )
-export const blockArb = fc.oneof(
+const blockArb = fc.oneof(
   bodyBlock,
   bodyBlock,
   bodyBlock,

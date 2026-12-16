@@ -226,32 +226,6 @@ describe('roadmap visit undo', () => {
     },
   )
 
-  it('expires a receipt written while child edits still widened their ancestors', async () => {
-    const t = newT(),
-      f = await withReadingAdmin(t),
-      user = as(t, f.user),
-      session_id = uuid()
-    const a = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-    await user.mutation(api.roadmap.change, {
-      session_id,
-      operations: [schedule(a.id, '2026-01-05')],
-    })
-    // in that era every task change carried `authorities`
-    await t.run(async (ctx) => {
-      const entry = (await ctx.db.query('roadmap_history').collect())[0]
-      const changes = JSON.parse(entry.changes) as Record<string, unknown>[]
-      for (const change of changes) change.authorities = [{ id: a.id, path: [] }]
-      await ctx.db.patch(entry._id, { changes: JSON.stringify(changes) })
-    })
-    await expectRefusal(
-      user.mutation(api.roadmap.undo, { session_id, all: true }),
-      'conflict',
-      /expired/,
-    )
-    expect((await task(t, a.id))?.start_week).toBe('2026-01-05')
-    expect(await rows(t)).toHaveLength(1)
-  })
-
   it('expires a receipt an earlier release wrote with Remaining, and restores none of it', async () => {
     const t = newT(),
       f = await withReadingAdmin(t),

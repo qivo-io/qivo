@@ -11,7 +11,7 @@ export const ARRAY_LIMIT = { max: 8192 }
 
 /** The lists past their first ARRAY_LIMIT.max values, in arrays of at most
  * that many, by list name. */
-export type MoreRows<L extends Record<string, unknown[]>> = { [K in keyof L]?: L[K][] }
+type MoreRows<L extends Record<string, unknown[]>> = { [K in keyof L]?: L[K][] }
 
 /**
  * `lists` with each list cut to its first ARRAY_LIMIT.max values, and

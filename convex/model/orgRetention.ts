@@ -34,9 +34,9 @@ import {
 import { byId } from '../lib/db'
 import type { OrgRemovalReason } from '../lib/enums'
 
-export const RETENTION_DAYS = 30
+const RETENTION_DAYS = 30
 export const CHECKOUT_DAYS = 3
-export const EXPORT_FRESH_DAYS = 7
+const EXPORT_FRESH_DAYS = 7
 export const DAY_MS = 86_400_000
 
 /** The notice kind stored on billing_notices for a deletion email. */

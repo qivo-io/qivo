@@ -79,7 +79,7 @@ type AvatarRootProps = HTMLAttributes<HTMLSpanElement> & {
 
 /** The words of a portrait whose person is not named yet: loading, or
     after a failed read. */
-export const AVATAR_LOADING = 'Loading person…'
+const AVATAR_LOADING = 'Loading person…'
 
 /**
  * Avatar: the portrait of person `id` as P.person answers them. Named
@@ -96,7 +96,6 @@ export function avatar(
   statics: StaticControls | null,
   id: string | null | undefined,
   size: AvatarSize,
-  ring = false,
 ) {
   // a static row renders the root's span without Radix (ui/avatar.tsx)
   const root = ({ className, ...props }: AvatarRootProps) =>
@@ -155,7 +154,6 @@ export function avatar(
         width: size,
         height: size,
         backgroundColor: u.nameOnly ? undefined : u.color,
-        boxShadow: ring ? '0 0 0 2px var(--surface-1)' : undefined,
       },
       // centered by flex: a grid would keep its track sizes for every
       // portrait, and a Board holds thousands

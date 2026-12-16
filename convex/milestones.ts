@@ -101,7 +101,7 @@ function afterArg(after: MilestonePosition): MilestonePosition {
  *
  * `mine: true`, with `projects` empty, reads the top-level projects above
  * the caller's own tasks by the Reviewer rule across every seat of the
- * login, the projects of My view's health table
+ * login, including projects with only groups or Done tasks
  * (model/milestones.ts mineMilestoneProjects), each judged with the
  * caller's seat as a named top-level project is, and answers their ids,
  * sorted, as `projects`, so the app can paint the person's own milestone

@@ -69,7 +69,7 @@ export async function navSees(
 /** Whether a reader shows favorites row `row`: its seat, organization and
  * live top-level meta agree, the row holds the project's copies, and the
  * seat sees the project for navigation by the rule above. */
-export async function favoriteSeen(ctx: QueryCtx, row: Doc<'project_favorites'>) {
+async function favoriteSeen(ctx: QueryCtx, row: Doc<'project_favorites'>) {
   const seat = await byId(ctx, 'profiles', row.profile_id)
   const p = await byId(ctx, 'projects', row.project_id)
   return (
@@ -96,7 +96,7 @@ const named = (p: Doc<'projects'>) => ({ id: p.id, org_id: p.org_id, name: p.nam
 const listed = (p: Doc<'projects'>) => ({ ...named(p), lead_id: p.lead_id ?? null })
 
 /** A page row as the oracle names it. */
-export type ExpectedRow = {
+type ExpectedRow = {
   id: string
   org_id: string
   name: string
@@ -159,7 +159,7 @@ export const expectedChildren = (t: T, seat: Doc<'profiles'>, parent: Doc<'proje
 /** A row of projectNav.search as the oracle names it: a top-level project
  * with its favorite state and no parent, or a sub-project with its parent
  * and no favorite state. */
-export type ExpectedSearchRow = {
+type ExpectedSearchRow = {
   id: string
   org_id: string
   name: string

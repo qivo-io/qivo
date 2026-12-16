@@ -7,7 +7,7 @@ import { type Infer, v } from 'convex/values'
 import { literals } from 'convex-helpers/validators'
 
 /** A UTC calendar month, `YYYY-MM`. */
-export const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
+const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
 
 /** The month `ms` falls in, as `YYYY-MM` (UTC). */
 export const monthOf = (ms: number): string => new Date(ms).toISOString().slice(0, 7)
@@ -45,7 +45,7 @@ export const DAY_MS = 86_400_000
 
 /** Days a usage_months, usage_counts, usage_runs or usage_sign_ins row is
  * kept after its month. */
-export const USAGE_RETENTION_DAYS = 800
+const USAGE_RETENTION_DAYS = 800
 
 /** The oldest month whose rows are kept at `now`. Older ones are deleted
  * (usage.ts expire). */
@@ -140,7 +140,7 @@ export type Unattributed = PersonMail & Record<MonthBytes, number | null>
 
 /** The value below which `p` of `sorted` (ascending) falls, by the nearest
  * rank, or null for an empty list. */
-export function percentile(sorted: readonly number[], p: number): number | null {
+function percentile(sorted: readonly number[], p: number): number | null {
   if (sorted.length === 0) return null
   const rank = Math.ceil((p / 100) * sorted.length)
   return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1]

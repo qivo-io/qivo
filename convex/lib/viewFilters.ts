@@ -49,7 +49,7 @@ import {
 /** The filter row as a view sends it (src/store/planner.ts IssueFilters):
  * lib/board.ts BoardFilters, and the Roadmap's, which has no Stale and no
  * Focus. */
-export type FilterArgs = {
+type FilterArgs = {
   /** the My tasks toggle */
   mine: boolean
   /** the people filter, matched against each task's owner by the Reviewer
@@ -121,7 +121,7 @@ export type RowRule = {
  * search reads labels for through their own rows before it tries each
  * label's assignments, and `labelScan` how many assignments a candidate
  * that try reads. */
-export type SearchLimits = { readonly labelTasks: number; readonly labelScan: number }
+type SearchLimits = { readonly labelTasks: number; readonly labelScan: number }
 
 /** What a filter read holds once every task was taken (filterRead finish). */
 export type FilterResult = {
@@ -364,8 +364,7 @@ export function filterRead(
  * with its fixed charges folded in.
  *
  * The organization's labels are read once, in steps, and only those whose
- * name holds a piece of the search matter, as lib/archivedTasks.ts
- * matchingLabels finds them. A candidate's labels are read only where they
+ * name holds a piece of the search matter. A candidate's labels are read only where they
  * can finish its match: every piece its own fields, assignee name and text
  * leave must be in such a label's name, so "login bug" reads no label for
  * a task without "login". They are read through the candidate's own rows,

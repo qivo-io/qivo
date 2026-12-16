@@ -78,9 +78,8 @@ export function billingBytes(bytes: number): string {
 }
 
 /** What the storage lines read of Billing's usage figures about the paid
- * period's storage basis. Both fields are absent from a backend before
- * them, which reads as a period sampled at its start. */
-type StorageBasis = Partial<Pick<BillingUsageFigures, 'storage_basis' | 'storage_average'>>
+ * period's storage basis. */
+type StorageBasis = Pick<BillingUsageFigures, 'storage_basis' | 'storage_average'>
 
 /** The hints under the Billing page's API calls and storage figures: why
  * the current bucket is not charged, or what it has recorded so far. A
@@ -203,16 +202,13 @@ export const SAMPLE_AT_START_MS = 24 * 60 * 60_000
     of the period. A sample that waited, as while the totals were counted
     again, or that was started again later measures storage when it runs,
     so when that was SAMPLE_AT_START_MS or more after the start the line
-    names its date. A sample without a time, which an earlier backend
-    finished or an older backend answers without one, measured the start.
+    names its date. A sample without a time measured the start.
     The words name no files, so they stay true of a sample an earlier
     backend took from the attachment rows of live tasks. Null outside a
     paid period, for a trial, which never gets a sample
     (convex/billingSync.ts apply records a period only for an active or
     past-due subscription), and for a period charged on its daily average,
-    which storageAverageLine describes instead. An answer without
-    `storage_basis`, from an older backend, reads as a sample. `status` is
-    the details'. */
+    which storageAverageLine describes instead. `status` is the details'. */
 export function storageSampleLine(
   usage: Pick<
     BillingUsageFigures,
@@ -226,7 +222,7 @@ export function storageSampleLine(
   const bytes = usage.sampled_storage_bytes
   if (bytes === null) return 'Not measured yet for this period.'
   const at = usage.sampled_storage_at
-  return at == null || Date.parse(at) - Date.parse(usage.period_start) < SAMPLE_AT_START_MS
+  return at === null || Date.parse(at) - Date.parse(usage.period_start) < SAMPLE_AT_START_MS
     ? `${billingBytes(bytes)} measured at the start of this period.`
     : `${billingBytes(bytes)} measured on ${billingDate(at)}.`
 }
@@ -255,8 +251,7 @@ function estimatedDays(average: NonNullable<BillingUsageFigures['storage_average
     storage charge. While it is open it names the average so far and how
     many of the period's days it covers, of them how many were estimated,
     since a day without a later measurement yet is left out, never 0. Null
-    for every other period and bucket, for a trial, and for an answer
-    without `storage_basis` from an older backend. `status` is the
+    for every other period and bucket and for a trial. `status` is the
     details'. */
 export function storageAverageLine(
   usage: Pick<BillingUsageFigures, 'period_kind'> & StorageBasis,

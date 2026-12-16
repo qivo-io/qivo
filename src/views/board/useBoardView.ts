@@ -84,7 +84,7 @@ import { useViewsNews } from '../useViewsNews'
 import { type BoardVariant, boardFilters, useBoardRequest } from './boardArgs'
 
 /** Where the Board stands, as its root's data-board-state names it. */
-export type BoardState =
+type BoardState =
   /** the first answer for this Board is on its way, or a task it names has
       no model to show yet (`missing` in useBoardView) */
   | 'loading'
@@ -175,7 +175,7 @@ export function holdsNoSubProject(view: BoardView, info: ScopeInfo) {
 /** The Board's group order: a project selection's in the answer's order,
     My view's top-level projects with the home organization first, then by
     organization name and project number, groups whose project loads last. */
-export function boardGroups(
+function boardGroups(
   info: ScopeInfo,
   source: {
     projects?: readonly string[]
@@ -259,7 +259,7 @@ const wordsOf = (search: string) => search.toLowerCase().split(/\s+/).filter(Boo
  * that adds letters or words does; a deleted letter or another selection
  * does not.
  */
-export function narrowsText(from: string, to: string): boolean {
+function narrowsText(from: string, to: string): boolean {
   if (from === to) return false
   type Args = { scope: unknown; filters: { search: string } & Record<string, unknown> }
   let a: Args

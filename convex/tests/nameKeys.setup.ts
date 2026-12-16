@@ -74,10 +74,9 @@ export async function expectExact(t: T, orgId: string): Promise<void> {
 /** Gives every profile, team and project of the organization the key its
  * name gives it, every membership, grant and team share the key of its
  * profile's or team's name, and stamps the organization ready
- * (org_ready.name_keys_at), as internal/nameKeysBackfill leaves it. withOrg
- * and plantNorthstar write no keys, and the shapes of accessShapes.setup.ts
- * no copies. A copy whose profile or team is not in the organization keeps
- * what it holds. An org_ready row another suite wrote is patched. */
+ * (org_ready.name_keys_at). Run after planting the profiles and access
+ * rows. A copy whose profile or team is outside the organization keeps
+ * its value. Other readiness stamps are preserved. */
 export const keyOrg = (t: T, orgId: string): Promise<void> =>
   t.run(async (ctx) => {
     const keyed = <R extends { name: string }>(row: R) => ({ name_key: nameKey(row.name) })

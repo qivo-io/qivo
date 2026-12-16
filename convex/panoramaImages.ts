@@ -5,7 +5,7 @@ import { v } from 'convex/values'
 import { components } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
-import { internalMutation, internalQuery } from './_generated/server'
+import { internalMutation } from './_generated/server'
 import { storageIdInUse } from './files'
 import { conflict, notFound, platformMutation, platformQuery, rule } from './lib/functions'
 import { limitedText } from './lib/limitRules'
@@ -223,7 +223,7 @@ export const remove = platformMutation({
 
 /** Newest legacy daily assignment wins when several fall in the same week.
  * Saving or clearing that week consolidates all its old rows atomically. */
-export function assignmentsByWeek(rows: Doc<'panorama_calendar'>[]) {
+function assignmentsByWeek(rows: Doc<'panorama_calendar'>[]) {
   const byWeek = new Map<string, Doc<'panorama_calendar'>>()
   for (const row of [...rows].sort(
     (a, b) =>
@@ -359,14 +359,6 @@ export async function canvasImageForDate(ctx: QueryCtx, date: string) {
     license_url: image.license_url,
   }
 }
-
-export const forDate = internalQuery({
-  args: { date: v.string() },
-  handler: async (ctx, { date }) => {
-    const image = await approvedImageForDate(ctx, date)
-    return image ? imageRow(ctx, image) : null
-  },
-})
 
 /* A mutation acknowledgment can fail after a successful commit. Cleanup must
  * check references before deleting, even if a manual upload or proposal

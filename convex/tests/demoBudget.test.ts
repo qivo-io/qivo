@@ -11,14 +11,13 @@ import type { ActionCtx } from '../_generated/server'
 import authSchema from '../betterAuth/schema'
 import http from '../http'
 import { BACKGROUND_PREVIEW_VERSION } from '../lib/backgroundPreviews'
-import { LIMITS } from '../lib/limits'
+import { DEMO_STORAGE_BYTES, LIMITS } from '../lib/limits'
 import { UPLOAD_SIZE_SHAPE } from '../model/attachments'
 import {
   DEMO_BODY_TOO_LONG,
   DEMO_FILE_TOO_LARGE,
   DEMO_FILES_FULL,
   DEMO_PREVIEW_BYTES,
-  DEMO_STORAGE_BYTES,
   DEMO_UPLOAD_ROWS,
   demoStorageFull,
   PREVIEW_RETRY,

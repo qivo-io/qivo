@@ -21,7 +21,6 @@
 
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
-import { BUILD } from '../internal/inboxItemsBackfill'
 import { accessOf, isAccessUnchecked } from '../lib/access'
 import { byId, usedMoreThan } from '../lib/db'
 import { MENTION_DETAILS } from '../lib/messageDetails'
@@ -38,6 +37,10 @@ import { bulkRows } from './messages'
  * usedMoreThan, which counts every read as the deployment does). It then
  * answers the count so far as a lower bound. Tests lower them. */
 export const SUMMARY = { most: 100, batch: 16, room: 0.5 }
+
+/** The most unread messages unreadChange walks for an item kept from before
+ * the item cap. Tests lower it. */
+export const UNREAD_WALK = { pair_rows: 1_000 }
 
 /** One seat's view of its inbox items, the tasks it is shown and the
  * projects that can hold them, each task read once and each project checked
@@ -127,7 +130,7 @@ export function stepBudget(
 /** One seat of the summary, with its organization, whether its items are
  * complete (seatReady), and whether Mark all as read and Remove all read
  * would change anything there. */
-export type SeatSummary = {
+type SeatSummary = {
   org_id: string
   ready: boolean
   can_mark_all_read: boolean
@@ -308,11 +311,9 @@ const tellsChange = (message: Pick<Doc<'messages'>, 'kind' | 'detail'>): boolean
  * than READ_PEEK read messages, kept from before that rule, is walked
  * unread first instead, up to its first such message.
  *
- * A walk reads at most BUILD.pair_rows (1,000) unread messages, the most
- * messages internal/inboxItemsBackfill.ts builds an item of. An item the
- * cap keeps holds at most ITEM_UNREAD_CAP (model/messages.ts) unread
- * messages, and one kept from before the cap as many as the backfill built
- * it with, which later arrivals trim toward the cap. When an item holds
+ * A walk reads at most UNREAD_WALK.pair_rows (1,000) unread messages.
+ * Older items may exceed ITEM_UNREAD_CAP (model/messages.ts), and later
+ * arrivals trim them toward the cap. When an item holds
  * more unread messages than the walk read and none of those it read tells
  * of a change, it answers true, since the messages it left may, and the
  * task window then names the All filter rather than hide a change.
@@ -331,8 +332,6 @@ export async function unreadChange(
       const item = q.eq('recipient_id', pair.recipient_id).eq('issue_id', pair.issue_id)
       return read ? item.gt('read_at', undefined) : item.eq('read_at', undefined)
     })
-  // the unread messages, up to the first that tells of a change, at most
-  // BUILD.pair_rows of them
   const walk = async (): Promise<boolean> => {
     await guard?.range()
     let seen = 0
@@ -341,7 +340,7 @@ export async function unreadChange(
       if (tellsChange(message)) return true
       seen += 1
       // the unread messages past the bound may tell of one
-      if (seen === BUILD.pair_rows) return row.unread_count > seen
+      if (seen === UNREAD_WALK.pair_rows) return row.unread_count > seen
     }
     return false
   }
@@ -377,7 +376,7 @@ export async function unreadChange(
  * _creationTime, the oldest unread message, and for an item with an unread
  * message and a change or a mention its read messages (unreadChange), one
  * normally, and the unread ones up to the first mention in the description
- * only when no change is unread and a mention is, at most BUILD.pair_rows
+ * only when no change is unread and a mention is, at most UNREAD_WALK.pair_rows
  * (1,000) of them. An item with more, none of those a change, answers
  * `unread_change` true (unreadChange).
  */

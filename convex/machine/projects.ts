@@ -232,7 +232,7 @@ const milestoneJson = (m: Doc<'milestones'>): MilestoneJson => ({
  * on their own, as MCP list_project_related names them and REST GET
  * /v1/projects/{ref}/milestones, /access/users and /access/teams route
  * them, in the order the details read them. */
-export const PROJECT_RELATED_LISTS = ['milestones', 'user_grants', 'team_grants'] as const
+const PROJECT_RELATED_LISTS = ['milestones', 'user_grants', 'team_grants'] as const
 
 /** One of PROJECT_RELATED_LISTS. */
 export type ProjectRelatedList = (typeof PROJECT_RELATED_LISTS)[number]
@@ -273,7 +273,7 @@ const startOf = (me: Caller, project: Doc<'projects'>, list: ProjectRelatedList)
  * with CURSOR_REFUSAL unless it is one of that list's own: a cursor of
  * another list, project, caller or organization, a changed one, junk, and a
  * position of another shape. */
-export async function openRelated(
+async function openRelated(
   me: Caller,
   project: Doc<'projects'>,
   list: ProjectRelatedList,
@@ -587,7 +587,7 @@ export const PROJECTS_LIST = 'machine.projects'
 /** A position's tie in the project list: the top-level project's id and,
  * inside its sub-projects, a sub-project's key and id, else two empty
  * strings, so a top-level project comes before its sub-projects. */
-export type ProjectTie = readonly [rootId: string, subKey: string, subId: string]
+type ProjectTie = readonly [rootId: string, subKey: string, subId: string]
 
 /** The tie of position `at` of the project list, or null where it is not
  * one. A tie is three strings, the last two both empty or both set. This
@@ -596,7 +596,7 @@ export type ProjectTie = readonly [rootId: string, subKey: string, subId: string
  * they hold stored project ids, which app creates once wrote in any form
  * the client sent (lib/db.ts assertNewRowId came later), so a position at
  * an id that is not a UUID still continues its list. */
-export function projectTieOf({ tie }: NamedAt): ProjectTie | null {
+function projectTieOf({ tie }: NamedAt): ProjectTie | null {
   if (tie.length !== 3) return null
   const [rootId, subKey, subId] = tie
   if (typeof rootId !== 'string' || typeof subKey !== 'string' || typeof subId !== 'string')
@@ -606,7 +606,7 @@ export function projectTieOf({ tie }: NamedAt): ProjectTie | null {
 
 /** What a page of the project list is asked, checked (machine/shared.ts
  * namedPaging and the archived flag). */
-export type ProjectPageArgs = {
+type ProjectPageArgs = {
   archived: boolean
   search: string
   limit: number
@@ -1041,7 +1041,7 @@ async function applyUpdate(
   return current
 }
 
-export type HoldingJson = {
+type HoldingJson = {
   id: string
   key: string
   title: string
@@ -1051,7 +1051,7 @@ export type HoldingJson = {
 
 /** One open task someone holds, as removalJson's `stranded` and
  * `reassigned` lists name it, for a caller who can see its project. */
-export const holdingJson = (h: Holding): HoldingJson => ({
+const holdingJson = (h: Holding): HoldingJson => ({
   id: h.task.id,
   key: issueKey(h.task.num),
   title: h.task.title,
@@ -1068,7 +1068,7 @@ const subjectJson = (subject: AccessSubject) =>
 /** The open tasks of a removal's result that the caller cannot see: how
  * many distinct tasks, and their holders' ids, never a task's id, key or
  * title. */
-export type HiddenHoldingsJson = { tasks: number; user_ids: string[] }
+type HiddenHoldingsJson = { tasks: number; user_ids: string[] }
 
 /** A removal's result fields, for REST and MCP project access and team
  * member removals. `stranded` and `reassigned` list only the holdings whose

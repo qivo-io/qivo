@@ -138,12 +138,12 @@ export const NAV_BLANK_SEARCH =
 export const NAV_EMPTY_ORG = 'org_id must name an organization, or be left out to search every seat'
 export const NAV_EMPTY_PARENT =
   'parent_id must name a top-level project, or be left out to list under every one'
-export const NAV_TEAM_WITHOUT_ORG = 'team_id needs org_id, the organization of the team'
+const NAV_TEAM_WITHOUT_ORG = 'team_id needs org_id, the organization of the team'
 export const NAV_RESOLVE_FORM =
   'resolve takes project_id alone, or org_id with num, a whole number of at least 1'
 /** The refusal of a byIds call past BY_IDS_MAX ids, as
     convex/model/projectNavReads.ts BY_IDS_LIMIT words it. */
-export const NAV_BY_IDS_LIMIT = `ids must name at most ${BY_IDS_MAX} projects`
+const NAV_BY_IDS_LIMIT = `ids must name at most ${BY_IDS_MAX} projects`
 const NOT_A_CURSOR =
   'after and through must be cursors from an earlier answer of this list; start again from the first batch'
 
@@ -329,7 +329,7 @@ const byPosition = <C extends { at: Position }>(list: C[]) =>
   list.sort((a, b) => compareValues([...a.at], [...b.at]))
 
 /** The five reads' names, as the app calls them. */
-export const PROJECT_NAV_READS = [
+const PROJECT_NAV_READS = [
   'projectNav:page',
   'projectNav:children',
   'projectNav:search',

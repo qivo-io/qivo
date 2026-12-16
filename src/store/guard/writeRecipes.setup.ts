@@ -21,12 +21,12 @@ export type Thread = FunctionReturnType<typeof api.snapshot.threadComments>
 /** The task window's own answer of a task (convex/taskWindow.ts task). */
 export type TaskAnswer = FunctionReturnType<typeof api.taskWindow.task>
 /** The task window's attachments answer of a task. */
-export type AttachmentsAnswer = FunctionReturnType<typeof api.taskWindow.attachments>
+type AttachmentsAnswer = FunctionReturnType<typeof api.taskWindow.attachments>
 type Store = typeof import('../planner')
 type Planner = Store['P']
 
 /** How a recipe's preparation answers the writes it sends. */
-export type Prepare = {
+type Prepare = {
   answer: (name: string, value: unknown, edit?: (snap: Snapshot) => void) => Promise<void>
   /** Delivers `value` as query `name`'s answer, as a view's read after the
       server stored a write. */
@@ -36,16 +36,16 @@ export type Prepare = {
 /* The time the store's clock reads in the runner, and the later time the
    server stamps its rows with. */
 export const NOW = '2026-10-20T10:00:00.000Z'
-export const SERVER = '2026-10-20T10:00:05.000Z'
+const SERVER = '2026-10-20T10:00:05.000Z'
 export const ORG = 'org-1'
 export const ME = 'me'
-export const PAT = 'pat'
+const PAT = 'pat'
 
 /** Which pause holds a write back (store/planner.ts isUnpausedWrite): every
     snapshot trouble (`P`), a lost seat or sign-in but not a failed query
     (`U`), or only the pause while Qivo cannot save (`U-all`). Every write
     pauses then. */
-export type PauseClass = 'P' | 'U' | 'U-all'
+type PauseClass = 'P' | 'U' | 'U-all'
 
 export type Recipe = {
   /** The mutation, as `module:name`. */

@@ -82,7 +82,7 @@ export type AuditAction = keyof typeof AUDIT_ACTION_LABELS
 
 /** Labels of actions no code writes any more, for rows written before that
  * which the nightly expiry has not reached yet. */
-export const FORMER_AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
+const FORMER_AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   panorama_refill_started: 'Started image import',
   panorama_refill_completed: 'Completed image import',
   panorama_refill_failed: 'Image import failed',

@@ -153,7 +153,7 @@ const OPEN: readonly IssueStatus[] = [
  * due in the weeks around NOW, owned by `owners` in turn, one place later
  * every ten tasks, so each owns tasks in every status and is a walker. Each
  * has an assignee, so none is one Needs an owner lists. */
-export function openTask(
+function openTask(
   i: number,
   owners: readonly Doc<'profiles'>[],
 ): Partial<WithoutSystemFields<Doc<'issues'>>> & { text?: string } {

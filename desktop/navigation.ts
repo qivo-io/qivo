@@ -25,7 +25,7 @@ export function isAppURL(rawURL: string, appOrigin: string): boolean {
  * under its path. The app origin's other pages, such as the website's terms
  * of service, are not.
  */
-export function isAppPage(rawURL: string, appURL: string): boolean {
+function isAppPage(rawURL: string, appURL: string): boolean {
   const url = parse(rawURL)
   const app = parse(appURL)
   if (!url || !app || !isAppURL(rawURL, app.origin)) return false
@@ -40,7 +40,7 @@ export function isOAuthProviderURL(rawURL: string): boolean {
 }
 
 /** Whether the system may open `rawURL` for a link: a web page, an email address or a phone number. */
-export function opensExternally(rawURL: string): boolean {
+function opensExternally(rawURL: string): boolean {
   return /^(https?:\/\/|mailto:|tel:)/i.test(rawURL)
 }
 

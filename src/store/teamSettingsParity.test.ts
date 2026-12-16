@@ -14,9 +14,9 @@
 
 import { makeFunctionReference } from 'convex/server'
 import { describe, expect, it, vi } from 'vitest'
-import { internal } from '../../convex/_generated/api'
 import type { Doc } from '../../convex/_generated/dataModel'
 import { nameKey } from '../../convex/lib/nameKey'
+import { countingOrgOf } from '../../convex/model/teamCounts'
 import { as, NOW, newT, plantLogin, type T, uuid, wholeOf } from '../../convex/tests/helpers.setup'
 import { keyOrg } from '../../convex/tests/nameKeys.setup'
 import { plantNorthstar } from '../../convex/tests/northstar.setup'
@@ -93,22 +93,32 @@ async function same(
   return walked
 }
 
-/* Counts every team of organization `orgId` again, as
-   internal/teamCountsBackfill does, so team_counts holds what the planted
-   memberships make. */
+/* Counts every team of organization `orgId`, so team_counts holds what the
+   planted memberships make (same rule as convex/model/teamCounts.ts). */
 async function recount(t: T, orgId: string) {
-  const teams = await t.run((ctx) =>
-    ctx.db
+  await t.run(async (ctx) => {
+    const teams = await ctx.db
       .query('teams')
       .withIndex('by_org', (q) => q.eq('org_id', orgId))
-      .collect(),
-  )
-  for (const team of teams) {
-    const step = (restart: boolean) =>
-      t.mutation(internal.internal.teamCountsBackfill.step, { team_id: team.id, restart })
-    let got = await step(true)
-    while (got === null) got = await step(false)
-  }
+      .collect()
+    for (const team of teams) {
+      const rows = await ctx.db
+        .query('team_members')
+        .withIndex('by_team', (q) => q.eq('team_id', team.id))
+        .collect()
+      let members = 0
+      for (const row of rows) {
+        if ((await countingOrgOf(ctx, row.profile_id)) === team.org_id) members++
+      }
+      const existing = await ctx.db
+        .query('team_counts')
+        .withIndex('by_team', (q) => q.eq('team_id', team.id))
+        .unique()
+      const next = { team_id: team.id, org_id: team.org_id, members, revision: 0 }
+      if (existing) await ctx.db.replace(existing._id, next)
+      else await ctx.db.insert('team_counts', next)
+    }
+  })
 }
 
 /** Northstar with the planted people and teams, more teams up to `teams`

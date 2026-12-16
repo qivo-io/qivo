@@ -45,7 +45,7 @@ export const rowCopies = () => copies
 
 /** A copy of `row` that a paint may change without touching the server's
     row: its own fields, and a deep copy of any object or list in it. */
-export function copyRow<T extends object>(row: T): T {
+function copyRow<T extends object>(row: T): T {
   copies++
   const copy = { ...row }
   for (const key in copy) {
@@ -60,7 +60,7 @@ const GONE = Symbol('gone')
 
 /** What changed since the last rebuild: the keys of each keyed section
     ('all' after a paint walked it), and the lists that changed at all. */
-export type Dirty = {
+type Dirty = {
   keys: Map<KeyedName, Set<string> | 'all'>
   lists: Set<ListedName>
 }
@@ -407,5 +407,3 @@ export function createWorkspaceRows(base: WorkspaceBase) {
     },
   }
 }
-
-export type WorkspaceRows = ReturnType<typeof createWorkspaceRows>

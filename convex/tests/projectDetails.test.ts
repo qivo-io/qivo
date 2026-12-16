@@ -12,7 +12,6 @@
  * lists not ready. The cases at the design size raise one figure, or the
  * sum one read covers, and print what each call read. */
 
-import type { FunctionReturnType } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { afterEach, describe, expect, it } from 'vitest'
 import { internal } from '../_generated/api'
@@ -862,68 +861,6 @@ describe('the sentences', () => {
       const prose = text.replace(/\s+/g, ' ')
       for (const s of sentences) expect(prose, path).toContain(s)
     }
-  })
-})
-
-/* -------------------------------------------------- the duplicate grants */
-
-describe('internal/duplicateGrants:count', () => {
-  it('finds two grants of one holder on one project, across pages, and counts them by organization', async () => {
-    const t = newT()
-    const f = await withOrg(t)
-    await t.run(async (ctx) => {
-      for (let i = 0; i < 3; i++)
-        await ctx.db.insert('project_access', {
-          project_id: f.sub.id,
-          profile_id: f.user.id,
-          level: 'user',
-        })
-      await ctx.db.insert('project_access', {
-        project_id: f.sub2.id,
-        profile_id: f.user.id,
-        level: 'user',
-      })
-      for (let i = 0; i < 2; i++)
-        await ctx.db.insert('project_team_access', {
-          project_id: f.sub.id,
-          team_id: f.team.id,
-          level: 'user',
-        })
-    })
-    const count = async (table: 'project_access' | 'project_team_access', pageSize: number) => {
-      const found: string[][] = []
-      const byOrg: Record<string, number> = {}
-      let cursor: string | null = null
-      let last: { id: string; project_id: string; holder_id: string } | null = null
-      for (;;) {
-        const page: FunctionReturnType<typeof internal.internal.duplicateGrants.count> =
-          await t.query(internal.internal.duplicateGrants.count, {
-            table,
-            cursor,
-            page_size: pageSize,
-            last,
-          })
-        found.push(...page.duplicates.map((d) => d.ids))
-        for (const [org, n] of Object.entries(page.by_org)) byOrg[org] = (byOrg[org] ?? 0) + n
-        if (page.done) return { found, byOrg }
-        cursor = page.cursor
-        last = page.last
-      }
-    }
-    for (const size of [1, 2, 100]) {
-      const grants = await count('project_access', size)
-      expect(grants.byOrg, `page size ${size}`).toEqual({ [f.org.id]: 2 })
-      const shares = await count('project_team_access', size)
-      expect(shares.byOrg).toEqual({ [f.org.id]: 1 })
-      expect(shares.found.flat().length).toBeGreaterThanOrEqual(2)
-    }
-    await expect(
-      t.query(internal.internal.duplicateGrants.count, {
-        table: 'project_access',
-        cursor: null,
-        page_size: 0,
-      }),
-    ).rejects.toThrow(/page_size/)
   })
 })
 

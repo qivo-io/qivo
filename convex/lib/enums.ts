@@ -17,11 +17,11 @@ export const vIssuePriority = literals(...ISSUE_PRIORITIES)
 export type IssuePriority = (typeof ISSUE_PRIORITIES)[number]
 
 // 'blocked_by' is the reverse view of 'blocks', never stored
-export const LINK_TYPES = ['blocks', 'relates'] as const
+const LINK_TYPES = ['blocks', 'relates'] as const
 export const vLinkType = literals(...LINK_TYPES)
 export type LinkType = (typeof LINK_TYPES)[number]
 
-export const PROJECT_TYPES = ['meta', 'project'] as const
+const PROJECT_TYPES = ['meta', 'project'] as const
 export const vProjectType = literals(...PROJECT_TYPES)
 export type ProjectType = (typeof PROJECT_TYPES)[number]
 
@@ -29,30 +29,29 @@ export type ProjectType = (typeof PROJECT_TYPES)[number]
  * 'live' is not archived, 'listed' is archived as its own Archived projects
  * entry (a top-level project, or a sub-project of a live parent) and 'under'
  * is archived beneath an archived parent. Server-owned, never on the wire. */
-export const ARCHIVE_STATES = ['live', 'listed', 'under'] as const
+const ARCHIVE_STATES = ['live', 'listed', 'under'] as const
 export const vArchiveState = literals(...ARCHIVE_STATES)
 export type ArchiveState = (typeof ARCHIVE_STATES)[number]
 
 /* Who a project_reach row is for (schema.ts): a seat, by its profile, or a
  * team; and whether it stands for a top-level project or a sub-project.
  * Stored on project_reach only, never on the wire. */
-export const GRANTEE_KINDS = ['profile', 'team'] as const
+const GRANTEE_KINDS = ['profile', 'team'] as const
 export const vGranteeKind = literals(...GRANTEE_KINDS)
 export type GranteeKind = (typeof GRANTEE_KINDS)[number]
 
-export const REACH_KINDS = ['root', 'child'] as const
+const REACH_KINDS = ['root', 'child'] as const
 export const vReachKind = literals(...REACH_KINDS)
-export type ReachKind = (typeof REACH_KINDS)[number]
 
 export const PROFILE_KINDS = ['person', 'agent'] as const
 export const vProfileKind = literals(...PROFILE_KINDS)
 export type ProfileKind = (typeof PROFILE_KINDS)[number]
 
-export const MESSAGE_KINDS = ['mention', 'change', 'comment'] as const
+const MESSAGE_KINDS = ['mention', 'change', 'comment'] as const
 export const vMessageKind = literals(...MESSAGE_KINDS)
 export type MessageKind = (typeof MESSAGE_KINDS)[number]
 
-export const ACTIVITY_TARGETS = ['issue', 'project', 'milestone', 'user', 'team', 'org'] as const
+const ACTIVITY_TARGETS = ['issue', 'project', 'milestone', 'user', 'team', 'org'] as const
 export const vActivityTarget = literals(...ACTIVITY_TARGETS)
 export type ActivityTarget = (typeof ACTIVITY_TARGETS)[number]
 
@@ -60,7 +59,6 @@ export type ActivityTarget = (typeof ACTIVITY_TARGETS)[number]
  * level_rank still ranks them; only vGrantLevel below is ever stored
  * (project_access_level_ck, 0013). */
 export const ACCESS_LEVELS = ['admin', 'lead', 'user', 'viewer'] as const
-export const vAccessLevel = literals(...ACCESS_LEVELS)
 export type AccessLevel = (typeof ACCESS_LEVELS)[number]
 
 export const GRANT_LEVELS = ['user', 'viewer'] as const
@@ -69,11 +67,11 @@ export type GrantLevel = (typeof GRANT_LEVELS)[number]
 
 /* Personal appearance: the theme picks the palette; the Canvas source picks
  * the background image painted behind every theme, or none. */
-export const APPEARANCE_MODES = ['dark', 'light'] as const
+const APPEARANCE_MODES = ['dark', 'light'] as const
 export const vAppearanceMode = literals(...APPEARANCE_MODES)
 export type AppearanceMode = (typeof APPEARANCE_MODES)[number]
 
-export const IMAGE_SOURCES = ['daily', 'custom', 'none'] as const
+const IMAGE_SOURCES = ['daily', 'custom', 'none'] as const
 export const vImageSource = literals(...IMAGE_SOURCES)
 export type ImageSource = (typeof IMAGE_SOURCES)[number]
 
@@ -83,7 +81,7 @@ export const vProjectCreators = literals(...PROJECT_CREATORS)
 export type ProjectCreators = (typeof PROJECT_CREATORS)[number]
 
 /* What a machine credential may do (lib/access.ts credentialAccess). */
-export const CREDENTIAL_ACCESS = ['read', 'write'] as const
+const CREDENTIAL_ACCESS = ['read', 'write'] as const
 export const vCredentialAccess = literals(...CREDENTIAL_ACCESS)
 export type CredentialAccess = (typeof CREDENTIAL_ACCESS)[number]
 
@@ -107,7 +105,7 @@ export type RemovalPhase = (typeof REMOVAL_PHASES)[number]
 
 /* Why an organization is read-only before its deletion (orgRemovals.ts): its
  * service ended, an admin asked for deletion, or checkout never completed. */
-export const ORG_REMOVAL_REASONS = ['service_ended', 'requested', 'no_checkout'] as const
+const ORG_REMOVAL_REASONS = ['service_ended', 'requested', 'no_checkout'] as const
 export const vOrgRemovalReason = literals(...ORG_REMOVAL_REASONS)
 export type OrgRemovalReason = (typeof ORG_REMOVAL_REASONS)[number]
 
@@ -133,27 +131,26 @@ export type OrgRemovalPhase = (typeof ORG_REMOVAL_PHASES)[number]
  * steps are collecting the archive, the archive is ready to download, or
  * the job ended without one (failed, cancelled) or its archive's four hours
  * are over (expired). */
-export const ORG_EXPORT_STATES = ['collecting', 'ready', 'failed', 'cancelled', 'expired'] as const
+const ORG_EXPORT_STATES = ['collecting', 'ready', 'failed', 'cancelled', 'expired'] as const
 export const vOrgExportState = literals(...ORG_EXPORT_STATES)
 export type OrgExportState = (typeof ORG_EXPORT_STATES)[number]
 
 /* What one stored part of an export archive holds (schema.ts
  * org_export_parts): rows of one table, the README or the manifest. */
-export const ORG_EXPORT_PART_KINDS = ['data', 'readme', 'manifest'] as const
+const ORG_EXPORT_PART_KINDS = ['data', 'readme', 'manifest'] as const
 export const vOrgExportPartKind = literals(...ORG_EXPORT_PART_KINDS)
-export type OrgExportPartKind = (typeof ORG_EXPORT_PART_KINDS)[number]
 
 /* The tables whose name key other rows copy (name_copies). Memberships and
  * grants copy a profile's key, project shares a team's. Stored on
  * name_copies only, never on the wire. */
-export const NAME_SOURCES = ['profiles', 'teams'] as const
+const NAME_SOURCES = ['profiles', 'teams'] as const
 export const vNameSource = literals(...NAME_SOURCES)
 export type NameSource = (typeof NAME_SOURCES)[number]
 
 /* What a running organization deletion records of the access it has
  * deleted (removed_access): a login's seat, a profile, or a credential by
  * its table. */
-export const REMOVED_ACCESS_KINDS = [
+const REMOVED_ACCESS_KINDS = [
   'login',
   'profile',
   'mcp_tokens',
@@ -188,7 +185,7 @@ export const isStoredTable = (table: string): table is StoredTable =>
  * task's or project's id keys rows in many other tables that can outlive
  * it, so no new task or project takes an id once used. Stored on used_ids
  * only, never on the wire. */
-export const USED_ID_TABLES = ['issues', 'projects'] as const
+const USED_ID_TABLES = ['issues', 'projects'] as const
 export const vUsedIdTable = literals(...USED_ID_TABLES)
 export type UsedIdTable = (typeof USED_ID_TABLES)[number]
 
@@ -196,7 +193,7 @@ export type UsedIdTable = (typeof USED_ID_TABLES)[number]
 export const isUsedIdTable = (table: string): table is UsedIdTable =>
   (USED_ID_TABLES as readonly string[]).includes(table)
 
-export const DELETED_ITEM_KINDS = ['task', 'project'] as const
+const DELETED_ITEM_KINDS = ['task', 'project'] as const
 export const vDeletedItemKind = literals(...DELETED_ITEM_KINDS)
 export type DeletedItemKind = (typeof DELETED_ITEM_KINDS)[number]
 
@@ -216,7 +213,7 @@ export type DeletedItemState = (typeof DELETED_ITEM_STATES)[number]
  * restore_detach both end a project item's restore. Each deletes the
  * deleted_item_parents rows an earlier release left for the item, over
  * several steps when there are many, and then the item. */
-export const TRASH_PHASES = [
+const TRASH_PHASES = [
   'move_edges',
   'move_tasks',
   'move_drain',
@@ -242,7 +239,7 @@ export const vTrashPhase = literals(...TRASH_PHASES)
 export type TrashPhase = (typeof TRASH_PHASES)[number]
 
 /* The credential a REST or MCP delete came through (deleted_items.via). */
-export const CREDENTIAL_TABLES = ['agent_keys', 'mcp_tokens', 'oauth_connections'] as const
+const CREDENTIAL_TABLES = ['agent_keys', 'mcp_tokens', 'oauth_connections'] as const
 export const vCredentialTable = literals(...CREDENTIAL_TABLES)
 export type CredentialTable = (typeof CREDENTIAL_TABLES)[number]
 

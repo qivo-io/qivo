@@ -47,7 +47,7 @@ export const STOP_MESSAGES_TEXT = {
 
 /** One job as orgExport.status answers it (convex/orgExport.ts
     ExportSummary). */
-export type StandInSummary = {
+type StandInSummary = {
   id: string
   state: 'collecting' | 'ready' | 'failed' | 'cancelled' | 'expired'
   started_at: string
@@ -92,7 +92,6 @@ export const ORG_EXPORT_STATES = [
   'record-error',
   'error',
 ] as const
-export type OrgExportStandInState = (typeof ORG_EXPORT_STATES)[number]
 
 const HOUR = 3_600_000
 const LIFE = STAND_IN_EXPORT.lifeMs

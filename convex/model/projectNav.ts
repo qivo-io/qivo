@@ -168,7 +168,7 @@ const rowFor = (
 
 /** One reach row as it is (null for none) and as it should be (null for
  * none), where the two differ. */
-export type ReachChange = { row: StoredReach | null; want: ReachRow | null }
+type ReachChange = { row: StoredReach | null; want: ReachRow | null }
 
 const FIELDS = [
   'org_id',
@@ -190,8 +190,7 @@ const live: (ctx: QueryCtx) => ProjectRead = (ctx) => (id) => byId(ctx, 'project
  * grantee holds now. A project that is gone, or outside a top-level meta's
  * tree in the grantee's organization, gets no row. Its top-level project's
  * row stays while the grantee holds a source on it (on_root) or a child row
- * under it besides this project's, which goes. Writes nothing, so a dry run
- * counts with it (internal/navBackfill.ts). `known` is the grantee's
+ * under it besides this project's, which goes. `known` is the grantee's
  * organization when the caller has read its profile or team. */
 export async function planReach(
   ctx: QueryCtx,
@@ -272,7 +271,7 @@ export async function syncReach(
 
 /** Writes the changes planReach found, and answers each row as it is now,
  * null for none, in their order. */
-export async function applyReach(
+async function applyReach(
   ctx: MutationCtx,
   changes: readonly ReachChange[],
 ): Promise<(StoredReach | null)[]> {
@@ -782,7 +781,7 @@ export const PROJECT_SIGHT = { teams: 64, roots: 512, children: 4 }
  * index ranges and `documents` more documents of any size fit, and
  * `recount` follows reads it was not asked about, those of an access check.
  * lib/mainSearch.ts readBudget is one. */
-export type SightBudget = {
+type SightBudget = {
   need(ranges: number, documents: number): Promise<void>
   recount(): void
 }

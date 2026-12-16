@@ -9,7 +9,7 @@
 export const POWER_RESUME = 'qivo:power:resume'
 
 /** What forwardResume needs of Electron's powerMonitor. */
-export type ResumeSource = {
+type ResumeSource = {
   on(event: 'resume', listener: () => void): unknown
   removeListener(event: 'resume', listener: () => void): unknown
 }

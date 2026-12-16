@@ -54,7 +54,7 @@ const keyName = (key: unknown) =>
 /** The name `fn` (a function node with its ancestors) is known by: a
     declaration's own, the variable or property it is the value of, also
     through a wrapper call such as withUpdateBlock(async () => ...), or ''. */
-export function functionName(fn: AstNode, ancestors: AstNode[]): string {
+function functionName(fn: AstNode, ancestors: AstNode[]): string {
   if (fn.type === 'FunctionDeclaration') return keyName(fn.id)
   let at = ancestors.length - 1
   let child = fn

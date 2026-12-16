@@ -225,7 +225,7 @@ export async function apiAccountsBatch(
 
 /** Which of Billing's name lists: who counts toward the bill, or who does
  * not. */
-export type AccountKind = 'billable' | 'non_billable'
+type AccountKind = 'billable' | 'non_billable'
 
 /** What one batch of an account name list may read, past what the call
  * read before it: NAMED_READ's share, 2,000 index ranges, 8,000 documents

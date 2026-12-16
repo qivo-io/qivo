@@ -111,7 +111,7 @@ const witnessRef = makeFunctionReference<'mutation', Record<string, never>, null
 )
 
 /** The hold on file `storageId`, or null. */
-export const holdOf = (ctx: QueryCtx, storageId: Id<'_storage'>) =>
+const holdOf = (ctx: QueryCtx, storageId: Id<'_storage'>) =>
   ctx.db
     .query('file_holds')
     .withIndex('by_storage', (q) => q.eq('storage_id', storageId))
@@ -123,10 +123,7 @@ export const holdOf = (ctx: QueryCtx, storageId: Id<'_storage'>) =>
  * (org_export_parts). A hold is not a row; storageIdInUse adds it. The
  * live attachments are read first, so a file a live attachment names costs
  * one read. */
-export async function storageIdReferenced(
-  ctx: QueryCtx,
-  storageId: Id<'_storage'>,
-): Promise<boolean> {
+async function storageIdReferenced(ctx: QueryCtx, storageId: Id<'_storage'>): Promise<boolean> {
   const att = await ctx.db
     .query('issue_attachments')
     .withIndex('by_storage', (q) => q.eq('storage_id', storageId))

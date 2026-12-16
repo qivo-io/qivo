@@ -70,7 +70,12 @@ function ctx(views: ViewRow[], loads: Record<string, OwnerLoad>): ViewDelayCtx {
   }
 }
 
-const ok = (spans: LoadSpan[]): OwnerLoad => ({ state: 'ok', spans, hidden: 'counted' })
+const ok = (spans: LoadSpan[]): OwnerLoad => ({
+  state: 'ok',
+  spans,
+  hidden: 'counted',
+  team: { projects: spans.map(() => null), paused: [] },
+})
 
 describe("a view task's owner load", () => {
   it('counts a task the rows hold once, from its row, and keeps hidden work and work no view shows', () => {
@@ -235,10 +240,5 @@ describe("a person's work for Team utilization and the planning panel", () => {
     expect(byTask(ownerItemsOf('org', 'ana', loaded, itemsCtx([nowPaused])))).toEqual([
       ['p', 'work', 0, true],
     ])
-  })
-
-  it('answers nothing for an answer from a backend that sent no projects or paused list', () => {
-    const load = ok([span('t', 10)]) as Extract<OwnerLoad, { state: 'ok' }>
-    expect(ownerItemsOf('org', 'ana', load, itemsCtx([]))).toEqual([])
   })
 })

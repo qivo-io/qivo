@@ -21,19 +21,16 @@
    end. It imports nothing the benchmark's worker cannot load. */
 
 /** One call the stand-in answered, with its arguments. */
-export type NotificationCall = { name: string; args: Record<string, unknown> }
+type NotificationCall = { name: string; args: Record<string, unknown> }
 
 /** The mutation names the stand-in answers. */
-export const NOTIFICATION_CALLS = [
+const NOTIFICATION_CALLS = [
   'notifications:beat',
   'notifications:end',
   'notifications:setDelivery',
   'notifications:claimAlerts',
   'notifications:claimSummary',
 ] as const
-
-/** The query the stand-in answers. */
-export const NOTIFICATION_SETTINGS = 'notifications:settings'
 
 /** The delivery mode. */
 type Delivery = 'recent' | 'all'
@@ -46,7 +43,7 @@ export type ForcedNotifications = {
 
 /** The demo's refusal of a change past its limit, as convex/lib/demo.ts
     words it. */
-export const DEMO_CHANGE_LIMIT = 'Your demo has reached its change limit. Try again later.'
+const DEMO_CHANGE_LIMIT = 'Your demo has reached its change limit. Try again later.'
 
 /** The server's pace: a minute in `recent` for a session that can notify,
     else six hours (convex/model/notificationSessions.ts NOTIFY). */

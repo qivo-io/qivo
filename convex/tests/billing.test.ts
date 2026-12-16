@@ -141,11 +141,6 @@ const release = makeFunctionReference<
   { org_id: string; token: string; seats?: number; error?: string },
   null
 >('billingSync:release')
-const reminders = makeFunctionReference<
-  'mutation',
-  { now: number; lane?: 'due' | 'unset'; threshold?: number; cursor: string | null },
-  null
->('billingSync:reminders')
 const reserveCheckout = makeFunctionReference<'mutation', { org_id: string }, { token: string }>(
   'billingActions:reserveCheckout',
 )
@@ -236,8 +231,6 @@ async function fixture(options: Parameters<typeof newT>[0] = {}) {
   })
   await operator.mutation(setDefaultPlan, { plan_id: planId })
   await t.run((ctx) => enrollOrganization(ctx, f.org.id))
-  // counted from its start, as every organization is since the totals'
-  // backfill; the cases without complete totals say so
   await t.run((ctx) => startOrgTotals(ctx, f.org.id))
   return { t, f, operator, operatorId, planId }
 }
@@ -293,17 +286,56 @@ async function attachFile(t: T, f: Fixture['f'], bytes: number) {
 /* What one transaction read, from Convex's metrics. */
 type Read = { ranges: number; documents: number; bytes: number }
 
-/* Starts a recount of the organization's stored-byte totals and takes it
- * one backfill step at a time (internal/storageTotalsBackfill step), as an
- * operator's `"recount": true` run does. The first step deletes the row. */
+/* Walks an organization's stored-byte totals through absent -> counting ->
+ * counted in three steps directly via t.run. */
 function recountOf(t: T, orgId: string) {
   const run = uuid()
-  return () =>
-    t.mutation(internal.internal.storageTotalsBackfill.step, {
-      org_id: orgId,
-      recount: true,
-      run,
+  let step = 0
+  return async (): Promise<{ bytes: number; files: number } | null> => {
+    step += 1
+    return await t.run(async (ctx) => {
+      const existing = await orgTotalsRow(ctx, orgId)
+      if (step === 1) {
+        if (existing !== null) await ctx.db.delete(existing._id)
+        return null
+      }
+      if (step === 2) {
+        if (existing !== null) await ctx.db.delete(existing._id)
+        await ctx.db.insert('storage_org_totals', {
+          org_id: orgId,
+          bytes: 0,
+          files: 0,
+          revision: 1,
+          run,
+          counting: { through: 0 },
+        })
+        return null
+      }
+      const files = await ctx.db
+        .query('issue_attachments')
+        .withIndex('by_org', (q) => q.eq('org_id', orgId))
+        .collect()
+      const totals = {
+        bytes: files.reduce((sum, f) => sum + f.size_bytes, 0),
+        files: files.length,
+      }
+      if (existing !== null)
+        await ctx.db.patch(existing._id, {
+          ...totals,
+          revision: existing.revision + 1,
+          run,
+          counting: undefined,
+        })
+      else
+        await ctx.db.insert('storage_org_totals', {
+          org_id: orgId,
+          ...totals,
+          revision: 1,
+          run,
+        })
+      return totals
     })
+  }
 }
 
 /* The organization's billing period starting at `start`. */
@@ -1634,27 +1666,21 @@ describe('provider state, retries and billing snapshots', () => {
     expect(many.ranges).toBe(one.ranges)
   })
 
-  it.each([
-    { phase: 'own', cursor: 'a-page-cursor', size: 3, bytes: 123 },
-    { phase: 'unscoped', bytes: 7_000_000_000 },
-    { phase: 'tasks', bytes: 7_000_000_000 },
-    { bytes: 0 },
-  ])('finishes from the totals a step an earlier release queued (%o)', async (queued) => {
+  it('records one storage charge when the same sample step runs twice', async () => {
     const { t, f } = await fixture()
     await storeBytes(t, f, 6_000_000_000)
     await t.mutation(apply, { payload: remote(f.org.id), event_id: 'queued-period' })
     const pending = await periodAt(t, START)
     if (pending?.storage_run === undefined) throw new Error('expected a running sample')
-    // the step the earlier release scheduled, with what its scan carried
-    await t.mutation(
-      makeFunctionReference<'mutation', Record<string, unknown>, null>('billingSync:storageStep'),
-      { period: pending._id, run: pending.storage_run, ...queued },
-    )
+    await t.mutation(internal.billingSync.storageStep, {
+      period: pending._id,
+      run: pending.storage_run,
+      bytes: 0,
+    })
     expect(await periodAt(t, START)).toMatchObject({
       storage_bytes: 6_000_000_000,
       storage_blocks: 1,
     })
-    // the step this release queued then finds its run gone
     await sample(t)
     expect(await storageEvents(t)).toMatchObject([{ units: 1 }])
   })
@@ -2862,13 +2888,6 @@ describe('when organizations are reconciled', () => {
     await remindAt(t, NOW)
     expect(await notices(t)).toEqual([])
     expect((await stored(t, f.org.id))?.remind_at).toBe(iso(3 * 24 * 60))
-  })
-
-  it('stops a reminders step that an earlier release queued', async () => {
-    const { t, f } = await fixture()
-    await grantUntil(t, f.org.id, iso(-30))
-    await t.mutation(reminders, { now: Date.parse(NOW), threshold: 0, cursor: null })
-    expect(await notices(t)).toEqual([])
   })
 })
 

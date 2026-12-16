@@ -79,7 +79,7 @@ export type PickRules = {
 /** Why a row cannot be picked now: the pick holds `most` projects, it is
     of another organization than the pick under `oneOrg`, or a picked
     top-level project covers it. */
-export type PickRefusal = 'most' | 'org' | 'covered'
+type PickRefusal = 'most' | 'org' | 'covered'
 
 /** A fixed row of the picker: All projects of every organization, or of
     one. */
@@ -167,7 +167,7 @@ export const isFixedPick = (pick: ProjectPick | null, fixed: FixedPick): boolean
 
 /** Main Search's scope (search.page `scope`), one organization and in it
     one project. */
-export type PickSearchScope = { org_id: string; project_id?: string }
+type PickSearchScope = { org_id: string; project_id?: string }
 
 /** The scope search.page reads for `pick`: none for All projects of every
     organization, the organization, or the organization with its one
@@ -182,7 +182,7 @@ export function searchScopeOf(pick: ProjectPick): PickSearchScope | null | undef
 }
 
 /** Archived tasks' scope (store/planner.ts ArchivedScope). */
-export type PickArchivedScope = { org: string; projectIds: string[] } | { org: string; all: true }
+type PickArchivedScope = { org: string; projectIds: string[] } | { org: string; all: true }
 
 /** The scope issues.archivedPage reads for `pick`: All projects of the
     organization, or its projects in pick order. Undefined for All projects
@@ -194,9 +194,7 @@ export function archivedScopeOf(pick: ProjectPick): PickArchivedScope | undefine
 }
 
 /** Deleted items' scope (deletedItems.page `scope`). */
-export type PickDeletedScope =
-  | { org_id: string; project_ids: string[] }
-  | { org_id: string; all: true }
+type PickDeletedScope = { org_id: string; project_ids: string[] } | { org_id: string; all: true }
 
 /** The scope deletedItems.page reads for `pick`: All projects of the
     organization, or its projects in pick order. Undefined for All projects

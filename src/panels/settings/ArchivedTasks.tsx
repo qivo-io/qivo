@@ -58,7 +58,7 @@ import { type ArchivedListRowVM, type ArchivedScope, P } from '../../store/plann
 import '../../styles/archived-tasks.css'
 
 /** How many tasks one page asks for. */
-export const PAGE_ROWS = 25
+const PAGE_ROWS = 25
 
 /** How many page starts Previous keeps. Past it the oldest is dropped, so
     Previous stops at the oldest page still held; another search or scope

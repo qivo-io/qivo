@@ -19,19 +19,9 @@ import { countsAsSubtask, type LinkEnd, liveLink } from './liveTasks'
 /** Whether the reader is shown the task with this id. */
 export type Shown = (taskId: string) => boolean
 
-/** The tasks one member of one organization works with in the app. */
-export type WorkingSet = {
-  /** the active tasks of visible, active projects, in the order given */
-  tasks: Doc<'issues'>[]
-  shown: Shown
-}
-
 /**
  * Whether a task belongs to a member's working set: the task and its own
  * project are not archived, and the member can see the project (`visible`).
- * The app's snapshot applies it through workingSetOf. The machine Inbox
- * applies the same rule through the Inbox's walk (model/inboxReads.ts
- * inboxScope).
  */
 export function inWorkingSet(
   task: Pick<Doc<'issues'>, 'archived_at'>,
@@ -44,26 +34,6 @@ export function inWorkingSet(
     task.archived_at === undefined &&
     project.archived_at === undefined
   )
-}
-
-/**
- * The working set within an organization's active tasks, which holds those
- * in a project the member can see that is not archived. `projects` is the
- * member's view of the organization's projects by id, with whether they can
- * see each, such as the access suites' (tests/orgProjectView.setup.ts).
- */
-export function workingSetOf(
-  activeTasks: readonly Doc<'issues'>[],
-  projects: {
-    byUuid: ReadonlyMap<string, Doc<'projects'>>
-    visible: (projectId: string) => boolean
-  },
-): WorkingSet {
-  const tasks = activeTasks.filter((task) =>
-    inWorkingSet(task, projects.byUuid.get(task.project_id), projects.visible(task.project_id)),
-  )
-  const ids = new Set(tasks.map((task) => task.id))
-  return { tasks, shown: (taskId) => ids.has(taskId) }
 }
 
 /**
@@ -84,18 +54,6 @@ export function linkShown(
   shown: Shown,
 ): boolean {
   return shown(link.source_id) && shown(link.target_id)
-}
-
-/**
- * The rows about single tasks (inbox messages, own follows) that a read may
- * send, which are those about a task the reader is shown. The others stay
- * stored and come back if the reader is shown that task again.
- */
-export function aboutShownTasks<Row extends { issue_id: string }>(
-  rows: readonly Row[],
-  shown: Shown,
-): Row[] {
-  return rows.filter((row) => shown(row.issue_id))
 }
 
 /**

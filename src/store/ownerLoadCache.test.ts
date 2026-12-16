@@ -371,7 +371,7 @@ describe('the owner-load cache', () => {
     expect(hours.state === 'ok' && hours.spans).not.toEqual(load.spans)
   })
 
-  it('reads an answer of a backend before the paused list and the span projects with the same spans and no Team figures', () => {
+  it('keeps the delay spans identical when only a span project changes', () => {
     const loads = (answer: OwnerLoadsJson) => {
       const s = setup(true)
       s.cache.register('board', needs(2))
@@ -380,6 +380,8 @@ describe('the owner-load cache', () => {
       s.answer(call.token, answer)
       return [s.cache.loadOf('org', 'p0'), s.cache.loadOf('org', 'p1')]
     }
+    const spans = (all: ReturnType<typeof loads>) =>
+      all.map((load) => (load?.state === 'ok' ? load.spans : load))
     const now = loads({
       hidden: 'counted',
       owners: [
@@ -392,38 +394,6 @@ describe('the owner-load cache', () => {
         { owner_id: 'p1', state: 'ok', spans: [span('c', 3, 'pcb')], paused: [] },
       ],
     })
-    // an older backend sends neither field
-    const older = (issue: string | null, hours: number) => {
-      const { project_id: _, ...rest } = span(issue, hours)
-      return rest
-    }
-    const before = loads({
-      hidden: 'counted',
-      owners: [
-        { owner_id: 'p0', state: 'ok', spans: [older('a', 4), older(null, 2)] },
-        { owner_id: 'p1', state: 'ok', spans: [older('c', 3)] },
-      ],
-    } as unknown as OwnerLoadsJson)
-    // the delays read the same spans either way
-    const spans = (all: ReturnType<typeof loads>) =>
-      all.map((load) => (load?.state === 'ok' ? load.spans : load))
-    expect(spans(before)).toEqual(spans(now))
-    expect(now[0]?.state).toBe('ok')
-    // only a backend from v0.1.125 on gives Team utilization its figures;
-    // without them it shows the person as unknown
-    expect(now.every((load) => load?.state === 'ok' && load.team !== undefined)).toBe(true)
-    expect(before.every((load) => load?.state === 'ok' && load.team === undefined)).toBe(true)
-    // the answer is read whole: one span without its project is an older
-    // backend's answer for all of them
-    const mixed = loads({
-      hidden: 'counted',
-      owners: [
-        { owner_id: 'p0', state: 'ok', spans: [span('a'), older(null, 2)], paused: [] },
-        { owner_id: 'p1', state: 'ok', spans: [span('c', 3, 'pcb')], paused: [] },
-      ],
-    } as unknown as OwnerLoadsJson)
-    expect(mixed[0]?.state === 'ok' && mixed[0].team).toBeUndefined()
-    // a span's project changes nothing the delays read
     const moved = loads({
       hidden: 'counted',
       owners: [

@@ -79,7 +79,7 @@ import { P, type RelatedTaskVM } from '../store/planner'
 /** The most rows a picker's list holds; past it, it asks for a search. The
     API access person filter holds 500 (PEOPLE_MOST); a task picker is
     narrowed by typing sooner. */
-export const PICKER_MOST = 200
+const PICKER_MOST = 200
 
 /* In a picker, where its create row would be: why a query too long to
    name the new record creates nothing. */

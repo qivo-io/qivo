@@ -31,7 +31,7 @@ type GrantLevel = 'user' | 'viewer'
 
 /** Who the choices are read for: the organization of the new project and
     the lead the dialog has chosen, whom the server leaves out. */
-export type AccessOn = { org_id: string; lead_id: string }
+type AccessOn = { org_id: string; lead_id: string }
 
 /** What the picker keeps of a checked choice, so it names it and offers
     its roles through later searches, batches and closes: a team's name, a

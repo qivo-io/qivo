@@ -8,7 +8,7 @@
 
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
-import { rosterNames } from '../lib/archivedTasks'
+import { namesOf, rosterOf } from '../lib/archivedTasks'
 import { accessFlags, asMachineCaller, loadCatalogue } from '../lib/core'
 import { byId } from '../lib/db'
 import { MIB } from '../lib/limits'
@@ -58,7 +58,7 @@ async function readsSoFar(ctx: QueryCtx) {
 export const handlerOf = <Args, Out>(fn: unknown) =>
   (fn as { _handler: (ctx: QueryCtx, args: Args) => Promise<Out> })._handler
 
-export type RestArgs = {
+type RestArgs = {
   callerId: string
   access: 'read'
   today: string
@@ -71,7 +71,7 @@ export type RestArgs = {
   assignee?: string
   owner?: string
 }
-export type RestPage = { next_cursor: string | null; tasks: { id: string; delay: unknown }[] }
+type RestPage = { next_cursor: string | null; tasks: { id: string; delay: unknown }[] }
 
 /* One REST page read in a query of its own, with what it read before its rows (the
  * caller, the catalogue and the access rows) and in all. */
@@ -135,7 +135,7 @@ export async function readBefore(t: T, callerId: string) {
 export async function readArchivedBefore(t: T, caller: Doc<'profiles'>) {
   return await t.query(async (ctx) => {
     await catalogueReads(ctx, caller.id)
-    await rosterNames(ctx, caller.org_id)
+    namesOf(await rosterOf(ctx, caller.org_id))
     await byId(ctx, 'organizations', caller.org_id)
     return await readsSoFar(ctx)
   })

@@ -39,7 +39,7 @@ export type LoadTask = Pick<
 >
 
 /** What the fence needs to know beside the task's own fields. */
-export type LoadFacts = {
+type LoadFacts = {
   /** whether a subtask makes the task a group (lib/liveTasks.ts countsAsSubtask) */
   isGroup: boolean
   /** whether the task's project exists and is not archived */

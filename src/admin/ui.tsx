@@ -14,24 +14,17 @@ import type { RecoveryLink } from './api'
 export function AdminPageHeader({
   title,
   description,
-  eyebrow,
   actions,
   headingRef,
 }: {
   title: string
   description?: ReactNode
-  eyebrow?: ReactNode
   actions?: ReactNode
   headingRef?: Ref<HTMLHeadingElement>
 }) {
   return (
     <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        {eyebrow && (
-          <div className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-primary">
-            {eyebrow}
-          </div>
-        )}
         <h1
           ref={headingRef}
           tabIndex={headingRef ? -1 : undefined}

@@ -830,7 +830,7 @@ describe('archiveDoneIssues and organization deletion', () => {
   it('logs what a chain archived before the deletion began', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
-    await t.run(async (ctx) => {
+    const row = await t.run(async (ctx) => {
       await ctx.db.insert('org_removals', {
         org_id: f.org.id,
         reason: 'requested',
@@ -839,23 +839,29 @@ describe('archiveDoneIssues and organization deletion', () => {
         phase: 'profiles',
         created_at: NOW,
       })
+      return await ctx.db.insert('archive_rechecks', {
+        org_id: f.org.id,
+        project_id: f.sub.id,
+        handed_at: NOW,
+      })
     })
     const info = vi.spyOn(console, 'info').mockImplementation(() => {})
     try {
-      const now = new Date().toISOString()
       await t.mutation(internal.jobs.archiveProject, {
         project_id: f.sub.id,
         org_id: f.org.id,
-        now,
+        now: NOW,
         archived: 4,
+        rows: [row],
       })
       expect(info).toHaveBeenCalledWith('Auto-archive finished', {
         org_id: f.org.id,
         project_id: f.sub.id,
         archived: 4,
         flagged: 0,
-        now,
+        now: NOW,
       })
+      expect(await t.run((ctx) => ctx.db.get(row))).toBeNull()
     } finally {
       info.mockRestore()
     }
@@ -1098,44 +1104,6 @@ describe('archiveDoneIssues reads only what is due', () => {
     expect((await issueRow(t, due.id))?.archived_at).toBe(now)
     expect((await issueRow(t, flagged.id))?.relations_marked).toBeUndefined()
     for (const id of shelved) expect((await issueRow(t, id))?.archived_at).toBeUndefined()
-  })
-
-  it('a step or leg the release before queued starts the run again or does nothing', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    const due = await plantIssue(t, {
-      org_id: f.org.id,
-      project_id: f.sub.id,
-      status: 'done',
-      done_at: ago(40),
-    })
-    const now = new Date().toISOString()
-    const cursor = await t.run(
-      async (ctx) =>
-        (await ctx.db.query('organizations').paginate({ cursor: null, numItems: 1 }))
-          .continueCursor,
-    )
-    await t.mutation(internal.jobs.archiveOrg, {
-      org_id: f.org.id,
-      now,
-      phase: 'archive',
-      cursor,
-      archived: 0,
-      flagged: 0,
-    })
-    expect((await issueRow(t, due.id))?.archived_at).toBeUndefined()
-
-    const chains = await runLogged<ArchiveCounts>(
-      t,
-      () => t.mutation(internal.jobs.archiveDoneIssues, { cursor, now, organizations: 1 }),
-      'Auto-archive finished',
-    )
-    expect(chains).toEqual([
-      { org_id: f.org.id, project_id: f.sub.id, archived: 1, flagged: 0, now },
-    ])
-    expect((await auditRows(t, 'archive_done_issues')).map((r) => r.detail)).toEqual([
-      { projects: 1, repairs: 0, full: true, tasks: 1 },
-    ])
   })
 })
 
@@ -2142,142 +2110,6 @@ describe('archiveDoneIssues and two runs that overlap', () => {
   )
 })
 
-describe('archiveDoneIssues runs what the release before queued', () => {
-  it('a projects step with due projects it had not handed, and a leg without rows', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    const due = { org_id: f.org.id, status: 'done' as const, done_at: night(-40) }
-    const first = await plantIssue(t, { ...due, project_id: f.sub.id })
-    const second = await plantIssue(t, { ...due, project_id: f.sub2.id })
-    const now = night(0)
-
-    // a leg of the release before, which archives both projects in turn
-    await runLogged(
-      t,
-      () =>
-        t.mutation(internal.jobs.archiveProject, {
-          project_id: f.sub.id,
-          org_id: f.org.id,
-          now,
-          archived: 0,
-          next: [f.sub2.id],
-        }),
-      'Auto-archive finished',
-    )
-    for (const task of [first, second]) expect((await issueRow(t, task.id))?.archived_at).toBe(now)
-
-    // a projects step that found f.sub due goes on as a resumed walk of the
-    // live projects, which records no full pass
-    const third = await plantIssue(t, { ...due, project_id: f.sub.id })
-    const fourth = await plantIssue(t, { ...due, project_id: f.sub2.id })
-    const later = night(1)
-    await runLogged(
-      t,
-      () =>
-        t.mutation(internal.jobs.archiveDoneIssues, {
-          phase: 'projects',
-          now: later,
-          due: { org_id: f.org.id, projects: [f.sub.id] },
-          projects: 1,
-          repairs: 0,
-        }),
-      'Auto-archive finished',
-    )
-    for (const task of [third, fourth])
-      expect((await issueRow(t, task.id))?.archived_at).toBe(later)
-    expect((await auditRows(t, 'archive_done_issues')).map((r) => r.detail)).toEqual([
-      { projects: 2, repairs: 0, full: false, tasks: 2, resumed: true },
-    ])
-    expect(await runState(t)).toBeNull()
-    expect(await rechecks(t)).toEqual([])
-  })
-
-  it('a projects step the release before queued past a parent its chain left waiting records no full pass, so the next night archives the parent', async () => {
-    const t = newT()
-    // the parent's organization sorts first among the live projects
-    const [first, second] = [uuid(), uuid()].sort()
-    const home = await plantOrg(t, first)
-    const rest = await plantOrg(t, second)
-    const now = night(0)
-    const parent = await plantIssue(t, {
-      org_id: first,
-      project_id: home.id,
-      status: 'done',
-      done_at: night(-40),
-    })
-    // before the deploy, that run's chain archived the child, left the
-    // parent for the next night and, as the release before did, marked
-    // nothing
-    await plantIssue(t, {
-      org_id: first,
-      project_id: home.id,
-      parent_id: parent.id,
-      status: 'done',
-      done_at: night(-40),
-      archived_at: now,
-    })
-    const later = await plantIssue(t, {
-      org_id: second,
-      project_id: rest.id,
-      status: 'done',
-      done_at: night(-40),
-    })
-    // the run's projects step had passed the parent's project
-    const cursor = await t.run(async (ctx) => {
-      const page = await ctx.db
-        .query('projects')
-        .withIndex('by_archived_org', (q) => q.eq('archived_at', undefined))
-        .paginate({ cursor: null, numItems: 1 })
-      expect(page.page.map((p) => p.id)).toEqual([home.id])
-      return page.continueCursor
-    })
-    await runLogged(
-      t,
-      () =>
-        t.mutation(internal.jobs.archiveDoneIssues, {
-          phase: 'projects',
-          cursor,
-          now,
-          projects: 1,
-          repairs: 0,
-        }),
-      'Auto-archive finished',
-    )
-    expect((await issueRow(t, later.id))?.archived_at).toBe(now)
-    expect((await issueRow(t, parent.id))?.archived_at).toBeUndefined()
-    const state = await runState(t)
-
-    await runArchive(t, night(1))
-    expect((await issueRow(t, parent.id))?.archived_at).toBe(night(1))
-    // the resumed run recorded no full pass, so night 1 made one
-    expect(state).toBeNull()
-    expect(await lastRunFull(t)).toBe(true)
-  })
-
-  it('a resumed run clears the last full pass a row kept from before a rollback', async () => {
-    const t = newT()
-    await plantOrg(t, uuid())
-    await t.run((ctx) =>
-      ctx.db.insert('archive_runs', { through: cutoffAt(night(-1)), full_at: night(-1) }),
-    )
-    await runLogged(
-      t,
-      () =>
-        t.mutation(internal.jobs.archiveDoneIssues, {
-          phase: 'projects',
-          now: night(0),
-          projects: 0,
-          repairs: 0,
-        }),
-      'Auto-archive finished',
-    )
-    expect(await runState(t)).toMatchObject({ through: cutoffAt(night(-1)) })
-    expect((await runState(t))?.full_at).toBeUndefined()
-    await runArchive(t, night(1))
-    expect(await lastRunFull(t)).toBe(true)
-  })
-})
-
 describe('archiveDoneIssues within Convex limits', () => {
   it('a window of 1,100 Done tasks across 100 projects in 10 organizations keeps every call inside them', async () => {
     const t = newT({ transactionLimits: true })
@@ -3021,45 +2853,6 @@ describe('sweepReadMessages reads only what is due', () => {
     expect(left.map((m) => m.id)).not.toContain(expired.id)
     // due with the kept message, behind the snoozed ones read before it
     expect(await sweepDues(t)).toEqual({ [id]: at(DEFAULT_MESSAGE_RETENTION_DAYS - 1) })
-  })
-
-  it('a step or leg the release before queued starts the run again or does nothing', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    const stale = await plantMessage(t, {
-      org_id: f.org.id,
-      recipient_id: f.agent.id,
-      issue_id: uuid(),
-      read_at: ago(DEFAULT_MESSAGE_RETENTION_DAYS + 1),
-    })
-    const now = new Date().toISOString()
-    await t.mutation(internal.jobs.sweepProfiles, {
-      from: f.agent.id,
-      to: f.agent.id,
-      now,
-      deleted: 0,
-      woken: 0,
-    })
-    expect(await messageIds(t)).toContain(stale.id)
-
-    const cursor = await t.run(
-      async (ctx) =>
-        (
-          await ctx.db
-            .query('profiles')
-            .withIndex('by_uuid')
-            .paginate({ cursor: null, numItems: 1 })
-        ).continueCursor,
-    )
-    const counts = await runLogged<SweepCounts>(
-      t,
-      () => t.mutation(internal.jobs.sweepReadMessages, { cursor, now, pages: 4 }),
-      'Read-message sweep finished',
-    )
-    expect(counts.map((c) => c.deleted)).toEqual([1])
-    expect((await auditRows(t, 'sweep_read_messages')).map((r) => r.detail)).toEqual([
-      { pages: 1, wake: false },
-    ])
   })
 })
 

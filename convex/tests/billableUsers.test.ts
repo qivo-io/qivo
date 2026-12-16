@@ -14,8 +14,7 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-/** Every profile of `orgId` keyed and the organization marked keyed, as
- * the name keys backfill leaves them, so the name lists read. */
+/** The name lists need both profile keys and the organization's readiness stamp. */
 const keyed = (t: T, orgId: string) =>
   t.run(async (ctx) => {
     for (const p of await ctx.db

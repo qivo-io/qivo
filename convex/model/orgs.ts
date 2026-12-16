@@ -93,7 +93,7 @@ export function cleanOrgName(raw: string): string {
 
 /** The keys of an organization's `expected` (model/expected.ts): its
  * settings and its address. */
-export const ORG_FIELDS: Fields<Doc<'organizations'>> = {
+const ORG_FIELDS: Fields<Doc<'organizations'>> = {
   // cleanOrgName's rule
   name: { sends: 'name', type: filledText(LIMITS.orgName), form: trimmedForm },
   date_format: { sends: 'date_format', type: TEXT, form: exact },
@@ -147,7 +147,7 @@ export async function assertOrgExpected(
 const RESERVED_WORDS =
   'about|accept|account|accounts|admin|administrator|api|app|apps|archive|assets|auth|billing|blog|board|callback|cdn|changelog|checkout|confirm|contact|cookies|dashboard|demo|doc|docs|download|downloads|email|enterprise|faq|favicon|features|feed|ftp|graphql|help|home|images|img|inbox|integrations|internal|invite|invites|join|legal|login|logout|mail|mcp|me|media|new|news|notifications|oauth|onboarding|org|organization|organizations|orgs|overview|partners|payment|payments|plans|press|pricing|privacy|project|projects|public|qivo|register|rest|reset|roadmap|robots|root|search|security|settings|setup|share|shared|signin|signout|signup|sitemap|sso|static|status|subscribe|subscription|support|system|task|tasks|team|teams|terms|test|token|trial|upgrade|user|users|verify|webhook|webhooks|welcome|www'
 
-export const RESERVED_SLUGS: ReadonlySet<string> = new Set(RESERVED_WORDS.split('|'))
+const RESERVED_SLUGS: ReadonlySet<string> = new Set(RESERVED_WORDS.split('|'))
 
 const trimHyphens = (s: string) => s.replace(/^-+|-+$/g, '')
 
@@ -304,7 +304,7 @@ export async function numberNewTask(ctx: MutationCtx, orgId: string): Promise<nu
   const num = row.next_issue_num + 1
   const active = row.active_tasks
   // tallyRows' rule: no count before the organization has one, and none for
-  // a task numbered past where a running backfill has counted
+  // a task beyond the organization's partial count
   const counts = active !== undefined && num <= (row.counted?.tasks ?? Number.POSITIVE_INFINITY)
   await ctx.db.patch(
     row._id,
@@ -368,22 +368,11 @@ export async function insertOrgRows(
  * clears a task's archived_at, calls tallyRow in its transaction, except
  * model/cascade.ts deleteOrgDeep, which deletes the counters with the rows
  * in one transaction, and a task's create, which counts the task as it
- * numbers it (numberNewTask). An organization created before them has none
- * until internal/liveCountsBackfill counts it. The counts
- * share the row with the numbers, so archives, restores and deletes in one
- * organization conflict with each other and with its creates, as its creates
- * already did, and Convex runs the one that lost again. A write of tasks
+ * numbers it (numberNewTask). The counts share the row with the numbers,
+ * so archives, restores, deletes and creates in one organization conflict
+ * with each other. Convex retries the losing write. A write of tasks
  * also moves the label usage counts of their labels (model/labelCounts.ts
  * tallyTaskLabels), which count the same active tasks. */
-
-export type LiveCounts = Pick<Doc<'org_counters'>, 'active_tasks' | 'live_projects'>
-
-/** The live counts of org_counters row `row` as the app may use them:
- * none until they are counted, and none while a backfill counts them. */
-export const liveCountsOf = (row: Doc<'org_counters'> | null): LiveCounts =>
-  row?.counted === undefined && row?.active_tasks !== undefined && row.live_projects !== undefined
-    ? { active_tasks: row.active_tasks, live_projects: row.live_projects }
-    : {}
 
 /** A task or project as tallyRow reads it. */
 type Tallied = Pick<Doc<'issues'>, 'org_id' | 'num' | 'archived_at'>
@@ -408,9 +397,9 @@ const tallied = (table: 'issues' | 'projects', row: Tallied | null) =>
  * delete, or a patch of archived_at (`after` as the row reads after the
  * patch). Reads each organization's counters once, and a write that changes
  * neither count costs nothing. Counts an organization has not got stay
- * absent, and while internal/liveCountsBackfill counts them, a row numbered
- * past where it has counted waits for the backfill. Writes of tasks also
- * move the counts of the labels the tasks carry when this runs
+ * absent. Partial counts exclude rows numbered past the corresponding
+ * `counted` value. Writes of tasks also move the counts of the labels
+ * the tasks carry when this runs
  * (model/labelCounts.ts tallyTaskLabels). An assignment a caller inserts or
  * deletes while its task is live moves them through tallyAssignment. */
 export async function tallyRows(
@@ -761,10 +750,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * minDays days in the new year, i.e. the week containing Jan (minDays). */
 const WEEK_ONE_MIN_DAYS: Record<string, number> = { jan1: 1, first4day: 4, firstfull: 7 }
 
-export type WeekSettings = Pick<
-  Doc<'organizations'>,
-  'week_start' | 'week_one_rule' | 'date_format'
->
+type WeekSettings = Pick<Doc<'organizations'>, 'week_start' | 'week_one_rule' | 'date_format'>
 
 /** The days of the week by Date#getUTCDay number, as week_start counts them. */
 export const WEEKDAY_NAMES = [
@@ -855,7 +841,7 @@ export function weekDays(
 /* Calendar week number of the week STARTING at `start` under the org's rule.
  * The week-year can differ from the start date's year around New Year — a
  * Dec–Jan straddler may already be week 1 of the new year (ISO semantics). */
-export function weekNumberOf(start: Date, s: WeekSettings): { year: number; num: number } {
+function weekNumberOf(start: Date, s: WeekSettings): { year: number; num: number } {
   const end = new Date(start.getTime() + 6 * DAY)
   let year = end.getUTCFullYear()
   if (start.getTime() < week1Start(year, s).getTime()) year = start.getUTCFullYear()
@@ -867,7 +853,7 @@ export function weekNumberOf(start: Date, s: WeekSettings): { year: number; num:
 
 /* Compact day+month in the org's day/month order (dates.ts fmtDate): only the
  * two month-first formats flip; every other value reads day-first. */
-export function fmtDate(d: Date, dateFormat: string): string {
+function fmtDate(d: Date, dateFormat: string): string {
   const monthFirst = dateFormat === 'MM/DD/YYYY' || dateFormat === 'MMM D, YYYY'
   return monthFirst
     ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`
@@ -885,7 +871,7 @@ export function weekLabel(weekISO: string, s: WeekSettings): string {
 /** A day with its year in the org's date format (dates.ts fmtFullWith):
  * `11 May 2026`, `05/11/2026` or `2026-05-11` for any format it does not
  * know. */
-export function fmtFull(d: Date, dateFormat: string): string {
+function fmtFull(d: Date, dateFormat: string): string {
   const p2 = (n: number) => String(n).padStart(2, '0')
   const y = String(d.getUTCFullYear()).padStart(4, '0')
   const mm = p2(d.getUTCMonth() + 1)

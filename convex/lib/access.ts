@@ -292,7 +292,7 @@ class RoomSpent extends ConvexError<Refusal> {}
  * asked about. A client gets the same refusal. A caller that can ask about
  * fewer projects at a time, as a workspace part can cut its window, tells
  * it apart (isRoomSpent) and asks again in pieces. */
-export const roomSpent = (): ConvexError<Refusal> => new RoomSpent(accessUnchecked().data)
+const roomSpent = (): ConvexError<Refusal> => new RoomSpent(accessUnchecked().data)
 
 /** Whether `e` is roomSpent's refusal. */
 export const isRoomSpent = (e: unknown): boolean => e instanceof RoomSpent
@@ -455,9 +455,9 @@ export type OwnReads = typeof OWN_READS
  * and on the legacy path a parent's sub-projects count, which the person
  * may not see. A missing reach row narrows an answer, never widens it: it
  * hides a sub-project shown only through that row's source, and a team's
- * share on a project shared with more than OWN_READS.projectShares teams,
- * until internal/navBackfill writes it. visible and accessible
- * (accessOf) settle a sub-project from its own or its inherited level,
+ * share on a project shared with more than OWN_READS.projectShares teams.
+ * visible and accessible (accessOf) settle a sub-project from its own
+ * or its inherited level,
  * whichever is not null (sees). A missing project, a
  * dangling parent or a cycle answers null instead of throwing, as
  * projectLevelsForOrg hides them, and a team id that names two rows
@@ -1131,8 +1131,7 @@ export function accessOf(
     /** The caller's level on the project with this id (projectLevel), null
      * where they cannot see it. */
     level: (id: string) => levels.level(id),
-    /** Whether the project with this id is one of the organization's and
-     * is not archived (lib/liveTasks.ts liveIn). */
+    /** Whether the project belongs to the caller's organization and is live. */
     live: async (id: string) => {
       const p = await projectOf(id)
       return p !== undefined && p.archived_at === undefined
@@ -1656,7 +1655,7 @@ export function levelsFrom(
  * one organization passes one of these (projectLevelReads) to every call, so
  * a top-level project's rows and a team's members are read once however
  * many of its sub-projects it asks about. */
-export type ProjectLevelReads = {
+type ProjectLevelReads = {
   rows: Map<string, { grants: Doc<'project_access'>[]; shares: Doc<'project_team_access'>[] }>
   members: Map<string, string[]>
 }
@@ -2290,7 +2289,7 @@ export async function liveCredentialRow(
 }
 
 /** The ban columns Better Auth's admin plugin keeps on its user row. */
-export type LoginBan = { banned?: boolean | null; banExpires?: number | null }
+type LoginBan = { banned?: boolean | null; banExpires?: number | null }
 
 /**
  * Whether a platform ban on a login is in force at `now` (epoch
@@ -2370,8 +2369,8 @@ export async function oauthClientLive(
   })
 }
 
-export const VIEWER_AGENT_READS_ONLY = 'this agent is a Viewer and can only read'
-export const CREDENTIAL_READS_ONLY = 'this credential can only read'
+const VIEWER_AGENT_READS_ONLY = 'this agent is a Viewer and can only read'
+const CREDENTIAL_READS_ONLY = 'this credential can only read'
 
 /** The refusal for a write through a credential that can only read. */
 export function readOnlyRefusal(

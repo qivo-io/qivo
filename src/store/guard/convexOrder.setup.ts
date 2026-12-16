@@ -7,7 +7,7 @@ import { type FunctionReference, getFunctionName } from 'convex/server'
    (lib/convexOrdering.test.ts pins both on the real client). */
 
 /** A write the store sent and the test has not answered yet. */
-export type Request = {
+type Request = {
   name: string
   args: Record<string, unknown>
   resolve: (value: unknown) => void

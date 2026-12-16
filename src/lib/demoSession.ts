@@ -4,7 +4,7 @@ import { DEMO_UNAVAILABLE } from '../../convex/lib/demoRefusals'
 export const DEMO_MARKER_KEY = 'qivo-demo-lifecycle-v1'
 export const DEMO_STARTUP_TIMEOUT_MS = 30_000
 
-export type DemoMarker = {
+type DemoMarker = {
   state: 'started' | 'expired' | 'lost'
   expiresAt: number | null
 }
@@ -74,7 +74,7 @@ export function demoEnding(error: unknown): DemoEnding | null {
   return { phase: 'lost', detail }
 }
 
-export class DemoStartupTimeout extends Error {
+class DemoStartupTimeout extends Error {
   constructor() {
     super('The demo is taking too long to respond. Please retry in a moment.')
   }

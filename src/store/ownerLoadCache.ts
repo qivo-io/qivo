@@ -44,10 +44,8 @@
      owner's `paused` list included, and gives Team utilization both
      (`team`). The delays read only the spans, so a change to an owner's
      paused tasks alone tells the views once and changes no Board card's
-     delay. An answer from a backend before v0.1.125, without the paused
-     list or a span's `project_id`, has no `team`, which Team and the
-     planning panel show as unknown. Paused work that takes an owner past
-     the reader's bounds makes them `unavailable`, as other work does. */
+     delay. Paused work that takes an owner past the reader's bounds makes
+     them `unavailable`, as other work does. */
 
 import type { FunctionReference } from 'convex/server'
 import type { Value } from 'convex/values'
@@ -65,25 +63,24 @@ export const GUEST_CALLS = 50
 
 /** One paused task of an owner as Team utilization reads it, on the week
     grid of now, its end at least its start. */
-export type PausedItem = { issueUuid: string; project: string; start: number; end: number }
+type PausedItem = { issueUuid: string; project: string; start: number; end: number }
 
 /** What Team utilization reads of an `ok` answer beside its spans: each
     span's project, in the order of the spans, null for a span without its
     task, and the owner's paused tasks in projects the reader can see. */
-export type TeamLoad = {
+type TeamLoad = {
   projects: readonly (string | null)[]
   paused: readonly PausedItem[]
 }
 
-/** What the cache knows of one owner's load. `team` is absent for an
-    answer from a backend that sent no project or paused list. */
+/** What the cache knows of one owner's load. */
 export type OwnerLoad =
   | { state: 'waiting' }
   | {
       state: 'ok'
       spans: readonly LoadSpan[]
       hidden: OwnerLoadsJson['hidden']
-      team?: TeamLoad
+      team: TeamLoad
     }
   | { state: 'unavailable' | 'failed' | 'capped' }
 
@@ -92,7 +89,7 @@ export type OwnerLoad =
 export type OwnerNeed = { org: string; owner: string; cards: number }
 
 /** What the cache needs from the store and the transport. */
-export type OwnerLoadDeps = {
+type OwnerLoadDeps = {
   live: Pick<LiveQueries, 'watch' | 'read' | 'onTransition'>
   /** Whether the person's own seat in organization `org` is staff. */
   staffIn: (org: string) => boolean
@@ -140,11 +137,8 @@ export function staffCalls(org: string, owners: readonly string[]): Call[] {
   return calls.filter((call) => call.owners.length > 0)
 }
 
-/** One owner's ok answer as it may arrive: a backend before v0.1.125
-    sends no `paused` list and no span's `project_id`. */
-type AnswerOk = Omit<Extract<OwnerLoadsJson['owners'][number], { state: 'ok' }>, 'paused'> & {
-  paused?: Extract<OwnerLoadsJson['owners'][number], { state: 'ok' }>['paused']
-}
+/** One owner's ok answer as sent by planning.ownerLoads. */
+type AnswerOk = Extract<OwnerLoadsJson['owners'][number], { state: 'ok' }>
 
 /** One owner's spans as an answer sends them, in ISO weeks and stamps. */
 type AnswerSpans = AnswerOk['spans']
@@ -157,15 +151,12 @@ export function ownerLoadOf(
 ): OwnerLoad | null {
   if (one.state === 'not_read') return null
   if (one.state !== 'ok') return { state: 'unavailable' }
-  const team = teamOf(one.spans, one.paused)
-  return { state: 'ok', spans: spansOf(one.spans), hidden, ...(team ? { team } : {}) }
+  return { state: 'ok', spans: spansOf(one.spans), hidden, team: teamOf(one.spans, one.paused) }
 }
 
 /** What Team utilization reads of an answer's `spans` and `paused`, on the
-    week grid of now, or null for an answer from a backend that sent no
-    paused list or no span's project, read for the whole answer. */
-function teamOf(spans: AnswerSpans, paused: AnswerOk['paused']): TeamLoad | null {
-  if (paused === undefined || !spans.every((span) => 'project_id' in span)) return null
+    week grid of now. */
+function teamOf(spans: AnswerSpans, paused: AnswerOk['paused']): TeamLoad {
   return {
     projects: spans.map((span) => span.project_id ?? null),
     paused: paused.map((span) => {
@@ -200,7 +191,7 @@ type Kept =
   | {
       state: 'ok'
       spans: AnswerSpans
-      paused?: AnswerOk['paused']
+      paused: AnswerOk['paused']
       hidden: OwnerLoadsJson['hidden']
     }
   | { state: 'unavailable' | 'failed' }
@@ -276,7 +267,7 @@ export function createOwnerLoadCache(deps: OwnerLoadDeps) {
             ? {
                 state: 'ok',
                 spans: one.spans,
-                ...((one as AnswerOk).paused === undefined ? {} : { paused: one.paused }),
+                paused: one.paused,
                 hidden: answer.hidden,
               }
             : { state: 'unavailable' },
@@ -450,12 +441,11 @@ export function createOwnerLoadCache(deps: OwnerLoadDeps) {
       const grid = TIMELINE_START.getTime()
       const was = converted.get(key)
       if (was?.kept === kept && was.grid === grid) return was.load
-      const team = teamOf(kept.spans, kept.paused)
       const load: OwnerLoad = {
         state: 'ok',
         spans: spansOf(kept.spans),
         hidden: kept.hidden,
-        ...(team ? { team } : {}),
+        team: teamOf(kept.spans, kept.paused),
       }
       converted.set(key, { kept, grid, load })
       return load
@@ -485,5 +475,3 @@ export function createOwnerLoadCache(deps: OwnerLoadDeps) {
     },
   }
 }
-
-export type OwnerLoadCache = ReturnType<typeof createOwnerLoadCache>

@@ -84,7 +84,7 @@ export type SettingsWorkspace = Pick<
 >
 
 /** The reads the stand-in answers, by their function names. */
-export const PROJECT_SETTINGS_READS = [
+const PROJECT_SETTINGS_READS = [
   'projectSettings:get',
   'projectSettings:users',
   'projectSettings:teams',
@@ -164,7 +164,7 @@ export const inMetaTree = (project: Project, root: Project) =>
 
 /** The top-level project whose tree holds `project`, with its parent, or
     null outside a meta tree (model/projectSettings.ts treeOf). */
-export function treeOf(ws: SettingsWorkspace, project: Project) {
+function treeOf(ws: SettingsWorkspace, project: Project) {
   if (project.parent_id === undefined)
     return inMetaTree(project, project) ? { parent: null, root: project } : null
   const parent = ws.projects.find((p) => p.id === project.parent_id)
@@ -310,7 +310,7 @@ const SETTINGS_FORM = 'get takes id alone, or org_id with num, a whole number of
     in organization `org_id`, refusing any other form as the server does
     before it reads: by number with the caller's seat in `org_id` alone,
     and either way through the same gate. */
-export function projectSettingsGet(
+function projectSettingsGet(
   ws: SettingsWorkspace,
   args: { id?: string; org_id?: string; num?: number },
 ): ProjectSettings {
@@ -457,7 +457,7 @@ function gated(ws: SettingsWorkspace, me: Profile, id: string, force: ForcedProj
 }
 
 /** What projectSettings.users answers. */
-export function projectUsersStandIn(
+function projectUsersStandIn(
   ws: SettingsWorkspace,
   args: ListArgs & { org_id: string; project_id: string },
   force: ForcedProjectSettings = {},
@@ -497,7 +497,7 @@ export function projectUsersStandIn(
 }
 
 /** What projectSettings.teams answers. */
-export function projectTeamsStandIn(
+function projectTeamsStandIn(
   ws: SettingsWorkspace,
   args: ListArgs & { org_id: string; project_id: string },
   force: ForcedProjectSettings = {},
@@ -529,7 +529,7 @@ export function projectTeamsStandIn(
 const refused = (message: string) => ({ state: 'refused' as const, message })
 
 /** What projectSettings.candidates answers. */
-export function candidatesStandIn(
+function candidatesStandIn(
   ws: SettingsWorkspace,
   args: ListArgs & { org_id: string; project_id?: string; lead_id?: string },
   force: ForcedProjectSettings = {},
@@ -612,7 +612,7 @@ export function candidatesStandIn(
 }
 
 /** What projectSettings.leadCandidates answers. */
-export function leadCandidatesStandIn(
+function leadCandidatesStandIn(
   ws: SettingsWorkspace,
   args: ListArgs & { org_id: string; project_id?: string; parent_id?: string },
   force: ForcedProjectSettings = {},
@@ -680,7 +680,7 @@ export function leadCandidatesStandIn(
 }
 
 /** What projectSettings.inviteTarget answers. */
-export function inviteTargetStandIn(
+function inviteTargetStandIn(
   ws: SettingsWorkspace,
   args: { org_id: string; project_id: string; email: string },
   force: ForcedProjectSettings = {},

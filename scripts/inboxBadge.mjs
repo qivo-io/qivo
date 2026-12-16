@@ -5,4 +5,4 @@
  * import needs resolving. */
 import './limits.mjs'
 
-export const { inboxBadge, NO_COUNT } = await import('../src/lib/inboxBadge.ts')
+export const { inboxBadge } = await import('../src/lib/inboxBadge.ts')

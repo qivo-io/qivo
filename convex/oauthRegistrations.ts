@@ -136,7 +136,7 @@ export const sweepClients = internalMutation({
  * Auth's codeExpiresIn), and the token request that exchanges it is an HTTP
  * action, which may run up to 30 minutes. An hour leaves no exchange that
  * could still succeed. */
-export const REQUEST_SETTLE_MS = 60 * 60_000
+const REQUEST_SETTLE_MS = 60 * 60_000
 
 /** What one leg of the cleanup of connection requests handles at most:
  * `rows` it deletes (requests, their code hashes and their consents) and

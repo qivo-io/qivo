@@ -38,7 +38,7 @@ export type OrgExportRow = Record<string, Value | undefined>
 export const ORG_EXPORT_ORDER = Object.keys(ORG_EXPORT_SECTIONS) as OrgExportSection[]
 
 // The archive is a public data interface; keep storage names behind this boundary.
-export const EXPORT_NAMES: Partial<Record<OrgExportSection, string>> = {
+const EXPORT_NAMES: Partial<Record<OrgExportSection, string>> = {
   issues: 'tasks',
   issue_links: 'task_links',
   issue_labels: 'task_labels',
@@ -62,7 +62,7 @@ export function archiveRow(row: OrgExportRow): OrgExportRow {
 
 /** What every archive leaves out, before the entries about files that
  * format 4 adds (JOB_EXCLUSIONS). */
-export const COMMON_EXCLUSIONS = [
+const COMMON_EXCLUSIONS = [
   'Private inbox messages (messages)',
   'Which tasks each person follows (task_subscriptions)',
   'Personal agent IDs in the assignee and reviewer fields of live and deleted tasks',
@@ -112,7 +112,7 @@ export const DELETED_SECTIONS = [
  * step's counts, the job's progress and the manifest: a live table by its
  * archive name (`tasks`), a Deleted items table by its path
  * (`deleted/tasks`). */
-export type JobSection =
+type JobSection =
   | { kind: 'live'; section: OrgExportSection; folder: 'data'; name: string; key: string }
   | {
       kind: 'stored'
@@ -145,7 +145,7 @@ export const JOB_ORDER: readonly JobSection[] = [
 ]
 
 /** What a format 4 archive leaves out. */
-export const JOB_EXCLUSIONS = [
+const JOB_EXCLUSIONS = [
   ...COMMON_EXCLUSIONS,
   'Attachment file contents (attachment metadata is included in task_attachments)',
   'Images uploaded into descriptions and comments (their att: references are included)',
@@ -270,7 +270,7 @@ export const partEntry = (name: string, n: number, folder: 'data' | 'deleted' = 
 
 /** What one table holds in an archive: its files in order and its record
  * count. */
-export type ArchiveTable = { files: string[]; records: number }
+type ArchiveTable = { files: string[]; records: number }
 
 /** Each job section's files and record count by its key (JobSection),
  * from an archive's parts in archive order, or null unless every section
@@ -382,7 +382,7 @@ export const ZIP_END_BYTES = 22
 export type ZipPart = { entry: string; crc32: number; raw_bytes: number; stored_bytes: number }
 
 /** A moment as the DOS time and date fields of a ZIP record, in UTC. */
-export type DosTime = { time: number; date: number }
+type DosTime = { time: number; date: number }
 
 /** ISO time `iso` as ZIP's DOS time and date, in UTC, to the even second.
  * The route gives every entry the archive's completed_at. */

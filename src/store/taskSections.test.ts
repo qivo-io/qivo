@@ -351,7 +351,14 @@ describe("the task window's sections in the store", () => {
   describe('states', () => {
     it('reads unavailable, with no rows, for an unavailable or archived answer', () => {
       opened()
-      one('taskWindow:task').deliver({ state: 'archived', task: { id: 'task-a' } })
+      one('taskWindow:task').deliver({
+        state: 'archived',
+        task: { id: 'task-a' },
+        description: '',
+        labels: [],
+        level: 'user',
+        project_archived: false,
+      })
       one('taskWindow:links').deliver({ state: 'unavailable' })
       one('taskWindow:attachments').deliver({ state: 'unavailable' })
       expect(sections()).toMatchObject({

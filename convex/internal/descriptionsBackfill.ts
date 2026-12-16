@@ -32,14 +32,6 @@
  * zero too. Main Search's palette relies on a clean dry run on each
  * deployment that serves it (search.ts).
  *
- * Every document a page reads counts toward PAGE.bytes, those a patch or a
- * delete reads again included. A task row and a description row can each
- * come close to Convex's document size limit (internal/overCapRows.ts
- * keeps the descriptions it finds), so a page reads no more rows at a time
- * than its unspent bytes could hold at that size times the documents one
- * row can read (walk), and it stays inside Convex's 16 MiB of reads
- * (PAGE).
- *
  * Read the dry run first. It runs in queries, so it writes nothing, and it
  * reports the counts with the first ids of each kind, never the text. A
  * call stops after RUN.ms, well inside Convex's action time limit, and then
@@ -339,9 +331,9 @@ async function checkRow(
 /** Reads one page of `phase` from creation time `after` and answers what
  * it found, which it mends with `write` unless that is null. The dry run
  * and the run share it, so both find the same rows. It reads rows in
- * parts, each no larger than the unspent bytes could hold at ROW_DOCUMENTS
- * of Convex's document size limit a row, and the page ends at PAGE.rows or
- * PAGE.bytes. Every row with a part's last creation time is in it, read a
+ * parts sized for the remaining byte budget at ROW_DOCUMENTS maximum-size
+ * documents per row. The last part can still read one row when less room
+ * remains (PAGE). Every row with a part's last creation time is in it, read a
  * second time, should two share one. A write changes no creation time the
  * page reads by, so `after` stays valid. */
 async function walk(

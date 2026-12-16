@@ -55,18 +55,18 @@ type UserRow = Extract<UsersAnswer, { state: 'ready' }>['rows'][number]
 type TeamRow = Extract<TeamsAnswer, { state: 'ready' }>['rows'][number]
 type LeadRow = NonNullable<Extract<UsersAnswer, { state: 'ready' }>['lead']>
 /** A choice of the Add team or user picker. */
-export type AccessChoice = Extract<AccessChoices, { state: 'ready' }>['rows'][number]
+type AccessChoice = Extract<AccessChoices, { state: 'ready' }>['rows'][number]
 /** A person a lead picker offers. */
-export type LeadChoice = Extract<LeadChoices, { state: 'ready' }>['rows'][number]
+type LeadChoice = Extract<LeadChoices, { state: 'ready' }>['rows'][number]
 type GrantLevel = 'user' | 'viewer'
 type Kind = 'team' | 'user'
 
 /** The project the lists and pickers read, as the page showed it. */
-export type ShownProject = { id: string; org_id: string }
+type ShownProject = { id: string; org_id: string }
 
 /** What the Add picker keeps of its chosen team or person, by id and
     name, so the button names it through later searches and batches. */
-export type AccessTarget = {
+type AccessTarget = {
   type: Kind
   id: string
   name: string
@@ -943,7 +943,7 @@ function AccessChoiceList({
     field of project `project_id`, the lead of a new sub-project under
     `parent_id`, or with neither the lead of a new top-level project, each
     in organization `org_id`. */
-export type LeadPickerFor = { org_id: string; project_id?: string; parent_id?: string }
+type LeadPickerFor = { org_id: string; project_id?: string; parent_id?: string }
 
 /**
  * A Lead field: a button naming the lead that opens the people a lead

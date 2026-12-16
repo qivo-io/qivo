@@ -181,8 +181,7 @@ export const MILESTONE_WEEK_TAKEN = 'milestone_week_taken'
  * sorts just after the day it is shown on. A day past 31, a month 00 or a
  * month past 12 sorts farther from the day it is shown on, so a week's check
  * can miss it, and the app's milestone reads can leave it out of every
- * section and every range of days. internal/milestoneWeeks reports each day
- * that does not exist as impossible_day. */
+ * section and every range of days. */
 export const OVERFLOW_DAYS = 3
 
 /**
@@ -256,7 +255,7 @@ export async function assertWeekFree(
  * and one range a top-level project, so half of the limits cover about
  * 16,000 projects and milestones together, about 2,000 of the projects
  * top-level ones. Tests lower the transaction limits. */
-export const WEEK_START_ROOM = 0.5
+const WEEK_START_ROOM = 0.5
 
 /* How many milestones the check reads between two looks at its room. 256
  * of the largest hold about 128 KiB. */
@@ -320,7 +319,7 @@ const listed = (items: string[]): string =>
  * stops. It then names the clashes it found, and says that there may be more, or with none
  * found refuses with the sentence that it could not check every milestone,
  * never with a clash it did not find. A milestone stored on a sub-project
- * before 2026-10-14 is left out; internal/milestoneWeeks reports those.
+ * before 2026-10-14 is left out.
  */
 export async function assertWeekStartFits(
   ctx: QueryCtx,
@@ -512,7 +511,7 @@ export async function addMilestoneCore(
 
 /** The keys of a milestone's `expected` in the app, which reads its day as
  * `week`. */
-export const MILESTONE_FIELDS: Fields<Doc<'milestones'>> = {
+const MILESTONE_FIELDS: Fields<Doc<'milestones'>> = {
   // cleanMilestoneName's rule
   name: { sends: 'name', type: filledText(LIMITS.milestoneName), form: trimmedForm },
   week: { sends: 'week', type: TEXT, form: exact },
@@ -819,13 +818,13 @@ export type MilestonePosition = { week: string; key: string; id: string }
  * in [from, to), where a missing bound is open, in day order ('asc') or
  * newest first ('desc'). With either bound set, a row whose text names no
  * day at all is shown nowhere and left out. */
-export type MilestoneSpan = { from?: string; to?: string; order: 'asc' | 'desc' }
+type MilestoneSpan = { from?: string; to?: string; order: 'asc' | 'desc' }
 
 /** One batch of a read (readMilestones): its rows in order, the position to
  * go on after, null once no row follows, and the stored day the read reached
  * when its budget ran out first, else null. `past`, when asked, says whether
  * one of the projects holds a milestone shown before the day asked about. */
-export type MilestoneBatch = {
+type MilestoneBatch = {
   rows: Doc<'milestones'>[]
   next: MilestonePosition | null
   stopped: string | null
@@ -1175,7 +1174,7 @@ const mineTooMany = (): ConvexError<Refusal> =>
  * for the caller, whose active seats are `myProfiles` keyed by
  * organization: My view's projects, those above the caller's own tasks by
  * the Reviewer rule across every seat of the login (lib/overview.ts
- * myViewProjects, the rule of My view's health table), each once. Each is
+ * myViewProjects), including those with only groups or Done tasks. Each is
  * judged with the caller's seat in its own organization by the access
  * layer (lib/access.ts accessOf live and visible): live, a meta, and
  * visible to the caller, a top-level project seen only to reach one of its

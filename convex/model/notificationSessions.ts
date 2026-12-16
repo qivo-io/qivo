@@ -99,7 +99,7 @@ export const EXPIRY = { records: 1_000, sessions: 200 }
 
 /** The Notification delivery setting, 'recent' (Most recently active
  * session, the default) or 'all' (All enabled sessions). */
-export type Delivery = Doc<'account_notifications'>['delivery']
+type Delivery = Doc<'account_notifications'>['delivery']
 
 /** How long a beat keeps a session live. */
 export const liveMs = (): number => NOTIFY.live_beats * NOTIFY.beat_ms

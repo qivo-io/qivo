@@ -88,7 +88,7 @@ export type SectionRead<R> =
 
 /** One slot's ask: the slot's number, where it starts and how many rows,
     and the attempt Retry raises. */
-export type SlotPlan = {
+type SlotPlan = {
   n: number
   after?: MilestonePosition
   limit: number
@@ -216,7 +216,7 @@ export function swapPlan(plan: SectionPlan): SectionPlan {
 /** What a section says beside its rows: the latest read failed or was
     refused (`more` when it was a Load more's), or the store asked nothing
     for more projects than one read names. */
-export type SectionNote =
+type SectionNote =
   | { kind: 'failed'; more: boolean }
   | { kind: 'refused'; more: boolean; sentence: string; reason: string }
   | { kind: 'too_many' }

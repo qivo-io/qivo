@@ -15,12 +15,9 @@
  *
  * The teardowns that delete an organization's work over many steps delete
  * its counts before its tasks (model/orgDeletion.ts, internal/demoCleanup.ts),
- * so none reads wrong meanwhile. While internal/labelCountsBackfill counts
- * an organization, its label_count_runs row holds where the count has
- * reached, and a write moves the counts only for a task the backfill has
- * already read: one created at or before the run's `through`. The backfill
- * reads any other task later, in its state then. A missing row means the
- * label is not counted, and a write leaves it missing. */
+ * so none reads wrong meanwhile. A label_count_runs row marks partial
+ * counts. Writes adjust them only for tasks created at or before the
+ * row's `through`. A missing label count stays missing. */
 
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
@@ -52,16 +49,6 @@ export const shownCount = (
   counting: boolean,
 ): number | null =>
   counting || row === null || row.org_id !== label.org_id ? null : row.active_tasks
-
-/** shownCount for one label, reading its row and its organization's run. */
-export async function activeTaskCount(
-  ctx: QueryCtx,
-  label: Pick<Doc<'labels'>, 'id' | 'org_id'>,
-): Promise<number | null> {
-  const row = await labelCountRow(ctx, label.id)
-  if (row === null || row.org_id !== label.org_id) return null
-  return shownCount(row, label, (await labelCountRun(ctx, label.org_id)) !== null)
-}
 
 /** Adds the row of a label just created, at zero: no task can carry a
  * label before it exists. Every path that creates a label calls it. A row
@@ -99,8 +86,6 @@ async function moveCount(ctx: MutationCtx, labelId: string, orgId: string, by: n
   await ctx.db.patch(row._id, { active_tasks: row.active_tasks + by, revision: row.revision + 1 })
 }
 
-/** Whether a write may move the counts for `task`: always, unless the
- * backfill counts its organization and has not read the task yet. */
 const counted = (run: Doc<'label_count_runs'> | null, task: Pick<Doc<'issues'>, '_creationTime'>) =>
   run === null || task._creationTime <= run.through
 
@@ -131,8 +116,8 @@ export type TaskAfter = Pick<Doc<'issues'>, 'id' | 'org_id' | 'archived_at'>
  * `after` one, null for none: an insert, a delete, or a patch of
  * archived_at. A task that becomes active adds one to each label it
  * carries, one that stops being active takes one off, read through its
- * assignments as they are when this runs. An insert is a new document,
- * which a running backfill has not read. Reads each organization's run
+ * assignments as they are when this runs. An insert is a new document
+ * outside any partial count. Reads each organization's run
  * once, and only for a task with labels. */
 export async function tallyTaskLabels(
   ctx: MutationCtx,

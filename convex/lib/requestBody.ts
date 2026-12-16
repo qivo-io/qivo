@@ -23,7 +23,7 @@ declare function clearTimeout(timer: unknown): void
 
 /** The Convex runtime's request body stream, which convex/tsconfig's ESNext
  * lib does not declare. */
-export type BodyStream = {
+type BodyStream = {
   readonly locked: boolean
   getReader(): {
     read(): Promise<{ done: boolean; value?: Uint8Array }>
@@ -45,7 +45,7 @@ export const DISCARD_MS = 5_000
 /** How long discardBody waits for the next bytes of a body, in
  * milliseconds, so a client that stopped sending frees the action at once
  * while one still uploading keeps its answer. */
-export const DISCARD_IDLE_MS = 1_000
+const DISCARD_IDLE_MS = 1_000
 
 /** The most discardBody reads, in bytes: well over the largest body any
  * Qivo route takes (a 20 MiB attachment). Convex limits only
@@ -58,7 +58,7 @@ export const DISCARD_MAX_BYTES = 32 * MIB
  * clone is cancelled too. No route clones the request the platform hands it
  * (Better Auth clones the copy bufferedRequest makes), so this only keeps a
  * cancel that does not settle from holding the answer. */
-export const CANCEL_MS = 100
+const CANCEL_MS = 100
 
 /* Cancels the body `reader` reads, waiting at most CANCEL_MS for it. */
 async function cancelBody(reader: ReturnType<BodyStream['getReader']>): Promise<void> {
@@ -141,7 +141,7 @@ export const answerAfterBody = (handler: Parameters<typeof httpAction>[0]) =>
 /** A body readLimitedBody read (`read`), or why it did not: `missing` for
  * a request without one, `too_large` for one declared or found longer than
  * the limit and `too_slow` for one still arriving at the deadline. */
-export type LimitedBody =
+type LimitedBody =
   | { outcome: 'read'; bytes: Uint8Array<ArrayBuffer> }
   | { outcome: 'missing' | 'too_large' | 'too_slow' }
 

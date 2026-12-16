@@ -8,12 +8,12 @@
    It applies the Overview's rules (convex/lib/overview.ts) to the
    workspace's tasks: the scope as the Board's stand-in selects it, the
    leaves by status and the paused leaves, whether the scope holds a task,
-   Overdue on the client's day, and the health table's rows (a project's
+   and the health table's rows (a project's
    visible live sub-projects, or My view's top-level projects above the
    person's tasks) with their counts and delays by convex/lib/delay.ts
    against each owner's load as store/ownerLoadsStandIn.setup.ts gives it,
    at most one owner's load a query for a guest or an organization Viewer,
-   searched, ordered by the server's total order (name keys by their bytes,
+   ordered by Late (name keys by their bytes,
    convex/lib/nameKey.ts) with its name fallback and cut at `limit`, at
    most HEALTH_ROWS; My view's Your work from its stored facts alone
    (Overdue, No reviewer and Paused, no verdict kind or blocker); and a
@@ -31,23 +31,20 @@
    summary, the health table and the Needs attention answer with the real
    queries. It imports nothing the benchmark's worker cannot load. */
 
-import { ConvexError, compareValues, type Value } from 'convex/values'
+import { ConvexError, compareValues } from 'convex/values'
 import { type DelayInfo, type DelayIssue, delayOf } from '../../convex/lib/delay'
-import { LIMITS } from '../../convex/lib/limits'
 import { nameKey } from '../../convex/lib/nameKey'
 import type {
   Figure,
   HealthAnswer,
   HealthDelays,
   HealthRow,
-  HealthSort,
   OverviewScope,
   SummaryAnswer,
 } from '../../convex/lib/overview'
 import type { NEEDS_KINDS, NeedsAnswer, NeedsKind } from '../../convex/lib/overviewNeeds'
 import type { WorkAnswer } from '../../convex/lib/overviewWork'
 import { taskOwnerId } from '../../convex/lib/review'
-import { allWordsMatcher } from '../../convex/lib/search'
 import type { WorkGroup } from '../../convex/lib/workGroups'
 import {
   canonicalLoad,
@@ -59,13 +56,13 @@ import type { LeafCounts } from '../../convex/model/overviewCounts'
 import { groupProgress, isIssueDone } from '../lib/issueGroups'
 import { spanOf } from './boardStandIn.setup'
 import type { Whole } from './guard/liveDouble.setup'
-import { OVERVIEW_BATCH, type OverviewQuery } from './overviewLists'
+import type { OverviewQuery } from './overviewLists'
 import { ownerLoadsStandIn } from './ownerLoadsStandIn.setup'
 
 /** A state the stand-in answers whatever the tasks say: a scope refusal
     (`unavailable`, `access_unchecked`, `over_budget`), a figure that is not
     given (`counting`, the counts' `budget`, which takes the figures after
-    them too, or Overdue's `budget`), the owners in `unknown` whose loads
+    them too), the owners in `unknown` whose loads
     the health table and the Needs attention list cannot read; and for the
     health table alone its scope refusal, its counts or its judged rows'
     delays not given, or a lower cap (`most`). A top-level project's
@@ -75,18 +72,15 @@ import { ownerLoadsStandIn } from './ownerLoadsStandIn.setup'
 export type ForcedOverview = {
   scope?: 'unavailable' | 'access_unchecked' | 'over_budget'
   counts?: 'counting' | 'budget'
-  overdue?: 'budget'
   unknown?: readonly string[]
   /** Your work: past its budget, or with verdicts it could not read */
   work?: 'over_budget' | 'unknown'
-  /** the Needs attention list: past its budget, or with no owner's load
-      read, so that where a task it judges needs one its verdict counts,
-      and the Sub-projects row of that task's sub-project, read unavailable
-      for `loads` */
-  needs?: 'over_budget' | 'unknown'
+  /** A missing owner load affects both the verdict counts and the
+      corresponding Sub-projects row in Needs attention. */
+  needs?: 'unknown'
   health?: {
-    scope?: 'unavailable' | 'access_unchecked' | 'over_budget'
-    counts?: 'counting' | 'budget'
+    scope?: 'over_budget'
+    counts?: 'counting'
     delays?: 'budget' | 'loads'
     most?: number
   }
@@ -97,14 +91,14 @@ export type ForcedOverview = {
 export const HEALTH_ROWS = 200
 
 /** The sentence an `access_unchecked` answer carries. */
-export const ACCESS_UNCHECKED_MESSAGE =
+const ACCESS_UNCHECKED_MESSAGE =
   'Qivo could not check all of your access in time. Try again in a moment.'
 
 type Task = Whole['issues'][number]
 type Project = Whole['projects'][number]
 
 /** My view's top-level projects in `workspace`, by the rule of the
-    health table's My view rows and of milestones.section's `mine` scope
+    health table before filtering to open work and milestones.section's `mine` scope
     (convex/lib/overview.ts myViewProjects): each top-level project the
     person sees (a meta, not archived, and `sees`, true unless given) above
     an active task in a sub-project they see that one of their seats owns
@@ -187,11 +181,8 @@ export type OverviewArgs = {
   week?: string
   week_starts?: number[]
   week_end?: number
-  cursor?: string
-  end?: string
-  sort?: HealthSort
-  dir?: 'asc' | 'desc'
-  search?: string
+  sort?: 'late'
+  dir?: 'desc'
   limit?: number
   /** the Needs attention list's kind, `all` for every kind */
   kind?: string
@@ -199,7 +190,7 @@ export type OverviewArgs = {
   progress?: number
   review?: number
   next?: number
-  open_only?: boolean
+  open_only?: true
 }
 
 /* The Needs attention list's kinds in the order a task takes the first of
@@ -214,9 +205,6 @@ const NEEDS_ORDER: typeof NEEDS_KINDS = [
   'paused',
 ]
 
-/* The columns whose order needs every row's counts. */
-const COUNT_SORTS: readonly HealthSort[] = ['progress', 'done', 'left', 'paused']
-
 /** What the Overview query `query` answers `args` to the person whose
     workspace is `workspace`; `sees` tells whether they see a project, by
     default every live one the workspace holds, and `force` answers states
@@ -228,6 +216,18 @@ export function overviewStandIn(
   args: OverviewArgs,
   { sees, force = {} }: { sees?: (projectId: string) => boolean; force?: ForcedOverview } = {},
 ): SummaryAnswer | HealthAnswer | NeedsAnswer | WorkAnswer {
+  if (
+    query === 'health' &&
+    (args.scope?.kind !== 'mine' ||
+      args.sort !== 'late' ||
+      args.dir !== 'desc' ||
+      args.open_only !== true ||
+      'search' in args)
+  )
+    throw new ConvexError({
+      code: 'bad_request',
+      message: 'Health only lists My view projects with work left, sorted by Late.',
+    })
   const mine = new Set(workspace.myProfileIds)
   const projectById = new Map(workspace.projects.map((p) => [p.id, p]))
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]))
@@ -300,7 +300,6 @@ export function overviewStandIn(
   )
 
   if (query === 'summary') {
-    const day = args.day as string
     const leaves = { backlog: 0, todo: 0, progress: 0, review: 0, done: 0 }
     let paused = 0
     // the remaining hours of the leaves not Done, in whole tenths, each
@@ -322,14 +321,6 @@ export function overviewStandIn(
           ? { state: 'unavailable', reason: 'counting' }
           : { state: 'ok', leaves, paused, left_tenths },
       any_task: budget ? unavailable : { state: 'ok', value: scoped.length > 0 },
-      overdue:
-        budget || force.overdue === 'budget'
-          ? unavailable
-          : {
-              state: 'ok',
-              count: scoped.filter((t) => !done(t) && t.due_date !== undefined && t.due_date < day)
-                .length,
-            },
       ...(subProjects === null ? {} : { sub_projects: subProjects.map((p) => p.id) }),
     }
   }
@@ -481,87 +472,33 @@ export function overviewStandIn(
     return c
   }
   type Table = Extract<HealthAnswer, { state: 'ok' }>
-  /* The health table of `items` as convex/lib/overview.ts healthTable
-     answers it, `uncounted` saying why their counts are not given and
-     `delaysOf` giving the delays of the rows the order judges. */
   const healthTable = (
     items: readonly Item[],
-    ask: {
-      sort: HealthSort
-      dir: 'asc' | 'desc'
-      limit: number
-      most: number
-      uncounted?: 'counting' | 'budget'
-    },
-    delaysOf: (judged: readonly Item[]) => Figure<{ of: Map<string, HealthDelays> }>,
+    limit: number,
+    most: number,
+    read: Figure<{ of: Map<string, HealthDelays> }>,
+    uncounted?: 'counting',
   ): Table => {
-    const { sort, dir, limit, most, uncounted } = ask
-    // each lead's name, a lead of another organization or none being none
-    const leadName = (r: Item) => {
-      const p = r.lead === null ? undefined : profileById.get(r.lead)
-      return p !== undefined && p.org_id === r.project.org_id ? nameKey(p.name) : undefined
-    }
-    let delays = new Map<string, HealthDelays>()
-    const columnOf = (r: Item, key: HealthSort): Value => {
-      const c = uncounted === undefined ? countsOf(r) : null
-      const all = c === null ? 0 : Object.values(c.leaves).reduce((n, x) => n + x, 0)
-      const d = delays.get(r.project.id)
-      switch (key) {
-        case 'name':
-          return r.key
-        case 'lead': {
-          const name = leadName(r)
-          return name === undefined ? [1] : [0, name]
-        }
-        case 'progress':
-          return c !== null && all > 0 ? Math.round((c.leaves.done / all) * 100) : 0
-        case 'done':
-          return c !== null && all > 0 ? c.leaves.done / all : 0
-        case 'left':
-          return c?.left_tenths ?? 0
-        case 'paused':
-          return c?.paused ?? 0
-        case 'late':
-          return d?.state === 'ok' ? d.late : 0
-        case 'behind':
-          return d?.state === 'ok' ? d.behind : 0
-      }
-    }
-    let order: Table['sort'] =
-      COUNT_SORTS.includes(sort) && uncounted !== undefined
-        ? { key: 'name', dir: 'asc', by_name: 'counts', missing: uncounted }
-        : { key: sort, dir }
-    const ordered = () =>
-      [...items].sort((a, b) => {
-        const d = compareValues(columnOf(a, order.key), columnOf(b, order.key))
-        const asked = order.dir === 'asc' ? d : -d
-        if (asked !== 0) return asked
-        const byName = order.key === 'name' ? 0 : compareValues(a.key, b.key)
-        return byName !== 0 ? byName : compareValues(a.project.id, b.project.id)
-      })
-    const byDelays = sort === 'late' || sort === 'behind'
-    let rows = byDelays ? items : ordered()
-    const judged = byDelays ? items : rows.slice(0, limit)
-    const read = delaysOf(judged)
-    delays =
+    const delays =
       read.state === 'ok'
         ? read.of
         : new Map(
-            judged.map((r): [string, HealthDelays] => [
+            items.map((r): [string, HealthDelays] => [
               r.project.id,
               { state: 'unavailable', reason: read.reason },
             ]),
           )
-    if (byDelays) {
-      if (judged.some((r) => delays.get(r.project.id)?.state !== 'ok'))
-        order = {
-          key: 'name',
-          dir: 'asc',
-          by_name: 'delays',
-          missing: read.state === 'ok' ? 'loads' : read.reason,
-        }
-      rows = ordered()
+    const byName = items.some((r) => delays.get(r.project.id)?.state !== 'ok')
+    const late = (r: Item) => {
+      const d = delays.get(r.project.id)
+      return d?.state === 'ok' ? d.late : 0
     }
+    const rows = [...items].sort(
+      (a, b) =>
+        (byName ? 0 : late(b) - late(a)) ||
+        compareValues(a.key, b.key) ||
+        compareValues(a.project.id, b.project.id),
+    )
     return {
       state: 'ok',
       rows: rows.slice(0, limit).map(
@@ -577,77 +514,69 @@ export function overviewStandIn(
         }),
       ),
       total: items.length,
-      sort: order,
+      sort: byName
+        ? {
+            key: 'name',
+            dir: 'asc',
+            by_name: 'delays',
+            missing: read.state === 'ok' ? 'loads' : read.reason,
+          }
+        : { key: 'late', dir: 'desc' },
       most,
     }
   }
 
   if (query === 'health') {
     const h = force.health ?? {}
-    if (h.scope === 'unavailable') return { state: 'unavailable' }
-    if (h.scope === 'access_unchecked')
-      return { state: 'unavailable', reason: 'access_unchecked', message: ACCESS_UNCHECKED_MESSAGE }
     if (h.scope === 'over_budget') return { state: 'over_budget' }
     // a lowered cap cuts the rows there, as the page's first ask of 10 rows
     // stays one the server takes
     const most = Math.min(h.most ?? HEALTH_ROWS, HEALTH_ROWS)
-    const { sort = 'late', dir = 'desc', limit: asked = OVERVIEW_BATCH } = args
-    if (!Number.isInteger(asked) || asked < 1 || asked > HEALTH_ROWS)
+    const asked = args.limit
+    if (asked === undefined || !Number.isInteger(asked) || asked < 1 || asked > HEALTH_ROWS)
       throw new ConvexError({
         code: 'bad_request',
         message: `limit must be a whole number from 1 to ${HEALTH_ROWS}`,
       })
     const limit = Math.min(asked, most)
-    const text = (args.search ?? '').trim()
-    if (text.length > LIMITS.search.max)
-      throw new ConvexError({ code: 'rule', message: LIMITS.search.refusal })
-    const matches = allWordsMatcher(nameKey(text))
-    let items =
-      subProjects !== null
-        ? subProjectItems(subProjects)
-        : [...myViewProjects(workspace, sees)].flatMap(([id, tasks]) => {
-            const top = projectById.get(id)
-            return top ? [item(top, top.lead_id ?? null, tasks)] : []
-          })
-    items = items.filter((r) => matches(r.key))
-    if (args.open_only === true && h.counts !== undefined)
+    if (h.counts !== undefined)
       return {
         state: 'ok',
         rows: [],
         total: 0,
-        sort: { key: sort, dir },
+        sort: { key: 'late', dir: 'desc' },
         most,
         uncounted: h.counts,
       }
-    if (args.open_only === true)
-      items = items.filter((r) => {
-        const c = countsOf(r)
-        return c.leaves.backlog + c.leaves.todo + c.leaves.progress + c.leaves.review > 0
-      })
-    return healthTable(items, { sort, dir, limit, most, uncounted: h.counts }, (judged) => {
-      if (h.delays !== undefined) return { state: 'unavailable', reason: h.delays }
-      const readable = readableOwners(judged.flatMap((r) => r.tasks.filter(tracks)))
-      const rowDelays = (r: Item): HealthDelays => {
-        let late = 0
-        let behind = 0
-        for (const t of r.tasks.filter(tracks)) {
-          const verdict = judge(t, readable)
-          if (verdict === 'unknown') return { state: 'unavailable', reason: 'loads' }
-          if (verdict?.status === 'late') late++
-          else if (verdict?.status === 'behind') behind++
-        }
-        return { state: 'ok', late, behind }
+    const items = [...myViewProjects(workspace, sees)].flatMap(([id, tasks]) => {
+      const top = projectById.get(id)
+      if (!top || !tasks.some((t) => !isGroup(t) && t.status !== 'done')) return []
+      return [item(top, top.lead_id ?? null, tasks)]
+    })
+    if (h.delays !== undefined)
+      return healthTable(items, limit, most, { state: 'unavailable', reason: h.delays })
+    const readable = readableOwners(items.flatMap((r) => r.tasks.filter(tracks)))
+    const rowDelays = (r: Item): HealthDelays => {
+      let late = 0
+      let behind = 0
+      for (const t of r.tasks.filter(tracks)) {
+        const verdict = judge(t, readable)
+        if (verdict === 'unknown') return { state: 'unavailable', reason: 'loads' }
+        if (verdict?.status === 'late') late++
+        else if (verdict?.status === 'behind') behind++
       }
-      return { state: 'ok', of: new Map(judged.map((r) => [r.project.id, rowDelays(r)])) }
+      return { state: 'ok', late, behind }
+    }
+    return healthTable(items, limit, most, {
+      state: 'ok',
+      of: new Map(items.map((r) => [r.project.id, rowDelays(r)])),
     })
   }
 
   // ---- the Needs attention list (convex/lib/overviewNeeds.ts readNeeds)
   if (query === 'needs') {
     if (scope.kind !== 'project') return { state: 'unavailable' }
-    if (force.needs === 'over_budget') return { state: 'over_budget' }
-    const day = args.day as string
-    const overdue = (t: Task) => t.due_date !== undefined && t.due_date < day
+    const overdue = (t: Task) => t.due_date !== undefined && t.due_date < clock.day
     const open = scoped.filter((t) => !done(t))
     // the verdicts of the open tasks in sub-projects that track delay and
     // are not overdue: a passed due date is Late whatever the load, so no
@@ -775,25 +704,26 @@ export function overviewStandIn(
       projectById.get(scope.project_id)?.parent_id === undefined
         ? healthTable(
             subProjectItems(subs),
-            { sort: 'late', dir: 'desc', limit: most, most, uncounted: force.health?.counts },
-            () =>
-              missing === 'budget'
-                ? { state: 'unavailable', reason: 'budget' }
-                : {
-                    state: 'ok',
-                    of: new Map(
-                      subs.map((p): [string, HealthDelays] => [
-                        p.id,
-                        unknownIn.has(p.id)
-                          ? { state: 'unavailable', reason: 'loads' }
-                          : {
-                              state: 'ok',
-                              late: lateIn.get(p.id) ?? 0,
-                              behind: behindIn.get(p.id) ?? 0,
-                            },
-                      ]),
-                    ),
-                  },
+            most,
+            most,
+            missing === 'budget'
+              ? { state: 'unavailable', reason: 'budget' }
+              : {
+                  state: 'ok',
+                  of: new Map(
+                    subs.map((p): [string, HealthDelays] => [
+                      p.id,
+                      unknownIn.has(p.id)
+                        ? { state: 'unavailable', reason: 'loads' }
+                        : {
+                            state: 'ok',
+                            late: lateIn.get(p.id) ?? 0,
+                            behind: behindIn.get(p.id) ?? 0,
+                          },
+                    ]),
+                  ),
+                },
+            force.health?.counts,
           )
         : null
     return {
@@ -980,7 +910,6 @@ export function answerOverview(
   args: unknown,
   next: (value: unknown) => void,
   fail?: (error: unknown) => void,
-  options?: { sees?: (projectId: string) => boolean; force?: ForcedOverview },
 ) {
   let answer: unknown
   try {
@@ -988,7 +917,6 @@ export function answerOverview(
       workspace,
       name.slice('overview:'.length) as OverviewQuery,
       args as OverviewArgs,
-      options,
     )
   } catch (error) {
     fail?.(error)

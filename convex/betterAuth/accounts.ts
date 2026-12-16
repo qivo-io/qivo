@@ -1,7 +1,5 @@
 import { v } from 'convex/values'
-import { stream } from 'convex-helpers/server/stream'
 import { mutation, query } from './_generated/server'
-import schema from './schema'
 
 /* Better Auth 1.6 keyed a Microsoft account by the ID token's `sub`, which
  * Microsoft makes different for every app. 1.7 keys it by `oid`, the user's
@@ -91,29 +89,6 @@ export const companyLogins = query({
       if (remaining === 0) break
     }
     return { logins: [...logins].sort(), complete: remaining > 0 }
-  },
-})
-
-/** One page of the Microsoft accounts: how many there are, how many still
- * have the `sub` key of Better Auth 1.6 rather than an `oid`, and how many
- * have no tenant recorded. It reads only and returns counts. Pass `cursor`
- * back until `done`. */
-export const microsoftAccountKeys = query({
-  args: { cursor: v.union(v.string(), v.null()) },
-  handler: async (ctx, { cursor }) => {
-    const page = await stream(ctx.db, schema)
-      .query('account')
-      .withIndex('providerId_userId', (q) => q.eq('providerId', 'microsoft'))
-      .paginate({ cursor, numItems: 500 })
-    const sub = page.page.filter((account) => !OBJECT_ID.test(account.accountId)).length
-    return {
-      accounts: page.page.length,
-      sub,
-      oid: page.page.length - sub,
-      noTenant: page.page.filter((account) => !account.microsoftTenantId).length,
-      cursor: page.continueCursor,
-      done: page.isDone,
-    }
   },
 })
 

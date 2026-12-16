@@ -41,7 +41,7 @@ import type { PersonRow } from '../../convex/model/projectSettings'
 import type { Whole } from './guard/liveDouble.setup'
 
 /** The reads the stand-in answers, by their function names. */
-export const OWNER_PICKER_READS = ['pickers:taskOwners', 'pickers:syncRecipients', 'pickers:canOwn']
+const OWNER_PICKER_READS = ['pickers:taskOwners', 'pickers:syncRecipients', 'pickers:canOwn']
 
 /** Whether `name` is one of the reads the stand-in answers. */
 export const isOwnerPickerRead = (name: string) => OWNER_PICKER_READS.includes(name)

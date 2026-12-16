@@ -16,22 +16,13 @@ export const stampRow = (ctx: QueryCtx, profileId: string) =>
     .unique()
 
 /** A stamp row's stamp, without a `since` it does not hold. */
-export const stampOfRow = (row: Doc<'sync_stamps'>): SyncStamp =>
+const stampOfRow = (row: Doc<'sync_stamps'>): SyncStamp =>
   row.since === undefined ? { at: row.at } : { at: row.at, since: row.since }
 
 /** The person's stamp, or null. */
 export async function stampOf(ctx: QueryCtx, profileId: string): Promise<SyncStamp | null> {
   const row = await stampRow(ctx, profileId)
   return row === null ? null : stampOfRow(row)
-}
-
-/** Every stamp row of the organization, by person. One index range. */
-export async function stampsOfOrg(ctx: QueryCtx, orgId: string): Promise<Map<string, SyncStamp>> {
-  const rows = await ctx.db
-    .query('sync_stamps')
-    .withIndex('by_org', (q) => q.eq('org_id', orgId))
-    .collect()
-  return new Map(rows.map((row) => [row.profile_id, stampOfRow(row)]))
 }
 
 /** Stores `stamp` as the person's stamp, and never touches the profile.

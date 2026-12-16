@@ -39,7 +39,7 @@ export function PickerCommandList(props: ComponentProps<typeof CommandList>) {
 /** Load more or Try again as ChoiceEnd hands it to an `action` renderer:
     its data attribute, its label, whether it is on its way, and its
     press. */
-export type EndAction = { hook: string; label: string; busy: boolean; run: () => void }
+type EndAction = { hook: string; label: string; busy: boolean; run: () => void }
 
 /**
  * The end of a picker's list (lib/pagedList.ts listEnd) in `words`, as the

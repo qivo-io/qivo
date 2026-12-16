@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '../../convex/_generated/api'
 
-export type DemoCanvasImage = NonNullable<FunctionReturnType<typeof api.appearance.dailyImage>>
+type DemoCanvasImage = NonNullable<FunctionReturnType<typeof api.appearance.dailyImage>>
 export const DEMO_CANVAS_FEED_URL = 'https://api.qivo.io/public/canvas'
 export const DEMO_CANVAS_REFRESH_MS = 60_000
 export const DEMO_CANVAS_TIMEOUT_MS = 10_000

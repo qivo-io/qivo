@@ -1,7 +1,7 @@
 /* The inbox: subscriptions, the single message insert path, the pair-item
  * prune and unread cap, the snooze wake, mention extraction and the notify
  * fan-outs: postMessage, pruneReadMessages, wakeSnoozedItem, subscribeToIssue,
- * extractMentions, notifyIssueInsert, notifyIssueUpdate, notifyCommentInsert
+ * mentionedIn, notifyIssueInsert, notifyIssueUpdate, notifyCommentInsert
  * and notifyCommentUpdate. Also one's own follows (followTask and
  * unfollowTask) and inbox writes (mark read or unread, remove, snooze), which
  * the app and the machine surfaces share. REST and MCP page a task's
@@ -216,7 +216,7 @@ export async function deleteSweepRow(ctx: MutationCtx, profileId: string): Promi
  * not snoozed, so the sweep deletes it once the recipient's retention
  * period has passed. A recipient who keeps read messages, or who is gone,
  * needs nothing. */
-export async function noteSweepable(
+async function noteSweepable(
   ctx: MutationCtx,
   recipient: Doc<'profiles'> | string,
   readAt: string,
@@ -386,8 +386,7 @@ async function trimRows(
 
 /** Trims one item toward ITEM_UNREAD_CAP (trimRows), reading its first
  * TRIM_READ unread rows and its newest unread row, which holds the count.
- * The background trim step and the inbox items backfill run it. Returns how
- * many rows it deleted. */
+ * Returns how many rows it deleted. */
 export async function trimUnreadMessages(
   ctx: MutationCtx,
   a: { recipient_id: string; issue_id: string },
@@ -482,7 +481,7 @@ export function newNotifyPreload(projects: readonly Doc<'projects'>[] = []): Not
  * gone. A fan-out reads only the people it names, the followers, the
  * mentioned people and the assignee and reviewer, never the whole
  * organization, so its cost does not grow with the organization. */
-export type ProfileCache = Map<string, Promise<Doc<'profiles'> | null>>
+type ProfileCache = Map<string, Promise<Doc<'profiles'> | null>>
 
 /** A ProfileCache that already holds `profiles`, for a writer that read them. */
 export const profileCacheOf = (profiles: readonly Doc<'profiles'>[]): ProfileCache =>
@@ -490,7 +489,7 @@ export const profileCacheOf = (profiles: readonly Doc<'profiles'>[]): ProfileCac
 
 /** Profile `id` of organization `orgId`, read once through `cache`, or
  * undefined for one that is gone or in another organization. */
-export async function orgProfile(
+async function orgProfile(
   ctx: QueryCtx,
   cache: ProfileCache,
   orgId: string,
@@ -523,7 +522,7 @@ async function preloadedProject(
  * before it works out everyone's at once (RecipientSight). A few followers,
  * as most comments and updates have, cost less asked alone than the
  * project's grants and team members read in full. */
-export const SIGHT_ALONE = 8
+const SIGHT_ALONE = 8
 
 /** Who can see each project a fan-out asks about, by project uuid. The
  * first SIGHT_ALONE people are asked one at a time. After that the
@@ -580,7 +579,7 @@ export const INLINE_TRIMS = 32
  * collected in `later` for one background step (scheduleItemTrims), which
  * the fan-out schedules once it has posted. Until that step runs, such an
  * item holds one row past the cap. */
-export type ItemTrims = { inline: number; later: string[] }
+type ItemTrims = { inline: number; later: string[] }
 
 /** A fan-out's ItemTrims, before it posts. */
 export const newItemTrims = (): ItemTrims => ({ inline: 0, later: [] })
@@ -770,11 +769,11 @@ const trimItemsRef = makeFunctionReference<
 /** How many items one background trim step trims. Each reads at most
  * ITEM_UNREAD_CAP + ITEM_TRIM_STEP + 1 rows and deletes at most
  * ITEM_TRIM_STEP. */
-export const TRIM_BATCH = 64
+const TRIM_BATCH = 64
 
 /** Schedules the background trims of a fan-out's deferred items
  * (ItemTrims.later), TRIM_BATCH recipients a step. */
-export async function scheduleItemTrims(
+async function scheduleItemTrims(
   ctx: MutationCtx,
   issueId: string,
   trims: ItemTrims,
@@ -793,11 +792,11 @@ export async function scheduleItemTrims(
  * a comment's author and a mentioned person, whose comment or mention still
  * goes ahead. 'pass' adds the follower anyway, for a new assignee or
  * reviewer, who must hear about their own task. */
-export type FollowCap = 'refuse' | 'skip' | 'pass'
+type FollowCap = 'refuse' | 'skip' | 'pass'
 
 /** Whether the task already has LIMITS.followers.max followers, read with a bound.
  * A task followed before the cap can have more. */
-export async function followersFull(ctx: QueryCtx, issueId: string): Promise<boolean> {
+async function followersFull(ctx: QueryCtx, issueId: string): Promise<boolean> {
   const rows = await ctx.db
     .query('issue_subscriptions')
     .withIndex('by_issue_task_archived', (q) => q.eq('issue_id', issueId))
@@ -1057,7 +1056,7 @@ export const INBOX_BATCH = 160
 
 /** The two bulk inbox actions: Mark all as read (`read`) and Remove all
  * read (`remove`). */
-export type BulkAction = 'read' | 'remove'
+type BulkAction = 'read' | 'remove'
 
 /**
  * The rows bulk action `action` walks in the inbox of profile
@@ -1087,7 +1086,7 @@ export function bulkRows(ctx: QueryCtx, recipientId: string, action: BulkAction,
  * presses the action, so a seat whose first batch waits for another seat's
  * still stops at what had arrived by then.
  */
-export async function markCutoff(ctx: QueryCtx, recipientId: string): Promise<number> {
+async function markCutoff(ctx: QueryCtx, recipientId: string): Promise<number> {
   const latest = await ctx.db
     .query('messages')
     .withIndex('by_recipient_read', (q) =>
@@ -1106,7 +1105,7 @@ export const BULK_REACH = { room: 0.5 }
 /** How much one bulk action has to do in one seat: nothing, one batch or
  * more than one. For Mark all as read, `before` is the cutoff a first batch
  * would choose now (markCutoff). */
-export type SeatReach = { org_id: string; reach: 'none' | 'one' | 'many'; before?: number }
+type SeatReach = { org_id: string; reach: 'none' | 'one' | 'many'; before?: number }
 
 /**
  * How much bulk action `action` has to do in each of the seats `seats`, the
@@ -1332,13 +1331,13 @@ export async function snoozeMessages(
  * reads each task, a third. A list step over ARCHIVED_READ_TASKS tasks then
  * reads at most about 3,480 of Convex's 4,096 ranges, and a project's step
  * about 3,000 (convex/tests/inboxItems.test.ts measures both). */
-export const ARCHIVED_READ_BATCH = 330
+const ARCHIVED_READ_BATCH = 330
 
 /** The most tasks one archived-read step visits. scheduleTaskReads gives
  * each step at most this many task ids, and a project walk stops after this
  * many tasks, because each task costs index ranges whether or not it holds
  * a row to mark. */
-export const ARCHIVED_READ_TASKS = 500
+const ARCHIVED_READ_TASKS = 500
 
 /* The rest of a chain as a step's arguments carry it, none when it ends. */
 const chain = (rest: string[]) => (rest.length > 0 ? { rest } : {})
@@ -1387,12 +1386,8 @@ export async function scheduleArchivedReads(
 
 /** Schedules readArchivedTaskMessages over the tasks `issues`,
  * ARCHIVED_READ_TASKS of them a step, without the archive marks that
- * scheduleArchivedReads adds. internal/archivedReadsBackfill calls it for
- * tasks archived before the archive paths marked their messages read. */
-export async function scheduleTaskReads(
-  ctx: MutationCtx,
-  issues: readonly string[],
-): Promise<void> {
+ * scheduleArchivedReads adds. */
+async function scheduleTaskReads(ctx: MutationCtx, issues: readonly string[]): Promise<void> {
   for (let i = 0; i < issues.length; i += ARCHIVED_READ_TASKS) {
     await ctx.scheduler.runAfter(0, readArchivedTasksRef, {
       issues: issues.slice(i, i + ARCHIVED_READ_TASKS),
@@ -1598,19 +1593,6 @@ export async function readArchivedProjectMessages(
     batch: a.batch,
     tasks: a.tasks,
   })
-}
-
-/* ---------------------------------------------------------------- mentions
- * lib/mentions.ts reads the mentions out of a text. They map onto the
- * supplied profile list (callers pass the org's profiles — active or not,
- * the SQL org fence never filtered on active); unknown uuids drop. Every
- * write refuses a text with more than LIMITS.mentions.max mentions, so each
- * one reads at most that many profiles. */
-
-/** The profiles among `profiles` that `text` mentions (lib/mentions.ts
- * mentionIds), at most LIMITS.mentions.max of them. */
-export function extractMentions(text: string, profiles: Doc<'profiles'>[]): Doc<'profiles'>[] {
-  return mentionIds(text, LIMITS.mentions.max).flatMap((id) => profiles.filter((p) => p.id === id))
 }
 
 /* The profiles of organization `orgId` that `text` mentions, read by uuid

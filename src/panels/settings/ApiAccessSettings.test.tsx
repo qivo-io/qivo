@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   ApiAccessFigures,
   ApiAccessPageAnswer,
-  ApiAccessPerson,
   ApiCredentialRow,
   ApiUsagePeriod,
 } from '../../lib/apiAccess'
@@ -71,6 +70,7 @@ const credential = (name: string, patch: Partial<ApiCredentialRow>): ApiCredenti
 /* What the fake server holds: each period's figures and credentials, in the
    server's order, the people the person filter lists, the rows a page holds,
    and answers a test puts in place of the computed ones. */
+type ApiAccessPerson = NonNullable<Extract<ApiAccessPageAnswer, { state: 'ready' }>['person']>
 type Server = {
   periods: ApiUsagePeriod[]
   figures: Record<string, ApiAccessFigures['summary']>

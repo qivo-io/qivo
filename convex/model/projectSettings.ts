@@ -139,7 +139,7 @@ export type LeadRow = PersonRow & { inherited: boolean }
  * an organization viewer), and `can_lead`, whether a lead write accepts
  * them (assertLeadAllowed: an active seat with the role admin, user or
  * guest). */
-export type GrantChoices = { levels: GrantLevel[]; can_lead: boolean }
+type GrantChoices = { levels: GrantLevel[]; can_lead: boolean }
 
 /** `profile`'s grant choices (GrantChoices). */
 const choicesOf = (profile: Doc<'profiles'>): GrantChoices => ({
@@ -148,7 +148,7 @@ const choicesOf = (profile: Doc<'profiles'>): GrantChoices => ({
 })
 
 /** A sub-project's top-level project, as its settings name it. */
-export type ParentRef = { id: string; name: string; key: string; num: number }
+type ParentRef = { id: string; name: string; key: string; num: number }
 
 const parentRef = (parent: Doc<'projects'> | null): ParentRef | null =>
   parent === null ? null : { id: parent.id, name: parent.name, key: parent.key, num: parent.num }
@@ -157,7 +157,7 @@ const parentRef = (parent: Doc<'projects'> | null): ParentRef | null =>
  * own, else, for a legacy sub-project without one, its parent's. Leadership
  * (lib/access.ts isProjectLead) and the lead's own grant rule
  * (model/projectAccess.ts assertNotLead) read it the same way. */
-export const effectiveLeadId = (
+const effectiveLeadId = (
   project: Pick<Doc<'projects'>, 'lead_id'>,
   root: Pick<Doc<'projects'>, 'lead_id'>,
 ): string | undefined => project.lead_id ?? root.lead_id
@@ -168,7 +168,7 @@ export const effectiveLeadId = (
  * for a top-level project), its root (the top-level project, the project
  * itself or its parent), the caller's ordinary level on it and whether they
  * manage it. */
-export type SettingsGate =
+type SettingsGate =
   | { state: 'unavailable' }
   | { state: 'archived'; project: Doc<'projects'>; parent: Doc<'projects'> | null }
   | {
@@ -228,7 +228,7 @@ async function treeOf(
  * (evaluations/limits/closing-review-2026-11-09/closing-report.md, "Projects
  * part removal") holds the timed figures.
  */
-export async function settingsGate(
+async function settingsGate(
   ctx: QueryCtx,
   me: Doc<'profiles'>,
   project: Doc<'projects'> | null,
@@ -256,7 +256,7 @@ export async function settingsGate(
 }
 
 /** settingsGate for the project with id `id`. */
-export const settingsProject = async (
+const settingsProject = async (
   ctx: QueryCtx,
   me: Doc<'profiles'>,
   id: string,
@@ -303,7 +303,7 @@ export type SettingsRights = {
  * takes part in no project of the organization is offered exactly the
  * writes that go through. The caller's level decides none of them.
  */
-export function settingsRights(
+function settingsRights(
   me: Doc<'profiles'>,
   gate: Extract<SettingsGate, { state: 'ok' }>,
 ): SettingsRights {
@@ -331,7 +331,7 @@ export function settingsRights(
  * are the project's own stored values, null when it has none, because the
  * app's `expected` for projects.update compares with them
  * (model/projects.ts PROJECT_FIELDS); `description` is the stored text. */
-export type SettingsProject = {
+type SettingsProject = {
   id: string
   org_id: string
   key: string
@@ -569,7 +569,7 @@ export async function orderedListAsk<Tie extends NamedTie>(
 
 /** What a grant reader answers: `not_ready` while the organization's rows
  * are not all name keyed, else one batch. */
-export type GrantBatch<Row> = { state: 'not_ready' } | ({ state: 'ready' } & ListBatch<Row>)
+type GrantBatch<Row> = { state: 'not_ready' } | ({ state: 'ready' } & ListBatch<Row>)
 
 /** The most grants or shares without a name key on one project that a
  * list checks before it reads in name order (unkeyedOrphans). Past it the
@@ -709,7 +709,7 @@ export type AccessListAnswer<Row> =
   | ({ state: 'ready' } & ListBatch<Row>)
 
 /** What a project's access list is asked for. */
-export type AccessListArgs = ListArgs & { project_id: string }
+type AccessListArgs = ListArgs & { project_id: string }
 
 /**
  * projectSettings.users for `me`: one batch of LIST_BATCH user grants on the
@@ -796,7 +796,7 @@ export type CandidateRow =
 /** What the Add team or user picker is asked for: a project's picker with
  * `project_id`, the New project dialog's without, where `lead_id` names the
  * lead the dialog has chosen. */
-export type CandidateArgs = ListArgs & { project_id?: string; lead_id?: string }
+type CandidateArgs = ListArgs & { project_id?: string; lead_id?: string }
 
 /* The organization roles the New project dialog offers access to: guests
  * reach a project only by an invitation to it. */
@@ -944,7 +944,7 @@ const shareOn = (ctx: QueryCtx, projectId: string, teamId: string) =>
 /** What a lead picker is asked for: the Lead field of project `project_id`,
  * the lead of a new sub-project under `parent_id`, or with neither the lead
  * of a new top-level project. */
-export type LeadCandidateArgs = ListArgs & { project_id?: string; parent_id?: string }
+type LeadCandidateArgs = ListArgs & { project_id?: string; parent_id?: string }
 
 /* The organization roles a lead write accepts (model/projects.ts
  * assertLeadAllowed, lib/access.ts canLeadProjects). */

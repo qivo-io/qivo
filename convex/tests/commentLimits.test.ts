@@ -16,20 +16,17 @@
  *      parts.
  *   4. Deleted items keep a count through a move and a restore, and a purge
  *      deletes it with the task.
- *   5. The backfill: a dry run writes nothing and reports, a run counts and
- *      goes on from its cursor, and a recount mends a count.
- *   6. Over HTTP: REST answers the cap 400, the rate 429 and the count 503,
+ *   5. Over HTTP: REST answers the cap 400, the rate 429 and the count 503,
  *      the last two with Retry-After. */
 /// <reference types="vite/client" />
 
-import { type FunctionReference, type FunctionReturnType, getFunctionName } from 'convex/server'
+import { type FunctionReference, getFunctionName } from 'convex/server'
 import { ConvexError, getDocumentSize } from 'convex/values'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { RECOVER } from '../commentLimits'
-import { ROW_PAGE, RUN, rowsAfter, TASK_PAGE } from '../internal/commentCountsBackfill'
 import { byId } from '../lib/db'
 import type { Refusal } from '../lib/functions'
 import { COMMENT_RATE, COMMENTS_COUNTING, LIMITS, tooManyComments } from '../lib/limits'
@@ -41,6 +38,7 @@ import {
   countPage,
   countRow,
   SWEEP_BATCH,
+  stepCount,
   tallyComments,
 } from '../model/commentLimits'
 import { STORED_ROW_MAX_BYTES, TRASH_BUDGET } from '../model/deletedItems'
@@ -71,24 +69,15 @@ installTrashTimers()
 const DEFAULTS = {
   post: { ...COUNT_BUDGET.post },
   step: { ...COUNT_BUDGET.step },
-  page: { ...TASK_PAGE },
-  rows: { ...ROW_PAGE },
-  run: { ...RUN },
   recover: { ...RECOVER },
 }
 afterEach(() => {
   Object.assign(COUNT_BUDGET.post, DEFAULTS.post)
   Object.assign(COUNT_BUDGET.step, DEFAULTS.step)
-  Object.assign(TASK_PAGE, DEFAULTS.page)
-  Object.assign(ROW_PAGE, DEFAULTS.rows)
-  Object.assign(RUN, DEFAULTS.run)
   Object.assign(RECOVER, DEFAULTS.recover)
 })
 
 type Fx = OrgFixture & { t: T; task: Doc<'issues'> }
-
-/** What one call of the comment count backfill answers. */
-type RunAnswer = FunctionReturnType<typeof internal.internal.commentCountsBackfill.run>
 
 /* A task `f.user` creates in the app, so it is counted from its start, in
  * FW unless `o` names another project, with the id `o.id` when given. */
@@ -261,9 +250,10 @@ describe('the cap of 1,000 comments on a task', () => {
     const task = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
     const rows = await plantComments(fx, 1001, { task })
     expect((await refusal(appPost(fx, fx.user, task))).message).toBe(LIMITS.comments.refusal)
-    // the refusal stores nothing, so the backfill counts it
+    // the refusal stores nothing, so the background counter counts it
     expect(await counter(fx.t, task.id)).toBeNull()
-    await fx.t.action(internal.internal.commentCountsBackfill.run, { dry_run: false })
+    await fx.t.mutation(internal.commentLimits.begin, { issue_id: task.id })
+    await runSteps(fx.t)
     expect(await countOf(fx.t, task.id)).toBe(1001)
     await appDelete(fx, fx.guest, rows[0])
     expect(await countOf(fx.t, task.id)).toBe(1000)
@@ -452,7 +442,7 @@ describe('counting a task', () => {
     expect(await stateOf(fx.t, task.id)).toEqual({ count: 6, counting: false })
   })
 
-  it('refuses a post for now when the thread is too long to count in it, until the backfill counts it', async () => {
+  it('refuses a post on a long thread until the background count finishes', async () => {
     const fx = await setup()
     const task = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
     await plantComments(fx, 20, { task, body: 'x'.repeat(1000) })
@@ -479,7 +469,8 @@ describe('counting a task', () => {
     expect(await counter(fx.t, task.id)).toBeNull()
     expect(await commentsOn(fx.t, task.id)).toHaveLength(20)
     expect((await fx.t.run((ctx) => byId(ctx, 'issues', task.id)))?.archived_at).toBeUndefined()
-    await fx.t.action(internal.internal.commentCountsBackfill.run, { dry_run: false })
+    await fx.t.mutation(internal.commentLimits.begin, { issue_id: task.id })
+    await runSteps(fx.t)
     await appPost(fx, fx.user, task)
     expect(await stateOf(fx.t, task.id)).toEqual({ count: 21, counting: false })
   })
@@ -498,11 +489,7 @@ describe('counting a task', () => {
         revision: 0,
       }),
     )
-    const step = () =>
-      fx.t.mutation(internal.internal.commentCountsBackfill.step, {
-        issue_id: task.id,
-        restart: false,
-      })
+    const step = () => fx.t.run((ctx) => stepCount(ctx, task.id))
     expect(await step()).toBeNull()
     expect(await counter(fx.t, task.id)).toMatchObject({
       count: 4,
@@ -647,15 +634,10 @@ describe('counting a task', () => {
     })
     await runSteps(fx.t)
     expect(await countOf(fx.t, task.id)).toBe(0)
-    // posts stay refused for now, and the backfill finishes the count
+    // posts stay refused for now while the count is stuck
     Object.assign(COUNT_BUDGET.post, { bytes: 1_000, part: 4 * 1024 * 1024 })
     expect((await refusal(appPost(fx, fx.user, task))).reason).toBe(COMMENTS_COUNTING)
     expect(await counter(fx.t, task.id)).toMatchObject({ stuck: true })
-    const dry = await fx.t.action(internal.internal.commentCountsBackfill.run, { dry_run: true })
-    expect(dry).toMatchObject({ stuck: 1, stuck_tasks: [task.id] })
-    await fx.t.action(internal.internal.commentCountsBackfill.run, { dry_run: false })
-    expect(await stateOf(fx.t, task.id)).toEqual({ count: 300, counting: false })
-    expect((await counter(fx.t, task.id))?.stuck).toBeUndefined()
   })
 
   it('deletes the post logs whose posts stopped counting, in legs', async () => {
@@ -838,58 +820,6 @@ describe('Deleted items, rows too large to store', () => {
   })
 })
 
-describe('the backfill', () => {
-  it('reports without writing, counts what is not counted, goes on from its cursor and mends with a recount', async () => {
-    const fx = await setup()
-    const plain = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
-    const full = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
-    const wrong = await createTask(fx.t, fx, 'Miscounted')
-    await plantComments(fx, 3, { task: plain })
-    await plantComments(fx, 1000, { task: full })
-    await plantComments(fx, 2, { task: wrong })
-    // fx.task is counted from its start and holds no comment
-    await fx.t.run(async (ctx) => {
-      const row = await countRow(ctx, wrong.id)
-      if (row !== null) await ctx.db.patch(row._id, { count: 5 })
-    })
-    const run = (args: { dry_run: boolean; recount?: boolean; cursor?: string }) =>
-      fx.t.action(internal.internal.commentCountsBackfill.run, args)
-
-    const dry = await run({ dry_run: true })
-    expect(dry).toMatchObject({ done: true, counted: 2, comments: 1003, full: 1, differing: 1 })
-    expect(dry.to_count.map((task) => task.issue_id).sort()).toEqual([plain.id, full.id].sort())
-    expect(dry.full_tasks).toEqual([{ issue_id: full.id, org_id: fx.org.id, count: 1000 }])
-    expect(dry.differ).toEqual([{ issue_id: wrong.id, org_id: fx.org.id, count: 2, stored: 5 }])
-    expect(await counter(fx.t, plain.id)).toBeNull()
-
-    // one page of a task a call, so each call goes on from the cursor
-    Object.assign(TASK_PAGE, { rows: 1 })
-    Object.assign(RUN, { ms: 0 })
-    let calls = 0
-    let cursor: string | undefined
-    for (;;) {
-      const got = await run({ dry_run: false, cursor })
-      calls++
-      if (got.done) break
-      cursor = got.cursor ?? undefined
-    }
-    expect(calls).toBeGreaterThan(3)
-    expect(await stateOf(fx.t, plain.id)).toEqual({ count: 3, counting: false })
-    expect(await stateOf(fx.t, full.id)).toEqual({ count: 1000, counting: false })
-    // a run leaves exact counts alone, the wrong one too
-    expect(await countOf(fx.t, wrong.id)).toBe(5)
-    const audits = await fx.t.run((ctx) => ctx.db.query('platform_audit_log').collect())
-    expect(audits.filter((row) => row.action === 'comment_counts_backfill')).toHaveLength(calls)
-
-    Object.assign(TASK_PAGE, DEFAULTS.page)
-    Object.assign(RUN, DEFAULTS.run)
-    expect(await run({ dry_run: true })).toMatchObject({ counted: 0, differing: 1, full: 1 })
-    await run({ dry_run: false, recount: true })
-    expect(await countOf(fx.t, wrong.id)).toBe(2)
-    expect(await run({ dry_run: true })).toMatchObject({ counted: 0, differing: 0 })
-  })
-})
-
 describe('over HTTP', () => {
   it('answers the cap 400, the rate 429 and a count under way 503, the waits in Retry-After', async () => {
     const fx = await setup()
@@ -961,7 +891,6 @@ describe('over HTTP', () => {
       retry: '60',
       body: { error: "Qivo is still counting this task's comments. Try again in 60 seconds." },
     })
-    // the refusal started the count, which finishes without the backfill
     expect(await stateOf(fx.t, long.id)).toEqual({ count: 0, counting: true })
     await runSteps(fx.t)
     expect(await stateOf(fx.t, long.id)).toEqual({ count: 10, counting: false })
@@ -1079,259 +1008,6 @@ describe('starting a count after a refusal', () => {
     ).rejects.toThrow(ConvexError)
     await expect(runEntry(runners, refusing(counting), null)).rejects.toThrow(ConvexError)
     expect(calls).toHaveLength(1)
-  })
-})
-
-describe('the backfill, call by call', () => {
-  it('goes on inside a task and inside its count when RUN.ms has passed, in a dry run and a run', async () => {
-    const fx = await setup()
-    const task = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
-    await plantComments(fx, 40, { task })
-    Object.assign(COUNT_BUDGET.step, { rows: 7 })
-    Object.assign(RUN, { ms: 0 })
-    const calls = async (dry_run: boolean) => {
-      const cursors: string[] = []
-      let cursor: string | undefined
-      for (let i = 0; i < 100; i++) {
-        const got = await fx.t.action(internal.internal.commentCountsBackfill.run, {
-          dry_run,
-          cursor,
-        })
-        if (got.done) return { got, cursors }
-        cursor = got.cursor ?? undefined
-        if (cursor !== undefined) cursors.push(cursor)
-      }
-      throw new Error('the backfill did not finish')
-    }
-    const dry = await calls(true)
-    expect(dry.got.to_count).toEqual([])
-    // the calls reported the task's count in parts; the totals are per call
-    expect(dry.cursors.some((c) => JSON.parse(c).dry !== undefined)).toBe(true)
-    expect(await counter(fx.t, task.id)).toBeNull()
-    const wet = await calls(false)
-    expect(wet.cursors.some((c) => JSON.parse(c).task === task.id)).toBe(true)
-    expect(await stateOf(fx.t, task.id)).toEqual({ count: 40, counting: false })
-    // each call recorded its cursor
-    const audits = await fx.t.run((ctx) => ctx.db.query('platform_audit_log').collect())
-    expect(audits.filter((row) => row.action === 'comment_counts_backfill')).toHaveLength(
-      wet.cursors.length + 1,
-    )
-  })
-
-  it('counts a thread again when a delete and a post changed it between two pages', async () => {
-    const fx = await setup()
-    const task = await createTask(fx.t, fx, 'Busy thread')
-    const rows = await plantComments(fx, 20, { task, counted: true })
-    Object.assign(COUNT_BUDGET.step, { rows: 5 })
-    Object.assign(RUN, { ms: 0 })
-    let cursor: string | undefined
-    // the calls before the dry count of the task stops inside it
-    for (;;) {
-      const got = await fx.t.action(internal.internal.commentCountsBackfill.run, {
-        dry_run: true,
-        cursor,
-      })
-      cursor = got.cursor ?? undefined
-      if (cursor !== undefined && JSON.parse(cursor).task === task.id) break
-      if (got.done) throw new Error('the dry run passed the task in one call')
-    }
-    // the same total, but another thread than the pages counted
-    await appDelete(fx, fx.guest, rows[0])
-    await appPost(fx, fx.user, task)
-    expect(await countOf(fx.t, task.id)).toBe(20)
-    const totals = { differing: 0, unsettled: 0 }
-    for (;;) {
-      const got: RunAnswer = await fx.t.action(internal.internal.commentCountsBackfill.run, {
-        dry_run: true,
-        cursor,
-      })
-      totals.differing += got.differing
-      totals.unsettled += got.unsettled
-      if (got.done) break
-      cursor = got.cursor ?? undefined
-    }
-    expect(totals).toEqual({ differing: 0, unsettled: 0 })
-  })
-
-  it('records the call that failed with its cursor, after the counts it committed', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    // a step that reads past a lowered 192 KiB fails, as one over the 200
-    // comments of about 2 KiB each does
-    const fx = await setup(newT({ transactionLimits: { bytesRead: 192 * 1024 } }))
-    const small = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
-    const large = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
-    await plantComments(fx, 2, { task: small })
-    for (let i = 0; i < 8; i++)
-      await plantComments(fx, 25, { task: large, body: 'x'.repeat(2_000) })
-    await expect(
-      fx.t.action(internal.internal.commentCountsBackfill.run, { dry_run: false }),
-    ).rejects.toThrow()
-    expect(await stateOf(fx.t, small.id)).toEqual({ count: 2, counting: false })
-    const audit = await fx.t.run(async (ctx) =>
-      (await ctx.db.query('platform_audit_log').collect()).find(
-        (row) => row.action === 'comment_counts_backfill',
-      ),
-    )
-    const detail = audit?.detail as { counted: number; cursor: string; failed?: string }
-    expect(detail.counted).toBe(1)
-    expect(detail.failed).toBeDefined()
-    expect(JSON.parse(detail.cursor)).toMatchObject({
-      org: fx.org.id,
-      phase: 'tasks',
-      after: small.num,
-    })
-    expect(error).toHaveBeenCalled()
-  })
-
-  it('recounts a task a release before counts moved to Deleted items, so its restore counts it once', async () => {
-    const fx = await setup()
-    const rolled = await createTask(fx.t, fx, 'Moved under the release before')
-    const kept = await createTask(fx.t, fx, 'Moved under this release')
-    await plantComments(fx, 6, { task: rolled, counted: true })
-    await plantComments(fx, 4, { task: kept, counted: true })
-    for (const task of [rolled, kept]) await deleteTask(fx.t, fx, task.id)
-    await runSteps(fx.t)
-    expect(await countOf(fx.t, kept.id)).toBe(0)
-    // the release before moved the comments out without counting them out
-    await fx.t.run(async (ctx) => {
-      const row = await countRow(ctx, rolled.id)
-      if (row !== null) await ctx.db.patch(row._id, { count: 6 })
-    })
-    const run = (args: { dry_run: boolean; recount?: boolean }) =>
-      fx.t.action(internal.internal.commentCountsBackfill.run, args)
-    expect(await run({ dry_run: true })).toMatchObject({
-      held: 1,
-      held_rows: [{ issue_id: rolled.id, org_id: fx.org.id }],
-      drift: 0,
-    })
-    // a run leaves it; a recount clears the counts of both stored tasks
-    expect(await run({ dry_run: false })).toMatchObject({ held: 1, cleared: 0 })
-    expect(await countOf(fx.t, rolled.id)).toBe(6)
-    expect(await run({ dry_run: false, recount: true })).toMatchObject({ held: 1, cleared: 2 })
-    for (const task of [rolled, kept]) expect(await counter(fx.t, task.id)).toBeNull()
-    await as(fx.t, fx.user).mutation(api.deletedItems.restore, {
-      org_id: fx.org.id,
-      ids: [(await itemFor(fx.t, rolled.id)).id, (await itemFor(fx.t, kept.id)).id],
-    })
-    await runSteps(fx.t)
-    expect(await stateOf(fx.t, rolled.id)).toEqual({ count: 6, counting: false })
-    expect(await stateOf(fx.t, kept.id)).toEqual({ count: 4, counting: false })
-    expect(await run({ dry_run: true })).toMatchObject({
-      held: 0,
-      counted: 0,
-      differing: 0,
-      drift: 0,
-    })
-  })
-
-  it('deletes the count rows a rollback can leave that name no task of their organization', async () => {
-    const fx = await setup()
-    const stored = await createTask(fx.t, fx, 'In Deleted items')
-    await deleteTask(fx.t, fx, stored.id)
-    await runSteps(fx.t)
-    const foreign = await plantIssue(fx.t, {
-      org_id: fx.otherOrg.id,
-      project_id: fx.otherProject.id,
-    })
-    const orphan = uuid()
-    await fx.t.run(async (ctx) => {
-      for (const issue_id of [orphan, foreign.id])
-        await ctx.db.insert('task_comment_counts', {
-          org_id: fx.org.id,
-          issue_id,
-          count: 4,
-          revision: 0,
-        })
-    })
-    Object.assign(ROW_PAGE, { rows: 1 })
-    const dry = await fx.t.action(internal.internal.commentCountsBackfill.run, { dry_run: true })
-    expect(dry).toMatchObject({ drift: 2, dropped: 0 })
-    expect(dry.drift_rows.map((row) => [row.issue_id, row.where]).sort()).toEqual(
-      [
-        [orphan, 'orphan'],
-        [foreign.id, 'other_org'],
-      ].sort(),
-    )
-    const run = await fx.t.action(internal.internal.commentCountsBackfill.run, { dry_run: false })
-    expect(run.dropped).toBeGreaterThan(0)
-    expect(await counter(fx.t, orphan)).toBeNull()
-    // the other organization's task has a count of its own, whichever came first
-    expect(await counter(fx.t, foreign.id)).toMatchObject({ org_id: fx.otherOrg.id, count: 0 })
-    expect((await counter(fx.t, foreign.id))?.counted).toBeUndefined()
-    // the task in Deleted items keeps its count
-    expect(await stateOf(fx.t, stored.id)).toEqual({ count: 0, counting: false })
-  })
-})
-
-/* A QueryCtx over `tables` that keeps an index's order, _creationTime and
- * then the document id, and reads equality on any field, `gt` on
- * _creationTime and `take`, `collect`, `first` and `unique`. Convex can give
- * two count rows one _creationTime and convex-test never does. */
-function tablesCtx(tables: Record<string, Record<string, unknown>[]>): QueryCtx {
-  type Range = { eq: [string, unknown][]; gt?: number }
-  type RowBuilder = {
-    eq(field: string, value: unknown): RowBuilder
-    gt(field: string, value: number): RowBuilder
-    range: Range
-  }
-  const builder = (range: Range): RowBuilder => ({
-    eq: (field, value) => builder({ ...range, eq: [...range.eq, [field, value]] }),
-    gt: (_, value) => builder({ ...range, gt: value }),
-    range,
-  })
-  const query = (table: string) => ({
-    withIndex: (_index: string, build: (q: RowBuilder) => RowBuilder) => {
-      const { eq, gt } = build(builder({ eq: [] })).range
-      const rows = (tables[table] ?? [])
-        .filter(
-          (row) =>
-            eq.every(([field, value]) => row[field] === value) &&
-            (gt === undefined || (row._creationTime as number) > gt),
-        )
-        .sort(
-          (a, b) =>
-            (a._creationTime as number) - (b._creationTime as number) ||
-            String(a._id).localeCompare(String(b._id)),
-        )
-      return {
-        take: async (n: number) => rows.slice(0, n),
-        collect: async () => rows,
-        first: async () => rows[0] ?? null,
-        unique: async () => rows[0] ?? null,
-      }
-    },
-  })
-  return { db: { query } } as unknown as QueryCtx
-}
-
-describe('the drift check across a page boundary', () => {
-  it('checks every row that shares the time a page ends at', async () => {
-    Object.assign(ROW_PAGE, { rows: 1 })
-    const row = (n: number, issue_id: string) => ({
-      _id: `r${n}`,
-      _creationTime: 1_000,
-      org_id: 'org',
-      issue_id,
-      count: 0,
-      revision: 0,
-    })
-    const ctx = tablesCtx({
-      task_comment_counts: [row(1, 'live'), row(2, 'gone')],
-      issues: [{ _id: 'i1', _creationTime: 1, id: 'live', org_id: 'org' }],
-      deleted_rows: [],
-    })
-    const seen: { issue_id: string; where: string }[] = []
-    let after = COUNT_START
-    for (let pages = 0; pages < 5; pages++) {
-      const page = await rowsAfter(ctx, 'org', after)
-      seen.push(...page.rows)
-      after = page.through
-      if (page.done) break
-    }
-    expect(seen).toEqual([
-      { issue_id: 'live', where: 'live' },
-      { issue_id: 'gone', where: 'orphan' },
-    ])
   })
 })
 

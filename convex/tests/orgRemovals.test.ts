@@ -1744,12 +1744,6 @@ describe('the hourly sweep', () => {
     await legs(t, sweepRun(t))
     expect(await removalOf(t, f.org.id)).toMatchObject({ reason: 'service_ended' })
   })
-
-  it('stops a leg that an earlier release queued', async () => {
-    const { t } = await billed()
-    await t.mutation(internal.orgRemovals.sweep, { phase: 'subscriptions', cursor: 'old' })
-    expect(await legs(t, async () => {})).toBe(1)
-  })
 })
 
 describe('an organization that never completes checkout', () => {

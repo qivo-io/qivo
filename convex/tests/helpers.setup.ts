@@ -35,7 +35,7 @@ import { type RootAnswer, rootWorkspace, type Workspace } from '../lib/workspace
 import { type ActivityEntry, insertActivity } from '../model/activity'
 import { insertTask, type TaskWithText, withText } from '../model/descriptions'
 import { ERASE_TIMERS, noteRestore } from '../model/fileHolds'
-import { activeTaskCount } from '../model/labelCounts'
+import { labelCountRun, shownCount } from '../model/labelCounts'
 import { shownLabelColor } from '../model/labels'
 import { countersOf, countersRow, type OrgCounters } from '../model/orgs'
 import { shownAvatarColor } from '../model/people'
@@ -804,11 +804,8 @@ export async function plantProject(
   })
 }
 
-/* An issue row with its description row (model/descriptions.ts) and the
- * used_ids row of its id, as every task has once internal/descriptionsBackfill
- * and internal/usedIdsBackfill ran. Its task row holds no copy of the text;
- * copyTaskTexts gives it one. It is unscheduled and backlog-shaped unless
- * overridden. */
+/* An unscheduled backlog task with description and used_ids rows by default.
+ * The task row holds no copy of its text unless copyTaskTexts adds one. */
 export async function plantIssue(
   t: T,
   issue: { org_id: string; project_id: string } & Partial<WithoutSystemFields<Doc<'issues'>>>,
@@ -1072,6 +1069,7 @@ export async function expectDescriptions(t: T, orgId?: string): Promise<number> 
 export async function expectListCounts(t: T, orgId: string): Promise<number> {
   const found = await t.run(async (ctx) => {
     const out: { what: string; shown: number | null; rows: number | null }[] = []
+    const counting = (await labelCountRun(ctx, orgId)) !== null
     const labels = ctx.db.query('label_counts').withIndex('by_org', (q) => q.eq('org_id', orgId))
     for await (const row of labels) {
       const label = await ctx.db
@@ -1093,7 +1091,7 @@ export async function expectListCounts(t: T, orgId: string): Promise<number> {
           .unique()
         if (task !== null && task.archived_at === undefined) rows++
       }
-      out.push({ what: `label ${label.id}`, shown: await activeTaskCount(ctx, label), rows })
+      out.push({ what: `label ${label.id}`, shown: shownCount(row, label, counting), rows })
     }
     const teams = ctx.db.query('team_counts').withIndex('by_org', (q) => q.eq('org_id', orgId))
     for await (const row of teams) {
@@ -1427,7 +1425,7 @@ export function appLoadRows(snap: WholeTasks, gone: ReadonlySet<string> = new Se
 }
 
 /** One paused task the app marks in Team utilization, with its owner. */
-export type AppPausedRow = {
+type AppPausedRow = {
   owner_id: string
   issue_id: string
   project_id: string

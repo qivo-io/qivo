@@ -738,7 +738,6 @@ describe("a write's view part while several views read", () => {
         paused: 0,
       },
       any_task: { state: 'ok', value: true },
-      overdue: { state: 'ok', count: 0 },
     })
     await turn()
     expect(store.P.overviewRead().summary?.value).toMatchObject({ state: 'ok' })

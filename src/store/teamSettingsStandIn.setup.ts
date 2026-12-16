@@ -68,7 +68,7 @@ export type TeamSettingsWorkspace = Pick<
 >
 
 /** The reads the stand-in answers, by their function names. */
-export const TEAM_SETTINGS_READS = [
+const TEAM_SETTINGS_READS = [
   'teams:settingsPage',
   'teams:get',
   'teams:members',

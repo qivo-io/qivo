@@ -23,14 +23,11 @@ import { accessOf, OWN_READS, type OwnReads } from '../lib/access'
 
 /** A project as the app's stand-ins hold it: without Convex's system fields
  * and the server-only fields the app does not receive. */
-export type OracleProject = Omit<
-  Doc<'projects'>,
-  '_id' | '_creationTime' | 'name_key' | 'archive_state'
->
+type OracleProject = Omit<Doc<'projects'>, '_id' | '_creationTime' | 'name_key' | 'archive_state'>
 /** A grant as the stand-ins hold it, without its name key. */
-export type OracleGrant = Omit<Doc<'project_access'>, '_id' | '_creationTime' | 'name_key'>
+type OracleGrant = Omit<Doc<'project_access'>, '_id' | '_creationTime' | 'name_key'>
 /** A team grant as the stand-ins hold it, without its name key. */
-export type OracleTeamGrant = Omit<Doc<'project_team_access'>, '_id' | '_creationTime' | 'name_key'>
+type OracleTeamGrant = Omit<Doc<'project_team_access'>, '_id' | '_creationTime' | 'name_key'>
 
 /** The caller's projects with their grants and team grants. */
 export type OracleProjects = {

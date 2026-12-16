@@ -20,7 +20,6 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { Badge as UiBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PopoverContent, PopoverTrigger, Popover as ShadcnPopover } from '@/components/ui/popover'
 import { Progress as UiProgress } from '@/components/ui/progress'
@@ -87,27 +86,8 @@ const PausedMark = forwardRef<
 
 /* ---- Avatars ---------------------------------------------------------- */
 /** A person's portrait, or Unassigned's (rowElements.tsx draws it). */
-function Avatar({
-  id,
-  size = 28,
-  ring = false,
-}: {
-  id?: string | null
-  size?: AvatarSize
-  ring?: boolean
-}) {
-  return avatar(useStaticControls(), id, size, ring)
-}
-function AvatarStack({ ids, size = 28 }: { ids: string[]; size?: AvatarSize }) {
-  return (
-    <div className="[display:flex]">
-      {ids.map((id, i) => (
-        <div key={id} style={{ marginLeft: i ? -size * 0.3 : 0, zIndex: ids.length - i }}>
-          <Avatar id={id} size={size} ring />
-        </div>
-      ))}
-    </div>
-  )
+function Avatar({ id, size = 28 }: { id?: string | null; size?: AvatarSize }) {
+  return avatar(useStaticControls(), id, size)
 }
 
 /* ---- Issue meta glyphs ------------------------------------------------ */
@@ -190,40 +170,6 @@ function StatusDot({ status, size = 14 }: { status: string; size?: number }) {
 }
 
 /* ---- Small atoms ------------------------------------------------------ */
-function Chip({
-  children,
-  color,
-  tone = 'soft',
-  style,
-  className,
-}: {
-  children?: ReactNode
-  color?: string
-  tone?: 'soft' | 'solid'
-  style?: CSSProperties
-  className?: string
-}) {
-  const base =
-    tone === 'solid'
-      ? { background: color, color: '#fff', borderColor: 'transparent' }
-      : {
-          background: color ? `color-mix(in oklab, ${color} 10%, transparent)` : 'var(--surface-3)',
-          color: color || 'var(--text-1)',
-          borderColor: color ? `color-mix(in oklab, ${color} 20%, transparent)` : 'var(--border)',
-        }
-  return (
-    <UiBadge
-      variant="outline"
-      style={{ ...base, ...style }}
-      className={cn(
-        '[display:inline-flex] [align-items:center] [gap:5px] [height:20px] [padding:0_7px] [border-radius:var(--r-sm)] [font-size:var(--fs-xs)] [font-weight:600] [border:1px_solid] [white-space:nowrap]',
-        className,
-      )}
-    >
-      {children}
-    </UiBadge>
-  )
-}
 /* `--r-pill`, not `borderRadius: height`. Both draw the same fully-rounded bar,
    but the arithmetic version emitted whatever the caller's height happened to
    be — 4px and 5px and 6px radii that belong to no step of the scale. The
@@ -548,21 +494,18 @@ function UnreadDivider({ place = 'mark', note }: { place?: 'mark' | 'tail'; note
    Its body portal avoids clipping; outside clicks and first Escape dismiss
    only the menu, preserving a parent task modal and its draft.
    menuWidth is a minimum; the menu respects trigger width and available height.
-   An action row invokes onSelect without changing the selected value; trailing
-   content belongs only to the closed trigger. backLayer gives the menu a phone
-   Back entry; a pick closes the menu and applies at once, with no history
-   step (lib/useMobile useMenuBackLayer). A menu open as `disabled` turns on
-   closes, and a pick made then applies nothing. */
+   An action row invokes onSelect without changing the selected value.
+   backLayer gives the menu a phone Back entry; a pick closes the menu and
+   applies at once, with no history step (lib/useMobile useMenuBackLayer). A
+   menu open as `disabled` turns on closes, and a pick made then applies
+   nothing. */
 const ACTION_VALUE = '\0action' // no option id can collide with it
 function FieldSelect<T extends string>({
   value,
   options,
   onChange,
   action,
-  trailing,
-  placeholder = 'Select…',
   menuWidth = 200,
-  style,
   className,
   disabled = false,
   title,
@@ -575,10 +518,7 @@ function FieldSelect<T extends string>({
   options: { value: string; label: string; icon?: ReactNode }[]
   onChange: (value: T) => void
   action?: { label: string; icon?: ReactNode; onSelect: () => void }
-  trailing?: ReactNode
-  placeholder?: string
   menuWidth?: number
-  style?: CSSProperties
   className?: string
   disabled?: boolean
   title?: string
@@ -627,9 +567,8 @@ function FieldSelect<T extends string>({
           'h-control max-w-full gap-2 bg-surface-1 text-base text-text-1 has-[[data-slot=avatar]]:h-auto has-[[data-slot=avatar]]:min-h-[46px] has-[[data-slot=avatar]]:py-2',
           className,
         )}
-        style={style}
       >
-        <SelectValue placeholder={placeholder}>
+        <SelectValue placeholder="Select…">
           {chosen && (
             <>
               {chosen.icon}
@@ -637,9 +576,6 @@ function FieldSelect<T extends string>({
             </>
           )}
         </SelectValue>
-        {/* mr-auto hugs the glyph to the label: the trigger justifies its
-            children between its ends, and the chevron keeps the far one */}
-        {trailing && <span className="mr-auto flex items-center">{trailing}</span>}
       </SelectTrigger>
       <SelectContent
         ref={shown.content}
@@ -1307,7 +1243,6 @@ function DateCtl({
   value,
   onPick,
   onClear,
-  style,
   disabled = false,
   title,
   className,
@@ -1318,7 +1253,6 @@ function DateCtl({
   value?: string | null
   onPick: (iso: string) => void
   onClear?: () => void
-  style?: CSSProperties
   disabled?: boolean
   title?: string
   className?: string
@@ -1376,7 +1310,6 @@ function DateCtl({
             opener: e.currentTarget,
           })
         }}
-        style={style}
         variant="unstyled"
       >
         {face ?? (
@@ -1421,7 +1354,6 @@ function DateSelect({
   value,
   onChange,
   clearable = false,
-  style,
   disabled = false,
   title,
   className,
@@ -1429,7 +1361,6 @@ function DateSelect({
   value?: number | null
   onChange: (week: number | null) => void
   clearable?: boolean
-  style?: CSSProperties
   disabled?: boolean
   title?: string
   className?: string
@@ -1439,7 +1370,6 @@ function DateSelect({
   // (the new-issue modal and the drawer's Plan pickers both use it)
   return (
     <DateCtl
-      style={style}
       disabled={disabled}
       title={title}
       className={className}
@@ -1456,7 +1386,6 @@ function DateInput({
   value,
   onChange,
   clearable = true,
-  style,
   disabled = false,
   title,
   className,
@@ -1466,7 +1395,6 @@ function DateInput({
   value?: string | null
   onChange: (iso: string | null) => void
   clearable?: boolean
-  style?: CSSProperties
   disabled?: boolean
   title?: string
   className?: string
@@ -1476,7 +1404,6 @@ function DateInput({
 }) {
   return (
     <DateCtl
-      style={style}
       disabled={disabled}
       title={title}
       className={className}
@@ -1497,16 +1424,12 @@ function EmptyState({
   hint,
   actionLabel,
   onAction,
-  secondaryLabel,
-  onSecondary,
 }: {
   icon?: string
   title: ReactNode
   hint?: ReactNode
   actionLabel?: ReactNode
   onAction?: () => void
-  secondaryLabel?: ReactNode
-  onSecondary?: () => void
 }) {
   return (
     // where a task window gives focus once the last row it was opened from
@@ -1526,23 +1449,16 @@ function EmptyState({
           {hint}
         </div>
       )}
-      {(actionLabel || secondaryLabel) && (
+      {actionLabel && (
         <div className="[display:flex] [gap:8px] [margin-top:12px]">
-          {actionLabel && (
-            <Button
-              type="button"
-              onClick={onAction}
-              className="[background:var(--primary)] [border-color:var(--primary)] [color:#fff] [font-weight:600]"
-            >
-              <Icon name="plus" size={14} />
-              {actionLabel}
-            </Button>
-          )}
-          {secondaryLabel && (
-            <Button type="button" onClick={onSecondary}>
-              {secondaryLabel}
-            </Button>
-          )}
+          <Button
+            type="button"
+            onClick={onAction}
+            className="[background:var(--primary)] [border-color:var(--primary)] [color:#fff] [font-weight:600]"
+          >
+            <Icon name="plus" size={14} />
+            {actionLabel}
+          </Button>
         </div>
       )}
     </div>
@@ -1553,8 +1469,6 @@ export type { AvatarSize }
 export {
   AnchoredPop,
   Avatar,
-  AvatarStack,
-  Chip,
   DateInput,
   DateSelect,
   EmptyState,

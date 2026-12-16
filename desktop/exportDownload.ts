@@ -29,7 +29,7 @@ export const FALLBACK_NAME = 'qivo-export.zip'
  * route that is no archive, such as its 429 while other downloads of the
  * archive run or its 404, apart from a transfer that broke off, and
  * `refused` a link the shell would not download at all. */
-export type ExportDownloadAnswer =
+type ExportDownloadAnswer =
   | { state: 'completed'; file: string; bytes: number }
   | { state: 'failed'; leftover: string }
   | { state: 'cancelled' | 'interrupted' | 'failed' | 'busy' | 'refused' | 'declined' }
@@ -54,7 +54,7 @@ export type DownloadItemLike = {
 }
 
 /** The part of Electron's WebContents that starts a download. */
-export type DownloadContents = { downloadURL(url: string): void }
+type DownloadContents = { downloadURL(url: string): void }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 const SITE_SUFFIX = '.convex.site'

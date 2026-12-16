@@ -268,7 +268,7 @@ async function eachPage<P extends { next: Cursor }>(
 }
 
 /** One person's part of an organization's month (orgPeople). */
-export type PersonUsage = {
+type PersonUsage = {
   profile_id: string
   changes: number
   comments: number
@@ -278,7 +278,7 @@ export type PersonUsage = {
 }
 
 /** An organization's figures for a month, with who did what. */
-export type OrgUsage = { counts: UsageCounts; api_estimated: boolean; people: PersonUsage[] }
+type OrgUsage = { counts: UsageCounts; api_estimated: boolean; people: PersonUsage[] }
 
 /** Reads organization `org_id`'s figures for `month`, or null once it is
  * gone or being deleted. `now` ends a paid period still running. */
@@ -759,7 +759,7 @@ export const expire = internalMutation({
 
 /** One organization's month on the Usage page. `computed_at` is null for
  * the current month, which is computed for the request. */
-export type UsageRow = {
+type UsageRow = {
   org_id: string
   name: string
   counts: UsageCounts
@@ -928,7 +928,7 @@ export const monthTable = platformAction({
 
 /** One month of one organization on the Usage page, with whether its
  * counters may have missed part of it. */
-export type OrgMonth = StoredRow & { month: string; partial: boolean }
+type OrgMonth = StoredRow & { month: string; partial: boolean }
 
 /** One organization's stored months side by side with the current month,
  * oldest first. When the current month fails to load, the stored ones are

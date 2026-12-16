@@ -116,7 +116,7 @@ const TEAM_DELETE_GUARD_ROWS = 100
  * removal clears them in this order, so the fields that route work go
  * first when its budget runs out. */
 export const TASK_HOLDERS = ['assignee_id', 'reviewer_id', 'created_by', 'reporter_id'] as const
-export type TaskHolder = (typeof TASK_HOLDERS)[number]
+type TaskHolder = (typeof TASK_HOLDERS)[number]
 
 /** The tasks whose `holder` field names `profileId`, read through that
  * field's index. `open` keeps only unarchived tasks. Returns a new query on

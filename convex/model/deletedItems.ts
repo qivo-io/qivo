@@ -131,7 +131,7 @@ type JobState = Pick<Job, 'phase' | 'cursor' | 'tally' | 'alone' | 'purge_histor
 export type Via = NonNullable<Item['via']>
 
 /** A live document of one of the stored tables, tagged with its table. */
-export type LiveRow = { [T in StoredTable]: { table: T; doc: Doc<T> } }[StoredTable]
+type LiveRow = { [T in StoredTable]: { table: T; doc: Doc<T> } }[StoredTable]
 
 /** A stored document of `T`, as deleted_rows keeps it: the live document
  * without its system fields. */
@@ -168,7 +168,7 @@ export const namesProfile = (item: Stamp, id: string | undefined, me: Doc<'profi
  * stored task or as a task in issues under one of that item's absent
  * projects (while a project item moves or restores). `task` is its row
  * there, for the reference predicate. Otherwise gone. */
-export type TaskWhere =
+type TaskWhere =
   | { where: 'live'; issue: Doc<'issues'>; project: Doc<'projects'> }
   | { where: 'trash'; item: Item; task: Stored<'issues'> }
   | { where: 'gone' }
@@ -288,7 +288,7 @@ const READS = new Set<string | symbol>([
 /** How a metered database counts its reads. `range` runs once for each
  * index range a read takes, and `doc`, when given, for each document a read
  * returns. */
-export type Meter = { range: () => void; doc?: (doc: unknown) => void }
+type Meter = { range: () => void; doc?: (doc: unknown) => void }
 
 /** What reads cost, in index ranges and the bytes of the documents they
  * return. */
@@ -481,7 +481,7 @@ async function discard(
  * an attachment's file; that is logged with the item id and returns false.
  * `txn` collects a comment's count (deleteLive), and `task` is as for
  * deleteLive. */
-export async function storeRow(
+async function storeRow(
   ctx: MutationCtx,
   item: Pick<Item, 'id' | 'org_id'>,
   live: LiveRow,
@@ -576,7 +576,7 @@ async function holdsRows(ctx: QueryCtx, relations: Relation[], ownerId: string):
  * for one item in a restore or a step, where nothing the restore writes
  * changes them before its reveal, or for every item one person's list read
  * looks at (sightOf). Entries that depend on the item are keyed by its id. */
-export type Memo = {
+type Memo = {
   /** Whether a restore check also looks for a live row holding the item's
    * uuids or keys (the 'conflict' block). A list read leaves that to the
    * restore, which the reservations should make pass anyway. */
@@ -1318,7 +1318,7 @@ export const REVEAL_RANGES_PER_PROJECT = 16
  * project the item goes back to. conflict: a live
  * row holds a uuid or key the item needs, which the reservations
  * (lib/db.ts insertUnique, model/projects.ts keyHolder) should prevent. */
-export type RestoreBlock =
+type RestoreBlock =
   | Exclude<Item['state'], 'ready'>
   | 'read_only'
   | 'project_deleted'
@@ -1507,8 +1507,7 @@ export const LEGACY_READ = { max: 100 }
  * document names `grantee`. Past LEGACY_READ.max such rows none of them
  * count, so the item shows to fewer people, never to more. A restore sets
  * their grantee before it checks the people its tasks keep (restoreRows,
- * keepsHolder), but checks the restorer before that, and
- * internal/storedGrantees backfill sets it on every item. */
+ * keepsHolder), but checks the restorer before that. */
 async function storedFor(s: Scope, table: GrantTable, grantee: string) {
   const named = await s.ctx.db
     .query('deleted_rows')
@@ -3591,7 +3590,7 @@ export async function recoverJobs(ctx: MutationCtx): Promise<void> {
 
 /** One page of an expiry run: where it starts (none for the first) and
  * the run's start, epoch milliseconds, which every page reads up to. */
-export type ExpiryPage = { cursor?: string; now: number }
+type ExpiryPage = { cursor?: string; now: number }
 
 /** Starts purging the ready items whose time was over at `page.now`, one
  * page of at most EXPIRY.batch of them. It also runs while an organization
@@ -3640,7 +3639,7 @@ async function beginPurge(ctx: MutationCtx, item: Item, budget?: Budget): Promis
 
 /** What one Delete now answers per item (deletedItems.purge). A purged item
  * left the list; its steps finish deleting it. */
-export type PurgeResult = {
+type PurgeResult = {
   purged: string[]
   refused: { id: string; reason: 'moving' | 'restoring' }[]
 }

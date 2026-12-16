@@ -236,7 +236,10 @@ async function dragBar(id: string, weeks: number) {
     new PointerEvent(type, { bubbles: true, cancelable: true, clientX, pointerId: 1 })
   await act(async () => bar.dispatchEvent(pointer('pointerdown', 100)))
   await act(async () => bar.dispatchEvent(pointer('pointermove', 100 + weeks * weekW)))
-  await act(async () => bar.dispatchEvent(pointer('pointerup', 100 + weeks * weekW)))
+  await act(async () => {
+    bar.dispatchEvent(pointer('pointerup', 100 + weeks * weekW))
+    bar.dispatchEvent(pointer('pointerout', 100 + weeks * weekW))
+  })
 }
 
 /** The dates of every Roadmap change of task `uuid` sent since the
@@ -801,20 +804,24 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     const board = await loadBoard(network, plan, { scope: 'plan' })
     board.P.roadmapContext(true, false)
     await renderRoadmap(board)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const counts = [9, 10]
+    network.mutation.mockImplementation((ref) => {
+      if (getFunctionName(ref) !== 'roadmap:change') return Promise.resolve(null)
+      const count = counts.shift()
+      return count === undefined ? new Promise(() => {}) : Promise.resolve({ count })
+    })
     const undo = () => document.querySelector('[data-roadmap-undo]')
     expect(undo()?.textContent).toBe('Undo')
-    network.mutation.mockResolvedValueOnce({ count: 9 })
     await dragBar('QN-1', 1)
     expect(undo()?.textContent).toMatch(/^Undo\s*9$/)
-    network.mutation.mockResolvedValueOnce({ count: 10 })
     await dragBar('QN-2', 1)
     expect(undo()?.textContent).toMatch(/^Undo\s*9\+$/)
     expect(undo()?.getAttribute('aria-label')).toBe('Undo, 10 steps')
+    expect(undo()?.matches(':disabled')).toBe(false)
 
-    network.mutation.mockReturnValueOnce(new Promise(() => {}))
     await dragBar('QN-1', -1)
     expect(undo()?.matches(':disabled')).toBe(true)
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     await act(async () => {
       undo()?.dispatchEvent(
         new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }),

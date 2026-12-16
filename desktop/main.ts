@@ -412,7 +412,7 @@ function installIPC(): void {
     if (!isAuthorizedRenderer(event)) throw new Error('unauthorized')
     if (settingsError) initializeSettings()
     if (settingsError) throw settingsError
-    if (!settingsStore) throw settingsError || new Error('Desktop settings are unavailable.')
+    if (!settingsStore) throw new Error('Desktop settings are unavailable.')
     const previous = desktopSettings
     desktopSettings = settingsStore.update(value)
     settingsError = null

@@ -230,7 +230,7 @@ export type DescriptionHistory = {
     the save because someone changed the text first. The draft then stays,
     and the text the server keeps becomes its baseline once it shows, so a
     second Save deliberately replaces it. */
-export type DraftKeep = {
+type DraftKeep = {
   seen: string
   keepDraft: (shown: unknown) => boolean
   /** For any other refusal or failure: the draft stays unsaved against
@@ -245,7 +245,7 @@ export type DraftKeep = {
     commit (composer); `onClose` lets edit-in-place close on Esc/Discard and
     after a saved commit. `task` is the uuid of the task the comment goes
     to, where the editor names none (`issueKey` null), as the composer. */
-export type CommentMode = {
+type CommentMode = {
   onCommit: (text: string, keep: DraftKeep) => Promise<boolean>
   onClose?: () => void
   reset?: boolean
@@ -1958,8 +1958,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 /** Outer guard: a stored text longer than the parse cap (lib/md.ts
     MAX_PARSE, TEXT_MAX) renders read-only, because the parser's literal
     fallback must never round-trip through a commit, which would escape all
-    of its Markdown. New writes cannot pass TEXT_MAX; a text saved before the
-    cap is shortened over REST or MCP (internal/overCapRows.ts reports it). */
+    of its Markdown. New writes cannot pass TEXT_MAX. Longer text saved
+    before the cap can be shortened over REST or MCP. */
 const DescEditor = forwardRef<DescEditorHandle, DescEditorProps>(function DescEditor(props, ref) {
   if (props.value.length > MAX_PARSE) {
     const onClose = props.comment?.onClose

@@ -95,14 +95,14 @@ const BAN_NEVER_EXPIRES = '9999-12-31T00:00:00.000Z'
 
 /* ------------------------------------------------------------- auth columns */
 
-export type AuthColumns = { last_sign_in_at: string | null; banned_until: string | null }
+type AuthColumns = { last_sign_in_at: string | null; banned_until: string | null }
 
 const NO_AUTH_COLUMNS: AuthColumns = { last_sign_in_at: null, banned_until: null }
 
 /* The two approximated auth.users columns for one Better Auth login. The
  * catch is the LEFT JOIN's null arm. A vanished or unreadable user row means
  * no auth columns, never a failed console view. */
-export async function authColumnsFor(ctx: QueryCtx, authUserId: string): Promise<AuthColumns> {
+async function authColumnsFor(ctx: QueryCtx, authUserId: string): Promise<AuthColumns> {
   try {
     const user = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
       model: 'user',
@@ -207,7 +207,7 @@ export const methodsPage = internalQuery({
  * it. */
 type OwnLogin = { own_login: boolean }
 
-export type AdminUserRow = OwnLogin & {
+type AdminUserRow = OwnLogin & {
   profile_id: string
   name: string
   email: string | null
@@ -387,7 +387,7 @@ export const orphanLogins = internalQuery({
  * address is unconfirmed, password sign-in refuses it, but a Google or
  * Microsoft sign-in still gets a session, which reaches "Confirm your email
  * address". */
-export type AdminLoginRow = OrphanLogin & AuthColumns & OwnLogin & { sign_in_methods: string[] }
+type AdminLoginRow = OrphanLogin & AuthColumns & OwnLogin & { sign_in_methods: string[] }
 
 export type AdminLoginPage = { rows: AdminLoginRow[]; next: string | null }
 
@@ -436,7 +436,7 @@ export const orphanLoginPage = platformAction({
 
 /* ---------------------------------------------------------------- orgDetail */
 
-export type AdminMemberRow = OwnLogin & {
+type AdminMemberRow = OwnLogin & {
   profile_id: string
   name: string
   email: string | null
@@ -455,7 +455,7 @@ export type AdminMemberRow = OwnLogin & {
 
 type Invite = AdminMemberRow['invite']
 
-export type AdminOrgDetail = {
+type AdminOrgDetail = {
   org: { id: string; name: string; created_at: string }
   billing: { plan: string; seats: number; renewal_date: string | null } | null
   members: AdminMemberRow[]

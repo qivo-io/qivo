@@ -9,10 +9,10 @@ import type { McpListRow, RestIssueJson } from '../lib/core'
 import { type T, TODAY } from './helpers.setup'
 
 /** A page as both surfaces answer it. */
-export type Page<Row> = { next_cursor: string | null; tasks: Row[] }
+type Page<Row> = { next_cursor: string | null; tasks: Row[] }
 
 /** The arguments of REST GET /v1/tasks, the day TODAY unless given. */
-export type RestArgs = Omit<FunctionArgs<typeof internal.machine.rest.listIssues>, 'today'> & {
+type RestArgs = Omit<FunctionArgs<typeof internal.machine.rest.listIssues>, 'today'> & {
   today?: string
 }
 
@@ -32,7 +32,7 @@ export const mcpPage = async (t: T, args: McpArgs): Promise<Page<McpListRow>> =>
 /** Every page of a list from the first, the rows in the order they came,
  * the pages' sizes and their cursors. Fails a list that pages more than
  * `most` times, so a list that never ends cannot hang a test. */
-export async function everyPage<Row>(
+async function everyPage<Row>(
   page: (cursor: string | undefined) => Promise<Page<Row>>,
   most = 1000,
 ): Promise<{ rows: Row[]; sizes: number[]; cursors: string[] }> {

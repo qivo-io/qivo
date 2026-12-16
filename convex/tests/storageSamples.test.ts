@@ -37,9 +37,8 @@
  *      last day start billingSync:finalizeDue, the step's read counted in
  *      the run; nothing on the demo or with billing off.
  *
- * Totals are written only through their writers: the app's attach for a
- * small file, startOrgTotals, addToProject and addToOrg for the rest, and
- * the backfill's own recount steps for totals that are not complete. */
+ * The recount fixture writes the totals row directly to simulate
+ * incomplete counts and changes to the revision between samples. */
 
 import { getDocumentSize } from 'convex/values'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -47,7 +46,6 @@ import { api, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
 import { attach as attachFn, removeAttachment as removeFn } from '../files'
-import { COUNT_PAGE } from '../internal/storageTotalsBackfill'
 import { addCalendarMonths } from '../lib/billingAccess'
 import { deleteOrgDeep } from '../model/cascade'
 import { wipeWorkStep } from '../model/orgDeletion'
@@ -79,7 +77,6 @@ import { plantTicket } from './uploadTickets.setup'
 
 const DEFAULT_PAGE = { ...SAMPLE_PAGE }
 const DEFAULT_EXPIRY = { ...SAMPLE_EXPIRY }
-const DEFAULT_COUNT_PAGE = { ...COUNT_PAGE }
 
 /** The day the cases start on, and its first tick at 00:20 UTC. */
 const TODAY = '2026-11-06'
@@ -94,7 +91,6 @@ beforeEach(() => {
 afterEach(() => {
   Object.assign(SAMPLE_PAGE, DEFAULT_PAGE)
   Object.assign(SAMPLE_EXPIRY, DEFAULT_EXPIRY)
-  Object.assign(COUNT_PAGE, DEFAULT_COUNT_PAGE)
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
@@ -175,21 +171,40 @@ async function attach(t: T, f: OrgFixture, bytes: number): Promise<void> {
   if (!('attachment' in out)) throw new Error(`the attach was refused: ${out.refused.message}`)
 }
 
-/** Takes a recount of organization `orgId`'s totals one backfill step at a
- * time (internal/storageTotalsBackfill step), as an operator's
- * `"recount": true` run does: `steps` steps, or until it ends. Answers
- * whether it ended. */
-async function recount(t: T, orgId: string, steps = Number.POSITIVE_INFINITY) {
+/** Replaces organization `orgId`'s totals with a fresh recount row directly
+ * via t.run. When `steps === 1`, leaves the row in-progress (`counting` set)
+ * and answers false; otherwise completes it with `revision` (default 1) and
+ * answers true. */
+async function recount(t: T, orgId: string, steps = Number.POSITIVE_INFINITY, revision = 1) {
   const run = uuid()
-  for (let n = 0; n < steps; n++) {
-    const out = await t.mutation(internal.internal.storageTotalsBackfill.step, {
+  return await t.run(async (ctx) => {
+    const existing = await orgTotalsRow(ctx, orgId)
+    if (existing !== null) await ctx.db.delete(existing._id)
+    if (steps === 1) {
+      await ctx.db.insert('storage_org_totals', {
+        org_id: orgId,
+        bytes: 0,
+        files: 0,
+        revision,
+        run,
+        counting: { through: 0 },
+      })
+      return false
+    }
+    const files = await ctx.db
+      .query('issue_attachments')
+      .withIndex('by_org', (q) => q.eq('org_id', orgId))
+      .collect()
+    const bytes = files.reduce((sum, f) => sum + f.size_bytes, 0)
+    await ctx.db.insert('storage_org_totals', {
       org_id: orgId,
-      recount: true,
+      bytes,
+      files: files.length,
+      revision,
       run,
     })
-    if (out !== null) return true
-  }
-  return false
+    return true
+  })
 }
 
 /** Marks organization `orgId`'s deletion begun at its first phase, as
@@ -580,9 +595,6 @@ describe("the run's counters", () => {
   })
 
   it("adds none of a recount's steps when the recount ends above the previous sample's revision", async () => {
-    // one task a recount step, so the recount ends above the three
-    // attaches' revision
-    COUNT_PAGE.tasks = 1
     const t = newT()
     const f = await withOrg(t)
     await t.run((ctx) => startOrgTotals(ctx, f.org.id))
@@ -591,9 +603,12 @@ describe("the run's counters", () => {
     await runDay(t)
     const before = await t.run((ctx) => orgTotalsRow(ctx, f.org.id))
 
-    // later that day the recount, and two writes to the other organization
+    // later that day the recount, ending at a higher revision than before,
+    // and two writes to the other organization
     vi.setSystemTime(AT + 12 * 60 * 60_000)
-    expect(await recount(t, f.org.id)).toBe(true)
+    expect(await recount(t, f.org.id, Number.POSITIVE_INFINITY, (before?.revision ?? 0) + 5)).toBe(
+      true,
+    )
     await t.run(async (ctx) => {
       await store(ctx, growing, 1)
       await store(ctx, growing, 1)

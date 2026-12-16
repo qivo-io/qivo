@@ -38,7 +38,7 @@ export function PageTitle({
 }
 
 /* A field's name, 13px regular, 8px above its control. */
-export function FieldLabel({ children }: { children: React.ReactNode }) {
+function FieldLabel({ children }: { children: React.ReactNode }) {
   return <div className="mb-2 text-sm font-normal text-text-1">{children}</div>
 }
 
@@ -73,20 +73,17 @@ export function SettingsField({
 /* A section of a page: an outlined box the panel shows through, its name on
    the border in the same 13px regular a field label uses, an optional one-line
    description under the name. Sections stack 24px apart (settings-layout.css).
-   `tone="danger"` paints the border and the name in the danger colour: the
-   box that holds what cannot be undone. A phone page that IS one section (its
-   name is the page title) passes no `title` and renders its content bare. */
+   A phone page that IS one section (its name is the page title) passes no
+   `title` and renders its content bare. */
 export function SettingsSection({
   title,
   description,
-  tone,
   className,
   children,
   ...rest
 }: {
   title?: React.ReactNode
   description?: React.ReactNode
-  tone?: 'danger'
   className?: string
   children: React.ReactNode
 } & Probe) {
@@ -101,21 +98,15 @@ export function SettingsSection({
       </section>
     )
   }
-  const danger = tone === 'danger'
   return (
     <fieldset
       className={cn(
-        'settings-section min-w-0 max-w-[640px] rounded-md border p-5 pt-4',
-        danger
-          ? '[border-color:color-mix(in_oklab,var(--danger)_45%,transparent)]'
-          : 'border-border',
+        'settings-section min-w-0 max-w-[640px] rounded-md border border-border p-5 pt-4',
         className,
       )}
       {...rest}
     >
-      <legend className={cn('px-1 text-sm font-normal', danger ? 'text-danger' : 'text-text-1')}>
-        {title}
-      </legend>
+      <legend className="px-1 text-sm font-normal text-text-1">{title}</legend>
       {description && <p className="mb-4 text-sm text-text-2">{description}</p>}
       <div className="[&>:last-child]:mb-0">{children}</div>
     </fieldset>

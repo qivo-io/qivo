@@ -15,11 +15,9 @@
      the health table OVERVIEW_BATCH rows at first and as many more each
      time, Needs attention NEEDS_FIRST and NEEDS_STEP, and each group of
      Your work WORK_FIRST and WORK_STEP, apart from the other groups. Each
-     asks only while the page asks for it (`watchTable`, `watchNeeds`,
-     `watchWork`), apart from the scope's reads, so a new sort, search,
-     kind or Load more asks that read alone. A new sort, search or kind
-     starts again at the first rows. A new scope forgets them and asks
-     none until the page registers its own, so no read asks the new scope
+     reads only while the page asks for it. Changing the Needs attention
+     kind or loading more affects that read alone. A new kind starts at
+     the first rows. A new scope forgets the rows, so no read asks it
      with the old scope's arguments.
    - While an answer for new arguments is on its way, the last answer
      shown for the same scope and clock stays as `kept`, as the store's
@@ -39,12 +37,7 @@
      work. */
 
 import type { Value } from 'convex/values'
-import type {
-  HealthAnswer,
-  HealthSort,
-  OverviewScope,
-  SummaryAnswer,
-} from '../../convex/lib/overview'
+import type { HealthAnswer, OverviewScope, SummaryAnswer } from '../../convex/lib/overview'
 import type { NeedsAnswer, NeedsFilter } from '../../convex/lib/overviewNeeds'
 import type { WorkAnswer } from '../../convex/lib/overviewWork'
 import { WORK_GROUPS, type WorkGroup } from '../../convex/lib/workGroups'
@@ -57,8 +50,8 @@ export const OVERVIEW_WEEKS = 53
 
 /** The Needs attention list's first rows and its Load more step
     (convex/lib/overviewNeeds.ts NEEDS). */
-export const NEEDS_FIRST = 20
-export const NEEDS_STEP = 20
+const NEEDS_FIRST = 20
+const NEEDS_STEP = 20
 
 /** A group of Your work's first rows and its Load more step
     (convex/lib/overviewWork.ts WORK). */
@@ -75,21 +68,8 @@ export type OverviewPage = 'status' | 'mine'
 /** The Needs attention list the page asks for: the kind it shows. */
 export type NeedsAsk = { kind: NeedsFilter }
 
-/** The health table the page asks for: the column it sorts by, the
-    direction, the search, trimmed, '' for none, and whether it leaves out
-    the rows with nothing left (`openOnly`). */
-export type HealthTable = {
-  sort: HealthSort
-  dir: 'asc' | 'desc'
-  search: string
-  openOnly?: boolean
-}
-
-/** One health read's table, with how many rows it asks for. */
-export type HealthAsk = HealthTable & { limit: number }
-
 /** How many rows of each group Your work asks for. */
-export type WorkLimits = Record<WorkGroup, number>
+type WorkLimits = Record<WorkGroup, number>
 
 /** The client's day and weeks the queries are judged by
     (convex/lib/viewLoads.ts clockOf). */
@@ -119,52 +99,10 @@ const clockArgs = (c: OverviewClock): Record<string, Value> => ({
 
 const firstWork = (): WorkLimits => ({ progress: WORK_FIRST, review: WORK_FIRST, next: WORK_FIRST })
 
-/**
- * The arguments of `query` for `base`, in a fixed key order: the summary
- * takes the day; the health table every clock field and `table`'s column,
- * direction, search (left out when blank), limit and open_only where set;
- * Needs attention every clock field, `needs`' kind and limit; Your work
- * every clock field and each group's limit.
- */
-export function overviewArgs(
-  query: OverviewQuery,
-  base: OverviewBase,
-  table: HealthAsk | null = null,
-  needs: (NeedsAsk & { limit: number }) | null = null,
-  work: WorkLimits | null = null,
-): Record<string, Value> {
-  const scope = scopeArgs(base.scope)
-  switch (query) {
-    case 'summary':
-      return { scope, day: base.clock.day }
-    case 'needs': {
-      const n = needs ?? { kind: 'all', limit: NEEDS_FIRST }
-      const at = base.scope.kind === 'project' ? base.scope : { org_id: '', project_id: '' }
-      return {
-        scope: { org_id: at.org_id, project_id: at.project_id },
-        ...clockArgs(base.clock),
-        kind: n.kind,
-        limit: n.limit,
-      }
-    }
-    case 'work': {
-      const w = work ?? firstWork()
-      return { ...clockArgs(base.clock), progress: w.progress, review: w.review, next: w.next }
-    }
-    case 'health': {
-      const t = table ?? { sort: 'late', dir: 'desc', search: '', limit: OVERVIEW_BATCH }
-      return {
-        scope,
-        ...clockArgs(base.clock),
-        sort: t.sort,
-        dir: t.dir,
-        ...(t.search === '' ? {} : { search: t.search }),
-        limit: t.limit,
-        ...(t.openOnly ? { open_only: true } : {}),
-      }
-    }
-  }
-}
+const summaryArgs = (base: OverviewBase) => ({
+  scope: scopeArgs(base.scope),
+  day: base.clock.day,
+})
 
 /** The key of one Overview, which the page registers with the store
     (P.watchOverview): its scope and its clock, JSON in a fixed order. */
@@ -179,7 +117,7 @@ export function baseOfKey(key: string): OverviewBase {
 
 /** What one read holds, as the store's view reads answer it
     (store/planner.ts viewRead). */
-export type HeldRead = {
+type HeldRead = {
   /** the arguments' key its result answers, null for none */
   key: string | null
   value?: unknown
@@ -235,7 +173,7 @@ type LimitedView<Ask, Answer, More, Lim = number> = {
       arguments asked now, arrived on this connection */
   current: boolean
   /** whether the answer shown answers other arguments than those asked
-      now: a sort, a search, a kind or a Load more on its way */
+      now: a different kind or a Load more on its way */
   kept: boolean
   /** Load more: `ready` to press, `loading` while its rows load, none */
   more: More
@@ -248,13 +186,7 @@ type LimitedView<Ask, Answer, More, Lim = number> = {
 
 type MoreState = 'ready' | 'loading' | null
 
-/** What the health table shows; `table` is the arguments its answer
-    answers. */
-export type HealthView =
-  | (Omit<NonNullable<LimitedView<HealthAsk, HealthAnswer, MoreState>>, 'ask'> & {
-      table: HealthAsk
-    })
-  | null
+export type HealthView = LimitedView<true, HealthAnswer, MoreState>
 
 /** What the Needs attention list shows. */
 export type NeedsView = LimitedView<NeedsAsk & { limit: number }, NeedsAnswer, MoreState>
@@ -280,10 +212,6 @@ const WORK_SLOT = 'overview:work'
 /** An answer of first rows: its rows, how many there are and the most one
     answer holds. */
 type Limited = { state: string; rows?: readonly unknown[]; total?: number; most?: number }
-
-/* Whether two health tables ask the same. */
-const sameTable = (a: HealthTable, b: HealthTable) =>
-  a.sort === b.sort && a.dir === b.dir && a.search === b.search && !a.openOnly === !b.openOnly
 
 /** Creates the Overview's reads over `transport`. */
 export function createOverviewReads(transport: OverviewTransport) {
@@ -441,7 +369,7 @@ export function createOverviewReads(transport: OverviewTransport) {
             }
       // waiting: the last answer shown for this scope and clock, which
       // offers Load more only where it answers what is asked now, so a press
-      // never raises the rows of another sort, search or kind on its way
+      // never raises the rows of another kind on its way
       if (before === null) return null
       const exact = sameAsk && o.sameLimit(before.limit, limit)
       return {
@@ -494,8 +422,8 @@ export function createOverviewReads(transport: OverviewTransport) {
         watch()
       },
       /** Forgets what the page asked, as for a new scope. */
-      forget() {
-        ask = null
+      forget(next: Ask | null = null) {
+        ask = next
         limit = o.first()
         failedMore = null
       },
@@ -520,14 +448,21 @@ export function createOverviewReads(transport: OverviewTransport) {
       : null
   }
 
-  const health = limitedRead<HealthTable, HealthAnswer, number, MoreState, HealthAsk>({
+  const health = limitedRead<true, HealthAnswer, number, MoreState, true>({
     slot: HEALTH_SLOT,
     query: 'health',
     first: () => OVERVIEW_BATCH,
-    same: sameTable,
+    same: () => true,
     sameLimit: (a, b) => a === b,
-    args: (at, table, limit) => overviewArgs('health', at, { ...table, limit }),
-    asked: (table, limit) => ({ ...table, limit }),
+    args: (at, _ask, limit) => ({
+      scope: { kind: 'mine' },
+      ...clockArgs(at.clock),
+      sort: 'late',
+      dir: 'desc',
+      limit,
+      open_only: true,
+    }),
+    asked: () => true,
     grew: (a, b) => a < b,
     join: Math.max,
     more: (value, _answered, pressed, failed) =>
@@ -542,7 +477,15 @@ export function createOverviewReads(transport: OverviewTransport) {
       first: () => NEEDS_FIRST,
       same: (a, b) => a.kind === b.kind,
       sameLimit: (a, b) => a === b,
-      args: (at, ask, limit) => overviewArgs('needs', at, null, { ...ask, limit }),
+      args: (at, ask, limit) => {
+        if (at.scope.kind !== 'project') throw new Error('Needs attention requires a project')
+        return {
+          scope: { org_id: at.scope.org_id, project_id: at.scope.project_id },
+          ...clockArgs(at.clock),
+          kind: ask.kind,
+          limit,
+        }
+      },
       asked: (ask, limit) => ({ ...ask, limit }),
       grew: (a, b) => a < b,
       join: Math.max,
@@ -559,7 +502,7 @@ export function createOverviewReads(transport: OverviewTransport) {
     first: firstWork,
     same: () => true,
     sameLimit: (a, b) => WORK_GROUPS.every((g) => a[g] === b[g]),
-    args: (at, _ask, limit) => overviewArgs('work', at, null, null, limit),
+    args: (at, _ask, limit) => ({ ...clockArgs(at.clock), ...limit }),
     asked: () => true,
     grew: (a, b) => WORK_GROUPS.some((g) => a[g] < b[g]),
     join: (a, b) => ({
@@ -582,14 +525,6 @@ export function createOverviewReads(transport: OverviewTransport) {
     },
     none: noWorkMore,
   })
-
-  /** What the health table shows (HealthView). */
-  function healthView(): HealthView {
-    const v = health.view()
-    if (v === null) return null
-    const { ask, ...rest } = v
-    return { ...rest, table: ask }
-  }
 
   /** Takes every read's news in, until nothing more changes. */
   function settle() {
@@ -615,7 +550,7 @@ export function createOverviewReads(transport: OverviewTransport) {
     transport.watch(
       SUMMARY_SLOT,
       'summary',
-      asking && base ? JSON.stringify(overviewArgs('summary', base)) : null,
+      asking && base ? JSON.stringify(summaryArgs(base)) : null,
       attempt,
       false,
     )
@@ -628,7 +563,7 @@ export function createOverviewReads(transport: OverviewTransport) {
   function summaryView(): FigureView<SummaryAnswer> {
     if (!base) return null
     const held = transport.read(SUMMARY_SLOT)
-    if (held.key === null || held.key !== JSON.stringify(overviewArgs('summary', base))) return null
+    if (held.key === null || held.key !== JSON.stringify(summaryArgs(base))) return null
     if (held.error !== undefined) return { error: held.error, current: held.current }
     if (held.value === undefined) return null
     return { value: held.value as SummaryAnswer, current: held.current }
@@ -652,10 +587,8 @@ export function createOverviewReads(transport: OverviewTransport) {
         or the tab is hidden, which stops every read and keeps what they
         held. `by` names the mounted page: one that leaves after the next
         one asked stops nothing. A new `tries` (the page's Try again) asks
-        the summary afresh. A new scope or page forgets the health table,
-        the Needs attention list and Your work, so their reads ask nothing
-        until the page registers the new scope's (watchTable, watchNeeds,
-        watchWork). `as` says which page asks (OverviewPage). */
+        the summary afresh. My view asks for its projects with its summary.
+        A new scope or page resets all list limits. */
     watch(next: OverviewBase | null, by: number, tries: number, as: OverviewPage = 'status') {
       if (next === null && by !== owner) return
       owner = by
@@ -676,7 +609,7 @@ export function createOverviewReads(transport: OverviewTransport) {
         as !== page ||
         JSON.stringify(scopeArgs(base.scope)) !== JSON.stringify(scopeArgs(next.scope))
       ) {
-        health.forget()
+        health.forget(as === 'mine' ? true : null)
         needs.forget()
         work.forget()
       }
@@ -687,14 +620,6 @@ export function createOverviewReads(transport: OverviewTransport) {
       page = as
       watchAll()
       settle()
-    },
-    /** Asks for the health table `next` (null for none, as for a project's
-        page), for the page `by` names: a page that is not the one
-        asking changes nothing. A new sort or search starts again at the
-        first rows. */
-    watchTable(next: HealthTable | null, by: number) {
-      if (by !== owner) return
-      if (health.set(next)) settle()
     },
     /** Load more on the health table: OVERVIEW_BATCH more rows, at most
         the answer's `most`. */
@@ -711,7 +636,7 @@ export function createOverviewReads(transport: OverviewTransport) {
       settle()
     },
     /** Asks for the Needs attention list's kind `next` (null for none), for
-        the page `by` names, as watchTable takes a table. */
+        the page `by` names. */
     watchNeeds(next: NeedsAsk | null, by: number) {
       if (by !== owner) return
       if (needs.set(next)) settle()
@@ -759,7 +684,7 @@ export function createOverviewReads(transport: OverviewTransport) {
       return {
         key: baseKey,
         summary: summaryView(),
-        health: healthView(),
+        health: health.view(),
         needs: needs.view(),
         work: work.view(),
       }
@@ -779,5 +704,3 @@ export function createOverviewReads(transport: OverviewTransport) {
     clear,
   }
 }
-
-export type OverviewReads = ReturnType<typeof createOverviewReads>

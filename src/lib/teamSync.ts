@@ -71,7 +71,7 @@ export type SyncIssue = Pick<
   | 'statusAt'
   | 'createdAt'
 >
-export type SyncStatus = IssueVM['status']
+type SyncStatus = IssueVM['status']
 export type SyncUser = Pick<UserVM, 'id' | 'name' | 'isAgent'>
 
 /** One person the meeting walks, as the agenda names them
@@ -91,7 +91,7 @@ export type SyncPerson = {
 }
 
 /** The board banner's verdict: Behind plan (`behind`), Late (`late`), or nothing. */
-export type Verdict = 'behind' | 'late' | null
+type Verdict = 'behind' | 'late' | null
 
 /** A row's verdict as the agenda gives it: the banner's, or `unknown` where
     it needs its owner's load and the load was not read, never on track. */
@@ -215,7 +215,7 @@ export function syncScopeKey(scope: SyncPlaceScope): string {
 
 /** What Team sync asks the server for (convex/teamSync.ts agenda): the home
     organization, the scope and the client's clock, in this key order. */
-export type SyncAgendaArgs = {
+type SyncAgendaArgs = {
   org_id: string
   scope: AgendaScope
   day: string
@@ -290,7 +290,7 @@ export function syncWalk<U extends SyncUser>(people: readonly U[]): { humans: U[
 /** The order inside every group, stable from day to day: no estimate first,
     then planned start week, planned before unplanned; then due date, undated
     last; then the key. */
-export function syncRowOrder(a: SyncIssue, b: SyncIssue): number {
+function syncRowOrder(a: SyncIssue, b: SyncIssue): number {
   const ea = a.remaining == null ? 0 : 1
   const eb = b.remaining == null ? 0 : 1
   if (ea !== eb) return ea - eb
@@ -301,7 +301,7 @@ export function syncRowOrder(a: SyncIssue, b: SyncIssue): number {
 }
 
 export type SyncGroupId = 'progress' | 'review' | 'week' | 'later'
-export type SyncGroup<I> = { id: SyncGroupId; rows: I[] }
+type SyncGroup<I> = { id: SyncGroupId; rows: I[] }
 
 /** A person's rows, always the four groups in this order (empty ones
     included; the page decides what an empty group shows):
@@ -410,7 +410,7 @@ export type SinceMark =
   /** the latest status change or comment after `since` */
   | { kind: 'changed'; what: string; at: number }
 
-export type RowMarks = {
+type RowMarks = {
   verdict: SyncVerdict
   paused: boolean
   /** keys of open blockers */
@@ -480,7 +480,7 @@ function sinceMark(
 
 /* ---- the team opening ------------------------------------------------------------- */
 
-export type OpeningFacts = {
+type OpeningFacts = {
   /** due before today */
   overdue: number
   /** Late and not yet past due: projected to miss the due date; null
@@ -662,7 +662,7 @@ export type SyncMilestoneRead<M> =
   | { state: 'refused'; sentence: string; kept: SyncMilestoneAnswer<M> | null }
   | { state: 'failed'; kept: SyncMilestoneAnswer<M> | null }
   | { state: 'ok'; current: boolean; answer: SyncMilestoneAnswer<M> }
-export type SyncMilestoneAnswer<M> = {
+type SyncMilestoneAnswer<M> = {
   rows: readonly M[]
   next: unknown
   stopped: string | null
@@ -672,7 +672,7 @@ export type SyncMilestoneAnswer<M> = {
     scheduled" only for a whole answer with no row, a wait, or "unknown"
     for an answer that stopped or names more without a row, a failure, a
     refusal, or more projects than one read names. */
-export type SyncNextMilestone<M> =
+type SyncNextMilestone<M> =
   | { kind: 'milestone'; milestone: M }
   | { kind: 'none' }
   | { kind: 'loading' }
@@ -686,7 +686,7 @@ export type SyncNextMilestone<M> =
     `too_many` say why the list is not there, a failure or refusal under
     the rows it kept. `refreshing` marks a kept answer shown until it is
     current again. */
-export type SyncMilestoneList<M> = {
+type SyncMilestoneList<M> = {
   rows: readonly M[]
   note: 'empty' | 'partial' | 'loading' | 'failed' | 'refused' | 'too_many' | null
   sentence?: string
@@ -696,7 +696,7 @@ export type SyncMilestoneList<M> = {
 /** What the opening says of its next-milestone read where the list's own
     note does not say it already: that the read failed, with Retry, or the
     server's sentence for its refusal. */
-export type SyncNextNote = { note: 'failed' } | { note: 'refused'; sentence: string } | null
+type SyncNextNote = { note: 'failed' } | { note: 'refused'; sentence: string } | null
 
 /** Whether `answer` holds every milestone it was asked for. */
 const whole = (answer: SyncMilestoneAnswer<unknown>) =>
@@ -800,7 +800,7 @@ export function nearCapacity<U extends Pick<SyncUser, 'name'>>(
     convex/lib/loadRows.ts loadRowFor takes it: whether it has subtasks,
     whether its project is live, and whether a person is of its
     organization. */
-export type WeekFacts = {
+type WeekFacts = {
   isGroup: boolean
   projectLive: boolean
   ownerInOrg: (id: string) => boolean

@@ -389,7 +389,7 @@ export const holdsCopies = (row: Doc<'issue_descriptions'>, task: Owner): boolea
 
 /** The description row of task `issueId`, or null for a task the backfill
  * has not given a row. */
-export async function descriptionRow(
+async function descriptionRow(
   db: Reader,
   issueId: string,
 ): Promise<Doc<'issue_descriptions'> | null> {
@@ -430,7 +430,7 @@ export async function putDescription(
  * (lib/db.ts insertUnique). An id the server chose, `{ server }`, is refused
  * with its refusal while used_ids holds it, and 'restore' writes back a
  * task from Deleted items (lib/db.ts insertUsed). */
-export type TaskClaim = ConvexError<Refusal> | { server: ConvexError<Refusal> } | 'restore'
+type TaskClaim = ConvexError<Refusal> | { server: ConvexError<Refusal> } | 'restore'
 
 /** Inserts task row `doc` without its description, which goes to its
  * description row ('' for none), with the used_ids row of its id, taking

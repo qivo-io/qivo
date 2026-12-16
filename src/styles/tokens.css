@@ -12,7 +12,6 @@
   /* 273.6px navigation panel plus 12px outer spacing on each side. */
   --sidebar-w: 297.6px;
   --workspace-content-max: 1200px;
-  --workspace-max: calc(var(--sidebar-w) + var(--workspace-content-max));
   --scrollbar-size: 20px;
   /* The space between neighbouring desktop panels. It separates a filter row
      from the panel below it, the Board's status columns, lanes and
@@ -53,7 +52,6 @@
   --success: #34d058; /* git added */
   --warn: #d29922;
   --qivo-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --qivo-shadow-hover: 0 6px 18px rgba(0, 0, 0, 0.45);
   --qivo-shadow-pop: 0 16px 44px rgba(0, 0, 0, 0.55);
   --image-control-bg: var(--surface-1);
   --checkbox-bg: var(--surface-1);
@@ -223,9 +221,6 @@
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-  --sp-8: 32px;
 
   /* ---- Motion ------------------------------------------------------------
      Named, so that a transition can no longer be spelled `.13s` — which is
@@ -234,7 +229,6 @@
   --dur-fast: 120ms;
   --dur-mid: 200ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
   /* The color of a border kept only for its room, which draws nothing. It
      is Canvas under forced colors (below), so it suits an opaque ground or
@@ -388,7 +382,6 @@
   --status-review: #7341b7;
   --milestone: #7341b7;
   --qivo-shadow-card: 0 1px 2px rgba(25, 39, 56, 0.08);
-  --qivo-shadow-hover: 0 6px 18px rgba(25, 39, 56, 0.12);
   --qivo-shadow-pop: 0 1px 3px rgba(25, 39, 56, 0.1), 0 12px 32px rgba(25, 39, 56, 0.16);
   --image-control-bg: rgba(255, 255, 255, 0.94);
   --board-parent-text: var(--text-1);
@@ -419,16 +412,10 @@
                                 the Dark tooltip ring
      --switch-off               off track of the settings and auto-fit switches
      --theme-choice-checked     the chosen theme card
-     --status-fill-<status>     Overview status bar segments (dots keep inks)
      --heat-*-fill              Team sync's near and over load figures */
   --float-border: rgba(25, 39, 56, 0.28);
   --switch-off: rgba(25, 39, 56, 0.3);
   --theme-choice-checked: color-mix(in srgb, var(--primary) 10%, var(--surface-1));
-  --status-fill-backlog: #b6c1ce;
-  --status-fill-todo: #b6c1ce;
-  --status-fill-progress: #3b82f6;
-  --status-fill-review: #8b5cf6;
-  --status-fill-done: #22a355;
   --heat-near-fill: color-mix(in oklab, #ffcd41 50%, transparent);
   --heat-over-fill: color-mix(in oklab, #ff6362 28%, transparent);
 }
@@ -894,16 +881,6 @@ textarea {
 [data-radix-popper-content-wrapper]:has(> [data-slot="tooltip-content"]) {
   /* biome-ignore lint/complexity/noImportantStyles: beats Radix's inline style in a modal */
   pointer-events: none !important;
-}
-
-/* reveal-on-hover affordances (row "+" buttons etc.) */
-.hoverrow .hoveradd {
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-.hoverrow:hover .hoveradd,
-.hoveradd:focus-visible:where(html:not([data-focus-modality="pointer"]) *) {
-  opacity: 1;
 }
 
 /* An avatar that is also the button for changing the picture. The veil is a

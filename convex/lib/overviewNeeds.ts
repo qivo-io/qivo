@@ -10,16 +10,16 @@
  * follows the rule another page already has:
  *
  * - Overdue: due before the client's day and not done for the reader, a
- *   group by its group facts, as overview.summary's Overdue counts it.
+ *   group by its group facts.
  * - Projected to miss: due on or after the day, in a sub-project that
- *   tracks delay, whose verdict is Late, as overview.risk counts it.
+ *   tracks delay, whose verdict is Late.
  * - Behind plan: in a sub-project that tracks delay, whose verdict is
  *   Behind plan, as the health table counts it.
  * - Blocked: a To Do, In Progress or In Review task without subtasks with
  *   a blocker the reader is shown that is not done, Team sync's rule.
  * - No reviewer: an In Review task without subtasks and without a
  *   reviewer, Team sync's Needs a reviewer.
- * - Paused: a paused task without subtasks, as the Paused list holds it.
+ * - Paused: a paused task without subtasks.
  *
  * A task with several kinds is one row under the first of them in that
  * order, and names the others. Rows are ranked by kind in that order, then
@@ -39,17 +39,9 @@
  *
  * For a top-level project the answer also holds its Sub-projects, the
  * health table sorted by Late (lib/overview.ts lateTableRows and
- * lateTable): each sub-project's row and counts, read before the tasks as
- * overview.health reads them, and its Late, the overdue tasks and those
- * projected to miss, and Behind plan from the verdicts above, so the tasks
- * are read and judged once. A row with a verdict that needs an owner's load
- * that was not read is unavailable for `loads`, and every row is
- * unavailable for `budget` where the verdicts did not fit. A passed due
- * date is Late whatever the load, so no owner's load is read for an overdue
- * task, where overview.health reads it: a guest's or Viewer's one owner,
- * and the owner reader's room, then reach further here, and a row the
- * health table answers unavailable can have its figures here. A figure
- * both give is the same. */
+ * lateTable). The list and the table share verdicts. A passed due date is
+ * Late regardless of workload, so a guest's or Viewer's one owner read
+ * remains available for a task that needs a projection. */
 
 import { v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
@@ -110,12 +102,8 @@ export const vNeedsFilter = v.union(v.literal('all'), ...NEEDS_KINDS.map((kind) 
 /** What the page asks the list for. */
 export type NeedsFilter = 'all' | NeedsKind
 
-/** The list's sizes, which tests lower and set back with structuredClone:
- * `first` rows at first and `step` more on each Load more, at most `most`
- * rows one answer holds. The design size's 800 open tasks of a project
- * with its sub-projects fit `most`; past it the list says it shows the
- * first ones. */
-export const NEEDS = { first: 20, step: 20, most: 1000 }
+/** A single answer must fit a project's 800 open tasks across its sub-projects. */
+export const NEEDS = { first: 20, most: 1000 }
 
 /** A row of the list: the task as a view sends it, and what it needs. */
 export type NeedsRow = ViewRow & {
@@ -138,7 +126,7 @@ export type NeedsRow = ViewRow & {
 
 /** Every kind's count: the stored facts' whole, the verdicts' unavailable
  * where some verdict could not be read. `all` counts each task once. */
-export type NeedsCounts = Record<'overdue' | 'blocked' | 'no_reviewer' | 'paused', number> &
+type NeedsCounts = Record<'overdue' | 'blocked' | 'no_reviewer' | 'paused', number> &
   Record<'projected' | 'behind' | 'all', Figure<{ count: number }>>
 
 /** What overview.needs answers. */
@@ -164,9 +152,6 @@ export type NeedsAnswer =
        * the sub-projects that track delay, by due date, ascending;
        * unavailable as Projected to miss is */
       late_due: Figure<{ days: { due: string; count: number }[] }>
-      /** a top-level project's Sub-projects: its health table as
-       * overview.health answers it sorted by Late, most first, with no
-       * search and every row up to its `most`; none for one sub-project */
       health?: HealthTable
     }
   | ScopeRefusal
@@ -285,8 +270,6 @@ export async function readNeeds(
   const scope = { kind: 'project' as const, ...args.scope }
   return await overScope(ctx, profiles, scope, async (guard, at) => {
     if (at.kind !== 'project') return { state: 'unavailable' }
-    // a top-level project's Sub-projects: their rows and counts before any
-    // task, as overview.health reads them
     const table =
       at.selection.project.parent_id === undefined ? await lateTableRows(ctx, guard, at) : null
     const g = newGroups()
@@ -396,7 +379,7 @@ export async function readNeeds(
     const health =
       table === null
         ? null
-        : await lateTable(
+        : lateTable(
             table,
             delays.state === 'ok'
               ? {

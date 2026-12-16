@@ -26,8 +26,7 @@
  * counts the thread again (commentRoom), and a new task or a new count
  * replaces the row (startCount, beginCount).
  *
- * Tasks stored before the count have no row until
- * internal/commentCountsBackfill counts them. A count reads in pages, in
+ * Older tasks may have no count row. A count reads in pages, in
  * _creationTime order (countPage), and keeps the time it has counted
  * through in `counted`. A write moves `count` only for a comment created
  * at or before that time, as model/orgs.ts tallyRows does by task number,
@@ -63,15 +62,15 @@ import { DOCUMENT_MAX_BYTES } from './comments'
 export const START = Number.MIN_SAFE_INTEGER
 
 /** How long a post counts against the author's rate on its task. */
-export const RATE_WINDOW_MS = 60_000
+const RATE_WINDOW_MS = 60_000
 
 /** The seconds a COMMENTS_COUNTING refusal asks a caller to wait. */
-export const COUNTING_RETRY_AFTER = 60
+const COUNTING_RETRY_AFTER = 60
 
 /** What one count reads, in bytes as Convex counts every document a read
  * returns, a document read twice included: a post counting its task
  * (`post`), which shares its transaction with the post's own reads, and a
- * background or backfill step (`step`). A count reads in parts, each of
+ * background step (`step`). A count reads in parts, each of
  * fewer comments than what `part` has left could hold at Convex's document
  * size limit, so even a thread of comments near that limit reads little
  * more than `part`. It stops once it has read `bytes` or counted `rows`,
@@ -87,7 +86,7 @@ export const COUNT_BUDGET = {
 /** Adaptive retries of a count's steps (commentLimits.ts recover): each
  * recovery halves a step's COUNT_BUDGET.step down to `floor`, and a count
  * whose step failed `atFloor` more times there is marked stuck. */
-export const RETRY = { floor: 1 / 16, atFloor: 5 }
+const RETRY = { floor: 1 / 16, atFloor: 5 }
 
 /** A count under way that has not moved for this long is restarted. */
 export const STALLED_MS = 60_000
@@ -99,7 +98,7 @@ type Budget = { bytes: number; part: number; rows: number }
 
 /** One page of a count: the comments it counted, the _creationTime it
  * counted through, and whether the thread ends there. */
-export type CountPage = { rows: number; through: number; done: boolean }
+type CountPage = { rows: number; through: number; done: boolean }
 
 /* commentLimits.ts step, by name, as model/deletedItems.ts names its own. */
 const stepRef = makeFunctionReference<'mutation', { issue_id: string }, null>('commentLimits:step')
@@ -182,7 +181,7 @@ function refusal(
 /** The cap's refusal (LIMITS.comments). Only a comment's author or a
  * project lead can delete it, so an archive's sentence also names the way
  * every member has: an archive without a reason. */
-export const capRefusal = (archive: boolean): ConvexError<Refusal> =>
+const capRefusal = (archive: boolean): ConvexError<Refusal> =>
   archive
     ? refusal(
         true,
@@ -193,7 +192,7 @@ export const capRefusal = (archive: boolean): ConvexError<Refusal> =>
 
 /** The rate's refusal (LIMITS.commentRate), `seconds` before the author
  * can post on the task again. */
-export function rateRefusal(archive: boolean, seconds: number): ConvexError<Refusal> {
+function rateRefusal(archive: boolean, seconds: number): ConvexError<Refusal> {
   const more = { reason: COMMENT_RATE, retry_after: seconds }
   if (!archive)
     return new ConvexError<Refusal>({ code: 'rule', message: tooManyComments(seconds), ...more })
@@ -208,7 +207,7 @@ export function rateRefusal(archive: boolean, seconds: number): ConvexError<Refu
 
 /** The refusal of a post on task `issueId` while its comments are still
  * being counted. */
-export const countingRefusal = (archive: boolean, issueId: string): ConvexError<Refusal> =>
+const countingRefusal = (archive: boolean, issueId: string): ConvexError<Refusal> =>
   refusal(
     archive,
     "Qivo is still counting this task's comments",
@@ -219,7 +218,7 @@ export const countingRefusal = (archive: boolean, issueId: string): ConvexError<
 /** What a post found, which takeRoom records: the task's count row,
  * counted to the end, and the author's posts there that still count, oldest
  * first, with the row that holds them. */
-export type Room = {
+type Room = {
   counter: Doc<'task_comment_counts'>
   rate: Doc<'comment_rates'> | null
   recent: number[]
@@ -323,7 +322,7 @@ export async function takeRoom(
 /** A comment as tallyComments reads it. A comment this transaction
  * inserted may leave out its _creationTime, which is then read only when a
  * count of its task is under way. */
-export type Tallied = Pick<Doc<'comments'>, '_id' | 'issue_id'> &
+type Tallied = Pick<Doc<'comments'>, '_id' | 'issue_id'> &
   Partial<Pick<Doc<'comments'>, '_creationTime'>>
 
 /** A comment this transaction inserted (+1) or deleted (-1). */
@@ -469,7 +468,7 @@ const FLOOR_AFTER = Math.ceil(Math.log2(1 / RETRY.floor))
 
 /** Whether a count recovered `attempts` times has failed RETRY.atFloor
  * times at the smallest budget, so recovery marks it stuck. */
-export const keepsFailing = (attempts: number): boolean => attempts > FLOOR_AFTER + RETRY.atFloor
+const keepsFailing = (attempts: number): boolean => attempts > FLOOR_AFTER + RETRY.atFloor
 
 /**
  * One step of the count of task `issueId`: counts the comments created

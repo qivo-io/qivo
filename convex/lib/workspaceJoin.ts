@@ -23,7 +23,7 @@ export type RootAnswer = Awaited<ReturnType<typeof readRoot>>
  * organization deactivated it, with when it may create an organization. */
 export type Seatless = Extract<RootAnswer, { deleting: boolean }>
 /** The root part's answer for a caller with a seat. */
-export type RootSeats = Exclude<RootAnswer, null | Seatless>
+type RootSeats = Exclude<RootAnswer, null | Seatless>
 
 /** The organizations of the root part's answer, none without a seat. */
 export const rootOrgs = (root: RootAnswer): RootSeats['orgs'] =>

@@ -13,7 +13,7 @@ import type { Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
 import type { AuditAction } from '../lib/auditActions'
 
-export type AuditEntry = {
+type AuditEntry = {
   /* when it happened (ISO), now unless a job dates its row to its run */
   ts?: string
   actor_auth_id?: string

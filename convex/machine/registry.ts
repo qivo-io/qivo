@@ -66,7 +66,7 @@ const brand = Symbol('machine runner')
 type Runners = Pick<ActionCtx, 'runQuery' | 'runMutation' | 'runAction'>
 
 /** What a read entry may call, which is queries only. */
-export type ReadRunner = Pick<ActionCtx, 'runQuery'> & { readonly [brand]: 'read' }
+type ReadRunner = Pick<ActionCtx, 'runQuery'> & { readonly [brand]: 'read' }
 
 /** What a write entry may call, which is queries, mutations and actions. */
 export type WriteRunner = Runners & { readonly [brand]: 'write' }

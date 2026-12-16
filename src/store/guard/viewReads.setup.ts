@@ -403,6 +403,3 @@ export function viewReadsOver(snapshot: Snapshot, rule: () => ServerRule) {
   }
   return { server, answerAll, answerPeople, query, watch }
 }
-
-/** The views' reads of one test (viewReadsOver). */
-export type ViewReads = ReturnType<typeof viewReadsOver>

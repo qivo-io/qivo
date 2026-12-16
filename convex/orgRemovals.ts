@@ -261,9 +261,6 @@ const sweepArgs = {
   lane: v.optional(v.union(v.literal('removals'), v.literal('due'), v.literal('unset'))),
   cursor: v.optional(v.string()), // the lane's page cursor
   now: v.optional(v.number()), // the run's start, epoch milliseconds
-  // A leg an earlier release queued, which paged whole tables. It stops, and
-  // the next hourly run reads what is due.
-  phase: v.optional(v.string()),
 }
 type SweepLeg = ObjectType<typeof sweepArgs>
 type Lane = NonNullable<SweepLeg['lane']>
@@ -354,7 +351,6 @@ async function sweepSubscription(ctx: MutationCtx, sub: Doc<'billing_subscriptio
 export const sweep = internalMutation({
   args: sweepArgs,
   handler: async (ctx, a): Promise<null> => {
-    if (a.phase !== undefined) return null
     const now = a.now ?? Date.now()
     const lane = a.lane ?? 'removals'
     const cursor = a.cursor ?? null

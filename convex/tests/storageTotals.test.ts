@@ -1,7 +1,6 @@
 /* The stored-byte totals of task files (schema.ts storage_org_totals,
  * storage_project_totals and storage_task_totals, kept by
- * model/storageTotals.ts) and their backfill
- * (internal/storageTotalsBackfill.ts).
+ * model/storageTotals.ts).
  *
  *   1. An attach counts its file once, in the app, over REST and over MCP,
  *      a description image included. A refused attach counts nothing.
@@ -14,24 +13,15 @@
  *      project's row.
  *   4. Every writer leaves alone a totals row that is not the task's or
  *      project's it writes for, such as one another organization or an
- *      earlier task of the same id left, and a recount deletes such rows of
- *      its own organization only.
- *   5. The backfill counts an organization exactly while attaches,
- *      removals, moves, purges and reaps land between its steps, reads each
- *      task once a step, and goes on from its cursor one step a call. Its
- *      dry run reports differences, the files whose task is gone and the
- *      totals of organizations that are gone without writing, counts again
- *      when writes that cancel out land between its pages, and a recount,
- *      which starts over any count another run began, mends them.
- *   6. Profile pictures and backgrounds never count, and an organization
+ *      earlier task of the same id left.
+ *   5. Profile pictures and backgrounds never count, and an organization
  *      reads as counted only once it is, a new one with a used id too.
  * The public demo's cleanup is covered in demoCleanup.test.ts. */
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
 import { PURGE_ORG } from '../deletedItems'
-import { COUNT_PAGE, RUN, taskPage } from '../internal/storageTotalsBackfill'
 import { byId } from '../lib/db'
 import { LIMITS } from '../lib/limits'
 import { deleteOrgDeep, REMOVAL_BUDGET } from '../model/cascade'
@@ -43,10 +33,10 @@ import {
   type Amount,
   addToOrg,
   addToProject,
+  countFile,
   orgTotalsRow,
-  projectTotalsRow,
+  startOrgTotals,
   storageTotalsOf,
-  taskTotalsRow,
 } from '../model/storageTotals'
 import {
   as,
@@ -85,56 +75,6 @@ g.process.env.BETTER_AUTH_SECRET ??= 'test-files-secret'
 
 const MiB = 1024 * 1024
 const DEFAULT_REMOVAL = { ...REMOVAL_BUDGET }
-const DEFAULT_COUNT_PAGE = { ...COUNT_PAGE }
-const DEFAULT_RUN = { ...RUN }
-afterEach(() => {
-  Object.assign(COUNT_PAGE, DEFAULT_COUNT_PAGE)
-  Object.assign(RUN, DEFAULT_RUN)
-})
-
-const countStep = (t: T, orgId: string, recount = false, run = 'test-run') =>
-  t.mutation(internal.internal.storageTotalsBackfill.step, { org_id: orgId, recount, run })
-const backfill = (t: T, args: { dry_run: boolean; recount?: boolean; cursor?: string }) =>
-  t.action(internal.internal.storageTotalsBackfill.run, args)
-
-type RunOut = Awaited<ReturnType<typeof backfill>>
-
-/** Calls the backfill with `args` from `cursor` until it is done, and
- * answers what each call reported. */
-async function runAll(
-  t: T,
-  args: { dry_run: boolean; recount?: boolean },
-  cursor?: string,
-): Promise<RunOut[]> {
-  const calls: RunOut[] = []
-  for (let from = cursor, i = 0; i < 500; i++) {
-    const out = await backfill(t, { ...args, ...(from === undefined ? {} : { cursor: from }) })
-    calls.push(out)
-    if ('error' in out) throw new Error(`the call failed: ${out.error}`)
-    if (out.done) return calls
-    from = out.cursor ?? undefined
-  }
-  throw new Error('the run did not finish')
-}
-
-/** The sum of field `key` over `calls`. */
-const total = (calls: RunOut[], key: 'counted' | 'bytes' | 'files' | 'differing' | 'unsettled') =>
-  calls.reduce((n, call) => n + call[key], 0)
-
-/** Counts organization `orgId` step by step, as one run does. */
-async function countStorage(
-  t: T,
-  orgId: string,
-  recount = false,
-  run: string = uuid(),
-): Promise<Amount> {
-  for (let i = 0; i < 1000; i++) {
-    const got = await countStep(t, orgId, recount, run)
-    if (got === 'skipped') throw new Error(`organization ${orgId} was skipped`)
-    if (got !== null) return got
-  }
-  throw new Error('the count did not finish')
-}
 
 /** The organization's totals rows as stored, the project rows in id order
  * and the task rows in id and number order. */
@@ -310,12 +250,10 @@ const storeBlob = (t: T, bytes: number, type?: string): Promise<Id<'_storage'>> 
     return sid
   })
 
-/** An attachment row of `bytes` on `task`, planted without any writer, as
- * a release before this one stored it. */
-const plantFile = (t: T, task: Pick<Doc<'issues'>, 'id' | 'org_id'>, bytes: number) =>
+const plantFile = (t: T, task: Doc<'issues'>, bytes: number) =>
   t.run(async (ctx) => {
     const storage_id = await ctx.storage.store(new Blob([new Uint8Array(1)]) as never)
-    const _id = await ctx.db.insert('issue_attachments', {
+    await ctx.db.insert('issue_attachments', {
       org_id: task.org_id,
       id: uuid(),
       issue_id: task.id,
@@ -325,7 +263,7 @@ const plantFile = (t: T, task: Pick<Doc<'issues'>, 'id' | 'org_id'>, bytes: numb
       inline: false,
       created_at: NOW,
     })
-    return (await ctx.db.get(_id)) as Doc<'issue_attachments'>
+    await countFile(ctx, task, bytes)
   })
 
 /** Attaches `bytes` new bytes to `issue` in the app, as `by` (the user of
@@ -362,7 +300,7 @@ async function setup(t: T = newT()) {
       level: 'user',
     }),
   )
-  await countStorage(t, f.org.id)
+  await t.run((ctx) => startOrgTotals(ctx, f.org.id))
   return { t, f }
 }
 
@@ -421,6 +359,7 @@ async function upload(t: T, uploadUrl: string, size: number): Promise<string> {
 describe('attaching', () => {
   it('counts each attached file once, in the app, over REST and over MCP', async () => {
     const { t, f } = await setup()
+    await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 0, files: 0 })
 
@@ -483,7 +422,6 @@ describe('attaching', () => {
       files: 5,
     })
     // the other organization, counted too, counts nothing of it
-    await countStorage(t, f.otherOrg.id)
     expect(await t.run((ctx) => storageTotalsOf(ctx, f.otherOrg.id))).toEqual({
       bytes: 0,
       files: 0,
@@ -495,8 +433,8 @@ describe('attaching', () => {
     const f = await withReadingAdmin(t)
     const full = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const other = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+    await t.run((ctx) => startOrgTotals(ctx, f.org.id))
     for (let i = 0; i < LIMITS.attachments.max; i++) await plantFile(t, full, 2)
-    await countStorage(t, f.org.id)
     const before = await rowsOf(t, f.org.id)
     expect(before.org).toMatchObject({ bytes: 2 * LIMITS.attachments.max })
 
@@ -630,9 +568,8 @@ describe('deleting files', () => {
     try {
       const { t, f } = await setup()
       const kept = await plantIssue(t, { org_id: f.otherOrg.id, project_id: f.otherProject.id })
-      await countStorage(t, f.otherOrg.id)
+      await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
       await plantFile(t, kept, 9)
-      await countStorage(t, f.otherOrg.id, true)
       for (let i = 0; i < 3; i++) {
         const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
         await attach(t, f, issue, 10 + i)
@@ -663,8 +600,6 @@ describe('deleting files', () => {
           created_at: NOW,
         }),
       )
-      // a count of an organization being deleted leaves it to the deletion
-      expect(await countStep(t, f.org.id, true)).toBe('skipped')
       REMOVAL_BUDGET.rows = 3
       for (let i = 0; i < 200; i++) {
         if ((await t.run((ctx) => ctx.db.get(f.org._id))) === null) break
@@ -744,7 +679,7 @@ describe('deleting files', () => {
     await attach(t, f, issue, 5)
     await trashedAndStuck(t, f)
     vi.useRealTimers()
-    await countStorage(t, f.otherOrg.id)
+    await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
     await t.run(async (ctx) =>
       deleteOrgDeep(ctx, (await ctx.db.get(f.org._id)) as Doc<'organizations'>),
     )
@@ -989,7 +924,7 @@ describe('an id that comes back', () => {
 
   it("takes a removed or purged file out of its own task's row only, never one another task of the id left", async () => {
     const { t, f } = await setup()
-    await countStorage(t, f.otherOrg.id)
+    await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
     const elsewhere = await otherSub(t, f)
     const reused = uuid()
     const kept = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
@@ -1068,9 +1003,9 @@ describe('an id that comes back', () => {
     expect(await rowsOf(t, f.otherOrg.id)).toEqual(otherRows)
   })
 
-  it('leaves the rows another organization or another task number left under an id alone, and a recount deletes its own', async () => {
+  it('leaves the rows of another organization or another task number under the same id alone', async () => {
     const { t, f } = await setup()
-    await countStorage(t, f.otherOrg.id)
+    await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
     const elsewhere = await otherSub(t, f)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const theirTask = await plantIssue(t, { org_id: f.otherOrg.id, project_id: elsewhere.id })
@@ -1127,666 +1062,14 @@ describe('an id that comes back', () => {
       bytes: 5,
       files: 1,
     })
-    // a recount rebuilds this organization's rows from its files, without
-    // the stale one, and leaves the other organization's as they are
-    expect(await countStorage(t, f.org.id, true)).toEqual({ bytes: 6, files: 1 })
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 6, files: 1 })
-    expect(await rowsOf(t, f.otherOrg.id)).toEqual(theirs)
-    // the other organization's recount drops its stale row too
-    expect(await countStorage(t, f.otherOrg.id, true)).toEqual({ bytes: 8, files: 1 })
-    expect(await expectTotals(t, f.otherOrg.id)).toEqual({ bytes: 8, files: 1 })
-  })
-})
-
-describe('the backfill', () => {
-  installTrashTimers()
-
-  it('counts every file once while files are attached, removed and moved between its steps', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    const inFw = { org_id: f.org.id, project_id: f.sub.id }
-    const tasks: Doc<'issues'>[] = []
-    for (let i = 0; i < 6; i++) tasks.push(await plantIssue(t, inFw))
-    const [first, second, third, , , last] = tasks
-    for (const task of tasks) await plantFile(t, task, 10)
-    const firstFile = await plantFile(t, first, 1)
-    // one task in Deleted items, its files stored
-    await deleteTask(t, f, third.id)
-    await runSteps(t)
-    COUNT_PAGE.tasks = 1
-
-    // the first step starts the count and counts the first task
-    expect(await countStep(t, f.org.id)).toBeNull()
-    const started = await rowsOf(t, f.org.id)
-    expect(started.org).toMatchObject({ bytes: 11, files: 2, counting: { through: first.num } })
-    expect(await t.run((ctx) => storageTotalsOf(ctx, f.org.id))).toBeNull()
-
-    // a task the count has not reached waits for it
-    await attach(t, f, last, 500)
-    expect(await rowsOf(t, f.org.id)).toEqual(started)
-    // a counted one counts at once, its removals too
-    await attach(t, f, first, 7)
-    await as(t, f.user).mutation(api.files.removeAttachment, {
-      org_id: f.org.id,
-      id: firstFile.id,
-    })
-    expect((await rowsOf(t, f.org.id)).org).toMatchObject({ bytes: 17, files: 2 })
-
-    expect(await countStep(t, f.org.id)).toBeNull()
-    // a counted task moves its bytes, one not counted yet moves alone
-    await as(t, f.user).mutation(api.issues.move, {
-      org_id: f.org.id,
-      id: second.id,
+    expect((await rowsOf(t, f.org.id)).tasks).toContainEqual({
+      issue_id: task.id,
+      num: task.num,
       project_id: f.sub2.id,
-    })
-    await as(t, f.user).mutation(api.issues.move, {
-      org_id: f.org.id,
-      id: last.id,
-      project_id: f.sub2.id,
-    })
-    await attach(t, f, second, 3)
-    // a task row the count has not reached, which no writer leaves, written
-    // with its project's and organization's totals as a writer writes one:
-    // the count replaces it rather than counting the task twice
-    await t.run(async (ctx) => {
-      const stray = { bytes: 999, files: 3 }
-      await ctx.db.insert('storage_task_totals', {
-        org_id: f.org.id,
-        issue_id: tasks[4].id,
-        num: tasks[4].num,
-        project_id: f.sub2.id,
-        project_num: f.sub2.num,
-        ...stray,
-      })
-      await addToProject(ctx, f.org.id, f.sub2.id, f.sub2.num, stray)
-      const org = await orgTotalsRow(ctx, f.org.id)
-      if (org !== null) await addToOrg(ctx, org, stray)
-    })
-    expect(await countStorage(t, f.org.id)).toEqual({ bytes: 570, files: 9 })
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 570, files: 9 })
-    expect(await t.run((ctx) => storageTotalsOf(ctx, f.org.id))).toEqual({ bytes: 570, files: 9 })
-    // a counted organization is left as it is
-    expect(await countStep(t, f.org.id)).toEqual({ bytes: 570, files: 9 })
-  })
-
-  it('reports in a dry run what it would count, the rows that differ and the files whose task is gone, and writes nothing', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-    const other = await plantIssue(t, { org_id: f.org.id, project_id: f.sub2.id })
-    await plantFile(t, issue, 100)
-    await plantFile(t, other, 20)
-    await countStorage(t, f.org.id)
-    const elsewhere = await plantIssue(t, { org_id: f.otherOrg.id, project_id: f.otherProject.id })
-    await plantFile(t, elsewhere, 7)
-    // rows that went out of step, and a live and a stored file whose task
-    // is gone
-    const gone = { id: uuid(), org_id: f.org.id }
-    const orphan = await plantFile(t, gone, 9)
-    const storedOrphan = await t.run(async (ctx) => {
-      const id = uuid()
-      await ctx.db.insert('deleted_rows', {
-        item_id: uuid(),
-        org_id: f.org.id,
-        table: 'issue_attachments',
-        owner_id: gone.id,
-        row_id: id,
-        created_ts: Date.now(),
-        storage_id: orphan.storage_id,
-        row: {
-          table: 'issue_attachments',
-          doc: {
-            org_id: f.org.id,
-            id,
-            issue_id: gone.id,
-            name: 'stored.bin',
-            size_bytes: 4,
-            storage_id: orphan.storage_id,
-            inline: false,
-            created_at: NOW,
-          },
-        },
-      })
-      const task = await taskTotalsRow(ctx, f.org.id, issue.id, issue.num)
-      if (task !== null) await ctx.db.patch(task._id, { bytes: 105 })
-      const project = await projectTotalsRow(ctx, f.org.id, f.sub2.id, f.sub2.num)
-      if (project !== null) await ctx.db.patch(project._id, { bytes: 25 })
-      return id
-    })
-    const before = await t.run(async (ctx) => ({
-      org: await ctx.db.query('storage_org_totals').collect(),
-      projects: await ctx.db.query('storage_project_totals').collect(),
-      tasks: await ctx.db.query('storage_task_totals').collect(),
-      audit: await ctx.db.query('platform_audit_log').collect(),
-    }))
-
-    const dry = await backfill(t, { dry_run: true })
-    expect(dry).toMatchObject({
-      dry_run: true,
-      orgs: 2,
-      counted: 1,
-      bytes: 7,
+      bytes: 6,
       files: 1,
-      to_count: [{ org_id: f.otherOrg.id, bytes: 7, files: 1 }],
-      differing: 1,
-      differ: [
-        {
-          org_id: f.org.id,
-          bytes: 120,
-          files: 2,
-          stored: { bytes: 120, files: 2 },
-          projects_differing: 1,
-          projects: [
-            {
-              project_id: f.sub2.id,
-              counted: { bytes: 20, files: 1 },
-              stored: { bytes: 25, files: 1 },
-            },
-          ],
-          tasks_differing: 1,
-          tasks: [
-            {
-              task_id: issue.id,
-              counted: { project_id: f.sub.id, bytes: 100, files: 1 },
-              stored: { project_id: f.sub.id, bytes: 105, files: 1 },
-            },
-          ],
-        },
-      ],
-      unsettled: 0,
-      skipped: 0,
-      orphan_rows: 2,
-      orphan_bytes: 13,
-      done: true,
     })
-    expect(dry.orphans).toEqual(
-      expect.arrayContaining([
-        {
-          org_id: f.org.id,
-          attachment_id: orphan.id,
-          task_id: gone.id,
-          size_bytes: 9,
-          stored: false,
-        },
-        {
-          org_id: f.org.id,
-          attachment_id: storedOrphan,
-          task_id: gone.id,
-          size_bytes: 4,
-          stored: true,
-        },
-      ]),
-    )
-    expect(
-      await t.run(async (ctx) => ({
-        org: await ctx.db.query('storage_org_totals').collect(),
-        projects: await ctx.db.query('storage_project_totals').collect(),
-        tasks: await ctx.db.query('storage_task_totals').collect(),
-        audit: await ctx.db.query('platform_audit_log').collect(),
-      })),
-    ).toEqual(before)
-
-    // a run counts the other organization, a recount mends this one, and
-    // neither counts the files whose task is gone
-    expect(await backfill(t, { dry_run: false })).toMatchObject({ counted: 1, bytes: 7 })
-    expect(await expectTotals(t, f.otherOrg.id)).toEqual({ bytes: 7, files: 1 })
-    expect(await backfill(t, { dry_run: false, recount: true })).toMatchObject({
-      counted: 2,
-      bytes: 127,
-      files: 3,
-    })
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 120, files: 2 })
-    expect(await backfill(t, { dry_run: true })).toMatchObject({
-      counted: 0,
-      differing: 0,
-      orphan_rows: 2,
-    })
-    const audits = await t.run((ctx) => ctx.db.query('platform_audit_log').collect())
-    expect(audits.map((row) => row.action)).toEqual([
-      'storage_totals_backfill',
-      'storage_totals_backfill',
-    ])
-  })
-
-  it('counts exactly while a purge, a reap and a carried subtask land between its steps', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    // led by the admin, who moves tasks there
-    const cloud = await plantProject(t, {
-      org_id: f.org.id,
-      key: 'CLD',
-      name: 'Cloud',
-      lead_id: f.admin.id,
-    })
-    const backend = await plantProject(t, {
-      org_id: f.org.id,
-      type: 'project',
-      parent_id: cloud.id,
-      key: 'BE',
-      name: 'Backend',
-    })
-    const inFw = { org_id: f.org.id, project_id: f.sub.id }
-    // in number order
-    const purged = await plantIssue(t, inFw)
-    const parent = await plantIssue(t, inFw)
-    const imaged = await plantIssue(t, inFw)
-    const child = await plantIssue(t, { ...inFw, parent_id: parent.id })
-    const tie = await plantIssue(t, inFw)
-    const twin = await plantIssue(t, { ...inFw, num: tie.num })
-    const late = await plantIssue(t, inFw)
-    for (const [task, bytes] of [
-      [purged, 1],
-      [purged, 2],
-      [parent, 30],
-      [child, 400],
-      [tie, 5000],
-      [twin, 60000],
-      [late, 700000],
-    ] as const)
-      await plantFile(t, task, bytes)
-    const image = await plantFile(t, imaged, 8)
-    await t.run((ctx) => ctx.db.patch(image._id, { inline: true }))
-    const save = (description: string) =>
-      as(t, f.admin).mutation(api.issues.update, {
-        org_id: f.org.id,
-        id: imaged.id,
-        patch: { description },
-      })
-    await save(`![shot](att:${image.id})`)
-    await deleteTask(t, f, purged.id)
-    await deleteTask(t, f, late.id)
-    await runSteps(t)
-    COUNT_PAGE.tasks = 1
-    COUNT_PAGE.fileBytes = 1
-
-    // the first step counts the task in Deleted items, which a purge then deletes
-    expect(await countStep(t, f.org.id)).toBeNull()
-    expect((await rowsOf(t, f.org.id)).org).toMatchObject({ bytes: 3, files: 2 })
-    await as(t, f.admin).mutation(api.deletedItems.purge, {
-      org_id: f.org.id,
-      ids: [(await itemFor(t, purged.id)).id],
-    })
-    await runSteps(t)
-    expect((await rowsOf(t, f.org.id)).org).toMatchObject({ bytes: 0, files: 0 })
-    // the task the count passed moves with its subtask, not counted yet,
-    // to another top-level project
-    expect(await countStep(t, f.org.id)).toBeNull()
-    await as(t, f.admin).mutation(api.issues.move, {
-      org_id: f.org.id,
-      id: parent.id,
-      project_id: backend.id,
-    })
-    // the image is dropped, counted, then reaped
-    await save('No picture')
-    expect(await countStep(t, f.org.id)).toBeNull()
-    expect((await rowsOf(t, f.org.id)).org).toMatchObject({ bytes: 38, files: 2 })
-    vi.advanceTimersByTime(DROPPED_KEEP_MS + 1)
-    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0))
-    expect((await rowsOf(t, f.org.id)).org).toMatchObject({ bytes: 30, files: 1 })
-    // the task in Deleted items the count has not reached is purged before it
-    await as(t, f.admin).mutation(api.deletedItems.purge, {
-      org_id: f.org.id,
-      ids: [(await itemFor(t, late.id)).id],
-    })
-    await runSteps(t)
-    // two tasks of one number count in one step
-    expect(await countStorage(t, f.org.id, false, 'test-run')).toEqual({
-      bytes: 65430,
-      files: 4,
-    })
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 65430, files: 4 })
-    expect((await rowsOf(t, f.org.id)).projects.map((p) => [p.project_id, p.bytes])).toEqual(
-      [
-        [f.sub.id, 65000],
-        [backend.id, 430],
-      ].sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
-    )
-  })
-
-  it('recounts from zero while files are attached, removed and moved between its drain steps', async () => {
-    const { t, f } = await setup()
-    const tasks: Doc<'issues'>[] = []
-    for (let i = 0; i < 4; i++) {
-      const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-      await attach(t, f, task, 10 + i)
-      await attach(t, f, task, 100)
-      tasks.push(task)
-    }
-    const removed = await attach(t, f, tasks[1], 1000)
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 1446, files: 9 })
-    COUNT_PAGE.drain = 1
-    // the first step deletes the organization's row, so it reads as not counted
-    expect(await countStep(t, f.org.id, true, 'again')).toBeNull()
-    expect((await rowsOf(t, f.org.id)).org).toBeNull()
-    expect(await t.run((ctx) => storageTotalsOf(ctx, f.org.id))).toBeNull()
-    expect(await countStep(t, f.org.id, true, 'again')).toBeNull()
-    // writes between the steps that delete its rows
-    await attach(t, f, tasks[0], 7)
-    await as(t, f.user).mutation(api.files.removeAttachment, {
-      org_id: f.org.id,
-      id: removed.id,
-    })
-    await as(t, f.admin).mutation(api.issues.move, {
-      org_id: f.org.id,
-      id: tasks[2].id,
-      project_id: f.sub2.id,
-    })
-    expect(await countStep(t, f.org.id, true, 'again')).toBeNull()
-    await attach(t, f, tasks[3], 3)
-    expect(await countStorage(t, f.org.id, true, 'again')).toEqual({ bytes: 456, files: 10 })
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 456, files: 10 })
-  })
-
-  it('reads each task once a step, the tasks that share the last number included', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    const inFw = { org_id: f.org.id, project_id: f.sub.id }
-    const a = await plantIssue(t, inFw)
-    const b = await plantIssue(t, inFw)
-    const twin = await plantIssue(t, { ...inFw, num: b.num })
-    const c = await plantIssue(t, inFw)
-    const d = await plantIssue(t, inFw)
-    COUNT_PAGE.tasks = 2
-    const read = (after: number) =>
-      t.run(async (ctx) => {
-        const before = (await ctx.meta.getTransactionMetrics()).documentsRead.used
-        const page = await taskPage(ctx, f.org.id, after)
-        const used = (await ctx.meta.getTransactionMetrics()).documentsRead.used - before
-        return { ids: page?.tasks.map((task) => task.id), through: page?.through, used }
-      })
-    // a and b fill the page, its twin shares b's number, and c shows the next
-    expect(await read(Number.MIN_SAFE_INTEGER)).toEqual({
-      ids: [a.id, b.id, twin.id],
-      through: b.num,
-      used: 4,
-    })
-    expect(await read(b.num)).toEqual({ ids: [c.id, d.id], through: d.num, used: 2 })
-    expect(await read(d.num)).toEqual({ ids: undefined, through: undefined, used: 0 })
-    for (const task of [a, b, twin, c, d]) await plantFile(t, task, 1)
-    expect(await countStorage(t, f.org.id)).toEqual({ bytes: 5, files: 5 })
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 5, files: 5 })
-  })
-
-  it('goes on from its cursor one step a call, inside a page of organizations and inside a count', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    for (let i = 0; i < 3; i++)
-      await plantFile(t, await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id }), 10 + i)
-    for (let i = 0; i < 2; i++)
-      await plantFile(
-        t,
-        await plantIssue(t, { org_id: f.otherOrg.id, project_id: f.otherProject.id }),
-        100,
-      )
-    Object.assign(RUN, { orgs: 1, ms: 0 })
-    COUNT_PAGE.tasks = 1
-    const calls = await runAll(t, { dry_run: false })
-    expect(calls.length).toBeGreaterThan(6)
-    expect(calls.every((call) => !call.done || call === calls.at(-1))).toBe(true)
-    expect(total(calls, 'counted')).toBe(2)
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 33, files: 3 })
-    expect(await expectTotals(t, f.otherOrg.id)).toEqual({ bytes: 200, files: 2 })
-    // every call recorded what it did
-    const audits = await t.run((ctx) => ctx.db.query('platform_audit_log').collect())
-    expect(audits).toHaveLength(calls.length)
-    // a recount goes on with its own counts from call to call, and ends
-    const again = await runAll(t, { dry_run: false, recount: true })
-    expect(total(again, 'counted')).toBe(2)
-    const runs = await t.run(async (ctx) =>
-      (await ctx.db.query('storage_org_totals').collect()).map((row) => row.run),
-    )
-    expect(new Set(runs).size).toBe(1)
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 33, files: 3 })
-    // a dry run goes on inside its count too, and finds nothing to mend
-    const dry = await runAll(t, { dry_run: true })
-    expect(dry.length).toBeGreaterThan(4)
-    expect(total(dry, 'differing') + total(dry, 'unsettled') + total(dry, 'counted')).toBe(0)
-  })
-
-  it('answers an error with what it counted before and the cursor to go on from, and records it', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    // pages hold one organization each, in id order
-    const [first, second] = [f.org, f.otherOrg].sort((x, y) => (x.id < y.id ? -1 : 1))
-    const project = (org: Doc<'organizations'>) => (org.id === f.org.id ? f.sub : f.otherProject)
-    await plantFile(t, await plantIssue(t, { org_id: first.id, project_id: project(first).id }), 5)
-    await plantFile(
-      t,
-      await plantIssue(t, { org_id: second.id, project_id: project(second).id }),
-      6,
-    )
-    // two totals rows of the second organization, which no writer leaves,
-    // fail the call that reads it
-    const planted = await t.run(async (ctx) => {
-      const row = { org_id: second.id, bytes: 0, files: 0, revision: 0 }
-      return [
-        await ctx.db.insert('storage_org_totals', row),
-        await ctx.db.insert('storage_org_totals', row),
-      ]
-    })
-    RUN.orgs = 1
-    const failed = await backfill(t, { dry_run: false })
-    expect(failed).toMatchObject({ done: false, counted: 1, bytes: 5, files: 1 })
-    expect('error' in failed && failed.error).toBeTruthy()
-    const [audit] = await t.run((ctx) => ctx.db.query('platform_audit_log').collect())
-    expect(audit.detail).toMatchObject({ counted: 1, bytes: 5, files: 1 })
-    expect(audit.detail.error).toBeTruthy()
-    await t.run(async (ctx) => {
-      for (const id of planted) await ctx.db.delete(id)
-    })
-    const rest = await backfill(t, { dry_run: false, cursor: failed.cursor ?? undefined })
-    expect(rest).toMatchObject({ done: true, counted: 1, bytes: 6, files: 1 })
-    expect(await expectTotals(t, first.id)).toEqual({ bytes: 5, files: 1 })
-    expect(await expectTotals(t, second.id)).toEqual({ bytes: 6, files: 1 })
-  })
-
-  it('reads organizations and totals rows in id order, so each counts once in one call or in a call per step', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    await plantFile(t, await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id }), 1)
-    await plantFile(
-      t,
-      await plantIssue(t, { org_id: f.otherOrg.id, project_id: f.otherProject.id }),
-      2,
-    )
-    // more organizations than a page holds, none counted, each with a file
-    const ids = [f.org.id, f.otherOrg.id]
-    for (let i = 3; i <= 5; i++) {
-      const id = uuid()
-      await t.run(async (ctx) => {
-        await insertOrgRows(ctx, {
-          id,
-          name: `Extra ${i}`,
-          slug: `extra-${i}`,
-          ...newOrgDefaults(NOW),
-        })
-        const row = await orgTotalsRow(ctx, id)
-        if (row !== null) await ctx.db.delete(row._id)
-      })
-      const project = await plantProject(t, { org_id: id, type: 'project' })
-      await plantFile(t, await plantIssue(t, { org_id: id, project_id: project.id }), i)
-      ids.push(id)
-    }
-    // and the totals of three organizations that are gone
-    const gone = [uuid(), uuid(), uuid()]
-    await t.run(async (ctx) => {
-      for (const org_id of gone)
-        await ctx.db.insert('storage_org_totals', { org_id, bytes: 1, files: 1, revision: 0 })
-    })
-    Object.assign(RUN, { orgs: 2, ms: 0 })
-    const dry = await runAll(t, { dry_run: true })
-    expect(dry.length).toBeGreaterThan(ids.length)
-    expect(dry.flatMap((call) => call.to_count.map((org) => org.org_id)).sort()).toEqual(
-      [...ids].sort(),
-    )
-    expect(dry.flatMap((call) => call.stray_orgs).sort()).toEqual([...gone].sort())
-    // a call per step counts each once, and deletes each stray
-    const steps = await runAll(t, { dry_run: false })
-    expect(total(steps, 'counted')).toBe(ids.length)
-    expect(steps.flatMap((call) => call.stray_orgs).sort()).toEqual([...gone].sort())
-    for (const [i, id] of ids.entries())
-      expect(await expectTotals(t, id)).toEqual({ bytes: i + 1, files: 1 })
-    for (const id of gone) expect((await rowsOf(t, id)).org).toBeNull()
-    // and so does one call
-    Object.assign(RUN, DEFAULT_RUN)
-    const once = await runAll(t, { dry_run: false, recount: true })
-    expect(once).toHaveLength(1)
-    expect(once[0]).toMatchObject({ counted: ids.length, strays: 0 })
-    for (const [i, id] of ids.entries())
-      expect(await expectTotals(t, id)).toEqual({ bytes: i + 1, files: 1 })
-  })
-
-  it('keeps nothing of a dry count step whose query failed, so the call that goes on invents no difference', async () => {
-    const { t, f } = await setup()
-    await countStorage(t, f.otherOrg.id)
-    for (const [project, bytes] of [
-      [f.sub, 10],
-      [f.sub2, 20],
-      [f.sub, 30],
-    ] as const)
-      await attach(t, f, await plantIssue(t, { org_id: f.org.id, project_id: project.id }), bytes)
-    COUNT_PAGE.projects = 1
-    // a second organization row of its id, which no writer leaves, fails
-    // the last query of its dry count, the read of its state
-    const { _id, _creationTime, ...doc } = f.org
-    const twin = await t.run((ctx) => ctx.db.insert('organizations', doc))
-    const failed = await backfill(t, { dry_run: true })
-    expect('error' in failed && failed.error).toBeTruthy()
-    const at = JSON.parse(failed.cursor ?? 'null')
-    expect(at.dry).toMatchObject({ before: { org_id: f.org.id }, stage: 'projects' })
-    expect(at.dry.sums).toHaveLength(1)
-    expect(at.dry.projects_differing).toBe(0)
-    await t.run((ctx) => ctx.db.delete(twin))
-    const rest = await runAll(t, { dry_run: true }, failed.cursor ?? undefined)
-    expect(total(rest, 'differing') + total(rest, 'unsettled')).toBe(0)
-  })
-
-  it('lists in a dry run and deletes in a run the totals of an organization that is gone', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    await countStorage(t, f.org.id)
-    await countStorage(t, f.otherOrg.id)
-    const goneId = uuid()
-    await t.run(async (ctx) => {
-      const by = { bytes: 30, files: 2 }
-      await ctx.db.insert('storage_org_totals', { org_id: goneId, ...by, revision: 4 })
-      await ctx.db.insert('storage_project_totals', {
-        org_id: goneId,
-        project_id: uuid(),
-        name: 'Gone',
-        ...by,
-      })
-      for (const bytes of [10, 20])
-        await ctx.db.insert('storage_task_totals', {
-          org_id: goneId,
-          issue_id: uuid(),
-          num: bytes,
-          project_id: uuid(),
-          bytes,
-          files: 1,
-        })
-    })
-    const before = await rowsOf(t, goneId)
-    expect(await backfill(t, { dry_run: true })).toMatchObject({
-      done: true,
-      strays: 1,
-      stray_orgs: [goneId],
-    })
-    expect(await rowsOf(t, goneId)).toEqual(before)
-    Object.assign(RUN, { orgs: 1, ms: 0 })
-    COUNT_PAGE.drain = 1
-    // one row a step, and one step or page a call
-    const calls = await runAll(t, { dry_run: false })
-    expect(calls.length).toBeGreaterThan(5)
-    expect(calls.reduce((n, call) => n + call.strays, 0)).toBe(1)
-    expect(await rowsOf(t, goneId)).toEqual({ org: null, projects: [], tasks: [] })
-    expect(await t.run((ctx) => storageTotalsOf(ctx, f.org.id))).toEqual({ bytes: 0, files: 0 })
-  })
-
-  it('counts again when a removal and an attach that cancel out land between its pages', async () => {
-    const { t, f } = await setup()
-    await countStorage(t, f.otherOrg.id)
-    const one = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-    const two = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-    /* Whether `cursor` is inside the dry count of this organization, past
-     * its first task. */
-    const countedOne = (cursor: string | null) => {
-      const at = cursor === null ? null : JSON.parse(cursor)
-      return (
-        at?.dry?.before?.org_id === f.org.id && at.dry.stage === 'tasks' && at.dry.after >= one.num
-      )
-    }
-    const file = await attach(t, f, one, 10)
-    Object.assign(RUN, { orgs: 1, ms: 0 })
-    COUNT_PAGE.tasks = 1
-    // calls until the one that counts the first task of this organization
-    let first = await backfill(t, { dry_run: true })
-    for (let i = 0; i < 20 && !countedOne(first.cursor); i++)
-      first = await backfill(t, { dry_run: true, cursor: first.cursor ?? undefined })
-    expect(first.done).toBe(false)
-    expect(countedOne(first.cursor)).toBe(true)
-    const totals = (await rowsOf(t, f.org.id)).org
-    await as(t, f.user).mutation(api.files.removeAttachment, { org_id: f.org.id, id: file.id })
-    await attach(t, f, two, 10)
-    // the organization's totals are as they were, its revision is not
-    expect((await rowsOf(t, f.org.id)).org).toMatchObject({ bytes: totals?.bytes, files: 1 })
-    expect((await rowsOf(t, f.org.id)).org?.revision).toBeGreaterThan(totals?.revision ?? 0)
-    const rest = await runAll(t, { dry_run: true }, first.cursor ?? undefined)
-    expect(total(rest, 'differing') + total(rest, 'unsettled')).toBe(0)
-  })
-
-  it('starts over a count another run began when it recounts, and goes on with its own', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    const tasks: Doc<'issues'>[] = []
-    for (let i = 0; i < 4; i++) {
-      tasks.push(await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id }))
-      await plantFile(t, tasks[i], 1 + i)
-    }
-    COUNT_PAGE.tasks = 1
-    expect(await countStep(t, f.org.id, false, 'first')).toBeNull()
-    // a run without recount goes on with a count another run began
-    expect(await countStep(t, f.org.id, false, 'second')).toBeNull()
-    expect((await rowsOf(t, f.org.id)).org).toMatchObject({
-      run: 'first',
-      counting: { through: tasks[1].num },
-    })
-    // a recount by another run starts over from zero
-    expect(await countStep(t, f.org.id, true, 'third')).toBeNull()
-    expect((await rowsOf(t, f.org.id)).org).toBeNull()
-    expect(await countStep(t, f.org.id, true, 'third')).toBeNull()
-    expect(await countStep(t, f.org.id, true, 'third')).toBeNull()
-    // and goes on with its own
-    expect((await rowsOf(t, f.org.id)).org).toMatchObject({
-      run: 'third',
-      counting: { through: tasks[1].num },
-    })
-    expect(await countStorage(t, f.org.id, true, 'third')).toEqual({ bytes: 10, files: 4 })
-    // its own finished count is left as it is
-    const counted = await rowsOf(t, f.org.id)
-    expect(await countStep(t, f.org.id, true, 'third')).toEqual({ bytes: 10, files: 4 })
-    expect(await rowsOf(t, f.org.id)).toEqual(counted)
-  })
-
-  it('reads in bounded pages, a task with many files and many tasks alike', async () => {
-    const t = newT()
-    const f = await withReadingAdmin(t)
-    const heavy = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-    for (let i = 0; i < 30; i++) await plantFile(t, heavy, 1)
-    for (let i = 0; i < 12; i++)
-      await plantFile(t, await plantIssue(t, { org_id: f.org.id, project_id: f.sub2.id }), 2)
-    Object.assign(COUNT_PAGE, { tasks: 5, fileBytes: 2000, orphans: 3, drain: 2 })
-    let steps = 0
-    for (let got: Amount | 'skipped' | null = null; got === null; steps++) {
-      got = await countStep(t, f.org.id)
-      if (got === 'skipped') throw new Error('skipped')
-    }
-    expect(steps).toBeGreaterThan(3)
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 54, files: 42 })
-    expect(await backfill(t, { dry_run: true })).toMatchObject({ differing: 0, orphan_rows: 0 })
-    // a recount drains in steps of its own before it counts again
-    expect(await countStorage(t, f.org.id, true)).toEqual({ bytes: 54, files: 42 })
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 54, files: 42 })
+    expect(await t.run((ctx) => storageTotalsOf(ctx, f.org.id))).toEqual({ bytes: 11, files: 2 })
   })
 })
 
@@ -1820,8 +1103,6 @@ describe('what never counts', () => {
         projects: [],
         tasks: [],
       })
-      // nor does a count find them
-      expect(await countStorage(t, f.org.id, true)).toEqual({ bytes: 0, files: 0 })
     } finally {
       vi.clearAllTimers()
       vi.useRealTimers()
@@ -1853,13 +1134,11 @@ describe('what never counts', () => {
       projects: [],
       tasks: [],
     })
-    // with rows of its tasks left, it is not counted until the backfill
-    // deletes them and counts it
+    // a task row left under the id makes the totals unknown
     await create(rows, 'rows')
     expect((await rowsOf(t, rows)).org).toBeNull()
     expect(await t.run((ctx) => storageTotalsOf(ctx, rows))).toBeNull()
-    expect(await countStorage(t, rows)).toEqual({ bytes: 0, files: 0 })
-    expect(await rowsOf(t, rows)).toMatchObject({ projects: [], tasks: [] })
+    expect((await rowsOf(t, rows)).tasks).toMatchObject([{ bytes: 9, files: 1 }])
   })
 
   it('starts a new organization counted at zero, and reads one that is not counted as unknown', async () => {

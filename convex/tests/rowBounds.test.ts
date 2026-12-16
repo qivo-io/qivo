@@ -15,7 +15,6 @@ import type { WithoutSystemFields } from 'convex/server'
 import { getDocumentSize } from 'convex/values'
 import { describe, expect, it } from 'vitest'
 import type { Doc, TableNames } from '../_generated/dataModel'
-import { LABEL_ASSIGNMENT_BYTES } from '../lib/board'
 import {
   LIMITS,
   NAME_MAX,
@@ -25,6 +24,7 @@ import {
 } from '../lib/limits'
 import { nameKey } from '../lib/nameKey'
 import { LINK_ROW_BYTES } from '../lib/roadmap'
+import { LABEL_ASSIGNMENT_BYTES } from '../lib/viewFilters'
 import { cleanTitle } from '../model/issues'
 import { assertNameShape } from '../model/people'
 import { cleanProjectName, projectDescription } from '../model/projects'

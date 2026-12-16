@@ -51,6 +51,7 @@ import {
 import {
   actors,
   at,
+  buildInboxItems,
   deliver,
   drift,
   everyday,
@@ -744,13 +745,8 @@ describe('a seat not ready and a stopped check', () => {
     await plantMessage(t, { org_id: f.org.id, recipient_id: f.agent.id, issue_id: task.id })
     for (const p of [rest(t, f.agent), mcp(t, f.agent), rest(t, f.agent, { unread_only: 'true' })])
       expect(await refusal(p)).toMatchObject({ code: 'rule', message: INBOX_NOT_READY })
-    // the backfill builds its items, and the inbox answers
-    for (let i = 0; i < 5; i++) {
-      const step = await t.mutation(internal.internal.inboxItemsBackfill.step, {
-        profile_id: f.agent.id,
-      })
-      if (step.done) break
-    }
+    // once built, the inbox answers
+    await buildInboxItems(t, f.agent.id)
     expect((await mcp(t, f.agent)).items.map((i) => i.task.id)).toEqual([task.id])
   })
 
@@ -807,15 +803,10 @@ describe('the read budget', () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await grant(t, f.agent, f.meta.id)
-    // an item kept from before the cap, built by the backfill
+    // an item kept from before the cap
     const legacy = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await plantLegacy(t, f, f.agent, legacy, 300, (i) => (i % 2 === 0 ? 'change' : 'comment'))
-    for (let i = 0; i < 10; i++) {
-      const step = await t.mutation(internal.internal.inboxItemsBackfill.step, {
-        profile_id: f.agent.id,
-      })
-      if (step.done) break
-    }
+    await buildInboxItems(t, f.agent.id)
     // an item at the cap, newer, and two small ones, newest of all
     const capped = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await deliver(

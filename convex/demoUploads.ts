@@ -110,13 +110,11 @@ export const abandon = internalMutation({
 
 /** The cron's call has no arguments. A leg it schedules passes `after`, the
  * progress it was scheduled for, and does nothing once a later run moved
- * that progress, so one chain continues at most. `cursor` is the argument of
- * a leg the previous release queued, from a scan of all files; the next cron
- * run covers its files, so that leg does nothing. */
+ * that progress, so one chain continues at most. */
 export const sweep = internalMutation({
-  args: { cursor: v.optional(v.string()), after: v.optional(v.number()) },
-  handler: async (ctx, { cursor, after }): Promise<null> => {
-    if (!isDemoDeployment() || cursor !== undefined) return null
+  args: { after: v.optional(v.number()) },
+  handler: async (ctx, { after }): Promise<null> => {
+    if (!isDemoDeployment()) return null
     const progress = await ctx.db.query('demo_upload_sweeps').first()
     if (after !== undefined && progress?.checked_through !== after) return null
     const now = Date.now()

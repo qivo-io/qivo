@@ -32,9 +32,8 @@ const HOLDER_READS = { issues: 3, projects: 2 } as const
 /** What still names the id of used_ids row `row` once its organization's
  * rows are gone, each read in one index range (HOLDER_READS): a live task
  * or project with the id, or a Deleted items copy of one, in another
- * organization, which only an earlier release writes after a rollback, and
- * which keeps the id until internal/usedIdsBackfill gives it a row of its
- * own; and for a task a pending detach of its archived subtasks
+ * organization, which only an earlier release writes after a rollback,
+ * and for a task a pending detach of its archived subtasks
  * (schema.ts archived_detaches), which has no organization and runs on
  * after it. Answers the rows it found.
  *

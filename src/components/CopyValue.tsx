@@ -9,7 +9,6 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { announce } from '@/lib/announce'
 import { copyText } from '@/lib/clipboard'
-import { cn } from '@/lib/utils'
 import { Icon } from './qivo'
 
 export const COPIED_MS = 2000
@@ -44,12 +43,7 @@ const selectAll = (node: Node) => window.getSelection()?.selectAllChildren(node)
 
 /** `label` starts the button's accessible name ("Copy address"), followed by
     the value itself, so the visible text stays part of the name. */
-export function CopyValue({
-  value,
-  label,
-  className,
-  ...probe
-}: { value: string; label: string; className?: string } & Probe) {
+export function CopyValue({ value, label, ...probe }: { value: string; label: string } & Probe) {
   // An outcome belongs to the value it was for, so a new token or key that
   // replaces this one on screen starts without the old check or fallback.
   const [result, setResult] = useState<{ value: string; outcome: 'copied' | 'failed' }>()
@@ -104,7 +98,7 @@ export function CopyValue({
         tabIndex={0}
         onFocus={(e) => selectAll(e.currentTarget)}
         translate="no"
-        className={cn('block select-all py-1.5 font-mono text-sm text-text-1', className)}
+        className="block select-all py-1.5 font-mono text-sm text-text-1"
       >
         <Wrapped value={value} />
       </code>
@@ -117,10 +111,7 @@ export function CopyValue({
       type="button"
       variant="unstyled"
       onClick={copy}
-      className={cn(
-        'group -ml-2 inline-flex min-h-control-sm max-w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-text-1 transition-colors hover:bg-hover active:bg-surface-3 dark:active:bg-lit',
-        className,
-      )}
+      className="group -ml-2 inline-flex min-h-control-sm max-w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-text-1 transition-colors hover:bg-hover active:bg-surface-3 dark:active:bg-lit"
     >
       <span className="sr-only">{label} </span>
       {/* tokens.css gives every button font-family: inherit outside the

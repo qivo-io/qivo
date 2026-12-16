@@ -100,8 +100,7 @@
  * page sends on its sync socket and opens its project's Board, a fixture
  * task's address and its project's Roadmap in fresh loads, each of which
  * reads its tasks from its own read, the Roadmap subscribing its own read
- * (tasks.roadmap) and showing the task's row with no read of
- * planning.assigneeLoad (ui/own-reads). The relation pickers step waits
+ * (tasks.roadmap) and showing the task's row (ui/own-reads). The relation pickers step waits
  * for each window's Link task and Add subtask to turn on, which they do
  * once the window's own read of its task has answered, since a task
  * address reads its task only through the window. It makes a label with
@@ -434,7 +433,7 @@ export const RATE_BUDGET = 270
 const CONFIRM_PAUSE_MS = 800
 const MCP_VERSION = '2026-07-28'
 /** The one app origin a staging run accepts. */
-export const STAGING_APP_ORIGIN = 'https://preview.qivo.io'
+const STAGING_APP_ORIGIN = 'https://preview.qivo.io'
 const PRODUCTION_HOSTS = new Set(['qivo.io', 'www.qivo.io', 'demo.qivo.io', 'api.qivo.io'])
 /** The longest REST or MCP request body (convex/machine/shared.ts BODY_MAX_BYTES). */
 const BODY_MAX = LIMITS.requestBody.max * MIB
@@ -563,18 +562,12 @@ export const FORMERLY_BARE = ['list_users', 'list_labels', 'list_teams']
 
 /** Checks that need a condition the run cannot create everywhere, which
  *  report SKIP without it, or FAIL when --require names them. */
-export const PROBES = ['billing-pause-leave']
+const PROBES = ['billing-pause-leave']
 
 /** The Playwright browsers a local run can drive. A staging run always
  *  drives Chromium. */
 export const BROWSERS = ['chromium', 'firefox', 'webkit']
-export const INVERT_GROUPS = [
-  'read-token',
-  'viewer-agent',
-  'oauth-read',
-  'other-project',
-  'revoked',
-]
+const INVERT_GROUPS = ['read-token', 'viewer-agent', 'oauth-read', 'other-project', 'revoked']
 
 /* ------------------------------------------------------------- arguments */
 
@@ -1361,7 +1354,7 @@ export const holding = (names, fn) => claimWhile('holds', names, fn)
 
 /** Runs `fn` while the calling step of a plan shares `names` too, once no
  *  other running step holds one of them (holding). */
-export const sharing = (names, fn) => claimWhile('shares', names, fn)
+const sharing = (names, fn) => claimWhile('shares', names, fn)
 
 /** Makes the calling step of a plan hold or share (`kind`) `names` too,
  *  as holding and sharing do, until it awaits the answered function, for a
@@ -1710,7 +1703,7 @@ export const WORKLOAD_PAGES_MAX = WORKLOAD_PEOPLE + 2
  * rows, or none, while it is set. `what` names the list in a failure.
  * Fails on any other answer and past `most` pages.
  */
-export async function listPages(read, what, field, most = TASK_PAGES_MAX) {
+async function listPages(read, what, field, most = TASK_PAGES_MAX) {
   const rows = []
   let cursor = null
   for (let n = 0; n < most; n++) {
@@ -1736,7 +1729,7 @@ export const taskPages = (read, what) => listPages(read, what, 'tasks')
  *  the page was read with fails at once. Every page moves on, and a cursor
  *  that names the same position seals to the same text
  *  (convex/lib/archiveCursorSeal.ts), so that answer means a stuck list. */
-export const movingPages = (read, what, field, most) =>
+const movingPages = (read, what, field, most) =>
   listPages(
     async (cursor) => {
       const page = await read(cursor)
@@ -3364,7 +3357,7 @@ export function runUsageOf(rows, { tag, agents = [], before = new Set() }) {
  *  page to its last call. A sweep of every run's leftovers that meets
  *  more items than fit stops there and says so, and the next --cleanup
  *  goes on where it stopped. */
-export const DELETED_PURGE_MS = 10 * 60_000
+const DELETED_PURGE_MS = 10 * 60_000
 
 /** What one page of Settings › Projects › Deleted items holds for `tag` (a
  *  run's tag, or TAG_ANY), from `rows` as the page shows them, each
@@ -7535,11 +7528,6 @@ export const OWN_READS_STEP = 'ui/own-reads'
  *  for its tasks. */
 export const ROADMAP_QUERY = 'tasks:roadmap'
 
-/** The planning panel's one-shot read before it read the owner loads,
- *  which no page of the app may ask for now (planning.ts assigneeLoad, kept
- *  for older apps). */
-export const ASSIGNEE_LOAD_QUERY = 'planning:assigneeLoad'
-
 /** Whether a frame `text` the page sent on its sync socket subscribes the
  *  query `udfPath`: a ModifyQuerySet with an Add of it. Any other frame,
  *  also one that is no JSON, does not. */
@@ -7563,8 +7551,7 @@ export function addsQuery(text, udfPath) {
  *  address shows its title, and a fresh load of the run project's Roadmap
  *  by its address reaches its ok state and shows run.t0's row (an
  *  unscheduled To Do task has one), having subscribed its own read
- *  (ROADMAP_QUERY) and never the planning panel's old read
- *  (ASSIGNEE_LOAD_QUERY). It reads only, and leaves the saved view on the
+ *  (ROADMAP_QUERY). It reads only, and leaves the saved view on the
  *  Board for the steps after it. It runs before the run archives M. */
 async function ownReadsCheck() {
   const { M } = run.projects
@@ -7602,7 +7589,6 @@ async function ownReadsCheck() {
         .first()
         .waitFor({ timeout: 60_000 })
       expect(adds(ROADMAP_QUERY) > 0, 'the Roadmap did not subscribe its read')
-      eq(adds(ASSIGNEE_LOAD_QUERY), 0, "the Roadmap asked for the planning panel's old read")
       const view = (name) =>
         app.locator('[data-view-switch]').getByRole('radio', { name, exact: true })
       await view('Board').click()
@@ -7640,7 +7626,7 @@ export function mutationRequest(text, udfPath) {
 }
 
 /** The first argument object of mutation frame `text`, or null. */
-export function mutationArgs(text) {
+function mutationArgs(text) {
   try {
     const message = JSON.parse(text)
     return message?.type === 'Mutation' && Array.isArray(message.args)
@@ -10122,10 +10108,8 @@ export const LABELS_EXPECTED = {
  *  colors, and which the step deletes in the app. A rename in place with
  *  Enter reaches GET /labels, and its delete window says
  *  LABELS_EXPECTED.confirm and deletes it, which GET /labels then no
- *  longer lists. A count reads Counting… only while a label count backfill
- *  runs on the deployment, and the step then fails with that reason. The
- *  sweep finds a label a failure left by its tag. It runs while the run's
- *  tasks are active. */
+ *  longer lists. The sweep finds a label a failure left by its tag. It
+ *  runs while the run's tasks are active. */
 async function settingsLabelsCheck() {
   const w = run.creds.writeToken
   await check(LABELS_STEP, async () => {
@@ -10154,10 +10138,6 @@ async function settingsLabelsCheck() {
     eq(await row.locator('[data-label-kept]').count(), 0, 'kept rows')
     const count = async () =>
       ((await row.locator('[data-label-count]').first().textContent()) ?? '').trim()
-    expect(
-      (await count()) !== 'Counting…',
-      'the counts read Counting…, so a label count backfill runs on this deployment',
-    )
     expect(
       await until(async () => (await count()) === LABELS_EXPECTED.count),
       `its count reads ${short(await count())}, not ${LABELS_EXPECTED.count}`,
@@ -11497,7 +11477,7 @@ export const BILLING_STORAGE_STEP = 'ui/billing-storage'
 
 /** The query Storage by project reads its batches with
  *  (src/panels/BillingStorage.tsx). */
-export const BILLING_STORAGE_QUERY = 'billing:storageProjects'
+const BILLING_STORAGE_QUERY = 'billing:storageProjects'
 
 /** What Billing shows for the run's sub-project and its one file
  *  (billingStorageCheck): the file's size, the row's bytes and file count
@@ -12014,7 +11994,7 @@ export const PROJECTS_PART = 'workspace:projects'
 
 /** The project cache's read by id, and Team sync's scope menu's list,
  *  which the app reads its projects from. */
-export const PROJECTS_PART_READS = {
+const PROJECTS_PART_READS = {
   byIds: 'projectNav:byIds',
   page: 'projectNav:page',
 }

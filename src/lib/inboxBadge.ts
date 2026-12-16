@@ -21,7 +21,7 @@ export type BadgeSummary =
     }
 
 /** What a badge shows for one summary. */
-export type InboxBadge = {
+type InboxBadge = {
   /** the chip's text, or null for no chip */
   chip: string | null
   /** the desktop Inbox tab's accessible name */

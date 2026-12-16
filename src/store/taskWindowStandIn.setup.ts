@@ -44,11 +44,7 @@ import type { Whole } from './guard/liveDouble.setup'
 import { seatSight } from './projectNavStandIn.setup'
 
 /** The three reads this stand-in answers. */
-export const TASK_WINDOW_READS = [
-  'taskWindow:task',
-  'taskWindow:links',
-  'taskWindow:attachments',
-] as const
+const TASK_WINDOW_READS = ['taskWindow:task', 'taskWindow:links', 'taskWindow:attachments'] as const
 export type TaskWindowRead = (typeof TASK_WINDOW_READS)[number]
 
 /** Whether query `name` is one of the window's three reads. */
@@ -65,7 +61,7 @@ export type ForcedTaskWindow = 'loading' | 'failed' | 'unavailable' | 'incomplet
 export const TASK_WINDOW_NO_ANSWER = Symbol('task window no answer')
 
 /** The sections of the server's data the stand-in reads. */
-export type TaskWindowWorkspace = Pick<
+type TaskWindowWorkspace = Pick<
   Whole,
   | 'auth_user_id'
   | 'myProfileIds'

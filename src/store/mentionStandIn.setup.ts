@@ -188,7 +188,7 @@ export function mentionStandIn(
 }
 
 /** What pickers.viewOwners is asked. */
-export type ViewOwnersArgs = { org_id: string; project_id: string; search?: string }
+type ViewOwnersArgs = { org_id: string; project_id: string; search?: string }
 
 /**
  * What pickers.viewOwners answers for `args` while the server holds

@@ -10,7 +10,7 @@ import { validateCalendarDay } from './panorama'
 export const CURATION_BODY_LIMIT_BYTES = 16 * 1024
 export const CURATION_TOKEN_PREFIX = 'qvc_'
 
-export type CurationSubmission = {
+type CurationSubmission = {
   source_url: string
   source_id: string
   day: string
@@ -19,7 +19,7 @@ export type CurationSubmission = {
   reason?: string
 }
 
-export type CurationReview = {
+type CurationReview = {
   decision: 'approved' | 'declined'
   reason: string
   day?: string

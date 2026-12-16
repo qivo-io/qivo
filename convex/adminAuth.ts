@@ -182,7 +182,7 @@ async function loginByAddress(
 /* Whom a recovery link resets, as the server found the login: the seat's
  * name when the action came through a seat and the login's otherwise, and
  * the login's address. */
-export type LinkRecipient = { name: string; email: string }
+type LinkRecipient = { name: string; email: string }
 
 /* A login an action acts on, whom it is, and the seat its audit row names,
  * or null. */

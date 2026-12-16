@@ -5,7 +5,7 @@
  * IndexedDB is optional: blocked or unavailable storage leaves the caller with
  * its in-memory source handling.
  */
-export type AvatarImageCacheEntry = { key: string; blob: Blob }
+type AvatarImageCacheEntry = { key: string; blob: Blob }
 export type AvatarImageCacheRecord = { scope: string; entries: AvatarImageCacheEntry[] }
 
 export type AvatarImageCacheStore = {
@@ -76,8 +76,7 @@ function bounded<T>(work: Promise<T>, timeout = AVATAR_IMAGE_STORAGE_TIMEOUT_MS)
 
 /** The profile a picture's key `avatar:<profile id>:<storage id>` belongs
     to, or the key itself for any other key. */
-export const profileOf = (key: string) =>
-  key.startsWith('avatar:') ? (key.split(':')[1] ?? key) : key
+const profileOf = (key: string) => (key.startsWith('avatar:') ? (key.split(':')[1] ?? key) : key)
 
 export function avatarCacheScope(deployment: string, accountId: string) {
   return JSON.stringify([deployment, accountId])

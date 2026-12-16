@@ -150,13 +150,8 @@ import { moveTaskFiles } from './storageTotals'
 import { emitTaskEvent } from './taskEvents'
 import { assertWeekPair, cleanRemaining, cleanTaskDate, roundTenths } from './taskValues'
 
-export { ISSUE_PREFIX } from '../lib/taskRefs'
 export { assertWeekPair } from './taskValues'
 
-/* num and org_id are immutable — structural here (no public patch carries
- * them), but the sentence stays exported for the machine surface and tests. */
-export const NUM_IMMUTABLE_SENTENCE =
-  'task numbers are assigned once by the server and never change'
 export const REPORTER_IMMUTABLE_SENTENCE =
   'reporter_id is set when a task is created and cannot be changed'
 
@@ -172,7 +167,7 @@ export const REVIEWER_RULE =
  * their name and the IDs of the subtasks they are assigned to or reviewing.
  * Every subtask a refusal names is one the mover can see, because it is
  * one the move carries, which the mover must edit. */
-export type MoveBlocker = { name: string; tasks: string[] }
+type MoveBlocker = { name: string; tasks: string[] }
 
 /** How many people a move's refusal names, and how many subtasks beside
  * each. The rest are counted. */
@@ -365,7 +360,7 @@ const WRITERS_ROOM = 0.5
  * older one, so the edit keeps its conflict sentence. It reads the task's
  * newest HISTORY_PAGE_MAX rows, so a field last written before them names
  * nobody. */
-export async function taskWriters(
+async function taskWriters(
   read: Read,
   issue: Doc<'issues'>,
   fields: readonly string[],
@@ -737,7 +732,7 @@ async function canHoldTaskIn(
 /* Creation-time reporter counterpart to assertAssigneeRule. One sentence
  * covers unknown, foreign and same-org-but-hidden profiles so the model
  * backstop stays a no-existence oracle. */
-export async function assertReporterRule(
+async function assertReporterRule(
   ctx: QueryCtx,
   project: Doc<'projects'>,
   profileId: string,
@@ -763,7 +758,7 @@ export function assertLive(project: Doc<'projects'>): void {
 /* …and the DB backstop's sentence (issue_project_archived_guard, 0106:123-139).
  * Arrivals ONLY — created there, moved there; editing a task already inside
  * an archived project stays allowed (the nightly sweep updates rows in one). */
-export function assertProjectArrival(project: Doc<'projects'>): void {
+function assertProjectArrival(project: Doc<'projects'>): void {
   if (project.archived_at !== undefined) throw rule('that project is archived, so restore it first')
 }
 
@@ -854,7 +849,7 @@ export async function assertNoGroupDates(ctx: QueryCtx, issue: Doc<'issues'>): P
 /* The trigger's sentence (issue_remaining_guard, 0066:44 + 0070:184 child
  * filter): the browser mutation's backstop, fired only when the value
  * actually changes to non-null; clearing always passes. */
-export async function assertOwnRemaining(ctx: QueryCtx, issue: GroupRow): Promise<void> {
+async function assertOwnRemaining(ctx: QueryCtx, issue: GroupRow): Promise<void> {
   if (await hasActiveSubtasks(ctx, issue)) {
     throw rule(
       'a task with subtasks has no remaining hours of its own, because it shows the sum of its subtasks',
@@ -868,8 +863,8 @@ export async function assertOwnRemaining(ctx: QueryCtx, issue: GroupRow): Promis
  * one clears a standing pause. The task window hides Pause/Resume and the
  * paused glyph for the same two statuses. */
 const PAUSABLE: ReadonlySet<IssueStatus> = new Set(['todo', 'progress', 'review'])
-export const isPausable = (status: IssueStatus): boolean => PAUSABLE.has(status)
-export const PAUSE_RULE = 'a Done or Backlog task cannot be paused'
+const isPausable = (status: IssueStatus): boolean => PAUSABLE.has(status)
+const PAUSE_RULE = 'a Done or Backlog task cannot be paused'
 /* A group holds no work of its own (its pause is dormant like its status),
  * so a pause asked for on one is refused; clearing a stored one passes. */
 export const GROUP_PAUSE_RULE = 'a task with subtasks cannot be paused; pause its subtasks instead'
@@ -904,7 +899,7 @@ export const SUBTASK_PROJECT_RULE = 'a subtask must be in the same sub-project a
  * `parent_full` that the parent already has LIMITS.subtasks.max active
  * subtasks, whether the child is active or not. Any of them would break the
  * one level of subtasks or its size. */
-export type ParentProblem =
+type ParentProblem =
   | 'self'
   | 'not_found'
   | 'no_write'
@@ -916,7 +911,7 @@ export type ParentProblem =
 /** How many active subtasks `parentId` has, counted up to
  * LIMITS.subtasks.max: one by_parent_archived range of at most that many
  * rows, under SUBTREE_ROOM. */
-export async function subtaskCount(ctx: QueryCtx, parentId: string): Promise<number> {
+async function subtaskCount(ctx: QueryCtx, parentId: string): Promise<number> {
   const room = roomCheck(ctx)
   await room()
   let count = 0
@@ -929,7 +924,7 @@ export async function subtaskCount(ctx: QueryCtx, parentId: string): Promise<num
 }
 
 /** Whether the task has any subtask, archived or not. */
-export async function hasAnySubtask(ctx: QueryCtx, issueId: string): Promise<boolean> {
+async function hasAnySubtask(ctx: QueryCtx, issueId: string): Promise<boolean> {
   const kid = await ctx.db
     .query('issues')
     .withIndex('by_parent', (q) => q.eq('parent_id', issueId))
@@ -986,7 +981,7 @@ const PARENT_REFUSALS: Record<ParentProblem, () => ReturnType<typeof rule>> = {
 
 /** parentChainCheck as a guard. It refuses a parent that does not qualify
  * and returns the parent row for the follow-up guards. */
-export async function assertParentChain(
+async function assertParentChain(
   ctx: QueryCtx,
   child: { id: string; org_id: string; project_id: string },
   parentId: string,
@@ -1001,10 +996,7 @@ export async function assertParentChain(
 /* issue_archive_parent_guard (0070:65-82): an ACTIVE row under an ARCHIVED
  * parent is refused. Archived children under an active parent are normal —
  * that IS archiving (the survey had this backwards; the SQL wins). */
-export function assertParentActive(
-  parent: Doc<'issues'>,
-  childArchivedAt: string | undefined,
-): void {
+function assertParentActive(parent: Doc<'issues'>, childArchivedAt: string | undefined): void {
   if (childArchivedAt === undefined && parent.archived_at !== undefined) {
     throw rule('the parent task is archived, so restore it first')
   }
@@ -1052,11 +1044,11 @@ export async function linkAccess(
  * done_at is fully derived, immune to direct writes; no public arg carries it.
  * A move to another sub-project restarts it (movedStamps). */
 
-export function doneStampInsert(status: IssueStatus, now: string): string | undefined {
+function doneStampInsert(status: IssueStatus, now: string): string | undefined {
   return status === 'done' ? now : undefined
 }
 
-export function doneStampUpdate(
+function doneStampUpdate(
   old: Pick<Doc<'issues'>, 'status' | 'done_at' | 'archived_at'>,
   next: { status: IssueStatus; archived_at: string | undefined },
   now: string,
@@ -1146,7 +1138,7 @@ function isoParts(iso: string): { y: number; m: number; d: number } {
 }
 
 /* The client's fmtFullWith (src/lib/dates.ts:98-109), off the ISO string. */
-export function fmtFullWith(format: string, iso: string): string {
+function fmtFullWith(format: string, iso: string): string {
   const { y, m, d } = isoParts(iso)
   const p2 = (n: number) => String(n).padStart(2, '0')
   switch (format) {
@@ -1173,7 +1165,7 @@ function fmtDateWith(format: string, iso: string): string {
 }
 
 /* The client's fmtRange (dates.ts:142-144): compact dates joined ' → '. */
-export function fmtRangeWith(format: string, aIso: string, bIso: string): string {
+function fmtRangeWith(format: string, aIso: string, bIso: string): string {
   return `${fmtDateWith(format, aIso)} → ${fmtDateWith(format, bIso)}`
 }
 
@@ -1366,8 +1358,8 @@ export async function browserVerbDetail(
  *   move's `laterParent` is the parent the same machine update sets after
  *           the move (a task id, or null to detach); absent when the update
  *           leaves the parent alone */
-export type MachineNarration = { provenance: string }
-export type MachineUpdate = MachineNarration & {
+type MachineNarration = { provenance: string }
+type MachineUpdate = MachineNarration & {
   archive?: boolean
   appGrammar?: boolean
   /** The update names the task's current parent, so a restore under it
@@ -1379,7 +1371,7 @@ export type MachineUpdate = MachineNarration & {
    * (restoreLeavesParent). */
   parentChosen?: boolean
 }
-export type MachineMove = MachineNarration & {
+type MachineMove = MachineNarration & {
   later?: LaterPeople
   laterParent?: string | null
   /** The caller answers with the task's full read, which reads its active
@@ -2368,56 +2360,46 @@ export async function archiveIssueCore(
  * cleared remaining still narrates to that ancestor's subscribers. The walk
  * stops at an active ancestor — one that merely held hours loses them but
  * the chain above it never was archived. */
-/* The ancestor walk, shared with updateIssueCore's folded machine toggle:
- * restores/clears the chain above `row` (each echo notified with the Restored
- * line suppressed) and returns the ancestors it restored from the archive.
- * The row itself is the caller's to notify. */
+/* The parent restore, shared with updateIssueCore's folded machine toggle:
+ * restores/clears the direct parent above `row` (echo notified with the
+ * Restored line suppressed) and returns it if it was restored from the
+ * archive. The row itself is the caller's to notify. A task has at most one
+ * level of subtasks, so there is at most one parent above `row`. */
 async function restoreAncestors(
   ctx: MutationCtx,
   a: { row: Doc<'issues'>; actor: Doc<'profiles'>; now: string },
 ): Promise<Doc<'issues'>[]> {
-  const { actor, now } = a
-  const restored: Doc<'issues'>[] = []
-  let cur: Doc<'issues'> = a.row
-  const seen = new Set<string>([a.row.id])
-  // one level of subtasks: the chain is the parent alone, and the seen set
-  // stops a corrupt cycle
-  while (cur.parent_id !== undefined && !seen.has(cur.parent_id)) {
-    const parent = await byId(ctx, 'issues', cur.parent_id)
-    if (parent === null) break
-    seen.add(parent.id)
-    const wasArchived = parent.archived_at !== undefined
-    // own hours, or a review hand-off from its leaf days: a group has
-    // neither, and the restored task makes the parent a group once both are
-    // active (countsAsSubtask)
-    const clears = parent.remaining_hours !== undefined || parent.review_at !== undefined
-    if (!wasArchived && !clears) break
-    const pBefore = { ...parent }
-    const ownHours = clears
-      ? { remaining_hours: undefined, remaining_set_at: undefined, review_at: undefined }
-      : {}
-    await patchTask(ctx.db, parent, {
-      archived_at: undefined,
-      ...ownHours,
-      done_at: doneStampUpdate(parent, { status: parent.status, archived_at: undefined }, now),
-      updated_at: now,
-    })
-    const pAfter = (await ctx.db.get(parent._id)) as Doc<'issues'>
-    await tallyRow(ctx, 'issues', parent, pAfter)
-    if (wasArchived) restored.push(pAfter)
-    // cascade echo: only the Restored line is suppressed — a cleared
-    // remaining still narrates to this ancestor's subscribers
-    await notifyIssueUpdate(ctx, {
-      before: pBefore,
-      after: pAfter,
-      actor,
-      now,
-      suppressNotify: true,
-    })
-    if (!wasArchived) break
-    cur = pAfter
-  }
-  return restored
+  if (a.row.parent_id === undefined) return []
+  const parent = await byId(ctx, 'issues', a.row.parent_id)
+  if (parent === null) return []
+  const wasArchived = parent.archived_at !== undefined
+  // own hours, or a review hand-off from its leaf days: a group has
+  // neither, and the restored task makes the parent a group once both are
+  // active (countsAsSubtask)
+  const clears = parent.remaining_hours !== undefined || parent.review_at !== undefined
+  if (!wasArchived && !clears) return []
+  const pBefore = { ...parent }
+  const ownHours = clears
+    ? { remaining_hours: undefined, remaining_set_at: undefined, review_at: undefined }
+    : {}
+  await patchTask(ctx.db, parent, {
+    archived_at: undefined,
+    ...ownHours,
+    done_at: doneStampUpdate(parent, { status: parent.status, archived_at: undefined }, a.now),
+    updated_at: a.now,
+  })
+  const pAfter = (await ctx.db.get(parent._id)) as Doc<'issues'>
+  await tallyRow(ctx, 'issues', parent, pAfter)
+  // cascade echo: only the Restored line is suppressed — a cleared
+  // remaining still narrates to this parent's subscribers
+  await notifyIssueUpdate(ctx, {
+    before: pBefore,
+    after: pAfter,
+    actor: a.actor,
+    now: a.now,
+    suppressNotify: true,
+  })
+  return wasArchived ? [pAfter] : []
 }
 
 /** The refusal of a machine restore that names, as the task's parent to

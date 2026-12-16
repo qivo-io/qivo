@@ -23,7 +23,7 @@ const keepSignInRef = makeFunctionReference<
 >('usage:keepSignIn')
 
 /** The fields of a stored session the triggers read. */
-export type EndedSession = {
+type EndedSession = {
   _id: string
   userId: string
   createdAt: number

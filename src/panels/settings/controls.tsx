@@ -144,8 +144,6 @@ export function TextField({
   record,
   value,
   onCommit,
-  placeholder,
-  hint,
   width,
   probe,
   multiline = false,
@@ -158,8 +156,6 @@ export function TextField({
   record: string
   value: string
   onCommit: (v: string, save: DraftSave<string>) => void
-  placeholder?: string
-  hint?: React.ReactNode
   width?: number
   probe?: string
   multiline?: boolean
@@ -180,7 +176,7 @@ export function TextField({
   }
   const Control = multiline ? LimitedTextarea : LimitedInput
   return (
-    <SettingsField label={label} hint={hint} width={width}>
+    <SettingsField label={label} width={width}>
       <Control
         aria-label={label}
         aria-describedby={draft.conflict ? draft.conflictId : undefined}
@@ -203,7 +199,6 @@ export function TextField({
           }
         }}
         {...(probe ? { [probe]: '' } : {})}
-        placeholder={placeholder}
         className={
           multiline
             ? 'min-h-control w-full resize-none overflow-y-auto bg-surface-1 px-2.5 py-1 text-base font-sans md:text-base'

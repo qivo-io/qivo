@@ -230,7 +230,7 @@ describe('access', () => {
       parent_id: f.meta.id,
       archived_at: NOW,
     })
-    const _shown = await task(t, f.sub, { title: 'Shown', assignee_id: f.guest.id })
+    await task(t, f.sub, { title: 'Shown', assignee_id: f.guest.id })
     await task(t, f.sub, { title: 'Group', assignee_id: f.guest.id })
     for (const p of [sibling, archived])
       await task(t, p, { title: `Open in ${p.id}`, remaining_hours: 4, assignee_id: f.guest.id })

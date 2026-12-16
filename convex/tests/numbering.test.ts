@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { api } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
-import { type CreateIssueArgs, NUM_IMMUTABLE_SENTENCE } from '../model/issues'
+import type { CreateIssueArgs } from '../model/issues'
 import {
   as,
   countersFor,
@@ -104,10 +104,6 @@ describe('issue numbering', () => {
       patch: { title: 'renamed, same key' },
     })
     expect(renamed.num).toBe(created.num)
-
-    expect(NUM_IMMUTABLE_SENTENCE).toBe(
-      'task numbers are assigned once by the server and never change',
-    )
   })
 
   it('move keeps the num: the QN key survives a project change', async () => {

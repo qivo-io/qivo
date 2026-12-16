@@ -1,7 +1,7 @@
 /* The `mine` scope of the app's section read (milestones.ts section,
  * model/milestones.ts mineMilestoneProjects): My view's milestones, those of
  * the top-level projects above the caller's own tasks by the Reviewer rule
- * across every seat of the login, by the rule of My view's health table
+ * across every seat of the login, including groups and Done tasks
  * (lib/overview.ts myViewProjects), judged as named projects are; its Load
  * more, search and `past` probe; its refusals; and its reads at the design
  * size under Convex's transaction limits, which `--reporter=verbose`
@@ -44,7 +44,7 @@ import {
   workspaceOf,
 } from './helpers.setup'
 import { NORTHSTAR_ANCHOR, plantNorthstar } from './northstar.setup'
-import { DAY, plantShared, weeksOf } from './overview.setup'
+import { plantShared } from './overview.setup'
 import { withReach } from './projectReach.setup'
 import { roadmapFor } from './roadmap.setup'
 
@@ -644,7 +644,7 @@ describe('which projects a mine read lists', () => {
     )
   })
 
-  it("lists for every Northstar person the projects of My view's health table and the Roadmap's tracks", async () => {
+  it("lists for every Northstar person the projects of the Roadmap's tracks", async () => {
     const t = newT()
     const { profiles } = await plantNorthstar(t)
     await withReach(t)
@@ -667,16 +667,7 @@ describe('which projects a mine read lists', () => {
         }
         return [...out].sort()
       })
-      const health = await caller.query(api.overview.health, {
-        scope: { kind: 'mine' },
-        ...weeksOf(DAY),
-        sort: 'name',
-        dir: 'asc',
-        limit: 200,
-      })
-      if (health.state !== 'ok') throw new Error(`${person.name}: ${health.state}`)
       expect(answer.projects, person.name).toEqual(tops)
-      expect(answer.projects, person.name).toEqual(health.rows.map((r) => r.project_id).sort())
       // the check of named projects keeps every one of them
       const checked = await t.query((ctx) =>
         milestoneProjects(ctx, new Map([[person.org_id, person]]), answer.projects ?? []),

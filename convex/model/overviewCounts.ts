@@ -12,7 +12,7 @@
  * lib/liveTasks.ts countsAsSubtask's rule for an active task), whoever
  * reads it, as the app's P.isGroup decides, and a leaf's owner is
  * lib/review.ts taskOwnerId's. The readers give an archived sub-project no
- * figure (subProjectCounts). The group rule of an earlier release counted
+ * figure (familyCounts). The group rule of an earlier release counted
  * only an active subtask in a live project, so a row it wrote in an
  * archived sub-project can hold a group as a leaf until this release
  * reads the task's subtasks again: a restore's regroup, a move out of the
@@ -127,7 +127,7 @@ export const isNegative = (c: LeafCounts): boolean =>
 
 /** Whether an organization's counts are kept, and the backfill's run over
  * it, if any. */
-export type OrgCountState = { stamped: boolean; run: Doc<'overview_count_runs'> | null }
+type OrgCountState = { stamped: boolean; run: Doc<'overview_count_runs'> | null }
 
 /** The organization's running count (overview_count_runs), or null. */
 export const overviewCountRun = (db: Reader, orgId: string) =>
@@ -199,7 +199,7 @@ export async function countsKept(db: Writer, orgId: string): Promise<boolean> {
 /** Where one leaf counts: its sub-project's row of its shard and its
  * owner's row of that shard there, and what it adds. As overview_tasks
  * stores it. */
-export type Slot = NonNullable<Doc<'overview_tasks'>['slot']>
+type Slot = NonNullable<Doc<'overview_tasks'>['slot']>
 
 /** The slot of `task` in `project`, as both are now, or undefined where it
  * counts nowhere: archived, a group (`group`), or in no sub-project of its
@@ -226,7 +226,7 @@ export function slotOf(
 }
 
 /** What `slot` adds to each of its rows. */
-export function countsOf(slot: Slot): LeafCounts {
+function countsOf(slot: Slot): LeafCounts {
   const counts = noCounts()
   counts.leaves[slot.status] = 1
   counts.paused = slot.paused ? 1 : 0
@@ -236,17 +236,17 @@ export function countsOf(slot: Slot): LeafCounts {
 
 /** A count row's key: its sub-project, its owner (none for a sub-project
  * row) and its shard. */
-export type RowKey = { project_id: string; owner_id: string | undefined; shard: number }
+type RowKey = { project_id: string; owner_id: string | undefined; shard: number }
 
 /** The keys of the rows `slot` adds to: its sub-project's row of its shard
  * and, for a leaf with an owner, the owner's row of the same shard. */
-export function rowKeysOf(slot: Slot): RowKey[] {
+function rowKeysOf(slot: Slot): RowKey[] {
   const key = { project_id: slot.project_id, owner_id: undefined, shard: slot.shard }
   return slot.owner_id === undefined ? [key] : [key, { ...key, owner_id: slot.owner_id }]
 }
 
 /** The count row with `key`, or null. */
-export const countRow = (db: Reader, key: RowKey) =>
+const countRow = (db: Reader, key: RowKey) =>
   db
     .query('overview_counts')
     .withIndex('by_project_owner_shard', (q) =>
@@ -323,7 +323,7 @@ export const taskRecord = (db: Reader, taskId: string) =>
 
 /** Whether active task `task` has an active subtask (lib/liveTasks.ts
  * countsAsSubtask): one range and its first row. */
-export async function hasLiveSubtask(db: Reader, task: Doc<'issues'>): Promise<boolean> {
+async function hasLiveSubtask(db: Reader, task: Doc<'issues'>): Promise<boolean> {
   const kid = await db
     .query('issues')
     .withIndex('by_parent_archived', (q) => q.eq('parent_id', task.id).eq('archived_at', undefined))
@@ -348,7 +348,7 @@ const sameSlot = (a: Slot | undefined, b: Slot | undefined): boolean =>
  * subtasks (`read`), from what its overview_tasks row holds, reading them
  * only for a task without one (`kept`), or as a task just created with a
  * new id, which has none (`fresh`). */
-export type GroupBy = 'read' | 'kept' | 'fresh'
+type GroupBy = 'read' | 'kept' | 'fresh'
 
 /**
  * Reconciles task `taskId` of organization `orgId` with what the counts hold
@@ -416,7 +416,7 @@ export async function reconcileTask(
 
 /** One task write: the stored task before it and the task after it, null
  * for none. A task written back from Deleted items is a new document. */
-export type TaskWrite = readonly [before: Doc<'issues'> | null, after: Doc<'issues'> | null]
+type TaskWrite = readonly [before: Doc<'issues'> | null, after: Doc<'issues'> | null]
 
 /** The parent that `task` makes a group: its parent while it is active,
  * else undefined. */
@@ -530,7 +530,7 @@ export async function startRegroup(
 
 /** One page of an organization's active tasks: those it read, the
  * _creationTime it read through, and their bytes. */
-export type TaskPage = { tasks: Doc<'issues'>[]; through: number }
+type TaskPage = { tasks: Doc<'issues'>[]; through: number }
 
 /** One page of the organization's active tasks created after `after`, or
  * null when no active task is past `after`. The page reads tasks in parts,
@@ -766,25 +766,6 @@ export const subProjectRows = (db: Reader, projectId: string) =>
       q.eq('project_id', projectId).eq('owner_id', undefined),
     )
     .take(OVERVIEW_SHARDS)
-
-/**
- * The leaf counts of sub-project `project` (a live project of its
- * organization with a parent), or null for an archived one, whose rows wait
- * for a restore's regroup, while they are not whole (countsReady) or where
- * a row went negative: never a partial figure or a zero for one not
- * counted. It reads the organization's readiness (countsReady, three
- * ranges) and the project's OVERVIEW_SHARDS rows (one range). The counts
- * hold every leaf, whoever reads them; a caller keeps to the sub-projects
- * its reader may see.
- */
-export async function subProjectCounts(
-  db: Reader,
-  project: Doc<'projects'>,
-): Promise<LeafCounts | null> {
-  if (project.parent_id === undefined || project.archived_at !== undefined) return null
-  if (!(await countsReady(db, project.org_id))) return null
-  return countsOfRows(await subProjectRows(db, project.id), project)
-}
 
 /**
  * The leaf counts of each of `subProjects`, live sub-projects of top-level

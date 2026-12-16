@@ -61,7 +61,7 @@ export const spending = (ctx: QueryCtx, ...budgets: Reads[]): QueryCtx =>
  * credential only to those who may see its name, and the person only while
  * their profile is the one that deleted, so every "Someone" row shares one
  * key and none folds into a later seat that reuses a removed person's id. */
-export type Deleter = {
+type Deleter = {
   /** the viewer deleted it */
   you: boolean
   /** while the profile that deleted it is the one stored */
@@ -239,7 +239,7 @@ export function howOf(me: Doc<'profiles'>, item: Item): string {
 }
 
 /** The deleter line's parts for `sight`'s person (design 1.6, 6.2). */
-export function deleterOf(sight: Sight, item: Item): Deleter {
+function deleterOf(sight: Sight, item: Item): Deleter {
   const { me } = sight
   const id = item.deleted_by
   const profile = id === undefined ? undefined : sight.profiles.get(id)

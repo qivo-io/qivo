@@ -28,27 +28,25 @@ import { badRequest, type FieldChange, type Refusal } from '../lib/functions'
 import { grouped, type Limit, overText } from '../lib/limits'
 import { DATE_PATTERN, dateShaped, isCalendarDay } from './taskValues'
 
-export { FIELD_CHANGED }
-
 /** Which surface reads the value: the app's snapshot, or a REST or MCP read. */
 export type View = 'app' | 'machine'
 
 /** The kind of record a refusal is about. */
-export type FieldRecord = FieldChange['record']
+type FieldRecord = FieldChange['record']
 
 /** What reading a stored form may need besides the row. */
 export type Read = { ctx: QueryCtx; me: Doc<'profiles'>; view: View }
 
 /** The values REST and MCP may send for a key, how a refusal says so, and
  * the key's JSON Schema in MCP's tool list. */
-export type KeyType = {
+type KeyType = {
   ok: (value: unknown) => boolean
   says: string
   schema: Readonly<Record<string, unknown>>
 }
 
 /** How the check treats one key of `expected` for one record kind. */
-export type Field<Row> = {
+type Field<Row> = {
   /** The REST and MCP request field that owns the key, for the sentences. */
   sends: string
   type: KeyType
@@ -220,7 +218,7 @@ export function refuseCreateExpected(body: Readonly<Record<string, unknown>>, re
 }
 
 /** Joins words as people list them: "a", "a and b", "a, b and c". */
-export const listed = (words: readonly string[]): string =>
+const listed = (words: readonly string[]): string =>
   words.length <= 1
     ? (words[0] ?? '')
     : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
@@ -288,7 +286,7 @@ export const DELETES = 'delete'
 /** The keys of `expected` that conflict for `row` (the rule above), in the
  * table's order. `next` holds, for each key the request sends, the value the
  * core will store for it. */
-export async function conflictingFields<Row>(
+async function conflictingFields<Row>(
   read: Read,
   fields: Fields<Row>,
   row: Row,
@@ -320,7 +318,7 @@ export type Writers = ReadonlyMap<string, { by: string; at: string }>
  * sentence, such as "QN-12" or `project WEB`. `next` holds, for each key the
  * request sends, the value the core will store for it (conflictingFields),
  * and `writers` finds who changed the fields that conflict. */
-export type Check<Row> = {
+type Check<Row> = {
   read: Read
   fields: Fields<Row>
   record: FieldRecord

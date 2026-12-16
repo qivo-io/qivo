@@ -640,7 +640,6 @@ export function SubProjectsEnd({
   onAdd,
   onMore,
   hooks,
-  what = 'sub-projects',
   emptyLine,
 }: {
   list: PagedList<SettingsListAnswer<unknown>, unknown>
@@ -654,7 +653,6 @@ export function SubProjectsEnd({
   onMore: () => void
   /** the data attributes of the end line and of its Load more */
   hooks: { end: string; more: string }
-  what?: string
   emptyLine: string
 }) {
   const hook = hooks.end
@@ -665,7 +663,7 @@ export function SubProjectsEnd({
   )
   switch (end) {
     case 'loading':
-      return line(`Loading ${what}…`, true)
+      return line('Loading sub-projects…', true)
     case 'held':
       return line(
         heldSentence(list.answers[0], {
@@ -680,7 +678,9 @@ export function SubProjectsEnd({
           {...{ [hook]: end }}
           className={cn(noteClass, 'flex flex-wrap items-center gap-2 text-danger')}
         >
-          {list.rows.length === 0 ? `Couldn't load its ${what}.` : `Couldn't load more ${what}.`}
+          {list.rows.length === 0
+            ? "Couldn't load its sub-projects."
+            : "Couldn't load more sub-projects."}
           <Button
             type="button"
             variant="ghost"
@@ -694,8 +694,8 @@ export function SubProjectsEnd({
     case 'full':
       return line(
         place === 'settings'
-          ? `Search to find more ${what}.`
-          : `Open Settings › Projects and search to find more ${what}.`,
+          ? 'Search to find more sub-projects.'
+          : 'Open Settings › Projects and search to find more sub-projects.',
       )
     case 'more':
       return (

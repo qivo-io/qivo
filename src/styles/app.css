@@ -129,6 +129,5 @@ body[data-planner] > .mention-positioner > .mentionpop {
   --spacing-sidebar: var(--sidebar-w);
 
   --shadow-card: var(--qivo-shadow-card);
-  --shadow-hover: var(--qivo-shadow-hover);
   --shadow-pop: var(--qivo-shadow-pop);
 }

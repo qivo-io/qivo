@@ -24,7 +24,7 @@ const MONTHS_LONG = [
 const pad = (n: number) => String(n).padStart(2, '0')
 
 /** The 24-hour local time of `at`, such as "14:09". */
-export function clockTime(at: Date): string {
+function clockTime(at: Date): string {
   return `${pad(at.getHours())}:${pad(at.getMinutes())}`
 }
 
@@ -75,7 +75,7 @@ export function deletedAtFull(at: Date): string {
 }
 
 /** The day as a word inside a sentence: "today", "yesterday" or "14 Oct". */
-export function dayWord(at: Date, now: Date): string {
+function dayWord(at: Date, now: Date): string {
   const label = dayLabel(at, now)
   return label === 'Today' || label === 'Yesterday' ? label.toLowerCase() : label
 }

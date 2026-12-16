@@ -1,6 +1,6 @@
 import { type MdAlign, type MdBlock, type MdInline, type MdList, orderedListStart } from '../lib/md'
 
-export type PMMark = { type: string; attrs?: Record<string, unknown> }
+type PMMark = { type: string; attrs?: Record<string, unknown> }
 export type PMNode = {
   type: string
   attrs?: Record<string, unknown>

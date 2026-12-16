@@ -22,7 +22,7 @@ import { badRequest, type Refusal } from './functions'
 /* Tables that declare .index('by_uuid', ['id']) — the app-key tables.
  * Pure join/platform tables (team_members, user_prefs, …) are excluded
  * by construction. */
-export type UuidTables = {
+type UuidTables = {
   [T in TableNames]: 'by_uuid' extends keyof DataModel[T]['indexes'] ? T : never
 }[TableNames]
 
@@ -163,7 +163,7 @@ async function claimId(
 /** Writes the used_ids row of the id `id` of `table` for organization
  * `orgId` unless that organization holds one, and answers whether it wrote.
  * For a restore from Deleted items, whose task or project may have been
- * stored before used_ids had its row, and for internal/usedIdsBackfill.
+ * stored before used_ids had its row.
  * Reads one index range. */
 export async function keepUsedId(
   db: GenericDatabaseWriter<DataModel>,
@@ -180,7 +180,7 @@ export async function keepUsedId(
  * refusal, which meets an id that any organization's used_ids row holds,
  * for an id the server chose; or 'restore', for a row Deleted items writes
  * back, which keeps the row its id has or writes one (keepUsedId). */
-export type IdClaim = ConvexError<Refusal> | 'restore'
+type IdClaim = ConvexError<Refusal> | 'restore'
 
 /** Inserts task or project `doc` with the used_ids row of its id, in one
  * transaction, for an id the server chose (seeds and fixtures) or a restore

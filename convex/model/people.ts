@@ -201,7 +201,7 @@ export async function assertViewerLeadsNothing(
 /** The keys of a seat's `expected` (model/expected.ts) for an admin's edit
  * on the Users page, the plannable week (REST's and MCP's only key), the
  * display name a person gives themselves and the profile picture. */
-export const PROFILE_FIELDS: Fields<Doc<'profiles'>> = {
+const PROFILE_FIELDS: Fields<Doc<'profiles'>> = {
   org_role: { sends: 'org_role', type: oneOf(ORG_ROLES), form: exact },
   active: { sends: 'active', type: BOOLEAN, form: exact },
   name: {

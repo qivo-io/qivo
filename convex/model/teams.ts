@@ -148,7 +148,7 @@ export function cleanTeamName(raw: string): string {
 /** Refuses a caller who is neither an organization admin nor a leader of
  * this team. A leader row held by an agent, a viewer or a guest grants
  * nothing (lib/access.ts isTeamLeader). */
-export async function assertRunsTeam(
+async function assertRunsTeam(
   ctx: QueryCtx,
   me: Doc<'profiles'>,
   team: Doc<'teams'>,
@@ -254,7 +254,7 @@ export async function teamPage(
 /** A member of a team as REST and MCP list them. `leader` is effective
  * leadership (lib/access.ts canLeadTeams), so a leader row an agent or a
  * Viewer holds reads false. */
-export type TeamMemberJson = { id: string; name: string; leader: boolean }
+type TeamMemberJson = { id: string; name: string; leader: boolean }
 
 /** One page of a team's members, as REST GET /v1/teams/{id}/members and
  * MCP list_team_members answer it, the cursor first, then the team's
@@ -271,7 +271,7 @@ export type TeamMembersPageJson = {
  * guest's, the rule team_counts counts by (model/teamCounts.ts). REST, MCP
  * (memberPage) and the app's member list (settingsMembersOf) list members
  * by it, so their rule stays one. */
-export async function memberProfile(
+async function memberProfile(
   ctx: QueryCtx,
   team: Doc<'teams'>,
   membership: Doc<'team_members'>,
@@ -589,7 +589,7 @@ export type TeamMemberRow = PersonRow & {
 }
 
 /** What a team's member list or its Add member picker is asked for. */
-export type TeamListArgs = ListArgs & { team_id: string }
+type TeamListArgs = ListArgs & { team_id: string }
 
 /** What teams.members answers. */
 export type TeamMembersAnswer =
@@ -735,13 +735,13 @@ export async function createTeamCore(
 }
 
 /** The team settings a change may carry. */
-export type TeamPatch = {
+type TeamPatch = {
   name?: string
   track_delay_default?: boolean
 }
 
 /** The keys of a team's `expected`. REST and MCP change only the name. */
-export const TEAM_FIELDS: Fields<Doc<'teams'>> = {
+const TEAM_FIELDS: Fields<Doc<'teams'>> = {
   // cleanTeamName's rule
   name: { sends: 'name', type: filledText(LIMITS.teamName), form: trimmedForm },
   track_delay_default: { sends: 'track_delay_default', type: BOOLEAN, form: exact },
@@ -759,7 +759,7 @@ export const vTeamExpected = v.object({
 /** Refuses a team edit or delete over a field someone else changed since
  * `expected` was read (model/expected.ts). `next` holds what the edit
  * stores, or DELETES for a delete, which Deleted items cannot undo. */
-export async function assertTeamExpected(
+async function assertTeamExpected(
   ctx: QueryCtx,
   me: Doc<'profiles'>,
   team: Doc<'teams'>,

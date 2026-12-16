@@ -561,8 +561,6 @@ type LicensedUpload = {
   auth_user_id: string
 }
 
-type LibraryUploadResult = { image: Awaited<ReturnType<typeof imageRow>>; reused: boolean }
-
 async function inspectUpload(ctx: ActionCtx, storage_id: Id<'_storage'>, confirmed: boolean) {
   if (!confirmed)
     throw badRequest('confirm that the file was obtained under the standard Unsplash license')
@@ -686,82 +684,6 @@ export const libraryImage = platformQuery({
   handler: async (ctx, { id }) => {
     const image = await imageFor(ctx, id)
     return image ? imageRow(ctx, image) : null
-  },
-})
-
-export const prepareLibraryUpload = platformMutation({
-  args: { url: v.string() },
-  handler: async (ctx, { url }) => {
-    const source = parseUnsplashReference(url)
-    const existing = await ctx.db
-      .query('panorama_images')
-      .withIndex('by_source', (q) => q.eq('source_id', source.source_id))
-      .first()
-    if (existing?.status === 'removed')
-      throw rule('this image was previously removed by a human reviewer')
-    if (existing && (!existing.storage_id || !(await ctx.db.system.get(existing.storage_id))))
-      throw rule('the existing image file is no longer available')
-    return {
-      source_url: source.source_url,
-      existing_image: existing ? await imageRow(ctx, existing) : null,
-      upload_url: existing ? null : await ctx.storage.generateUploadUrl(),
-    }
-  },
-})
-
-export const addLibraryFile = platformAction({
-  args: {
-    url: v.string(),
-    storage_id: v.id('_storage'),
-    title: v.string(),
-    location: v.optional(v.string()),
-    creator: v.string(),
-    license_confirmed: v.boolean(),
-  },
-  handler: async (ctx, { url, ...args }): Promise<LibraryUploadResult> => {
-    try {
-      const source = parseUnsplashReference(url)
-      const dimensions = await inspectUpload(ctx, args.storage_id, args.license_confirmed)
-      return await ctx.runMutation(internal.panoramaCuration.retainLibraryFile, {
-        ...args,
-        ...source,
-        ...dimensions,
-        auth_user_id: ctx.operator.auth_user_id,
-      })
-    } catch (error) {
-      await discardLooseUpload(ctx, args.storage_id)
-      throw error
-    }
-  },
-})
-
-export const retainLibraryFile = internalMutation({
-  args: {
-    source_url: v.string(),
-    source_id: v.string(),
-    storage_id: v.id('_storage'),
-    title: v.string(),
-    location: v.optional(v.string()),
-    creator: v.string(),
-    license_confirmed: v.boolean(),
-    width: v.number(),
-    height: v.number(),
-    auth_user_id: v.string(),
-  },
-  handler: async (ctx, args): Promise<LibraryUploadResult> => {
-    const { image, reused } = await retainUnsplashUpload(ctx, args)
-    await audit(ctx, {
-      actor_auth_id: args.auth_user_id,
-      actor_email: await operatorEmail(ctx, args.auth_user_id),
-      action: 'panorama_library_image_added',
-      detail: {
-        image_id: image.id,
-        source_url: args.source_url,
-        license: 'Unsplash License',
-        reused,
-      },
-    })
-    return { image: await imageRow(ctx, image), reused }
   },
 })
 

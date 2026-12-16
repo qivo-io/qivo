@@ -265,7 +265,7 @@ function assertDemoPreflight(preflight) {
   )
 }
 
-export async function cleanupDemoSmokeOwnerJournal(env, file) {
+async function cleanupDemoSmokeOwnerJournal(env, file) {
   const config = demoSmokeConfiguration(env)
   const owners = readDemoSmokeOwnerJournal(file)
   const backend = demoSmokeBackend(config)
@@ -295,7 +295,7 @@ function failureMessage(error) {
     .replace(/\beyJ[A-Za-z0-9_.-]+/g, '[token redacted]')
 }
 
-export async function runDemoSmoke(env = process.env) {
+async function runDemoSmoke(env = process.env) {
   const config = demoSmokeConfiguration(env)
   const { inspect, expire, waitGone } = demoSmokeBackend(config)
   const preflight = await inspect()

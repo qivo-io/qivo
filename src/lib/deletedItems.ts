@@ -26,7 +26,7 @@ export type DeletedHit = NonNullable<DeletedEntry['task']>
 /** One item's row, as a page's `items` and deletedItems.item give it. */
 export type DeletedRow = DeletedPage['items'][number]
 export type Deleter = DeletedRow['deleter']
-export type BlockDetail = NonNullable<DeletedRow['blocked']>
+type BlockDetail = NonNullable<DeletedRow['blocked']>
 /** One seat's role in Deleted items (deletedItems.roles). */
 export type DeletedRole = FunctionReturnType<typeof api.deletedItems.roles>[number]
 /** The people of one of Deleted items' two filters (deletedItems.people). */
@@ -222,7 +222,7 @@ export function deleterName(deleter: Deleter): string {
 }
 
 /** The name inside a sentence, where "you" and "someone" lose their capital. */
-export function deleterInSentence(deleter: Deleter): string {
+function deleterInSentence(deleter: Deleter): string {
   const name = deleterName(deleter)
   return deleter.you || deleter.name === undefined ? name.toLowerCase() : name
 }
@@ -244,13 +244,12 @@ export function viaText(deleter: Deleter, form: 'row' | 'sentence' | 'short'): s
 }
 
 /** Whether a project item is a sub-project. Its path names the parent. */
-export const isSubProject = (row: DeletedRow): boolean =>
-  row.kind === 'project' && row.path.length > 0
+const isSubProject = (row: DeletedRow): boolean => row.kind === 'project' && row.path.length > 0
 
 /** What a row says a project item holds, after "project" or after its name:
     "with 2 sub-projects and 48 tasks", "and its 12 tasks" for a
     sub-project, or nothing for an empty one. */
-export function projectHolds(row: DeletedRow): string {
+function projectHolds(row: DeletedRow): string {
   const { tasks, sub_projects } = row.counts
   if (isSubProject(row))
     return tasks === 0 ? '' : tasks === 1 ? 'and its task' : `and its ${plural(tasks, 'task')}`
@@ -347,7 +346,7 @@ export function refusalText(reason: RestoreRefusal | PurgeRefusal | 'not_found')
 }
 
 /** The line of an item whose move stopped after its retries (design 3). */
-export const STUCK_TEXT = "Couldn't finish moving this item. Delete it now, or contact support."
+const STUCK_TEXT = "Couldn't finish moving this item. Delete it now, or contact support."
 
 /** The line of a row whose background steps still run, or null when ready. */
 export function stateText(state: DeletedRow['state']): string | null {
@@ -380,7 +379,7 @@ const at = (row: DeletedRow) => new Date(row.deleted_at).getTime()
 
 /** The key that keeps a run open across live updates: its `who` and its
     oldest item. */
-export const runKey = (run: DeletedRow[]): string =>
+const runKey = (run: DeletedRow[]): string =>
   `${run[0]?.deleter.who ?? ''}|${run[run.length - 1]?.id ?? ''}`
 
 /**
@@ -460,7 +459,7 @@ export function deleterSentence(rows: readonly DeletedRow[], now: Date): string 
 }
 
 /** One line of the bulk restore window's list, a place items go back to. */
-export type Destination = { key: string; kind: 'task' | 'project'; name: string; count: string }
+type Destination = { key: string; kind: 'task' | 'project'; name: string; count: string }
 
 /**
  * Where restored items go, for the bulk restore window: each project item on
@@ -557,7 +556,7 @@ export type DeletedLane = Readonly<{ org_id: string; calls: readonly (readonly s
     whether it takes more than one round of the shared runner
     (lib/batchRunner.ts roundsOf), which asks the person to keep Qivo open
     before it starts. */
-export type DeletedPlan = Readonly<{ lanes: readonly DeletedLane[]; total: number; long: boolean }>
+type DeletedPlan = Readonly<{ lanes: readonly DeletedLane[]; total: number; long: boolean }>
 
 /** The tier an item goes in within its organization's calls: project items
     of top-level projects, of sub-projects, then task items, as the server
@@ -653,7 +652,7 @@ export function targetName(row: DeletedTarget | undefined): string {
 
 /** The names of `rows` in a sentence: "QN-12", "QN-12 and QN-13",
     "QN-12, QN-13 and 4 more". */
-export function namesOf(rows: readonly (DeletedTarget | undefined)[], most = 3): string {
+function namesOf(rows: readonly (DeletedTarget | undefined)[], most = 3): string {
   const names = rows.map(targetName)
   if (names.length <= most) return andList(names)
   return `${names.slice(0, most - 1).join(', ')} and ${(names.length - most + 1).toLocaleString('en-US')} more`
@@ -682,7 +681,7 @@ const background = (n: number) =>
     : `${n.toLocaleString('en-US')} of them finish restoring in the background.`
 
 /** What a whole action did, for its end toast (endText). */
-export type DeletedTally = {
+type DeletedTally = {
   kind: 'restore' | 'purge'
   /** what the person asked for */
   asked: readonly DeletedTarget[]
@@ -764,7 +763,7 @@ export function stopText(
     confirmed: the items done, those of them that go on in the background
     (`stepping`) and the deferred ones the store watches (`following`),
     those refused, one by one or with their call, and those never sent. */
-export type LaneTally = Readonly<{
+type LaneTally = Readonly<{
   org_name: string
   done: number
   stepping: number

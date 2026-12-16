@@ -21,12 +21,11 @@ import { eraseFile } from './fileHolds'
 
 declare const crypto: { randomUUID(): string }
 
-export { DEMO_FILE_BYTES, DEMO_STORAGE_BYTES } from '../lib/limits'
 /** The most files one demo holds, live ledger rows of every kind. */
 export const DEMO_UPLOAD_ROWS = 200
 export const DEMO_PREVIEW_BYTES = 1024 * 1024
-export const DEMO_UPLOAD_LEASE_MS = 2 * 60 * 1000
-export const DEMO_PROCESSOR_LEASE_MS = 11 * 60 * 1000
+const DEMO_UPLOAD_LEASE_MS = 2 * 60 * 1000
+const DEMO_PROCESSOR_LEASE_MS = 11 * 60 * 1000
 
 /* How long a reservation waits for its file unless its caller sets a
  * sooner end. */
@@ -129,7 +128,7 @@ async function demoLedger(
 
 /** A reservation, with its ledger row's id, when it expires in epoch
  * milliseconds, and the bytes it holds. */
-export type DemoReservation = { id: string; expiresAt: number; bytes: number }
+type DemoReservation = { id: string; expiresAt: number; bytes: number }
 
 /* Records a pending reservation of `bytes` for `receipt`'s demo. It expires
  * after DEMO_RESERVATION_MS, at `expiresAt` when that is sooner, and never
@@ -285,7 +284,7 @@ export async function retrySkippedPreview(ctx: MutationCtx, now: number): Promis
 /** The receivers' refusal of a body longer than reservation `row`. A
  * declared size answers the declared-size sentence, and a preview, which
  * reserves what the free space allows, the budget's. */
-export function demoBodyRefusal(row: Doc<'demo_uploads'>): string {
+function demoBodyRefusal(row: Doc<'demo_uploads'>): string {
   return row.declared ? DEMO_BODY_TOO_LONG : demoStorageFull(row.reserved_bytes)
 }
 
@@ -392,7 +391,7 @@ export async function assertDemoFileOwnership(
 }
 
 /** How many stored files one page of checkStoredFiles reads. */
-export const CHECK_FILES = 64
+const CHECK_FILES = 64
 
 /** How far the checks have read stored files (schema.ts demo_upload_sweeps). */
 type Checked = Pick<Doc<'demo_upload_sweeps'>, 'checked_through' | 'checked_at'>

@@ -777,12 +777,7 @@ export function MyOverview({ info, actions }: { info: ScopeInfo; actions: Overvi
     [paneRef],
   )
   const openIssue = useLatest((open: string) => actions.openIssue(open))
-  const read = useOverviewRead(
-    info,
-    { sort: 'late', dir: 'desc', search: '', openOnly: true },
-    null,
-    'mine',
-  )
+  const read = useOverviewRead(info, null, 'mine')
   // an answer that arrives during a press, such as a save's, can reorder
   // Your work and change the figures beside it, under the pointer
   const answers = useAfterPress({ summary: read.summary, health: read.health, work: read.work })

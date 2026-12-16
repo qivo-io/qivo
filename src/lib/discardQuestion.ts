@@ -17,7 +17,7 @@ import { OUT_OF_USE } from '@/lib/viewHidden'
 // `field` is the field that held focus, which Keep editing returns to.
 // `saves` is null when a text it names has no save of its own (savesIn).
 // `own` holds the names in `what` whose lease brings words of its own.
-export type Ask = {
+type Ask = {
   what: string[]
   commentCount: number
   scopes: UnsentScope[]

@@ -16,7 +16,7 @@
    exposed and usable (lib/useHideOthers, the task window's inert siblings). */
 
 const SLOTS = ['toasts', 'update', 'snapshot'] as const
-export type FloatSlot = (typeof SLOTS)[number]
+type FloatSlot = (typeof SLOTS)[number]
 
 /** The element a floating layer portals into. Creates the column on first
     use. */

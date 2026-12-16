@@ -86,7 +86,7 @@ export const RESUME_GAP_MS = 90_000
 /** How long after a resume answered another trigger runs nothing, so the
     desktop app's wake, the reconnect and the timer gap that follow one
     sleep run the resume order once. */
-export const RESUME_QUIET_MS = 5_000
+const RESUME_QUIET_MS = 5_000
 
 /** How far past ALERT_WINDOW_MS the floor may lag the estimated server
     time before the leader's tick raises it: a minute, a leader's beat in
@@ -99,8 +99,8 @@ export const SUMMARY_TAG = 'qivo:catch-up'
 
 /** The generic summary's words, which hold no count and fit a resume, a
     burst, a capability that turned on and a handoff alike. */
-export const SUMMARY_TITLE = 'New unread activity'
-export const SUMMARY_BODY = 'Open your Inbox to see what arrived.'
+const SUMMARY_TITLE = 'New unread activity'
+const SUMMARY_BODY = 'Open your Inbox to see what arrived.'
 
 /** What the client needs of the Convex client: its mutation, and whether
     the socket is connected. */
@@ -110,7 +110,7 @@ export type FeedConvex = Pick<ConvexClient, 'mutation' | 'connectionState'>
 export type Beat = FunctionReturnType<typeof api.notifications.beat>
 
 /** The client's dependencies, injected so tests can drive it. */
-export type FeedDeps = {
+type FeedDeps = {
   /** the Convex client itself, whose mutation the client calls by name */
   convex: FeedConvex
   /** subscribes the feed with floor `after`, replacing any earlier watch */
@@ -184,7 +184,7 @@ export async function trackNotificationCall<R>(
 /** The words of the alert for event `e`, as the Inbox's alerts have always
     read: who mentioned you or wrote, with the task's title, or a snooze
     return; "Someone" where Qivo cannot name the actor. */
-export function alertOf(e: FeedEvent): { title: string; body: string } {
+function alertOf(e: FeedEvent): { title: string; body: string } {
   if (e.kind === 'wake') return { title: `Back from snooze, ${e.title}`, body: e.detail }
   const who = e.actor_name ?? 'Someone'
   return {

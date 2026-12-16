@@ -46,16 +46,12 @@ import {
   tallyAssignment,
 } from './labelCounts'
 
-/* The refusal of a label create whose rights check could not finish in one
- * request, which lives in lib/limits.ts so the app can show it. */
-export { LABEL_RIGHTS_UNCHECKED }
-
 declare const checkedCreator: unique symbol
 
 /** What assertLabelCreator answers for a profile it let add labels, which a
  * caller that checks early passes to createLabelCore, so one create reads the
  * caller's rights once. Only assertLabelCreator makes one. */
-export type LabelCreator = { readonly profile_id: string; readonly [checkedCreator]: true }
+type LabelCreator = { readonly profile_id: string; readonly [checkedCreator]: true }
 
 /** Refuses a caller who may not add labels to the organization's list, and
  * one whose rights the check could not finish reading (LABEL_RIGHTS_UNCHECKED).
@@ -79,7 +75,7 @@ export function assertLabelManager(me: Doc<'profiles'>): void {
 }
 
 /** Trims the name and refuses it when blank or past LIMITS.labelName. */
-export function labelName(raw: string): string {
+function labelName(raw: string): string {
   const name = limitedText(LIMITS.labelName, raw)
   if (name === '') throw rule('a label name cannot be blank')
   return name
@@ -95,7 +91,7 @@ export function isLabelColor(value: string): boolean {
 const LABEL_COLOR_SHAPE = '# followed by six hex digits, like #4C9AFF'
 
 /** The color as given, refused unless it is `#rrggbb`. */
-export function labelColor(raw: string): string {
+function labelColor(raw: string): string {
   if (!isLabelColor(raw)) {
     throw badRequest(`a label color must be ${LABEL_COLOR_SHAPE}`)
   }
@@ -217,7 +213,7 @@ export async function labelPage(
 
 /** The app's label lists, which cursors name (lib/namedPages.ts): Settings >
  * Labels (labels.settingsPage) and the task label picker (labels.picker). */
-export type LabelList = 'labels.settings' | 'labels.picker'
+type LabelList = 'labels.settings' | 'labels.picker'
 
 /** The refusal of an `after` or `through` that is not a cursor of this
  * list, organization and search. */
@@ -226,7 +222,7 @@ const NOT_LABEL_CURSOR =
 
 /** One label list asked for: the organization, the search as stored and its
  * name key, and the positions the batch reads between. */
-export type LabelListAsk = {
+type LabelListAsk = {
   list: LabelList
   orgId: string
   /** the search, trimmed */
@@ -245,7 +241,7 @@ export type LabelListAsk = {
  * (lib/nameKey.ts), such as "Café" and "cafe", share their cursors, since
  * they match the same labels.
  */
-export async function labelListAsk(
+async function labelListAsk(
   list: LabelList,
   orgId: string,
   a: { search?: string; after?: string; through?: string },
@@ -305,7 +301,7 @@ export type LabelBatch<Row> = {
  * search, so the app can tell a free name from a taken one without loading
  * the list.
  */
-export async function labelBatch<Row>(
+async function labelBatch<Row>(
   ctx: QueryCtx,
   ask: LabelListAsk,
   o: { ceiling: ReadCeiling; row: (label: Doc<'labels'>, lookup: Lookup) => Promise<Row> },
@@ -343,7 +339,7 @@ export async function labelBatch<Row>(
 
 /** A lookup of at most one document, counted when a batch reads it
  * (lib/namedPages.ts ReadGuard lookup). */
-export type Lookup = <D extends GenericDocument>(read: () => Promise<D | null>) => Promise<D | null>
+type Lookup = <D extends GenericDocument>(read: () => Promise<D | null>) => Promise<D | null>
 
 /** A label as the app's label lists show it. */
 export type LabelRow = ReturnType<typeof labelJson>
@@ -703,7 +699,7 @@ export async function setTaskLabel(
 
 /** The organization's labels that `refs` name by id or name, each once.
  * Refuses a ref that names none. */
-export async function labelsByRef(
+async function labelsByRef(
   ctx: QueryCtx,
   orgId: string,
   refs: readonly string[],

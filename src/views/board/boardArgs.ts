@@ -46,7 +46,7 @@ export function boardFilters(
 }
 
 /** What the Board asks for. */
-export type BoardRequest =
+type BoardRequest =
   /** a text filter past LIMITS.search, which the server refuses */
   | { kind: 'search_limit' }
   /** the arguments, as their key (JSON in a fixed key order) */

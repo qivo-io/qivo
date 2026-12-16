@@ -8,8 +8,8 @@ import { LIMITS } from '../lib/limits'
 import { nameKey } from '../lib/nameKey'
 import { personalOwner } from '../lib/personalAgents'
 
-export const MACHINE_WINDOW_MS = 60_000
-export const MACHINE_PROFILE_LIMIT = LIMITS.requestRate.max
+const MACHINE_WINDOW_MS = 60_000
+const MACHINE_PROFILE_LIMIT = LIMITS.requestRate.max
 export const MACHINE_INGRESS_LIMIT = 6_000
 
 /** The whole seconds from `now` to the end of the fixed minute window it
@@ -217,7 +217,7 @@ export function monthShard(profileId: string): number {
 }
 
 /** Whether `key` is a calendar month's bucket key, `month:YYYY-MM`. */
-export const isMonthKey = (key: string): boolean => MONTH_KEY.test(key)
+const isMonthKey = (key: string): boolean => MONTH_KEY.test(key)
 
 /** Adds `calls`, which may be negative, to the aggregates of profile
  * `profileId` in bucket `period` of organization `orgId`: its account's
@@ -225,8 +225,7 @@ export const isMonthKey = (key: string): boolean => MONTH_KEY.test(key)
  * total on the profile's shard (billing_month_totals). Either row is
  * inserted when missing. A paid, pending or older ISO-keyed bucket keeps its
  * total in billing_usage_totals, which recordApiCall counts itself; this
- * counts the write in that row's account_writes. Every write here thus moves
- * a count that only grows (bucketRevision). */
+ * counts the write in that row's account_writes. */
 export async function addRankedCalls(
   ctx: MutationCtx,
   orgId: string,
@@ -277,7 +276,7 @@ export async function addRankedCalls(
 }
 
 /** What identifies a usage row: one credential of one profile in one bucket. */
-export type UsageRowKey = Pick<
+type UsageRowKey = Pick<
   Doc<'billing_usage'>,
   'org_id' | 'profile_id' | 'credential_id' | 'period_start'
 >
@@ -286,8 +285,7 @@ export type UsageRowKey = Pick<
  * when `row` is null, ranks it and moves its aggregates by the difference
  * (addRankedCalls). The aggregates hold -neg_calls of each ranked row, so a
  * row stored before ranks existed adds all its calls the first time this
- * writes it, and the aggregates stay exact whichever writer gets there
- * first: a call, internal/usageRanksBackfill or the Northstar seed. */
+ * writes it, whether during a call or the Northstar seed. */
 export async function writeUsageRow(
   ctx: MutationCtx,
   row: Doc<'billing_usage'> | null,
@@ -388,30 +386,6 @@ export async function periodCalls(
     .withIndex('by_org_period', (q) => q.eq('org_id', orgId).eq('period_start', period))
     .first()
   return used === null ? 0 : null
-}
-
-/** A count of the writes to bucket `period`'s aggregates of organization
- * `orgId` that only grows while the organization exists. It is a month's
- * shard writes, or another bucket's calls and account writes on its
- * billing_usage_totals row (addRankedCalls), -1 without that row. Two equal
- * reads mean no aggregate of the bucket was written between them. */
-export async function bucketRevision(
-  ctx: QueryCtx,
-  orgId: string,
-  period: string,
-): Promise<number> {
-  if (isMonthKey(period)) {
-    const shards = await ctx.db
-      .query('billing_month_totals')
-      .withIndex('by_org_period_shard', (q) => q.eq('org_id', orgId).eq('period_start', period))
-      .take(MONTH_TOTAL_SHARDS)
-    return shards.reduce((sum, row) => sum + row.writes, 0)
-  }
-  const totals = await ctx.db
-    .query('billing_usage_totals')
-    .withIndex('by_org_period', (q) => q.eq('org_id', orgId).eq('period_start', period))
-    .unique()
-  return totals === null ? -1 : totals.calls + (totals.account_writes ?? 0)
 }
 
 /** Fixed minute windows use one stable row per subject. A denied call returns

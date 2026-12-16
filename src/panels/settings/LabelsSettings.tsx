@@ -62,7 +62,7 @@ import { DraftConflictLine } from './controls'
 
 /** The most labels Load more gathers, eight batches; past it, a search
     narrows the list. */
-export const LABEL_LIST_MOST = 200
+const LABEL_LIST_MOST = 200
 
 /** One answer of labels.settingsPage. */
 type LabelAnswer = FunctionReturnType<typeof api.labels.settingsPage>
@@ -95,8 +95,8 @@ function labelDeleteSentence(count: number | null): string {
 
 /** What New label says beside Add while it checks the typed name, and
     once the server's answer names a label of that name. */
-export const NAME_CHECKING = 'Checking the name…'
-export const NAME_TAKEN = 'A label with that name already exists'
+const NAME_CHECKING = 'Checking the name…'
+const NAME_TAKEN = 'A label with that name already exists'
 
 /** Where New label's check of a typed name stands: on its way, free (the
     answer's `exact` is null), taken by a label, or failed, when Add stays

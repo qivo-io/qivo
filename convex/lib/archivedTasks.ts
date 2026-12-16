@@ -40,7 +40,7 @@ import { issueKey, STATUS_NAMES } from './taskRefs'
 import { taskFields } from './workspaceParts'
 
 /** A task that has been archived. */
-export type ArchivedTask = Doc<'issues'> & { archived_at: string }
+type ArchivedTask = Doc<'issues'> & { archived_at: string }
 
 const isArchived = (task: Doc<'issues'>): task is ArchivedTask => task.archived_at !== undefined
 
@@ -232,7 +232,7 @@ function projectArchive(
  * does not hold, and where a page of it ends, what more() says and how far
  * its budget goes would all follow those tasks and tell the caller about
  * projects they cannot see. */
-export type ArchiveScope = {
+type ArchiveScope = {
   orgId: string
   projectIds: readonly string[]
   holds(task: ArchivedTask): Promise<boolean>
@@ -247,7 +247,7 @@ export function projectsScope(orgId: string, projectIds: readonly string[]): Arc
 }
 
 /** A merged read of archived tasks in archive order. */
-export type ArchivedTaskStream = {
+type ArchivedTaskStream = {
   /** The next task, or null once every range is read to its end. */
   next(): Promise<ArchivedTask | null>
   /** Whether a task follows the one next() returned last. */
@@ -421,7 +421,7 @@ export async function readsUnder(ctx: QueryCtx, ceiling: ReadCeiling): Promise<b
  * between its calls, no range starts once the ceiling's ranges are used
  * and the documents and bytes stay under the ceiling's. The range that uses
  * the last of the ceiling's ranges may be read to its end. */
-export type CeilingGuard = {
+type CeilingGuard = {
   /** Whether the walk may start one more index range. */
   range(): Promise<boolean>
   /** Whether the walk may go on after the document it just read. */
@@ -469,7 +469,7 @@ export async function rangesLeft(ctx: QueryCtx, ceiling: ReadCeiling): Promise<n
 
 /** What a page reads about one archived task besides its own row, each at
  * most once, so a search and the task's row share the reads. */
-export type TaskFacts = {
+type TaskFacts = {
   /** Whether the task has any subtask, archived or not (lib/liveTasks.ts
    * countsAsSubtask). An archived task is a group while it has one. */
   isGroup(): Promise<boolean>
@@ -481,7 +481,7 @@ export type TaskFacts = {
 }
 
 /** The facts of `task`, read on first use. */
-export function taskFacts(ctx: QueryCtx, task: Doc<'issues'>): TaskFacts {
+function taskFacts(ctx: QueryCtx, task: Doc<'issues'>): TaskFacts {
   let group: Promise<boolean> | undefined
   let labels: Promise<string[]> | undefined
   let text: Promise<string> | undefined
@@ -504,24 +504,6 @@ export function taskFacts(ctx: QueryCtx, task: Doc<'issues'>): TaskFacts {
 
 /* ------------------------------------------------------------- the search */
 
-/** The organization's labels whose lowercased name contains one of the
- * search's `pieces` (lib/search.ts searchPieces), in the organization's label
- * order. No other label can change whether a task matches. */
-export async function matchingLabels(
-  ctx: QueryCtx,
-  orgId: string,
-  pieces: readonly string[],
-): Promise<Doc<'labels'>[]> {
-  if (pieces.length === 0) return []
-  const out: Doc<'labels'>[] = []
-  const labels = ctx.db.query('labels').withIndex('by_org', (q) => q.eq('org_id', orgId))
-  for await (const label of labels) {
-    const name = label.name.toLowerCase()
-    if (pieces.some((piece) => name.includes(piece))) out.push(label)
-  }
-  return out
-}
-
 /** The organization's public roster for task lists. */
 export const rosterOf = (ctx: QueryCtx, orgId: string): Promise<Doc<'profiles'>[]> =>
   ctx.db
@@ -534,12 +516,6 @@ export const rosterOf = (ctx: QueryCtx, orgId: string): Promise<Doc<'profiles'>[
 /** Profile uuid to name over a roster, for list rows and search. */
 export const namesOf = (profiles: readonly Doc<'profiles'>[]): Map<string, string> =>
   new Map(profiles.map((p) => [p.id, p.name]))
-
-/** Profile uuid to name over the organization's roster, for list rows and
- * search. */
-export async function rosterNames(ctx: QueryCtx, orgId: string): Promise<Map<string, string>> {
-  return namesOf(await rosterOf(ctx, orgId))
-}
 
 /** The search fields a task's own row holds, without its description, which
  * its description row holds, and its labels, and with its status line
@@ -572,7 +548,7 @@ function memoized<T>(read: (key: string) => Promise<T>): (key: string) => Promis
  * undefined for none there, each profile read once by id. The app's page
  * names a search's assignees and its rows' owners this way, so it reads the
  * profiles of the tasks it looks at and never the organization's roster. */
-export const profileNamesIn = (
+const profileNamesIn = (
   ctx: QueryCtx,
   orgId: string,
 ): ((profileId: string) => Promise<string | undefined>) =>
@@ -616,7 +592,7 @@ export const labelOrder = (a: Doc<'labels'>, b: Doc<'labels'>): number =>
   a._creationTime - b._creationTime || (a._id < b._id ? -1 : a._id > b._id ? 1 : 0)
 
 /** A test of whether an archived task matches `search`. */
-export type ArchivedTaskMatcher = (task: ArchivedTask, facts: TaskFacts) => Promise<boolean>
+type ArchivedTaskMatcher = (task: ArchivedTask, facts: TaskFacts) => Promise<boolean>
 
 /**
  * The task search rule for archived tasks of the organization `orgId`, the
@@ -693,7 +669,7 @@ export async function archivedTaskMatcher(
 /* --------------------------------------------------------------- the page */
 
 /** How a page of archived tasks chooses and shows its tasks. */
-export type ArchivedPageRules<Row> = {
+type ArchivedPageRules<Row> = {
   /** Whether the page lists `task`, a task of the scope's organization and
    * projects. It may read, through `facts`. */
   keeps(task: ArchivedTask, facts: TaskFacts): Promise<boolean>
@@ -717,7 +693,7 @@ export type ArchivedPageRules<Row> = {
  * scope it looked at. `tooWide` says the scope has more projects than one
  * page can open side by side, so the page answers no rows
  * (archivedTasksAfter). */
-export type ArchivedTasksPage<Row> = {
+type ArchivedTasksPage<Row> = {
   rows: Row[]
   next: ArchiveCursor | null
   scanned: number
@@ -892,10 +868,8 @@ const shownIn = (levels: ProjectLevels, orgId: string) =>
 /* The live sub-projects of top-level project `top`, each added to `found`,
  * the distinct projects a scope has found so far, or null when `found`
  * passes `most` or reading them passes `room`. One already in `found` counts
- * once, and archived ones never count. A project stored before
- * archive_state existed has none until internal/navBackfill gives it one,
- * so those are read too and kept while live; every one read counts against
- * `room`. */
+ * once, and archived ones never count. Older rows may lack archive_state.
+ * Read them too and keep the live ones. Each read counts against `room`. */
 async function liveSubProjects(
   ctx: QueryCtx,
   top: Pick<Doc<'projects'>, 'id' | 'org_id'>,

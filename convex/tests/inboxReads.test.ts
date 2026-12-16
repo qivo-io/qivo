@@ -9,16 +9,15 @@
  * Every case that writes ends with drift() empty. */
 
 import { afterEach, describe, expect, it } from 'vitest'
-import { api, internal } from '../_generated/api'
+import { api } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
-import { BUILD } from '../internal/inboxItemsBackfill'
 import { OWN_READS } from '../lib/access'
 import { byId } from '../lib/db'
 import { LIMITS } from '../lib/limits'
 import { MENTION_DETAILS } from '../lib/messageDetails'
 import { TRASH_BUDGET } from '../model/deletedItems'
 import { itemEdits, REKEY } from '../model/inboxItems'
-import { readInboxItem, readInboxSummary, SUMMARY } from '../model/inboxReads'
+import { readInboxItem, readInboxSummary, SUMMARY, UNREAD_WALK } from '../model/inboxReads'
 import { ITEM_UNREAD_CAP, itemMessages, markMessagesRead } from '../model/messages'
 import {
   as,
@@ -39,6 +38,7 @@ import {
 import {
   archiveRaw,
   at,
+  buildInboxItems,
   drift,
   grant,
   markRead,
@@ -57,12 +57,12 @@ installTrashTimers()
 const DEFAULT_SUMMARY = { ...SUMMARY }
 const DEFAULT_REKEY = { ...REKEY }
 const DEFAULT_OWN_READS = structuredClone(OWN_READS)
-const DEFAULT_BUILD = { ...BUILD }
+const DEFAULT_WALK = { ...UNREAD_WALK }
 afterEach(() => {
   Object.assign(SUMMARY, DEFAULT_SUMMARY)
   Object.assign(REKEY, DEFAULT_REKEY)
   Object.assign(OWN_READS, structuredClone(DEFAULT_OWN_READS))
-  Object.assign(BUILD, DEFAULT_BUILD)
+  Object.assign(UNREAD_WALK, DEFAULT_WALK)
 })
 
 /* The caller's unread summary. */
@@ -114,19 +114,6 @@ const pairRows = (t: T, recipient_id: string, issue_id: string) =>
       )
       .collect(),
   )
-
-/* Runs internal/inboxItemsBackfill until it answers done. */
-async function backfillAll(t: T) {
-  for (let cursor: string | null = null, n = 0; ; n++) {
-    if (n === 100) throw new Error('the backfill did not finish')
-    const got: { done: boolean; cursor: string | null } = await t.action(
-      internal.internal.inboxItemsBackfill.run,
-      { dry_run: false, cursor },
-    )
-    if (got.done) return
-    cursor = got.cursor
-  }
-}
 
 describe('the unread summary', () => {
   it('counts what the messages say, for every person of Northstar', async () => {
@@ -602,8 +589,8 @@ describe('one task’s item', () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-    await plantLegacy(t, f, f.guest, task, BUILD.pair_rows, () => 'comment')
-    await backfillAll(t)
+    await plantLegacy(t, f, f.guest, task, UNREAD_WALK.pair_rows, () => 'comment')
+    await buildInboxItems(t)
     // a change arrives last, trimming the oldest comments toward the cap
     const change = (await post(t, f, { to: f.guest, task, minute: 2000, kind: 'change' }))!
     const read = () =>
@@ -709,7 +696,7 @@ describe('one task’s item', () => {
     expect(await drift(t)).toEqual([])
   })
 
-  it('walks at most BUILD.pair_rows unread messages for the unread change, and says one may be unread past them', async () => {
+  it('walks at most UNREAD_WALK.pair_rows unread messages for the unread change, and says one may be unread past them', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     // `n` unread mentions in comments, the `description`th in the
@@ -741,7 +728,7 @@ describe('one task’s item', () => {
     const whole = await read(eight.id)
     expect(whole.change).toBe(false)
     expect((await read(late.id)).change).toBe(true)
-    BUILD.pair_rows = 5
+    UNREAD_WALK.pair_rows = 5
     // at the bound the walk has read every unread message, none a change
     expect((await read(five.id)).change).toBe(false)
     // past it, the messages the walk left may tell of a change, so it says one may
@@ -1062,7 +1049,7 @@ describe('the item actions', () => {
     expect(await drift(t)).toEqual([])
   })
 
-  it('reads a legacy item of 1,000 messages the backfill built inside Convex’s limits', async () => {
+  it('reads a legacy item of 1,000 messages within Convex’s limits', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const [a, b] = [
@@ -1070,14 +1057,16 @@ describe('the item actions', () => {
       await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id }),
     ]
     for (const task of [a, b])
-      await plantLegacy(t, f, f.guest, task, BUILD.pair_rows, (i) =>
+      await plantLegacy(t, f, f.guest, task, UNREAD_WALK.pair_rows, (i) =>
         i % 2 === 0 ? 'change' : 'comment',
       )
     expect(await itemFor(t, f, f.guest, a.id)).toEqual({ state: 'building' })
-    await backfillAll(t)
-    expect(await storedItem(t, f.guest.id, a.id)).toMatchObject({ unread_count: BUILD.pair_rows })
+    await buildInboxItems(t)
+    expect(await storedItem(t, f.guest.id, a.id)).toMatchObject({
+      unread_count: UNREAD_WALK.pair_rows,
+    })
     expect(await itemFor(t, f, f.guest, a.id)).toMatchObject({
-      item: { unread_count: BUILD.pair_rows, first_unread_at: at(0), unread_change: true },
+      item: { unread_count: UNREAD_WALK.pair_rows, first_unread_at: at(0), unread_change: true },
     })
     // the handler's reads and writes, measured in one transaction
     const used = await t.run(async (ctx) => {

@@ -72,7 +72,8 @@
 // checkout's perf server no longer answers either, and for a revision from
 // before My view's Overview read Your work, whose Overview asks the lists
 // and delays (overview.risk, attention and paused) this perf server no
-// longer answers. A revision from before
+// longer answers. Measure revisions that ask separately for a project's
+// health table in their own checkout too. A revision from before
 // the task windows went still has the ask for every task, which nothing
 // calls once this driver dropped its task load, so its store
 // holds no task either and both arms run the same phases.

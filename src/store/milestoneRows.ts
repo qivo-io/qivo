@@ -428,5 +428,3 @@ export function createMilestoneRows(o: {
     },
   }
 }
-
-export type MilestoneRows = ReturnType<typeof createMilestoneRows>
