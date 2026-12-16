@@ -51,8 +51,9 @@ dates, open a subtask and choose **Plan on roadmap**.
 The planning panel offers:
 
 - **Auto-fit end to workload**, on by default for tasks without subtasks
-  that are not Done, with an owner and positive Remaining hours. After each
-  drag, Qivo looks for the earliest week by which the delay projection
+  that are not Done, with an owner and positive Remaining hours. Click
+  the label or the switch on its right to turn auto-fit on or off. With
+  auto-fit on, after each drag Qivo looks for the earliest week by which the delay projection
   finishes the task and sets the end there, with the owner's other tasks sharing their weekly hours
   ([How the projection works](./will-it-be-ready-in-time-the-delay-status.md#how-the-projection-works)).
   An end Qivo sets this way is not Behind plan, though it is Late when it is

@@ -7,6 +7,7 @@ import { useAppearance } from '@/lib/appearanceContext'
 import { hidesBacklog, hidesDone } from '@/lib/roadmapVisibility'
 import { cn } from '@/lib/utils'
 import { type IssueFilters, P } from '@/store/planner'
+import { RoadmapSwitch } from './RoadmapSwitch'
 
 const row = 'h-9 w-full justify-start px-2 text-base font-normal has-[>svg]:px-2'
 
@@ -46,27 +47,18 @@ function OptionSwitch({
   [key: `data-${string}`]: unknown
 }) {
   return (
-    <Button
+    <RoadmapSwitch
       {...props}
-      type="button"
-      variant="ghost"
-      role="switch"
-      aria-checked={checked}
+      checked={checked}
       aria-disabled={disabled || undefined}
       onClick={disabled ? undefined : () => onChange(!checked)}
-      className={cn(row, 'group aria-disabled:cursor-default aria-disabled:opacity-55')}
+      className={cn(row, 'aria-disabled:cursor-default aria-disabled:opacity-55')}
     >
       <span aria-hidden className="pointer-events-none grid size-4 place-items-center text-text-2">
         {icon}
       </span>
       {label}
-      <span
-        aria-hidden
-        className="ml-auto flex h-5 w-[34px] shrink-0 items-center rounded-pill bg-[var(--switch-off)] p-0.5 transition-colors group-aria-checked:bg-primary forced-colors:outline"
-      >
-        <span className="size-4 rounded-full bg-white shadow-card transition-transform group-aria-checked:translate-x-3.5 forced-colors:outline" />
-      </span>
-    </Button>
+    </RoadmapSwitch>
   )
 }
 

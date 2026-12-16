@@ -92,8 +92,8 @@
     "reason": "a person's load line, filled to the share of their week their planned hours take"
   },
   "src/views/roadmap/PlanCard.tsx": {
-    "count": 4,
-    "reason": "auto-fit control state and visible/hidden-project workload presentation"
+    "count": 1,
+    "reason": "visible and hidden project workload presentation"
   },
   "src/views/roadmap/TimelineMarks.tsx": {
     "count": 7,
