@@ -101,7 +101,10 @@ function OptionsMenu({
   }, [choosing])
 
   return (
-    <div ref={menu} className="max-h-[var(--popover-available-height)] overflow-y-auto">
+    <div
+      ref={menu}
+      className="max-h-[calc(var(--popover-available-height)_-_12px)] overflow-y-auto"
+    >
       {choosing ? (
         <>
           <Button
