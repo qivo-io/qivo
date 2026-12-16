@@ -71,9 +71,10 @@ changes include short excerpts. Departed members appear as **Someone**.
 Automated task changes identify **via MCP** or **via the REST API**. REST
 changes made with an agent key include the key name in parentheses. Comments carry the author or agent's
 name without a separate API label. Everyone who can see the task can see
-which personal agent worked on it and who owns the agent. If two agents
-and their owners share the same names in the thread, Qivo adds a short ID
-to tell them apart. Former agents show **Retired** and a short ID.
+which personal agent worked on it and who owns the agent. When two agents
+would have identical labels in the task window, Qivo adds a short ID to
+each label, including in edit details. Former agents show **Retired** and
+a short ID.
 
 ## When someone else changed it first
 

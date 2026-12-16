@@ -2921,10 +2921,14 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     expect(current).not.toContain('Retired')
   })
 
-  it('keeps the right owner when the attribution separator is part of a name', async () => {
+  it('keeps owners distinct in author and editor text when names contain the separator', async () => {
     await load()
     const row = far()
-    const first = { ...scout, personal_owner_name: 'Platform · Mira Holm' }
+    const first = {
+      ...scout,
+      id: '5128ba71-32d8-427e-bb4f-925b13434bb1',
+      personal_owner_name: 'Platform · Mira Holm',
+    }
     const second = {
       ...scout,
       id: '607dd08d-27f3-4f3d-b8e9-6d3fcf4f64ef',
@@ -2935,7 +2939,11 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     await answer('taskWindow:task', okAnswer(row))
     await answer('snapshot:threadComments', {
       comments: [
-        comment('c-1', FAR, first.id, 'Ready for review.'),
+        {
+          ...comment('c-1', FAR, first.id, 'Ready for review.'),
+          edited_by: second.id,
+          edited_at: AT,
+        },
         comment('c-2', FAR, second.id, 'Reviewed.'),
       ],
       earlier: false,
@@ -2944,8 +2952,11 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     await repaint()
     const labels = (id: string) =>
       Array.from(document.querySelectorAll(`[data-comment="${id}"] span`), (s) => s.textContent)
-    expect(labels('c-1')).toContain(' · Platform · Mira Holm’s agent')
-    expect(labels('c-2')).toContain(' · Mira Holm’s agent')
+    expect(labels('c-1')).toContain(' · Platform · Mira Holm’s agent (5128ba71)')
+    expect(labels('c-2')).toContain(' · Mira Holm’s agent (607dd08d)')
+    expect(document.querySelector('[data-edited="c-1"]')?.getAttribute('aria-label')).toContain(
+      'by Scout · Platform · Mira Holm’s agent (607dd08d)',
+    )
   })
 
   it('distinguishes agents whose names and owners’ names match across comments and history', async () => {

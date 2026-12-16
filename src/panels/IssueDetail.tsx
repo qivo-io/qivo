@@ -802,13 +802,13 @@ function agentAttributions(people: PersonView[]) {
       continue
     }
     labels.set(id, label)
-    const pair = JSON.stringify([person.name, owner])
-    const other = first.get(pair)
+    const text = person.name + label
+    const other = first.get(text)
     if (other) {
       ambiguous.add(other)
       ambiguous.add(id)
     } else {
-      first.set(pair, id)
+      first.set(text, id)
     }
   }
   for (const id of ambiguous) labels.set(id, `${labels.get(id)} (${id.slice(0, 8)})`)
