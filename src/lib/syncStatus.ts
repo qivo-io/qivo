@@ -65,6 +65,7 @@ export function createSyncStatus(now = () => Date.now()) {
   let showOfflineAfter = 0
   let outage = 0
   let awaitingReconnect = false
+  let checkingSocket = false
   let visibleWarnings = 0
   let warning: 'quiet' | 'requested' | 'ready' | 'shown' = 'quiet'
   const offlineDeferred = () => warning === 'quiet' || warning === 'requested'
@@ -123,6 +124,7 @@ export function createSyncStatus(now = () => Date.now()) {
       if (!visibleWarnings) warning = 'quiet'
       showOfflineAfter = Math.max(showOfflineAfter, at + OFFLINE_DELAY_MS)
     }
+    if (!socket.connected || fresh) checkingSocket = false
     // After a long idle outage, the first click can arrive during the check.
     if (!down && downChanged) showOfflineAfter = Math.max(showOfflineAfter, at)
     if (!down && (fresh || kind !== 'offline')) awaitingReconnect = false
@@ -133,7 +135,8 @@ export function createSyncStatus(now = () => Date.now()) {
     if (warning === 'requested') {
       // Give the server time to answer from the later of the warning
       // deadline and the reconnect, even if nobody interacted until now.
-      const deadline = down ? showOfflineAfter : showOfflineAfter + OFFLINE_DELAY_MS
+      const deadline =
+        down && !checkingSocket ? showOfflineAfter : showOfflineAfter + OFFLINE_DELAY_MS
       if (at >= deadline) warning = 'ready'
       else wake = Math.min(wake ?? deadline, deadline)
     }
@@ -191,7 +194,14 @@ export function createSyncStatus(now = () => Date.now()) {
     /** Records the socket's state. */
     setSocket(next: SocketState) {
       const connecting = next.connected && !socket.connected
-      if (connecting) connectedAt = now()
+      if (connecting) {
+        connectedAt = now()
+        // The socket can reopen before the browser reports online.
+        if (awaitingReconnect) {
+          checkingSocket = true
+          showOfflineAfter = Math.max(showOfflineAfter, connectedAt)
+        }
+      }
       if (connecting && openDown) {
         openDown.to = now()
         openDown = null

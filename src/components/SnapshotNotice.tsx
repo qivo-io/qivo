@@ -76,6 +76,7 @@ export function SnapshotNotice() {
           kind={pause ? pause.kind : 'unconfirmed'}
           deferred={pause?.deferred}
           onShow={pause?.kind === 'offline' ? P.offlineNoticeShown : undefined}
+          onHold={P.offlineNoticeHeld}
           title={other.title}
           line={other.line}
           about={pause ? `pause:${P.savePauseTopic()}` : undefined}

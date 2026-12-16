@@ -126,6 +126,23 @@ describe('sync status', () => {
     },
   )
 
+  it('lets a reopened socket answer while the browser still reports offline', async () => {
+    const { status, heard, answer } = await connected()
+    status.setVisible(false)
+    status.setSocket(DOWN)
+    status.setOnline(false)
+    vi.advanceTimersByTime(5_000)
+    status.setVisible(true)
+    status.interact()
+    vi.advanceTimersByTime(2_800)
+    status.setSocket(UP)
+    vi.advanceTimersByTime(400)
+    expect(status.notice()).toEqual({ kind: 'offline', waiting: 0, deferred: true })
+    await answer()
+    expect(status.pause()).toBeNull()
+    expect(heard).toHaveBeenLastCalledWith('offline', false)
+  })
+
   it('explains a continuing pause if the new connection never answers', async () => {
     const { status } = await connected()
     status.setVisible(false)

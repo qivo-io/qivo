@@ -954,7 +954,7 @@ describe('restoring', () => {
     expect(toasts()).toContain('Restored 61 items.')
   })
 
-  it('keeps the window and the selection when the pause refuses a long restore, and says why', async () => {
+  it('keeps the window and selection and asks for a retry when a pause refuses a long restore', async () => {
     await open(world({ tasks: 30 }))
     await choose(`all:${ORG}`)
     await click(find('[data-select-all]'))
@@ -974,7 +974,7 @@ describe('restoring', () => {
     const errors = (window.showToast as ReturnType<typeof vi.fn>).mock.calls
       .filter(([, tone]) => tone === 'error')
       .map(([t]) => t)
-    expect(errors).toEqual([store.OFFLINE_TEXT])
+    expect(errors).toEqual(['That action didn’t go through. Try again in a moment.'])
     expect(has('[data-bulk-restore]')).toBe(true)
     expect(text('[data-deleted-count]')).toBe('31 selected, 25 on other pages')
     expect(text('[data-deleted-progress]')).toBe('')

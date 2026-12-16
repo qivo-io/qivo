@@ -36,6 +36,7 @@ export function NoticeCard({
   about,
   deferred,
   onShow,
+  onHold,
 }: {
   kind: string
   title: string
@@ -45,13 +46,15 @@ export function NoticeCard({
   about?: string
   deferred?: boolean
   onShow?: EffectCallback
+  onHold?: EffectCallback
 }) {
   const [hidden, hide] = useHiddenNotice(about === undefined ? [] : [about])
-  const interactive = useAfterPress(!hidden && !deferred, false)
+  const released = useAfterPress(!hidden && !deferred, false)
+  const held = kind === 'offline' && !released
   useLayoutEffect(() => {
-    if (!hidden && !deferred) return onShow?.()
-  }, [deferred, hidden, onShow])
-  if (hidden || deferred) return null
+    if (!hidden && !deferred) return held ? onHold?.() : onShow?.()
+  }, [deferred, held, hidden, onHold, onShow])
+  if (hidden || deferred || held) return null
   return (
     <div
       data-snapshot-notice={kind}
@@ -59,10 +62,7 @@ export function NoticeCard({
       // The notice is outside any modal's DOM. A press here must not close
       // the dialog or window that holds the person's draft.
       onPointerDown={(event) => event.stopPropagation()}
-      className={cn(
-        'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl',
-        kind === 'offline' && !interactive ? 'pointer-events-none' : 'pointer-events-auto',
-      )}
+      className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl"
     >
       <div className="min-w-0 flex-1 basis-60 text-sm">
         <div className="flex items-center gap-2 font-semibold">

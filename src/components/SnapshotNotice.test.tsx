@@ -264,20 +264,64 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     }
   }
 
-  it('lets the first press reach a control under the offline notice', async () => {
+  it('keeps floating controls in place through a press that reveals the offline notice', async () => {
     const { socket, advance, input } = await connectedPage()
     await socket(false)
     await advance(4_000)
     const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }
     container.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
     await input('pointerdown')
-    const intercepted = shown()?.classList.contains('pointer-events-auto')
+    const duringPress = shown()
     container.dispatchEvent(new PointerEvent('pointerup', pointer))
     container.click()
     await advance(0)
-    expect(intercepted).not.toBe(true)
+    expect(duringPress).toBeNull()
     expect(shown()?.dataset.snapshotNotice).toBe('offline')
-    expect(shown()?.classList.contains('pointer-events-auto')).toBe(true)
+    await act(async () => button('Hide notice')?.click())
+    expect(shown()).toBeNull()
+  })
+
+  it.each([true, false])(
+    'explains a refused press once when recovery before release is %s',
+    async (recovered) => {
+      const { socket, advance, input } = await connectedPage()
+      await socket(false)
+      await advance(4_000)
+      const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }
+      container.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
+      await input('pointerdown')
+      expect(store.P.refusePausedEdit()).toBe(true)
+      if (recovered) await socket(true)
+      container.dispatchEvent(new PointerEvent('pointerup', pointer))
+      container.click()
+      await advance(0)
+      if (recovered) {
+        expect(shown()).toBeNull()
+        expect(window.showToast).toHaveBeenCalledExactlyOnceWith(
+          'That action didn’t go through. Try again in a moment.',
+          'error',
+        )
+      } else {
+        expect(shown()?.dataset.snapshotNotice).toBe('offline')
+        expect(window.showToast).not.toHaveBeenCalled()
+      }
+    },
+  )
+
+  it('stays quiet if a connection returns before the press finishes', async () => {
+    const { socket, advance, input } = await connectedPage()
+    await socket(false)
+    await advance(4_000)
+    const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }
+    container.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
+    await input('pointerdown')
+    await socket(true)
+    container.dispatchEvent(new PointerEvent('pointerup', pointer))
+    container.click()
+    await advance(0)
+    expect(store.P.editsPaused()).toBe(false)
+    expect(shown()).toBeNull()
+    expect(window.showToast).not.toHaveBeenCalled()
   })
 
   it('keeps a refused change explained after a quick recovery during the return delay', async () => {

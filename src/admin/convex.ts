@@ -1,6 +1,6 @@
 import { getFunctionName } from 'convex/server'
 import { convex } from '../lib/convex'
-import { pauseSentence } from '../lib/noticeText'
+import { pauseRefusalText, RETRY_ACTION } from '../lib/noticeText'
 import { OFFLINE_DELAY_MS, syncStatus } from '../lib/syncStatus'
 
 /* The operator console's writes. Convex keeps a call it cannot send and
@@ -50,8 +50,8 @@ export const DROPPED_TEXT =
 
 /** The refusal of every change while Qivo cannot save, or null. */
 function pauseRefusal(): Error | null {
-  const pause = syncStatus.notice()
-  return pause ? new Error(pauseSentence(pause.kind, pause.deferred)) : null
+  const pause = syncStatus.pause()
+  return pause ? new Error(pauseRefusalText(pause.kind)) : null
 }
 
 /** Resolves once the socket is connected again within OFFLINE_DELAY_MS, the
@@ -61,7 +61,7 @@ function reconnected(): Promise<void> {
     let stop = () => {}
     const timer = setTimeout(() => {
       stop()
-      reject(pauseRefusal() ?? new Error(pauseSentence('offline', syncStatus.offlineDeferred())))
+      reject(pauseRefusal() ?? new Error(RETRY_ACTION))
     }, OFFLINE_DELAY_MS)
     stop = convex.subscribeToConnectionState((state) => {
       if (!state.isWebSocketConnected) return
@@ -114,8 +114,7 @@ export function beginChange(): () => void {
   const refused = pauseRefusal()
   if (refused) throw refused
   const start = convex.connectionState()
-  if (!start.isWebSocketConnected)
-    throw new Error(pauseSentence('offline', syncStatus.offlineDeferred()))
+  if (!start.isWebSocketConnected) throw new Error(RETRY_ACTION)
   return () => {
     const now = convex.connectionState()
     if (!now.isWebSocketConnected || now.connectionCount !== start.connectionCount)

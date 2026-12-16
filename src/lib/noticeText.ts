@@ -24,12 +24,15 @@ const PAUSES: Record<SavePause['kind'], { title: string; paused: string }> = {
   },
 }
 
-/** The sentence a change refused during the pause `kind` shows, in the app
-    (store/planner.ts OFFLINE_TEXT and SLOW_TEXT take it) and in the operator
-    console. */
-export function pauseSentence(kind: SavePause['kind'], retry = false): string {
-  if (retry) return 'That action didn’t go through. Try again in a moment.'
+export function pauseSentence(kind: SavePause['kind']): string {
   return `${PAUSES[kind].title}. ${PAUSES[kind].paused}`
+}
+
+export const RETRY_ACTION = 'That action didn’t go through. Try again in a moment.'
+
+/** A form or bulk result can outlive the outage that refused the action. */
+export function pauseRefusalText(kind: SavePause['kind']): string {
+  return kind === 'offline' ? RETRY_ACTION : pauseSentence(kind)
 }
 
 /** The title and line of a view whose code waits for the connection

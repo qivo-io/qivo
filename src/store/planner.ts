@@ -160,7 +160,7 @@ import { type LiveResult, watchLive } from '../lib/liveView'
 import { loadFailureText } from '../lib/loadFailure'
 import { watchLocalDay } from '../lib/localDay'
 import { createMintQueue, type MintOutcome } from '../lib/mintQueue'
-import { pauseSentence } from '../lib/noticeText'
+import { pauseRefusalText, pauseSentence, RETRY_ACTION } from '../lib/noticeText'
 import {
   createNotificationFeed,
   type FeedNews,
@@ -6276,8 +6276,8 @@ function pausedText(name?: string) {
     snapshotTrouble && (name === undefined || !isUnpausedWrite(name, snapshotTrouble))
       ? snapshotTrouble
       : null
-  const pause = syncStatus.notice()
-  if (!trouble && pause) return pauseSentence(pause.kind, pause.deferred)
+  const pause = savePause()
+  if (!trouble && pause) return pauseRefusalText(pause.kind)
   return trouble?.kind === 'no_access'
     ? (trouble.reason ?? NO_ACCESS_TEXT)
     : trouble?.kind === 'signed_out'
@@ -6289,6 +6289,7 @@ function pausedText(name?: string) {
 const PAUSED_TOAST_GAP_MS = 1000
 let pausedToastAt = Number.NEGATIVE_INFINITY
 let offlineNoticeAt = Number.NEGATIVE_INFINITY
+let heldNotice: { refused: boolean } | null = null
 const CONNECTION_TOAST = 'connection'
 
 function clearConnectionToast() {
@@ -6307,9 +6308,14 @@ function connectionToast(text: string, tone: ToastTone) {
 function toastPaused(text = pausedText()) {
   const now = Date.now()
   if (now - pausedToastAt < PAUSED_TOAST_GAP_MS) return
-  if (text === OFFLINE_TEXT && now - offlineNoticeAt < PAUSED_TOAST_GAP_MS) return
+  const offline = text === RETRY_ACTION && !syncStatus.offlineDeferred()
+  if (offline && heldNotice) {
+    heldNotice.refused = true
+    return
+  }
+  if (offline && now - offlineNoticeAt < PAUSED_TOAST_GAP_MS) return
   pausedToastAt = now
-  if (text === OFFLINE_TEXT) connectionToast(text, 'error')
+  if (offline) connectionToast(OFFLINE_TEXT, 'error')
   else toast(text)
 }
 
@@ -12768,6 +12774,16 @@ export const PLANNER = {
   savePause,
   savePauseNotice: syncStatus.notice,
   savePauseTopic: syncStatus.noticeTopic,
+  offlineNoticeHeld() {
+    const held = { refused: false }
+    heldNotice = held
+    return () => {
+      heldNotice = null
+      // The press may end in a refused edit. Let the card explain it
+      // once React commits, or give retry advice if the pause ended.
+      if (held.refused) queueMicrotask(() => toastPaused(RETRY_ACTION))
+    }
+  },
   offlineNoticeShown() {
     const hide = syncStatus.offlineShown()
     offlineNoticeAt = Date.now()
@@ -12783,7 +12799,7 @@ export const PLANNER = {
       so describe the refused action without claiming Qivo is still offline. */
   cannotSaveText() {
     const pause = savePause()
-    return pause ? pauseSentence(pause.kind, pause.kind === 'offline') : null
+    return pause ? pauseRefusalText(pause.kind) : null
   },
   /** Whether a change waits for the server's answer. */
   hasUnconfirmed: () => syncStatus.unconfirmed() > 0,
