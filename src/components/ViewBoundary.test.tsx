@@ -188,6 +188,35 @@ describe('a view whose code did not load', () => {
     expect(container.textContent).toBe('Board')
   })
 
+  it('shows only a loading status before explaining why a dialog is waiting on return', async () => {
+    const { View, importModule } = flakyView(0)
+    status.setVisible(false)
+    status.setVisible(true)
+    await goOffline({ notice: false })
+    await show(
+      <ViewBoundary onBack={() => {}} overlay status={status}>
+        <Suspense fallback={null}>
+          <View />
+        </Suspense>
+      </ViewBoundary>,
+    )
+    const dialog = document.querySelector('[role="dialog"]')
+    const title = document.getElementById(dialog?.getAttribute('aria-labelledby') ?? '')
+    expect(dialog?.textContent).not.toContain('This view opens when the connection is back.')
+    expect(title?.textContent).toBe('Loading…')
+    expect(dialog?.querySelector('[role="status"]')?.textContent).toContain('Loading…')
+    expect(dialog?.getAttribute('aria-describedby')).toBeNull()
+    expect(dialog?.textContent).not.toContain('You’re offline')
+    await act(async () => vi.advanceTimersByTime(3_000))
+    expect(title?.textContent).toBe('You’re offline')
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(
+      'This view opens when the connection is back.',
+    )
+    expect(importModule).not.toHaveBeenCalled()
+    await reconnect()
+    expect(container.textContent).toBe('Board')
+  })
+
   it('names why in an overlay for screen readers', async () => {
     const { View } = flakyView(0)
     await goOffline()

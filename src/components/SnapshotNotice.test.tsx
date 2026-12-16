@@ -3,7 +3,7 @@ import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Seatless } from '../../convex/lib/workspaceJoin'
 import { asOfText } from '../lib/noticeText'
 import { SEATS_DELETING } from '../store/guard/liveDouble.setup'
@@ -234,6 +234,162 @@ describe('SnapshotNotice', () => {
 })
 
 describe('SnapshotNotice while Qivo cannot save', () => {
+  async function connectedPage() {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const { syncStatus, watchConnection } = await import('../lib/syncStatus')
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    const client = {
+      connectionState: vi.fn().mockReturnValue({
+        isWebSocketConnected: true,
+        hasEverConnected: true,
+      }),
+      subscribeToConnectionState: vi.fn().mockReturnValue(() => {}),
+      query: network.query,
+    }
+    onTestFinished(watchConnection(syncStatus, client))
+    return {
+      async show(state: DocumentVisibilityState) {
+        visibility.mockReturnValue(state)
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      },
+      socket: (connected: boolean) =>
+        act(async () => syncStatus.setSocket({ connected, everConnected: true })),
+      advance: (ms: number) => act(async () => vi.advanceTimersByTime(ms)),
+    }
+  }
+
+  it('keeps a quick reconnect quiet but still refuses edits and protects a pending save', async () => {
+    const { show, socket, advance } = await connectedPage()
+    let saved = () => {}
+    network.mutation.mockReturnValueOnce(
+      new Promise<null>((resolve) => (saved = () => resolve(null))),
+    )
+    void store.P.addTeam('Field crew')
+    await show('hidden')
+    await socket(false)
+    await advance(5_000)
+    await show('visible')
+    await advance(2_999)
+    expect(store.P.hasUnsavedWork()).toBe(true)
+    expect(store.P.editsPaused()).toBe(true)
+    expect(shown()).toBeNull()
+    expect(await store.P.addTeam('Surveyors')).toBe(false)
+    expect(window.showToast).toHaveBeenCalledWith(
+      'Editing is paused. Try again in a moment.',
+      'error',
+    )
+    await socket(true)
+    expect(store.P.editsPaused()).toBe(true)
+    await act(async () => saved())
+    await advance(3_000)
+    expect(store.P.hasUnsavedWork()).toBe(false)
+    expect(store.P.editsPaused()).toBe(false)
+    expect(shown()).toBeNull()
+    expect(window.showToast).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a confirmed reconnect quiet when a pending save outlasts the three seconds', async () => {
+    const { show, socket, advance } = await connectedPage()
+    let saved = () => {}
+    network.mutation.mockReturnValueOnce(
+      new Promise<null>((resolve) => (saved = () => resolve(null))),
+    )
+    void store.P.addTeam('Field crew')
+    await show('hidden')
+    await socket(false)
+    await advance(5_000)
+    await show('visible')
+    await advance(1_000)
+    await socket(true)
+    await advance(3_000)
+    expect(store.P.hasUnsavedWork()).toBe(true)
+    expect(store.P.editsPaused()).toBe(true)
+    expect(shown()).toBeNull()
+    expect(store.P.cannotSaveText()).toBe('Editing is paused. Try again in a moment.')
+    await act(async () => saved())
+    expect(store.P.editsPaused()).toBe(false)
+    expect(store.P.hasUnsavedWork()).toBe(false)
+    expect(window.showToast).not.toHaveBeenCalled()
+  })
+
+  it('waits three seconds from the latest return even for a drop detected just after return', async () => {
+    const { show, socket, advance } = await connectedPage()
+    await show('hidden')
+    await show('visible')
+    await advance(250)
+    await socket(false)
+    await advance(2_000)
+    expect(store.P.editsPaused()).toBe(true)
+    expect(shown()).toBeNull()
+    await show('hidden')
+    await advance(1_000)
+    await show('visible')
+    await advance(2_999)
+    expect(shown()).toBeNull()
+    await advance(1)
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+    await socket(true)
+    expect(shown()).toBeNull()
+    expect(window.showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success')
+  })
+
+  it.each(['offline', 'failed'] as const)(
+    'keeps a quick return quiet when the previous notice was %s',
+    async (previous) => {
+      const { show, socket, advance } = await connectedPage()
+      if (previous === 'failed') await failWith(new Error('Server Error'))
+      await socket(false)
+      await advance(2_000)
+      expect(shown()?.dataset.snapshotNotice).toBe(previous)
+      await show('hidden')
+      await show('visible')
+      if (previous === 'failed') await act(async () => deliverLater(plannerFixture()))
+      await advance(1_000)
+      expect(store.P.editsPaused()).toBe(true)
+      expect(shown()).toBeNull()
+      await socket(true)
+      expect(store.P.editsPaused()).toBe(false)
+      expect(window.showToast).not.toHaveBeenCalledWith(
+        expect.stringContaining('Back online'),
+        'success',
+      )
+    },
+  )
+
+  it('keeps a dismissed warning hidden across a return until the next outage', async () => {
+    const { show, socket, advance } = await connectedPage()
+    await socket(false)
+    await advance(2_000)
+    await act(async () => button('Hide notice')?.click())
+    await show('hidden')
+    await show('visible')
+    await advance(3_000)
+    expect(shown()).toBeNull()
+    expect(store.P.editsPaused()).toBe(true)
+    await socket(true)
+    await socket(false)
+    await advance(2_000)
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+  })
+
+  it.each(['hidden', 'visible'] as const)(
+    'does not announce a background recovery after a drop while %s',
+    async (whenDropped) => {
+      const { show, socket, advance } = await connectedPage()
+      await show(whenDropped)
+      await socket(false)
+      await advance(2_000)
+      expect(store.P.editsPaused()).toBe(true)
+      if (whenDropped === 'visible') expect(shown()?.dataset.snapshotNotice).toBe('offline')
+      await show('hidden')
+      await socket(true)
+      await show('visible')
+      expect(store.P.editsPaused()).toBe(false)
+      expect(shown()).toBeNull()
+      expect(window.showToast).not.toHaveBeenCalled()
+    },
+  )
+
   async function offline() {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     const { syncStatus, OFFLINE_DELAY_MS } = await import('../lib/syncStatus')

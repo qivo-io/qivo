@@ -89,6 +89,48 @@ describe('sync status', () => {
     expect(status.pause()).toBeNull()
   })
 
+  it('keeps a quick recovery quiet when the browser reports online after the server answers', async () => {
+    const { status, heard, answer } = await connected()
+    const saved = status.track(true)
+    status.setVisible(false)
+    status.setSocket(DOWN)
+    status.setOnline(false)
+    vi.advanceTimersByTime(5_000)
+    status.setVisible(true)
+    vi.advanceTimersByTime(1_000)
+    status.setSocket(UP)
+    await answer()
+    vi.advanceTimersByTime(3_000)
+    status.setOnline(true)
+    expect(status.notice()).toEqual({ kind: 'offline', waiting: 1, deferred: true })
+    saved()
+    expect(status.notice()).toEqual({ kind: 'offline', waiting: 0, deferred: true })
+    await answer()
+    expect(status.pause()).toBeNull()
+    expect(heard).toHaveBeenLastCalledWith('offline', false)
+  })
+
+  it('waits out a new blip while a save from a quick recovery is still pending', async () => {
+    const { status, heard, answer } = await connected()
+    const saved = status.track(true)
+    status.setVisible(false)
+    status.setSocket(DOWN)
+    vi.advanceTimersByTime(5_000)
+    status.setVisible(true)
+    status.setSocket(UP)
+    await answer()
+    vi.advanceTimersByTime(4_000)
+    status.setSocket(DOWN)
+    vi.advanceTimersByTime(OFFLINE_DELAY_MS - 1)
+    expect(status.notice()).toEqual({ kind: 'offline', waiting: 1, deferred: true })
+    vi.advanceTimersByTime(1)
+    expect(status.notice()).toEqual({ kind: 'offline', waiting: 1, deferred: false })
+    status.setSocket(UP)
+    await answer()
+    saved()
+    expect(heard).toHaveBeenLastCalledWith('offline', true)
+  })
+
   it('does not count a socket that never connected as offline', () => {
     const status = createSyncStatus()
     status.setSocket({ connected: false, everConnected: false })
@@ -119,7 +161,7 @@ describe('sync status', () => {
     expect(status.pause()?.kind).toBe('offline')
     await answer()
     expect(status.pause()).toBeNull()
-    expect(heard).toHaveBeenLastCalledWith('offline')
+    expect(heard).toHaveBeenLastCalledWith('offline', true)
   })
 
   it('pauses for a write that waits too long on a connected socket and ends when it settles', async () => {
@@ -131,7 +173,7 @@ describe('sync status', () => {
     expect(status.pause()).toEqual({ kind: 'slow', waiting: 1 })
     settleWrite()
     expect(status.pause()).toBeNull()
-    expect(heard).toHaveBeenLastCalledWith('slow')
+    expect(heard).toHaveBeenLastCalledWith('slow', true)
   })
 
   it('times a write sent before a reconnect from the reconnect', async () => {

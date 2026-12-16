@@ -25,7 +25,7 @@ export function SnapshotNotice() {
   // changes on only then (store/planner.ts). Before a workspace loads, as
   // on the demo's start screen, or once the demo disposed it, the notice
   // says nothing about saving, rather than a pause it would not clear.
-  const pause = trouble || !P.loaded ? null : P.savePause()
+  const pause = trouble || !P.loaded ? null : P.savePauseNotice()
   const report = trouble || pause ? null : P.unconfirmedReport()
   // Details belong to one failure, so a later one starts with them closed.
   const [detailsFor, setDetailsFor] = useState<number | null>(null)
@@ -74,6 +74,7 @@ export function SnapshotNotice() {
       {other && (
         <NoticeCard
           kind={pause ? pause.kind : 'unconfirmed'}
+          deferred={pause?.deferred}
           title={other.title}
           line={other.line}
           about={pause ? `pause:${pause.kind}` : undefined}

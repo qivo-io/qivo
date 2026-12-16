@@ -33,6 +33,7 @@ export function NoticeCard({
   details,
   actions,
   about,
+  deferred,
 }: {
   kind: string
   title: string
@@ -40,9 +41,10 @@ export function NoticeCard({
   details?: ReactNode
   actions?: ReactNode
   about?: string
+  deferred?: boolean
 }) {
   const [hidden, hide] = useHiddenNotice(about === undefined ? [] : [about])
-  if (hidden) return null
+  if (hidden || deferred) return null
   return (
     <div
       data-snapshot-notice={kind}

@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useSyncExternalStore } from 'react'
+import { Component, type ReactNode, useId, useSyncExternalStore } from 'react'
 import { CodeWaitsForConnection, codeWaits, watchCodeWaits } from '../lib/lazyModule'
 import { viewOfflineWords } from '../lib/noticeText'
 import { reloadPage } from '../lib/pageHistory'
@@ -32,19 +32,49 @@ function ViewRecovery({ onBack, describedBy }: { onBack: () => void; describedBy
   )
 }
 
-/** What a view whose code waits for the connection shows until it is back. */
-function ViewWaiting({ onBack, describedBy }: { onBack: () => void; describedBy: string }) {
-  const { title, line } = viewOfflineWords()
-  return (
-    <div role="alert" className="[padding:24px] [color:var(--text-2)]">
+function ViewFallback({
+  onBack,
+  overlay,
+  waiting,
+  status,
+}: {
+  onBack: () => void
+  overlay?: boolean
+  waiting: boolean
+  status: SyncStatus
+}) {
+  const describedBy = useId()
+  const deferred = useSyncExternalStore(status.subscribe, status.offlineDeferred)
+  const loading = waiting && deferred
+  const offline = waiting && !deferred ? viewOfflineWords() : null
+  const title = loading ? 'Loading…' : (offline?.title ?? 'View unavailable')
+  const content = waiting ? (
+    <div role={loading ? 'status' : 'alert'} className="[padding:24px] [color:var(--text-2)]">
       <p className="[color:var(--text)] [font-weight:600]">{title}</p>
-      <p id={describedBy}>{line}</p>
+      {offline && <p id={describedBy}>{offline.line}</p>}
       <div className="flex gap-2 mt-3">
         <Button variant="outline" onClick={onBack}>
           Back to workspace
         </Button>
       </div>
     </div>
+  ) : (
+    <ViewRecovery onBack={onBack} describedBy={describedBy} />
+  )
+  return overlay ? (
+    <Dialog open onOpenChange={(open) => !open && onBack()}>
+      <DialogContent
+        aria-describedby={loading ? undefined : describedBy}
+        overlayClassName="z-[100]"
+        className="z-[101]"
+        onEscapeKeyDown={(event) => event.stopPropagation()}
+      >
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        {content}
+      </DialogContent>
+    </Dialog>
+  ) : (
+    content
   )
 }
 
@@ -55,9 +85,6 @@ type ViewBoundaryProps = { children: ReactNode; status?: SyncStatus } & (
   | { whileWaiting: ReactNode }
 )
 
-// gives each boundary its own id for the dialog's description
-let boundaries = 0
-
 /** A missing route chunk must not unmount the shell, drafts or update monitor.
  * A view whose code waits for the connection (lib/lazyModule) says so and
  * mounts again once it may load. Any other failure offers a reload. */
@@ -67,7 +94,6 @@ export class ViewBoundary extends Component<
 > {
   override state: { error: { cause: unknown } | null } = { error: null }
   private stopListening = () => {}
-  private describedBy = `view-boundary-${++boundaries}`
 
   static getDerivedStateFromError(cause: unknown) {
     return { error: { cause } }
@@ -115,27 +141,6 @@ export class ViewBoundary extends Component<
       throw error.cause
     }
     const { onBack, overlay } = this.props
-    const content = waiting ? (
-      <ViewWaiting onBack={onBack} describedBy={this.describedBy} />
-    ) : (
-      <ViewRecovery onBack={onBack} describedBy={this.describedBy} />
-    )
-    return overlay ? (
-      <Dialog open onOpenChange={(open) => !open && onBack()}>
-        <DialogContent
-          aria-describedby={this.describedBy}
-          overlayClassName="z-[100]"
-          className="z-[101]"
-          onEscapeKeyDown={(event) => event.stopPropagation()}
-        >
-          <DialogTitle className="sr-only">
-            {waiting ? viewOfflineWords().title : 'View unavailable'}
-          </DialogTitle>
-          {content}
-        </DialogContent>
-      </Dialog>
-    ) : (
-      content
-    )
+    return <ViewFallback onBack={onBack} overlay={overlay} waiting={waiting} status={this.status} />
   }
 }

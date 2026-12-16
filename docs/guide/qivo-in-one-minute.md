@@ -111,11 +111,12 @@ ready.
 
 Shortly after your workspace opens, Qivo downloads every view and dialog, so
 they still open if the connection drops later. One you open while the
-connection is down, before it has downloaded, says you're offline and opens
-once the connection is back. If a view or dialog fails to download, it offers
-**Reload**, the only way to retry it. Closing its message takes you back and
-leaves the page and other drafts open. Reload stays disabled while a draft or
-save needs to finish.
+connection is down, before it has downloaded, opens once the connection is
+back. It says **Loading…** during the three-second wait when you return
+to Qivo, then **You’re offline** if the connection is still down. If a view
+or dialog fails to download, it offers **Reload**, the only way to retry it.
+Closing its message takes you back and leaves the page and other drafts
+open. Reload stays disabled while a draft or save needs to finish.
 
 If Qivo can't load the latest changes, a notice says so and shows when your
 view was last current. Editing pauses until the changes load again, and Qivo
@@ -138,14 +139,23 @@ and preferences included. You can still change your appearance and delete
 connected apps. After a reload, someone deactivated in their home
 organization is told so instead of being offered a new organization.
 
-If you lose your internet connection, or saving takes much longer than usual, a
-notice says so and editing pauses, read marks included. A change you try says why
-instead of appearing, and text you were typing stays in its field. Qivo saves
+If the connection drops for two seconds or saving takes much longer than usual,
+editing pauses, read marks included. A notice explains the pause and counts
+changes still waiting to save. If you try to make a change, Qivo explains
+why it can’t save. Text you were typing stays in its field. Qivo saves
 nothing on your device to send later, because others may change the same tasks
 meanwhile. Changes you made just before the connection dropped still save once
-Qivo reconnects, and the notice counts them until then. When the connection is
-back and those changes are saved, Qivo says so and editing continues. View
+Qivo reconnects. Editing continues once those changes are saved. View
 preferences still change on this device and save once the connection is back.
+
+While you have Qivo open, **You’re offline** tells you when the connection
+has dropped and **Back online** tells you when it returns. If Qivo reconnects
+in the background, it skips the **Back online** message. Each time you return
+to Qivo, for example after unlocking your phone, Qivo waits three seconds
+before showing **You’re offline**. If the server responds in that time,
+Qivo skips both messages, even if an earlier change is still saving.
+Editing stays paused until saving finishes. If you try to edit during
+the pause, Qivo asks you to try again.
 
 **Hide notice** hides a notice about loading or saving, so you can read and
 reach what is under it. Editing stays paused. The notice comes back when it
