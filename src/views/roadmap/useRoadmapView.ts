@@ -31,10 +31,10 @@
      server (`planned`). A task the person's own pending writes changed shows as
      the rows on screen say, both ways (P.ownPaintedTasks).
    - An answer counts only for the arguments it was sent with. While the
-     answer for a new window or planned task is on its way, the Roadmap
-     keeps the last answer for the same scope, Backlog setting and filter row on screen,
-     marked refreshing, and so it does while typing only narrows the text
-     filter, narrowed by its own text check (roadmapArgs.ts keepsRoadmap).
+     answer for a new window, planned task or Backlog setting is on its
+     way, the Roadmap keeps the last answer for the same scope and filter
+     row on screen, marked refreshing. When typing narrows the text filter,
+     it checks the last answer itself (roadmapArgs.ts keepsRoadmap).
      A page shown again keeps the rows its read kept, marked refreshing.
      Any other change shows the loading note. No state shows part of a
      selection as the selection. A row with no model to show keeps the
@@ -63,7 +63,13 @@ import {
 import { type ScopeGroup, scopeGroups } from '../../store/scopeGroups'
 import { before, shownText, useStall } from '../board/useBoardView'
 import { useViewsNews } from '../useViewsNews'
-import { keepsRoadmap, type RoadmapPlan, textChanged, useRoadmapRequest } from './roadmapArgs'
+import {
+  keepsRoadmap,
+  type RoadmapPlan,
+  roadmapRequest,
+  textChanged,
+  useRoadmapRequest,
+} from './roadmapArgs'
 
 /** Where the Roadmap stands, as its root's data-roadmap-state names it. */
 export type RoadmapState =
@@ -73,8 +79,8 @@ export type RoadmapState =
       names has no model to show yet */
   | 'loading'
   /** the last answer for the same scope, shown while the answer for a new
-      window, planned task or narrower text, or for a page shown again, is
-      on its way */
+      window, planned task, Backlog setting or narrower text, or for a
+      page shown again, is on its way */
   | 'refreshing'
   | 'ok'
   /** a task the answer names still had no model to show STALL.ms later */
@@ -141,9 +147,7 @@ export type RoadmapView = {
   /** a project selection's sub-projects as the answer on screen names
       them, also a refusal's; null in My view and before an answer */
   selection: readonly string[] | null
-  /** whether the tasks are the current answer's for the arguments on
-      screen, so an empty or no-match note may show */
-  current: boolean
+  canShowEmpty: boolean
   /** the answer when it is a state the Roadmap shows a note for */
   answer: RoadmapAnswer | null
   /** A heading's Remaining over the sub-projects `subIds`. */
@@ -361,7 +365,7 @@ export function useRoadmapView(
     held: null,
     groups,
     selection: selectionList,
-    current: false,
+    canShowEmpty: false,
     answer: null,
     remaining: () => null,
     family,
@@ -379,15 +383,18 @@ export function useRoadmapView(
     a.held_sub_projects ? new Set(a.held_sub_projects) : null
   if (want.kind === 'search_limit') return note('search_limit')
   if (current?.error !== undefined) return note('error')
-  if (answer === null && shownAnswer && joined)
+  if (answer === null && shownAnswer && joined) {
+    const toggled = carried && roadmapRequest(info, filters, { w0, w1 }, planned, !includeBacklog)
     return {
       ...base,
       state: 'refreshing',
       busy: true,
+      canShowEmpty: mine || (toggled?.kind === 'ask' && toggled.key === lastKey),
       tasks: joined.tasks,
       held: heldOf(shownAnswer),
       remaining,
     }
+  }
   if (answer === null) return note('loading', { busy: true })
   if (answer.state !== 'ok') return note(answer.state, { answer })
   const missing = (joined?.missing ?? 0) > 0
@@ -396,7 +403,7 @@ export function useRoadmapView(
     ...base,
     state: 'ok',
     busy: false,
-    current: true,
+    canShowEmpty: true,
     tasks: joined?.tasks ?? [],
     held: heldOf(answer),
     remaining,

@@ -82,12 +82,10 @@ const wordsOf = (search: string) => search.toLowerCase().split(/\s+/).filter(Boo
 /**
  * Whether the Roadmap keeps the answer for the arguments `from` (a key of
  * roadmapRequest) on screen, marked refreshing, while the answer for `to`
- * is on its way. It keeps it for the same scope, Backlog setting and filter row with
- * another window or planned task, and for typing that only narrows the
- * text filter, every other filter the same, so the Roadmap's own check
- * of what it shows can only drop a task the server keeps (the Board's
- * rule, views/board/useBoardView.ts narrowsText). Any other change
- * shows the loading frame.
+ * is on its way. For the same scope and filter row, the Roadmap can
+ * recheck the window, planned task and Backlog visibility on the rows it
+ * has. It can also narrow the text filter with the other filters unchanged
+ * (the Board's rule, views/board/useBoardView.ts narrowsText).
  */
 export function keepsRoadmap(from: string, to: string): boolean {
   if (from === to) return false
@@ -100,7 +98,6 @@ export function keepsRoadmap(from: string, to: string): boolean {
     return false
   }
   if (JSON.stringify(a.scope) !== JSON.stringify(b.scope)) return false
-  if (a.include_backlog !== b.include_backlog) return false
   const rest = (f: RoadmapFilters) => JSON.stringify({ ...f, search: '' })
   if (rest(a.filters) !== rest(b.filters)) return false
   if (a.filters.search === b.filters.search) return true

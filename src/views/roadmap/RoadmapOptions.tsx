@@ -97,11 +97,14 @@ function OptionsMenu({
       ?.querySelector<HTMLButtonElement>(
         choosing ? '[aria-pressed="true"]' : '[data-filter-prio-menu]',
       )
-      ?.focus({ preventScroll: true })
+      ?.focus()
   }, [choosing])
 
   return (
-    <div ref={menu} className="max-h-[var(--popover-available-height)] overflow-y-auto">
+    <div
+      ref={menu}
+      className="max-h-[calc(var(--popover-available-height)_-_12px)] overflow-y-auto"
+    >
       {choosing ? (
         <>
           <Button
@@ -205,7 +208,7 @@ export function RoadmapOptions(props: OptionsProps) {
   const selected = props.priority ? P.PRIORITIES[props.priority] : null
   return (
     <Popover
-      width={226}
+      width={260}
       align="right"
       label="Roadmap options"
       button={(toggle, open) => (

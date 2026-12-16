@@ -506,7 +506,7 @@ function MenuItem({
   )
 }
 function MenuDivider() {
-  return <Separator className="mx-1 my-1 w-auto" />
+  return <Separator className="mx-1 my-1 data-[orientation=horizontal]:w-auto" />
 }
 
 /* ---- Unread mark ------------------------------------------------------

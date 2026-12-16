@@ -519,7 +519,7 @@ function Roadmap({
           busy: true,
           tasks: [],
           held: null,
-          current: false,
+          canShowEmpty: false,
           remaining: () => null,
         }
       : answered
@@ -612,7 +612,8 @@ function Roadmap({
   const held = view.held
   // whether the person sees any project or sub-project, which the server
   // answers (useHolds) only while My view's empty note could show
-  const holds = useHolds(mine && view.state === 'ok' && !!held && held.size === 0)
+  const mineEmpty = mine && view.canShowEmpty && held?.size === 0
+  const holds = useHolds(mineEmpty)
   // the rows show while an answer for this scope is on screen; any note
   // takes their place
   const showing = view.state === 'ok' || view.state === 'refreshing'
@@ -1986,7 +1987,7 @@ function Roadmap({
       selection={view.selection}
       tasks={empty ? [] : rowTasks}
       hiddenDone={empty ? [] : hiddenDone}
-      settled={view.current}
+      settled={view.state === 'ok'}
       filtered={clearable}
       filterControls={renderFilterControls(mobile, false)}
       overLimit={view.state === 'over_ceiling' || view.state === 'over_budget'}
@@ -2118,9 +2119,6 @@ function Roadmap({
     />
   )
   let emptyNote: React.ReactNode = null
-  // My view holds nothing of mine: whether the person sees any project or
-  // sub-project at all is the server's word (useHolds)
-  const mineEmpty = mine && view.state === 'ok' && !!held && held.size === 0
   if (!mine && info.isMeta && view.selection !== null && view.selection.length === 0) {
     emptyNote = (
       <EmptyState
@@ -2151,7 +2149,7 @@ function Roadmap({
     // the answer's state: a wait, a limit, a failure, never part of a
     // Roadmap
     emptyNote = note
-  } else if (mine && view.state === 'ok' && held && held.size === 0) {
+  } else if (mineEmpty) {
     /* My view empties for a reason of its own, and the test above can't see
        it: the sub-projects all exist, they just hold none of my work — so the
        rail is empty while `subIds` is not. Without this it renders as a bare
@@ -2159,8 +2157,7 @@ function Roadmap({
        Overview reach the same state through their own `scoped.length === 0`.)
        Asked of the SCOPE's own set, the answer's held sub-projects, never of
        `tracks`: since deviation #50 a toolbar filter can empty the rail too,
-       and that has its own note, one the Clear button can actually act on.
-       Only a current answer says so, never a wait or a refusal. */
+       and that has its own note, one the Clear button can actually act on. */
     emptyNote = <EmptyState icon="user" title="Nothing assigned to you" />
   }
   /* The phone agenda's milestone sections, the Overview's
@@ -2250,11 +2247,8 @@ function Roadmap({
      filter is a thing you undo, not a state you are in. In a project or
      sub-project the header's milestone flags stay too. My view's flags sit
      on the tracks' rows, so they go with the tracks the filter prunes. */
-  // only a current answer says nothing matches, never one on its way
-  const noMatches = clearable && tracks.length === 0 && view.current
-  // every task a current answer brings is Done and Hide Done in Roadmap
-  // hides it, which the note says in place of an empty rail's silence
-  const allHidden = view.current && rowTasks.length === 0 && hiddenDone.length > 0
+  const noMatches = clearable && tracks.length === 0 && view.canShowEmpty
+  const allHidden = view.canShowEmpty && rowTasks.length === 0 && hiddenDone.length > 0
 
   // vertical layout + bar geometry for dependency arrows (windowed bars only)
   const laid: LaidRow[] = []
@@ -3162,7 +3156,7 @@ function Roadmap({
           would put every load box a fifth of a column off the week it counts. */}
           <ResourceStrip
             people={team}
-            status={view.current ? 'ok' : view.busy ? 'waiting' : 'none'}
+            status={view.state === 'ok' ? 'ok' : view.busy ? 'waiting' : 'none'}
             w0={w0}
             w1={w1}
             weekW={weekW}
