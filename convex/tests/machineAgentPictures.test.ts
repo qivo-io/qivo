@@ -35,8 +35,13 @@ async function fixture() {
     (await t.query(internal.machine.rest.getMe, { ...principal, credential })).user.picture!
   const change = (input: unknown) =>
     t.action(internal.machine.agentPictures.setMyPicture, { ...principal, input })
-  const settings = (expected: number | null, picture: number | null) =>
-    owner.mutation(api.files.setAgentPicture, { org_id, agent_id: agent.id, expected, picture })
+  const settings = (expected_version: string, picture: number | null) =>
+    owner.mutation(api.files.setAgentPicture, {
+      org_id,
+      agent_id: agent.id,
+      expected_version,
+      picture,
+    })
   const listed = async () => (await owner.query(api.personalAgents.list, { org_id })).agents[0]
   const files = () => t.run((ctx) => ctx.db.system.query('_storage').collect())
   return { t, user, organizationAgent, agent, principal, read, change, settings, listed, files }
@@ -46,7 +51,8 @@ it('keeps Settings and the agent from overwriting one another and accepts a lost
   const { read, change, settings, listed } = await fixture()
   const start = await read()
   expect(start).toEqual({ kind: 'default', portrait: null, version: expect.any(String) })
-  await settings(null, 20)
+  expect((await listed()).picture_version).toBe(start.version)
+  await settings(start.version, 20)
   const chosen = await read()
   expect(chosen).toEqual({ kind: 'portrait', portrait: 20, version: expect.any(String) })
   await expectRefusal(change({ expected_version: start.version, portrait: 1 }), 'conflict')
@@ -54,10 +60,35 @@ it('keeps Settings and the agent from overwriting one another and accepts a lost
   const changed = await change(request)
   expect(changed.picture).toEqual(await read())
   expect(await change(request)).toEqual(changed)
-  await expectRefusal(settings(20, null), 'conflict')
+  await expectRefusal(settings(chosen.version, null), 'conflict')
   expect(await listed()).toMatchObject({ portrait: 1, avatar: null })
-  await change({ expected_version: changed.picture.version, portrait: null })
-  expect(await listed()).toMatchObject({ portrait: null, avatar: null })
+  const reset = await change({ expected_version: changed.picture.version, portrait: null })
+  expect(reset.picture.version).not.toBe(start.version)
+  expect(await listed()).toMatchObject({
+    portrait: null,
+    avatar: null,
+    picture_version: reset.picture.version,
+  })
+})
+
+it('rejects a delayed retry after the owner resets the agent’s picture', async () => {
+  const { read, change, settings, listed } = await fixture()
+  const request = { expected_version: (await read()).version, portrait: 7 }
+  await change(request)
+  const chosen = await listed()
+  await settings(chosen.picture_version, null)
+  await expectRefusal(change(request), 'conflict', /Read the current picture/)
+  expect(await read()).toMatchObject({ kind: 'default', portrait: null })
+})
+
+it('rejects an old Settings save after the agent switches portraits and restores the first', async () => {
+  const { read, change, settings, listed } = await fixture()
+  await change({ expected_version: (await read()).version, portrait: 3 })
+  const opened = await listed()
+  const other = await change({ expected_version: (await read()).version, portrait: 7 })
+  const restored = await change({ expected_version: other.picture.version, portrait: 3 })
+  await expectRefusal(settings(opened.picture_version, 12), 'conflict', /Reload the page/)
+  expect(await read()).toEqual(restored.picture)
 })
 
 it('refuses another target, mixed or incomplete choices, and malformed versions and portraits', async () => {

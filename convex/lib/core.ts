@@ -78,7 +78,7 @@ import {
   readOnlyRefusal,
 } from './access'
 import { actorNames } from './actors'
-import { agentPictureJson, currentAgentPicture } from './agentPicture'
+import { agentPictureJson } from './agentPicture'
 import {
   ARCHIVED_SCOPE,
   type ArchiveCursor,
@@ -2762,7 +2762,7 @@ export async function meCore(
       ...(me.personal_owner_id !== undefined &&
         owner && {
           personal_owner_name: owner.name,
-          picture: await agentPictureJson(me.id, currentAgentPicture(me)),
+          picture: agentPictureJson(me),
         }),
     },
     ...(agents.length > 0 && {

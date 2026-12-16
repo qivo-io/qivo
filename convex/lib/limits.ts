@@ -341,6 +341,9 @@ export const AUTH_VALIDATION_MESSAGE_MAX = 2_048
  * LIMITS.taskLabelRefs both state. */
 const TASK_LABELS_MAX = 20
 
+export const PROFILE_PICTURE_EDGE = 256
+export const PROFILE_PICTURE_KIB = 256
+
 export const LIMITS = {
   title: text('Task title', 255, 'a task title'),
   description: text(
@@ -441,7 +444,7 @@ export const LIMITS = {
   agentPictureSize: {
     label: 'Personal agent picture via REST or MCP',
     group: 'files',
-    max: 256,
+    max: PROFILE_PICTURE_KIB,
     unit: 'KiB before base64 encoding',
     refusal: 'a personal agent picture must be at most 256 KiB. Choose a smaller image.',
     on: MACHINE,
@@ -449,7 +452,7 @@ export const LIMITS = {
   agentPictureEdge: {
     label: 'Personal agent picture dimensions via REST or MCP',
     group: 'files',
-    max: 256,
+    max: PROFILE_PICTURE_EDGE,
     unit: 'pixels per side',
     refusal: 'a personal agent picture must be at most 256 pixels per side. Resize the image.',
     on: MACHINE,

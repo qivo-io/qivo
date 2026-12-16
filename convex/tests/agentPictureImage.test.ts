@@ -24,20 +24,43 @@ function paddedPng(png: Buffer, size: number) {
 }
 
 it.each(['jpeg', 'png', 'webp'] as const)(
-  'keeps the original %s bytes and media type for a 256 by 1 picture',
+  'keeps the %s picture upright at the edge limit without sharing camera metadata',
   async (format) => {
-    const bytes = await pixels(256, 1).toFormat(format).toBuffer()
+    const bytes = await pixels(256, 1)
+      .withMetadata({ orientation: 6 })
+      .withExifMerge({ IFD0: { Artist: 'Private camera owner' } })
+      .toFormat(format)
+      .toBuffer()
+    expect((await sharp(bytes).metadata()).orientation).toBe(6)
     const picture = await agentPictureBlob(bytes.toString('base64'), `image/${format}`)
     expect(picture.type).toBe(`image/${format}`)
-    expect(Buffer.from(await picture.arrayBuffer())).toEqual(bytes)
+    const result = sharp(await picture.arrayBuffer())
+    const metadata = await result.metadata()
+    expect(metadata.exif).toBeUndefined()
+    expect([metadata.width, metadata.height]).toEqual([1, 256])
+    const [red, green, blue] = await result.raw().toBuffer()
+    expect(red).toBeLessThan(40)
+    expect(green).toBeGreaterThan(85)
+    expect(blue).toBeGreaterThan(170)
   },
 )
 
-it('allows exactly 256 KiB and refuses one more byte with the same base64 length', async () => {
+it('allows exactly 256 KiB, drops the embedded comment and refuses one more byte', async () => {
   const png = await pixels(256, 256).png().toBuffer()
   const upload = (size: number) => agentPictureBlob(paddedPng(png, size), 'image/png')
-  expect((await upload(262_144)).size).toBe(262_144)
+  const picture = await upload(262_144)
+  expect(picture.size).toBeLessThan(262_144)
+  expect(Buffer.from(await picture.arrayBuffer()).includes('Comment')).toBe(false)
+  expect(await sharp(await picture.arrayBuffer()).metadata()).toMatchObject({
+    width: 256,
+    height: 256,
+  })
   await expectRefusal(upload(262_145), 'bad_request', /256 KiB/)
+})
+
+it('explains a wrapped base64 upload even when the line breaks push it over the limit', async () => {
+  const wrapped = paddedPng(await pixels().png().toBuffer(), 262_144).replace(/.{76}/g, '$&\n')
+  await expectRefusal(agentPictureBlob(wrapped, 'image/png'), 'bad_request', /one line/)
 })
 
 it('rejects empty or noncanonical base64, including nonzero unused bits', async () => {

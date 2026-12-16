@@ -91,6 +91,18 @@ describe('avatarImage', () => {
     expect(await avatarImage(photo(16000))).toBeNull()
   })
 
+  it('only uses freshly encoded pixels for an agent, even for small files with metadata', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 96, height: 80 }))
+    const original = photo(1000)
+    canvas(new Blob([new Uint8Array(1200)], { type: 'image/webp' }))
+    expect(await avatarImage(original, { stripMetadata: true })).toMatchObject({
+      type: 'image/webp',
+      size: 1200,
+    })
+    canvas(null)
+    expect(await avatarImage(original, { stripMetadata: true })).toBeNull()
+  })
+
   it('refuses a resized picture that still exceeds the byte limit', async () => {
     vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512 }))
     canvas(new Blob([new Uint8Array(256 * 1024 + 1)], { type: 'image/png' }))

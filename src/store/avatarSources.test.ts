@@ -259,23 +259,24 @@ describe('uploaded profile pictures through the planner store', () => {
     const original = picture()
     expect(original).toMatch(/^\/agent-portraits\/(0[1-9]|1\d|20)\.webp$/)
     expect(pictureOf(store.P.person(organization.id, org))).toBeNull()
-    const saved = { id, avatar: null, portrait: null }
-    faces = [{ ...personal, portrait: 3 }, organization]
+    const saved = { id, avatar: null, portrait: null, picture_version: 'original' }
+    faces = [{ ...personal, portrait: 3, picture_version: 'chosen' }, organization]
     deliverChange()
     await vi.advanceTimersByTimeAsync(20)
     expect(picture()).toBe('/agent-portraits/03.webp')
     const opened = store.P.agentPicture(saved)
-    expect(opened).toEqual({ id, avatar: null, portrait: 3 })
+    expect(opened).toEqual({ id, avatar: null, portrait: 3, picture_version: 'chosen' })
     expect(mint).not.toHaveBeenCalled()
-    faces = [{ ...personal, avatar: 'picture-version' }, organization]
+    faces = [{ ...personal, avatar: 'picture-version', picture_version: 'upload' }, organization]
     deliverChange()
     await vi.waitFor(() => expect(picture()).toMatch(/^blob:/))
     expect(store.P.agentPictureUrl(store.P.agentPicture(saved))).toBe(picture())
     expect(store.P.agentPictureUrl(opened)).toBe('/agent-portraits/03.webp')
-    faces = [{ ...personal, name: 'Editor' }, organization]
+    faces = [{ ...personal, name: 'Editor', picture_version: 'reset' }, organization]
     deliverChange()
     await vi.advanceTimersByTimeAsync(20)
     expect(picture()).toBe(original)
+    expect(store.P.agentPicture(saved)).toEqual({ ...saved, picture_version: 'reset' })
   })
 
   it('publishes ready portraits without waiting for another portrait to decode', async () => {

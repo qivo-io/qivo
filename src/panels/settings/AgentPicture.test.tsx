@@ -18,7 +18,14 @@ vi.mock('../../lib/auth', () => ({
   signOut: vi.fn(),
 }))
 
-const agent = { id: 'atlas', label: 'Atlas', initials: 'AT', avatar: null, portrait: 2 }
+const agent = {
+  id: 'atlas',
+  label: 'Atlas',
+  initials: 'AT',
+  avatar: null,
+  portrait: 2,
+  picture_version: 'opening-version',
+}
 const reload = vi.fn(async () => {})
 let root: Root
 let org: string
@@ -83,6 +90,7 @@ it('previews all 20 choices, guards a pending save and keeps a refused choice fo
   expect(button('Choose Blossom').getAttribute('aria-pressed')).toBe('true')
   expect(button('Save').disabled).toBe(true)
   await press('Choose Baron')
+  await show(false, { ...agent, picture_version: 'restored-version' })
   expect(preview()).toBe('/agent-portraits/20.webp')
   expect(button(trigger).querySelector('img')?.getAttribute('src')).toBe('/agent-portraits/02.webp')
   expect(writes()).toEqual([])
@@ -99,7 +107,7 @@ it('previews all 20 choices, guards a pending save and keeps a refused choice fo
   expect(document.activeElement?.matches(':disabled')).toBe(false)
   const change = [
     'files:setAgentPicture',
-    { org_id: org, agent_id: 'atlas', expected: 2, picture: 20 },
+    { org_id: org, agent_id: 'atlas', expected_version: 'opening-version', picture: 20 },
   ]
   expect(writes()).toEqual([change])
   await press('Cancel')
@@ -148,7 +156,7 @@ it('discards a cancelled choice and resets a previous upload to the default on s
   expect(writes()).toEqual([
     [
       'files:setAgentPicture',
-      { org_id: org, agent_id: 'atlas', expected: 'previous-image', picture: null },
+      { org_id: org, agent_id: 'atlas', expected_version: 'opening-version', picture: null },
     ],
   ])
 })
@@ -190,6 +198,19 @@ it('blocks unsupported files and only uploads the previewed picture on save', as
   )
   const upload = vi.fn(async () => Response.json({ storageId: 'new-image' }))
   vi.stubGlobal('fetch', upload)
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 96, height: 96 }))
+  const encoded = new Blob(['fresh pixels'], { type: 'image/webp' })
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      getContext() {
+        return { drawImage: vi.fn() }
+      }
+      async convertToBlob() {
+        return encoded
+      }
+    },
+  )
   await show()
   await press(trigger)
   const input = dialog()!.querySelector<HTMLInputElement>('input[type="file"]')!
@@ -212,13 +233,16 @@ it('blocks unsupported files and only uploads the previewed picture on save', as
   await press('Save')
   expect(upload).toHaveBeenCalledWith(
     'https://files.test/upload',
-    expect.objectContaining({ method: 'POST', body: file }),
+    expect.objectContaining({
+      method: 'POST',
+      body: expect.objectContaining({ type: encoded.type, size: encoded.size }),
+    }),
   )
   expect(writes()).toEqual([
-    ['files:avatarUploadUrl', { profile_id: 'atlas', agent_org_id: org, size: file.size }],
+    ['files:avatarUploadUrl', { profile_id: 'atlas', agent_org_id: org, size: encoded.size }],
     [
       'files:setAgentPicture',
-      { org_id: org, agent_id: 'atlas', expected: 2, picture: 'new-image' },
+      { org_id: org, agent_id: 'atlas', expected_version: 'opening-version', picture: 'new-image' },
     ],
   ])
   expect(revoke).toHaveBeenCalledWith('blob:preview')
@@ -241,6 +265,9 @@ it('prevents opening or saving while read-only, including an access change mid-e
   await show()
   await press('Save')
   expect(writes()).toEqual([
-    ['files:setAgentPicture', { org_id: org, agent_id: 'atlas', expected: 2, picture: 3 }],
+    [
+      'files:setAgentPicture',
+      { org_id: org, agent_id: 'atlas', expected_version: 'opening-version', picture: 3 },
+    ],
   ])
 })

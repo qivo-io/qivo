@@ -1,7 +1,7 @@
 import { v } from 'convex/values'
 import { internalMutation } from '../_generated/server'
 import { changeAgentPicture } from '../files'
-import { agentPictureJson, PERSONAL_AGENT_ONLY, vAgentPicture } from '../lib/agentPicture'
+import { PERSONAL_AGENT_ONLY, vAgentPicture } from '../lib/agentPicture'
 import { asMachineCaller } from '../lib/core'
 import { vCredentialAccess } from '../lib/enums'
 import { forbidden } from '../lib/functions'
@@ -20,7 +20,6 @@ export const applyMyPicture = internalMutation({
   handler: async (ctx, { callerId, access, expected_version, picture }) => {
     const me = await asMachineCaller(ctx, callerId, access)
     if (!activeAgent(me)) throw forbidden(PERSONAL_AGENT_ONLY)
-    const saved = await changeAgentPicture(ctx, me, picture, { version: expected_version })
-    return { picture: await agentPictureJson(me.id, saved) }
+    return { picture: await changeAgentPicture(ctx, me, picture, expected_version, 'agent') }
   },
 })

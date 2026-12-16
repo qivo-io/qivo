@@ -48,6 +48,8 @@ function checkJpegEnd(bytes: Buffer) {
 }
 
 export async function agentPictureBlob(imageBase64: string, contentType: string): Promise<Blob> {
+  if (/\s/.test(imageBase64))
+    throw badRequest('send image_base64 on one line without spaces or line breaks')
   if (imageBase64.length > 4 * Math.ceil(maxBytes / 3))
     throw badRequest(LIMITS.agentPictureSize.refusal)
   const bytes = Buffer.from(imageBase64, 'base64')
@@ -59,13 +61,19 @@ export async function agentPictureBlob(imageBase64: string, contentType: string)
     const { width, height } = stillImageDimensions(bytes, contentType, checkDimensions)
     if (contentType === 'image/jpeg') checkJpegEnd(bytes)
     if (contentType === 'image/png') checkPngChunks(bytes)
-    const { info } = await sharp(bytes, { limitInputPixels: maxEdge ** 2, failOn: 'warning' })
-      .raw()
-      .toBuffer({ resolveWithObject: true })
-    if (info.width !== width || info.height !== height) throw invalidPicture()
+    const image = sharp(bytes, { limitInputPixels: maxEdge ** 2, failOn: 'warning' })
+    const header = await image.metadata()
+    if (header.width !== width || header.height !== height) throw invalidPicture()
+    image.autoOrient()
+    if (contentType === 'image/jpeg') image.jpeg({ quality: 90 })
+    if (contentType === 'image/webp') image.webp({ quality: 90 })
+    const clean = await image.toBuffer()
+    if (clean.length <= maxBytes) return new Blob([Uint8Array.from(clean)], { type: contentType })
+    const smaller = await image.webp({ quality: 82 }).toBuffer()
+    if (smaller.length > maxBytes) throw badRequest(LIMITS.agentPictureSize.refusal)
+    return new Blob([Uint8Array.from(smaller)], { type: 'image/webp' })
   } catch (error) {
     if (error instanceof ConvexError) throw error
     throw invalidPicture()
   }
-  return new Blob([bytes], { type: contentType })
 }

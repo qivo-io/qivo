@@ -52,7 +52,9 @@ import { internalMutation, internalQuery } from './_generated/server'
 import { canSeeProject, hasProjectLevel } from './lib/access'
 import {
   type AgentPicture,
+  type AgentPictureJson,
   agentPictureJson,
+  agentPictureVersion,
   currentAgentPicture,
   isAgentPortrait,
   vAgentPicture,
@@ -113,6 +115,7 @@ import {
   restoreHoldEnd,
   restoreState,
 } from './model/fileHolds'
+import { newUuid } from './model/orgs'
 import { assertProfileExpected, organizationSeat } from './model/people'
 
 /* The byte-reference fence lives in model/attachments.ts; other modules still
@@ -345,48 +348,46 @@ export async function changeAgentPicture(
   ctx: MutationCtx,
   agent: Doc<'profiles'>,
   picture: AgentPicture,
-  expected: AgentPicture | { version: string },
-): Promise<AgentPicture> {
-  for (const value of [picture, expected]) {
-    if (typeof value === 'number' && !isAgentPortrait(value))
-      throw rule('choose a picture from the available portraits')
-  }
+  expectedVersion: string,
+  caller: 'owner' | 'agent',
+): Promise<AgentPictureJson> {
+  if (typeof picture === 'number' && !isAgentPortrait(picture))
+    throw rule('choose a picture from the available portraits')
   const current = currentAgentPicture(agent)
-  if (picture === current) return current
-  const byVersion = typeof expected === 'object' && expected !== null
-  if (!byVersion && expected !== current)
-    throw conflict(
-      'This agent’s picture changed. Reload the page and try again.',
-      'agent_picture_changed',
-    )
-  if (typeof picture === 'string') {
+  if (picture === current) return agentPictureJson(agent)
+  const stale = expectedVersion !== agentPictureVersion(agent)
+  if (typeof picture === 'string' && (!stale || caller === 'agent')) {
     const file = await checkAvatarFile(ctx, picture)
-    if (byVersion && typeof current === 'string') {
+    if (caller === 'agent' && typeof current === 'string') {
       const previous = await ctx.db.system.get(current)
       if (previous?.sha256 === file.sha256 && previous.contentType === file.contentType) {
         await eraseFile(ctx, picture)
-        return current
+        return agentPictureJson(agent)
       }
     }
   }
-  if (byVersion && expected.version !== (await agentPictureJson(agent.id, current)).version)
+  if (stale)
     throw conflict(
-      'This agent’s picture changed. Read the current picture and try again with its version.',
+      caller === 'owner'
+        ? 'This agent’s picture changed. Reload the page and try again.'
+        : 'This agent’s picture changed. Read the current picture and try again with its version.',
       'agent_picture_changed',
     )
-  await ctx.db.patch(agent._id, {
+  const update = {
     avatar_storage_id: typeof picture === 'string' ? picture : undefined,
     agent_portrait: typeof picture === 'number' ? picture : undefined,
-  })
+    agent_picture_version: newUuid(),
+  }
+  await ctx.db.patch(agent._id, update)
   await releaseFile(ctx, agent.avatar_storage_id)
-  return picture
+  return agentPictureJson({ ...agent, ...update })
 }
 
 export const setAgentPicture = orgMutation({
-  args: { agent_id: v.string(), picture: vAgentPicture, expected: vAgentPicture },
-  handler: async (ctx, { agent_id, picture, expected }) => {
+  args: { agent_id: v.string(), picture: vAgentPicture, expected_version: v.string() },
+  handler: async (ctx, { agent_id, picture, expected_version }) => {
     const agent = await agentPictureTarget(ctx, ctx.me, agent_id)
-    await changeAgentPicture(ctx, agent, picture, expected)
+    await changeAgentPicture(ctx, agent, picture, expected_version, 'owner')
     return null
   },
 })

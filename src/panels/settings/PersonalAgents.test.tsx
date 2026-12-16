@@ -29,6 +29,7 @@ const agent = (name: string, id = 'atlas') => ({
   initials: name.slice(0, 2),
   avatar: null,
   portrait: null,
+  picture_version: `saved-${id}`,
   keys: [] as { id: string; name: string; prefix: string }[],
 })
 let agents: ReturnType<typeof agent>[]

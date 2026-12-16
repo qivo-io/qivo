@@ -1295,7 +1295,8 @@ export const recipes: Recipe[] = [
     mutator: 'setAgentPicture',
     what: 'a personal agent picture',
     pause: 'P',
-    act: (P) => P.setAgentPicture({ id: 'agent-1', avatar: null, portrait: null }, 4),
+    act: (P) =>
+      P.setAgentPicture({ id: 'agent-1', avatar: null, portrait: null, picture_version: 'v1' }, 4),
   },
   {
     mutation: 'personalAgents:retire',

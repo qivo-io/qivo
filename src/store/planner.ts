@@ -7409,14 +7409,19 @@ async function postUpload(url: string, file: Blob, signal?: AbortSignal): Promis
   return why === null ? { unanswered: true } : { refused: why }
 }
 
-type AgentPicture = { id: string; avatar: string | null; portrait: number | null }
+type AgentPicture = {
+  id: string
+  avatar: string | null
+  portrait: number | null
+  picture_version: string
+}
 
 async function uploadAvatar(profileId: string, file: File, agentOrgId?: string) {
   const type = (file.type || '').toLowerCase().split(';')[0].trim()
   if (!(AVATAR_TYPES as readonly string[]).includes(type)) {
     return { error: 'A picture has to be a PNG, JPEG, WebP or GIF' }
   }
-  const small = await avatarImage(file)
+  const small = await avatarImage(file, { stripMetadata: agentOrgId !== undefined })
   if ((small ?? file).size > LIMITS.avatarSize.max * MIB)
     return { error: limitSentence(LIMITS.avatarSize) }
   if (!small) return { error: "Couldn't prepare that picture. Try a smaller image." }
@@ -15776,16 +15781,16 @@ const PLANNER = {
   personalAgents: () => convex.query(api.personalAgents.list, { org_id: HOME_ORG }),
   agentPicture: (saved: AgentPicture): AgentPicture => {
     const known = profileCache.look(saved.id, HOME_ORG)
-    if (known.state !== 'face' || !known.face.personal_owner_id) return saved
-    const { id, avatar, portrait } = known.face
-    return { id, avatar, portrait: portrait ?? null }
+    if (known.state !== 'face' || !known.face.picture_version) return saved
+    const { id, avatar, portrait, picture_version } = known.face
+    return { id, avatar, portrait: portrait ?? null, picture_version }
   },
   agentPictureUrl: ({ id, avatar, portrait }: AgentPicture) =>
     avatar ? avatarSources.url(`avatar:${id}:${avatar}`) : agentPortraitUrl(id, portrait),
   setAgentPicture: withUpdateBlock(
     async (agent: AgentPicture, next: File | number | null): Promise<string | null> => {
       const org_id = HOME_ORG
-      const expected = (agent.avatar as Id<'_storage'> | null) ?? agent.portrait
+      const expected_version = agent.picture_version
       try {
         let picture: Id<'_storage'> | number | null
         if (next === null) picture = null
@@ -15797,7 +15802,7 @@ const PLANNER = {
         }
         await sendAwaited(
           api.files.setAgentPicture,
-          { org_id, agent_id: agent.id, expected, picture },
+          { org_id, agent_id: agent.id, expected_version, picture },
           'none',
         )
         return null

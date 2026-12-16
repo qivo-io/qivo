@@ -1,4 +1,4 @@
-import { LIMITS } from '../../convex/lib/limits'
+import { LIMITS, PROFILE_PICTURE_EDGE, PROFILE_PICTURE_KIB } from '../../convex/lib/limits'
 
 /* Re-encode large PNG/JPEG uploads to WebP only when the result is smaller.
    APNG, GIF and SVG pass through to preserve animation/vector content; other
@@ -110,8 +110,8 @@ async function encodeCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, type: F
     already-WebP still gets scaled down. */
 export const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
 
-export const AVATAR_EDGE = LIMITS.agentPictureEdge.max
-export const AVATAR_BYTES = LIMITS.agentPictureSize.max * 1024
+export const AVATAR_EDGE = PROFILE_PICTURE_EDGE
+export const AVATAR_BYTES = PROFILE_PICTURE_KIB * 1024
 
 function opaque(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -127,12 +127,17 @@ function opaque(
   }
 }
 
-async function fitAvatar(file: File, image: ImageBitmap | HTMLImageElement): Promise<File | null> {
+async function fitAvatar(
+  file: File,
+  image: ImageBitmap | HTMLImageElement,
+  stripMetadata: boolean,
+): Promise<File | null> {
   const width = 'naturalWidth' in image ? image.naturalWidth : image.width
   const height = 'naturalHeight' in image ? image.naturalHeight : image.height
   const { w, h } = fitWithin(width, height, AVATAR_EDGE)
   if (!w || !h) return null
-  const original = w === width && h === height && file.size <= AVATAR_BYTES ? file : null
+  const original =
+    !stripMetadata && w === width && h === height && file.size <= AVATAR_BYTES ? file : null
   let drawn: ReturnType<typeof drawCanvas>
   try {
     drawn = drawCanvas(image, w, h)
@@ -159,24 +164,27 @@ async function fitAvatar(file: File, image: ImageBitmap | HTMLImageElement): Pro
   })
 }
 
-export async function avatarImage(file: File): Promise<File | null> {
+export async function avatarImage(
+  file: File,
+  { stripMetadata = false } = {},
+): Promise<File | null> {
   if (!file) return file
   const type = (file.type || '').toLowerCase().split(';')[0].trim()
-  if (!(AVATAR_TYPES as readonly string[]).includes(type)) return file
+  if (!(AVATAR_TYPES as readonly string[]).includes(type)) return stripMetadata ? null : file
   let bitmap: ImageBitmap | null = null
   let url: string | undefined
   try {
     if (typeof createImageBitmap === 'function') {
       bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-      return await fitAvatar(file, bitmap)
+      return await fitAvatar(file, bitmap, stripMetadata)
     }
     if (typeof CanvasRenderingContext2D === 'undefined')
-      return file.size <= AVATAR_BYTES ? file : null
+      return !stripMetadata && file.size <= AVATAR_BYTES ? file : null
     const image = new Image()
     url = URL.createObjectURL(file)
     image.src = url
     await image.decode()
-    return await fitAvatar(file, image)
+    return await fitAvatar(file, image, stripMetadata)
   } catch {
     return null
   } finally {

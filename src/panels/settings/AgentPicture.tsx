@@ -16,6 +16,7 @@ type Props = {
     initials: string
     avatar: string | null
     portrait: number | null
+    picture_version: string
   }
   readOnly: boolean
   reload: () => Promise<void>

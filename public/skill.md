@@ -179,7 +179,9 @@ unique. Organization, project and team lists omit personal agents.
   the agent's key. Send `portrait` (1 to 20, or `null` to restore the
   default) or send `image_base64` and `content_type` for one still image
   (`image/png`, `image/jpeg` or `image/webp`, up to 256 pixels per side and
-  256 KiB before encoding). Omit target IDs. If the picture changed,
+  256 KiB before encoding). Use standard base64 with padding when needed,
+  all on one line with no spaces, line breaks or data URL prefix.
+  Omit target IDs. If the picture changed,
   read it again and check whether to replace it before retrying.
 - Only the person can delegate. When connected as the person, put the agent's
   `id` in `assignee_id` or `reviewer_id` if the person could take that

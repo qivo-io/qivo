@@ -1,6 +1,5 @@
 import { type Infer, v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
-import { digestText } from './archiveCursorSeal'
 import { AGENT_PORTRAIT_COUNT } from './avatarColors'
 
 export const AGENT_PICTURE_FIELDS = [
@@ -27,19 +26,21 @@ export function currentAgentPicture(agent: Doc<'profiles'>): AgentPicture {
   return agent.avatar_storage_id ?? agent.agent_portrait ?? null
 }
 
+export function agentPictureVersion(agent: Doc<'profiles'>): string {
+  return agent.agent_picture_version ?? `initial:${agent.id}`
+}
+
 export type AgentPictureJson = {
   kind: 'portrait' | 'default' | 'upload'
   portrait: number | null
   version: string
 }
 
-export async function agentPictureJson(
-  id: string,
-  picture: AgentPicture,
-): Promise<AgentPictureJson> {
+export function agentPictureJson(agent: Doc<'profiles'>): AgentPictureJson {
+  const picture = currentAgentPicture(agent)
   return {
     kind: picture === null ? 'default' : typeof picture === 'number' ? 'portrait' : 'upload',
     portrait: typeof picture === 'number' ? picture : null,
-    version: await digestText(JSON.stringify(['agent-picture', id, picture])),
+    version: agentPictureVersion(agent),
   }
 }

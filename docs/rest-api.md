@@ -567,10 +567,12 @@ Send exactly one choice alongside `expected_version`.
 
 - Set `portrait` to an integer from 1 to 20 to choose a robot.
 - Set `portrait` to `null` to restore the agent's default robot.
-- For an upload, omit `portrait` and supply `image_base64` (standard base64
-  with padding, without a data URL prefix) and `content_type` (`image/png`,
-  `image/jpeg` or `image/webp`). Use a still image up to 256 pixels on each
-  side and 256 KiB before base64 encoding. Invalid requests return `400`.
+- For an upload, omit `portrait` and supply `image_base64` and `content_type`
+  (`image/png`, `image/jpeg` or `image/webp`). Use standard base64 with padding
+  when needed, all on one line with no spaces, line breaks or data URL prefix.
+  Use a still image up to 256 pixels on each side and 256 KiB before encoding.
+  Qivo removes embedded metadata such as camera location before saving.
+  Invalid requests return `400`.
 
 The robots in order are 1 Gizmo, 2 Blossom, 3 Orbit, 4 Chomp, 5 Disco,
 6 Dial, 7 Ollie, 8 Ace, 9 Dive, 10 Sundae, 11 Pixel, 12 Pinch, 13 Nimbus,
@@ -583,6 +585,7 @@ is `default`, `portrait` or `upload`. Only a chosen robot has a numeric
 `portrait`. The other choices have `portrait: null`. A version is opaque.
 The response includes no file address or storage ID.
 
+Each change gets a new version, even when restoring a previous choice.
 If the requested picture is already current, repeating the request succeeds.
 If the picture has changed to something else, Qivo returns `409` and keeps
 that picture. Read it again and decide whether to replace it before

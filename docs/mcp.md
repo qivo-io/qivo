@@ -2224,10 +2224,12 @@ The robots in order are 1 Gizmo, 2 Blossom, 3 Orbit, 4 Chomp, 5 Disco,
 14 Buzz, 15 Snap, 16 Fin, 17 Punk, 18 Fennec, 19 Frost and 20 Baron.
 
 Keep `expected_version` for every choice. Set `portrait` to `null` to
-restore the default. To upload, omit `portrait` and send `image_base64`
-(standard base64 with padding, without a data URL prefix) and `content_type`
-(`image/png`, `image/jpeg` or `image/webp`). Use a still image up to
-256 pixels per side and 256 KiB before base64 encoding.
+restore the default. To upload, omit `portrait` and send `image_base64` and
+`content_type` (`image/png`, `image/jpeg` or `image/webp`). Use standard
+base64 with padding when needed, all on one line with no spaces, line
+breaks or data URL prefix. Use a still image up to 256 pixels per side
+and 256 KiB before encoding. Qivo removes embedded metadata such as
+camera location before saving.
 
 The result looks like
 `{"picture":{"kind":"portrait","portrait":3,"version":"<new version>"}}`.
@@ -2235,6 +2237,7 @@ This is the same picture that `get_me` returns under `user.picture`.
 The other kinds, `default` and `upload`, have `portrait: null`. A version
 is opaque. The tool returns no file address or storage ID.
 
+Each change gets a new version, even when restoring a previous choice.
 Repeating a request for the current picture succeeds. If the owner or
 another connection chose a different picture, the tool reports an error
 and keeps that picture. Call `get_me` again and check whether the change
