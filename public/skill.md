@@ -18,9 +18,10 @@ sign in to Qivo and check the app and organization. Under
 **Connect as**, they can keep **Me** (the default) to use their own name and
 Inbox, select one of their [personal agents](#personal-agents), or choose
 **Create personal agent** and enter an **Agent name**. They review
-**Allow changes** separately and choose **Connect** for themselves or an
-existing agent, or **Create and connect** for a new agent. No key is needed.
-Connecting does not start an agent.
+**Permissions**. If the app requests write access, they can turn off
+**Allow changes** for a read-only connection. They choose **Connect** for
+themselves or an existing agent, or **Create and connect** for a new agent.
+No key is needed. Connecting does not start an agent.
 
 For REST or manual MCP setup, use a personal token to act as the person
 or a `qva_` key to act as an agent. An organization agent has its own project

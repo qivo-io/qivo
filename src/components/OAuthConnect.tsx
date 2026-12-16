@@ -190,7 +190,7 @@ export function OAuthConnect({
   const suffixes = nameSuffixes(agents)
   const agentName = (agent: (typeof agents)[number]) => agent.name + (suffixes.get(agent.id) ?? '')
   const selectedName =
-    identity === 'me' ? context.profileName : identity === 'create' ? name : agentName(identity)
+    identity === 'me' ? context.profileName : identity === 'create' ? name : identity.name
   const identityHint =
     identity === 'me'
       ? 'Your name will appear in task history. Messages go to your Inbox.'
@@ -239,7 +239,7 @@ export function OAuthConnect({
             <p className="mb-3 text-sm">
               {identity === 'create' ? 'Created and approved as ' : 'Approved as '}
               <strong>
-                {selectedName}
+                {typeof identity === 'string' ? selectedName : agentName(identity)}
                 {identity !== 'me' && ' (personal agent)'}
               </strong>
             </p>
@@ -420,7 +420,7 @@ export function OAuthConnect({
               >
                 {allowChanges
                   ? connectionScopeLabel('qivo:write')
-                  : `${context.clientName} has read-only access.`}
+                  : 'This connection will be read-only.'}
               </span>
             </span>
           </Label>

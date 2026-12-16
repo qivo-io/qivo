@@ -37,9 +37,14 @@
     background: color-mix(in srgb, var(--primary) 11%, var(--surface-1));
   }
 
+  label:has(:disabled),
+  button:disabled {
+    cursor: not-allowed;
+  }
+
   input[type="radio"] {
     appearance: none;
-    cursor: pointer;
+    cursor: inherit;
     width: 16px;
     height: 16px;
     border-radius: 50%;
@@ -96,7 +101,10 @@
   }
 
   @media (hover: hover) {
-    .oauth-option:not(:has(input:checked, input:disabled)):hover,
+    .oauth-option:not(:has(input:checked, input:disabled)):hover {
+      background: color-mix(in srgb, var(--primary) 5%, var(--surface-1));
+    }
+
     .oauth-actions [data-variant="ghost"]:hover:enabled {
       background: var(--lit);
     }

@@ -250,7 +250,7 @@ describe('choosing who the app connects as', () => {
     await act(async () => input('Planner (personal agent)').click())
     expect(description(checkbox)).toBe('Make changes allowed by your Qivo permissions.')
     await act(async () => checkbox.click())
-    expect(description(checkbox)).toBe('Example App has read-only access.')
+    expect(description(checkbox)).toBe('This connection will be read-only.')
     await act(async () => button('Connect').click())
     expect(approval()).toEqual({
       kind: 'agent',
@@ -276,7 +276,11 @@ describe('choosing who the app connects as', () => {
     await render(vi.fn())
     expect(input('Scout (5128ba71) (personal agent)').checked).toBe(false)
     expect(input('Scout (607dd08d) (personal agent)').checked).toBe(false)
-    await act(async () => input('Scout\u2060 (607dd08d-27f3) (personal agent)').click())
+    const choice = input('Scout\u2060 (607dd08d-27f3) (personal agent)')
+    await act(async () => choice.click())
+    expect(description(choice)).toBe(
+      `${scout.name} will appear in task history and use its own Inbox.`,
+    )
     await act(async () => button('Connect').click())
     expect(approval()).toEqual({
       kind: 'agent',
