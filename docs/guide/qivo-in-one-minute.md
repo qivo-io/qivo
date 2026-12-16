@@ -138,14 +138,19 @@ and preferences included. You can still change your appearance and delete
 connected apps. After a reload, someone deactivated in their home
 organization is told so instead of being offered a new organization.
 
-If you lose your internet connection, or saving takes much longer than usual, a
-notice says so and editing pauses, read marks included. A change you try says why
+If the connection drops for two seconds or saving takes much longer than usual,
+a notice says so and editing pauses, read marks included. A change you try says why
 instead of appearing, and text you were typing stays in its field. Qivo saves
 nothing on your device to send later, because others may change the same tasks
 meanwhile. Changes you made just before the connection dropped still save once
 Qivo reconnects, and the notice counts them until then. When the connection is
 back and those changes are saved, Qivo says so and editing continues. View
 preferences still change on this device and save once the connection is back.
+
+When you return to Qivo, for example after unlocking your phone, Qivo waits
+three seconds before showing a new **You’re offline** notice. If Qivo reconnects
+and finishes saving in time, it skips both that notice and the **Back online**
+message. Editing stays paused until then.
 
 **Hide notice** hides a notice about loading or saving, so you can read and
 reach what is under it. Editing stays paused. The notice comes back when it

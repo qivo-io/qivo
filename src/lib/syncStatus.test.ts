@@ -119,7 +119,7 @@ describe('sync status', () => {
     expect(status.pause()?.kind).toBe('offline')
     await answer()
     expect(status.pause()).toBeNull()
-    expect(heard).toHaveBeenLastCalledWith('offline')
+    expect(heard).toHaveBeenLastCalledWith('offline', true)
   })
 
   it('pauses for a write that waits too long on a connected socket and ends when it settles', async () => {
@@ -131,7 +131,7 @@ describe('sync status', () => {
     expect(status.pause()).toEqual({ kind: 'slow', waiting: 1 })
     settleWrite()
     expect(status.pause()).toBeNull()
-    expect(heard).toHaveBeenLastCalledWith('slow')
+    expect(heard).toHaveBeenLastCalledWith('slow', true)
   })
 
   it('times a write sent before a reconnect from the reconnect', async () => {

@@ -12753,6 +12753,7 @@ export const PLANNER = {
   /** Why Qivo cannot save now, or null (lib/syncStatus). Observe it through
       the `health` channel. */
   savePause,
+  savePauseNotice: syncStatus.notice,
   /** Whether edits pause: the snapshot is stale or Qivo cannot save. */
   editsPaused: () => snapshotTrouble !== null || savePause() !== null,
   /** The pause's sentence while Qivo cannot save, else null, for a panel that
@@ -17116,11 +17117,6 @@ function snapshotRecovered() {
   resumeAfterPause()
 }
 
-/* The pause while Qivo cannot save (lib/syncStatus) and its waiting count
-   show in the snapshot notice. When it ends, the person hears so, and what
-   waited for it goes out: a deferred upload removal, a deferred item's
-   second send (resumeAfterPause) and the view preferences a paused save
-   kept. */
 let savePauseKind: SavePause['kind'] | null = null
 /* Whether P.rootStale was true when the screen last heard of it, so a
    change emits the store's health once (noteRootStale). */
@@ -17134,7 +17130,7 @@ function noteRootStale() {
   emit('health')
 }
 syncStatus.subscribeDown(noteRootStale)
-syncStatus.subscribe((ended) => {
+syncStatus.subscribe((ended, announceRecovery) => {
   if (!PLANNER.loaded) return
   const kind = savePause()?.kind ?? null
   // views read P.editsPaused(), such as the read that opening a task sends
@@ -17142,9 +17138,10 @@ syncStatus.subscribe((ended) => {
   emit(kind === savePauseKind ? 'health' : 'workspace')
   savePauseKind = kind
   if (!ended) return
-  // snapshot trouble can still pause edits, and its notice says why
-  const back = ended === 'offline' ? 'Back online.' : 'Saving caught up.'
-  toast(snapshotTrouble ? back : `${back} Editing is on again.`, 'success')
+  if (announceRecovery) {
+    const back = ended === 'offline' ? 'Back online.' : 'Saving caught up.'
+    toast(snapshotTrouble ? back : `${back} Editing is on again.`, 'success')
+  }
   reapPausedUploads()
   resumeAfterPause()
   // after the failed save's own handler, which runs once this one returns

@@ -1,5 +1,6 @@
 import type { ConvexClient } from 'convex/browser'
 import { api } from '../../convex/_generated/api'
+import { watchVisibility } from './viewVisibility'
 
 /* Whether Qivo can save right now.
 
@@ -21,6 +22,7 @@ import { api } from '../../convex/_generated/api'
 /** How long the connection must stay down before edits pause, so a short
     blip does not flash a notice. */
 export const OFFLINE_DELAY_MS = 2_000
+const RETURN_NOTICE_DELAY_MS = 3_000
 /** How long a sent write may wait on a connected socket before edits pause. */
 export const SLOW_SAVE_MS = 10_000
 
@@ -36,9 +38,9 @@ export type OfflineWindow = { from: number; to: number | null }
 /** What the status reads from the Convex socket. */
 export type SocketState = { connected: boolean; everConnected: boolean }
 
-/** A listener hears every change of the pause, and of its `waiting` count
-    during one. `ended` is the kind of a pause that just ended. */
-export type SyncListener = (ended: SavePause['kind'] | null) => void
+/** A listener hears changes to the pause, its notice and its waiting count.
+    When a pause ends, work resumes even if the recovery stays quiet. */
+export type SyncListener = (ended: SavePause['kind'] | null, announceRecovery: boolean) => void
 
 /** Creates the status. It starts as able to save, and learns about the
     connection only through setSocket, setOnline and the probe given to
@@ -59,6 +61,9 @@ export function createSyncStatus(now = () => Date.now()) {
   let isDown = false
   let kind: SavePause['kind'] | null = null
   let waiting = 0
+  let visible = true
+  let showOfflineAfter = 0
+  let offlineShown = false
   let timer: ReturnType<typeof setTimeout> | null = null
   // `offline` holds every time the socket was down while the write waited
   const writes = new Map<symbol, { sentAt: number; counted: boolean; offline: OfflineWindow[] }>()
@@ -68,6 +73,7 @@ export function createSyncStatus(now = () => Date.now()) {
   let openDown: OfflineWindow | null = null
 
   const countWaiting = () => [...writes.values()].filter((write) => write.counted).length
+  const pause = (): SavePause | null => (kind ? { kind, waiting } : null)
 
   /** Sends a probe after an event that leaves the screen or the socket in
       doubt. Only the answer to the newest probe counts. */
@@ -104,20 +110,31 @@ export function createSyncStatus(now = () => Date.now()) {
       if (at - oldest >= SLOW_SAVE_MS) kind = 'slow'
       else wake = oldest + SLOW_SAVE_MS
     } else if (fresh) kind = null
+    const wasShown = offlineShown
+    offlineShown = kind === 'offline' && (wasShown || (visible && at >= showOfflineAfter))
+    if (kind === 'offline' && visible && !offlineShown)
+      wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
     if (timer) clearTimeout(timer)
     timer = wake === null ? null : setTimeout(evaluate, Math.max(0, wake - at))
     const count = countWaiting()
     if (downChanged) for (const listener of downListeners) listener()
     // the count shows only during a pause
-    if (kind === before && (count === waiting || !kind)) return
+    if (kind === before && offlineShown === wasShown && (count === waiting || !kind)) return
     waiting = count
     const ended = before && !kind ? before : null
-    for (const listener of listeners) listener(ended)
+    const announceRecovery = ended === 'slow' || (ended === 'offline' && wasShown && visible)
+    for (const listener of listeners) listener(ended, announceRecovery)
   }
 
   return {
-    /** Why saving pauses now, or null while Qivo can save. */
-    pause: (): SavePause | null => (kind ? { kind, waiting } : null),
+    pause,
+    notice: () => (kind === 'offline' && !offlineShown ? null : pause()),
+    setVisible(next: boolean) {
+      if (next === visible) return
+      visible = next
+      if (visible) showOfflineAfter = now() + RETURN_NOTICE_DELAY_MS
+      evaluate()
+    },
     /** Whether the connection is down now, before OFFLINE_DELAY_MS turns
         that into an `offline` pause: the socket dropped, or the browser
         reports offline and the server has not answered since. */
@@ -211,6 +228,7 @@ export function watchConnection(
     })
   }
   const readOnline = () => status.setOnline(win.navigator.onLine !== false)
+  const stopVisibility = watchVisibility(({ visible }) => status.setVisible(visible))
   readSocket()
   readOnline()
   const stop = client.subscribeToConnectionState(readSocket)
@@ -218,6 +236,7 @@ export function watchConnection(
   win.addEventListener('offline', readOnline)
   return () => {
     stop()
+    stopVisibility()
     win.removeEventListener('online', readOnline)
     win.removeEventListener('offline', readOnline)
   }

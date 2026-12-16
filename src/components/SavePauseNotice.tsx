@@ -11,10 +11,10 @@ import { NoticeCard } from './NoticeCard'
 export function SavePauseNotice({ status = syncStatus }: { status?: SyncStatus }) {
   // a string, so React sees the same snapshot until the pause changes
   useSyncExternalStore(status.subscribe, () => {
-    const pause = status.pause()
+    const pause = status.notice()
     return pause ? `${pause.kind}:${pause.waiting}` : ''
   })
-  const pause = status.pause()
+  const pause = status.notice()
   const words = pause && savePauseWords(pause)
   // Like the app's notices, the live region stays mounted outside the root,
   // so a screen reader hears it even over a dialog.
