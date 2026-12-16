@@ -264,6 +264,33 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     }
   }
 
+  it('lets a press dismiss a previous save report while the offline warning is delayed', async () => {
+    await restartWithUnconfirmedChange()
+    const { show, socket, advance, input } = await connectedPage()
+    await show('hidden')
+    await show('visible')
+    await socket(false)
+    await advance(1_800)
+    const dismiss = button('Dismiss')
+    if (!dismiss) throw new Error('Missing Dismiss button on the save report')
+    const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }
+    dismiss.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
+    await input('pointerdown')
+    await advance(300)
+    const pressed = button('Dismiss')
+    const target = pressed ?? container
+    target.dispatchEvent(new PointerEvent('pointerup', pointer))
+    await act(async () => target.click())
+    await advance(0)
+    expect(pressed).toBe(dismiss)
+    expect(store.P.editsPaused()).toBe(true)
+    expect(shown()).toBeNull()
+    await socket(true)
+    expect(store.P.editsPaused()).toBe(false)
+    expect(shown()).toBeNull()
+    expect(window.showToast).not.toHaveBeenCalled()
+  })
+
   it('keeps floating controls in place through a press that reveals the offline notice', async () => {
     const { socket, advance, input } = await connectedPage()
     await socket(false)
@@ -727,21 +754,24 @@ describe('SnapshotNotice while Qivo cannot save', () => {
   })
 })
 
+async function restartWithUnconfirmedChange() {
+  const { P } = store
+  localStorage.setItem(
+    `qivo.unconfirmed.v1:${P.org.id}:${P.CURRENT_USER}:closed-page`,
+    JSON.stringify([{ task: 'QN-3', what: 'title', id: '1', at: Date.now() }]),
+  )
+  page.note = null
+  await act(async () => {
+    const booted = store.initStore()
+    await vi.waitFor(() => expect(subscribed).toBe(2))
+    deliverLater(structuredClone(firstSnapshot))
+    await booted
+  })
+}
+
 describe('SnapshotNotice after a page closed with changes unconfirmed', () => {
   it('tells which change it could not confirm until dismissed', async () => {
-    const { P } = store
-    localStorage.setItem(
-      `qivo.unconfirmed.v1:${P.org.id}:${P.CURRENT_USER}:closed-page`,
-      JSON.stringify([{ task: 'QN-3', what: 'title', id: '1', at: Date.now() }]),
-    )
-    // the next start, on the same browser storage
-    page.note = null
-    await act(async () => {
-      const booted = store.initStore()
-      await vi.waitFor(() => expect(subscribed).toBe(2))
-      deliverLater(structuredClone(firstSnapshot))
-      await booted
-    })
+    await restartWithUnconfirmedChange()
     expect(shown()?.dataset.snapshotNotice).toBe('unconfirmed')
     expect(shown()?.textContent).toContain(
       'Qivo closed before it could confirm 1 change to QN-3 (title). Check the task.',

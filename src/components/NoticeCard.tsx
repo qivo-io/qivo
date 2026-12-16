@@ -48,7 +48,7 @@ export function NoticeCard(props: {
   useLayoutEffect(() => {
     if (!hidden && !deferred) return held ? onHold?.() : onShow?.()
   }, [deferred, held, hidden, onHold, onShow])
-  if (hidden || deferred || !displayed) return null
+  if (hidden || !displayed || (deferred && kind === 'offline')) return null
   return (
     <div
       data-snapshot-notice={kind}
