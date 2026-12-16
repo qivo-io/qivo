@@ -248,8 +248,8 @@ describe('SnapshotNotice while Qivo cannot save', () => {
       subscribeToConnectionState: vi.fn().mockReturnValue(() => {}),
       query: network.query,
     }
-    const { win } = createPageDouble()
-    const browser = Object.assign(win, { navigator })
+    const { win, doc } = createPageDouble()
+    const browser = Object.assign(win, { navigator, document: doc })
     onTestFinished(watchConnection(syncStatus, client, browser as unknown as Window))
     return {
       async show(state: DocumentVisibilityState) {
@@ -260,7 +260,7 @@ describe('SnapshotNotice while Qivo cannot save', () => {
         act(async () => syncStatus.setSocket({ connected, everConnected: true })),
       advance: (ms: number) => act(async () => vi.advanceTimersByTime(ms)),
       input: (type = 'click', fields?: Record<string, unknown>) =>
-        act(async () => win.fire(type, fields)),
+        act(async () => doc.fire(type, fields)),
     }
   }
 

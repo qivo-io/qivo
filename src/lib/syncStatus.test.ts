@@ -258,6 +258,7 @@ describe('sync status', () => {
     } as unknown as Parameters<typeof watchConnection>[1]
     const win = new EventTarget() as Window
     Object.defineProperty(win, 'navigator', { value: { onLine: true } })
+    Object.defineProperty(win, 'document', { value: new EventTarget() })
     watchConnection(status, client, win)
     Object.assign(state, { isWebSocketConnected: false })
     changed()

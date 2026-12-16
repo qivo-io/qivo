@@ -289,16 +289,17 @@ export function watchConnection(
   const stop = client.subscribeToConnectionState(readSocket)
   win.addEventListener('online', readOnline)
   win.addEventListener('offline', readOnline)
-  // A capture listener could render the old value of a controlled field
-  // before React reads the text the browser just inserted.
-  win.addEventListener('input', onInput, { passive: true })
-  for (const type of inputs) win.addEventListener(type, onInput, { capture: true, passive: true })
+  // The window sees a press first so afterPress can hold layout changes.
+  // Let input bubble so React reads the new value before any notice renders.
+  const page = win.document
+  page.addEventListener('input', onInput, { passive: true })
+  for (const type of inputs) page.addEventListener(type, onInput, { capture: true, passive: true })
   return () => {
     stop()
     stopVisibility()
     win.removeEventListener('online', readOnline)
     win.removeEventListener('offline', readOnline)
-    win.removeEventListener('input', onInput)
-    for (const type of inputs) win.removeEventListener(type, onInput, { capture: true })
+    page.removeEventListener('input', onInput)
+    for (const type of inputs) page.removeEventListener(type, onInput, { capture: true })
   }
 }
