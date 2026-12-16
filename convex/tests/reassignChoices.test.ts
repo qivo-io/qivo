@@ -227,8 +227,8 @@ async function expectAgainstWrite(
 }
 
 /* withOrg with helpers that plant people, grants, team shares, memberships
- * and tasks. `keyed` keys every name and stamps the organization ready, as
- * the backfill leaves it; call it once everything is planted. */
+ * and tasks. Call `keyed` after planting everything so every name gets
+ * its key before the organization is marked ready. */
 async function base(t: T = newT()) {
   const f = await withReadingAdmin(t)
   const person = (name: string, extra: Partial<Doc<'profiles'>> = {}) =>

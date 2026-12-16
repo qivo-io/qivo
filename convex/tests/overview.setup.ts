@@ -23,8 +23,7 @@ export const DAY = '2026-11-02'
 export const PLANTED_AT = NOW
 
 /** An ordinary title of about 80 characters. */
-export const TITLE =
-  'Replace the fan controller on the bench rig and log the readings for the review'
+const TITLE = 'Replace the fan controller on the bench rig and log the readings for the review'
 
 /** `day` moved by `days`, as an ISO day. */
 export const shift = (day: string, days: number) =>

@@ -42,10 +42,8 @@ import { groupProgress, isIssueDone } from '../lib/issueGroups'
 import { ACCESS_UNCHECKED_MESSAGE, spanOf } from './boardStandIn.setup'
 import type { Whole } from './guard/liveDouble.setup'
 
-export type { RoadmapArgs }
-
 /** The arguments tasks.roadmapDependencies takes. */
-export type DependencyArgs = { scope: RoadmapScope }
+type DependencyArgs = { scope: RoadmapScope }
 
 /** A state the stand-in answers whatever the tasks say: the Roadmap's
     `over_ceiling`, `over_budget`, `unavailable` and `access_unchecked`
@@ -66,7 +64,7 @@ export type ForcedRoadmap =
 /** What the stand-in reads besides the workspace: whether the person sees
     a project, may edit one, the states it is told to answer, and the
     bounds a test lowers. */
-export type RoadmapStandInOptions = {
+type RoadmapStandInOptions = {
   sees?: (projectId: string) => boolean
   canEdit?: (projectId: string) => boolean
   force?: readonly ForcedRoadmap[]

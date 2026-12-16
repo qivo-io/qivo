@@ -1,9 +1,8 @@
 /* Team member counts (schema.ts team_counts): every write keeps each
  * team's count equal to the members the whole-team reader lists
  * (teamMembers.setup.ts teamJson, model/teamCounts.ts), apart from the
- * memberships a profile removal leaves to its steps, a team's count goes
- * with the team, and the backfill (internal/teamCountsBackfill.ts) counts a
- * team exactly while writes go on between its steps. */
+ * memberships a profile removal leaves to its steps. Deleting a team
+ * deletes its count. */
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { api, internal } from '../_generated/api'
@@ -239,8 +238,6 @@ describe('team counts', () => {
     const counts = await truth(t, org.id)
     expect(await shown(t, org.id)).toEqual(counts)
     expect(Object.values(counts).every((n) => n > 0)).toBe(true)
-    // small steps, with a count step for each team between two, as a
-    // backfill run meanwhile would take
     let done = false
     for (let n = 0; n < 200 && !done; n++) {
       done = await t.run((ctx) =>

@@ -1,11 +1,3 @@
-/* The Overview's Needs attention list (overview.ts needs,
- * lib/overviewNeeds.ts): its kinds and ranking, its counts beside the
- * Overview's other reads, a top-level project's Sub-projects as the health
- * table answers them, what a reader who may not read every owner's work
- * sees, what hidden projects may move, its fail-safe answers past a lowered
- * budget, and its reads at the design size under Convex's transaction
- * limits. */
-
 import { afterEach, describe, expect, it } from 'vitest'
 import { api } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
@@ -216,8 +208,8 @@ describe('kinds and ranking', () => {
   })
 })
 
-describe('beside the other reads', () => {
-  it('counts Overdue as the summary, Projected to miss as the delays and Behind plan as the health table, groups included', async () => {
+describe('counts and sub-projects', () => {
+  it('counts overdue and projected tasks as Late across the tracked sub-projects, groups included', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await t.run(async (ctx) => {
@@ -229,31 +221,19 @@ describe('beside the other reads', () => {
     await plantMix(t, f.sub2, 40, owners, PLANTED_AT, true)
     await withReach(t)
     await countOrg(t, f.org.id)
-    const scope = { kind: 'project' as const, org_id: f.org.id, project_id: f.meta.id }
-    const caller = as(t, f.user)
-    const summary = await caller.query(api.overview.summary, { scope, day: DAY })
-    const health = await caller.query(api.overview.health, {
-      scope,
-      ...WEEKS,
-      sort: 'name',
-      dir: 'asc',
-      limit: 10,
-    })
-    const got = okOf(await needsOf(t, f.user, f.meta))
-    if (summary.state !== 'ok' || health.state !== 'ok') throw new Error('a read refused')
-    if (summary.overdue.state !== 'ok') throw new Error('a figure is missing')
+    const got = okOf(await needsOf(t, f.user, f.meta, 'all', 100))
+    const health = got.health
+    if (!health) throw new Error('missing Sub-projects')
     let behind = 0
     let late = 0
-    for (const row of health.rows)
-      if (row.delays.state === 'ok') {
-        behind += row.delays.behind
-        late += row.delays.late
-      }
-    expect(got.counts.overdue).toBe(summary.overdue.count)
-    expect(got.counts.projected).toEqual({
-      state: 'ok',
-      count: late - summary.overdue.count,
-    })
+    for (const row of health.rows) {
+      if (row.delays.state !== 'ok') throw new Error('missing delays')
+      behind += row.delays.behind
+      late += row.delays.late
+    }
+    const overdue = got.rows.filter((r) => r.due_date && r.due_date < DAY)
+    expect(got.counts.overdue).toBe(overdue.length)
+    expect(got.counts.projected).toEqual({ state: 'ok', count: late - overdue.length })
     expect(got.counts.behind).toEqual({ state: 'ok', count: behind })
     // the mix holds every kind the stored facts give
     expect(got.counts.overdue).toBeGreaterThan(0)
@@ -262,18 +242,6 @@ describe('beside the other reads', () => {
 })
 
 // ------------------------------------------------------------- sub-projects
-
-/** overview.health of `project` for `me` sorted by Late, most first, every
- * row: the Sub-projects a project's Overview read before overview.needs
- * answered them. */
-const healthOf = (t: T, me: Doc<'profiles'>, project: Doc<'projects'>) =>
-  as(t, me).query(api.overview.health, {
-    scope: { kind: 'project', org_id: me.org_id, project_id: project.id },
-    ...WEEKS,
-    sort: 'late',
-    dir: 'desc',
-    limit: OVERVIEW.healthRows,
-  })
 
 /** The Sub-projects of `project`'s Needs attention answer for `me`. */
 const subsOf = async (t: T, me: Doc<'profiles'>, project: Doc<'projects'>) =>
@@ -302,7 +270,7 @@ const projectedLate = (
   })
 
 describe('sub-projects', () => {
-  it('answers a top-level project’s Sub-projects as the health table sorted by Late does, row for row, and a guest’s figures as staff’s or unknown', async () => {
+  it('orders a top-level project’s Sub-projects by Late and gives a guest staff’s figures or unknown', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     await t.run((ctx) => ctx.db.patch(f.sub._id, { track_delay: true }))
@@ -378,7 +346,7 @@ describe('sub-projects', () => {
     await countOrg(t, f.org.id)
 
     const table = await subsOf(t, f.user, f.meta)
-    expect(table).toEqual(await healthOf(t, f.user, f.meta))
+    expect(table).toMatchObject({ total: 4, most: OVERVIEW.healthRows })
     expect(table?.rows.map((r) => [r.name, r.delays])).toEqual([
       ['Firmware', { state: 'ok', late: 8, behind: 1 }],
       ['Sensors', { state: 'ok', late: 1, behind: 0 }],
@@ -416,12 +384,12 @@ describe('sub-projects', () => {
       { state: 'unavailable', reason: 'counting' },
       { state: 'unavailable', reason: 'counting' },
     ])
-    expect(counting).toEqual(await healthOf(t, f.admin, f.meta))
+    expect(counting?.sort).toEqual({ key: 'late', dir: 'desc' })
     await countOrg(t, f.org.id)
     // a guest reads the lower owner's load only
     const guest = await subsOf(t, f.guest, f.meta)
     expect(guest?.rows.map((r) => r.delays.state).sort()).toEqual(['ok', 'unavailable'])
-    expect(guest).toEqual(await healthOf(t, f.guest, f.meta))
+    expect(guest?.sort).toEqual({ key: 'name', dir: 'asc', by_name: 'delays', missing: 'loads' })
     // a budget that holds the tasks but not the verdicts' reads: the reads
     // of the same answer where no sub-project tracks delay
     const profiles = new Map([[f.admin.org_id, f.admin]])
@@ -679,6 +647,10 @@ describe('real limits', () => {
     await withReach(c.t)
     await countOrg(c.t, c.f.org.id)
     const { answer } = await readMeasured(c.t, c.me, c.top, '200 Done tasks beside 90 open')
-    expect(okOf(answer).counts.all.state).toBe('ok')
+    const ok = okOf(answer)
+    expect(ok.counts.all.state).toBe('ok')
+    expect(ok.health?.rows.map((r) => [r.counts.state, r.delays.state])).toEqual(
+      Array(3).fill(['ok', 'ok']),
+    )
   })
 })

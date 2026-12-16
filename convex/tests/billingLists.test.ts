@@ -105,8 +105,7 @@ async function plantPeople(t: T, people: ReturnType<typeof person>[]): Promise<s
   return people.map((p) => p.id)
 }
 
-/** Gives every profile of `orgId` its name key and marks the organization
- * keyed, as the name keys backfill leaves it. */
+/** Gives every profile of `orgId` its name key and marks the organization keyed. */
 const keyed = (t: T, orgId: string) =>
   t.run(async (ctx) => {
     const profiles = await ctx.db

@@ -70,7 +70,7 @@ import {
 } from './projectSettingsStandIn.setup'
 
 /** The reads the stand-in answers, by their function names. */
-export const PROJECT_LIST_READS = [
+const PROJECT_LIST_READS = [
   'projectSettings:projects',
   'projectSettings:subProjects',
   'projectSettings:archived',
@@ -267,7 +267,7 @@ function forced(force: ForcedProjectLists): SettingsListAnswer<never> | null {
 /* ------------------------------------------------------------ the lists */
 
 /** What projectSettings.projects answers. */
-export function settingsProjectsStandIn(
+function settingsProjectsStandIn(
   ws: SettingsWorkspace,
   args: ListArgs & { org_id: string; sub_project_parents?: boolean },
   force: ForcedProjectLists = {},
@@ -312,7 +312,7 @@ export function settingsProjectsStandIn(
 }
 
 /** What projectSettings.subProjects answers. */
-export function settingsSubProjectsStandIn(
+function settingsSubProjectsStandIn(
   ws: SettingsWorkspace,
   args: { org_id: string; project_id: string; after?: string; through?: string },
   force: ForcedProjectLists = {},
@@ -338,7 +338,7 @@ export function settingsSubProjectsStandIn(
 }
 
 /** What projectSettings.archived answers. */
-export function settingsArchivedStandIn(
+function settingsArchivedStandIn(
   ws: SettingsWorkspace,
   args: ListArgs & { org_id: string },
   force: ForcedProjectLists = {},
@@ -420,7 +420,7 @@ export function settingsArchivedStandIn(
 }
 
 /** What projectSettings.archivedSubProjects answers. */
-export function settingsArchivedChildrenStandIn(
+function settingsArchivedChildrenStandIn(
   ws: SettingsWorkspace,
   args: { org_id: string; project_id: string; after?: string; through?: string },
   force: ForcedProjectLists = {},

@@ -360,7 +360,7 @@ const WRITERS_ROOM = 0.5
  * older one, so the edit keeps its conflict sentence. It reads the task's
  * newest HISTORY_PAGE_MAX rows, so a field last written before them names
  * nobody. */
-export async function taskWriters(
+async function taskWriters(
   read: Read,
   issue: Doc<'issues'>,
   fields: readonly string[],
@@ -863,7 +863,7 @@ async function assertOwnRemaining(ctx: QueryCtx, issue: GroupRow): Promise<void>
  * one clears a standing pause. The task window hides Pause/Resume and the
  * paused glyph for the same two statuses. */
 const PAUSABLE: ReadonlySet<IssueStatus> = new Set(['todo', 'progress', 'review'])
-export const isPausable = (status: IssueStatus): boolean => PAUSABLE.has(status)
+const isPausable = (status: IssueStatus): boolean => PAUSABLE.has(status)
 const PAUSE_RULE = 'a Done or Backlog task cannot be paused'
 /* A group holds no work of its own (its pause is dormant like its status),
  * so a pause asked for on one is refused; clearing a stored one passes. */
@@ -911,7 +911,7 @@ type ParentProblem =
 /** How many active subtasks `parentId` has, counted up to
  * LIMITS.subtasks.max: one by_parent_archived range of at most that many
  * rows, under SUBTREE_ROOM. */
-export async function subtaskCount(ctx: QueryCtx, parentId: string): Promise<number> {
+async function subtaskCount(ctx: QueryCtx, parentId: string): Promise<number> {
   const room = roomCheck(ctx)
   await room()
   let count = 0
@@ -924,7 +924,7 @@ export async function subtaskCount(ctx: QueryCtx, parentId: string): Promise<num
 }
 
 /** Whether the task has any subtask, archived or not. */
-export async function hasAnySubtask(ctx: QueryCtx, issueId: string): Promise<boolean> {
+async function hasAnySubtask(ctx: QueryCtx, issueId: string): Promise<boolean> {
   const kid = await ctx.db
     .query('issues')
     .withIndex('by_parent', (q) => q.eq('parent_id', issueId))
@@ -981,7 +981,7 @@ const PARENT_REFUSALS: Record<ParentProblem, () => ReturnType<typeof rule>> = {
 
 /** parentChainCheck as a guard. It refuses a parent that does not qualify
  * and returns the parent row for the follow-up guards. */
-export async function assertParentChain(
+async function assertParentChain(
   ctx: QueryCtx,
   child: { id: string; org_id: string; project_id: string },
   parentId: string,
@@ -1044,11 +1044,11 @@ export async function linkAccess(
  * done_at is fully derived, immune to direct writes; no public arg carries it.
  * A move to another sub-project restarts it (movedStamps). */
 
-export function doneStampInsert(status: IssueStatus, now: string): string | undefined {
+function doneStampInsert(status: IssueStatus, now: string): string | undefined {
   return status === 'done' ? now : undefined
 }
 
-export function doneStampUpdate(
+function doneStampUpdate(
   old: Pick<Doc<'issues'>, 'status' | 'done_at' | 'archived_at'>,
   next: { status: IssueStatus; archived_at: string | undefined },
   now: string,
@@ -1138,7 +1138,7 @@ function isoParts(iso: string): { y: number; m: number; d: number } {
 }
 
 /* The client's fmtFullWith (src/lib/dates.ts:98-109), off the ISO string. */
-export function fmtFullWith(format: string, iso: string): string {
+function fmtFullWith(format: string, iso: string): string {
   const { y, m, d } = isoParts(iso)
   const p2 = (n: number) => String(n).padStart(2, '0')
   switch (format) {
@@ -1371,7 +1371,7 @@ type MachineUpdate = MachineNarration & {
    * (restoreLeavesParent). */
   parentChosen?: boolean
 }
-export type MachineMove = MachineNarration & {
+type MachineMove = MachineNarration & {
   later?: LaterPeople
   laterParent?: string | null
   /** The caller answers with the task's full read, which reads its active

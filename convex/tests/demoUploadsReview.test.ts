@@ -271,7 +271,7 @@ describe('demo upload independent review regressions', () => {
   it('checks each stored file once and deletes a crashed receiver file after its lease', async () => {
     const { t, fx, issue, authId } = await setup()
     /** One sweep call, and the documents it read. */
-    const sweep = (args: { after?: number; cursor?: string } = {}) =>
+    const sweep = (args: { after?: number } = {}) =>
       t.run(async (ctx) => {
         await ctx.runMutation(internal.demoUploads.sweep, args)
         return (await ctx.meta.getTransactionMetrics()).documentsRead.used
@@ -310,8 +310,6 @@ describe('demo upload independent review regressions', () => {
     expect(await legs()).toHaveLength(1)
     expect(await sweep(leg.args[0] as { after: number })).toBe(1)
     await t.run((ctx) => ctx.scheduler.cancel(leg._id))
-    // and so does a leg the previous release queued
-    expect(await sweep({ cursor: 'previous release' })).toBe(0)
 
     // A receiver stores its bytes and crashes before it records them.
     await t.run(async (ctx) => {

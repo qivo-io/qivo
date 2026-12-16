@@ -1,7 +1,6 @@
 /* The stored-byte totals of task files (schema.ts storage_org_totals,
  * storage_project_totals and storage_task_totals, kept by
- * model/storageTotals.ts) and their backfill
- * (internal/storageTotalsBackfill.ts).
+ * model/storageTotals.ts).
  *
  *   1. An attach counts its file once, in the app, over REST and over MCP,
  *      a description image included. A refused attach counts nothing.
@@ -14,16 +13,8 @@
  *      project's row.
  *   4. Every writer leaves alone a totals row that is not the task's or
  *      project's it writes for, such as one another organization or an
- *      earlier task of the same id left, and a recount deletes such rows of
- *      its own organization only.
- *   5. The backfill counts an organization exactly while attaches,
- *      removals, moves, purges and reaps land between its steps, reads each
- *      task once a step, and goes on from its cursor one step a call. Its
- *      dry run reports differences, the files whose task is gone and the
- *      totals of organizations that are gone without writing, counts again
- *      when writes that cancel out land between its pages, and a recount,
- *      which starts over any count another run began, mends them.
- *   6. Profile pictures and backgrounds never count, and an organization
+ *      earlier task of the same id left.
+ *   5. Profile pictures and backgrounds never count, and an organization
  *      reads as counted only once it is, a new one with a used id too.
  * The public demo's cleanup is covered in demoCleanup.test.ts. */
 
@@ -42,8 +33,9 @@ import {
   type Amount,
   addToOrg,
   addToProject,
+  countFile,
   orgTotalsRow,
-  projectOf,
+  startOrgTotals,
   storageTotalsOf,
 } from '../model/storageTotals'
 import {
@@ -83,60 +75,6 @@ g.process.env.BETTER_AUTH_SECRET ??= 'test-files-secret'
 
 const MiB = 1024 * 1024
 const DEFAULT_REMOVAL = { ...REMOVAL_BUDGET }
-
-/** Counts organization `orgId`'s current files directly into its totals rows
- * via t.run. */
-async function countStorage(t: T, orgId: string, _recount = false): Promise<Amount> {
-  const tasks = await tasksFromFiles(t, orgId)
-  return await t.run(async (ctx) => {
-    for (const row of await ctx.db
-      .query('storage_task_totals')
-      .withIndex('by_org_issue', (q) => q.eq('org_id', orgId))
-      .collect())
-      await ctx.db.delete(row._id)
-    for (const row of await ctx.db
-      .query('storage_project_totals')
-      .withIndex('by_org_bytes', (q) => q.eq('org_id', orgId))
-      .collect())
-      await ctx.db.delete(row._id)
-    const oldOrg = await orgTotalsRow(ctx, orgId)
-    if (oldOrg !== null) await ctx.db.delete(oldOrg._id)
-    let bytes = 0
-    let files = 0
-    for (const task of tasks) {
-      const project = await projectOf(ctx, orgId, task.project_id)
-      await ctx.db.insert('storage_task_totals', {
-        org_id: orgId,
-        issue_id: task.issue_id,
-        num: task.num,
-        project_id: task.project_id,
-        project_num: project.num,
-        bytes: task.bytes,
-        files: task.files,
-      })
-      await addToProject(
-        ctx,
-        orgId,
-        task.project_id,
-        project.num,
-        {
-          bytes: task.bytes,
-          files: task.files,
-        },
-        project.name,
-      )
-      bytes += task.bytes
-      files += task.files
-    }
-    await ctx.db.insert('storage_org_totals', {
-      org_id: orgId,
-      bytes,
-      files,
-      revision: (oldOrg?.revision ?? 0) + 1,
-    })
-    return { bytes, files }
-  })
-}
 
 /** The organization's totals rows as stored, the project rows in id order
  * and the task rows in id and number order. */
@@ -312,12 +250,10 @@ const storeBlob = (t: T, bytes: number, type?: string): Promise<Id<'_storage'>> 
     return sid
   })
 
-/** An attachment row of `bytes` on `task`, planted without any writer, as
- * a release before this one stored it. */
-const plantFile = (t: T, task: Pick<Doc<'issues'>, 'id' | 'org_id'>, bytes: number) =>
+const plantFile = (t: T, task: Doc<'issues'>, bytes: number) =>
   t.run(async (ctx) => {
     const storage_id = await ctx.storage.store(new Blob([new Uint8Array(1)]) as never)
-    const _id = await ctx.db.insert('issue_attachments', {
+    await ctx.db.insert('issue_attachments', {
       org_id: task.org_id,
       id: uuid(),
       issue_id: task.id,
@@ -327,7 +263,7 @@ const plantFile = (t: T, task: Pick<Doc<'issues'>, 'id' | 'org_id'>, bytes: numb
       inline: false,
       created_at: NOW,
     })
-    return (await ctx.db.get(_id)) as Doc<'issue_attachments'>
+    await countFile(ctx, task, bytes)
   })
 
 /** Attaches `bytes` new bytes to `issue` in the app, as `by` (the user of
@@ -364,7 +300,7 @@ async function setup(t: T = newT()) {
       level: 'user',
     }),
   )
-  await countStorage(t, f.org.id)
+  await t.run((ctx) => startOrgTotals(ctx, f.org.id))
   return { t, f }
 }
 
@@ -423,6 +359,7 @@ async function upload(t: T, uploadUrl: string, size: number): Promise<string> {
 describe('attaching', () => {
   it('counts each attached file once, in the app, over REST and over MCP', async () => {
     const { t, f } = await setup()
+    await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 0, files: 0 })
 
@@ -485,7 +422,6 @@ describe('attaching', () => {
       files: 5,
     })
     // the other organization, counted too, counts nothing of it
-    await countStorage(t, f.otherOrg.id)
     expect(await t.run((ctx) => storageTotalsOf(ctx, f.otherOrg.id))).toEqual({
       bytes: 0,
       files: 0,
@@ -497,8 +433,8 @@ describe('attaching', () => {
     const f = await withReadingAdmin(t)
     const full = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const other = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+    await t.run((ctx) => startOrgTotals(ctx, f.org.id))
     for (let i = 0; i < LIMITS.attachments.max; i++) await plantFile(t, full, 2)
-    await countStorage(t, f.org.id)
     const before = await rowsOf(t, f.org.id)
     expect(before.org).toMatchObject({ bytes: 2 * LIMITS.attachments.max })
 
@@ -632,9 +568,8 @@ describe('deleting files', () => {
     try {
       const { t, f } = await setup()
       const kept = await plantIssue(t, { org_id: f.otherOrg.id, project_id: f.otherProject.id })
-      await countStorage(t, f.otherOrg.id)
+      await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
       await plantFile(t, kept, 9)
-      await countStorage(t, f.otherOrg.id, true)
       for (let i = 0; i < 3; i++) {
         const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
         await attach(t, f, issue, 10 + i)
@@ -744,7 +679,7 @@ describe('deleting files', () => {
     await attach(t, f, issue, 5)
     await trashedAndStuck(t, f)
     vi.useRealTimers()
-    await countStorage(t, f.otherOrg.id)
+    await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
     await t.run(async (ctx) =>
       deleteOrgDeep(ctx, (await ctx.db.get(f.org._id)) as Doc<'organizations'>),
     )
@@ -989,7 +924,7 @@ describe('an id that comes back', () => {
 
   it("takes a removed or purged file out of its own task's row only, never one another task of the id left", async () => {
     const { t, f } = await setup()
-    await countStorage(t, f.otherOrg.id)
+    await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
     const elsewhere = await otherSub(t, f)
     const reused = uuid()
     const kept = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
@@ -1068,9 +1003,9 @@ describe('an id that comes back', () => {
     expect(await rowsOf(t, f.otherOrg.id)).toEqual(otherRows)
   })
 
-  it('leaves the rows another organization or another task number left under an id alone, and a recount deletes its own', async () => {
+  it('leaves the rows of another organization or another task number under the same id alone', async () => {
     const { t, f } = await setup()
-    await countStorage(t, f.otherOrg.id)
+    await t.run((ctx) => startOrgTotals(ctx, f.otherOrg.id))
     const elsewhere = await otherSub(t, f)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const theirTask = await plantIssue(t, { org_id: f.otherOrg.id, project_id: elsewhere.id })
@@ -1127,14 +1062,14 @@ describe('an id that comes back', () => {
       bytes: 5,
       files: 1,
     })
-    // a recount rebuilds this organization's rows from its files, without
-    // the stale one, and leaves the other organization's as they are
-    expect(await countStorage(t, f.org.id, true)).toEqual({ bytes: 6, files: 1 })
-    expect(await expectTotals(t, f.org.id)).toEqual({ bytes: 6, files: 1 })
-    expect(await rowsOf(t, f.otherOrg.id)).toEqual(theirs)
-    // the other organization's recount drops its stale row too
-    expect(await countStorage(t, f.otherOrg.id, true)).toEqual({ bytes: 8, files: 1 })
-    expect(await expectTotals(t, f.otherOrg.id)).toEqual({ bytes: 8, files: 1 })
+    expect((await rowsOf(t, f.org.id)).tasks).toContainEqual({
+      issue_id: task.id,
+      num: task.num,
+      project_id: f.sub2.id,
+      bytes: 6,
+      files: 1,
+    })
+    expect(await t.run((ctx) => storageTotalsOf(ctx, f.org.id))).toEqual({ bytes: 11, files: 2 })
   })
 })
 
@@ -1168,8 +1103,6 @@ describe('what never counts', () => {
         projects: [],
         tasks: [],
       })
-      // nor does a count find them
-      expect(await countStorage(t, f.org.id, true)).toEqual({ bytes: 0, files: 0 })
     } finally {
       vi.clearAllTimers()
       vi.useRealTimers()
@@ -1201,13 +1134,11 @@ describe('what never counts', () => {
       projects: [],
       tasks: [],
     })
-    // with rows of its tasks left, it is not counted until the backfill
-    // deletes them and counts it
+    // a task row left under the id makes the totals unknown
     await create(rows, 'rows')
     expect((await rowsOf(t, rows)).org).toBeNull()
     expect(await t.run((ctx) => storageTotalsOf(ctx, rows))).toBeNull()
-    expect(await countStorage(t, rows)).toEqual({ bytes: 0, files: 0 })
-    expect(await rowsOf(t, rows)).toMatchObject({ projects: [], tasks: [] })
+    expect((await rowsOf(t, rows)).tasks).toMatchObject([{ bytes: 9, files: 1 }])
   })
 
   it('starts a new organization counted at zero, and reads one that is not counted as unknown', async () => {

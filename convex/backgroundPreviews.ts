@@ -1,11 +1,16 @@
 /* Preview ownership and scheduling live in transactions. The Node processor
  * can finish after replacement/removal, so attachment rechecks the original. */
 import { v } from 'convex/values'
+import { internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
 import { internalMutation, internalQuery } from './_generated/server'
 import { storageIdInUse } from './files'
-import { BACKGROUND_PREVIEW_VERSION, backgroundPreviewArgs } from './lib/backgroundPreviews'
+import {
+  BACKGROUND_PREVIEW_VERSION,
+  backgroundPreviewArgs,
+  vBackgroundKind,
+} from './lib/backgroundPreviews'
 import { isDemoDeployment } from './lib/demo'
 import {
   beginDemoUpload,
@@ -123,6 +128,42 @@ export const attach = internalMutation({
       if (previous && !(await storageIdInUse(ctx, previous))) await eraseFile(ctx, previous)
     } else await releaseFile(ctx, previous)
     return true
+  },
+})
+
+/* A bounded, resumable backfill: each page queues missing or outdated derivatives and
+ * schedules its successor. Safe to rerun; generation/attachment are idempotent. */
+export const backfill = internalMutation({
+  args: { kind: vBackgroundKind, cursor: v.optional(v.string()) },
+  handler: async (ctx, { kind, cursor }): Promise<{ queued: number; isDone: boolean }> => {
+    const page =
+      kind === 'library'
+        ? await ctx.db.query('panorama_images').paginate({ cursor: cursor ?? null, numItems: 24 })
+        : await ctx.db
+            .query('custom_backgrounds')
+            .paginate({ cursor: cursor ?? null, numItems: 24 })
+    let queued = 0
+    for (const image of page.page) {
+      if (
+        !image.storage_id ||
+        ('status' in image && image.status === 'removed') ||
+        !(await ctx.db.system.get(image.storage_id)) ||
+        !(await needsPreview(ctx, image))
+      )
+        continue
+      await ctx.scheduler.runAfter(0, internal.backgroundPreviewProcessor.generate, {
+        kind,
+        id: image.id,
+        storage_id: image.storage_id,
+      })
+      queued++
+    }
+    if (!page.isDone)
+      await ctx.scheduler.runAfter(1000, internal.backgroundPreviews.backfill, {
+        kind,
+        cursor: page.continueCursor,
+      })
+    return { queued, isDone: page.isDone }
   },
 })
 

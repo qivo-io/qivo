@@ -252,7 +252,7 @@ describe('counters — numberNewTask / nextProjectNum (0050/0100)', () => {
       next_issue_num: 5,
       active_tasks: 4,
     })
-    // a backfill counting through number 6 counts task 7 itself
+    // a partial count through task 6 excludes task 7
     await t.run((ctx) => ctx.db.patch(counters, { counted: { tasks: 6, projects: 0 } }))
     expect(await t.run((ctx) => numberNewTask(ctx, org.id))).toBe(6)
     expect(await t.run((ctx) => numberNewTask(ctx, org.id))).toBe(7)

@@ -1,12 +1,10 @@
 /* Tests of name keys, covering the normalizer (lib/nameKey.ts), every
  * writer that stores a key or a copy of one, the copies a rename brings in
  * line in its own transaction and in background steps (model/nameKeys.ts,
- * nameCopies.ts), the readiness stamp (org_ready) and the backfill
- * (internal/nameKeysBackfill.ts).
+ * nameCopies.ts) and the readiness stamp (org_ready).
  *
- * withOrg plants its rows without keys, as rows stored before this release
- * are. Fake timers keep every scheduled step from running until a test
- * releases it. */
+ * withOrg plants rows without keys. Fake timers hold each scheduled step
+ * until a test releases it. */
 /// <reference types="vite/client" />
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

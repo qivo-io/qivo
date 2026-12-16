@@ -1,15 +1,8 @@
-/* The Overview's queries (overview.ts, lib/overview.ts): their arguments,
- * the scopes they refuse, the client's day, the lists' batches, fixed ends
- * and positions, the verdicts' owner loads, what hidden data may move, and
- * the reads at the design size under Convex's transaction limits.
- * src/store/overviewParity.test.ts compares their figures with the app's. */
-
 import { afterEach, describe, expect, it } from 'vitest'
 import { api } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import { OWN_READS } from '../lib/access'
 import { OVERVIEW, type OverviewScope, readSummary } from '../lib/overview'
-import { OWNER_LOADS } from '../lib/ownerLoads'
 import { plantTasks } from './board.setup'
 import {
   as,
@@ -41,11 +34,9 @@ process.env.BETTER_AUTH_SECRET ??= 'overview-test-secret-not-a-deployment-key'
 
 const DEFAULT_OVERVIEW = structuredClone(OVERVIEW)
 const DEFAULT_OWN_READS = structuredClone(OWN_READS)
-const DEFAULT_OWNER_LOADS = structuredClone(OWNER_LOADS)
 afterEach(() => {
   Object.assign(OVERVIEW, structuredClone(DEFAULT_OVERVIEW))
   Object.assign(OWN_READS, structuredClone(DEFAULT_OWN_READS))
-  Object.assign(OWNER_LOADS, structuredClone(DEFAULT_OWNER_LOADS))
 })
 
 const WEEKS = weeksOf(DAY)
@@ -56,13 +47,8 @@ const scopeOf = (me: Doc<'profiles'>, p: Doc<'projects'>): OverviewScope => ({
   project_id: p.id,
 })
 
-/** The summary answer for `me` over `scope`. */
-async function answers(t: T, me: Doc<'profiles'>, scope: OverviewScope, day = DAY) {
-  const caller = as(t, me)
-  return {
-    summary: await caller.query(api.overview.summary, { scope, day }),
-  }
-}
+const summaryOf = (t: T, me: Doc<'profiles'>, scope: OverviewScope) =>
+  as(t, me).query(api.overview.summary, { scope, day: DAY })
 
 // ----------------------------------------------------------------- arguments
 
@@ -74,43 +60,44 @@ describe('arguments', () => {
     const caller = as(t, f.user)
     for (const day of ['2026-11-31', '2026/11/02', '', '2026-1-02'])
       await expectRefusal(caller.query(api.overview.summary, { scope, day }), 'bad_request', /day/)
-    const risk = (over: Partial<typeof WEEKS>) =>
+    const health = (over: Partial<typeof WEEKS>) =>
       caller.query(api.overview.health, {
-        scope,
+        scope: { kind: 'mine' },
         ...WEEKS,
         ...over,
-        sort: 'name',
-        dir: 'asc',
+        sort: 'late',
+        dir: 'desc',
+        open_only: true,
         limit: 10,
       })
     // the week must hold the day
-    await expectRefusal(risk({ week: shift(DAY, -7) }), 'bad_request', /week/)
-    await expectRefusal(risk({ week: shift(DAY, 1) }), 'bad_request', /week/)
+    await expectRefusal(health({ week: shift(DAY, -7) }), 'bad_request', /week/)
+    await expectRefusal(health({ week: shift(DAY, 1) }), 'bad_request', /week/)
     // exactly 53 instants, ascending, a week apart within three hours
     await expectRefusal(
-      risk({ week_starts: WEEKS.week_starts.slice(1) }),
+      health({ week_starts: WEEKS.week_starts.slice(1) }),
       'bad_request',
       /week_starts/,
     )
     await expectRefusal(
-      risk({ week_starts: [...WEEKS.week_starts].reverse() }),
+      health({ week_starts: [...WEEKS.week_starts].reverse() }),
       'bad_request',
       /week_starts/,
     )
     const skewed = [...WEEKS.week_starts]
     skewed[10] += 4 * 3_600_000
-    await expectRefusal(risk({ week_starts: skewed }), 'bad_request', /week_starts/)
+    await expectRefusal(health({ week_starts: skewed }), 'bad_request', /week_starts/)
     // the next week's start, a week after the last
     for (const week_end of [WEEKS.week_end + 4 * 3_600_000, WEEKS.week_starts[52], 1.5])
-      await expectRefusal(risk({ week_end }), 'bad_request', /week_end/)
+      await expectRefusal(health({ week_end }), 'bad_request', /week_end/)
     // a daylight-saving week is an hour shorter or longer, or two in a few
     // zones
     const shifted = WEEKS.week_starts.map((s, i) => (i >= 20 ? s - 3_600_000 : s))
-    expect((await risk({ week_starts: shifted })).state).toBe('ok')
+    expect((await health({ week_starts: shifted })).state).toBe('ok')
     const troll = WEEKS.week_starts.map((s, i) => (i >= 20 ? s + 2 * 3_600_000 : s))
     const later = WEEKS.week_end + 2 * 3_600_000
-    expect((await risk({ week_starts: troll, week_end: later })).state).toBe('ok')
-    expect((await risk({ day: shift(DAY, 6) })).state).toBe('ok')
+    expect((await health({ week_starts: troll, week_end: later })).state).toBe('ok')
+    expect((await health({ day: shift(DAY, 6) })).state).toBe('ok')
   })
 })
 
@@ -141,9 +128,7 @@ describe('access', () => {
       ['a hidden top-level project', scopeOf(me, f.meta)],
     ]
     for (const [label, scope] of scopes) {
-      const got = await answers(t, me, scope)
-      for (const [query, answer] of Object.entries(got))
-        expect(answer, `${label}, ${query}`).toEqual({ state: 'unavailable' })
+      expect(await summaryOf(t, me, scope), label).toEqual({ state: 'unavailable' })
     }
     // an archived sub-project, a top-level project that is not a meta and
     // an organization without a seat, for its admin too
@@ -152,9 +137,7 @@ describe('access', () => {
       ['a top-level project that is not a meta', scopeOf(f.admin, loose)],
       ['no seat', { kind: 'project', org_id: other.org.id, project_id: other.sub.id }],
     ] as [string, OverviewScope][]) {
-      const got = await answers(t, f.admin, scope)
-      for (const [query, answer] of Object.entries(got))
-        expect(answer, `${label}, ${query}`).toEqual({ state: 'unavailable' })
+      expect(await summaryOf(t, f.admin, scope), label).toEqual({ state: 'unavailable' })
     }
   })
 
@@ -191,15 +174,14 @@ describe('access', () => {
       due_date: shift(DAY, 2),
     })
     await countOrg(t, f.org.id)
-    expect((await answers(t, me, scopeOf(me, f.meta))).summary.state).toBe('ok')
+    expect((await summaryOf(t, me, scopeOf(me, f.meta))).state).toBe('ok')
     Object.assign(OWN_READS, { projectShares: 0, rows: 0, lookups: 0, teamReads: 0, navRows: 0 })
     for (const scope of [scopeOf(me, f.meta), scopeOf(me, f.sub2), { kind: 'mine' } as const])
-      for (const [query, answer] of Object.entries(await answers(t, me, scope)))
-        expect(answer, query).toEqual({
-          state: 'unavailable',
-          reason: 'access_unchecked',
-          message: expect.stringContaining('could not finish checking which projects you can see'),
-        })
+      expect(await summaryOf(t, me, scope)).toEqual({
+        state: 'unavailable',
+        reason: 'access_unchecked',
+        message: expect.stringContaining('could not finish checking which projects you can see'),
+      })
   })
 })
 
@@ -215,11 +197,19 @@ describe('the day', () => {
     await task({ title: 'Today', due_date: DAY })
     await task({ title: 'Done last week', due_date: shift(DAY, -5), status: 'done', done_at: NOW })
     await countOrg(t, f.org.id)
-    const scope = scopeOf(f.user, f.meta)
-    const on = await answers(t, f.user, scope, DAY)
-    const next = await answers(t, f.user, scope, shift(DAY, 1))
-    expect(on.summary).toMatchObject({ overdue: { state: 'ok', count: 1 } })
-    expect(next.summary).toMatchObject({ overdue: { state: 'ok', count: 2 } })
+    const overdue = async (day: string) => {
+      const answer = await as(t, f.user).query(api.overview.needs, {
+        scope: { org_id: f.org.id, project_id: f.meta.id },
+        ...WEEKS,
+        day,
+        kind: 'overdue',
+        limit: 10,
+      })
+      if (answer.state !== 'ok') throw new Error(JSON.stringify(answer))
+      return { count: answer.counts.overdue, rows: answer.rows.map((r) => r.title) }
+    }
+    expect(await overdue(DAY)).toEqual({ count: 1, rows: ['Yesterday'] })
+    expect(await overdue(shift(DAY, 1))).toEqual({ count: 2, rows: ['Yesterday', 'Today'] })
   })
 })
 
@@ -334,10 +324,6 @@ describe('counting', () => {
 
 // --------------------------------------------------------------- hidden data
 
-/** withOrg as a member who sees FW only, with an overdue task of theirs in
- * FW, and in PCB, which they cannot see, a task holding `title` and a
- * paused task of theirs of that title, due before the day, which My view's
- * Overdue reads and leaves out. */
 async function hiddenCase(title: string) {
   const t = newT()
   const f = await withReadingAdmin(t)
@@ -377,33 +363,8 @@ async function hiddenCase(title: string) {
   return { t, f, me }
 }
 
-/* An answer without its ids and positions, which differ between two
- * deployments. */
-const shapeOf = (answer: unknown): unknown =>
-  JSON.parse(
-    JSON.stringify(answer, (key, value) =>
-      [
-        'id',
-        'parent_id',
-        'project_id',
-        'assignee_id',
-        'reviewer_id',
-        'org_id',
-        'next',
-        'end',
-        'num',
-        'key',
-        'created_at',
-        'updated_at',
-        'status_at',
-        'reporter_id',
-        'created_by',
-        'sub_projects',
-      ].includes(key)
-        ? undefined
-        : value,
-    ),
-  )
+const shapeOf = (answer: Awaited<ReturnType<typeof readSummary>>) =>
+  answer.state === 'ok' ? { counts: answer.counts, any_task: answer.any_task } : answer
 
 describe('hidden data', () => {
   it('answers alike whatever the title of a task the member cannot see, theirs or not, also at a budget the visible reads just fit', async () => {
@@ -412,10 +373,10 @@ describe('hidden data', () => {
     for (const scopeKind of ['meta', 'mine'] as const) {
       const scopeFor = (c: typeof short) =>
         scopeKind === 'meta' ? scopeOf(c.me, c.f.meta) : ({ kind: 'mine' } as const)
-      const a = await answers(short.t, short.me, scopeFor(short))
-      const b = await answers(long.t, long.me, scopeFor(long))
+      const a = await summaryOf(short.t, short.me, scopeFor(short))
+      const b = await summaryOf(long.t, long.me, scopeFor(long))
       expect(shapeOf(b), scopeKind).toEqual(shapeOf(a))
-      expect(a.summary).toMatchObject({ overdue: { state: 'ok', count: 1 } })
+      expect(a).toMatchObject({ counts: { state: 'ok', leaves: { todo: 2 }, paused: 1 } })
     }
     // the budget lowered to what the short case's summary read: both answer
     // the same, whatever they fit
@@ -443,12 +404,10 @@ const record = (label: string, took: unknown, answer: unknown) =>
 
 /* The state of each figure of a summary. */
 const states = (s: Awaited<ReturnType<typeof readSummary>>) =>
-  s.state !== 'ok'
-    ? s.state
-    : { counts: s.counts.state, any_task: s.any_task.state, overdue: s.overdue.state }
+  s.state !== 'ok' ? s.state : { counts: s.counts.state, any_task: s.any_task.state }
 
 describe('real limits', () => {
-  it('counts 300 tasks of one sub-project whole, and answers Overdue unavailable past a lowered budget', async () => {
+  it('counts 300 tasks of one sub-project without reading each overdue task', async () => {
     const t = newT({ transactionLimits: true })
     const f: OrgFixture = await withReadingAdmin(t)
     const owners = await plantPeople(t, f.org.id, 20)
@@ -457,22 +416,13 @@ describe('real limits', () => {
     await countOrg(t, f.org.id)
     const profiles = new Map([[f.user.org_id, f.user]])
     const scope = scopeOf(f.user, f.sub)
-    // Overdue reads about a range for each task due before the day, so at
-    // 200 ranges it stops past them, as thousands of tasks pass the real
-    // budget
-    for (const [ranges, overdue] of [
-      [OVERVIEW.reads.ranges, 'ok'],
-      [200, 'unavailable'],
-    ] as const) {
-      Object.assign(OVERVIEW.reads, { ranges })
-      const summary = await measured(t, (ctx) => readSummary(ctx, profiles, { scope, day: DAY }))
-      record(
-        `one sub-project, 300 tasks due before the day, ${ranges} ranges`,
-        summary.took,
-        states(summary.answer),
-      )
-      expect(states(summary.answer)).toEqual({ counts: 'ok', any_task: 'ok', overdue })
-    }
+    const summary = await measured(t, (ctx) => readSummary(ctx, profiles, { scope, day: DAY }))
+    record('one sub-project, 300 tasks due before the day', summary.took, states(summary.answer))
+    expect(summary.took.ranges).toBeLessThan(200)
+    expect(summary.answer).toMatchObject({
+      any_task: { state: 'ok', value: true },
+      counts: { state: 'ok', leaves: { todo: 81, done: 81 } },
+    })
   })
 
   it('reads 600 tasks over a project of 30 sub-projects that a team of the reader shares', async () => {
@@ -526,8 +476,6 @@ describe('real limits', () => {
   })
 })
 
-/* Checks that the four Overview reads for `scope` answer, and logs what
- * each read took. */
 async function expectAllOk(
   t: T,
   profiles: Map<string, Doc<'profiles'>>,
@@ -536,5 +484,5 @@ async function expectAllOk(
 ) {
   const summary = await measured(t, (ctx) => readSummary(ctx, profiles, { scope, day: DAY }))
   record(`${label}, summary`, summary.took, states(summary.answer))
-  expect(states(summary.answer)).toEqual({ counts: 'ok', any_task: 'ok', overdue: 'ok' })
+  expect(states(summary.answer)).toEqual({ counts: 'ok', any_task: 'ok' })
 }

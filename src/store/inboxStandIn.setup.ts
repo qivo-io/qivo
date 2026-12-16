@@ -93,7 +93,7 @@ import type { Whole } from './guard/liveDouble.setup'
 /** The whole's sections the reads' rule reads. The page and the feed read
     `issues` and `projects` too, which a caller that answers only the
     summary and the item may leave out, and no `messages` holds none. */
-export type InboxWorkspace = Pick<Whole, 'myProfileIds' | 'profiles'> &
+type InboxWorkspace = Pick<Whole, 'myProfileIds' | 'profiles'> &
   Partial<Pick<Whole, 'messages' | 'issues' | 'projects'>>
 
 function senderOf(w: InboxWorkspace, orgId: string, id: string | undefined) {
@@ -128,7 +128,7 @@ export const INBOX_NO_ANSWER = Symbol('no inbox answer')
 
 /** The most items the summary counts (convex/model/inboxReads.ts
     SUMMARY.most). */
-export const SUMMARY_MOST = 100
+const SUMMARY_MOST = 100
 
 type Message = NonNullable<Whole['messages']>[number] & { _creationTime?: number }
 
@@ -146,7 +146,7 @@ export type SummaryAnswer = {
 }
 
 /** The item as convex/inbox.ts item answers it. */
-export type ItemAnswer =
+type ItemAnswer =
   | { state: 'building' }
   | {
       state: 'ok'
@@ -274,7 +274,7 @@ export function inboxItemStandIn(
 export const INBOX_STAND_IN = { examine: Number.POSITIVE_INFINITY }
 
 /** The items a page forced `stopped` or `blind` examines. */
-export const STOPPED_AFTER = 10
+const STOPPED_AFTER = 10
 
 /** The server's refusal of a cursor of another list
     (convex/model/inboxPage.ts NOT_INBOX_CURSOR), which
@@ -298,7 +298,7 @@ export type PageArgs = {
 type Place = { id: string; num: number; name: string }
 
 /** One row of a page (convex/model/inboxPage.ts InboxRow). */
-export type PageRow = {
+type PageRow = {
   org_id: string
   issue_id: string
   num: number
@@ -602,7 +602,7 @@ export const FEED_EVENTS = 50
 export const FEED_LAG_MS = 60_000
 
 /** One event of the feed (convex/model/notificationCatchup.ts FeedEvent). */
-export type FeedEventAnswer = {
+type FeedEventAnswer = {
   key: string
   at: number
   kind: Message['kind'] | 'wake'
@@ -612,7 +612,7 @@ export type FeedEventAnswer = {
 }
 
 /** What inbox.feed answers (convex/model/notificationCatchup.ts Feed). */
-export type FeedAnswer = { events: FeedEventAnswer[]; through: number; more: boolean }
+type FeedAnswer = { events: FeedEventAnswer[]; through: number; more: boolean }
 
 /**
  * The feed of `w`'s seats after the floor `args.after` (convex/inbox.ts

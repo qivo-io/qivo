@@ -7,7 +7,7 @@ import { as, expectRefusal, newT, type T, withOrg } from './helpers.setup'
 
 const SECRET = 'reporting-test-secret-0123456789abcdef'
 const NOW = Date.parse('2026-09-15T10:00:00Z')
-const emptyAudience = { browsers: [], operatingSystems: [], countries: [] }
+const emptyAudience = { browsers: [], operatingSystems: [] }
 /** The shape demo releases with country attribution sent and cached. */
 function reportWithCountries() {
   const audience = { ...emptyAudience, countries: [{ name: 'NO', count: 1 }] }

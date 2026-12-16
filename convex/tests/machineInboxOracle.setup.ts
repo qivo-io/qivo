@@ -16,7 +16,7 @@ import { byId } from '../lib/db'
 import { inWorkingSet } from '../lib/workingSet'
 
 /** One message of an inbox item, as REST and MCP answer it. */
-export type OracleMessage = {
+type OracleMessage = {
   id: string
   kind: Doc<'messages'>['kind']
   detail: string

@@ -455,9 +455,9 @@ export type OwnReads = typeof OWN_READS
  * and on the legacy path a parent's sub-projects count, which the person
  * may not see. A missing reach row narrows an answer, never widens it: it
  * hides a sub-project shown only through that row's source, and a team's
- * share on a project shared with more than OWN_READS.projectShares teams,
- * until internal/navBackfill writes it. visible and accessible
- * (accessOf) settle a sub-project from its own or its inherited level,
+ * share on a project shared with more than OWN_READS.projectShares teams.
+ * visible and accessible (accessOf) settle a sub-project from its own
+ * or its inherited level,
  * whichever is not null (sees). A missing project, a
  * dangling parent or a cycle answers null instead of throwing, as
  * projectLevelsForOrg hides them, and a team id that names two rows
@@ -1131,8 +1131,7 @@ export function accessOf(
     /** The caller's level on the project with this id (projectLevel), null
      * where they cannot see it. */
     level: (id: string) => levels.level(id),
-    /** Whether the project with this id is one of the organization's and
-     * is not archived (lib/liveTasks.ts liveIn). */
+    /** Whether the project belongs to the caller's organization and is live. */
     live: async (id: string) => {
       const p = await projectOf(id)
       return p !== undefined && p.archived_at === undefined

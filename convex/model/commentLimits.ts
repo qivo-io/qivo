@@ -26,8 +26,7 @@
  * counts the thread again (commentRoom), and a new task or a new count
  * replaces the row (startCount, beginCount).
  *
- * Tasks stored before the count have no row until
- * internal/commentCountsBackfill counts them. A count reads in pages, in
+ * Older tasks may have no count row. A count reads in pages, in
  * _creationTime order (countPage), and keeps the time it has counted
  * through in `counted`. A write moves `count` only for a comment created
  * at or before that time, as model/orgs.ts tallyRows does by task number,
@@ -71,7 +70,7 @@ const COUNTING_RETRY_AFTER = 60
 /** What one count reads, in bytes as Convex counts every document a read
  * returns, a document read twice included: a post counting its task
  * (`post`), which shares its transaction with the post's own reads, and a
- * background or backfill step (`step`). A count reads in parts, each of
+ * background step (`step`). A count reads in parts, each of
  * fewer comments than what `part` has left could hold at Convex's document
  * size limit, so even a thread of comments near that limit reads little
  * more than `part`. It stops once it has read `bytes` or counted `rows`,

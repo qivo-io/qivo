@@ -151,11 +151,10 @@ export const actOnDisplayed = orgMutation({
  * read.
  *
  * An item kept at the cap holds at most ITEM_UNREAD_CAP + 1 (51) messages.
- * One stored before the cap holds more. The backfill builds an item of up
- * to BUILD.pair_rows (1,000) messages as it is and trims only larger ones,
- * an arrival trims at most ITEM_TRIM_STEP (50), and on a seat not built yet
- * the item can be larger still, as it is for snoozeItem, which reads the
- * whole item too. A 1,000-message item costs about
+ * An older item can hold more. The initial build kept items of up to
+ * 1,000 messages intact, and each arrival trims at most ITEM_TRIM_STEP
+ * (50). A seat without complete items can have even more messages.
+ * Like snoozeItem, this reads the whole item. A 1,000-message item costs about
  * 2,000 of Convex's 16,000 writes (1,000 patches and 999 deletes by the
  * prune), and each message is read up to four times (the item, the patch,
  * the prune's read and its delete): about 1.3 MB written and 5.3 MB read

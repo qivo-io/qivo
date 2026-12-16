@@ -25,13 +25,13 @@ import type { FollowerBatch, FollowerRow } from '../../convex/model/pickers'
 import type { Whole } from './guard/liveDouble.setup'
 
 /** The rows of the server's data the stand-in reads. */
-export type FollowerWorkspace = Pick<Whole, 'myProfileIds' | 'profiles' | 'issueSubs'>
+type FollowerWorkspace = Pick<Whole, 'myProfileIds' | 'profiles' | 'issueSubs'>
 
 /** What the stand-in is told beyond the data: whether the caller may
     manage the task's followers, who may follow it, and states to answer
     whatever the data says (`batch`, a smaller batch; `fail`, a failed
     read). */
-export type FollowerOptions = {
+type FollowerOptions = {
   canManage: boolean
   sees?: (profileId: string) => boolean
   batch?: number

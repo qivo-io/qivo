@@ -13,16 +13,13 @@
  * Nothing else changes a total. A move to Deleted items stores a file's row
  * and a restore writes it back, so the file keeps counting once, where its
  * task counts, through every step and retry. Every write raises the
- * organization row's `revision`, so a dry run of the backfill can tell that
- * nothing changed while it counted.
+ * organization row's `revision`, which daily samples use to count writes.
  *
- * An organization without a storage_org_totals row is not counted yet, and
- * every writer leaves it alone until internal/storageTotalsBackfill counts
- * it. While the backfill counts, a file counts only once its task does. A
- * task numbered past `counting.through` has no task row yet, and the
- * backfill counts its files in one transaction when it reaches it. A task
- * row therefore exists only for a counted task, and a removal or move
- * changes the totals exactly when the file's task has one.
+ * A missing storage_org_totals row or a partial count makes an
+ * organization's totals unavailable. With a partial count, attachments
+ * on a task numbered past `counting.through` count only if the task
+ * already has a totals row. A removal or move changes the totals exactly
+ * when the file's task has one.
  *
  * A project or task row is found by its organization, its id and its
  * number, which the organization never gives another project or task. A
@@ -67,10 +64,6 @@ type CountedTask = Pick<Doc<'issues'>, 'id' | 'org_id' | 'num' | 'project_id'>
  * when no copy of the project is left. */
 type ProjectKey = { num?: number; name?: string }
 
-/** A project as projectOf finds it, with when it was created, which tells
- * a project from a later one that took its id after a purge. */
-type ProjectFound = ProjectKey & { created_at?: string }
-
 /** The organization's totals row, or null while it is not counted. */
 export const orgTotalsRow = (ctx: QueryCtx, orgId: string) =>
   ctx.db
@@ -103,9 +96,8 @@ const projectTotalsRow = (
 
 /**
  * The organization's stored task-file bytes and files, Deleted items
- * included, or null while they are not complete, before the backfill counts
- * the organization and while it counts. A reader must never show null as
- * zero.
+ * included, or null if the row is missing or incomplete. A reader must
+ * never show null as zero.
  */
 export async function storageTotalsOf(ctx: QueryCtx, orgId: string): Promise<Amount | null> {
   const row = await orgTotalsRow(ctx, orgId)
@@ -116,20 +108,16 @@ export async function storageTotalsOf(ctx: QueryCtx, orgId: string): Promise<Amo
  * from the live project, else the copy Deleted items stores, else neither.
  * It is the project that holds the id now, which may have taken it after a
  * purge. */
-export async function projectOf(
-  ctx: QueryCtx,
-  orgId: string,
-  projectId: string,
-): Promise<ProjectFound> {
+async function projectOf(ctx: QueryCtx, orgId: string, projectId: string): Promise<ProjectKey> {
   const live = await byId(ctx, 'projects', projectId)
-  if (live?.org_id === orgId) return { num: live.num, name: live.name, created_at: live.created_at }
+  if (live?.org_id === orgId) return { num: live.num, name: live.name }
   const stored = await ctx.db
     .query('deleted_rows')
     .withIndex('by_row', (q) => q.eq('table', 'projects').eq('row_id', projectId))
     .first()
   if (stored?.org_id === orgId && stored.row.table === 'projects') {
-    const { num, name, created_at } = stored.row.doc
-    return { num, name, created_at }
+    const { num, name } = stored.row.doc
+    return { num, name }
   }
   return {}
 }
@@ -170,8 +158,8 @@ async function taskNumOf(
 }
 
 /* Logs a total that would go below its files, which only a writer that
- * missed a change can cause. The row is still kept or deleted by its files,
- * so the dry run of internal/storageTotalsBackfill lists it. */
+ * missed a change can cause. The file count still determines whether
+ * the task or project row is kept. */
 function checkLeft(table: string, id: string, next: Amount): void {
   if (next.files < 0 || next.bytes < 0 || (next.files === 0 && next.bytes !== 0))
     console.error('Storage totals went out of step', { table, id, ...next })
@@ -248,9 +236,8 @@ async function addToTask(
 
 /**
  * Counts a file of `size` bytes that this transaction attaches to `issue`,
- * in the task's project and organization. Does nothing for an organization
- * not counted yet, or for a task the backfill has not reached, which counts
- * the file when it does.
+ * in the task's project and organization. Does nothing if the organization
+ * has no totals row or the task falls outside a partial count.
  */
 export async function countFile(ctx: MutationCtx, issue: CountedTask, size: number): Promise<void> {
   const org = await orgTotalsRow(ctx, issue.org_id)
@@ -364,9 +351,8 @@ export async function renameProjectTotals(
  * Starts a new organization's totals at zero, counted from its start
  * (model/orgs.ts insertOrgRows). Rows left under its id, which only a
  * release without these totals can leave by deleting an organization of
- * that id, are not trusted. The organization's row is replaced, and while
- * project or task rows of the id are left it stays not counted, so the
- * backfill deletes them before it counts it.
+ * that id, are not trusted. Discard any old organization row and leave
+ * the totals unavailable if project or task rows remain.
  */
 export async function startOrgTotals(ctx: MutationCtx, orgId: string): Promise<void> {
   const stale = await orgTotalsRow(ctx, orgId)

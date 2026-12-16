@@ -1,11 +1,11 @@
 /* Reach row checks shared by the suites that write project_reach rows
  * (projectReach.test.ts, marketingDemo.test.ts and others), and withReach,
- * which writes them as a deployment's backfill does for the suites that
- * read them (archived.test.ts, mainSearch.test.ts). Two dots in the
+ * which prepares those rows for the suites that read them
+ * (archived.test.ts, mainSearch.test.ts). Two dots in the
  * basename keep the Convex CLI from deploying this module, as
  * helpers.setup.ts.
  *
- * The expected rows are worked out here from the sources themselves, the
+ * The expected reach rows are worked out here from the sources themselves, the
  * live projects with their leads, grants and team shares, without
  * model/projectNav.ts, so a mistake there cannot hide in its own check. A
  * second check holds the rows against lib/access.ts projectLevel for every
@@ -49,7 +49,7 @@ export async function withReach(t: T): Promise<void> {
 }
 
 /** A reach row as the checks compare it. */
-export type ReachFields = Omit<Doc<'project_reach'>, '_id' | '_creationTime'>
+type ReachFields = Omit<Doc<'project_reach'>, '_id' | '_creationTime'>
 
 /** One row's identity, for sorting and messages. */
 const keyOf = (row: ReachFields) =>
@@ -71,7 +71,7 @@ export const reachRows = (t: T) =>
  * a child row for each source on a sub-project (a grant, a share or its
  * own lead_id) and a root row for each grantee with a source on the
  * top-level project (on_root) or a child row under it. */
-export const expectedReach = (t: T) =>
+const expectedReach = (t: T) =>
   t.run(async (ctx) => {
     const projects = await ctx.db.query('projects').collect()
     const byId = new Map(projects.map((p) => [p.id, p]))

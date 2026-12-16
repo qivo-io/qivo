@@ -487,7 +487,7 @@ describe('apiAccess.summary', () => {
   it('answers a month total as unavailable, never 0, while one of its rows is unranked', async () => {
     const t = newT()
     const f = await fixture(t)
-    // a row stored before ranks existed, which internal/usageRanksBackfill ranks
+    // a row stored before ranks existed
     await t.run((ctx) =>
       ctx.db.insert('billing_usage', {
         org_id: f.org.id,
@@ -1331,7 +1331,6 @@ describe('apiAccess.page at the design size', () => {
 })
 
 describe('apiAccess.people', () => {
-  /* withOrg's people keyed, as the name keys backfill leaves them. */
   async function keyed(t: T, f: Fixture) {
     await t.run(async (ctx) => {
       for (const profile of await ctx.db.query('profiles').collect())

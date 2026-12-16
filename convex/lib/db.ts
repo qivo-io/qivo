@@ -163,7 +163,7 @@ async function claimId(
 /** Writes the used_ids row of the id `id` of `table` for organization
  * `orgId` unless that organization holds one, and answers whether it wrote.
  * For a restore from Deleted items, whose task or project may have been
- * stored before used_ids had its row, and for internal/usedIdsBackfill.
+ * stored before used_ids had its row.
  * Reads one index range. */
 export async function keepUsedId(
   db: GenericDatabaseWriter<DataModel>,

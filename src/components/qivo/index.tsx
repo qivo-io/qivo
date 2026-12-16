@@ -86,16 +86,8 @@ const PausedMark = forwardRef<
 
 /* ---- Avatars ---------------------------------------------------------- */
 /** A person's portrait, or Unassigned's (rowElements.tsx draws it). */
-function Avatar({
-  id,
-  size = 28,
-  ring = false,
-}: {
-  id?: string | null
-  size?: AvatarSize
-  ring?: boolean
-}) {
-  return avatar(useStaticControls(), id, size, ring)
+function Avatar({ id, size = 28 }: { id?: string | null; size?: AvatarSize }) {
+  return avatar(useStaticControls(), id, size)
 }
 
 /* ---- Issue meta glyphs ------------------------------------------------ */

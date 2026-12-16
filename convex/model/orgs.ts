@@ -304,7 +304,7 @@ export async function numberNewTask(ctx: MutationCtx, orgId: string): Promise<nu
   const num = row.next_issue_num + 1
   const active = row.active_tasks
   // tallyRows' rule: no count before the organization has one, and none for
-  // a task numbered past where a running backfill has counted
+  // a task beyond the organization's partial count
   const counts = active !== undefined && num <= (row.counted?.tasks ?? Number.POSITIVE_INFINITY)
   await ctx.db.patch(
     row._id,
@@ -368,11 +368,9 @@ export async function insertOrgRows(
  * clears a task's archived_at, calls tallyRow in its transaction, except
  * model/cascade.ts deleteOrgDeep, which deletes the counters with the rows
  * in one transaction, and a task's create, which counts the task as it
- * numbers it (numberNewTask). An organization created before them has none
- * until internal/liveCountsBackfill counts it. The counts
- * share the row with the numbers, so archives, restores and deletes in one
- * organization conflict with each other and with its creates, as its creates
- * already did, and Convex runs the one that lost again. A write of tasks
+ * numbers it (numberNewTask). The counts share the row with the numbers,
+ * so archives, restores, deletes and creates in one organization conflict
+ * with each other. Convex retries the losing write. A write of tasks
  * also moves the label usage counts of their labels (model/labelCounts.ts
  * tallyTaskLabels), which count the same active tasks. */
 
@@ -399,9 +397,9 @@ const tallied = (table: 'issues' | 'projects', row: Tallied | null) =>
  * delete, or a patch of archived_at (`after` as the row reads after the
  * patch). Reads each organization's counters once, and a write that changes
  * neither count costs nothing. Counts an organization has not got stay
- * absent, and while internal/liveCountsBackfill counts them, a row numbered
- * past where it has counted waits for the backfill. Writes of tasks also
- * move the counts of the labels the tasks carry when this runs
+ * absent. Partial counts exclude rows numbered past the corresponding
+ * `counted` value. Writes of tasks also move the counts of the labels
+ * the tasks carry when this runs
  * (model/labelCounts.ts tallyTaskLabels). An assignment a caller inserts or
  * deletes while its task is live moves them through tallyAssignment. */
 export async function tallyRows(

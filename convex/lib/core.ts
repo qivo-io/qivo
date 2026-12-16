@@ -738,7 +738,7 @@ export async function childProjectsCore(
  * them, as it was put away (0106). For archived tasks it adds all of them,
  * archived ones included. The app's Archived tasks page leaves out a
  * sub-project archived on its own (lib/archivedTasks.ts readScope). */
-export function taskListScope(
+function taskListScope(
   cat: Catalogue,
   project: Doc<'projects'>,
   readable: (projectId: string) => boolean,
@@ -1160,7 +1160,7 @@ async function parentOut(
 
 /** The app's Copy link address of a task (src/lib/router.ts issueLink), or
  * null when the deployment names no SITE_URL. */
-export function taskUrl(orgSlug: string, num: number): string | null {
+function taskUrl(orgSlug: string, num: number): string | null {
   const site = process.env.SITE_URL?.trim().replace(/\/+$/, '')
   if (!site) return null
   return `${site}/app/${orgSlug}/tasks/${encodeURIComponent(issueKey(num).toLowerCase())}`

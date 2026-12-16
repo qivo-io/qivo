@@ -15,7 +15,7 @@ import { nameKey } from '../lib/nameKey'
 
 /** The organization's whole roster, as the removed lib/core.ts listUsersCore read it,
  * in the order the user pages answer: the stored name key, then the id. */
-export async function wholeRoster(ctx: QueryCtx, orgId: string): Promise<Doc<'profiles'>[]> {
+async function wholeRoster(ctx: QueryCtx, orgId: string): Promise<Doc<'profiles'>[]> {
   const rows = await ctx.db
     .query('profiles')
     .withIndex('by_org', (q) => q.eq('org_id', orgId))

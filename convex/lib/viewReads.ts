@@ -55,7 +55,7 @@
  *   a legacy writer stored a task on are not, and their real size counts;
  * - in an organization whose reach rows are not complete yet (org_ready
  *   nav_at), the sub-projects the access reads of such a top-level project
- *   on the legacy path, which internal/navBackfill leaves behind;
+ *   on the legacy path;
  * - and a view's own reads that follow the organization or a task's links,
  *   as the filter row's search through a label's assignments
  *   (lib/viewFilters.ts filterSearch) and the Roadmap's dependency read
@@ -962,7 +962,7 @@ export async function* ownTasks(
  * readableArchived), and is still not yielded. Which tasks the
  * reader owns by the Reviewer rule is the caller's to settle.
  */
-export async function* ownHeldTasks(
+async function* ownHeldTasks(
   guard: ViewBudget,
   seat: ViewAccess,
   ranges: readonly StepRange<Doc<'issues'>>[],

@@ -51,7 +51,7 @@ export async function countOrg(t: T, org_id: string): Promise<void> {
 
 /** Count rows as a test compares them: by sub-project, owner and shard,
  * all-zero rows left out. */
-export type Rows = Record<string, LeafCounts>
+type Rows = Record<string, LeafCounts>
 
 const isZero = (c: LeafCounts) =>
   c.paused === 0 && c.left_tenths === 0 && ISSUE_STATUSES.every((s) => c.leaves[s] === 0)
@@ -103,7 +103,7 @@ export const truth = (t: T, orgId: string) =>
 /** What the organization's count rows hold, and the tasks its task rows
  * hold as groups, those of an earlier project or task with the same id left
  * out. */
-export const stored = (t: T, orgId: string) =>
+const stored = (t: T, orgId: string) =>
   t.run(async (ctx) => {
     const rows: Rows = {}
     for (const row of await ctx.db

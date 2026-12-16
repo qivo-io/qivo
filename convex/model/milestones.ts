@@ -181,8 +181,7 @@ export const MILESTONE_WEEK_TAKEN = 'milestone_week_taken'
  * sorts just after the day it is shown on. A day past 31, a month 00 or a
  * month past 12 sorts farther from the day it is shown on, so a week's check
  * can miss it, and the app's milestone reads can leave it out of every
- * section and every range of days. internal/milestoneWeeks reports each day
- * that does not exist as impossible_day. */
+ * section and every range of days. */
 export const OVERFLOW_DAYS = 3
 
 /**
@@ -320,7 +319,7 @@ const listed = (items: string[]): string =>
  * stops. It then names the clashes it found, and says that there may be more, or with none
  * found refuses with the sentence that it could not check every milestone,
  * never with a clash it did not find. A milestone stored on a sub-project
- * before 2026-10-14 is left out; internal/milestoneWeeks reports those.
+ * before 2026-10-14 is left out.
  */
 export async function assertWeekStartFits(
   ctx: QueryCtx,
@@ -1175,7 +1174,7 @@ const mineTooMany = (): ConvexError<Refusal> =>
  * for the caller, whose active seats are `myProfiles` keyed by
  * organization: My view's projects, those above the caller's own tasks by
  * the Reviewer rule across every seat of the login (lib/overview.ts
- * myViewProjects, the rule of My view's health table), each once. Each is
+ * myViewProjects), including those with only groups or Done tasks. Each is
  * judged with the caller's seat in its own organization by the access
  * layer (lib/access.ts accessOf live and visible): live, a meta, and
  * visible to the caller, a top-level project seen only to reach one of its

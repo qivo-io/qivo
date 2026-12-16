@@ -231,8 +231,6 @@ async function fixture(options: Parameters<typeof newT>[0] = {}) {
   })
   await operator.mutation(setDefaultPlan, { plan_id: planId })
   await t.run((ctx) => enrollOrganization(ctx, f.org.id))
-  // counted from its start, as every organization is since the totals'
-  // backfill; the cases without complete totals say so
   await t.run((ctx) => startOrgTotals(ctx, f.org.id))
   return { t, f, operator, operatorId, planId }
 }
@@ -1668,27 +1666,21 @@ describe('provider state, retries and billing snapshots', () => {
     expect(many.ranges).toBe(one.ranges)
   })
 
-  it.each([
-    { phase: 'own', cursor: 'a-page-cursor', size: 3, bytes: 123 },
-    { phase: 'unscoped', bytes: 7_000_000_000 },
-    { phase: 'tasks', bytes: 7_000_000_000 },
-    { bytes: 0 },
-  ])('finishes from the totals a step an earlier release queued (%o)', async (queued) => {
+  it('records one storage charge when the same sample step runs twice', async () => {
     const { t, f } = await fixture()
     await storeBytes(t, f, 6_000_000_000)
     await t.mutation(apply, { payload: remote(f.org.id), event_id: 'queued-period' })
     const pending = await periodAt(t, START)
     if (pending?.storage_run === undefined) throw new Error('expected a running sample')
-    // the step the earlier release scheduled, with what its scan carried
-    await t.mutation(
-      makeFunctionReference<'mutation', Record<string, unknown>, null>('billingSync:storageStep'),
-      { period: pending._id, run: pending.storage_run, ...queued },
-    )
+    await t.mutation(internal.billingSync.storageStep, {
+      period: pending._id,
+      run: pending.storage_run,
+      bytes: 0,
+    })
     expect(await periodAt(t, START)).toMatchObject({
       storage_bytes: 6_000_000_000,
       storage_blocks: 1,
     })
-    // the step this release queued then finds its run gone
     await sample(t)
     expect(await storageEvents(t)).toMatchObject([{ units: 1 }])
   })

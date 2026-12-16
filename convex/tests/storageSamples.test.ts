@@ -37,9 +37,8 @@
  *      last day start billingSync:finalizeDue, the step's read counted in
  *      the run; nothing on the demo or with billing off.
  *
- * Totals are written only through their writers: the app's attach for a
- * small file, startOrgTotals, addToProject and addToOrg for the rest, and
- * the backfill's own recount steps for totals that are not complete. */
+ * The recount fixture writes the totals row directly to simulate
+ * incomplete counts and changes to the revision between samples. */
 
 import { getDocumentSize } from 'convex/values'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

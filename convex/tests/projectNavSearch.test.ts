@@ -1184,8 +1184,6 @@ describe('budgets', () => {
 /* -------------------------------------------------------------- readiness */
 
 describe('readiness', () => {
-  /** Organization `orgId` without its `stamp` in org_ready, as before the
-   * backfill that writes it. */
   const unstamp = (t: T, orgId: string, stamp: 'nav_at' | 'name_keys_at') =>
     t.run(async (ctx) => {
       const r = await ctx.db

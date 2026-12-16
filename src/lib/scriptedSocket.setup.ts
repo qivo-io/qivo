@@ -3,7 +3,7 @@
    panels/settings/useProjectSettings.test.tsx). */
 
 /** A message the client sent, as the socket parsed it. */
-export type Sent = { type: string; requestId?: number; newVersion?: number; [key: string]: unknown }
+type Sent = { type: string; requestId?: number; newVersion?: number; [key: string]: unknown }
 
 /** A WebSocket double that opens on the next task, records what the client
     sends and lets the test answer as the server. */

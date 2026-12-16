@@ -5,16 +5,9 @@
  * the store loads so its TODAY_ISO and TODAY_WEEK are the day and week the
  * queries are sent, sends the clock the page sends
  * (src/views/overview/overviewArgs.ts overviewClock), and checks that the
- * stand-in answers the same summary and the same health table, for Nora in
- * every column's order both ways, a cut and a search, as the queries
- * answer for the same caller, and a project's whole Needs attention
- * answer, every row in the same order with each of its fields, a group's
- * calculated dates among them, and the same total, counts, people, Late
- * tasks by due date and Sub-projects. Of the server's own two
- * reads of a top-level project's Sub-projects it checks the rule
- * convex/lib/overviewNeeds.ts states, that a figure both give is the same,
- * as either may give one the other answers unavailable. Over every row of
- * My view's Your work, as
+ * stand-in and server agree on the summary and My view's projects as
+ * well as each project's Needs attention list and Sub-projects.
+ * Over every row of My view's Your work, as
  * the server answers it, it also checks what the page does on screen
  * (views/overview/MyOverview.tsx modelOf and its rows): the store shapes a
  * model of each row (store/viewRows.ts), so no row waits on a model it
@@ -29,19 +22,12 @@
  * if a rule drifts compare a drifted rule over the stored tasks with the
  * server's answer. */
 
-import { isDeepStrictEqual } from 'node:util'
 import { getFunctionName } from 'convex/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../convex/_generated/api'
 import type { Doc } from '../../convex/_generated/dataModel'
 import { nameKey } from '../../convex/lib/nameKey'
-import type {
-  HealthAnswer,
-  HealthSort,
-  HealthTable,
-  OverviewScope,
-  SummaryAnswer,
-} from '../../convex/lib/overview'
+import type { OverviewScope, SummaryAnswer } from '../../convex/lib/overview'
 import { OVERVIEW } from '../../convex/lib/overview'
 import { NEEDS, type NeedsAnswer } from '../../convex/lib/overviewNeeds'
 import { taskOwnerId } from '../../convex/lib/review'
@@ -188,63 +174,12 @@ function expectRowsShown(P: Store, rows: readonly ViewRow[], label: string) {
   }
 }
 
-/** The health table's columns. */
-const HEALTH_SORTS: HealthSort[] = [
-  'name',
-  'lead',
-  'progress',
-  'done',
-  'left',
-  'late',
-  'behind',
-  'paused',
-]
-
-/** Checks that `needs`, a top-level project's Sub-projects as
- * overview.needs answers them, holds the same rows as `health`, from
- * overview.health sorted by Late, with the same names, leads, total and
- * cap, that a row's counts or delays that both give are the same, and that
- * where every row is the same, so is the table. */
-function expectFiguresOf(needs: HealthTable | undefined, health: HealthAnswer, label: string) {
-  if (needs === undefined || health.state !== 'ok')
-    throw new Error(`${label}: ${JSON.stringify([needs, health])}`)
-  expect(sorted(needs.rows.map((r) => r.project_id)), `${label}: Sub-projects rows`).toEqual(
-    sorted(health.rows.map((r) => r.project_id)),
-  )
-  expect([needs.total, needs.most], `${label}: Sub-projects total and cap`).toEqual([
-    health.total,
-    health.most,
-  ])
-  const byId = new Map(needs.rows.map((r) => [r.project_id, r]))
-  let same = true
-  for (const row of health.rows) {
-    const other = byId.get(row.project_id)
-    const at = `${label}: Sub-projects row ${row.name}`
-    expect([other?.name, other?.lead_id], at).toEqual([row.name, row.lead_id])
-    if (row.counts.state === 'ok' && other?.counts.state === 'ok')
-      expect(other.counts, at).toEqual(row.counts)
-    if (row.delays.state === 'ok' && other?.delays.state === 'ok')
-      expect(other.delays, at).toEqual(row.delays)
-    same &&= isDeepStrictEqual(other, row)
-  }
-  if (same) expect(needs, `${label}: Sub-projects`).toEqual(health)
-}
-
-/** Checks that the Overview's stand-in answers the summary and the health
- * table of `scope` as the server does for `profile`, with `orders` every
- * column's order both ways, a cut and a search too, and in My view that
- * every row of Your work shows. Of a project it checks that the stand-in
- * answers the server's whole Needs attention answer, every field of every
- * row, and of a top-level project the rule between the server's two reads
- * of its Sub-projects (expectFiguresOf). Answers how many leaf tasks the
- * summary counts. */
 async function expectParity(
   t: T,
   P: Store,
   profile: Doc<'profiles'>,
   scope: OverviewScope,
   label: string,
-  orders = false,
 ): Promise<number> {
   const days = clientDays(P)
   const caller = as(t, profile)
@@ -275,25 +210,12 @@ async function expectParity(
       WORK_GROUPS.flatMap((g) => work.groups[g].rows),
       label,
     )
-  }
-  // the health table, each answer the stand-in's too
-  const health = async (over: Partial<Record<string, unknown>> = {}) => {
-    const args = {
-      scope,
-      ...days,
-      sort: 'late' as HealthSort,
-      dir: 'desc' as 'asc' | 'desc',
-      limit: OVERVIEW.healthRows,
-      ...over,
+    for (const limit of [2, OVERVIEW.healthRows]) {
+      const args = { scope, ...days, sort: 'late', dir: 'desc', limit, open_only: true } as const
+      const got = await caller.query(api.overview.health, args)
+      expect(stand('health', args), `${label}: stand-in health, ${limit} rows`).toEqual(got)
     }
-    const got = await caller.query(api.overview.health, args)
-    expect(stand('health', args), `${label}: stand-in health ${JSON.stringify(over)}`).toEqual(got)
-    return got
-  }
-  const table = await health()
-  // a top-level project's Needs attention answer holds its Sub-projects, a
-  // sub-project's none
-  if (scope.kind === 'project') {
+  } else {
     const args = { ...days, kind: 'all' as const, limit: NEEDS.most }
     const needs = await caller.query(api.overview.needs, {
       scope: { org_id: scope.org_id, project_id: scope.project_id },
@@ -302,23 +224,16 @@ async function expectParity(
     if (needs.state !== 'ok') throw new Error(`${label}: ${JSON.stringify(needs)}`)
     const top = P.snapshot.projects.find((p) => p.id === scope.project_id)?.parent_id === undefined
     if (top) {
-      expectFiguresOf(needs.health, table, label)
+      expect(sorted(needs.health?.rows.map((r) => r.project_id) ?? []), label).toEqual(
+        sorted(summary.sub_projects ?? []),
+      )
+      expect(needs.health?.total, label).toBe(summary.sub_projects?.length)
       subProjectTables++
     } else expect(needs.health, `${label}: Sub-projects`).toBeUndefined()
     expect(
       stand('needs', { scope, ...args }) as NeedsAnswer,
       `${label}: stand-in Needs attention`,
     ).toEqual(needs)
-  }
-  if (orders && table.state === 'ok') {
-    for (const sort of HEALTH_SORTS)
-      for (const dir of ['asc', 'desc'] as const) {
-        await health({ sort, dir })
-        await health({ sort, dir, limit: 2 })
-      }
-    // a search of one word of a row's name
-    const word = table.rows[0]?.name.split(/\s+/)[0]
-    if (word !== undefined) await health({ search: word })
   }
   return summary.counts.state === 'ok'
     ? Object.values(summary.counts.leaves).reduce((n, c) => n + c, 0)
@@ -370,14 +285,7 @@ describe('Northstar', () => {
     for (const profile of [nora, ...(await Promise.all(['leo', 'ben'].map(person)))]) {
       const P = await storeOf(t, profile, now)
       for (const [scopeLabel, scope] of scopesOf(P, profile))
-        held += await expectParity(
-          t,
-          P,
-          profile,
-          scope,
-          `${profile.name}, ${scopeLabel}`,
-          profile === nora,
-        )
+        held += await expectParity(t, P, profile, scope, `${profile.name}, ${scopeLabel}`)
     }
     expect(held).toBeGreaterThan(0)
     expect(shown.rows).toBeGreaterThan(0)
@@ -610,15 +518,11 @@ describe('access shapes', () => {
 
 describe("a project's Sub-projects", () => {
   for (const role of ['guest', 'viewer'] as const)
-    it(`give a ${role} the Late of a sub-project whose only owned tasks are overdue, where the health table answers it unknown, as the stand-in does`, async () => {
+    it(`give a ${role} the Late count for overdue tasks without spending the one owner read`, async () => {
       const t = newT()
       const f = await withReadingAdmin(t)
       for (const p of [f.sub, f.sub2])
         await t.run((ctx) => ctx.db.patch(p._id, { track_delay: true }))
-      // the reader reads one load, which the health table, taking owners in
-      // id order, spends on the first, whose task is overdue, so the other
-      // two read unknown, and Needs attention on the second, whose task is
-      // the only one it judges
       const [first, second, third] = (
         await Promise.all(
           [0, 1, 2].map(() => plantSeat(t, { org_id: f.org.id, auth_user_id: `auth_${uuid()}` })),
@@ -653,27 +557,14 @@ describe("a project's Sub-projects", () => {
       const scope = projectScope(reader, f.meta.id)
       await expectParity(t, P, reader, scope, role)
       const days = clientDays(P)
-      const health = await as(t, reader).query(api.overview.health, {
-        scope,
-        ...days,
-        sort: 'late',
-        dir: 'desc',
-        limit: OVERVIEW.healthRows,
-      })
       const needs = await as(t, reader).query(api.overview.needs, {
         scope: { org_id: f.org.id, project_id: f.meta.id },
         ...days,
         kind: 'all',
         limit: 20,
       })
-      if (health.state !== 'ok' || needs.state !== 'ok')
-        throw new Error(JSON.stringify([health, needs]))
-      const delays = (table: HealthTable | undefined) => table?.rows.map((r) => [r.name, r.delays])
-      expect(delays(health)).toEqual([
-        ['Board rev', { state: 'unavailable', reason: 'loads' }],
-        ['Firmware', { state: 'unavailable', reason: 'loads' }],
-      ])
-      expect(delays(needs.health)).toEqual([
+      if (needs.state !== 'ok') throw new Error(JSON.stringify(needs))
+      expect(needs.health?.rows.map((r) => [r.name, r.delays])).toEqual([
         ['Board rev', { state: 'ok', late: 2, behind: 0 }],
         ['Firmware', { state: 'ok', late: 0, behind: 0 }],
       ])
@@ -682,23 +573,27 @@ describe("a project's Sub-projects", () => {
 
 // ------------------------------------------------- the rules that must hold
 
-/** Late and Behind plan of the health table's one row of sub-project
- * scope `scope`, as `profile` reads it on `days`. */
-async function lateOf(
+async function projectNeeds(
   t: T,
   profile: Doc<'profiles'>,
-  scope: OverviewScope,
+  project: Doc<'projects'>,
   days: ReturnType<typeof clientDays>,
-): Promise<Extract<HealthAnswer, { state: 'ok' }>['rows'][number]['delays']> {
-  const got = await as(t, profile).query(api.overview.health, {
-    scope,
+) {
+  const got = await as(t, profile).query(api.overview.needs, {
+    scope: { org_id: profile.org_id, project_id: project.id },
     ...days,
-    sort: 'name',
-    dir: 'asc',
+    kind: 'all',
     limit: 10,
   })
-  if (got.state !== 'ok' || got.rows.length !== 1) throw new Error(JSON.stringify(got))
-  return (got.rows[0] as (typeof got.rows)[number]).delays
+  if (got.state !== 'ok') throw new Error(JSON.stringify(got))
+  return got
+}
+
+async function lateOf(t: T, f: OrgFixture, days: ReturnType<typeof clientDays>) {
+  const got = await projectNeeds(t, f.admin, f.meta, days)
+  const row = got.health?.rows.find((r) => r.project_id === f.sub.id)
+  if (!row) throw new Error('missing Firmware')
+  return row.delays
 }
 
 describe('rules a drift would break', () => {
@@ -712,11 +607,11 @@ describe('rules a drift would break', () => {
     if (info === null) throw new Error('the admin sees no TBED')
     const scope = projectScope(f.admin, f.meta.id)
     const summary = await as(t, f.admin).query(api.overview.summary, { scope, day: P.TODAY_ISO })
-    if (summary.state !== 'ok' || summary.counts.state !== 'ok' || summary.overdue.state !== 'ok')
+    if (summary.state !== 'ok' || summary.counts.state !== 'ok')
       throw new Error(JSON.stringify(summary))
     // the stored tasks of the scope, which a drifted rule reads
     const scoped = P.snapshot.issues.filter((row) => info.subIdSet.has(row.project_id))
-    return { t, f, P, scoped, scope, summary, counts: summary.counts }
+    return { t, f, P, scoped, counts: summary.counts }
   }
 
   it("differs from a rule that counts a group's own pause", async () => {
@@ -725,27 +620,18 @@ describe('rules a drift would break', () => {
   })
 
   it("differs from a rule that takes a group's done state from its stored status", async () => {
-    const { P, scoped, summary } = await adminCase()
+    const { t, f, P, scoped } = await adminCase()
+    const got = await projectNeeds(t, f.admin, f.meta, clientDays(P))
     const drifted = scoped.filter(
       (row) => row.status !== 'done' && row.due_date && row.due_date < P.TODAY_ISO,
     )
-    expect(summary.overdue).not.toEqual({ state: 'ok', count: drifted.length })
+    expect(got.counts.overdue).toBe(drifted.length - 1)
   })
 
   it('differs from a rule that counts Late in a sub-project that does not track delay', async () => {
-    const { t, f, P, scope } = await adminCase()
-    const info = oracleScope(P.snapshot, f.meta.id)
-    if (info === null) throw new Error('no TBED')
-    const days = clientDays(P)
-    const got = await as(t, f.admin).query(api.overview.health, {
-      scope,
-      ...days,
-      sort: 'name',
-      dir: 'asc',
-      limit: 10,
-    })
-    if (got.state !== 'ok') throw new Error(JSON.stringify(got))
-    const pcb = got.rows.find((r) => r.project_id === f.sub2.id)
+    const { t, f, P } = await adminCase()
+    const got = await projectNeeds(t, f.admin, f.meta, clientDays(P))
+    const pcb = got.health?.rows.find((r) => r.project_id === f.sub2.id)
     expect(pcb?.delays).toEqual({ state: 'ok', late: 0, behind: 0 })
     // PCB holds an overdue task, which a rule without the tracking gate
     // counts as Late, since a passed due date is late whatever the load
@@ -775,15 +661,14 @@ describe('rules a drift would break', () => {
       })
     await countOrg(t, f.org.id)
     const P = await storeOf(t, f.admin, NOW_CASE)
-    const ask = (scope: OverviewScope) =>
-      as(t, f.admin).query(api.overview.health, {
-        scope,
-        ...clientDays(P),
-        sort: 'name',
-        dir: 'asc',
-        limit: 10,
-      })
-    const view = await ask({ kind: 'mine' })
+    const view = await as(t, f.admin).query(api.overview.health, {
+      scope: { kind: 'mine' },
+      ...clientDays(P),
+      sort: 'late',
+      dir: 'desc',
+      open_only: true,
+      limit: 10,
+    })
     if (view.state !== 'ok' || view.rows[0]?.counts.state !== 'ok')
       throw new Error(JSON.stringify(view))
     const left = view.rows[0].counts.left_tenths / 10
@@ -803,9 +688,8 @@ describe('rules a drift would break', () => {
     expect(drifted).not.toBe(left)
     // names by their key's bytes put Ørsted after Pilot; the browser's
     // localeCompare puts it before
-    const table = await ask(projectScope(f.admin, f.meta.id))
-    if (table.state !== 'ok') throw new Error(JSON.stringify(table))
-    const names = table.rows.map((r) => r.name)
+    const table = await projectNeeds(t, f.admin, f.meta, clientDays(P))
+    const names = table.health?.rows.map((r) => r.name) ?? []
     expect(names).toEqual(['Board rev', 'Firmware', 'Pilot', 'Ørsted'])
     expect([...names].sort((a, b) => a.localeCompare(b))).not.toEqual(names)
   })
@@ -839,19 +723,18 @@ describe('rules a drift would break', () => {
     const days = clientDays(P)
     expect(days.day).toBe('2026-11-01')
     expect(days.week_end - days.week_starts[52]).toBe(169 * 3_600_000)
-    const scope = projectScope(f.admin, f.sub.id)
+    const scope = projectScope(f.admin, f.meta.id)
     expect(await expectParity(t, P, f.admin, scope, 'fall-back week')).toBe(1)
     // a week measured as 168 hours places the instant in the next one
     const fixed = { ...days, week_end: days.week_starts[52] + 168 * 3_600_000 }
-    const local = await lateOf(t, f.admin, scope, days)
+    const local = await lateOf(t, f, days)
     expect(local).toEqual({ state: 'ok', late: 0, behind: 0 })
-    expect(await lateOf(t, f.admin, scope, fixed)).not.toEqual(local)
+    expect(await lateOf(t, f, fixed)).not.toEqual(local)
   })
 
   it('differs from a server that places remaining_set_at in its UTC week', async () => {
     const { t, f, P } = await adminCase()
-    const scope = projectScope(f.admin, f.sub.id)
-    const local = await lateOf(t, f.admin, scope, clientDays(P))
-    expect(await lateOf(t, f.admin, scope, utcDays(P))).not.toEqual(local)
+    const local = await lateOf(t, f, clientDays(P))
+    expect(await lateOf(t, f, utcDays(P))).not.toEqual(local)
   })
 })

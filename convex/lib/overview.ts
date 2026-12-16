@@ -1,100 +1,14 @@
-/* The Overview's reads behind overview.ts: the summary of a scope, its
- * projected delays, its two task lists and its health table, through the
- * shared view reader (lib/viewReads.ts) and the counts every task writer
- * keeps (model/overviewCounts.ts). It holds the Overview's own rules: what
- * each figure counts, as the app's store derives it from the workspace's
- * tasks (src/store/overviewOracle.setup.ts, which
- * src/store/overviewParity.test.ts compares), the lists' order, batches and
- * positions, the health table's rows, search and order, and the states.
- *
- * A scope is a top-level project with its visible live sub-projects, one
- * sub-project, or My view, the person's own tasks by the Reviewer rule
- * (lib/review.ts taskOwnerId) across every seat of the login, read through
- * their own ranges and never by reading projects. There is no all-projects
- * scope. A scope holds only tasks of the reader's working set
- * (lib/workingSet.ts), and a task a legacy writer stored on a top-level
- * project is in none.
- *
- * Every figure the counts hold is whole at any size inside the design
- * size: leaves by status (Completion, In progress, In review, the
- * status distribution), paused leaves and Left. Figures that follow the day
- * or the reader are read from the tasks within OVERVIEW.reads, and a figure
- * whose reads do not fit answers `unavailable`, never a smaller number. So
- * do the counts while they are not whole (`counting`). The same rule holds
- * for every view like this one. A view shows a figure it cannot read whole
- * within one request as unavailable, never as a partial total.
- *
- * - Overdue counts the scope's tasks, groups included, that are not done for
- *   the reader and are due before the reader's day: a leaf by its stored
- *   status, a group by its group facts (lib/viewReads.ts groupFacts), which a
- *   subtask the reader cannot see keeps not done. It reads every task due
- *   before the day, so Done tasks the nightly archive has not taken yet (30
- *   days after done_at by default, longer for a parent that waits for its
- *   subtasks) count toward its reads, and a scope with thousands of them
- *   answers unavailable sooner.
- * - Projected counts the tasks due on or after the day, in projects that
- *   track delay, whose verdict is late (lib/delay.ts): a group by its
- *   calculated span, a task without subtasks against its owner's whole load
- *   (lib/ownerLoads.ts ownerLoadReader) where that load can move it. Owners
- *   are read in owner id order within the room the query has left, and a
- *   guest or an organization Viewer gets at most one owner's load, as
- *   planning.ownerLoads reads one owner a call for them, so where their
- *   reads stop never spans two owners. Missing work is never spare
- *   capacity: an owner that does not fit makes the figure unavailable.
- *
- * The client passes its day (`day`, YYYY-MM-DD), the first day of its
- * current week (`week`), the instants its last 53 local weeks began at
- * (`week_starts`) and the instant its next week begins at (`week_end`),
- * because the app judges dates in the browser's time zone and a query has
- * no zone data (the Convex runtime has no Intl). Days fall in weeks by day
- * arithmetic from `week`, and an instant (remaining_set_at) by those
- * instants, so every verdict matches the app's local weeks, the current
- * one included when a daylight-saving change makes it 167 or 169 hours.
- *
- * The lists are read in one total order of positions, earliest due date
- * first, undated last, then creation time and document id, merged across
- * their ranges, so batches never depend on which range a row came from. A
- * batch answers at most OVERVIEW.batch rows, `complete` false where its
- * reads stopped before the batch or the list ended, a sealed `next` that is
- * null only at the list's true end, and a sealed `end`, its last position.
- * An At-risk candidate whose owner's load no batch can read is a row whose
- * risk is `unknown`, so the list goes on past it.
- * A batch asked again with its `end` holds exactly the rows between its
- * start and that end, so rows that change due date, pause or verdict move
- * between batches and none is duplicated or skipped; one that grows past
- * OVERVIEW.split rows answers `split` with a middle position. Positions are
- * sealed (lib/archiveCursorSeal.ts) and bound to their list, the login,
- * the scope and the days (listKey), because in My view one can fall on the
- * person's own task in a project they cannot see.
- *
- * The health table is one read of the whole table (readHealth): a row for
- * each visible live sub-project of a project scope, or in My view for each
- * top-level project above the person's own tasks, with the search and the
- * asked column's order applied on the server before it answers the first
- * `limit` rows, at most OVERVIEW.healthRows. Each row's counts come from the
- * count rows; its Late and Behind plan from its tasks' verdicts, read only
- * for the rows the order needs (every row for those two columns, else the
- * rows it answers). No position is needed, as each answer is one moment's
- * order of the whole table. overview.needs answers a top-level project's
- * table sorted by Late with its Needs attention list (lib/overviewNeeds.ts):
- * the same rows and counts (lateTableRows), each row's Late and Behind plan
- * from the list's own verdicts, and the same order and fallback (lateTable,
- * through readHealth's healthTable). */
-
-import { compareValues, type Value } from 'convex/values'
+import { compareValues } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { addCounts, type LeafCounts, noCounts } from '../model/overviewCounts'
 import { ACCESS_UNCHECKED, inMetaTree, isAccessUnchecked } from './access'
 import type { BoardScope } from './board'
-import { byId } from './db'
 import { ISSUE_STATUSES, type IssueStatus } from './enums'
 import { badRequest } from './functions'
-import { limitedText } from './limitRules'
-import { LIMITS, MIB } from './limits'
+import { MIB } from './limits'
 import { nameKey } from './nameKey'
 import { taskOwnerId } from './review'
-import { allWordsMatcher } from './search'
 import {
   bounded,
   type Clock,
@@ -112,20 +26,16 @@ import {
   type GroupFacts,
   groupBy,
   groupFacts,
-  inSteps,
   isGroupKnown,
   isOverBudget,
   mineCounts,
   noSubtasks,
   ownerSettled,
-  ownHeldTasks,
   ownTasks,
   projectCounts,
   projectSelection,
   type Selection,
-  type StepRange,
   type Subtasks,
-  selectionTasks,
   settled,
   type ViewAccess,
   type ViewBudget,
@@ -148,49 +58,10 @@ export type { Figure, Missing } from './viewLoads'
  * access rows included (lib/viewReads.ts viewBudget), the same as the
  * Board's (lib/board.ts BOARD.reads), keeping 4 MiB, 8,000 documents and
  * 496 index ranges under Convex's limits for what one step reads past the
- * guard's last look. tests/overview.test.ts ("real limits") logs what the
- * summary, the projection and the first At-risk and Paused batches read
- * under convex-test's transaction limits, with rows as the app writes them,
- * ordinary titles and names, one figure at its design size a case. Overdue costs about one range for each
- * task due before the day, and with `reads.ranges` lowered it stops and
- * answers unavailable while the counts stay whole.
- *
- * tests/overviewHealth.test.ts ("real limits") logs what the health table
- * (readHealth) reads the same way, sorted by Late and then by Name,
- * every figure given in each case. Sorted by Name it judges only the rows
- * it answers.
- *
- * Late and Behind plan read the loads of the owners the order needs. A
- * figure that depends on people's workloads may answer unavailable past its
- * measured size inside the design size, and these two do past this one.
- * An everyday project's 10 owners hold the organization's open tasks, half
- * of them scheduled. Beside the project's own 90, those tasks are in
- * sub-projects of 30 open tasks, three to a project, so each owner's
- * scheduled work spans every sub-project (the on-demand cases of
- * tests/overviewHealth.test.ts, QIVO_HEALTH_ORG_OPEN=1, which log what each
- * size reads). Up to 6,000 such tasks answer whole. From 6,100 each owner's
- * scheduled work is in more than the 200 live projects the owner reader
- * reads for one owner (lib/ownerLoads.ts OWNER_LOADS.projects), and with
- * that bound raised the owners' loads pass the reader's room for one
- * organization's owners there too (OWNER_LOADS.call, 2,000 ranges). The
- * rows then answer `loads` and the table sorts by name. overview.risk and
- * the At-risk list read the same loads.
- *
- * An organization admin's Overview read costs the same as a standard user's
- * with the same rows. A health table reads more where the same few people
- * own every open task of the organization, the shape of the on-demand cases
- * above.
- *
- * `batch` is how many rows a list batch holds, the page's Load more step,
- * and `split` how many a batch with a fixed end may hold before it answers
- * a middle position to split at. `healthRows` is the most rows one answer
- * of the health table holds: the design size's 200 top-level projects, so
- * inside the design size every row stays reachable by Load more, and past
- * it the table says it shows the first ones and a search finds the rest. */
+ * guard's last look. A figure whose reads do not fit is unavailable
+ * because a partial count would understate the work left. */
 export const OVERVIEW = {
   reads: { bytes: 12 * MIB, documents: 24_000, ranges: 3_600 },
-  batch: 10,
-  split: 20,
   healthRows: 200,
 }
 
@@ -203,9 +74,8 @@ export type OverviewScope = BoardScope
  * that is not a meta), with `reason` and its sentence where a bound of the
  * caller's own access reads stopped a check (lib/access.ts
  * accessUnchecked), which is never answered as no access or a smaller
- * figure; `over_budget` where the scope's own selection did not fit, or a
- * list batch's reads before it judged one candidate, such as My view's
- * reviewer range. */
+ * figure. A read that cannot determine its rows within the budget
+ * answers `over_budget`. */
 export type ScopeRefusal =
   | { state: 'unavailable'; reason?: typeof ACCESS_UNCHECKED; message?: string }
   | { state: 'over_budget' }
@@ -222,9 +92,6 @@ export type SummaryAnswer =
        * leaves, and the remaining hours of the leaves not Done in whole
        * tenths, for Hours left */
       counts: Figure<{ leaves: Record<IssueStatus, number>; paused: number; left_tenths: number }>
-      /** the tasks, groups included, not done for the reader and due
-       * before `day` */
-      overdue: Figure<{ count: number }>
       /** a project scope's sub-projects, in creation order */
       sub_projects?: string[]
     }
@@ -271,7 +138,7 @@ async function scopeOf(
 /* `read`'s answer over the scope, or the scope's refusal: unavailable for a
  * scope the caller does not hold or where a bound of the caller's own
  * access reads stopped a check, over_budget where the scope itself, or a
- * read no figure or batch answers for itself, did not fit. */
+ * read no figure answers for itself, did not fit. */
 export async function overScope<A>(
   ctx: QueryCtx,
   profiles: ReadonlyMap<string, Doc<'profiles'>>,
@@ -303,143 +170,6 @@ const sumCounts = (parts: Iterable<LeafCounts>): LeafCounts => {
   let sum = noCounts()
   for (const c of parts) sum = addCounts(sum, c)
   return sum
-}
-
-// --- candidate ranges ----------------------------------------------------------------
-
-/** A span of due dates: from `from` (with `after`, after it) to before
- * `below`. */
-type DueSpan = { from: string; after?: boolean; below: string }
-
-/* Which index a range of candidates reads and the key before its due date:
- * a sub-project's tasks (issues by_project_archived_paused_due) or the tasks
- * assigned to a person (by_assignee_archived_paused_due), paused or not. */
-type DueKey = { project: string } | { assignee: string }
-
-/* A part of one range of the due-date indexes: one due date from a
- * creation time on (`same`), the due dates after one (`later`), or those
- * from one (`from`), each to before `below`. */
-type DuePart =
-  | { kind: 'same'; due: string; from: number }
-  | { kind: 'later'; after: string; below: string }
-  | { kind: 'from'; from: string; below: string }
-
-/* The active tasks of `key`, paused as `paused` says, in `part`, in order of
- * due date then creation time. */
-function dueQuery(ctx: QueryCtx, key: DueKey, paused: boolean, part: DuePart) {
-  if ('project' in key)
-    return ctx.db.query('issues').withIndex('by_project_archived_paused_due', (q) => {
-      const b = q.eq('project_id', key.project).eq('archived_at', undefined).eq('paused', paused)
-      return part.kind === 'same'
-        ? b.eq('due_date', part.due).gte('_creationTime', part.from)
-        : part.kind === 'later'
-          ? b.gt('due_date', part.after).lt('due_date', part.below)
-          : b.gte('due_date', part.from).lt('due_date', part.below)
-    })
-  return ctx.db.query('issues').withIndex('by_assignee_archived_paused_due', (q) => {
-    const b = q.eq('assignee_id', key.assignee).eq('archived_at', undefined).eq('paused', paused)
-    return part.kind === 'same'
-      ? b.eq('due_date', part.due).gte('_creationTime', part.from)
-      : part.kind === 'later'
-        ? b.gt('due_date', part.after).lt('due_date', part.below)
-        : b.gte('due_date', part.from).lt('due_date', part.below)
-  })
-}
-
-/* The active tasks of `key`, paused as `paused` says, due in `span`, in
- * order of due date then creation time. A step that ends on a row goes on
- * with that row's due date from its creation time, then the later due
- * dates. */
-function dueRange(
-  ctx: QueryCtx,
-  key: DueKey,
-  paused: boolean,
-  span: DueSpan,
-  at?: { due: string; seen: readonly Doc<'issues'>[]; from: number },
-): StepRange<Doc<'issues'>> {
-  if (at !== undefined)
-    return {
-      open: (from) =>
-        dueQuery(ctx, key, paused, { kind: 'same', due: at.due, from: from ?? at.from }),
-      start: { from: at.from, seen: at.seen },
-    }
-  return {
-    open: () =>
-      dueQuery(
-        ctx,
-        key,
-        paused,
-        span.after
-          ? { kind: 'later', after: span.from, below: span.below }
-          : { kind: 'from', from: span.from, below: span.below },
-      ),
-    after: (last, rows) => {
-      const due = last.due_date ?? ''
-      return [
-        dueRange(ctx, key, paused, span, {
-          due,
-          from: last._creationTime,
-          seen: rows.filter((r) => r.due_date === due && r._creationTime === last._creationTime),
-        }),
-        dueRange(ctx, key, paused, { from: due, after: true, below: span.below }),
-      ]
-    },
-  }
-}
-
-/* The In Review tasks person `reviewer` reviews (by_reviewer_archived_status),
- * which a reviewer owns while they wait In Review as tasks without
- * subtasks; that range is not ordered by due date, so a list reads it
- * whole. */
-const reviewedRange = (ctx: QueryCtx, reviewer: string): StepRange<Doc<'issues'>> => ({
-  open: (from) =>
-    ctx.db.query('issues').withIndex('by_reviewer_archived_status', (q) => {
-      const own = q.eq('reviewer_id', reviewer).eq('archived_at', undefined).eq('status', 'review')
-      return from === undefined ? own : own.gte('_creationTime', from)
-    }),
-})
-
-/* Whether `t` is due in `span`. */
-const dueIn = (t: Doc<'issues'>, span: DueSpan): boolean =>
-  t.due_date !== undefined &&
-  (span.after ? t.due_date > span.from : t.due_date >= span.from) &&
-  t.due_date < span.below
-
-/** The tasks of a scope a figure reads, a step at a time: for a project
- * scope those of its selected sub-projects `projects` keeps, due in `span`,
- * paused or not, all in the reader's working set; for My view each seat's
- * person's own tasks due in `span` (assigned, and In Review ones they
- * review), in their working set and a sub-project (lib/viewReads.ts
- * ownHeldTasks), whoever owns them by the Reviewer rule. */
-async function* dueTasks(
-  ctx: QueryCtx,
-  guard: ViewBudget,
-  at: ScopeRead,
-  span: DueSpan,
-  projects: (p: Doc<'projects'>) => boolean = () => true,
-): AsyncGenerator<Doc<'issues'>[]> {
-  if (at.kind === 'project') {
-    const ranges = at.selection.subProjects
-      .filter(projects)
-      .flatMap((p) => [false, true].map((paused) => dueRange(ctx, { project: p.id }, paused, span)))
-    yield* inSteps(guard, ranges)
-    return
-  }
-  for (const seat of at.seats.values()) {
-    const me = seat.me.id
-    const ranges = [
-      ...[false, true].map((paused) => dueRange(ctx, { assignee: me }, paused, span)),
-      reviewedRange(ctx, me),
-    ]
-    for await (const step of ownHeldTasks(guard, seat, ranges)) {
-      const kept: Doc<'issues'>[] = []
-      for (const t of step) {
-        const p = await seat.project(t.project_id)
-        if (dueIn(t, span) && p !== null && projects(p)) kept.push(t)
-      }
-      yield kept
-    }
-  }
 }
 
 // --- groups and owners --------------------------------------------------------------
@@ -477,18 +207,10 @@ export async function readGroups(
 export const isGroup = (g: Groups, t: Doc<'issues'>): boolean =>
   isGroupKnown(g.known, t.id) === true
 
-/* Whether `t` belongs to the scope `at`: in a project scope every task of
- * the selection does; in My view one its seat's person owns by the Reviewer
- * rule, once readGroups read it. */
-const inScope = (at: ScopeRead, g: Groups, t: Doc<'issues'>): boolean =>
-  at.kind === 'project' || taskOwnerId(t, isGroup(g, t)) === at.seats.get(t.org_id)?.me.id
-
 /* Whether `t` is done for the reader: a leaf by its stored status, a group
  * by its group facts, which readGroups read. */
 export const isDoneFor = (g: Groups, t: Doc<'issues'>): boolean =>
   isGroup(g, t) ? g.facts.get(t.id)?.done === true : t.status === 'done'
-
-// --- any task and overdue ----------------------------------------------------------------
 
 /* Whether a project scope's selected sub-projects hold an active task: the
  * first of each, a round at a time, until one holds one. */
@@ -522,19 +244,7 @@ async function mineHasTask(ctx: QueryCtx, guard: ViewBudget, seats: ViewSeats): 
   const g = newGroups()
   for (const seat of seats.values()) {
     const me = seat.me.id
-    const ranges: StepRange<Doc<'issues'>>[] = [
-      ...ISSUE_STATUSES.map(
-        (status): StepRange<Doc<'issues'>> => ({
-          open: (from) =>
-            ctx.db.query('issues').withIndex('by_assignee_archived_status', (q) => {
-              const own = q.eq('assignee_id', me).eq('archived_at', undefined).eq('status', status)
-              return from === undefined ? own : own.gte('_creationTime', from)
-            }),
-        }),
-      ),
-      reviewedRange(ctx, me),
-    ]
-    for await (const step of ownHeldTasks(guard, seat, ranges)) {
+    for await (const step of ownTasks(ctx, guard, seat, ISSUE_STATUSES)) {
       if (step.some((t) => ownerSettled(t) && t.assignee_id === me)) return true
       await readGroups(
         ctx,
@@ -549,26 +259,6 @@ async function mineHasTask(ctx: QueryCtx, guard: ViewBudget, seats: ViewSeats): 
   return false
 }
 
-/* The scope's tasks not done for the reader and due before the day. */
-async function overdueCount(
-  ctx: QueryCtx,
-  guard: ViewBudget,
-  at: ScopeRead,
-  day: string,
-): Promise<number> {
-  const candidates: Doc<'issues'>[] = []
-  for await (const step of dueTasks(ctx, guard, at, { from: '', below: day }))
-    candidates.push(...step)
-  const g = newGroups()
-  await readGroups(ctx, guard, g, candidates, true)
-  return candidates.filter((t) => inScope(at, g, t) && !isDoneFor(g, t)).length
-}
-
-// --- verdicts --------------------------------------------------------------------------
-
-/* The verdicts, each task's delay with its owner's load read once, are
- * lib/viewLoads.ts verdicts, which Team sync's agenda shares. */
-
 /* Whether project `p` tracks delay, as the app paints a verdict only there. */
 export const tracks = (p: Doc<'projects'> | null): boolean => p?.track_delay === true
 
@@ -577,13 +267,6 @@ export const tracks = (p: Doc<'projects'> | null): boolean => p?.track_delay ===
 /* The sum of the leaves by status. */
 const leafTotal = (c: LeafCounts) => ISSUE_STATUSES.reduce((n, s) => n + c.leaves[s], 0)
 
-/**
- * The summary of `scope` on the client's day `day` (YYYY-MM-DD), for the
- * login whose seats are `profiles` (SummaryAnswer): the counts, whether the
- * scope holds a task, and Overdue, each a figure of its own, read in that
- * order within OVERVIEW.reads, so a figure whose reads do not fit answers
- * unavailable and the ones before it stay. Refuses a malformed day.
- */
 export async function readSummary(
   ctx: QueryCtx,
   profiles: ReadonlyMap<string, Doc<'profiles'>>,
@@ -611,15 +294,10 @@ export async function readSummary(
             : await mineHasTask(ctx, guard, at.seats),
       }
     })
-    const overdue = await bounded(async () => ({
-      state: 'ok' as const,
-      count: await overdueCount(ctx, guard, at, args.day),
-    }))
     return {
       state: 'ok',
       any_task,
       counts,
-      overdue,
       ...(at.kind === 'project' ? { sub_projects: at.selection.subProjects.map((p) => p.id) } : {}),
     }
   })
@@ -633,19 +311,6 @@ type SummaryAnswerCounts = Figure<{
 }>
 
 // --- the health table ------------------------------------------------------------------------
-
-/** A health table column (src/views/overview/HealthTable.tsx HEALTH_COLS):
- * the name, the lead, Progress, Done, Left, Late (`late`), Behind plan
- * (`behind`) and Paused. */
-export type HealthSort =
-  | 'name'
-  | 'lead'
-  | 'progress'
-  | 'done'
-  | 'left'
-  | 'late'
-  | 'behind'
-  | 'paused'
 
 /** Late (late) and Behind plan (behind) of a health row: the tasks, groups
  * included, whose verdict is late or behind in a project that tracks
@@ -674,86 +339,20 @@ export type HealthTable = {
   state: 'ok'
   /** the first `limit` rows of the table in `sort`'s order */
   rows: HealthRow[]
-  /** how many rows the table holds with the search applied */
   total: number
-  /** the order of `rows`: the one asked, or name ascending where the
-   * asked column needs a figure some row lacks, `by_name` naming it
-   * and `missing` why it is not given, also where the rows that lack
-   * it are past `rows`. For the delays `missing` is `budget` where
-   * their reads did not fit, else `loads`; for the counts it is their
-   * reason. */
-  sort: {
-    key: HealthSort
-    dir: 'asc' | 'desc'
-    by_name?: 'delays' | 'counts'
-    missing?: Missing
-  }
-  /** the most rows one answer holds (OVERVIEW.healthRows): past it, a
-   * search finds the others */
+  sort:
+    | { key: 'late'; dir: 'desc'; by_name?: never; missing?: never }
+    | { key: 'name'; dir: 'asc'; by_name: 'delays'; missing: Missing }
   most: number
-  /** with `open_only`, why no row is listed: only the counts say which
-   * rows hold a task that is not Done, and they are not given */
+  /** My view needs complete counts to tell which projects have work left. */
   uncounted?: Missing
 }
 
 /** What overview.health answers. */
 export type HealthAnswer = HealthTable | ScopeRefusal
 
-/* A health row as the reader builds it: its project, its name key, its
- * effective lead and, in My view, the person's own tasks under it. */
-type HealthItem = {
-  project: Doc<'projects'>
-  key: string
-  lead: string | null
-  own: Doc<'issues'>[]
-}
-
-/** The counts of a health table's rows by project id, or why they are not
- * given. */
+type HealthItem = { project: Doc<'projects'>; lead: string | null }
 type HealthCounts = Figure<{ of: Map<string, LeafCounts> }>
-
-/* The health table's rows of the scope `at`, before the search: for a
- * project scope each selected sub-project, an empty one included, with its
- * own lead or else its top-level project's; for My view each top-level
- * project a seat shows above a task the seat's person owns by the Reviewer
- * rule, with those tasks (myViewProjects, which milestones.section's
- * `mine` scope shares). In My view `g` learns which of the tasks whose
- * owner depends on it are groups. Past the guard it throws OverBudget, as
- * the table cannot know its rows without them. */
-async function healthItems(
-  ctx: QueryCtx,
-  guard: ViewBudget,
-  at: ScopeRead,
-  g: Groups,
-): Promise<HealthItem[]> {
-  if (at.kind === 'project') {
-    const { project, subProjects } = at.selection
-    const out: HealthItem[] = []
-    for (const p of subProjects) {
-      // a sub-project scope's top-level project, which the access read
-      // when it asked about the sub-project
-      const parent =
-        p !== project
-          ? project
-          : p.parent_id === undefined
-            ? null
-            : await at.seat.project(p.parent_id)
-      out.push({
-        project: p,
-        key: nameKey(p.name),
-        lead: p.lead_id ?? parent?.lead_id ?? null,
-        own: [],
-      })
-    }
-    return out
-  }
-  return (await myViewProjects(ctx, guard, at.seats, g)).map(({ project, own }) => ({
-    project,
-    key: nameKey(project.name),
-    lead: project.lead_id ?? null,
-    own,
-  }))
-}
 
 // --- My view's projects ---------------------------------------------------------------
 
@@ -775,9 +374,9 @@ type MyViewProject = { project: Doc<'projects'>; own: Doc<'issues'>[] }
  * in the guard's decisions (lib/viewReads.ts ArchivedCharge), at the fixed
  * size unless given; the projects it answers are the same either way.
  *
- * It is the rule of My view's health table rows (healthItems) and of
- * milestones.section's `mine` scope (model/milestones.ts
- * mineMilestoneProjects), so both list the same projects. The Roadmap's
+ * The health table keeps only projects with open leaves. Milestones and
+ * the Roadmap also include projects with only groups or Done tasks.
+ * Milestones use this selection directly. The Roadmap's
  * held_sub_projects (lib/roadmap.ts heldSubProjects) reads the same tasks
  * by the same Reviewer rule, and the app names the top-level projects
  * above them. The seats are the caller's, so one query asks each access
@@ -824,26 +423,15 @@ export async function myViewProjects(
   return out
 }
 
-/* The counts of each of `items`, the scope `at`'s rows the search kept, by
- * project id, or null while they are not whole: a project scope's from its
- * organization's readiness once and each kept sub-project's rows
- * (projectCounts);
- * My view's from every count row of each seat's person (mineCounts), each
- * row adding up those of its visible live sub-projects in whole tenths. */
-async function healthCounts(
+async function myHealthCounts(
   ctx: QueryCtx,
   guard: ViewBudget,
-  at: ScopeRead,
-  items: readonly HealthItem[],
+  seats: ViewSeats,
+  items: readonly MyViewProject[],
 ): Promise<Map<string, LeafCounts> | null> {
   if (items.length === 0) return new Map()
-  if (at.kind === 'project')
-    return await projectCounts(ctx, guard, {
-      ...at.selection,
-      subProjects: items.map((r) => r.project),
-    })
   const parents = new Map<string, string>()
-  const subs = await mineCounts(ctx, guard, at.seats, parents)
+  const subs = await mineCounts(ctx, guard, seats, parents)
   if (subs === null) return null
   const out = new Map(items.map((r): [string, LeafCounts] => [r.project.id, noCounts()]))
   for (const [id, counts] of subs) {
@@ -854,70 +442,25 @@ async function healthCounts(
   return out
 }
 
-/* The name key of each lead of `items` that is a profile of its row's
- * organization, by profile id, each read by id a step at a time; a lead
- * whose profile is gone, or one of another organization, is no lead. Any
- * seat of the organization reads a person's name by id through
- * people.byIds, as the workspace's people part gave every seat the names
- * before it was removed, so ordering by these names shows the reader
- * nothing that read does not. */
-async function leadKeys(
-  ctx: QueryCtx,
-  guard: ViewBudget,
-  items: readonly HealthItem[],
-): Promise<Map<string, string>> {
-  const wanted = [
-    ...new Map(
-      items.flatMap((r): [string, string][] =>
-        r.lead === null ? [] : [[r.lead, r.project.org_id]],
-      ),
-    ),
-  ]
-  const out = new Map<string, string>()
-  for (let at = 0; at < wanted.length; ) {
-    const step = wanted.slice(at, at + (await guard.upTo(BY_ID, Math.min(64, wanted.length - at))))
-    at += step.length
-    const found = await settled(step.map(([id]) => byId(ctx, 'profiles', id)))
-    for (const [i, p] of found.entries())
-      if (p !== null && p.org_id === step[i]?.[1]) out.set(p.id, nameKey(p.name))
-  }
-  return out
-}
-
-/* Late and Behind plan of each of `judged`, rows of the scope `at`, by
- * project id. It reads their tasks in projects that track delay (a project
- * scope's every active task of each such judged sub-project,
- * lib/viewReads.ts selectionTasks; in My view the person's own tasks the
- * rows hold), which are groups and the groups' facts, then the owners
- * each organization's verdicts need, in owner id order across every judged
- * row, organizations in id order (verdicts readAll), so where a guest's
- * one owner or the room ends never follows the order of the rows. A row
- * whose verdicts need an owner whose load was not read answers unavailable
- * for `loads`. Throws OverBudget past the guard. */
 async function healthDelays(
   ctx: QueryCtx,
   guard: ViewBudget,
-  at: ScopeRead,
+  seats: ViewSeats,
   clock: Clock,
-  judged: readonly HealthItem[],
+  judged: readonly MyViewProject[],
   g: Groups,
 ): Promise<Map<string, HealthDelays>> {
-  const tasksOf = new Map<string, Doc<'issues'>[]>(judged.map((r) => [r.project.id, []]))
-  if (at.kind === 'project') {
-    const tracked = judged.map((r) => r.project).filter(tracks)
-    for await (const step of selectionTasks(ctx, guard, tracked))
-      for (const t of step) tasksOf.get(t.project_id)?.push(t)
-  } else
-    for (const r of judged) {
-      const seat = at.seats.get(r.project.org_id)
-      const kept: Doc<'issues'>[] = []
-      for (const t of r.own) if (tracks((await seat?.project(t.project_id)) ?? null)) kept.push(t)
-      tasksOf.set(r.project.id, kept)
-    }
+  const tasksOf = new Map<string, Doc<'issues'>[]>()
+  for (const r of judged) {
+    const seat = seats.get(r.project.org_id)
+    const kept: Doc<'issues'>[] = []
+    for (const t of r.own) if (tracks((await seat?.project(t.project_id)) ?? null)) kept.push(t)
+    tasksOf.set(r.project.id, kept)
+  }
   const tasks = [...tasksOf.values()].flat()
   await readGroups(ctx, guard, g, tasks, true)
   const facts = (t: Doc<'issues'>) => (isGroup(g, t) ? (g.facts.get(t.id) ?? null) : null)
-  const v = verdicts(ctx, guard, at.seats, clock)
+  const v = verdicts(ctx, guard, seats, clock)
   const byOrg = groupBy(tasks, (t) => t.org_id)
   for (const org of [...byOrg.keys()].sort()) {
     const owners: string[] = []
@@ -949,245 +492,109 @@ async function healthDelays(
   return out
 }
 
-/* The columns whose order needs every row's delays, and those whose order
- * needs every row's counts. */
-const DELAY_SORTS: readonly HealthSort[] = ['late', 'behind']
-const COUNT_SORTS: readonly HealthSort[] = ['progress', 'done', 'left', 'paused']
+function healthCounts(read: () => Promise<Map<string, LeafCounts> | null>): Promise<HealthCounts> {
+  return bounded(async (): Promise<HealthCounts> => {
+    const of = await read()
+    return of === null ? { state: 'unavailable', reason: 'counting' } : { state: 'ok', of }
+  })
+}
 
-/**
- * The health table of `scope` (HealthAnswer) on the client's day and weeks
- * (clockOf), for the login whose seats are `profiles`: its rows with the
- * search applied, in the order `sort` and `dir` ask, the first `limit` of
- * them. It reads, in this order, within OVERVIEW.reads:
- *
- * 1. the rows (healthItems): a project scope's selected sub-projects, or in
- *    My view the person's own tasks and the top-level projects above them,
- *    which past the budget answer over_budget, as the table cannot know its
- *    rows without them;
- * 2. the search, over each row's name key (lib/nameKey.ts), every word
- *    anywhere in it (lib/search.ts allWordsMatcher), which `total` counts;
- * 3. the counts of the kept rows, one figure (healthCounts), `counting`
- *    while they are not whole and `budget` past the budget;
- * 4. for the Lead sort, each lead's name (leadKeys), before any delay, so
- *    that sort never meets a guard the delays spent, and over_budget past
- *    the budget;
- * 5. for every sort but Late and Behind plan, the order and the cut, so
- *    only the rows the answer returns are judged;
- * 6. the delays of the judged rows (healthDelays), every kept row for
- *    Late and Behind plan, whose order needs each one: one figure that past
- *    the budget answers `budget` on every judged row;
- * 7. for Late and Behind plan, the order and the cut.
- *
- * One total order: the column's value in `dir`, then the name key and then
- * the project id ascending, as Convex orders values (strings in UTF-8 byte
- * order, never JavaScript's `<`); for Name the name key in `dir`, then the
- * id. A row without a lead, or whose lead's profile is gone or of another
- * organization, sorts after every lead ascending and before them
- * descending. Where the order asked needs a figure some row lacks
- * (Late's and Behind plan's the judged rows' delays, Progress's, Done's,
- * Left's and Paused's the counts), the rows are in name order and `sort`
- * says so (`by_name`) and why (`missing`), from every judged row and not
- * only the ones returned, so the page's note never depends on which rows
- * the cut kept; Name and Lead never fall back. Outside Late and
- * Behind plan the judged rows grow with `limit`, so a Load more can turn a
- * row's Late into unavailable: for a guest or Viewer by the owner order,
- * for staff by the budget. With `open_only` the table leaves out every row
- * whose counts hold no task that is not Done, and `total` counts the rows
- * it keeps; while the counts are not given it lists no row and says why
- * (`uncounted`), as no row is known to hold work. Refuses a malformed clock, a `limit` that is not
- * a whole number from 1 to OVERVIEW.healthRows, and a search past
- * LIMITS.search.
- */
 export async function readHealth(
   ctx: QueryCtx,
   profiles: ReadonlyMap<string, Doc<'profiles'>>,
-  args: {
-    scope: OverviewScope
-    day: string
-    week: string
-    week_starts: readonly number[]
-    week_end: number
-    sort: HealthSort
-    dir: 'asc' | 'desc'
-    search?: string
-    limit: number
-    open_only?: boolean
-  },
+  args: Parameters<typeof clockOf>[0] & { scope: { kind: 'mine' }; limit: number },
 ): Promise<HealthAnswer> {
   const clock = clockOf(args)
-  const { sort, dir, limit } = args
+  const { limit } = args
   if (!Number.isInteger(limit) || limit < 1 || limit > OVERVIEW.healthRows)
     throw badRequest(`limit must be a whole number from 1 to ${OVERVIEW.healthRows}`)
-  const matches = allWordsMatcher(nameKey(limitedText(LIMITS.search, args.search ?? '')))
-  return await overScope(ctx, profiles, args.scope, async (guard, at) => {
-    const g = newGroups()
-    let items = (await healthItems(ctx, guard, at, g)).filter((r) => matches(r.key))
-    const counts = await countsOfItems(ctx, guard, at, items)
-    if (args.open_only === true) {
+  return await overScope(
+    ctx,
+    profiles,
+    args.scope,
+    async (guard, { seats }): Promise<HealthTable> => {
+      const g = newGroups()
+      const projects = await myViewProjects(ctx, guard, seats, g)
+      const counts = await healthCounts(() => myHealthCounts(ctx, guard, seats, projects))
       if (counts.state !== 'ok')
         return {
           state: 'ok',
           rows: [],
           total: 0,
-          sort: { key: sort, dir },
+          sort: { key: 'late', dir: 'desc' },
           most: OVERVIEW.healthRows,
           uncounted: counts.reason,
         }
-      items = items.filter((r) => {
-        const c = counts.of.get(r.project.id)
-        return c !== undefined && leafTotal(c) - c.leaves.done > 0
+      const open = projects.filter(({ project }) => {
+        const c = counts.of.get(project.id)
+        return c !== undefined && leafTotal(c) > c.leaves.done
       })
-    }
-    const leads = sort === 'lead' ? await leadKeys(ctx, guard, items) : new Map<string, string>()
-    return await healthTable(items, counts, leads, { sort, dir, limit }, (judged) =>
-      bounded(async () => ({
+      const delays = await bounded(async () => ({
         state: 'ok',
-        of: await healthDelays(ctx, guard, at, clock, judged, g),
-      })),
-    )
-  })
+        of: await healthDelays(ctx, guard, seats, clock, open, g),
+      }))
+      const items = open.map(({ project }) => ({ project, lead: project.lead_id ?? null }))
+      return lateTable({ items, counts }, delays, limit)
+    },
+  )
 }
 
-/* The counts of `items`, rows of the scope `at` (healthCounts), as one
- * figure: `counting` while they are not whole, `budget` past the budget. */
-const countsOfItems = (
-  ctx: QueryCtx,
-  guard: ViewBudget,
-  at: ScopeRead,
-  items: readonly HealthItem[],
-): Promise<HealthCounts> =>
-  bounded(async (): Promise<HealthCounts> => {
-    const read = await healthCounts(ctx, guard, at, items)
-    return read === null ? { state: 'unavailable', reason: 'counting' } : { state: 'ok', of: read }
-  })
-
-/* Steps 5 to 7 of readHealth over `items`, the kept rows, with their
- * `counts` and, for the Lead sort, their `leads` (leadKeys): the order and
- * the cut, the delays of the rows the order judges, which `delaysOf` reads
- * as one figure, and the name fallback. */
-async function healthTable(
-  items: readonly HealthItem[],
-  counts: HealthCounts,
-  leads: ReadonlyMap<string, string>,
-  ask: { sort: HealthSort; dir: 'asc' | 'desc'; limit: number },
-  delaysOf: (judged: readonly HealthItem[]) => Promise<Figure<{ of: Map<string, HealthDelays> }>>,
-): Promise<HealthTable> {
-  const { sort, dir, limit } = ask
-  let delays = new Map<string, HealthDelays>()
-  const countsOf = (r: HealthItem): LeafCounts | null =>
-    counts.state === 'ok' ? (counts.of.get(r.project.id) ?? noCounts()) : null
-  /* row `r`'s value in column `key`, as Convex orders values */
-  const columnOf = (r: HealthItem, key: HealthSort): Value => {
-    const c = countsOf(r)
-    const all = c === null ? 0 : leafTotal(c)
-    const d = delays.get(r.project.id)
-    switch (key) {
-      case 'name':
-        return r.key
-      case 'lead': {
-        const name = r.lead === null ? undefined : leads.get(r.lead)
-        return name === undefined ? [1] : [0, name]
-      }
-      case 'progress':
-        return c !== null && all > 0 ? Math.round((c.leaves.done / all) * 100) : 0
-      case 'done':
-        return c !== null && all > 0 ? c.leaves.done / all : 0
-      case 'left':
-        return c?.left_tenths ?? 0
-      case 'paused':
-        return c?.paused ?? 0
-      case 'late':
-        return d?.state === 'ok' ? d.late : 0
-      case 'behind':
-        return d?.state === 'ok' ? d.behind : 0
-    }
-  }
-  let order: HealthTable['sort'] =
-    COUNT_SORTS.includes(sort) && counts.state !== 'ok'
-      ? { key: 'name', dir: 'asc', by_name: 'counts', missing: counts.reason }
-      : { key: sort, dir }
-  /* the kept rows in `order`, one total order */
-  const ordered = () =>
-    [...items].sort((a, b) => {
-      const d = compareValues(columnOf(a, order.key), columnOf(b, order.key))
-      const asked = order.dir === 'asc' ? d : -d
-      if (asked !== 0) return asked
-      const byName = order.key === 'name' ? 0 : compareValues(a.key, b.key)
-      return byName !== 0 ? byName : compareValues(a.project.id, b.project.id)
-    })
-  const byDelays = DELAY_SORTS.includes(sort)
-  let rows = byDelays ? items : ordered()
-  const judged = byDelays ? items : rows.slice(0, limit)
-  const read = await delaysOf(judged)
-  delays =
-    read.state === 'ok'
-      ? read.of
-      : new Map(
-          judged.map((r): [string, HealthDelays] => [
-            r.project.id,
-            { state: 'unavailable', reason: read.reason },
-          ]),
-        )
-  if (byDelays) {
-    if (judged.some((r) => delays.get(r.project.id)?.state !== 'ok'))
-      order = {
-        key: 'name',
-        dir: 'asc',
-        by_name: 'delays',
-        missing: read.state === 'ok' ? 'loads' : read.reason,
-      }
-    rows = ordered()
-  }
-  return {
-    state: 'ok',
-    rows: rows.slice(0, limit).map((r): HealthRow => {
-      const c = countsOf(r)
-      return {
-        project_id: r.project.id,
-        name: r.project.name,
-        lead_id: r.lead,
-        counts:
-          c !== null
-            ? { state: 'ok', ...c }
-            : {
-                state: 'unavailable',
-                reason: counts.state === 'ok' ? 'counting' : counts.reason,
-              },
-        delays: delays.get(r.project.id) ?? { state: 'unavailable', reason: 'budget' },
-      }
-    }),
-    total: items.length,
-    sort: order,
-    most: OVERVIEW.healthRows,
-  }
-}
-
-/** The first reads of a top-level project's health table sorted by Late,
- * which overview.needs answers (lib/overviewNeeds.ts): its rows, each
- * selected sub-project with its own lead or else its top-level project's
- * (healthItems), and their counts as one figure, read as readHealth reads
- * them before any task. Past the guard the rows throw OverBudget. */
 export async function lateTableRows(
   ctx: QueryCtx,
   guard: ViewBudget,
   at: Extract<ScopeRead, { kind: 'project' }>,
-): Promise<{ items: HealthItem[]; counts: HealthCounts }> {
-  const items = await healthItems(ctx, guard, at, newGroups())
-  return { items, counts: await countsOfItems(ctx, guard, at, items) }
+) {
+  const { project, subProjects } = at.selection
+  const items = subProjects.map((p) => ({
+    project: p,
+    lead: p.lead_id ?? project.lead_id ?? null,
+  }))
+  const counts = await healthCounts(async () =>
+    items.length === 0 ? new Map() : projectCounts(ctx, guard, at.selection),
+  )
+  return { items, counts }
 }
 
-/** The health table of `start`'s rows (lateTableRows) as readHealth answers
- * it sorted by Late, most first, with no search and every row up to
- * OVERVIEW.healthRows, from `delays`, each row's Late and Behind plan by
- * project id, or why none is given, which `budget` says of every row. */
-export const lateTable = (
-  start: { items: readonly HealthItem[]; counts: HealthCounts },
+/** A missing delay anywhere, even beyond the first page, puts the whole
+ * table in name order. Convex orders the name keys by their UTF-8 bytes. */
+export function lateTable(
+  { items, counts }: { items: readonly HealthItem[]; counts: HealthCounts },
   delays: Figure<{ of: Map<string, HealthDelays> }>,
-): Promise<HealthTable> =>
-  healthTable(
-    start.items,
-    start.counts,
-    new Map(),
-    { sort: 'late', dir: 'desc', limit: OVERVIEW.healthRows },
-    async () => delays,
+  limit = OVERVIEW.healthRows,
+): HealthTable {
+  const rows = items.map(
+    ({ project, lead }): HealthRow => ({
+      project_id: project.id,
+      name: project.name,
+      lead_id: lead,
+      counts:
+        counts.state === 'ok'
+          ? { state: 'ok', ...(counts.of.get(project.id) ?? noCounts()) }
+          : counts,
+      delays:
+        delays.state === 'ok'
+          ? (delays.of.get(project.id) ?? { state: 'unavailable', reason: 'budget' })
+          : delays,
+    }),
   )
+  const missing = rows.find((r) => r.delays.state !== 'ok')?.delays
+  const sort: HealthTable['sort'] =
+    missing?.state === 'unavailable'
+      ? { key: 'name', dir: 'asc', by_name: 'delays', missing: missing.reason }
+      : { key: 'late', dir: 'desc' }
+  const ordered = rows.map((row) => ({ row, key: nameKey(row.name) }))
+  ordered.sort((a, b) => {
+    if (sort.key === 'late' && a.row.delays.state === 'ok' && b.row.delays.state === 'ok') {
+      const byLate = b.row.delays.late - a.row.delays.late
+      if (byLate) return byLate
+    }
+    return compareValues(a.key, b.key) || compareValues(a.row.project_id, b.row.project_id)
+  })
+  return {
+    state: 'ok',
+    rows: ordered.slice(0, limit).map(({ row }) => row),
+    total: rows.length,
+    sort,
+    most: OVERVIEW.healthRows,
+  }
+}

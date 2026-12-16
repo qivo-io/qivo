@@ -1,7 +1,7 @@
 /* The inbox: subscriptions, the single message insert path, the pair-item
  * prune and unread cap, the snooze wake, mention extraction and the notify
  * fan-outs: postMessage, pruneReadMessages, wakeSnoozedItem, subscribeToIssue,
- * extractMentions, notifyIssueInsert, notifyIssueUpdate, notifyCommentInsert
+ * mentionedIn, notifyIssueInsert, notifyIssueUpdate, notifyCommentInsert
  * and notifyCommentUpdate. Also one's own follows (followTask and
  * unfollowTask) and inbox writes (mark read or unread, remove, snooze), which
  * the app and the machine surfaces share. REST and MCP page a task's
@@ -386,8 +386,7 @@ async function trimRows(
 
 /** Trims one item toward ITEM_UNREAD_CAP (trimRows), reading its first
  * TRIM_READ unread rows and its newest unread row, which holds the count.
- * The background trim step and the inbox items backfill run it. Returns how
- * many rows it deleted. */
+ * Returns how many rows it deleted. */
 export async function trimUnreadMessages(
   ctx: MutationCtx,
   a: { recipient_id: string; issue_id: string },
@@ -1387,8 +1386,7 @@ export async function scheduleArchivedReads(
 
 /** Schedules readArchivedTaskMessages over the tasks `issues`,
  * ARCHIVED_READ_TASKS of them a step, without the archive marks that
- * scheduleArchivedReads adds. internal/archivedReadsBackfill calls it for
- * tasks archived before the archive paths marked their messages read. */
+ * scheduleArchivedReads adds. */
 async function scheduleTaskReads(ctx: MutationCtx, issues: readonly string[]): Promise<void> {
   for (let i = 0; i < issues.length; i += ARCHIVED_READ_TASKS) {
     await ctx.scheduler.runAfter(0, readArchivedTasksRef, {
@@ -1596,13 +1594,6 @@ export async function readArchivedProjectMessages(
     tasks: a.tasks,
   })
 }
-
-/* ---------------------------------------------------------------- mentions
- * lib/mentions.ts reads the mentions out of a text. They map onto the
- * supplied profile list (callers pass the org's profiles — active or not,
- * the SQL org fence never filtered on active); unknown uuids drop. Every
- * write refuses a text with more than LIMITS.mentions.max mentions, so each
- * one reads at most that many profiles. */
 
 /* The profiles of organization `orgId` that `text` mentions, read by uuid
  * through `cache`. Unknown, foreign and inaccessible uuids drop. Writes refuse

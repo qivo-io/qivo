@@ -33,7 +33,7 @@ export type ProjectRow = ReturnType<typeof projectJson>
 /** The catalogue's readable projects on ONE side of the archived axis,
  * (archived_at set) === archived, ordered by key, as REST GET /v1/projects
  * and MCP list_projects listed them before they paged. */
-export function listProjectsCore(
+function listProjectsCore(
   cat: Catalogue,
   archived: boolean,
   readable: (projectId: string) => boolean,
@@ -45,7 +45,7 @@ export function listProjectsCore(
 
 /** Where `p` sits in tree order: its top-level project's key and id, then,
  * for a sub-project, its own key and id. */
-export function treeAt(cat: Catalogue, p: Doc<'projects'>): NamedAt {
+function treeAt(cat: Catalogue, p: Doc<'projects'>): NamedAt {
   const root = p.parent_id === undefined ? p : cat.byUuid.get(p.parent_id)
   if (root === undefined) throw new Error(`no parent for ${p.key}`)
   return p.parent_id === undefined

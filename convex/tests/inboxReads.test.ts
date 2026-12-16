@@ -115,9 +115,6 @@ const pairRows = (t: T, recipient_id: string, issue_id: string) =>
       .collect(),
   )
 
-/* Builds inbox_items directly from planted messages. */
-const backfillAll = (t: T) => buildInboxItems(t)
-
 describe('the unread summary', () => {
   it('counts what the messages say, for every person of Northstar', async () => {
     const t = newT()
@@ -593,7 +590,7 @@ describe('one task’s item', () => {
     const f = await withReadingAdmin(t)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await plantLegacy(t, f, f.guest, task, UNREAD_WALK.pair_rows, () => 'comment')
-    await backfillAll(t)
+    await buildInboxItems(t)
     // a change arrives last, trimming the oldest comments toward the cap
     const change = (await post(t, f, { to: f.guest, task, minute: 2000, kind: 'change' }))!
     const read = () =>
@@ -1052,7 +1049,7 @@ describe('the item actions', () => {
     expect(await drift(t)).toEqual([])
   })
 
-  it('reads a legacy item of 1,000 messages the backfill built inside Convex’s limits', async () => {
+  it('reads a legacy item of 1,000 messages within Convex’s limits', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const [a, b] = [
@@ -1064,7 +1061,7 @@ describe('the item actions', () => {
         i % 2 === 0 ? 'change' : 'comment',
       )
     expect(await itemFor(t, f, f.guest, a.id)).toEqual({ state: 'building' })
-    await backfillAll(t)
+    await buildInboxItems(t)
     expect(await storedItem(t, f.guest.id, a.id)).toMatchObject({
       unread_count: UNREAD_WALK.pair_rows,
     })

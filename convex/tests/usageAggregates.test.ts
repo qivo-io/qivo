@@ -4,15 +4,11 @@
  *
  *   1. Every recorded call ranks its usage row and keeps its account row and
  *      its bucket's total exact: new rows, rows stored before ranks, paid and
- *      month buckets, a REST call through machine auth, deleted credentials,
- *      removed accounts and calls interleaved with the backfill's pages in
- *      any order. convex-test runs one transaction at a time, so each
- *      ordering is one sequence of transactions.
+ *      month buckets, a REST call through machine auth, deleted credentials
+ *      and removed accounts.
  *   2. The rank indexes read calls descending, then name, with ties broken
  *      by credential, and accounts by calls descending.
  *   3. A new seat never takes the id of a removed account its usage names.
- *   4. internal/usageRanksBackfill: the check, the dry run, a run across
- *      calls and pages, idempotence, repair and what the check reports.
  *
  * Organization deletion, the one-transaction teardown and the Northstar
  * seed are pinned where the rest of their rows are (orgRemovals.test.ts,
@@ -377,5 +373,3 @@ describe('API usage aggregates', () => {
     expect(await t.run((ctx) => periodCalls(ctx, f.org.id, FREE))).toBe(2)
   })
 })
-
-/* ------------------------------------------------------------- backfill */

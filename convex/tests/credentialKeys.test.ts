@@ -2,14 +2,6 @@
  * mcp_tokens and oauth_connections `org_id`, `name_key`), which the paged
  * API access and personal credential lists read by.
  *
- *   1. Every writer of an agent key, a personal token or an OAuth
- *      connection stores them: the app's creates, the contract suites' test
- *      credentials and consent, unfinished authorizations included. A
- *      revoke keeps them, and a delete or a profile removal leaves nothing
- *      of the credential in its organization's name indexes.
- *   2. internal/credentialKeysBackfill: the check, the dry run, a run across
- *      calls and pages, orphans, repair of a stale key and idempotence.
- *
  * Organization deletion, the one-transaction teardown and demo cleanup are
  * pinned where the rest of their rows are (orgRemovals.test.ts,
  * cascade.test.ts, demoCleanup.test.ts). */

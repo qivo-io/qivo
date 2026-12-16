@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   createOverviewReads,
-  type HealthTable,
   OVERVIEW_BATCH,
   OVERVIEW_WEEKS,
   type OverviewBase,
@@ -10,7 +9,7 @@ import {
   WORK_FIRST,
   WORK_STEP,
 } from './overviewLists'
-import { type ForcedOverview, type OverviewArgs, overviewStandIn } from './overviewStandIn.setup'
+import { type OverviewArgs, overviewStandIn } from './overviewStandIn.setup'
 import { plannerFixture, type Snapshot, underProgram } from './plannerFixture.setup'
 
 /* The Overview's health table and Your work (store/overviewLists.ts) over
@@ -35,7 +34,6 @@ const clock = (day = DAY, week = WEEK) => ({
 
 type Task = Snapshot['issues'][number]
 
-/** Task number `num` of `snap`'s one sub-project, with `over`. */
 const taskOf = (snap: Snapshot, num: number, over: Partial<Task> = {}): Task => ({
   id: `t${String(num).padStart(3, '0')}`,
   org_id: snap.orgs[0].id,
@@ -51,14 +49,6 @@ const taskOf = (snap: Snapshot, num: number, over: Partial<Task> = {}): Task => 
   ...over,
 })
 
-/** A workspace of one sub-project under a program, with the tasks
-    `tasks()` makes, numbered from 1. */
-function workspace(tasks: () => Partial<Task>[] = () => []): Snapshot {
-  const snap = underProgram(plannerFixture())
-  for (const [i, t] of tasks().entries()) snap.issues.push(taskOf(snap, i + 1, t))
-  return snap
-}
-
 /** The fake server and transport. */
 function server(snap: Snapshot) {
   type Read = {
@@ -70,10 +60,6 @@ function server(snap: Snapshot) {
   }
   const reads = new Map<string, Read>()
   const state = {
-    snap,
-    force: {} as ForcedOverview,
-    /** what each read answers whatever the tasks say, beside `force` */
-    forceOf: (_slot: string, _args: OverviewArgs): ForcedOverview => ({}),
     /** reads whose answers wait, by a test's choice */
     holding: (_slot: string, _args: OverviewArgs) => false,
     /** reads that fail */
@@ -112,10 +98,7 @@ function server(snap: Snapshot) {
     },
   }
   const reads2 = createOverviewReads(transport)
-  /** Answers every live read whose answer does not wait, and lets the
-      reads take them in, until nothing new is asked; `each` runs after
-      every round. */
-  const deliver = (each: () => void = () => {}) => {
+  const deliver = () => {
     for (let round = 0; round < 20; round++) {
       let any = false
       for (const [slot, read] of reads) {
@@ -130,11 +113,7 @@ function server(snap: Snapshot) {
           try {
             held = {
               key: read.want,
-              value: structuredClone(
-                overviewStandIn(state.snap, read.query, args, {
-                  force: { ...state.force, ...state.forceOf(slot, args) },
-                }),
-              ),
+              value: structuredClone(overviewStandIn(snap, read.query, args)),
             }
           } catch (error) {
             held = { key: read.want, error }
@@ -144,46 +123,39 @@ function server(snap: Snapshot) {
         any = true
       }
       reads2.settle()
-      each()
       if (!any) return
     }
   }
   /** Everything changed on the server: every live read answers again. */
-  const change = (each?: () => void) => {
+  const change = () => {
     for (const read of reads.values()) read.current = false
-    deliver(each)
+    deliver()
   }
-  return { state, reads, transport, lists: reads2, deliver, change }
+  return { state, reads, lists: reads2, deliver, change }
 }
 
 const HEALTH = 'overview:health'
 
-/** A table by name, ascending, with no search. */
-const BY_NAME: HealthTable = { sort: 'name', dir: 'asc', search: '' }
-
-/** A workspace of a program with `n` sub-projects, Sub 01 the fixture's
-    own, each with one To do task, and the program's scope on DAY. */
-function programOf(n: number) {
-  const snap = workspace()
-  const first = snap.projects[0]
-  const program = snap.projects.find((p) => p.id === first.parent_id)
-  if (!program) throw new Error('no program')
-  first.name = 'Sub 01'
-  for (let i = 2; i <= n; i++)
-    snap.projects.push({
-      ...first,
-      id: `sub${i}`,
-      key: `S${i}`,
-      num: 100 + i,
-      name: `Sub ${String(i).padStart(2, '0')}`,
-    })
-  for (const [i, p] of snap.projects.filter((x) => x.parent_id === program.id).entries())
-    snap.issues.push(taskOf(snap, i + 1, { id: `task-${p.id}`, project_id: p.id }))
-  const base: OverviewBase = {
-    scope: { kind: 'project', org_id: snap.orgs[0].id, project_id: program.id },
+function projectsOf(n: number) {
+  const snap = underProgram(plannerFixture())
+  const sub = snap.projects[0]
+  const top = snap.projects[1]
+  snap.projects = []
+  for (let i = 1; i <= n; i++) {
+    const id = `project${i}`
+    const project_id = `sub${i}`
+    snap.projects.push(
+      { ...top, id, key: `P${i}`, num: 2 * i, name: `Project ${String(i).padStart(2, '0')}` },
+      { ...sub, id: project_id, parent_id: id, key: `S${i}`, num: 2 * i + 1 },
+    )
+    snap.issues.push(taskOf(snap, i, { project_id, assignee_id: snap.myProfileIds[0] }))
+  }
+  const base: OverviewBase = { scope: { kind: 'mine' }, clock: clock() }
+  const project: OverviewBase = {
+    scope: { kind: 'project', org_id: snap.orgs[0].id, project_id: snap.projects[0].id },
     clock: clock(),
   }
-  return { snap, base }
+  return { snap, base, project }
 }
 
 /** The health read's arguments now, or null for none. */
@@ -199,72 +171,38 @@ const healthNames = (s: ReturnType<typeof server>) => {
 }
 
 describe('the health table', () => {
-  it('asks only with a table and while asking, its arguments in one key order', () => {
-    const { snap, base } = programOf(3)
+  it('asks for projects with work left only while My view is visible', () => {
+    const { snap, base, project } = projectsOf(3)
     const s = server(snap)
-    s.lists.watch(base, 1, 0)
+    s.lists.watch(project, 1, 0)
     expect(healthArgs(s)).toBeNull()
     expect(s.lists.view().health).toBeNull()
-    s.lists.watchTable(BY_NAME, 1)
-    expect(Object.keys(healthArgs(s) ?? {})).toEqual([
-      'scope',
-      'day',
-      'week',
-      'week_starts',
-      'week_end',
-      'sort',
-      'dir',
-      'limit',
-    ])
-    expect(healthArgs(s)).toMatchObject({ sort: 'name', dir: 'asc', limit: OVERVIEW_BATCH })
-    s.lists.watchTable({ ...BY_NAME, search: 'sub' }, 1)
-    expect(Object.keys(healthArgs(s) ?? {})).toEqual([
-      'scope',
-      'day',
-      'week',
-      'week_starts',
-      'week_end',
-      'sort',
-      'dir',
-      'search',
-      'limit',
-    ])
+    s.lists.watch(base, 2, 0, 'mine')
+    expect(healthArgs(s)).toEqual({
+      scope: { kind: 'mine' },
+      ...clock(),
+      sort: 'late',
+      dir: 'desc',
+      limit: OVERVIEW_BATCH,
+      open_only: true,
+    })
     s.deliver()
-    expect(healthNames(s)).toEqual(['Sub 01', 'Sub 02', 'Sub 03'])
-    // a page that is not the one asking changes nothing
-    s.lists.watchTable({ ...BY_NAME, sort: 'late' }, 2)
-    expect(healthArgs(s)).toMatchObject({ sort: 'name', search: 'sub' })
-    // hidden: no read, and the answer stays
+    expect(healthNames(s)).toEqual(['Project 01', 'Project 02', 'Project 03'])
     s.lists.watch(null, 1, 0)
+    expect(s.lists.view().health?.current).toBe(true)
+    s.lists.watch(null, 2, 0)
     expect(healthArgs(s)).toBeNull()
     expect(s.lists.view().health).toMatchObject({ current: false, kept: false })
-    // no table, as for one sub-project: no read, nothing shown
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable(null, 1)
-    expect(healthArgs(s)).toBeNull()
-    expect(s.lists.view().health).toBeNull()
   })
 
-  it('asks the health read alone for a new sort, search or Load more, keeping the rows shown as kept until the new answer', () => {
-    const { snap, base } = programOf(25)
+  it('asks the health read alone for Load more, keeping the rows until the new answer', () => {
+    const { snap, base } = projectsOf(25)
     const s = server(snap)
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable(BY_NAME, 1)
+    s.lists.watch(base, 1, 0, 'mine')
     s.deliver()
     expect(s.lists.view().health).toMatchObject({ current: true, kept: false, more: 'ready' })
     expect(healthNames(s)).toHaveLength(OVERVIEW_BATCH)
     const asked = s.state.asked.length
-    s.state.holding = (slot) => slot === HEALTH
-    s.lists.watchTable({ ...BY_NAME, dir: 'desc' }, 1)
-    expect(s.state.asked.slice(asked).map((a) => a.slot)).toEqual([HEALTH])
-    // the rows of the order before stay, marked kept
-    expect(s.lists.view().health).toMatchObject({ kept: true, current: false })
-    expect(healthNames(s)[0]).toBe('Sub 01')
-    s.state.holding = () => false
-    s.deliver()
-    expect(s.lists.view().health).toMatchObject({ kept: false, current: true })
-    expect(healthNames(s)[0]).toBe('Sub 25')
-    // Load more: the rows stay until 20 answer
     s.state.holding = (slot) => slot === HEALTH
     s.lists.moreHealth()
     expect(healthArgs(s)).toMatchObject({ limit: 2 * OVERVIEW_BATCH })
@@ -277,100 +215,41 @@ describe('the health table', () => {
     s.deliver()
     expect(healthNames(s)).toHaveLength(25)
     expect(s.lists.view().health?.more).toBeNull()
-    // a new search starts again at the first rows: every word anywhere,
-    // so Sub 21 holds a 1 too
-    s.lists.watchTable({ ...BY_NAME, dir: 'desc', search: 'sub 1' }, 1)
-    expect(healthArgs(s)).toMatchObject({ search: 'sub 1', limit: OVERVIEW_BATCH })
-    s.deliver()
-    expect(healthNames(s)).toEqual([
-      'Sub 21',
-      'Sub 19',
-      'Sub 18',
-      'Sub 17',
-      'Sub 16',
-      'Sub 15',
-      'Sub 14',
-      'Sub 13',
-      'Sub 12',
-      'Sub 11',
-    ])
-    expect(s.lists.view().health?.value).toMatchObject({ total: 12 })
     // nothing but the health read was asked again
-    expect(s.state.asked.slice(asked).every((a) => a.slot === HEALTH)).toBe(true)
+    expect(s.state.asked.slice(asked).map((a) => a.slot)).toEqual([HEALTH, HEALTH])
   })
 
   it('shows nothing for a new scope or day until its answer; a new day keeps the rows asked, a new scope starts at the first', () => {
-    const { snap, base } = programOf(25)
+    const { snap, base, project } = projectsOf(25)
     const s = server(snap)
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable(BY_NAME, 1)
+    s.lists.watch(base, 1, 0, 'mine')
     s.deliver()
     s.lists.moreHealth()
     s.deliver()
     s.state.holding = (slot) => slot === HEALTH
-    s.lists.watch({ ...base, clock: clock('2026-11-05') }, 1, 0)
+    s.lists.watch({ ...base, clock: clock('2026-11-05') }, 1, 0, 'mine')
     expect(s.lists.view().health).toBeNull()
     expect(healthArgs(s)).toMatchObject({ day: '2026-11-05', limit: 2 * OVERVIEW_BATCH })
     s.state.holding = () => false
     s.deliver()
     expect(healthNames(s)).toHaveLength(2 * OVERVIEW_BATCH)
     s.state.holding = (slot) => slot === HEALTH
-    s.lists.watch({ scope: { kind: 'mine' }, clock: clock('2026-11-05') }, 1, 0)
+    s.lists.watch(project, 2, 0)
     expect(s.lists.view().health).toBeNull()
-    // until the page registers the new scope's table
     expect(healthArgs(s)).toBeNull()
-    s.lists.watchTable(BY_NAME, 1)
+    s.lists.watch(base, 3, 0, 'mine')
     expect(healthArgs(s)).toMatchObject({ scope: { kind: 'mine' }, limit: OVERVIEW_BATCH })
   })
 
-  it('asks a new scope only with the table its page registers, never with the sort or search of the scope before', () => {
-    const { snap, base } = programOf(3)
-    const s = server(snap)
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable({ sort: 'name', dir: 'asc', search: 'sub' }, 1)
-    s.deliver()
-    const asked = s.state.asked.length
-    // App mounts a page anew for each scope, which registers the scope's
-    // reads and then its own table in one commit: My view, then the
-    // project again
-    s.lists.watch({ ...base, scope: { kind: 'mine' } }, 2, 0)
-    expect(healthArgs(s)).toBeNull()
-    expect(s.lists.view().health).toBeNull()
-    s.lists.watchTable({ sort: 'late', dir: 'desc', search: '' }, 2)
-    s.lists.watch(base, 3, 0)
-    expect(healthArgs(s)).toBeNull()
-    s.lists.watchTable({ sort: 'progress', dir: 'desc', search: '' }, 3)
-    const health = s.state.asked.slice(asked).filter((a) => a.slot === HEALTH)
-    expect(health.map((a) => JSON.parse(a.key))).toEqual([
-      expect.objectContaining({ scope: { kind: 'mine' }, sort: 'late', dir: 'desc' }),
-      expect.objectContaining({ scope: base.scope, sort: 'progress', dir: 'desc' }),
-    ])
-    expect(health.every((a) => !('search' in JSON.parse(a.key)))).toBe(true)
-  })
-
-  it('takes a table only from the page that owns the reads, which a page that mounted hidden registers again once it asks', () => {
-    const { snap, base } = programOf(3)
-    const s = server(snap)
-    // mounted while hidden, the page asks for nothing and owns no reads yet
-    s.lists.watch(null, 1, 0)
-    s.lists.watchTable(BY_NAME, 1)
-    s.lists.watch(base, 1, 0)
-    expect(healthArgs(s)).toBeNull()
-    // the page registers its table again after the scope's reads
-    s.lists.watchTable(BY_NAME, 1)
-    expect(healthArgs(s)).toMatchObject({ sort: 'name', limit: OVERVIEW_BATCH })
-  })
-
   it('asks the same arguments on return and shows them refreshing until they answer, also after a reconnect', () => {
-    const { snap, base } = programOf(3)
+    const { snap, base } = projectsOf(3)
     const s = server(snap)
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable(BY_NAME, 1)
+    s.lists.watch(base, 1, 0, 'mine')
     s.deliver()
     const want = s.reads.get(HEALTH)?.want
     s.lists.watch(null, 1, 0)
     expect(s.reads.get(HEALTH)?.want).toBeNull()
-    s.lists.watch(base, 1, 0)
+    s.lists.watch(base, 1, 0, 'mine')
     expect(s.reads.get(HEALTH)?.want).toBe(want)
     expect(s.lists.view().health).toMatchObject({ current: false, kept: false })
     expect(healthNames(s)).toHaveLength(3)
@@ -384,11 +263,10 @@ describe('the health table', () => {
   })
 
   it('asks afresh on Try again, and takes a failed Load more back to its rows, live, with Retry', () => {
-    const { snap, base } = programOf(25)
+    const { snap, base } = projectsOf(25)
     const s = server(snap)
     s.state.failing = (slot) => (slot === HEALTH ? new Error('down') : undefined)
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable(BY_NAME, 1)
+    s.lists.watch(base, 1, 0, 'mine')
     s.deliver()
     expect(s.lists.view().health).toMatchObject({ error: expect.any(Error), kept: false })
     s.state.failing = () => undefined
@@ -417,38 +295,10 @@ describe('the health table', () => {
     expect(healthNames(s)).toHaveLength(2 * OVERVIEW_BATCH)
   })
 
-  it('offers no Load more on rows kept for another sort or search, so a press there asks nothing', () => {
-    const { snap, base } = programOf(25)
-    const s = server(snap)
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable(BY_NAME, 1)
-    s.deliver()
-    expect(s.lists.view().health?.more).toBe('ready')
-    s.state.holding = (slot) => slot === HEALTH
-    const next: HealthTable[] = [
-      { ...BY_NAME, dir: 'desc' },
-      { ...BY_NAME, search: 'sub 1' },
-    ]
-    for (const table of next) {
-      s.lists.watchTable(table, 1)
-      expect(s.lists.view().health).toMatchObject({ kept: true, more: null })
-      const asked = s.state.asked.length
-      s.lists.moreHealth()
-      expect(s.state.asked.length).toBe(asked)
-      expect(healthArgs(s)).toMatchObject({ limit: OVERVIEW_BATCH })
-    }
-    // the answer for the table asked now offers it again
-    s.state.holding = () => false
-    s.deliver()
-    expect(s.lists.view().health).toMatchObject({ kept: false, more: 'ready' })
-    expect(healthNames(s)).toHaveLength(OVERVIEW_BATCH)
-  })
-
   it('shows the table’s error where the rows a failed Load more went back to fail too, and Try again asks those rows afresh', () => {
-    const { snap, base } = programOf(25)
+    const { snap, base } = projectsOf(25)
     const s = server(snap)
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable(BY_NAME, 1)
+    s.lists.watch(base, 1, 0, 'mine')
     s.deliver()
     // the next 10 fail, and the first 10 asked again are held back
     s.state.failing = (slot) => (slot === HEALTH ? new Error('down') : undefined)
@@ -484,16 +334,14 @@ describe('the health table', () => {
   })
 
   it('forgets the health read on release and clear', () => {
-    const { snap, base } = programOf(3)
+    const { snap, base } = projectsOf(3)
     const s = server(snap)
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable(BY_NAME, 1)
+    s.lists.watch(base, 1, 0, 'mine')
     s.deliver()
     s.lists.release()
     expect(s.reads.has(HEALTH)).toBe(false)
     expect(s.lists.view().health).toBeNull()
-    s.lists.watch(base, 1, 0)
-    s.lists.watchTable(BY_NAME, 1)
+    s.lists.watch(base, 1, 0, 'mine')
     s.deliver()
     s.lists.clear()
     expect(s.lists.view().health).toBeNull()
@@ -505,7 +353,7 @@ const WORK = 'overview:work'
 /** My view over `todo` To Do tasks and `progress` In Progress ones of
     the person's, due a day apart, on DAY. */
 function myWork(todo: number, progress: number) {
-  const snap = workspace()
+  const snap = underProgram(plannerFixture())
   const me = snap.myProfileIds[0]
   const due = (i: number) =>
     new Date(Date.parse('2026-11-10T00:00:00Z') + i * 86_400_000).toISOString().slice(0, 10)

@@ -53,7 +53,7 @@ import type { Whole } from './guard/liveDouble.setup'
     task's own block (`blocked`), which the window's lists do not show:
     has_subtasks for Parent, as archived subtasks give, and full for
     Subtasks and Linked tasks, as a cap the server counts gives. */
-export type ForcedRelations = {
+type ForcedRelations = {
   stop?: number
   fail?: boolean
   unavailable?: boolean

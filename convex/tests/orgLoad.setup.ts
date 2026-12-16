@@ -102,7 +102,7 @@ export function orgLoadRows(
 }
 
 /** One person's weekly hours as the fence gives them. */
-export type FenceHours = { hours: number[]; hidden_hours: number[] }
+type FenceHours = { hours: number[]; hidden_hours: number[] }
 
 /**
  * Each person's planned hours for `weeks` weeks from the week holding

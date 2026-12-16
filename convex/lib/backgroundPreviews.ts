@@ -1,6 +1,6 @@
 import { v } from 'convex/values'
 
-const vBackgroundKind = v.union(v.literal('library'), v.literal('custom'))
+export const vBackgroundKind = v.union(v.literal('library'), v.literal('custom'))
 export const backgroundPreviewArgs = {
   kind: vBackgroundKind,
   id: v.string(),

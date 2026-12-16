@@ -44,7 +44,7 @@ import type { RemovalPreview } from './planner'
     - `slow`, both reads answer after two seconds (the perf server waits);
     - for the picker `choices-stopped` (each batch stops after half a
       batch), `choices-not-ready` and `choices-error` (every batch fails). */
-export type ForcedRemoval = ReadonlySet<string>
+type ForcedRemoval = ReadonlySet<string>
 
 /* The sentences the server answers with, which the worker cannot import
    from its model code (convex/model/projectAccess.ts REMOVAL_FULL,

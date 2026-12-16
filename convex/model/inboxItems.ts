@@ -17,14 +17,10 @@
  *
  * The build gate. A recipient's rows are complete for a task when its
  * inbox_state is built, or built_through has reached the task's id
- * (covers). flush keeps only such rows. internal/inboxItemsBackfill builds
- * a recipient's rows in task id order and moves built_through in the
- * transaction that reads the messages it built from, and every flush reads
- * the state, so Convex orders each write wholly before or after a build: a
- * write before it is in the messages the build reads, and a write after it
- * sees the new state and keeps the row. A recipient without messages and
- * without a state row gets one, built, with its first message
- * (ensureInboxState), so a profile created after the backfill needs none.
+ * (covers). flush keeps only such rows. A recipient without messages
+ * and without a state row gets one, built, with its first message
+ * (ensureInboxState). Existing messages without a state row prevent a
+ * new arrival from making an incomplete inbox appear ready.
  *
  * Teardowns delete a task's or a recipient's rows after its messages
  * (taskItems, recipientItems, stateRows). Until then a row can count
@@ -234,11 +230,11 @@ export const seatReady = async (ctx: QueryCtx, profileId: string): Promise<boole
 
 /** The recipient's inbox_state row, adding one, built, when it has none and
  * no message either: such a recipient's rows are complete, as it has none
- * (seatReady). postMessage calls it before it inserts, so a profile created
- * after the backfill keeps its items from its first message. A recipient
- * without a row whose messages came before stays unbuilt until the backfill
- * reaches it. `added` says this call added the row, so the recipient has no
- * inbox_items row yet. The demo's record limit does not count the row
+ * (seatReady). postMessage calls it before it inserts, so a new profile
+ * keeps its items from its first message. A recipient without a row whose
+ * messages came before stays unbuilt. `added` says this call added the row,
+ * so the recipient has no inbox_items row yet. The demo's record limit
+ * does not count the row
  * (lib/demo.ts uncountedWriter), as for message_sweeps. */
 export async function ensureInboxState(
   ctx: MutationCtx,

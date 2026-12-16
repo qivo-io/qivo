@@ -548,7 +548,6 @@ describe('rows of tasks archived before marks existed', () => {
     expect(await shown(t, f, old.id)).toEqual(NONE)
     expect(await shown(t, f, active.id)).toEqual({ ...ALL, links: 0 })
 
-    // what a backfill over old archives does
     await t.run((ctx) => scheduleArchivedReads(ctx, { issues: [old.id] }))
     await runSteps(t)
     expect(await marks(t, old)).toEqual(each(true))

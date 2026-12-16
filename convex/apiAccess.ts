@@ -18,9 +18,8 @@
  * calls, read from the three credential tables in name order (by_org_name,
  * or by_profile_name and by_personal_owner_name for one person) and merged (lib/namedPages.ts
  * mergeNamed). Both streams read only what follows the page's cursor, so the
- * page costs the same however long the list. The page fails closed while
- * internal/credentialKeysBackfill or internal/usageRanksBackfill has rows
- * left to key or rank in its scope (pageReady).
+ * page costs the same however long the list. The page fails closed if it
+ * cannot verify the credential keys and usage ranks in its scope (pageReady).
  *
  * Revoking takes access away only, so it runs on accessRemovalMutation and
  * an admin can still revoke while billing has paused editing. A revoked
@@ -194,11 +193,11 @@ type ApiAccessPerson = { id: string; name: string; agent: boolean; removed: bool
 
 /** What page answers. `period_unavailable` for a period key the summary
  * does not list, `unknown_person` for a person who is neither in the
- * organization nor named by its usage, `not_ready` while the backfills have
- * rows left in the page's scope. Otherwise the rows; `next`, the cursor of
- * the next page, or null at the end; and `stopped`, whether the read budget
- * (API_ACCESS_SCAN) ended the page before it held API_ACCESS_PAGE rows, so
- * the rows are every match up to `next`, possibly none. */
+ * organization nor named by its usage, `not_ready` when the page cannot
+ * verify its ordering keys. On a ready page, `next` is the cursor of the
+ * next page, or null at the end. `stopped` says the read budget
+ * (API_ACCESS_SCAN) ended the page before it held API_ACCESS_PAGE rows.
+ * The rows are every match up to `next`, possibly none. */
 export type ApiAccessPage =
   | { state: 'period_unavailable' }
   | { state: 'unknown_person' }
@@ -380,12 +379,10 @@ export const summary = orgQuery({
 /* ------------------------------------------------------------ readiness */
 
 /** How many agent keys or personal tokens without an organization the
- * readiness check of an organization's page looks at in each table. Only a
- * row stored before credential keys existed lacks one, so after
- * internal/credentialKeysBackfill the rows left are those of profiles a
- * removal deleted and whose keys and tokens its background steps have not
- * deleted yet (the backfill's orphans), a handful at most. More than this
- * many means the backfill has not run, and every page answers not ready. */
+ * readiness check of an organization's page looks at in each table.
+ * A removed profile can leave a key or token behind until its background
+ * cleanup finishes. Past this bound the check cannot rule out a missing
+ * credential of a live profile, so the page answers not ready. */
 const UNKEYED_LOOK = 16
 
 /** Whether no agent key or personal token of a live profile of
@@ -414,11 +411,10 @@ async function credentialsKeyed(
 
 /** Whether every row a page of organization `orgId` in bucket `period`
  * reads holds the keys it is ordered by, for the whole organization or for
- * profile `person`. A row stored before the keys existed has none until
- * internal/credentialKeysBackfill or internal/usageRanksBackfill gives it
- * them, and such a row sorts first in each range, so one read of each range
- * answers, except for agent keys and personal tokens without an
- * organization, which credentialsKeyed finds deployment-wide. */
+ * profile `person`. A row without its key sorts first in each range, so
+ * one read of each range answers, except for agent keys and personal
+ * tokens without an organization, which credentialsKeyed finds
+ * deployment-wide. */
 async function pageReady(
   ctx: QueryCtx,
   orgId: string,
@@ -1227,8 +1223,8 @@ const vState = v.union(v.literal('all'), v.literal('active'))
  * organization, or 'Removed user' when the organization's usage still names
  * it. A page with no rows still names that person. A period the summary
  * does not list answers `period_unavailable`, and a person who is neither
- * `unknown_person`, never another period or everyone. While a backfill has
- * rows left to key or rank in the page's scope it answers `not_ready`
+ * `unknown_person`, never another period or everyone. If the page cannot
+ * verify its credential keys and usage ranks it answers `not_ready`
  * (pageReady), never a partial or misordered page.
  *
  * Calls change while an admin browses, so a credential whose calls change

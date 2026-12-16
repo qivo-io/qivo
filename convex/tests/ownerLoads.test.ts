@@ -1,5 +1,4 @@
-/* The owner reader (lib/ownerLoads.ts) and the reads on it,
- * planning.ownerLoads and planning.assigneeLoad:
+/* The owner reader (lib/ownerLoads.ts) and planning.ownerLoads.
  *
  *   1. Each owner's spans are the organization-wide load rows of that owner
  *      (orgLoad.setup.ts orgLoadRows over the live tasks) and the app's rows

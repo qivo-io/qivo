@@ -1,10 +1,7 @@
 /* The live counts of an organization (schema.ts org_counters active_tasks
  * and live_projects), which Qivo Admin's usage reads: every write of a task
  * or project keeps them equal to the organization's active tasks and live
- * projects (model/orgs.ts tallyRows), the backfill
- * (internal/liveCountsBackfill.ts) counts an organization exactly while
- * writes go on between its steps, and the root part sends neither count to
- * anyone. */
+ * projects (model/orgs.ts tallyRows). The root part sends neither count. */
 
 import { makeFunctionReference } from 'convex/server'
 import { describe, expect, it } from 'vitest'

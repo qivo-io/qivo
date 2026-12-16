@@ -190,8 +190,7 @@ const live: (ctx: QueryCtx) => ProjectRead = (ctx) => (id) => byId(ctx, 'project
  * grantee holds now. A project that is gone, or outside a top-level meta's
  * tree in the grantee's organization, gets no row. Its top-level project's
  * row stays while the grantee holds a source on it (on_root) or a child row
- * under it besides this project's, which goes. Writes nothing, so a dry run
- * counts with it (internal/navBackfill.ts). `known` is the grantee's
+ * under it besides this project's, which goes. `known` is the grantee's
  * organization when the caller has read its profile or team. */
 export async function planReach(
   ctx: QueryCtx,

@@ -3,8 +3,7 @@
  * organization, whichever path makes the task or project, Deleted items
  * keeps it through a move, a restore and a purge, every teardown lets it go
  * after everything else of the organization, unless something outside the
- * organization still names it, and internal/usedIdsBackfill records the ids
- * held from before the table. */
+ * organization still names it. */
 
 import { describe, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
@@ -283,8 +282,7 @@ describe('a used task or project id', () => {
     for (const id of [task, kept]) await deleteTask(t, f, id)
     await as(t, f.admin).mutation(api.projects.deleteDeep, { org_id: f.org.id, id: project })
     await runSteps(t)
-    // a task and a project stored before used_ids, whose rows the backfill
-    // has not written
+    // a task and a project stored before used_ids
     await forgetUsedId(t, task)
     await forgetUsedId(t, project)
     // nobody takes a stored id meanwhile

@@ -148,12 +148,9 @@ describe('durable demo creation analytics', () => {
       active: 1,
       counts: [{ date: '2026-09-16', created: 1 }],
     })
-    // countries stays as an empty list so earlier admin pages and receivers
-    // can still read the report.
     expect(report.audience.last7Days).toEqual({
       browsers: [{ name: 'Safari', count: 1 }],
       operatingSystems: [{ name: 'iOS', count: 1 }],
-      countries: [],
     })
     const [day] = await t.run((ctx) => ctx.db.query('demo_metrics_daily').collect())
     expect(day.countries).toBeUndefined()
@@ -403,7 +400,6 @@ describe('bounded demo storage sampling', () => {
     expect(report.audience.last7Days).toEqual({
       browsers: [{ name: 'Firefox', count: 12 }],
       operatingSystems: [{ name: 'Linux', count: 12 }],
-      countries: [],
     })
   })
 })

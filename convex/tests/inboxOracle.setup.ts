@@ -17,7 +17,7 @@ import { newestFirst } from '../lib/inbox'
 import type { T } from './helpers.setup'
 
 /** A seat's Inbox as the oracle folds it. */
-export type OracleInbox = {
+type OracleInbox = {
   /** unread messages about shown tasks, newest first */
   unread: Doc<'messages'>[]
   /** read messages about shown tasks, most recently read first */

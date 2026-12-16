@@ -16,6 +16,7 @@ import { makeFunctionReference } from 'convex/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { Doc } from '../../convex/_generated/dataModel'
 import { nameKey } from '../../convex/lib/nameKey'
+import { countingOrgOf } from '../../convex/model/teamCounts'
 import { as, NOW, newT, plantLogin, type T, uuid, wholeOf } from '../../convex/tests/helpers.setup'
 import { keyOrg } from '../../convex/tests/nameKeys.setup'
 import { plantNorthstar } from '../../convex/tests/northstar.setup'
@@ -107,22 +108,7 @@ async function recount(t: T, orgId: string) {
         .collect()
       let members = 0
       for (const row of rows) {
-        const profile = await ctx.db
-          .query('profiles')
-          .withIndex('by_uuid', (q) => q.eq('id', row.profile_id))
-          .unique()
-        const countedOrg =
-          profile !== null
-            ? profile.org_role === 'guest'
-              ? null
-              : profile.org_id
-            : ((
-                await ctx.db
-                  .query('profile_removals')
-                  .withIndex('by_profile', (q) => q.eq('profile_id', row.profile_id))
-                  .unique()
-              )?.counted_org_id ?? null)
-        if (countedOrg === team.org_id) members++
+        if ((await countingOrgOf(ctx, row.profile_id)) === team.org_id) members++
       }
       const existing = await ctx.db
         .query('team_counts')

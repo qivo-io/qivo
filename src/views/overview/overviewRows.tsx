@@ -401,9 +401,7 @@ export function ProjectsPanel({
         )}
         {answer.sort.by_name && (
           <p className="pov-note">
-            {answer.sort.missing === 'counting'
-              ? `Qivo is counting the tasks here, so the ${noun} are in name order.`
-              : `Qivo could not work out every ${DELAY_LABELS.late} and ${DELAY_LABELS.behind} count, so the ${noun} are in name order.`}
+            {`Qivo could not work out every ${DELAY_LABELS.late} and ${DELAY_LABELS.behind} count, so the ${noun} are in name order.`}
           </p>
         )}
         {answer.rows.length >= answer.most && answer.total > answer.rows.length && (

@@ -1204,7 +1204,7 @@ describe('the member counts', () => {
       )
     )?._id
     if (row === undefined) throw new Error('Hardware has no count row')
-    // a backfill counting the team
+    // a partial count cannot supply the team's total
     await fx.t.run((ctx) => ctx.db.patch(row, { through: 0 }))
     expect(await summary()).toBeNull()
     // a row of another organization, as only a delete by an earlier release leaves

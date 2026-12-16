@@ -3,7 +3,7 @@
  * the filter, the anonymization in the projection, kept distinct here.
  * Every read here walks one owner's open tasks through the owner reader
  * (lib/ownerLoads.ts), within bounds past which an owner's load is
- * unavailable: assigneeLoad, ownerLoads, the REST and MCP workload pages
+ * unavailable. This applies to ownerLoads, the REST and MCP workload pages
  * (workloadPage), the single-task delay and the REST and MCP list delays.
  * No read walks the organization's live tasks any more; the tests keep that
  * walk as their oracle (convex/tests/orgLoad.setup.ts orgLoadRows).
@@ -24,9 +24,7 @@
  *   guests/viewers get only visible-or-own rows — other people's hidden work
  *   does not arrive at all, not even anonymously.
  *
- * ownerLoads and the workload pages ONLY add `remaining_hours > 0` to their
- * load rows; assigneeLoad has NO remaining filter, so unestimated/zero-
- * remaining scheduled rows are included.
+ * Only tasks with positive remaining hours contribute load.
  *
  * Beside the fence, ownerLoads alone also answers each owner's paused
  * tasks in live projects the caller can see, whatever their remaining

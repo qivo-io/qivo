@@ -1236,9 +1236,8 @@ export async function mainSearchPage(
   /* Searches the names of the live projects of `seat`'s organization, a
    * seat searched whole, and adds those it sees. It first reads whether the
    * organization's archive states and reach rows are complete
-   * (model/projectNav.ts reachReady): the query filters by archive_state,
-   * which a project stored before it has none of until internal/navBackfill
-   * runs, and the check reads reach rows. Without them it asks no names
+   * (model/projectNav.ts reachReady). The query filters by archive_state
+   * and the check reads reach rows. Without them it asks no names
    * (`unready`), failing closed. Each candidate is matched first, so one
    * whose name lacks a term costs no check, then judged by
    * model/projectNav.ts projectSight. Everything it reads, the readiness

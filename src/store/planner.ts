@@ -222,7 +222,6 @@ import {
 import {
   baseOfKey,
   createOverviewReads,
-  type HealthTable,
   type NeedsAsk,
   type OverviewPage,
   type OverviewQuery,
@@ -434,7 +433,7 @@ type InboxItemFields = NonNullable<Extract<InboxItemAnswer, { state: 'ok' }>['it
     failure, which drops the answer, else `ok` with the answer and whether
     it is current, the running registry's latest on the socket's newest
     connection. A held answer that is not current stays shown. */
-export type InboxSummaryVM =
+type InboxSummaryVM =
   | { state: 'loading' | 'failed'; answer: null; current: false }
   | { state: 'ok'; answer: InboxSummaryAnswer; current: boolean }
 
@@ -448,7 +447,7 @@ export type InboxSummaryVM =
     while the page is hidden (watchWindowVisibility), so it is not current
     then, and the read on open sends nothing until the first answer after
     the page shows. */
-export type InboxItemVM = {
+type InboxItemVM = {
   task: string
   org: string
   state: 'loading' | 'ok' | 'building' | 'failed'
@@ -830,7 +829,7 @@ export type CommentsEarlier = 'none' | 'more' | 'loading' | 'failed'
     the latest time of a row kept above it and the earliest of a row kept
     below it, in ms, and the ids kept above it, by which the window splits
     the rows when a seeded thread's times run against its order. */
-export type ThreadGapSide = { end: number; below: number; above: ReadonlySet<string> }
+type ThreadGapSide = { end: number; below: number; above: ReadonlySet<string> }
 /** The watched thread's gaps (P.threadGap): the comments' and, while the
     history is held, the changes', each null without one. */
 type ThreadGap = { comments: ThreadGapSide | null; history: ThreadGapSide | null }
@@ -9107,7 +9106,7 @@ export type TaskFamily = {
   done: boolean
 }
 
-export type IssuePatch = Partial<{
+type IssuePatch = Partial<{
   title: string
   description: string | null
   status: Row<'issues'>['status']
@@ -10695,7 +10694,7 @@ type SearchPageAnswer =
     }
   | { state: 'refused'; code: 'bad_request' | 'rule'; message: string }
   | { state: 'failed' }
-export type ProjectPatch = Partial<{
+type ProjectPatch = Partial<{
   name: string
   lead: string | null
   description: string | null
@@ -10715,7 +10714,7 @@ export type OrgPatch = Partial<{
   maxAttachmentMb: number | string
   projectCreators: FunctionArgs<typeof api.orgs.update>['patch']['project_creators']
 }>
-export type TeamPatch = Partial<{
+type TeamPatch = Partial<{
   name: string
   trackDelayDefault: boolean
 }>
@@ -10774,11 +10773,11 @@ export type ProjectCreated = { id: string; org: string; num: number; key: string
 /** A team as a page that read it from the server showed it (teams.get), for
     a write the workspace may not hold the team for: its organization and
     the name the page showed, the write's `expected`. */
-export type TeamShown = { orgId: string; name: string }
+type TeamShown = { orgId: string; name: string }
 
 /** A member as a team's page showed them (teams.members): the team's
     organization and whether the page showed them leading the team. */
-export type MemberShown = { orgId: string; isLeader: boolean }
+type MemberShown = { orgId: string; isLeader: boolean }
 
 /** A label as Settings › Labels or the label picker showed it, from the
     server's answer, as the store holds no label: its organization, name
@@ -10789,7 +10788,7 @@ export type LabelShown = { orgId: string; name: string; color: string }
     project's organization, the level the grant held there (null for none)
     and, for a person's, the project's own lead (projects.lead_id, null for
     none), which the write decides and checks from. */
-export type GrantShown = ProjectShown & { level: GrantLevel | null; leadId: string | null }
+type GrantShown = ProjectShown & { level: GrantLevel | null; leadId: string | null }
 
 /** The send() options of settings field save `save`: its callbacks, and for
     a field that keeps its draft the notice that asks for Keep mine. */
@@ -10825,7 +10824,7 @@ export type IssueFilters = {
 }
 
 /* --- the public store --------------------------------------------------------- */
-export const PLANNER = {
+const PLANNER = {
   roadmapContext,
   /** The loader of description and comment images (lib/inlineImages.ts),
       one a store. */
@@ -12314,17 +12313,9 @@ export const PLANNER = {
       emit()
     }
   },
-  /** Registers the health table the Overview asks for, `table` (its column,
-      direction and search), or none with null, for the page `owner` names,
-      as P.watchOverview's: apart from the scope's reads, so a new sort,
-      search or Load more asks the health read alone. It reads only while
-      the Overview's reads ask (P.watchOverview). */
-  watchOverviewTable: (table: HealthTable | null, owner = 0) =>
-    overviewStep(() => overview.watchTable(table, owner)),
   /** Registers the kind of the Needs attention list a project or
       sub-project's Overview shows, `ask`, or none with null, for the page
-      `owner` names, as P.watchOverviewTable registers the health table: a
-      new kind starts again at the first rows. It reads only while the
+      `owner` names. A new kind starts again at the first rows. It reads only while the
       Overview's reads ask. */
   watchOverviewNeeds: (ask: NeedsAsk | null, owner = 0) =>
     overviewStep(() => overview.watchNeeds(ask, owner)),

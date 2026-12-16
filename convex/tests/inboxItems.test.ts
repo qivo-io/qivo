@@ -1,18 +1,10 @@
-/* Inbox items (schema.ts inbox_items and inbox_state, model/inboxItems.ts):
- * every message write keeps a built recipient's items equal to what their
- * messages make (itemOf), the build state decides which items are kept,
- * every teardown deletes them with the messages, and
- * internal/inboxItemsBackfill builds the items of messages stored before
- * them. Each case compares every stored item with a build from the
- * messages (drift), so a write that leaves one item wrong fails. */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import { byId } from '../lib/db'
 import type { MessageKind } from '../lib/enums'
 import { deleteOrgDeep } from '../model/cascade'
-import { REKEY } from '../model/inboxItems'
+import { itemEdits, REKEY } from '../model/inboxItems'
 import {
   INBOX_BATCH,
   INLINE_TRIMS,
@@ -123,6 +115,35 @@ describe('the item a message makes', () => {
       await ctx.db.patch(item._id, { unread_count: 2 })
     })
     expect(await drift(t)).toEqual([expect.stringMatching(/unread_count: 2, not 3$/)])
+  })
+
+  it('one ItemEdits shared by many messages reads each item once, in its one flush', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const [a, b] = await tasks(t, f)
+    await post(t, f, { to: f.user, task: a, minute: 0 })
+    await post(t, f, { to: f.user, task: b, minute: 0 })
+    const reads = await t.run(async (ctx) => {
+      const items = itemEdits(ctx)
+      for (let i = 1; i <= 3; i++)
+        for (const task of [a, b])
+          await postMessage(ctx, {
+            org_id: f.org.id,
+            recipient_id: f.user.id,
+            issue_id: task.id,
+            kind: 'comment',
+            body: `Shared ${i}`,
+            actor_id: f.admin.id,
+            now: at(i),
+            items,
+          })
+      const before = (await ctx.meta.getTransactionMetrics()).databaseQueries.used
+      await items.flush()
+      return (await ctx.meta.getTransactionMetrics()).databaseQueries.used - before
+    })
+    expect(reads).toBe(2)
+    expect(await itemOfPair(t, f.user.id, a.id)).toMatchObject({ unread_count: 4 })
+    expect(await drift(t)).toEqual([])
   })
 
   it('posts nothing to a hidden task and keeps no item for it', async () => {

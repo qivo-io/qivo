@@ -804,11 +804,8 @@ export async function plantProject(
   })
 }
 
-/* An issue row with its description row (model/descriptions.ts) and the
- * used_ids row of its id, as every task has once internal/descriptionsBackfill
- * and internal/usedIdsBackfill ran. Its task row holds no copy of the text;
- * copyTaskTexts gives it one. It is unscheduled and backlog-shaped unless
- * overridden. */
+/* An unscheduled backlog task with description and used_ids rows by default.
+ * The task row holds no copy of its text unless copyTaskTexts adds one. */
 export async function plantIssue(
   t: T,
   issue: { org_id: string; project_id: string } & Partial<WithoutSystemFields<Doc<'issues'>>>,
@@ -1428,7 +1425,7 @@ export function appLoadRows(snap: WholeTasks, gone: ReadonlySet<string> = new Se
 }
 
 /** One paused task the app marks in Team utilization, with its owner. */
-export type AppPausedRow = {
+type AppPausedRow = {
   owner_id: string
   issue_id: string
   project_id: string

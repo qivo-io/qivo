@@ -830,7 +830,7 @@ describe('archiveDoneIssues and organization deletion', () => {
   it('logs what a chain archived before the deletion began', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
-    await t.run(async (ctx) => {
+    const row = await t.run(async (ctx) => {
       await ctx.db.insert('org_removals', {
         org_id: f.org.id,
         reason: 'requested',
@@ -839,23 +839,29 @@ describe('archiveDoneIssues and organization deletion', () => {
         phase: 'profiles',
         created_at: NOW,
       })
+      return await ctx.db.insert('archive_rechecks', {
+        org_id: f.org.id,
+        project_id: f.sub.id,
+        handed_at: NOW,
+      })
     })
     const info = vi.spyOn(console, 'info').mockImplementation(() => {})
     try {
-      const now = new Date().toISOString()
       await t.mutation(internal.jobs.archiveProject, {
         project_id: f.sub.id,
         org_id: f.org.id,
-        now,
+        now: NOW,
         archived: 4,
+        rows: [row],
       })
       expect(info).toHaveBeenCalledWith('Auto-archive finished', {
         org_id: f.org.id,
         project_id: f.sub.id,
         archived: 4,
         flagged: 0,
-        now,
+        now: NOW,
       })
+      expect(await t.run((ctx) => ctx.db.get(row))).toBeNull()
     } finally {
       info.mockRestore()
     }

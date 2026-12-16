@@ -1,9 +1,7 @@
 /* One milestone a week for each top-level project (LIMITS.milestonesPerWeek,
  * model/milestones.ts): every writer refuses a second milestone in a week of
- * the organization's calendar, a change of the first day of the week is
- * refused when it would put two milestones of one project in one week, and
- * the read-only activation audit (internal/milestoneWeeks.ts) reports the
- * rows stored before the rule that break it.
+ * the organization's calendar. Changing the first day of the week must
+ * also preserve this rule.
  *
  * convex-test runs one transaction at a time, so these tests cannot show
  * two concurrent claims of one week conflicting. That rests on each write

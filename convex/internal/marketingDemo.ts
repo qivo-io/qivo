@@ -121,7 +121,7 @@ const LOGIN_TO_ADD =
 /** The humans of the dataset whose login `authIds`, a receipt's, does not
  * name: people the dataset gained after that demo was provisioned, for
  * whom the demo holds neither a login nor a seat. */
-const newcomersOf = (authIds: Record<string, string>): DemoPerson[] =>
+export const newcomersOf = (authIds: Record<string, string>): DemoPerson[] =>
   MARKETING_DEMO.people.filter((p) => p.kind === 'person' && authIds[p.key] === undefined)
 
 /** The receipt's demo, its organization and its profiles. Only
@@ -549,7 +549,7 @@ type ReservedCheck = 'held' | 'empty' | 'absent'
 /* The refusal of a seed check step whose task or project id the demo
  * itself still holds in used_ids after its wipe: a row the wipe kept,
  * because something outside the demo, such as a detach of archived
- * subtasks, still names it, or one a backfill wrote since. */
+ * subtasks, still names it, or one recorded since the wipe. */
 const takenByDemo = (what: string) =>
   conflict(
     `marketing demo: reserved ${what} id is still taken by this demo, kept by its wipe or recorded since; use reset once nothing else names it`,

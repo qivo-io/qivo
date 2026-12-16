@@ -50,16 +50,6 @@ export type TaskSections = {
   orgLoad: OrgLoadRow[]
 }
 
-/** No task sections, for a caller with no seat. */
-export const NO_TASKS: TaskSections = {
-  issues: [],
-  links: [],
-  issueLabels: [],
-  attachments: [],
-  issueSubs: [],
-  orgLoad: [],
-}
-
 /* Hidden load rows in one total order, as the part sorted them. */
 function byLoad(a: OrgLoadRow, b: OrgLoadRow): number {
   const keys = (r: OrgLoadRow) => [r.owner_id, r.start_week, r.end_week, r.remaining_set_at ?? '']

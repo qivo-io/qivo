@@ -192,10 +192,44 @@ describe('manual background library uploads', () => {
         caller.action(api.panoramaUploads.addFile, { ...INPUT, storage_id: sid }),
         'forbidden',
       )
+      await expectRefusal(
+        caller.query(api.panoramaCuration.libraryImage, { id: 'unknown' }),
+        'forbidden',
+      )
     }
     expect(await exists(t, sid)).toBe(true)
     expect(await images(t)).toEqual([])
     expect(await state(t)).toBeNull()
+  })
+
+  it('queries the current image without internal storage metadata and retains removed tombstone details', async () => {
+    const { t, op } = await setup()
+    expect(await op.query(api.panoramaCuration.libraryImage, { id: 'unknown' })).toBeNull()
+    const original = await upload(op, await store(t))
+    const pending = await op.query(api.panoramaCuration.libraryImage, { id: original.image.id })
+    expect(pending).toEqual(original.image)
+    for (const hidden of [
+      '_id',
+      '_creationTime',
+      'storage_id',
+      'source_metadata',
+      'download_url',
+      'reviewed_by',
+    ])
+      expect(pending).not.toHaveProperty(hidden)
+    await op.mutation(api.panoramaImages.approve, { id: original.image.id })
+    expect(
+      await op.query(api.panoramaCuration.libraryImage, { id: original.image.id }),
+    ).toMatchObject({ status: 'approved' })
+    await op.mutation(api.panoramaImages.remove, { id: original.image.id })
+    expect(
+      await op.query(api.panoramaCuration.libraryImage, { id: original.image.id }),
+    ).toMatchObject({
+      id: original.image.id,
+      title: 'Winter lake',
+      status: 'removed',
+      image_url: null,
+    })
   })
 
   it('prepares an upload without requiring a source URL, key or calendar date', async () => {

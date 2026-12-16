@@ -12,7 +12,7 @@
  * lib/liveTasks.ts countsAsSubtask's rule for an active task), whoever
  * reads it, as the app's P.isGroup decides, and a leaf's owner is
  * lib/review.ts taskOwnerId's. The readers give an archived sub-project no
- * figure (subProjectCounts). The group rule of an earlier release counted
+ * figure (familyCounts). The group rule of an earlier release counted
  * only an active subtask in a live project, so a row it wrote in an
  * archived sub-project can hold a group as a leaf until this release
  * reads the task's subtasks again: a restore's regroup, a move out of the

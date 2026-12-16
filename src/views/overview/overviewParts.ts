@@ -8,13 +8,7 @@
 
 import { useEffect, useState } from 'react'
 import { useViewVisibility } from '@/lib/viewVisibility'
-import type {
-  FigureView,
-  HealthTable,
-  NeedsAsk,
-  OverviewPage,
-  OverviewView,
-} from '@/store/overviewLists'
+import type { FigureView, NeedsAsk, OverviewPage, OverviewView } from '@/store/overviewLists'
 import type { Figure, Missing } from '../../../convex/lib/overview'
 import { type NewTaskInit, P, type ScopeInfo } from '../../store/planner'
 import { useViewsNews } from '../useViewsNews'
@@ -110,16 +104,8 @@ export type OverviewState =
 /* How many Overviews mounted, each one's read owner (P.watchOverview). */
 let overviewReaders = 0
 
-/** The Overview's reads for `info`, which the page registers with the store
-    while it and the tab show, with Try again: the summary, the health table
-    `table` (null for none), and on 'status' (a project or sub-project) the
-    kind of the Needs attention list `needs`, on 'mine' (My view) Your work,
-    each registered apart so a new sort, search, kind or Load more asks its
-    read alone; the store's answers for the arguments on screen. Renders
-    again on the store's `views` news. */
 export function useOverviewRead(
   info: ScopeInfo,
-  table: HealthTable | null,
   needs: NeedsAsk | null = null,
   page: OverviewPage = 'status',
 ) {
@@ -135,24 +121,7 @@ export function useOverviewRead(
     P.watchOverview(ask, owner, attempt, page)
     return () => P.watchOverview(null, owner, attempt, page)
   }, [ask, owner, attempt, page])
-  /* The table and the Needs attention list's kind, registered again after
-     each registration of the scope's reads. The store takes them only from
-     the page that owns the reads, and a page that mounts while hidden, or
-     on a day the store has not reached yet, owns them only once it asks for
-     a key. Unchanged ones ask nothing again, so a return keeps the rows
-     loaded. Their reads stop with the scope's. */
-  const sort = table?.sort
-  const dir = table?.dir
-  const search = table?.search
-  const openOnly = table?.openOnly === true
-  useEffect(() => {
-    P.watchOverviewTable(
-      sort === undefined || dir === undefined || search === undefined
-        ? null
-        : { sort, dir, search, ...(openOnly ? { openOnly } : {}) },
-      owner,
-    )
-  }, [sort, dir, search, openOnly, owner, ask])
+  // A page mounted while hidden only owns the reads once it asks for a key.
   const kind = needs?.kind
   useEffect(() => {
     P.watchOverviewNeeds(kind === undefined ? null : { kind }, owner)

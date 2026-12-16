@@ -16,7 +16,7 @@ import {
 const time = (date: string) => Date.parse(date)
 const GB = 1024 ** 3
 function report(changes: Partial<DemoMetricsReport> = {}): DemoMetricsReport {
-  const audience = { browsers: [], operatingSystems: [], countries: [] }
+  const audience = { browsers: [], operatingSystems: [] }
   return {
     version: 1,
     generatedAt: time('2026-09-15T12:00:00Z'),

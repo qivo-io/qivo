@@ -1,15 +1,13 @@
 /* Tests of the project navigation data: archive states and project_reach
  * rows (model/projectNav.ts), every writer that keeps them, the tree change
  * budget (LIMITS.projectTreeChange), Deleted items moves, restores and
- * purges, the teardowns, and the backfill (internal/navBackfill.ts).
+ * purges, and the teardowns.
  *
- * withOrg plants its rows without archive states or reach rows, as rows
- * stored before this release are, so most tests first bring it in line
- * with the backfill (ready). Every expectation of the rows goes through
- * tests/projectReach.setup.ts, which works the rows out from the sources
- * and from lib/access.ts projectLevel, not from model/projectNav.ts. Fake
- * timers keep every scheduled step from running until a test releases it
- * (trash.setup.ts installTrashTimers). */
+ * withOrg omits archive states and reach rows. Most tests use ready to
+ * add them. tests/projectReach.setup.ts computes the expected reach rows
+ * independently from grants, shares and leads, and checks them against
+ * lib/access.ts projectLevel. Fake timers hold each scheduled step until
+ * a test releases it (trash.setup.ts installTrashTimers). */
 /// <reference types="vite/client" />
 
 import { ConvexError, getDocumentSize } from 'convex/values'

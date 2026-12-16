@@ -572,10 +572,7 @@ describe('real limits', () => {
       readHealth(ctx, new Map([[c.me.org_id, c.me]]), {
         scope: { kind: 'mine' },
         ...WEEKS,
-        sort: 'late',
-        dir: 'desc',
         limit: 10,
-        open_only: true,
       }),
     )
     console.log(

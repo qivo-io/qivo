@@ -276,6 +276,10 @@ describe('preview identity, storage ownership and cleanup', () => {
       const previous = await file(t)
       await t.run((ctx) => ctx.db.patch(image.rowId, { preview_storage_id: previous }))
       expect(await t.query(internal.backgroundPreviews.source, jobArgs(image))).toBe(true)
+      expect(await t.mutation(internal.backgroundPreviews.backfill, { kind })).toEqual({
+        queued: 1,
+        isDone: true,
+      })
       expect(await exists(t, previous)).toBe(true)
       expect(await t.run((ctx) => ctx.db.get(image.rowId))).toMatchObject({
         preview_storage_id: previous,
@@ -298,6 +302,10 @@ describe('preview identity, storage ownership and cleanup', () => {
       expect(await fileState(t, previous)).toBe(kind === 'library' ? 'gone' : 'held')
       expect(await exists(t, next)).toBe(true)
       expect(await t.query(internal.backgroundPreviews.source, jobArgs(image))).toBe(false)
+      expect(await t.mutation(internal.backgroundPreviews.backfill, { kind })).toEqual({
+        queued: 0,
+        isDone: true,
+      })
       expect(await t.mutation(internal.backgroundPreviews.attach, args)).toBe(true)
 
       for (const version of [1, BACKGROUND_PREVIEW_VERSION]) {
@@ -385,6 +393,55 @@ describe('preview identity, storage ownership and cleanup', () => {
       })
       expect(await t.query(internal.backgroundPreviews.source, jobArgs(current))).toBe(true)
       expect(await t.query(internal.backgroundPreviews.source, jobArgs(future))).toBe(false)
+      expect(await t.mutation(internal.backgroundPreviews.backfill, { kind })).toEqual({
+        queued: 1,
+        isDone: true,
+      })
+      const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+      expect(jobs).toHaveLength(1)
+      expect(jobs[0].args).toEqual([jobArgs(current)])
     },
   )
+
+  it('backfills missing and outdated previews, skipping ready, future and removed images', async () => {
+    const t = newT()
+    const missing = await libraryImage(t)
+    const ready = await libraryImage(t)
+    const outdated = await libraryImage(t)
+    const future = await libraryImage(t)
+    const removed = await libraryImage(t)
+    await t.mutation(internal.backgroundPreviews.attach, {
+      ...jobArgs(ready),
+      preview_storage_id: await file(t),
+      preview_version: BACKGROUND_PREVIEW_VERSION,
+    })
+    const outdatedPreview = await file(t)
+    const futurePreview = await file(t)
+    await t.run(async (ctx) => {
+      await ctx.db.patch(removed.rowId, { status: 'removed' })
+      await ctx.db.patch(outdated.rowId, {
+        preview_storage_id: outdatedPreview,
+        preview_version: 1,
+      })
+      await ctx.db.patch(future.rowId, {
+        preview_storage_id: futurePreview,
+        preview_version: BACKGROUND_PREVIEW_VERSION + 1,
+      })
+    })
+    expect(await t.mutation(internal.backgroundPreviews.backfill, { kind: 'library' })).toEqual({
+      queued: 2,
+      isDone: true,
+    })
+    const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+    expect(jobs).toHaveLength(2)
+    expect(jobs.map((job) => job.args)).toEqual(
+      expect.arrayContaining([[jobArgs(missing)], [jobArgs(outdated)]]),
+    )
+    expect(await exists(t, outdatedPreview)).toBe(true)
+    expect(await t.query(internal.backgroundPreviews.source, jobArgs(future))).toBe(false)
+    expect(await t.mutation(internal.backgroundPreviews.backfill, { kind: 'custom' })).toEqual({
+      queued: 0,
+      isDone: true,
+    })
+  })
 })

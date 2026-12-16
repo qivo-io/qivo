@@ -16,9 +16,7 @@
  *      parts.
  *   4. Deleted items keep a count through a move and a restore, and a purge
  *      deletes it with the task.
- *   5. The backfill: a dry run writes nothing and reports, a run counts and
- *      goes on from its cursor, and a recount mends a count.
- *   6. Over HTTP: REST answers the cap 400, the rate 429 and the count 503,
+ *   5. Over HTTP: REST answers the cap 400, the rate 429 and the count 503,
  *      the last two with Retry-After. */
 /// <reference types="vite/client" />
 
@@ -444,7 +442,7 @@ describe('counting a task', () => {
     expect(await stateOf(fx.t, task.id)).toEqual({ count: 6, counting: false })
   })
 
-  it('refuses a post for now when the thread is too long to count in it, until the backfill counts it', async () => {
+  it('refuses a post on a long thread until the background count finishes', async () => {
     const fx = await setup()
     const task = await plantIssue(fx.t, { org_id: fx.org.id, project_id: fx.sub.id })
     await plantComments(fx, 20, { task, body: 'x'.repeat(1000) })
@@ -893,7 +891,6 @@ describe('over HTTP', () => {
       retry: '60',
       body: { error: "Qivo is still counting this task's comments. Try again in 60 seconds." },
     })
-    // the refusal started the count, which finishes without the backfill
     expect(await stateOf(fx.t, long.id)).toEqual({ count: 0, counting: true })
     await runSteps(fx.t)
     expect(await stateOf(fx.t, long.id)).toEqual({ count: 10, counting: false })

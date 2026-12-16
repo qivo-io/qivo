@@ -1958,8 +1958,8 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
 /** Outer guard: a stored text longer than the parse cap (lib/md.ts
     MAX_PARSE, TEXT_MAX) renders read-only, because the parser's literal
     fallback must never round-trip through a commit, which would escape all
-    of its Markdown. New writes cannot pass TEXT_MAX; a text saved before the
-    cap is shortened over REST or MCP (internal/overCapRows.ts reports it). */
+    of its Markdown. New writes cannot pass TEXT_MAX. Longer text saved
+    before the cap can be shortened over REST or MCP. */
 const DescEditor = forwardRef<DescEditorHandle, DescEditorProps>(function DescEditor(props, ref) {
   if (props.value.length > MAX_PARSE) {
     const onClose = props.comment?.onClose

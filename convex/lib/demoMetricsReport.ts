@@ -2,10 +2,6 @@
 type DemoAudience = {
   browsers: { name: string; count: number }[]
   operatingSystems: { name: string; count: number }[]
-  /** Always empty. Demos no longer record countries, but admin pages and
-   * report receivers from earlier releases still read this field, so it stays
-   * until no earlier release can be served or rolled back to. */
-  countries: { name: string; count: number }[]
 }
 
 export type DemoMetricsReport = {
@@ -45,8 +41,7 @@ const date = (value: unknown): value is string => {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
 }
 
-/** Reports from earlier demo releases also carry country totals. Projection
- * replaces them with an empty list, so both report shapes stay readable. */
+/** Keep country totals from older reports out of the cache and admin responses. */
 function parseAudience(value: unknown): DemoAudience {
   if (!object(value)) throw new Error('The demo service returned invalid visitor statistics.')
   const dimension = (rows: unknown) => {
@@ -70,7 +65,6 @@ function parseAudience(value: unknown): DemoAudience {
   return {
     browsers: dimension(value.browsers),
     operatingSystems: dimension(value.operatingSystems),
-    countries: [],
   }
 }
 

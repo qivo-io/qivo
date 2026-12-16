@@ -225,8 +225,7 @@ const isMonthKey = (key: string): boolean => MONTH_KEY.test(key)
  * total on the profile's shard (billing_month_totals). Either row is
  * inserted when missing. A paid, pending or older ISO-keyed bucket keeps its
  * total in billing_usage_totals, which recordApiCall counts itself; this
- * counts the write in that row's account_writes. Every write here thus moves
- * a count that only grows (bucketRevision). */
+ * counts the write in that row's account_writes. */
 export async function addRankedCalls(
   ctx: MutationCtx,
   orgId: string,
@@ -286,8 +285,7 @@ type UsageRowKey = Pick<
  * when `row` is null, ranks it and moves its aggregates by the difference
  * (addRankedCalls). The aggregates hold -neg_calls of each ranked row, so a
  * row stored before ranks existed adds all its calls the first time this
- * writes it, and the aggregates stay exact whichever writer gets there
- * first: a call, internal/usageRanksBackfill or the Northstar seed. */
+ * writes it, whether during a call or the Northstar seed. */
 export async function writeUsageRow(
   ctx: MutationCtx,
   row: Doc<'billing_usage'> | null,

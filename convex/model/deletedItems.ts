@@ -1507,8 +1507,7 @@ export const LEGACY_READ = { max: 100 }
  * document names `grantee`. Past LEGACY_READ.max such rows none of them
  * count, so the item shows to fewer people, never to more. A restore sets
  * their grantee before it checks the people its tasks keep (restoreRows,
- * keepsHolder), but checks the restorer before that, and
- * internal/storedGrantees backfill sets it on every item. */
+ * keepsHolder), but checks the restorer before that. */
 async function storedFor(s: Scope, table: GrantTable, grantee: string) {
   const named = await s.ctx.db
     .query('deleted_rows')

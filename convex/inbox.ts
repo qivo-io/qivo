@@ -45,9 +45,8 @@
  *   mention its read messages, one normally (model/inboxReads.ts
  *   unreadChange), and the unread ones up to the first mention in the
  *   description only when no change is unread and a mention is, at most
- *   1,000 of them (internal/inboxItemsBackfill.ts BUILD.pair_rows, the most
- *   messages the backfill builds an item of). An item with more unread
- *   messages, none of the first 1,000 a change, answers `unread_change`
+ *   1,000 of them (model/inboxReads.ts UNREAD_WALK.pair_rows). An item
+ *   with more unread messages and no change in the first 1,000 answers `unread_change`
  *   true, since the rest may tell of one. `unread_change` says whether an
  *   unread message tells of a change, a change or a mention in the
  *   description, the app's rule (src/lib/spine.ts UnreadStart). It reruns

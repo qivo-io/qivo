@@ -94,7 +94,6 @@ function audienceSummary(buckets: Doc<'demo_metrics_daily'>[], since: string) {
   return {
     browsers: audienceRows(browsers, 0, 'Unknown'),
     operatingSystems: audienceRows(operatingSystems, 0, 'Unknown'),
-    countries: [],
   }
 }
 

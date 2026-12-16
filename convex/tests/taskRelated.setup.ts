@@ -19,7 +19,7 @@ import { labelJson } from '../model/labels'
 import { linkKindFrom } from '../model/links'
 
 /** Every stored link of one task, whichever end it is. */
-export async function linksOf(ctx: QueryCtx, taskId: string): Promise<Doc<'issue_links'>[]> {
+async function linksOf(ctx: QueryCtx, taskId: string): Promise<Doc<'issue_links'>[]> {
   const asSource = await ctx.db
     .query('issue_links')
     .withIndex('by_source', (q) => q.eq('source_id', taskId))
@@ -35,7 +35,7 @@ export async function linksOf(ctx: QueryCtx, taskId: string): Promise<Doc<'issue
 
 /** The profiles of `issue`'s organization following it, by the name key's
  * bytes and then id, the order REST and MCP list them in. */
-export async function followersOf(
+async function followersOf(
   ctx: QueryCtx,
   issue: Pick<Doc<'issues'>, 'id' | 'org_id'>,
 ): Promise<Doc<'profiles'>[]> {
@@ -55,7 +55,7 @@ export async function followersOf(
 
 /** Every attachment of `issue` that counts toward its limit, oldest first
  * and then by id, with links minted for `reader`. */
-export async function taskAttachments(
+async function taskAttachments(
   ctx: QueryCtx,
   reader: Doc<'profiles'>,
   issue: Doc<'issues'>,
@@ -73,7 +73,7 @@ export async function taskAttachments(
 /** What wholeDetails answers for a cursor that is not null, since a sealed
  * cursor cannot be worked out without the read under test
  * (cursorsShown). */
-export const SOME_CURSOR = '(a cursor)'
+const SOME_CURSOR = '(a cursor)'
 
 /* `rows`' first page, and what its cursor is: null when it holds them all,
  * else SOME_CURSOR. */

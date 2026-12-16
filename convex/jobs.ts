@@ -185,9 +185,8 @@ const archiveProjectArgs = {
   next: v.optional(v.array(v.string())),
   // the archive_rechecks rows the hand phase handed with `project_id` and
   // then each of `next`, in that order, which the chain deletes once it is
-  // done with their project, if it still holds them (handed_at). Absent on
-  // a leg the release before queued.
-  rows: v.optional(vRechecks),
+  // done with their project, if it still holds them (handed_at).
+  rows: vRechecks,
 }
 
 const repairOrgArgs = {
@@ -335,8 +334,8 @@ async function dropRechecks(
  * row written for the project since stays for the next run. */
 async function nextProject(ctx: MutationCtx, a: ArchiveLeg): Promise<ArchiveLeg | null> {
   finishChain({ ...a, flagged: 0 })
-  const [row, ...rows] = a.rows ?? []
-  if (row !== undefined) await dropRechecks(ctx, [row], a.now)
+  const [row, ...rows] = a.rows
+  await dropRechecks(ctx, [row], a.now)
   const [project_id, ...next] = a.next ?? []
   if (project_id === undefined) return null
   return {
@@ -345,7 +344,7 @@ async function nextProject(ctx: MutationCtx, a: ArchiveLeg): Promise<ArchiveLeg 
     now: a.now,
     archived: 0,
     next,
-    ...(a.rows !== undefined ? { rows } : {}),
+    rows,
   }
 }
 
@@ -525,7 +524,7 @@ export const archiveDoneIssues = internalMutation({
  * that fails cannot drop these chains. */
 async function flaggedStep(ctx: MutationCtx, a: RunStep): Promise<void> {
   let repairs = a.repairs ?? 0
-  let after = a.phase === 'flagged' ? a.after : undefined
+  let after = a.after
   let bytes = 0
   for (let n = 0; n < ARCHIVE_LIMITS.orgs && bytes < ARCHIVE_LIMITS.bytes; n++) {
     const from = after
@@ -701,14 +700,13 @@ async function projectsStep(ctx: MutationCtx, a: RunStep): Promise<void> {
  * archive_runs to the run's threshold, and to its start as the last full
  * pass after a full one. Only that step moves it, so a run whose dispatcher
  * fails before it leaves the window where it was, and the next run reads it
- * again. A run the release before began (`resumed`) moves neither, and the
- * next run is full. */
+ * again. */
 async function handStep(ctx: MutationCtx, a: RunStep): Promise<void> {
   let projects = a.projects ?? 0
   let due = a.due && {
     org_id: a.due.org_id,
     projects: [...a.due.projects],
-    rows: [...(a.due.rows ?? [])],
+    rows: [...a.due.rows],
   }
   // starts one chain for the projects gathered, never an empty list
   const hand = async () => {
@@ -822,7 +820,7 @@ export const archiveProject = internalMutation({
   args: archiveProjectArgs,
   handler: async (ctx, a): Promise<null> => {
     const ends = await chainEnds(ctx, a.org_id)
-    if (ends !== null) await dropRechecks(ctx, a.rows ?? [], a.now)
+    if (ends !== null) await dropRechecks(ctx, a.rows, a.now)
     if (ends === 'gone') return null
     if (ends === 'deleting') return finishChain({ ...a, flagged: 0 })
     const next = await archiveLeg(ctx, a)
@@ -870,9 +868,7 @@ const WAKE_ROWS = ITEM_UNREAD_CAP + 1
 
 const sweepRunArgs = {
   // 'seed' is the full pass, which pages every profile, 'due' pages the
-  // message_sweeps rows that are due. Absent on the cron's call, which
-  // starts a run, and on a step queued by the release before, whose cursor
-  // paged the profiles. Such a step starts the run again with its `now`.
+  // message_sweeps rows that are due. Absent on the cron's call.
   phase: v.optional(v.union(v.literal('seed'), v.literal('due'))),
   cursor: v.optional(v.string()),
   now: v.optional(v.string()),
@@ -1018,7 +1014,7 @@ export const sweepReadMessages = internalMutation({
   handler: async (ctx, a): Promise<null> => {
     const now = a.now ?? new Date().toISOString()
     const phase = a.phase ?? ((await fullPassDue(ctx, now)) ? 'seed' : 'due')
-    const cursor = a.phase === undefined ? null : (a.cursor ?? null)
+    const cursor = a.cursor ?? null
     if (phase === 'seed') {
       const profiles = await ctx.db
         .query('profiles')
@@ -1046,7 +1042,7 @@ export const sweepReadMessages = internalMutation({
       .query('message_sweeps')
       .withIndex('by_due', (q) => q.lte('due_at', now))
       .paginate({ cursor, numItems: SWEEP_LIMITS.profiles })
-    let pages = a.phase === undefined ? 0 : (a.pages ?? 0)
+    let pages = a.pages ?? 0
     if (due.page.length > 0) {
       await ctx.scheduler.runAfter(0, sweepDueRef, {
         profiles: due.page.map((row) => row.profile_id),

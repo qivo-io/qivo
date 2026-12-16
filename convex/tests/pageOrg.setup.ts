@@ -58,7 +58,7 @@ async function readsSoFar(ctx: QueryCtx) {
 export const handlerOf = <Args, Out>(fn: unknown) =>
   (fn as { _handler: (ctx: QueryCtx, args: Args) => Promise<Out> })._handler
 
-export type RestArgs = {
+type RestArgs = {
   callerId: string
   access: 'read'
   today: string
@@ -71,7 +71,7 @@ export type RestArgs = {
   assignee?: string
   owner?: string
 }
-export type RestPage = { next_cursor: string | null; tasks: { id: string; delay: unknown }[] }
+type RestPage = { next_cursor: string | null; tasks: { id: string; delay: unknown }[] }
 
 /* One REST page read in a query of its own, with what it read before its rows (the
  * caller, the catalogue and the access rows) and in all. */

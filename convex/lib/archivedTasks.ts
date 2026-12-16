@@ -868,10 +868,8 @@ const shownIn = (levels: ProjectLevels, orgId: string) =>
 /* The live sub-projects of top-level project `top`, each added to `found`,
  * the distinct projects a scope has found so far, or null when `found`
  * passes `most` or reading them passes `room`. One already in `found` counts
- * once, and archived ones never count. A project stored before
- * archive_state existed has none until internal/navBackfill gives it one,
- * so those are read too and kept while live; every one read counts against
- * `room`. */
+ * once, and archived ones never count. Older rows may lack archive_state.
+ * Read them too and keep the live ones. Each read counts against `room`. */
 async function liveSubProjects(
   ctx: QueryCtx,
   top: Pick<Doc<'projects'>, 'id' | 'org_id'>,

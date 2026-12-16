@@ -1,8 +1,6 @@
 /* Label usage counts (schema.ts label_counts): every write keeps each
  * label's count equal to the active tasks that carry it
- * (model/labelCounts.ts), a label's count goes with the label, and the
- * backfill (internal/labelCountsBackfill.ts) counts an organization exactly
- * while writes go on between its steps. */
+ * (model/labelCounts.ts). Deleting a label deletes its count. */
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { api, internal } from '../_generated/api'
@@ -272,8 +270,6 @@ describe('label counts', () => {
     const { org, profiles } = await plantNorthstar(t)
     const counts = await expectCounted(t, org.id)
     expect(Object.values(counts).some((n) => n > 0)).toBe(true)
-    // small steps, with a label count step between two, as a backfill run
-    // meanwhile would take; the wipe deletes the Overview's rows too
     let done = false
     for (let n = 0; n < 300 && !done; n++) {
       done = await t.run((ctx) =>
@@ -325,7 +321,7 @@ describe('label counts', () => {
       profile_id: f.user.id,
     })
     await t.run(async (ctx) => {
-      // a backfill run that has just started
+      // a legacy run left at its starting point
       await ctx.db.insert('label_count_runs', {
         org_id,
         counting: false,

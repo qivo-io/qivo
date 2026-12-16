@@ -98,20 +98,11 @@ const remindAdminsRef = makeFunctionReference<
 >('billingSync:remindAdmins')
 const pumpRef = makeFunctionReference<'action', Record<string, never>, null>('billingSync:pump')
 
-/* A step reads only `period` and `run`. The other fields are what the
- * paged attachment scan of earlier releases carried: its phase, cursor,
- * page size and running total. A step such a release queued before the
- * deploy therefore passes this validator and takes the sample from the
- * totals, and startStorageSample still sends `bytes: 0`, so a step this
- * release queued that an earlier backend runs after a rollback passes that
- * backend's validator as a scan's first page. */
 const storageStepArgs = {
   period: v.id('billing_periods'),
   run: v.string(),
-  phase: v.optional(v.union(v.literal('own'), v.literal('unscoped'), v.literal('tasks'))),
-  cursor: v.optional(v.string()),
-  size: v.optional(v.number()),
-  bytes: v.number(),
+  // Both sides of a deployment must accept steps the other side queued.
+  bytes: v.literal(0),
 }
 type StorageStep = ObjectType<typeof storageStepArgs>
 const storageStepRef = makeFunctionReference<'mutation', StorageStep, null>(
@@ -138,10 +129,9 @@ export const STORAGE_STALL_MS = 15 * 60_000
 
 /** How many times a period's storage sample starts before apply stops
  * it. A sample that stalls this often has a step that keeps failing, or an
- * organization whose totals stay not complete, as while an operator's
- * recount runs, so apply stops it, logs an error and writes a
- * billing.storage_sample_failed audit row instead of starting it again at
- * once. */
+ * organization whose totals remain incomplete. Apply stops it, logs an
+ * error and writes a billing.storage_sample_failed audit row on the
+ * period's first stop. */
 export const STORAGE_ATTEMPTS = 5
 
 /** How long a stopped storage sample waits before apply starts it again on
@@ -672,10 +662,9 @@ async function startStorageSample(
 
 /* Starts a stalled sample again, or stops it once it has started
  * STORAGE_ATTEMPTS times. A sample stalls when its step failed or while it
- * waits for its organization's stored-byte totals, which a recount leaves
- * not complete until it ends. A stopped sample records no storage until
- * apply starts it again after STORAGE_RETRY_MS (retryStoppedSample), so a
- * period whose sample never finishes charges none, and never 0. Each stop
+ * waits for its organization's stored-byte totals. Apply retries a stopped
+ * sample after STORAGE_RETRY_MS (retryStoppedSample). A sample that never
+ * finishes leaves the storage figure unset and charges nothing. Each stop
  * logs an error, and the period's first stop also writes an audit row, so
  * a step that keeps failing through the retries does not fill the audit
  * log. They tell an operator, who can start it again at once with
@@ -730,9 +719,8 @@ async function retryStoppedSample(ctx: MutationCtx, period: Doc<'billing_periods
  * (billing.storage_sample_failed, whose detail names the period) or while it
  * runs, with its starts counted from one, and writes a
  * billing.storage_sample_restarted audit row. An operator runs it once the
- * failing step is fixed, or once a recount of the organization's stored-byte
- * totals (internal/storageTotalsBackfill) has ended, rather than wait for
- * apply's next retry:
+ * failing step is fixed or the organization's stored-byte totals are
+ * complete, without waiting for apply's next retry:
  *   "${QIVO_INTERNAL_DIR:-$HOME/projects/qivo-internal}/scripts/with-deployment" \
  *     TARGET npx convex run billingSync:restartStorage '{"period":"…"}'
  * A period whose sample finished is left alone. The storage charge a
@@ -785,9 +773,8 @@ export const restartStorage = internalMutation({
  * complimentary grant, it also adds the storage charge, which is collected
  * with the period's metered usage on its closing invoice and never recurs.
  *
- * While the totals are not complete, as while an operator's recount runs,
- * the step logs a warning and writes nothing, never 0, and the sample
- * waits. Apply starts it again STORAGE_STALL_MS after its start, stops it
+ * While the totals are incomplete, the step logs a warning and leaves the
+ * storage figure unset. Apply retries the sample after STORAGE_STALL_MS, stops it
  * after STORAGE_ATTEMPTS starts and retries it STORAGE_RETRY_MS later, and
  * a sample started again measures the totals when it runs, so it also
  * counts the files stored while it waited. Billing names its date when

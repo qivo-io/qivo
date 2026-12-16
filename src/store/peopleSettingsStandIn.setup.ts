@@ -84,7 +84,7 @@ export type PeopleSettingsExtra = {
 }
 
 /** The reads the stand-in answers, by their function names. */
-export const PEOPLE_SETTINGS_READS = [
+const PEOPLE_SETTINGS_READS = [
   'people:settingsPage',
   'people:get',
   'people:byIds',
