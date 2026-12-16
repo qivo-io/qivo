@@ -910,7 +910,7 @@ export const recipes: Recipe[] = [
   },
   {
     mutation: 'files:avatarUploadUrl',
-    mutator: 'setAvatar',
+    mutator: 'uploadAvatar',
     what: 'a portrait upload address',
     pause: 'P',
     act: (P) => P.setAvatar(PAT, file('pat.png', 'image/png'), null),
@@ -1289,6 +1289,13 @@ export const recipes: Recipe[] = [
     what: 'a renamed personal agent',
     pause: 'P',
     act: (P) => P.renamePersonalAgent('agent-1', 'Atlas').catch(() => {}),
+  },
+  {
+    mutation: 'files:setAgentPicture',
+    mutator: 'setAgentPicture',
+    what: 'a personal agent picture',
+    pause: 'P',
+    act: (P) => P.setAgentPicture({ id: 'agent-1', avatar: null, portrait: null }, 4),
   },
   {
     mutation: 'personalAgents:retire',

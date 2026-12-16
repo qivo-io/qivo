@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { plannerFixture } from '../../store/plannerFixture.setup'
+
+const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
+vi.mock('../../lib/convex', async () => ({
+  convex: network,
+  live: (await import('../../store/guard/liveDouble.setup')).liveOver(network),
+}))
+vi.mock('../../lib/auth', () => ({
+  armConvexAuth: async () => true,
+  authClient: { getSession: async () => ({ data: { session: {}, user: { id: 'test-account' } } }) },
+  signOut: vi.fn(),
+}))
+
+const agent = { id: 'atlas', label: 'Atlas', avatar: null, portrait: 2 }
+const reload = vi.fn(async () => {})
+let root: Root
+let org: string
+
+beforeEach(async () => {
+  vi.resetModules()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }))
+  const snap = plannerFixture()
+  org = snap.orgs[0].id
+  network.onUpdate.mockImplementation((_ref, _args, next) => {
+    next(structuredClone(snap))
+    return () => {}
+  })
+  network.mutation.mockResolvedValue(null)
+  await (await import('../../store/planner')).initStore()
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+  vi.resetAllMocks()
+})
+
+async function show(readOnly = false, picture = agent, fallback?: () => HTMLElement | null) {
+  const { AgentPicture } = await import('./AgentPicture')
+  await act(async () => {
+    root.render(
+      <TooltipProvider>
+        <AgentPicture agent={picture} readOnly={readOnly} reload={reload} fallback={fallback} />
+      </TooltipProvider>,
+    )
+  })
+}
+
+const trigger = 'Change Atlas’s picture'
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+const preview = () => dialog()?.querySelector('img')?.getAttribute('src')
+const writes = () =>
+  network.mutation.mock.calls
+    .map(([ref, args]) => [getFunctionName(ref), args] as const)
+    .filter(([name]) => name.startsWith('files:'))
+function button(name: string) {
+  const found = [...document.querySelectorAll('button')].find(
+    (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name,
+  )
+  if (!found) throw new Error(`Missing button ${name}`)
+  return found
+}
+const press = async (name: string) => act(async () => button(name).click())
+
+it('previews all 20 choices, guards a pending save and keeps a refused choice for retry', async () => {
+  await show()
+  await press(trigger)
+  expect(dialog()?.querySelectorAll('button[aria-label^="Choose "]')).toHaveLength(20)
+  expect(button('Choose Blossom').getAttribute('aria-pressed')).toBe('true')
+  expect(button('Save').disabled).toBe(true)
+  await press('Choose Baron')
+  expect(preview()).toBe('/agent-portraits/20.webp')
+  expect(button(trigger).querySelector('img')?.getAttribute('src')).toBe('/agent-portraits/02.webp')
+  expect(writes()).toEqual([])
+
+  let refuse!: (reason: Error) => void
+  network.mutation.mockReturnValueOnce(
+    new Promise((_resolve, reject) => {
+      refuse = reject
+    }),
+  )
+  await act(async () => button('Save').focus())
+  await press('Save')
+  expect(dialog()?.contains(document.activeElement)).toBe(true)
+  expect(document.activeElement?.matches(':disabled')).toBe(false)
+  const change = [
+    'files:setAgentPicture',
+    { org_id: org, agent_id: 'atlas', expected: 2, picture: 20 },
+  ]
+  expect(writes()).toEqual([change])
+  await press('Cancel')
+  await press('Choose Gizmo')
+  expect(preview()).toBe('/agent-portraits/20.webp')
+  await act(async () => refuse(new ConvexError({ code: 'rule', message: 'try again.' })))
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe('Try again.')
+  expect(button('Choose Baron').getAttribute('aria-pressed')).toBe('true')
+  expect(reload).not.toHaveBeenCalled()
+  await press('Save')
+  expect(writes()).toEqual([change, change])
+  expect(reload).toHaveBeenCalledOnce()
+  expect(dialog()).toBeNull()
+  await act(async () => {
+    await vi.waitFor(() => expect(document.activeElement).toBe(button(trigger)))
+  })
+})
+
+it('focuses Retry if reloading after a save replaces the agent list with an error', async () => {
+  const retry = document.createElement('button')
+  retry.textContent = 'Retry'
+  reload.mockImplementationOnce(async () => {
+    root.render(null)
+    document.body.append(retry)
+  })
+  await show(false, agent, () => retry)
+  await press(trigger)
+  await press('Choose Orbit')
+  await press('Save')
+  await act(async () => {
+    await vi.waitFor(() => expect(document.activeElement).toBe(retry))
+  })
+})
+
+it('discards a cancelled choice and resets a previous upload to the default on save', async () => {
+  await show(false, { ...agent, avatar: 'previous-image', portrait: null })
+  await press(trigger)
+  await press('Choose Orbit')
+  await press('Cancel')
+  await press(trigger)
+  expect(dialog()?.querySelector('[aria-pressed="true"]')).toBeNull()
+  expect(button('Save').disabled).toBe(true)
+  await press('Use default')
+  expect(dialog()?.querySelector('[aria-pressed="true"] img')?.getAttribute('src')).toBe(preview())
+  await press('Save')
+  expect(writes()).toEqual([
+    [
+      'files:setAgentPicture',
+      { org_id: org, agent_id: 'atlas', expected: 'previous-image', picture: null },
+    ],
+  ])
+})
+
+it('blocks unsupported files and only uploads the previewed picture on save', async () => {
+  const create = vi.fn(() => 'blob:preview')
+  const revoke = vi.fn()
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = create
+      static override revokeObjectURL = revoke
+    },
+  )
+  const upload = vi.fn(async () => Response.json({ storageId: 'new-image' }))
+  vi.stubGlobal('fetch', upload)
+  await show()
+  await press(trigger)
+  const input = dialog()!.querySelector<HTMLInputElement>('input[type="file"]')!
+  const pick = async (file: File) => {
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+    await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+  }
+  await pick(new File(['hello'], 'notes.txt', { type: 'text/plain' }))
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('PNG, JPEG, WebP or GIF')
+  expect(button('Save').disabled).toBe(true)
+  const file = new File(['picture'], 'atlas.png', { type: 'image/png' })
+  await pick(file)
+  expect(create).toHaveBeenCalledWith(file)
+  expect(preview()).toBe('blob:preview')
+  expect(dialog()?.querySelector('[aria-pressed="true"]')).toBeNull()
+  expect(upload).not.toHaveBeenCalled()
+  await act(async () => dialog()?.querySelector('img')?.dispatchEvent(new Event('load')))
+  network.mutation.mockResolvedValueOnce('https://files.test/upload')
+  await press('Save')
+  expect(upload).toHaveBeenCalledWith(
+    'https://files.test/upload',
+    expect.objectContaining({ method: 'POST', body: file }),
+  )
+  expect(writes()).toEqual([
+    ['files:avatarUploadUrl', { profile_id: 'atlas', agent_org_id: org, size: file.size }],
+    [
+      'files:setAgentPicture',
+      { org_id: org, agent_id: 'atlas', expected: 2, picture: 'new-image' },
+    ],
+  ])
+  expect(revoke).toHaveBeenCalledWith('blob:preview')
+})
+
+it('prevents opening or saving while read-only, including an access change mid-edit', async () => {
+  await show(true)
+  await press(trigger)
+  expect(dialog()).toBeNull()
+  await show()
+  await press(trigger)
+  await press('Choose Orbit')
+  await show(true)
+  await press('Save')
+  expect(writes()).toEqual([])
+  expect(dialog()?.textContent).toContain('Editing is paused')
+  await show()
+  await press('Save')
+  expect(writes()).toEqual([
+    ['files:setAgentPicture', { org_id: org, agent_id: 'atlas', expected: 2, picture: 3 }],
+  ])
+})

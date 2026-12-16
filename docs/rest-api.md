@@ -71,10 +71,13 @@ Every route under [Endpoints](#endpoints) takes either credential:
 
 Each active Standard user or Org admin can have up to three active
 [personal agents](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
-in their organization. Only the owner can create their keys under
-**Settings → Account → MCP access → Personal agents**. The same
-key works with MCP. Requests and task event deliveries require an active,
-eligible owner who can sign in. Retiring the agent revokes all its keys
+in their organization. Only the owner can create a personal agent's keys.
+Under **Settings → Account → MCP access → Personal agents**,
+select the agent's name and choose **New key** under **Manual keys**.
+Each agent can have up to 50 active keys. The same key works with MCP.
+Adding or revoking a key leaves other keys and OAuth connections intact.
+Requests and task event deliveries require an active, eligible owner
+who can sign in. Retiring the agent revokes all its keys
 and permanently stops its app connections, renewals and event deliveries.
 
 With [MCP over OAuth](mcp.md#access-model-the-credential-is-a-user), the
@@ -3190,7 +3193,7 @@ at https://qivo.io/app.
   **Can create projects**, making a user Inactive and removing a user.
   Plannable weekly hours are the exception (`PATCH /v1/users/{id}`,
   `update_user`).
-- Creating, renaming or retiring personal agents.
+- Creating, renaming or retiring personal agents or changing their pictures.
 - Creating, revoking or deleting agent keys, and revoking credentials on
   **API access**.
 - A person's own name, picture, appearance, inbox retention and other

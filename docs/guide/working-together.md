@@ -37,8 +37,11 @@ the inviter enters.
 An organization admin can rename people and organization agents in
 **Organization → Users**. This changes only that organization's copy.
 Changing your own name again updates all your existing copies.
-You rename your [personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
-in **Settings → Account → MCP access**.
+
+To [manage a personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#manage-a-personal-agent),
+open **Settings → Account → MCP access → Personal agents**.
+Select the agent's name to rename it. Select its picture to choose a
+robot or upload an image.
 
 Your profile picture is a picture you upload, or your initials when there
 is none. Click **Picture** under **Settings → Account → Profile**,

@@ -238,7 +238,7 @@ comments:countThread mutation public {"type":"object","value":{"issue_id":{"fiel
 comments:create mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"issue_id":{"fieldType":{"type":"string"},"optional":false},"body":{"fieldType":{"type":"string"},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 comments:remove mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"expected":{"fieldType":{"type":"object","value":{"body":{"fieldType":{"type":"string"},"optional":false}}},"optional":true},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 comments:update mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"body":{"fieldType":{"type":"string"},"optional":false},"expected":{"fieldType":{"type":"object","value":{"body":{"fieldType":{"type":"string"},"optional":false}}},"optional":true},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
-connectedApps:list query public {"type":"object","value":{"search":{"fieldType":{"type":"string"},"optional":true},"cursor":{"fieldType":{"type":"string"},"optional":true}}}
+connectedApps:list query public {"type":"object","value":{"search":{"fieldType":{"type":"string"},"optional":true},"cursor":{"fieldType":{"type":"string"},"optional":true},"agentId":{"fieldType":{"type":"string"},"optional":true},"excludeAgentIds":{"fieldType":{"type":"array","value":{"type":"string"}},"optional":true}}}
 deletedItems:detachArchived mutation internal {"type":"object","value":{"job_id":{"fieldType":{"type":"id","tableName":"archived_detaches"},"optional":false}}}
 deletedItems:expire mutation internal {"type":"object","value":{"cursor":{"fieldType":{"type":"string"},"optional":true},"now":{"fieldType":{"type":"number"},"optional":true}}}
 deletedItems:item query public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false}}}
@@ -266,7 +266,7 @@ demoUploads:finish mutation internal {"type":"object","value":{"id":{"fieldType"
 demoUploads:sweep mutation internal {"type":"object","value":{"after":{"fieldType":{"type":"number"},"optional":true}}}
 demoVisitor:record mutation internal {"type":"object","value":{"auth_user_id":{"fieldType":{"type":"string"},"optional":false},"browser":{"fieldType":{"type":"string"},"optional":false},"os":{"fieldType":{"type":"string"},"optional":false}}}
 files:attach mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"issue_id":{"fieldType":{"type":"string"},"optional":false},"storage_id":{"fieldType":{"type":"id","tableName":"_storage"},"optional":false},"name":{"fieldType":{"type":"string"},"optional":false},"mime":{"fieldType":{"type":"string"},"optional":true},"inline":{"fieldType":{"type":"boolean"},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
-files:avatarUploadUrl mutation public {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false},"size":{"fieldType":{"type":"number"},"optional":false}}}
+files:avatarUploadUrl mutation public {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false},"size":{"fieldType":{"type":"number"},"optional":false},"agent_org_id":{"fieldType":{"type":"string"},"optional":true}}}
 files:cancelAttachmentUpload mutation public {"type":"object","value":{"issue_id":{"fieldType":{"type":"string"},"optional":false},"id":{"fieldType":{"type":"string"},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 files:cancelDemoUpload mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false}}}
 files:clearAvatar mutation public {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false},"expected":{"fieldType":{"type":"object","value":{"avatar_storage_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}},"optional":true}}}
@@ -280,6 +280,7 @@ files:reapOrphans mutation internal {"type":"object","value":{"phase":{"fieldTyp
 files:reapUploadTickets mutation internal {"type":"object","value":{"now":{"fieldType":{"type":"number"},"optional":true},"counts":{"fieldType":{"type":"object","value":{"tickets":{"fieldType":{"type":"number"},"optional":false},"erased":{"fieldType":{"type":"number"},"optional":false},"held":{"fieldType":{"type":"number"},"optional":false}}},"optional":true}}}
 files:removeAttachment mutation public {"type":"object","value":{"id":{"fieldType":{"type":"string"},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 files:restoreWitness mutation internal {"type":"object","value":{}}
+files:setAgentPicture mutation public {"type":"object","value":{"agent_id":{"fieldType":{"type":"string"},"optional":false},"picture":{"fieldType":{"type":"union","value":[{"type":"id","tableName":"_storage"},{"type":"number"},{"type":"null"}]},"optional":false},"expected":{"fieldType":{"type":"union","value":[{"type":"id","tableName":"_storage"},{"type":"number"},{"type":"null"}]},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 files:setAvatar mutation public {"type":"object","value":{"profile_id":{"fieldType":{"type":"string"},"optional":false},"storage_id":{"fieldType":{"type":"id","tableName":"_storage"},"optional":false},"expected":{"fieldType":{"type":"object","value":{"avatar_storage_id":{"fieldType":{"type":"union","value":[{"type":"string"},{"type":"null"}]},"optional":false}}},"optional":true}}}
 files:uploadUrl mutation public {"type":"object","value":{"issue_id":{"fieldType":{"type":"string"},"optional":false},"size":{"fieldType":{"type":"number"},"optional":false},"name":{"fieldType":{"type":"string"},"optional":false},"org_id":{"fieldType":{"type":"string"},"optional":false}}}
 identity:claimMySeats mutation public {"type":"object","value":{}}
@@ -943,6 +944,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
     cancelDemoUpload: 'authedMutation',
     attach: 'orgMutation',
     removeAttachment: 'orgMutation',
+    setAgentPicture: 'orgMutation',
     setAvatar: 'authedMutation',
     clearAvatar: 'authedMutation',
     mintUrls: 'orgQuery',
@@ -1297,7 +1299,7 @@ const PUBLIC: Record<string, Record<string, Wrapper>> = {
 }
 
 /* Public entries are counted from the pinned manifest below. */
-const PUBLIC_COUNT = 260
+const PUBLIC_COUNT = 261
 
 describe('the public surface', () => {
   const publicRows = rows.filter((r) => r.vis === 'public')

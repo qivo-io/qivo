@@ -10,6 +10,7 @@ import { issueKey } from '../../convex/lib/taskRefs'
 import type { PersonFaceRow } from '../../convex/model/peopleSettings'
 import type { NavByIdRow } from '../../convex/model/projectNavReads'
 import type { PersonRow } from '../../convex/model/projectSettings'
+import { agentPortraitUrl } from '../lib/agentPortraits'
 import {
   DEFAULT_DATE_FORMAT,
   DEFAULT_WEEK_ONE_RULE,
@@ -164,9 +165,6 @@ export const personOfUser = (u: UserVM): PersonOk => ({
   plannableHours: u.plannableHours,
 })
 
-/** A people.byIds row of organization `org` as a person view, its picture
-    `pictureUrl` (the picture source's URL, null while it loads) for an
-    upload, or the demo's sample portrait. */
 export const personOfFace = (
   org: string,
   face: PersonFaceRow,
@@ -178,7 +176,11 @@ export const personOfFace = (
   name: face.name,
   initials: face.initials,
   color: face.color,
-  picture: face.avatar ? pictureUrl : sampleAvatarUrl(face.sample_avatar ?? undefined),
+  picture: face.avatar
+    ? pictureUrl
+    : face.personal_owner_id
+      ? agentPortraitUrl(face.id, face.portrait)
+      : sampleAvatarUrl(face.sample_avatar ?? undefined),
   avatar: face.avatar,
   sample: !face.avatar && !!face.sample_avatar,
   kind: face.kind,

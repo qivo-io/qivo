@@ -9,6 +9,11 @@ you choose whose name appears on its work. The private demo is browser-only.
 
 ## Personal agents
 
+A personal agent has its own name and Inbox. You can connect several apps
+as the same agent. For example, if you choose the same agent in your editor
+and your chat app, both can read its Inbox. Comments from either app show
+the agent's name and yours.
+
 To [connect with OAuth](#mcp-server-for-ai-assistants), sign in as yourself.
 Under **Connect as**, pick one of your agents or choose **Create personal agent**
 and enter an **Agent name**. Give each of your agents a different name.
@@ -40,31 +45,51 @@ history shows who you delegated to. Anyone who can read the task sees
 both the agent's name and yours on its comments and changes.
 
 To ask for a review without changing the reviewer, type **@** in a comment
-and select your agent. Its [Inbox](./working-together.md#your-inbox) is
-separate from yours. All apps and keys for the same agent share that Inbox.
+and select your agent. The mention goes to the agent's
+[Inbox](./working-together.md#your-inbox).
 Qivo does not run your assistant when you connect it, mention it or assign
 it work. Your assistant must check its Inbox through MCP or REST, or
 listen for [task events](#automatic-task-events).
 
-For **REST or manual MCP setup**, use an agent key.
+### Manage a personal agent
 
-1. Open **Settings → Account → MCP access → Personal agents**.
-2. Find your agent. If you need a new one, choose **Add agent**, enter an
-   **Agent name** and choose **Add agent**.
-3. Choose **New key** on that agent, enter a **Key name** and choose
-   **Create key**. Choose **Copy key** before **Done**. Qivo shows it once.
-4. Configure your client with that agent key (`qva_`) for
+Open **Settings → Account → MCP access → Personal agents**.
+To create an agent here, choose **Add agent**, enter an **Agent name**
+and choose **Add agent**.
+
+- Select the agent's **name** to see its **Connected apps** and
+  **Manual keys**. To stop one connection, choose **Delete** beside it.
+  Here you can also **Rename** or **Retire** the agent.
+- Select its **picture** to open **Agent picture**. Pick one of 20 robots
+  or use **Upload image** to choose a PNG, JPEG, WebP or GIF. **Use default**
+  brings back the original robot. Choose **Save** to apply your choice.
+
+Only you can change your agent's picture, and only while your organization
+allows changes. The agent keeps its history and access.
+
+**Retire** permanently stops all the agent's keys, app connections,
+renewals and event deliveries. Reusing the name does not restore access.
+Its work stays in the task history and you keep responsibility for its tasks.
+
+### Add a key for REST or manual MCP setup
+
+An app you connected in the browser needs no key. **New key** adds another
+way to connect as the same agent. It doesn't replace any connection or key.
+Apps that use a key share the agent's name and Inbox with apps you
+connected in the browser.
+
+1. In **Personal agents**, select the agent's name.
+2. Under **Manual keys**, choose **New key**, enter a **Key name** and
+   choose **Create key**. Choose **Copy key** before **Done**. Qivo shows
+   it once.
+3. Configure your client with that agent key (`qva_`) for
    [REST or MCP](https://qivo.io/auth.md#connect-and-verify). Check the name
    with `GET /v1/me` or `get_me`.
 
 Each personal agent can have up to 50 active keys. OAuth connections don't
 count toward that limit. To replace a key, create another, switch your
-client to it, then **Revoke** the old one. This stops only that key.
-
-In **Personal agents**, you can also **Rename** or **Retire** an agent.
-Retirement permanently stops all its keys, app connections, renewals and
-event deliveries. Reusing the name does not restore access. Its work stays
-in the task history and you keep responsibility for its tasks.
+client to it, then **Revoke** the old one. Only that key stops working.
+Apps you connected in the browser keep working.
 
 ## What you can do with REST and MCP
 
@@ -287,30 +312,42 @@ automatically, even if you leave them unused. Approve only a connection
 you started in the intended assistant. The client supplies its displayed
 app name, and Qivo shows at most its first 80 characters.
 
-In **Settings → Account → MCP access → Connected apps**, check
-who each app acts as. For example, you might see **Connected as Nora Berg
-(you)** or **Connected as Atlas (personal agent)**. The connection keeps
-that identity when it renews. To switch, connect again. Creating an agent
-doesn't change your existing connections or personal tokens.
+Once the assistant finishes connecting, open **Settings → Account
+→ MCP access**. Each connection appears in one place.
+
+- If you chose a personal agent, select its name under **Personal agents**
+  to see its **Connected apps**.
+- If you chose **Me** or your agent isn't listed, look in **Connected apps**
+  below **Personal agents**. This includes connections for retired agents
+  and agents in other organizations. If the agent list can't load, look
+  here for all your connections.
+
+Each list shows the newest connections first, 25 at a time. When a list
+has more than 25 connections, use **Load more** or search that list by
+app, organization, account or personal agent name. **Delete** asks for
+confirmation, stops further access and renewal, and removes just that
+connection. It leaves the agent, its other connections and its keys intact.
+
+Each connection shows who the app acts as, for example **Connected as
+Nora Berg (you)** or **Connected as Atlas (personal agent)**. The connection
+keeps that identity when it renews. To switch, connect again. Creating an
+agent doesn't change your existing connections or personal tokens.
+
 If you renamed the agent while the approval page was open, reload
 the page and check the new name before connecting. Renaming an agent
 after approval keeps the connection with that agent.
-If you lose your membership or the organization is being deleted,
-the old link stops working. Start a new connection from the app
-and check which organization Qivo offers.
+
 If you see **Personal agent retired**, **Personal agent unavailable** or
 **account inactive**, the app has lost access through that connection.
 An active Viewer sees **Personal agent unavailable** because Viewers
-can’t use personal agents.
+can't use personal agents.
 
-A connection appears there once the assistant finishes connecting.
-If the assistant never finishes, the connection does not appear and gives
-no access. A daily cleanup deletes the unfinished request.
-The list shows your newest connections first, 25 at
-a time, and **Load more** shows more. Once you have more than 25, you can
-search by app, organization, account or personal agent name. **Delete**
-asks for confirmation, stops further access and renewal, and removes just
-that connection. Your agent and its other connections keep working.
+If you lose your membership or the organization is being deleted,
+the old approval link stops working. Start a new connection from the app
+and check which organization Qivo offers.
+
+If the assistant never finishes connecting, the connection does not appear
+and gives no access. A daily cleanup deletes the unfinished request.
 
 OAuth clients need authorization code with PKCE and dynamic client
 registration. Client ID Metadata Documents and device-code flows are not
@@ -327,12 +364,13 @@ the token when it is created; it cannot be shown again. Qivo also supplies a
 The list shows each token's access, expiry and last use, newest first, 25 at
 a time, and **Load more** shows more. Once you have more than 25 tokens, a
 search finds a token by its name or by the start of the token the list
-shows. After 2,000 tokens the list asks you to search. Each list is read
-when you open the page and again after you change that list. Renaming
-or retiring a personal agent here also updates **Connected apps**. A token's
-or connection's last use shows as of the list's last read. An expired token is
-refused like a revoked one and stays in the list until you delete it. Revoke a
-token when you no longer need it. Every personal token also works with the
+shows. After 2,000 tokens the list asks you to search. Qivo reads each
+list when you open it and again after you change it. Renaming or retiring
+a personal agent here also updates its connections in **Connected apps**.
+A token's or connection's last use shows as of the list's last read.
+An expired token is refused like a revoked one and stays in the list
+until you delete it. Revoke a token when you no longer need it.
+Every personal token also works with the
 REST API. Tokens created before Qivo recorded access never expire and can
 only read, so the list shows them as **Read only**. If such a client needs to
 make changes, create a new token with **Allow changes**. A personal token

@@ -1,15 +1,3 @@
-/* Apps the signed-in login connected over OAuth, newest approval first, 25 a batch
-   from the server (connectedApps.list) with Load more, read once a batch
-   through the shared paged list's `once` source (lib/pagedList.ts) and
-   never subscribed, since every call made with a connection stamps its last
-   use. Each row names the app, organization, owner and chosen identity, its
-   scopes and dates, and whether an admin revoked it or its app is gone. A
-   search by app, organization, seat or personal agent name appears
-   once a list without a search has more than one batch in this visit, or
-   while it holds text. Delete asks first; a delete hides its row at once
-   and reads the list again from its first batch with its search kept,
-   while the other rows stay on screen. Past APP_LIST.most rows the list
-   asks for a search, and leaving the page drops every row. */
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import {
   AlertDialog,
@@ -44,11 +32,6 @@ type Connection = ConnectedAppBatch['rows'][number]
 
 const noteClass = 'px-0.5 py-1 text-sm text-text-2'
 const appId = (connection: Connection) => connection.id
-/** The Delete button of the connection row with id `id`. */
-const rowButton = (id: string) =>
-  [...document.querySelectorAll<HTMLElement>('[data-oauth-connection]')]
-    .find((row) => row.dataset.oauthConnection === id)
-    ?.querySelector<HTMLElement>('button') ?? null
 
 function ConnectionIdentity({ connection }: { connection: Connection }) {
   const { personalAgent, profileName, orgName } = connection
@@ -78,26 +61,33 @@ function ConnectionIdentity({ connection }: { connection: Connection }) {
   )
 }
 
-export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
+export function ConnectedApps({
+  agent,
+  excludeAgentIds,
+}: {
+  agent?: { id: string; label: string }
+  excludeAgentIds?: string[]
+}) {
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
-  const key = JSON.stringify([search.settled, agentVersion])
+  const scope = agent
+    ? { agentId: agent.id }
+    : excludeAgentIds?.length
+      ? { excludeAgentIds }
+      : undefined
+  const otherApps = !!excludeAgentIds?.length
+  const key = JSON.stringify([search.settled, scope, agent?.label])
   const list = usePagedList({
     key,
-    source: { kind: 'once', read: (at) => P.connectedApps(search.settled, at.after) },
+    source: { kind: 'once', read: (at) => P.connectedApps(search.settled, at.after, scope) },
     batch: (answer: ConnectedAppBatch) => answer,
     id: appId,
     most: APP_LIST.most,
   })
-  const end: ListEnd | 'too_long' = search.tooLong
-    ? 'too_long'
-    : listEnd(list, search.settled !== '')
-  // The search the list on screen answers, which the end line carries for
-  // the staging check (scripts/staging-check.mjs listSettled). It follows
-  // the settled search in the effect after the one that opens its list, so
-  // it changes in the same render as the list's state.
-  const [listed, setListed] = useState(search.settled)
-  useEffect(() => setListed(search.settled), [search.settled])
+  const [listed, setListed] = useState(key)
+  useEffect(() => setListed(key), [key])
+  const end: ListEnd | 'too_long' =
+    listed !== key ? 'loading' : search.tooLong ? 'too_long' : listEnd(list, search.settled !== '')
   // The search shows once the list without a search answered more than
   // one batch's worth in this visit, and stays for the rest of it.
   const [searchShown, setSearchShown] = useState(false)
@@ -107,7 +97,7 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
   }, [showSearch])
   // connections deleted here, hidden until the list's refresh has landed
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set())
-  const rows = deleted.size === 0 ? list.rows : list.rows.filter((c) => !deleted.has(c.id))
+  const rows = listed !== key ? [] : list.rows.filter((c) => !deleted.has(c.id))
   const [selected, setSelected] = useState<Connection | null>(null)
   useMcpDialog(!!selected)
   // a refused delete, shown in the dialog only and cleared when it opens
@@ -155,6 +145,10 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
   // A refresh that failed took every row away; focus goes to its Try again,
   // here, or through focusAfter when the closing dialog still held focus.
   const endLine = useRef<HTMLDivElement>(null)
+  const rowButton = (id: string) =>
+    [...(endLine.current?.querySelectorAll<HTMLElement>('[data-oauth-connection]') ?? [])]
+      .find((row) => row.dataset.oauthConnection === id)
+      ?.querySelector<HTMLElement>('button') ?? null
   const retryButton = () =>
     endLine.current?.querySelector<HTMLElement>('[data-connected-apps-retry]') ?? null
   useFocusWhenGone(list.rows.length > 0, () => (end === 'failed' ? retryButton() : null))
@@ -190,16 +184,22 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
   }
 
   return (
-    <SettingsGroup legend="Connected apps" data-connected-apps="">
-      <p className="mb-4 text-sm text-text-2">
-        Delete a connection to stop its access and remove it from this list. To switch identities,
-        connect again from the app.
-      </p>
+    <SettingsGroup
+      legend="Connected apps"
+      data-connected-apps={agent?.id ?? ''}
+      className={agent ? 'mt-2 pt-3' : undefined}
+    >
+      {!agent && (
+        <p className="mb-4 text-sm text-text-2">
+          {otherApps && 'Apps connected as Me or as an agent not listed above appear here. '}
+          Delete a connection to stop access. To switch identities, connect again from the app.
+        </p>
+      )}
       {showSearch && (
         <LimitedInput
           ref={searchBox}
           limit={LIMITS.search}
-          aria-label="Search connected apps"
+          aria-label={agent ? `Search connected apps for ${agent.label}` : 'Search connected apps'}
           data-connected-apps-search=""
           placeholder="Search connected apps"
           value={text}
@@ -218,15 +218,19 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
       <div
         ref={endLine}
         data-connected-apps-end={end}
-        data-connected-apps-settled-search={listed}
+        data-connected-apps-settled-search={listed === key ? search.settled : undefined}
         aria-busy={end === 'loading' || list.phase === 'more' || list.refreshing || undefined}
       >
-        <div className="space-y-2">
+        <div className={agent ? 'divide-y divide-border' : 'space-y-2'}>
           {rows.map((connection) => (
             <div
               key={connection.id}
               data-oauth-connection={connection.id}
-              className="rounded-md border border-border bg-surface-1 p-3"
+              className={
+                agent
+                  ? 'py-2 first:pt-0 last:pb-0'
+                  : 'rounded-md border border-border bg-surface-1 p-3'
+              }
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -245,7 +249,8 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
                     focusAfter.current = focusAround(
                       'data-oauth-connection',
                       connection.id,
-                      (row) => row.querySelector('button'),
+                      (row) =>
+                        endLine.current?.contains(row) ? row.querySelector('button') : null,
                       () => empty.current ?? retryButton(),
                     )
                     setDeleteError('')
@@ -286,6 +291,7 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
           end={end}
           stopped={list.stopped}
           none={rows.length === 0}
+          otherApps={otherApps}
           first={list.batches.length === 0}
           loading={list.phase === 'more'}
           refreshing={list.refreshing}
@@ -352,6 +358,7 @@ function AppsEnd({
   end,
   stopped,
   none,
+  otherApps,
   first,
   loading,
   refreshing,
@@ -364,6 +371,7 @@ function AppsEnd({
   stopped: boolean
   /** whether the list shows no row */
   none: boolean
+  otherApps: boolean
   /** whether no batch answered yet, so a failure is the list's, not a
       Load more's */
   first: boolean
@@ -446,7 +454,9 @@ function AppsEnd({
     case 'none':
       return refreshing ? null : emptyLine('No connected apps match.')
     case 'end':
-      return none && !searching && !refreshing ? emptyLine('No connected apps.') : null
+      return none && !searching && !refreshing
+        ? emptyLine(otherApps ? 'No other connected apps.' : 'No connected apps.')
+        : null
     case 'held':
     case 'partial':
       return null

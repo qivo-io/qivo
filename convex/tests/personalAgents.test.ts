@@ -372,6 +372,20 @@ it('refuses personal agent settings and credentials in a ready demo', async () =
   await expectRefusal(list(), 'forbidden', /regular workspace/)
   await expectRefusal(create('Reviewer'), 'forbidden', /regular workspace/)
   await expectRefusal(
+    owner.mutation(api.files.avatarUploadUrl, {
+      profile_id: agent_id,
+      agent_org_id: org_id,
+      size: 128,
+    }),
+    'forbidden',
+    /regular workspace/,
+  )
+  await expectRefusal(
+    owner.mutation(api.files.setAgentPicture, { org_id, agent_id, picture: 1, expected: null }),
+    'forbidden',
+    /regular workspace/,
+  )
+  await expectRefusal(
     owner.mutation(api.personalAgents.createKey, key(agent_id)),
     'forbidden',
     /regular workspace/,

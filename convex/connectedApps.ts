@@ -14,11 +14,14 @@ import { type ConnectedAppBatch, connectedAppsOf } from './model/connectedApps'
  * once they are gone, its scopes, its dates, whether an admin revoked it
  * and whether its app is gone. `search` keeps the connections whose app,
  * organization, seat or personal agent name holds every whitespace-separated
- * fragment of it, ignoring case and accents, over the whole list, and `cursor` is an
- * earlier batch's `next` for the same search. Open to any signed-in login,
+ * fragment of it, ignoring case and accents. `agentId` selects connections
+ * of one active personal agent. `excludeAgentIds` leaves out the active
+ * personal agents shown separately. Without either, the list includes
+ * every identity. `cursor` is an earlier batch's `next` for the same
+ * search and agent filter. Open to any signed-in login,
  * with or without a seat; refused in the demo, as every credential door
  * is, and a search past LIMITS.search and a cursor of another list, login
- * or search are refused too, each before any connection is read.
+ * or filter are refused too, each before any connection is read.
  *
  * It never reads an unfinished authorization, and reads, counts and leaves
  * out each connection that was deleted. Nothing freezes a snapshot. A
@@ -31,6 +34,11 @@ import { type ConnectedAppBatch, connectedAppsOf } from './model/connectedApps'
  * (oauthAccess.touch).
  */
 export const list = authedQuery({
-  args: { search: v.optional(v.string()), cursor: v.optional(v.string()) },
+  args: {
+    search: v.optional(v.string()),
+    cursor: v.optional(v.string()),
+    agentId: v.optional(v.string()),
+    excludeAgentIds: v.optional(v.array(v.string())),
+  },
   handler: (ctx, a): Promise<ConnectedAppBatch> => connectedAppsOf(ctx, ctx.authUserId, a),
 })

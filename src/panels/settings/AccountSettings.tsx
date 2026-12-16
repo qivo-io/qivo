@@ -262,13 +262,8 @@ function RetentionField({ me }: { me: Pick<UserVM, 'messageRetentionDays'> }) {
   )
 }
 
-/* OAuth is the primary connection flow. Personal tokens remain available for
-   manual setup (PersonalTokens). Connected apps and Personal access tokens
-   each read their own list from the server a batch at a time as the page
-   opens, so a search or a change in one never reads the other again. */
 export function McpAccessSection() {
   const mcpUrl = `${import.meta.env.VITE_CONVEX_SITE_URL}/mcp`
-  const [agentVersion, setAgentVersion] = useState(0)
   return (
     <div>
       <SettingsGroup legend="Connect with OAuth" data-mcp-oauth="">
@@ -288,14 +283,8 @@ export function McpAccessSection() {
           </li>
         </ol>
       </SettingsGroup>
-      <ConnectedApps agentVersion={agentVersion} />
+      {P.homeOrg ? <PersonalAgents key={P.CURRENT_USER} /> : <ConnectedApps />}
       <PersonalTokens mcpUrl={mcpUrl} />
-      {P.homeOrg && (
-        <PersonalAgents
-          key={P.CURRENT_USER}
-          onIdentityChange={() => setAgentVersion((n) => n + 1)}
-        />
-      )}
       <p className="mt-4 text-sm text-text-2">
         For separate project access, an admin can create an organization agent in Settings →
         Organization → Users.

@@ -146,6 +146,7 @@ export type PersonSettingsAnswer =
  * (people.byIds). */
 export type PersonFaceRow = PersonRow & {
   personal_owner_name?: string
+  portrait?: number | null
   color: string
   initials: string
   avatar: string | null
@@ -360,7 +361,11 @@ export async function peopleByIdsOf(
       return {
         ...personRow(p),
         ...(owner?.kind === 'person' && owner.org_id === me.org_id
-          ? { personal_owner_id: owner.id, personal_owner_name: owner.name }
+          ? {
+              personal_owner_id: owner.id,
+              personal_owner_name: owner.name,
+              portrait: p.agent_portrait ?? null,
+            }
           : {}),
         color: shownAvatarColor(p.color),
         initials: p.initials,

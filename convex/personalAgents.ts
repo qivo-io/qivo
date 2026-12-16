@@ -70,6 +70,8 @@ export const list = orgQuery({
           name: agent.name,
           color: shownAvatarColor(agent.color),
           initials: agent.initials,
+          avatar: agent.avatar_storage_id ?? null,
+          portrait: agent.agent_portrait ?? null,
           keys: (await activeKeys(ctx, agent)).map((key) => ({
             id: key.id,
             name: key.name,

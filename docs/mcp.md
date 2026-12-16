@@ -657,19 +657,13 @@ tokens continue to act as the person.
   person can turn off **Allow changes** to approve reading only. Every approval
   includes `offline_access`, automatic renewal, also when the client's request
   leaves it out. Opaque access tokens (`qvo_…`) and rotating refresh tokens
-  (`qvr_…`) go directly to the client. The connection appears under
-  **Settings → Account → MCP access → Connected apps**, and for
-  organization admins under **API access**, once the client has finished
-  connecting by exchanging its authorization code for tokens. A connection
-  request that the client never finishes, approved or not, appears in
-  neither, and a daily cleanup deletes it, with its consent, at the earliest
-  an hour after the request ran out. Delete the connection under **Connected
-  apps** to stop its access and remove it from the list. The list shows
-  which identity each app uses. Deleting one connection leaves the agent
-  and its other connections intact. Previously revoked connections can
-  also be deleted.
-- **A person's token.** Each person mints their own under **Settings →
-  Account → MCP access → Personal access tokens**. The secret (`qvt_…`, shown once,
+  (`qvr_…`) go directly to the client. Once the client exchanges its
+  authorization code for tokens, the person sees the connection in
+  **Settings → Account → MCP access** and organization admins
+  see it in **API access**. Unfinished requests stay out of both lists,
+  even after approval. A daily cleanup deletes them and any associated
+  consent at least an hour after the request expires.
+- **A person's token.** Each person mints their own under **Settings → Account → MCP access → Personal access tokens**. The secret (`qvt_…`, shown once,
   stored as SHA-256 + display prefix, migration 0030) maps to that account,
   and the client then acts as them. Personal tokens remain a secondary option
   below the OAuth setup and its copyable MCP server address. Each token
@@ -687,10 +681,21 @@ tokens continue to act as the person.
   Organization → Users** and gives it its own project access.
 
 Each active Standard user or Org admin can have up to three active personal
-agents per organization. Only the owner can connect one. OAuth needs no
-agent key and doesn't count toward the limit of 50 active keys per agent.
-For manual setup the owner can issue keys under **Settings → Account →
-MCP access → Personal agents**.
+agents per organization. Only the owner can connect one. A personal agent
+can have several OAuth connections and up to 50 active keys. OAuth needs
+no key and uses none of those 50 slots.
+
+In **Settings → Account → MCP access → Personal agents**, select
+an agent's name to see its **Connected apps** and **Manual keys**.
+**New key** adds a key for REST or manual MCP setup. Creating or revoking a
+key leaves all OAuth connections and other keys intact.
+
+The **Connected apps** list below **Personal agents** shows connections
+approved as **Me** and any whose agent isn't listed, including retired
+agents and agents in other organizations. Each connection appears in one
+list and shows who the app acts as. **Delete** stops access and renewal
+for that connection alone and removes it from the list. Previously revoked
+connections can also be deleted.
 
 With OAuth or a key, a
 [personal agent](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
@@ -701,8 +706,8 @@ owner. Comments and activity identify the agent and its owner. All clients
 acting as that agent share its Inbox. Qivo does not run the agent.
 
 The owner must remain eligible and able to sign in for calls and event
-deliveries to continue. Revoking a key stops just that key. Retiring the
-agent permanently ends all its connections, renewals and event deliveries
+deliveries to continue. Retiring the agent permanently ends all its
+connections, renewals and event deliveries
 and revokes all its keys. Reusing the name cannot restore access.
 
 Organization admins see all three kinds for every member under **Settings →
@@ -2116,7 +2121,7 @@ at https://qivo.io/app.
   **Can create projects**, making a user Inactive and removing a user.
   Plannable weekly hours are the exception (`PATCH /v1/users/{id}`,
   `update_user`).
-- Creating, renaming or retiring personal agents.
+- Creating, renaming or retiring personal agents or changing their pictures.
 - Creating, revoking or deleting agent keys, and revoking credentials on
   **API access**.
 - A person's own name, picture, appearance, inbox retention and other

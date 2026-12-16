@@ -167,10 +167,12 @@ as `{id, name}` pairs. This field is absent if there are none. Use those
 IDs for [mentions](#comments-inbox-and-following), even when names look
 unique. Organization, project and team lists omit personal agents.
 
-- OAuth and keys for the same agent use its own name and Inbox. Comments
-  and task history also identify the owner. The agent uses the owner's
-  current project access and has no admin rights. To change identity,
-  have the owner connect again and choose who the app should act as.
+- A personal agent can have several OAuth connections and keys. They share
+  its name and Inbox. Adding or revoking a key leaves its OAuth connections
+  intact. Comments and task history also identify the owner. The agent
+  uses the owner's current project access and has no admin rights. To
+  change identity, have the owner connect again and choose who the app
+  should act as.
 - Only the person can delegate. When connected as the person, put the agent's
   `id` in `assignee_id` or `reviewer_id` if the person could take that
   role. Selecting the person's own ID or `me` as that person takes it back.
@@ -842,7 +844,7 @@ do them there.
   **Can create projects**, making a user Inactive and removing a user.
   Plannable weekly hours are the exception (`PATCH /v1/users/{id}`,
   `update_user`).
-- Creating, renaming or retiring personal agents.
+- Creating, renaming or retiring personal agents or changing their pictures.
 - Creating, revoking or deleting agent keys, and revoking credentials on
   **API access**.
 - A person's own name, picture, appearance, inbox retention and other
