@@ -1,5 +1,4 @@
-/* Connected apps on Settings → Your preferences → MCP access: the apps the
-   signed-in login connected over OAuth, newest approval first, 25 a batch
+/* Apps the signed-in login connected over OAuth, newest approval first, 25 a batch
    from the server (connectedApps.list) with Load more, read once a batch
    through the shared paged list's `once` source (lib/pagedList.ts) and
    never subscribed, since every call made with a connection stamps its last

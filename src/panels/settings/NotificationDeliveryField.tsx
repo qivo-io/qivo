@@ -1,5 +1,4 @@
-/* Notification delivery on Settings › Your preferences › Notifications: where
-   the account's desktop alerts appear, Most recently active session or All
+/* Where the account's desktop alerts appear, Most recently active session or All
    enabled sessions (convex/notifications.ts settings and setDelivery).
 
    It reads the setting live on the visibility gate (lib/liveView.ts
@@ -137,7 +136,7 @@ export function NotificationDeliveryField() {
             {HINTS[shown]}
             <br />
             {desktop
-              ? 'This does not turn alerts on. Turn them on with Show notifications in Settings → User account → Desktop app.'
+              ? 'This does not turn alerts on. Turn them on with Show notifications in Settings → My settings → Desktop app.'
               : 'This does not turn alerts on. Turn them on with Enable notifications in Inbox, or with Show notifications in the desktop app.'}
           </span>
         }

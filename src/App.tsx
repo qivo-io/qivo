@@ -2447,7 +2447,7 @@ function App() {
     editMilestone: (id, focusAfterClose?: () => HTMLElement | null, project?: string) =>
       setModal({ kind: 'milestone', init: { id, project }, focusAfterClose }),
     // settings and the inbox each own the screen, one at a time
-    openSettings: (page) => openSettingsOn(page || (mobile ? 'menu' : 'account'), null),
+    openSettings: (page) => openSettingsOn(page || (mobile ? 'menu' : 'preferences'), null),
     // Settings › Archived tasks on one project (the project menus' entry)
     openArchivedTasks: (projectId?: string) =>
       openSettingsOn(ARCHIVED_TASKS_PAGE, projectId || null),
@@ -2897,11 +2897,7 @@ function App() {
                   onKeepProfile={() => setSettings({ page: settingsPage, keepProfile: true })}
                   onBackPage={(page) =>
                     move({ settingsPage: page }, () => {
-                      if (
-                        settings.keepProfile &&
-                        (settingsPage === 'menu' || settingsPage === page)
-                      )
-                        setSettingsPage(page)
+                      if (settings.keepProfile && settingsPage === page) setSettingsPage(page)
                       else backOrSet({ settingsPage: page }, () => setSettingsPage(page))
                     })
                   }

@@ -14,6 +14,11 @@ import {
 } from '../../components/settingsPage'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { type UnsentScope, UnsentScopeContext } from '../../lib/leaveGuard'
+import {
+  type PersonalSection,
+  type PersonalSettingsPage,
+  personalSettings,
+} from '../../lib/personalSettings'
 import type { UserVM } from '../../store/planner'
 import { P } from '../../store/planner'
 import { usePlannerVersion } from '../../store/usePlannerVersion'
@@ -25,14 +30,35 @@ import { PersonalAgents } from './PersonalAgents'
 import { PersonalTokens } from './PersonalTokens'
 import { AvatarField, NameField } from './ProfileControls'
 
-/* ---------- pages ---------- */
+const sectionDetails = {
+  appearance: {
+    label: 'Appearance',
+    icon: 'cog',
+    hint: 'Theme, background, Roadmap and code blocks',
+  },
+  notifications: {
+    label: 'Notifications',
+    icon: 'bell',
+    hint: 'Where desktop alerts appear',
+  },
+  inbox: { label: 'Inbox', icon: 'inbox', hint: 'How long to keep read messages' },
+  profile: { label: 'Profile', icon: 'user', hint: 'Name, picture and sign out' },
+  mcp: {
+    label: 'MCP access',
+    icon: 'command',
+    hint: DEMO_MODE ? 'Unavailable in the demo' : 'Connected apps, tokens and personal agents',
+  },
+}
+
 export function AccountPage({
+  page,
   narrow = false,
-  section = '',
+  section,
   profileScope,
   setPage,
   onBackPage = setPage,
 }: {
+  page: PersonalSettingsPage
   narrow?: boolean
   section?: string
   profileScope?: UnsentScope
@@ -52,66 +78,46 @@ export function AccountPage({
   // in its state attribute only, and the name and picture stay editable,
   // since each save sends its base and the server refuses a stale one
   const stale = !!profile && P.rootStale()
-  const sections = [
-    { id: 'profile', label: 'Profile', icon: 'user', hint: 'Name, picture and sign out' },
-    {
-      id: 'appearance',
-      label: 'Appearance',
-      icon: 'cog',
-      hint: 'Theme, background, Roadmap and code blocks',
-    },
-    {
-      id: 'notifications',
-      label: 'Notifications',
-      icon: 'bell',
-      hint: 'Where desktop alerts appear',
-    },
-    { id: 'inbox', label: 'Inbox', icon: 'inbox', hint: 'How long to keep read messages' },
-    {
-      id: 'mcp',
-      label: 'MCP access',
-      icon: 'command',
-      hint: DEMO_MODE ? 'Unavailable in the demo' : 'Connected apps, tokens and personal agents',
-    },
-  ]
-  const currentSection = sections.find((item) => item.id === section)
-  if (narrow && !currentSection) {
+  const { label, sections } = personalSettings[page]
+  const detail = narrow ? sections.find((id) => id === section) : undefined
+  const legalLinks = page === 'preferences' && <LegalLinks className="settings-legal-links mt-6" />
+  if (narrow && !detail) {
     return (
       <>
-        <PageTitle>Your preferences</PageTitle>
+        <PageTitle>{label}</PageTitle>
         <div className="settings-mobile-menu-list">
-          {sections.map((item) => (
+          {sections.map((id) => (
             <Button
-              key={item.id}
+              key={id}
               variant="unstyled"
               className="settings-mobile-menu-row"
-              data-settings-account-section={item.id}
-              onClick={() => setPage(`account-${item.id}`)}
+              data-settings-account-section={id}
+              onClick={() => setPage(`account-${id}`)}
             >
-              <Icon name={item.icon} size={20} />
+              <Icon name={sectionDetails[id].icon} size={20} />
               <span className="settings-mobile-menu-copy">
-                <span>{item.label}</span>
-                <span>{item.hint}</span>
+                <span>{sectionDetails[id].label}</span>
+                <span>{sectionDetails[id].hint}</span>
               </span>
               <Icon name="chevronRight" size={16} />
             </Button>
           ))}
         </div>
-        <LegalLinks className="settings-legal-links mt-6" />
+        {legalLinks}
       </>
     )
   }
-  const showProfile = !narrow || section === 'profile'
+  const shown: readonly PersonalSection[] = detail ? [detail] : sections
   // On a phone each section is a page of its own and its name is the page
   // title, so the sections carry no heading there.
-  const heading = (label: string) => (narrow ? undefined : label)
+  const heading = (id: PersonalSection) => (narrow ? undefined : sectionDetails[id].label)
   return (
-    <div data-settings-account-detail={narrow ? section : undefined}>
-      {narrow && <BackLink to="preferences" onClick={() => onBackPage('account')} />}
-      <PageTitle>{narrow ? currentSection?.label : 'Your preferences'}</PageTitle>
-      {showProfile && (
+    <div data-settings-account-detail={detail}>
+      {narrow && <BackLink to={label} onClick={() => onBackPage(page)} />}
+      <PageTitle>{detail ? sectionDetails[detail].label : label}</PageTitle>
+      {shown.includes('profile') && (
         <SettingsSection
-          title="Profile"
+          title={sectionDetails.profile.label}
           className={narrow ? 'border-0 [&>legend]:hidden' : undefined}
         >
           <SettingsField label="Signed in as" width={400}>
@@ -168,24 +174,24 @@ export function AccountPage({
           )}
         </SettingsSection>
       )}
-      {profile && (!narrow || section === 'appearance') && (
-        <SettingsSection title={heading('Appearance')}>
+      {profile && shown.includes('appearance') && (
+        <SettingsSection title={heading('appearance')}>
           <AppearanceSettings key={profile.id} />
         </SettingsSection>
       )}
-      {profile && (!narrow || section === 'notifications') && (
-        <SettingsSection title={heading('Notifications')}>
+      {profile && shown.includes('notifications') && (
+        <SettingsSection title={heading('notifications')}>
           <NotificationDeliveryField />
         </SettingsSection>
       )}
-      {profile && (!narrow || section === 'inbox') && (
-        <SettingsSection title={heading('Inbox')}>
+      {profile && shown.includes('inbox') && (
+        <SettingsSection title={heading('inbox')}>
           <RetentionField me={profile} />
         </SettingsSection>
       )}
-      {(!narrow || section === 'mcp') && (
+      {shown.includes('mcp') && (
         <SettingsSection
-          title={heading('MCP access')}
+          title={heading('mcp')}
           description={
             DEMO_MODE
               ? undefined
@@ -201,7 +207,7 @@ export function AccountPage({
           )}
         </SettingsSection>
       )}
-      {!narrow && <LegalLinks className="settings-legal-links mt-6" />}
+      {!narrow && legalLinks}
     </div>
   )
 }

@@ -984,7 +984,7 @@ describe('the access guard and Settings', { timeout: 60_000 }, () => {
     const entries = history.length
     await click(q('[data-settings-nav]'))
     await until(() => q('[data-settings-stand-in]'), 'Settings')
-    await until(() => location.pathname === '/app/~/settings/account', "Settings' address")
+    await until(() => location.pathname === '/app/~/settings/preferences', "Settings' address")
     expect(history.length).toBe(entries + 1)
     // the scope turns gone while Settings shows, and Settings keeps its entry
     publish({
@@ -995,7 +995,7 @@ describe('the access guard and Settings', { timeout: 60_000 }, () => {
     await act(async () => cache(null))
     await until(() => store.P.projectState(LUMA) === 'gone', 'the loss')
     await settle()
-    expect(location.pathname).toBe('/app/~/settings/account')
+    expect(location.pathname).toBe('/app/~/settings/preferences')
     expect(history.length).toBe(entries + 1)
     await act(async () => history.back())
     await settle()

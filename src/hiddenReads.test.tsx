@@ -292,9 +292,9 @@ describe('a hidden page', () => {
     await hideAndShow(['billing:details'])
   })
 
-  it('holds only the kept reads beside Your preferences, Appearance and Notifications included', async () => {
+  it('holds only the kept reads beside Preferences, Appearance and Notifications included', async () => {
     const { AccountPage } = await import('./panels/settings/AccountSettings')
-    await mount(() => <AccountPage setPage={vi.fn()} />)
+    await mount(() => <AccountPage page="preferences" setPage={vi.fn()} />)
     // the page's own read of the delivery setting, beside the leader's
     expect(
       [...direct.values()].filter((name) => name === 'notifications:settings').length,

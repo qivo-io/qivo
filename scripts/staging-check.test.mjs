@@ -1062,7 +1062,7 @@ describe('staging check REST contract', () => {
     expect(reload).toBeGreaterThan(numbered)
     expect(free).toBeGreaterThan(reload)
     expect(step).toContain("!path().endsWith('/all')")
-    expect(step).toContain("'/app/~/settings/account'")
+    expect(step).toContain("'/app/~/settings/preferences'")
     // its own project goes at its end, also after a failure, under its own id
     const cleanup =
       'if (project) await check(OLD_PATHS_CLEANUP, () => deleteProjectInApp(w, project))'

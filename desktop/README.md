@@ -118,7 +118,7 @@ The shell follows Electron's
 
 ## Desktop settings
 
-Open **Settings → User account → Desktop app**, below **Your preferences**.
+Open **Settings** and choose **Desktop app** under **My settings**.
 This page appears only in desktop builds that support these settings. It has
 four options. **Start Qivo at logon**, **Close to tray** and **Show
 notifications** are enabled by default. **Minimize to tray** starts disabled:

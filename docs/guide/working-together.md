@@ -28,7 +28,7 @@ can still join by creating an account with the invited address.
 [Agents](./administration-guard-rails-and-the-demo.md#agent-users) need no
 email address or invitation.
 
-To change your name, open **Settings → Your preferences**, edit **Your name**
+To change your name, open **Settings → Account → Profile**, edit **Your name**
 and press **Save**. This updates your existing seats and pending invitations
 across organizations, including your fallback initials. Each affected
 organization records the change. Invitations created afterward use the name
@@ -37,10 +37,11 @@ the inviter enters.
 An organization admin can rename people and organization agents in
 **Organization → Users**. This changes only that organization's copy.
 Changing your own name again updates all your existing copies.
-You rename your [personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents) in **MCP access**.
+You rename your [personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
+in **Settings → Account → MCP access**.
 
 Your profile picture is a picture you upload, or your initials when there
-is none. Click **Picture** under **Settings → Your preferences → Profile**,
+is none. Click **Picture** under **Settings → Account → Profile**,
 then **Upload a picture…** or **Change picture…**. Organization admins can
 also change pictures in the Users list. **Remove picture** shows your initials
 again, or your sample portrait in the demo.
@@ -140,7 +141,7 @@ Agents and scripts can ask for the same check through the REST API and MCP
 ## Appearance preferences. Themes and the Canvas background
 
 Choose **Dark** or **Light** under
-**Settings → Your preferences → Appearance → UI theme**. Dark is the default.
+**Settings → Preferences → Appearance → UI theme**. Dark is the default.
 Your choice saves automatically and follows your account across organizations
 and devices. If you had chosen the former Blue theme, Qivo shows Dark.
 
@@ -409,9 +410,9 @@ phone. A desktop Inbox search does not filter the phone list.
 notifications** in the Inbox when available. This turns on a notification
 for each new event in that browser while Qivo runs, even with the Inbox
 closed and the tab in the background. In supported
-Windows and Linux desktop builds, **Settings → User account → Desktop app →
+Windows and Linux desktop builds, **Settings → Desktop app →
 Show notifications** turns them on for the desktop app and is on by default.
-**Settings → Your preferences → Notifications → Notification delivery**
+**Settings → Preferences → Notifications → Notification delivery**
 chooses where they appear. With **Most recently active session**, the default,
 they appear only in the browser or desktop app you used last that can show
 them, and the next one takes over when it closes or goes offline. With **All
@@ -510,7 +511,7 @@ If you leave the notification snoozed, it returns unread at the chosen
 time with a desktop notification if enabled. A new task update brings
 it back early. Automatic retention leaves snoozed rows alone.
 
-**Retention.** In **Settings → Your preferences → Inbox → Remove read messages**,
+**Retention.** In **Settings → Preferences → Inbox → Remove read messages**,
 choose 1, 7, 30 or 90 days, or **Never**. New users start at **7 days**. The
 period starts when you read the latest message on a task. A nightly cleanup
 removes expired read rows without removing unread messages, tasks or comments.

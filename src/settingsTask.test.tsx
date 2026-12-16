@@ -387,7 +387,7 @@ describe('an Archived tasks row', { timeout: 30_000 }, () => {
   it('keeps Settings and the window open and explains how to show a hidden Backlog task', async () => {
     const address = await planRestoredBacklog(true)
     expect(document.body.textContent).toContain(
-      'turn off Hide Backlog in Roadmap in Settings → Your preferences → Appearance',
+      'turn off Hide Backlog in Roadmap in Settings → Preferences → Appearance',
     )
     // the toast shows over Settings, and nothing closed
     expect(document.querySelector('[data-settings-page="projects-archived-tasks"]')).not.toBeNull()

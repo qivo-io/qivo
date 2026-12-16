@@ -7,7 +7,7 @@
      tasks/<ref>               task using saved view/scope
      [<view>/]p/<n>            project/sub-project scope
      <view>/mine               My view, optionally /tasks/<ref>
-     settings/<page>           account, org-*, projects-* or team:<uuid>
+     settings/<page>           preferences, account, org-*, projects-* or team:<uuid>
      settings/project/<n>      project settings, by number or uuid; a number
                                the workspace does not hold is a numbered
                                page (numberedProjectPage)
@@ -55,6 +55,7 @@ import { parseIssueRef, UUID } from '../../convex/lib/taskRefs'
 import type { AddressedTask } from '../store/liveParts'
 import { ISSUE_PREFIX, MINE_SCOPE, P, type ProjectAsk } from '../store/planner'
 import type { IssueVM } from '../store/viewModels'
+import { personalSettingsPage } from './personalSettings'
 import { refParts, taskRef } from './taskReference'
 import { syncProjectNumber } from './teamSync'
 
@@ -273,8 +274,7 @@ const orgSegment = (orgId: string | undefined | null): string => {
     desktop settings have no organization scope and take `~`. A project's
     page names its own organization (buildPath). */
 const settingsOrg = (page: string): string | null => {
-  if (page === 'account' || page.startsWith('account-') || page === 'desktop' || page === 'menu')
-    return null
+  if (personalSettingsPage(page) || page === 'desktop' || page === 'menu') return null
   return P.homeOrg || null
 }
 
@@ -339,20 +339,20 @@ function parseSegments(seg: string[], org: string | undefined, orgUnknown: boole
          numberOrgOf reads it in, which the page reads by organization and
          number, never another organization's project. A number outside 1
          to Number.MAX_SAFE_INTEGER, one with no organization to read it in
-         and any other segment name the account page. Under a slug this
+         and any other segment open Preferences. Under a slug this
          login cannot resolve, nothing does, as for every segment past the
          page. */
       const s = seg[2] ?? ''
       const num = projectNumberOf(s)
       const at = numberOrgOf(org)
       r.settings = orgUnknown
-        ? 'account'
+        ? 'preferences'
         : UUID.test(s)
           ? `project:${s.toLowerCase()}`
           : num !== null && at
             ? numberedProjectPage(at, num)
-            : 'account'
-    } else r.settings = seg[1] || 'account'
+            : 'preferences'
+    } else r.settings = seg[1] || 'preferences'
     return r
   }
   // The full-screen Archive became Settings › Archived tasks. Its address
@@ -795,10 +795,10 @@ export function buildPath(state: UiState): string {
     const ref = projectPageRef(page)
     // a numbered page keeps the number it was opened by, under its
     // organization; once that organization cannot be named, `~` would read
-    // the number in the home organization, so it names the account page
+    // the number in the home organization, so it names Preferences
     if (ref !== null && 'num' in ref)
       return orgSegment(ref.org_id) === ORG_NONE && ref.org_id !== P.homeOrg
-        ? at(null, '/settings/account')
+        ? at(null, '/settings/preferences')
         : at(ref.org_id, `/settings/project/${String(ref.num)}`)
     if (page.indexOf('project:') === 0) {
       const id = page.slice(8)

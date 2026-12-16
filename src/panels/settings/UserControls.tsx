@@ -209,7 +209,7 @@ export function UserName({
             user.isAgent
               ? 'Rename this agent'
               : isSelf
-                ? 'Renames you in this organization. Use Your preferences to change it across organizations.'
+                ? 'Renames you in this organization. Use Account → Profile to change it across organizations.'
                 : `Rename ${user.name} in this organization`
           }
           onBlur={commit}

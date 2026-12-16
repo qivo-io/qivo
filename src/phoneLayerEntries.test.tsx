@@ -448,46 +448,93 @@ it('returns from All projects to the phone Settings menu after desktop Back and 
   await press('All projects')
   await live.resize(false)
   await act(async () => history.back())
-  await waitFor(() => document.querySelector('[data-account-name]'), 'desktop preferences')
+  await waitFor(() => document.querySelector('[data-appearance-settings]'), 'Preferences')
   await act(async () => history.forward())
   await waitFor(() => document.querySelector('[data-settings-page="projects"]'), 'All projects')
   await live.resize(true)
   await press('Back to settings')
   await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
-  expect(document.querySelector('[data-settings-item="account"]')).not.toBeNull()
+  const menu = document.querySelector('[aria-label="Settings navigation"]')
+  expect(menu?.textContent).toContain('My settings')
+  expect(menu?.querySelector('[data-settings-item="desktop"]')).toBeNull()
 })
 
-it('keeps the name draft when desktop Back reaches the Settings menu and the window narrows', async () => {
+it.each([
+  {
+    page: 'preferences',
+    title: 'Preferences',
+    sections: ['appearance', 'notifications', 'inbox'],
+    links: ['Terms of service', 'Privacy notice'],
+  },
+  { page: 'account', title: 'Account', sections: ['profile', 'mcp'], links: [] },
+])('keeps each phone section under $title through resizing and Back', async (settings) => {
+  const { page, title, sections, links } = settings
   const live = await boot('/app/~/settings/menu', true)
-  await press('Your preferences')
+  const menu = await waitFor(
+    () => document.querySelector('[data-settings-page="menu"]'),
+    'Settings',
+  )
+  const item = menu.querySelector<HTMLButtonElement>(`[data-settings-item="${page}"]`)
+  expect(item?.textContent).toBe(title)
+  await act(async () => item?.click())
+  const legalLinks = () =>
+    [...document.querySelectorAll('[data-legal-links] a')].map((link) => link.textContent)
+  const rows = () => [
+    ...document.querySelectorAll<HTMLButtonElement>('[data-settings-account-section]'),
+  ]
+  expect(rows().map((row) => row.dataset.settingsAccountSection)).toEqual(sections)
+  expect(legalLinks()).toEqual(links)
+  for (const section of sections) {
+    const row = rows().find((button) => button.dataset.settingsAccountSection === section)
+    await act(async () => row?.click())
+    const address = `/app/~/settings/account-${section}`
+    expect(location.pathname).toBe(address)
+    await live.resize(false)
+    const active = document.querySelector('[data-settings-item][aria-current="page"]')
+    expect(active?.textContent).toBe(title)
+    expect(document.querySelector('[data-settings-page] h1')?.textContent).toBe(title)
+    expect(legalLinks()).toEqual(links)
+    await live.resize(true)
+    expect(location.pathname).toBe(address)
+    const detail = document.querySelector<HTMLElement>('[data-settings-account-detail]')
+    expect(detail?.dataset.settingsAccountDetail).toBe(section)
+    await press(`Back to ${title}`)
+    await vi.waitFor(() => expect(location.pathname).toBe(`/app/~/settings/${page}`))
+  }
+})
+
+it('asks before desktop Back leaves Account for the Settings menu and keeps the draft on cancel', async () => {
+  const live = await boot('/app/~/settings/menu', true)
+  await press('Account')
   await live.resize(false)
   const name = () => document.querySelector<HTMLInputElement>('[data-account-name]')
   await type(await waitFor(name, 'Your name'), 'Planner Prime')
   await act(async () => history.back())
-  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
+  await press('Keep editing')
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/account'))
   expect(document.querySelector('[data-discard-prompt]')).toBeNull()
   expect(name()?.value).toBe('Planner Prime')
   await live.resize(true)
   expect(name()?.value).toBe('Planner Prime')
-  await press('Back to preferences')
+  await press('Back to Account')
   await press('Discard')
   await waitFor(
     () => document.querySelector('[data-settings-account-section="profile"]'),
-    'the preferences menu',
+    'the Account menu',
   )
   await press('Back to settings')
   await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
 })
 
-it('returns from Appearance to preferences after narrowing with an unsaved name', async () => {
+it('returns from MCP access to Account after narrowing with an unsaved name', async () => {
   const live = await boot('/app/~/settings/account', true)
-  const appearance = await waitFor(
-    () => document.querySelector<HTMLElement>('[data-settings-account-section="appearance"]'),
-    'Appearance',
+  const mcp = await waitFor(
+    () => document.querySelector<HTMLElement>('[data-settings-account-section="mcp"]'),
+    'MCP access',
   )
-  await act(async () => appearance.click())
+  await act(async () => mcp.click())
   await act(async () => history.back())
-  await waitFor(() => document.querySelector('[data-settings-account-section]'), 'preferences')
+  await waitFor(() => document.querySelector('[data-settings-account-section]'), 'Account')
   await live.resize(false)
   const field = await waitFor(
     () => document.querySelector<HTMLInputElement>('[data-account-name]'),
@@ -497,11 +544,8 @@ it('returns from Appearance to preferences after narrowing with an unsaved name'
   await live.resize(true)
   await act(async () => history.forward())
   await press('Discard')
-  await waitFor(
-    () => document.querySelector('[data-settings-account-detail="appearance"]'),
-    'Appearance',
-  )
-  await press('Back to preferences')
+  await waitFor(() => document.querySelector('[data-settings-account-detail="mcp"]'), 'MCP access')
+  await press('Back to Account')
   await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/account'))
   expect(document.querySelector('[data-settings-account-section="profile"]')).not.toBeNull()
 })
@@ -538,11 +582,11 @@ it('keeps Forward to All projects when resizing opens Profile for an unsaved nam
   await act(async () => history.back())
   await waitFor(
     () => document.querySelector('[data-settings-account-section="profile"]'),
-    'the preferences menu',
+    'the Account menu',
   )
 })
 
-it('keeps an unsaved profile name through Back and Forward within desktop preferences', async () => {
+it('keeps an unsaved profile name through Back and Forward within desktop Account', async () => {
   const live = await boot('/app/~/settings/account', true)
   const profile = await waitFor(
     () => document.querySelector<HTMLElement>('[data-settings-account-section="profile"]'),
@@ -576,18 +620,18 @@ it('keeps an unsaved profile name and asks before leaving after resizing', async
     snap.profiles[0].name = 'Planner Two'
   })
   await live.resize(false)
-  await press('Your preferences')
+  await press('Account')
   await act(pastCloseTicks)
   expect(document.querySelector('[data-discard-prompt]')).toBeNull()
   expect(name()?.value).toBe('Planner Prime')
   expect(document.querySelector('[data-draft-conflict]')?.textContent).toContain('Planner Two')
   await press('Keep mine')
   await live.resize(true)
-  await press('Back to preferences')
+  await press('Back to Account')
   await press('Discard')
   await waitFor(
     () => document.querySelector('[data-settings-account-section="profile"]'),
-    'the preferences menu',
+    'the Account menu',
   )
 })
 

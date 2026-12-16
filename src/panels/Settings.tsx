@@ -7,9 +7,10 @@ import { navRow } from '../components/navRow'
 import { Icon } from '../components/qivo'
 import { WorkspacePageHeader, WorkspaceShell } from '../components/WorkspaceShell'
 import type { ApiAccessEntry } from '../lib/apiAccess'
-import { isPreferencesPage, settingsPageKey } from '../lib/closingMoves'
+import { settingsPageKey } from '../lib/closingMoves'
 import { restoreFocus } from '../lib/focusVisibility'
 import { useUnsentScope } from '../lib/leaveGuard'
+import { personalSettings, personalSettingsPage } from '../lib/personalSettings'
 import { projectPageRef } from '../lib/router'
 import { useMobile } from '../lib/useMobile'
 import { websitePageHref } from '../lib/websitePages'
@@ -83,8 +84,8 @@ function SettingsScreen({
   const narrow = useMobile()
   const profileScope = useUnsentScope()
   const key = settingsPageKey(requestedPage, narrow, profileScope.held().length > 0)
-  const account = isPreferencesPage(key)
-  const page = account && !narrow ? 'account' : key
+  const personal = personalSettingsPage(key)
+  const page = narrow ? key : (personal ?? key)
   const admin = P.isAdmin()
   const desktopSettings = window.qivoDesktop?.isElectron ? window.qivoDesktop.settings : undefined
   // Only home-organization team leaders and admins can open team settings.
@@ -120,7 +121,7 @@ function SettingsScreen({
     if (narrow && page !== requestedPage) onKeepProfile?.()
   }, [narrow, page, requestedPage, onKeepProfile])
 
-  // Desktop preferences share Profile's key so a resize keeps the name
+  // The wide Account page shares Profile's key so a resize keeps the name
   // field and its draft mounted. Other pages mount fresh, so a control inside
   // a page that opens another one, such as the Users link under "Who can
   // create new projects?", a user row or a phone menu row, leaves with its
@@ -165,7 +166,7 @@ function SettingsScreen({
   // keep the page valid for the current user
   useEffectS(() => {
     if (page === 'desktop' && !desktopSettings) {
-      resetPage('account')
+      resetPage('preferences')
     } else if (page.indexOf('project:') === 0) {
       // the server's answer decides, whether or not the workspace holds the
       // project; nothing moves while it loads, refreshes or failed. The
@@ -173,19 +174,19 @@ function SettingsScreen({
       // whichever form the page names it by
       const gone = projectRead.state === 'unavailable' || projectRead.state === 'archived'
       const held = holdingProject !== null && holdingProject === projectRead.answer?.project.id
-      if (projectPage === null || (gone && !held)) resetPage('account')
+      if (projectPage === null || (gone && !held)) resetPage('preferences')
     } else if (page.indexOf('team:') === 0) {
       // the server's answer decides, whether or not the workspace holds the
       // team; nothing moves while it loads, refreshes or failed
       const gone =
         teamRead.state === 'unavailable' ||
         (teamRead.state === 'ok' && !teamRead.answer?.can_manage)
-      if (gone) resetPage('account')
+      if (gone) resetPage('preferences')
     } else if (page.startsWith('user:')) {
       // the server's answer decides, whether or not the workspace holds the
       // person; a guest has no person page; nothing moves while it loads,
       // refreshes or failed
-      if (!admin) resetPage('account')
+      if (!admin) resetPage('preferences')
       else if (
         personRead.state === 'unavailable' ||
         (personRead.state === 'ok' && personRead.answer?.person.org_role === 'guest')
@@ -193,9 +194,9 @@ function SettingsScreen({
         resetPage('org-users')
     } else if (page === 'org-teams') {
       // the one org- page a team leader reaches without being an admin
-      if (!admin && !myTeams.length) resetPage('account')
+      if (!admin && !myTeams.length) resetPage('preferences')
     } else if (page.indexOf('org-') === 0 && !admin) {
-      resetPage('account')
+      resetPage('preferences')
     }
   })
 
@@ -204,9 +205,10 @@ function SettingsScreen({
   // Personal settings come first in both the desktop rail and the phone menu.
   const groups = [
     {
-      label: 'User account',
+      label: 'My settings',
       items: [
-        { id: 'account', label: 'Your preferences', icon: 'user' },
+        { id: 'preferences', label: personalSettings.preferences.label, icon: 'sliders' },
+        { id: 'account', label: personalSettings.account.label, icon: 'user' },
         ...(desktopSettings ? [{ id: 'desktop', label: 'Desktop app', icon: 'monitor' }] : []),
       ],
     },
@@ -236,11 +238,12 @@ function SettingsScreen({
     ],
   })
   let content = null
-  if (account)
+  if (personal)
     content = (
       <AccountPage
+        page={personal}
         narrow={narrow}
-        section={page.slice(8)}
+        section={page.startsWith('account-') ? page.slice(8) : undefined}
         profileScope={profileScope}
         setPage={setPage}
         onBackPage={onBackPage}
@@ -335,7 +338,6 @@ function SettingsScreen({
                 // Detail pages keep their parent list selected.
                 const active =
                   page === item.id ||
-                  (item.id === 'account' && account) ||
                   (item.id === 'org-users' && page.startsWith('user:')) ||
                   (item.id === 'org-teams' && page.indexOf('team:') === 0) ||
                   (item.id === 'projects' && page.indexOf('project:') === 0)
@@ -347,7 +349,7 @@ function SettingsScreen({
                     data-on={active ? '' : undefined}
                     aria-current={active ? 'page' : undefined}
                     onClick={() => {
-                      if (item.id === 'account' && account) return
+                      if (item.id === personal) return
                       setPage(item.id)
                     }}
                     // a quiet row lit by `data-on`, like every other "you are
@@ -393,7 +395,8 @@ function SettingsScreen({
   // Manage people jump must never scroll away the way back to its parent.
   const mobileParent = (() => {
     if (page === 'menu') return { page: null, label: 'planner' }
-    if (page.startsWith('account-')) return { page: 'account', label: 'preferences' }
+    if (personal && page !== personal)
+      return { page: personal, label: personalSettings[personal].label }
     if (page.startsWith('user:')) return { page: 'org-users', label: 'Users' }
     if (page.startsWith('team:')) return { page: 'org-teams', label: 'Teams' }
     if (page.startsWith('project:')) {

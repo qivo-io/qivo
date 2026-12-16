@@ -11,7 +11,7 @@ import type {
 } from '../../store/notificationsStandIn.setup'
 import { plannerFixture, type Snapshot } from '../../store/plannerFixture.setup'
 
-/* Notification delivery on Settings › Your preferences › Notifications, on
+/* Notification delivery on Settings › Preferences › Notifications, on
    the real store, its live read answered by the notification stand-in
    (store/notificationsStandIn.setup.ts) as the server would, through the
    live double's onUpdate path. The field shows no choice as saved before
@@ -253,7 +253,7 @@ describe('Notification delivery', () => {
       'Show notifications is off in this desktop app.',
     )
     expect(container.textContent).toContain(
-      'Turn them on with Show notifications in Settings → User account → Desktop app.',
+      'Turn them on with Show notifications in Settings → My settings → Desktop app.',
     )
     await choose('all')
     await act(async () => saves[0].answer())
@@ -293,11 +293,7 @@ describe('the Notifications section', () => {
   it('lists Notifications on a phone and opens it as its own page', async () => {
     await load()
     const setPage = vi.fn()
-    await render(() => <pages.account.AccountPage narrow setPage={setPage} />)
-    const rows = [...container.querySelectorAll('[data-settings-account-section]')].map((r) =>
-      r.getAttribute('data-settings-account-section'),
-    )
-    expect(rows).toEqual(['profile', 'appearance', 'notifications', 'inbox', 'mcp'])
+    await render(() => <pages.account.AccountPage page="preferences" narrow setPage={setPage} />)
     const row = container.querySelector<HTMLButtonElement>(
       '[data-settings-account-section="notifications"]',
     )
@@ -305,7 +301,12 @@ describe('the Notifications section', () => {
     await act(async () => row?.click())
     expect(setPage).toHaveBeenCalledWith('account-notifications')
     await render(() => (
-      <pages.account.AccountPage narrow section="notifications" setPage={setPage} />
+      <pages.account.AccountPage
+        page="preferences"
+        narrow
+        section="notifications"
+        setPage={setPage}
+      />
     ))
     expect(select()?.value).toBe('recent')
     expect(container.querySelector('[data-appearance-settings]')).toBeNull()
@@ -313,13 +314,10 @@ describe('the Notifications section', () => {
 
   it('shows the section between Appearance and Inbox at desktop width', async () => {
     await load()
-    await render(() => <pages.account.AccountPage setPage={vi.fn()} />)
-    const headings = [...container.querySelectorAll('.settings-section')].map(
-      (s) => s.querySelector(':scope > legend')?.textContent ?? '',
+    await render(() => <pages.account.AccountPage page="preferences" setPage={vi.fn()} />)
+    const headings = [...container.querySelectorAll('.settings-section > legend')].map(
+      (heading) => heading.textContent,
     )
-    const at = (name: string) => headings.findIndex((h) => h.includes(name))
-    expect(at('Appearance')).toBeGreaterThanOrEqual(0)
-    expect(at('Notifications')).toBe(at('Appearance') + 1)
-    expect(at('Inbox')).toBe(at('Notifications') + 1)
+    expect(headings).toEqual(['Appearance', 'Notifications', 'Inbox'])
   })
 })

@@ -8,8 +8,8 @@ A small JSON API over the planner's projects and tasks, served by a
 Convex HTTP action. Task and project requests authenticate as one user of the
 organization, in one of two ways. An **agent key** (`qva_`) acts as a
 personal agent or an organization agent. A **personal access token** (`qvt_`)
-acts as the person who created it under **Settings → Your preferences →
-MCP access**. The caller can reach projects shared directly or through a
+acts as the person who created it under **Settings → Account → MCP access**.
+The caller can reach projects shared directly or through a
 team. A `lead` or `user` **project role** reads and writes, a
 `viewer` project role reads, and a role on a meta-project covers its
 sub-projects. Over all of that sits the user's **organization role**, which
@@ -72,7 +72,7 @@ Every route under [Endpoints](#endpoints) takes either credential:
 Each active Standard user or Org admin can have up to three active
 [personal agents](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
 in their organization. Only the owner can create their keys under
-**Settings → Your preferences → MCP access → Personal agents**. The same
+**Settings → Account → MCP access → Personal agents**. The same
 key works with MCP. Requests and task event deliveries require an active,
 eligible owner who can sign in. Retiring the agent revokes all its keys
 and permanently stops its app connections, renewals and event deliveries.

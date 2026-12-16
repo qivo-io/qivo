@@ -1,6 +1,6 @@
 /* The Canvas appearance AppearanceProvider resolves (theme mode and
    background image), for the views that paint it, the account's
-   appearance as the provider reads it, which Settings › Appearance shows
+   appearance as the provider reads it, which Preferences › Appearance shows
    and edits without a read of its own, and the small preview of the
    selected background that the page shows. */
 import type { FunctionReturnType } from 'convex/server'
@@ -78,7 +78,7 @@ export const useAppearance = () => useContext(AppearanceContext)
 
 /** The selected background's preview, which the provider reads from its
     shared cache while a view using this is mounted, and stops reading when
-    the last one unmounts, as when Settings › Appearance closes. */
+    the last one unmounts, as when Preferences › Appearance closes. */
 export function usePreview(): { preview: BackgroundPreview; retry: () => void } {
   const { preview, wantPreview, retryPreview } = useContext(AppearanceContext)
   useEffect(() => wantPreview(), [wantPreview])

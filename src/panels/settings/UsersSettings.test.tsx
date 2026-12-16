@@ -1520,7 +1520,7 @@ describe("the phone's user page and Settings' check", () => {
     expect(find('[data-invite-for="abby"]').textContent).toBe('invitation not sent')
   })
 
-  it('sends an unknown person and a guest back to Users, a non-admin to their account, and moves nothing while loading or failed', async () => {
+  it('sends an unknown person and a guest back to Users, a non-admin to Preferences, and moves nothing while loading or failed', async () => {
     await load((s) => s.profiles.push(person('gail', 'Gail Guest', { org_role: 'guest' })))
     narrowScreen(true)
     const reset = vi.fn()
@@ -1551,7 +1551,7 @@ describe("the phone's user page and Settings' check", () => {
     const watched = network.onUpdate.mock.calls.length
     const away = vi.fn()
     await render(() => <Screen key="away" initial="user:anna" reset={away} />)
-    expect(away).toHaveBeenLastCalledWith('account')
+    expect(away).toHaveBeenLastCalledWith('preferences')
     // a seat that is not an admin reads nothing of people
     expect(
       network.onUpdate.mock.calls.slice(watched).map(([ref]) => getFunctionName(ref)),

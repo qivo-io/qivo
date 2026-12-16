@@ -1280,7 +1280,7 @@ describe('Settings while a project page deletes its project', () => {
     const shown = await openSettings('project:plan')
     await act(async () => dropPlan())
     await settle()
-    expect(shown).toEqual(['project:plan', 'account'])
+    expect(shown).toEqual(['project:plan', 'preferences'])
   })
 
   /* The project leaves the board while its Archive or delete window holds a
@@ -1326,7 +1326,7 @@ describe('Settings while a project page deletes its project', () => {
     await press('Close')
     expect(question()).toBeNull()
     expect(has('[data-modal-shell]')).toBe(false)
-    expect(shown).toEqual(['project:plan', 'account'])
+    expect(shown).toEqual(['project:plan', 'preferences'])
   })
 
   it('keeps the reason when someone else deletes the project while it is open', async () => {
@@ -1362,7 +1362,7 @@ describe('Settings while a project page deletes its project', () => {
     expect(question()).toBe('Discard your unsent reason?')
     await press('Discard')
     expect(has('[data-modal-shell]')).toBe(false)
-    expect(shown).toEqual(['project:plan', 'account'])
+    expect(shown).toEqual(['project:plan', 'preferences'])
     expect(writes()).toEqual([])
   })
 

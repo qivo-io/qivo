@@ -5,8 +5,8 @@
  * app, one tab of each browser profile leads (src/lib/notificationLeader.ts)
  * and, while it can notify, calls beat and end and watches settings, and
  * its desktop alert client (src/lib/notificationFeed.ts) calls claimAlerts
- * and claimSummary beside the Inbox feed (inbox.ts feed). Settings › Your
- * preferences › Notifications reads settings and calls setDelivery
+ * and claimSummary beside the Inbox feed (inbox.ts feed). Settings ›
+ * Preferences › Notifications reads settings and calls setDelivery
  * (src/panels/settings/NotificationDeliveryField.tsx).
  *
  * Every function needs a sign-in whose Better Auth session is live, and on

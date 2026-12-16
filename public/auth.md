@@ -97,14 +97,14 @@ every approved connection renews.
 
 Sign in at [Qivo](https://qivo.io/app) and choose the intended identity.
 
-- **Personal token.** Open **Settings → Your preferences → MCP access →
+- **Personal token.** Open **Settings → Account → MCP access →
    Personal access tokens** and choose **New token**. Enter a name, leave
    **Allow changes** on unless the client only needs to read, and keep
    **Never** or pick the last day the token works. Neither choice can be
    changed later. Copy the token, which is shown only once. The same token
    works with MCP and the REST API.
-- **Personal agent key.** The owner opens **Settings → Your preferences →
-   MCP access → Personal agents**, adds a named agent if needed, then
+- **Personal agent key.** The owner opens **Settings → Account → MCP access →
+   Personal agents**, adds a named agent if needed, then
    chooses **New key** on that agent. Enter a key name, choose **Create key**
    and **Copy key**. Only the owner can issue these keys. Each agent can
    have up to 50 active keys. OAuth connections don't count toward that limit.
@@ -268,7 +268,7 @@ agent cannot grant access, even to itself, with either OAuth or a key.
 
 ## Revocation and connection failures
 
-A connection appears under **Settings → Your preferences → MCP access →
+A connection appears under **Settings → Account → MCP access →
 Connected apps**, and for organization admins under **API access**, once the
 client has finished connecting by exchanging its authorization code for
 tokens. A connection request that the client never finishes, approved or

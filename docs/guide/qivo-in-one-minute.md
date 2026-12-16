@@ -63,8 +63,8 @@ same browser continues where it stopped.
 
 You can edit the sample work, scheduling and team. Demos start with the Dark
 theme and **Image of the week** as the Canvas background, using the default
-photo if no weekly image is assigned. Change these in **Settings → Your
-preferences**.
+photo if no weekly image is assigned. Change these in **Settings →
+Preferences → Appearance**.
 
 The banner shows the time left in your 24-hour demo. Returning in the same
 browser resumes it without extending the deadline. At expiry, access ends
@@ -223,8 +223,8 @@ to the dates. **Save** or **Send**, where offered, also confirms them, and
 Windows and Linux desktop apps are in development and not available to
 download yet. Use Qivo in a browser at https://qivo.io/app in the meantime.
 
-In supported desktop test builds, **Settings → User account → Desktop app**
-appears below **Your preferences**. **Start Qivo at logon**, **Close to tray**
+In supported desktop test builds, open **Settings** and choose **Desktop app**
+under **My settings**. **Start Qivo at logon**, **Close to tray**
 and **Show notifications** start enabled. **Minimize to tray** starts disabled:
 
 - **Start Qivo at logon** starts Qivo in the system tray when you sign in to
@@ -308,7 +308,7 @@ and a collapsed **Past** ([Overview
 milestones](./the-overview-project-health-at-a-glance.md)), My view's from
 the projects that hold your own tasks; **Task schedule** lists planned and unplanned work; a very long schedule
 fills in below the first screen as **My tasks** does. Backlog and Done are
-hidden by default. In **Settings → Your preferences → Appearance**, turn off
+hidden by default. In **Settings → Preferences → Appearance**, turn off
 **Hide Backlog in Roadmap** or **Hide Done in Roadmap** to show either.
 Done tasks need dates that overlap the [Roadmap](./the-roadmap.md) window.
 When a scope has nothing to schedule, for example a project without
@@ -330,9 +330,10 @@ Back cancels an active **Plan on roadmap** session
 and restores the dates from before your changes. Confirm the plan first to
 keep your changes.
 
-Tap your portrait for **Settings**. Preferences, organization settings,
-project settings and user profiles open as pages with **Back** controls.
-Under **Your preferences**, Profile, Appearance, Notifications, Inbox and MCP
-access have separate pages. If you narrow the window with unsaved changes
+Tap your portrait to open the **Settings** menu. Under **My settings**,
+choose **Preferences** for **Appearance**, **Notifications** and **Inbox**,
+or **Account** for **Profile** and **MCP access**. Each section opens on
+its own page with a **Back** control, as do organization settings, project
+settings and user profiles. If you narrow the window with unsaved changes
 to **Your name**, Qivo keeps your draft open in **Profile** without changing
 the address of the page you were on.

@@ -219,7 +219,7 @@
  * title unlit, makes a project of its own that Nora only manages and opens its
  * numbered Settings address, which the deployment's projectSettings.get
  * answers by organization and number, through a reload, and a number no
- * project holds, which opens the account page (ui/old-paths).
+ * project holds, which opens Preferences (ui/old-paths).
  * It makes 26 tasks of its own in Alpha and deletes them over REST,
  * searches its tag in Settings › Projects › Deleted items, from the
  * deployment's page (deletedItems.page), and waits until the page answers
@@ -2699,9 +2699,7 @@ async function openAccountMcp() {
   await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/settings/account`, {
     waitUntil: 'domcontentloaded',
   })
-  await app
-    .getByRole('heading', { name: 'Your preferences', exact: true })
-    .waitFor({ timeout: 45_000 })
+  await app.getByRole('heading', { name: 'Account', exact: true }).waitFor({ timeout: 45_000 })
   const section = app.locator('[data-settings-account-section="mcp"]')
   if (await section.count()) await section.first().click()
   await app.locator(`[${MCP_ACCESS_MARKS.newToken}]`).waitFor()
@@ -9264,7 +9262,7 @@ function deliveryShown(page) {
  *  answers whether the control then shows it ready from the server within
  *  30 seconds. */
 async function restoreDelivery(page, mode) {
-  await page.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/settings/account`, {
+  await page.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/settings/preferences`, {
     waitUntil: 'domcontentloaded',
   })
   const select = page.locator(`select[${NOTIFICATION_DELIVERY_MARKS.control}]`)
@@ -9278,7 +9276,7 @@ async function restoreDelivery(page, mode) {
  *  control on the deployment. A fresh browser context for Nora, with the
  *  run's bypass route and notifications granted for the app's origin,
  *  signs in and opens the app in two pages; exactly one must lead and the
- *  other follow. In the follower, Settings › Your preferences ›
+ *  other follow. In the follower, Settings › Preferences ›
  *  Notifications must show the server's mode, which the step notes, then
  *  All enabled sessions once chosen and back from the server, then Most
  *  recently active session. With the pointer moved across the leader in
@@ -9340,7 +9338,7 @@ async function notificationDeliveryCheck() {
         (await role(first)) === 'leader' ? [first, second] : [second, first]
       // the control's round trip in the follower
       control = follower
-      await follower.goto(`${origin}/app/${ORG_SLUG}/settings/account`, {
+      await follower.goto(`${origin}/app/${ORG_SLUG}/settings/preferences`, {
         waitUntil: 'domcontentloaded',
       })
       const select = follower.locator(`select[${marks.control}]`)
@@ -13190,7 +13188,7 @@ export const OLD_PATHS_MARKS = {
  *  Settings address, which the deployment's projectSettings.get must answer
  *  by organization and number: the page shows the project's name and keeps
  *  the numbered address, also after a reload. A number no project holds,
- *  the run's largest plus 100,000, opens the account page. The project is
+ *  the run's largest plus 100,000, opens Preferences. The project is
  *  deleted at the end by the app's store, also after a failure
  *  (deleteProjectInApp), under OLD_PATHS_CLEANUP, and the sweep finds one
  *  left behind as it finds ui/admin-management's. It must run before the
@@ -13248,7 +13246,7 @@ async function oldPathsCheck() {
     await showsPage()
     await app.reload({ waitUntil: 'domcontentloaded' })
     await showsPage()
-    // 3. a number no project holds opens the account page
+    // 3. a number no project holds opens Preferences
     const nums = [...(await projectRows(w)), ...(await projectRows(w, { archived: true }))].map(
       (p) => p.num ?? 0,
     )
@@ -13256,9 +13254,9 @@ async function oldPathsCheck() {
     await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/settings/project/${free}`, {
       waitUntil: 'domcontentloaded',
     })
-    await app.locator(`[${m.settingsPage}="account"]`).waitFor({ timeout: 60_000 })
-    eq(path(), '/app/~/settings/account', 'the address of a number no project holds')
-    return `/board/all gave way to ${landed}, ${name} opened by its number ${project.num} and kept it through a reload, and number ${free} opened the account page`
+    await app.locator(`[${m.settingsPage}="preferences"]`).waitFor({ timeout: 60_000 })
+    eq(path(), '/app/~/settings/preferences', 'the address of a number no project holds')
+    return `/board/all gave way to ${landed}, ${name} opened by its number ${project.num} and kept it through a reload, and number ${free} opened Preferences`
   })
   // the step's own cleanup, also after a failure, under its own id
   if (project) await check(OLD_PATHS_CLEANUP, () => deleteProjectInApp(w, project))

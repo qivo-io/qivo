@@ -30,7 +30,7 @@ devices, including the phone's full-screen timeline and **Task schedule**.
   overlaps the visible window, including its first and last weeks. Undated
   Done tasks stay hidden.
 
-You can also change these choices in **Settings → Your preferences →
+You can also change these choices in **Settings → Preferences →
 Appearance → Roadmap**. Turning on **Show Done** turns off **Hide Done in
 Roadmap** there. **Show Backlog** and **Hide Backlog in Roadmap** work the
 same way.

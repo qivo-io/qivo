@@ -1053,7 +1053,7 @@ try {
   // Canvas controls enabled and paint the chosen Canvas image behind them; No
   // image paints and requests nothing. Restore the demo account's original
   // choice after the check.
-  await pageA.goto(`${BASE}/app/${demo.orgSlug}/settings/account`, {
+  await pageA.goto(`${BASE}/app/${demo.orgSlug}/settings/preferences`, {
     waitUntil: 'domcontentloaded',
   })
   await pageA.locator('[data-appearance-settings]').waitFor({ timeout: 30000 })

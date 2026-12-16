@@ -353,9 +353,7 @@ try {
   const reconnected = await authorize()
   stage = 'opening connected-app settings'
   await page.goto(`${demo.base}/app/${demo.orgSlug}/settings/account`)
-  await page
-    .getByRole('heading', { name: 'Your preferences', exact: true })
-    .waitFor({ timeout: 30_000 })
+  await page.getByRole('heading', { name: 'Account', exact: true }).waitFor({ timeout: 30_000 })
   const mcpSection = page.locator('[data-settings-account-section="mcp"]')
   if (await mcpSection.count()) await mcpSection.click()
   stage = 'loading connected apps'

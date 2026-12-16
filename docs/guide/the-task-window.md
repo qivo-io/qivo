@@ -154,7 +154,7 @@ the selection.
   `<details>` and `<summary>Title</summary>` before the passage and
   `</details>` after it.
 - Code blocks start collapsed. Click a block's heading to read it, or
-  turn off **Collapse code blocks** under **Settings → Your preferences →
+  turn off **Collapse code blocks** under **Settings → Preferences →
   Appearance** to start with code visible. The editor always shows the
   contents of code blocks and collapsible sections.
 

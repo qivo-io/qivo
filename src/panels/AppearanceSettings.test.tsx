@@ -13,7 +13,7 @@ import {
 import type { AppearancePreferences } from '../store/planner'
 import { AppearanceSettings } from './AppearanceSettings'
 
-/* What Settings › Appearance says for a custom background whose preview
+/* What Preferences › Appearance says for a custom background whose preview
    the demo's storage left no room for, what it toasts for a save and an
    upload, and that its previews come from the provider's preview, never a
    mint of its own. The page shows the account's appearance from the
@@ -209,7 +209,7 @@ function png(width: number, height: number) {
   return bytes
 }
 
-describe('Settings › Appearance', () => {
+describe('Preferences › Appearance', () => {
   it("says the demo's full storage left no room for a preview yet, and that the background shows", async () => {
     await deliver(custom({ preview_skipped: true }))
     expect(previewText()).toBe(

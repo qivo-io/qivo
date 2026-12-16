@@ -205,7 +205,7 @@ export function OAuthConnect({
   const deleteHint = (
     <p className="text-base leading-5 text-pretty text-text-2">
       You can delete this connection later in Settings →{' '}
-      <span className="whitespace-nowrap">Your preferences</span> →{' '}
+      <span className="whitespace-nowrap">Account</span> →{' '}
       <span className="whitespace-nowrap">MCP access</span> →{' '}
       <span className="whitespace-nowrap">Connected apps.</span>
     </p>
