@@ -162,7 +162,7 @@ export type DeletedPeople = {
 
 /** What the people are asked (deletedItems.people): the organization, the
  * filter they are for, and a search. */
-export type PeopleArgs = { org_id: string; of: 'deleters' | 'assignees'; search?: string }
+type PeopleArgs = { org_id: string; of: 'deleters' | 'assignees'; search?: string }
 
 /** Whether `view` lets its viewer read the project of `task`
  * (model/deletedItemsPage.ts shows). */

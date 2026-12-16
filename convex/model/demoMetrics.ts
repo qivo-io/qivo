@@ -14,7 +14,7 @@ declare class TextEncoder {
 }
 
 export const METRICS_KEY = 'demo'
-export const METRICS_DAYS = 800
+const METRICS_DAYS = 800
 const DAY_MS = 86_400_000
 
 // Discover newly added application tables automatically. Auth component and

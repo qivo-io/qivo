@@ -64,7 +64,7 @@ export async function orgRemovalFor(ctx: QueryCtx, orgId: string) {
     .unique()
 }
 
-export type WriteBlock = { reason: 'billing_required' | 'deletion_scheduled'; message: string }
+type WriteBlock = { reason: 'billing_required' | 'deletion_scheduled'; message: string }
 
 /** Why writes to the organization are refused, or null while they are
  * allowed. A pending deletion wins over billing: a deletion an admin asked

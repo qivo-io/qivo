@@ -1527,12 +1527,12 @@ function pickArgs(tool: ToolDef, raw: unknown): Record<string, unknown> {
  * and CALLER_DEACTIVATED are the exception, rethrown for the HTTP action to
  * answer as its own 401 sentence. */
 
-export type McpHeaders = { get(name: string): string | null }
+type McpHeaders = { get(name: string): string | null }
 /* Returns the tool result ALREADY stringified as compact JSON (the deployed
  * `text()` bytes). Stringification happens INSIDE the internal fn, before the
  * function-boundary crossing: Convex canonically SORTS object keys in values
  * that cross it, and the deployed projections' key order is the wire. */
-export type ToolRunner = (name: string, args: Record<string, unknown>) => Promise<string>
+type ToolRunner = (name: string, args: Record<string, unknown>) => Promise<string>
 
 type ToolOutcome =
   | { kind: 'protocol'; error: { code: number; message: string } }

@@ -256,7 +256,7 @@ export async function assertWeekFree(
  * and one range a top-level project, so half of the limits cover about
  * 16,000 projects and milestones together, about 2,000 of the projects
  * top-level ones. Tests lower the transaction limits. */
-export const WEEK_START_ROOM = 0.5
+const WEEK_START_ROOM = 0.5
 
 /* How many milestones the check reads between two looks at its room. 256
  * of the largest hold about 128 KiB. */
@@ -512,7 +512,7 @@ export async function addMilestoneCore(
 
 /** The keys of a milestone's `expected` in the app, which reads its day as
  * `week`. */
-export const MILESTONE_FIELDS: Fields<Doc<'milestones'>> = {
+const MILESTONE_FIELDS: Fields<Doc<'milestones'>> = {
   // cleanMilestoneName's rule
   name: { sends: 'name', type: filledText(LIMITS.milestoneName), form: trimmedForm },
   week: { sends: 'week', type: TEXT, form: exact },
@@ -819,13 +819,13 @@ export type MilestonePosition = { week: string; key: string; id: string }
  * in [from, to), where a missing bound is open, in day order ('asc') or
  * newest first ('desc'). With either bound set, a row whose text names no
  * day at all is shown nowhere and left out. */
-export type MilestoneSpan = { from?: string; to?: string; order: 'asc' | 'desc' }
+type MilestoneSpan = { from?: string; to?: string; order: 'asc' | 'desc' }
 
 /** One batch of a read (readMilestones): its rows in order, the position to
  * go on after, null once no row follows, and the stored day the read reached
  * when its budget ran out first, else null. `past`, when asked, says whether
  * one of the projects holds a milestone shown before the day asked about. */
-export type MilestoneBatch = {
+type MilestoneBatch = {
   rows: Doc<'milestones'>[]
   next: MilestonePosition | null
   stopped: string | null

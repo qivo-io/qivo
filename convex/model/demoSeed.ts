@@ -131,7 +131,7 @@ export const NORTHSTAR_STEPS: readonly NorthstarStep[] = [
 /** What every Northstar step writes for: the organization and its
  * profiles as the caller read them, the uuid namespace, the Monday the dates
  * are arranged around, and the write time. Steps of one seed share `now`. */
-export type NorthstarTarget = {
+type NorthstarTarget = {
   org: Doc<'organizations'>
   profiles: Doc<'profiles'>[]
   namespace: string
@@ -154,7 +154,7 @@ async function uuids(
 
 /** The refusals of a step that finds a row an earlier step wrote gone:
  * the app changed the demo between two calls of a seed. */
-export const SEED_ROW_MISSING = {
+const SEED_ROW_MISSING = {
   task: 'marketing demo: a seeded task is missing; use reset to replace it',
   project: 'marketing demo: a seeded project is missing; use reset to replace it',
   label: 'marketing demo: a seeded label is missing; use reset to replace it',
@@ -167,14 +167,14 @@ export const SEED_ROW_MISSING = {
  * (internal/marketingDemo.ts assertReserved), so it meets only a row
  * written between those steps and the one that writes the id. A public
  * demo's ids are new to it. */
-export const SEED_ID_USED =
+const SEED_ID_USED =
   'marketing demo: a seeded task or project id was used before; use reset to replace it'
 
 /** What the steps of one seed share: the fixture uuids, and the rows they
  * read or wrote, so a seed run in one transaction reads each only once
  * (writeNorthstarWork). A step run alone builds its own (newNorthstarRun)
  * and reads what it needs again. */
-export type NorthstarRun = {
+type NorthstarRun = {
   ids: Record<'person' | 'project' | 'issue' | 'label' | 'team', Record<string, string>>
   /* The org's profiles and the one notify preload the task and comment
    * steps share, read after the setup step patched the roles they read; no
@@ -263,7 +263,7 @@ export async function writeNorthstarWork(ctx: MutationCtx, target: NorthstarTarg
 /** Brings the inbox items of the run's notices in step (notifyContext), once
  * its steps are written. A caller that shares a run between steps calls it
  * after the last; a step run alone does so itself. */
-export async function finishNorthstarRun(run: NorthstarRun): Promise<void> {
+async function finishNorthstarRun(run: NorthstarRun): Promise<void> {
   await run.notify?.preload.items?.flush()
 }
 
@@ -799,7 +799,7 @@ export const PUBLIC_DEMO_LAYOUT = `${PUBLIC_DEMO_STEPS}:${layoutHash(
 
 /** How far a public demo's provisioning got: the next of PUBLIC_DEMO_STEPS
  * to run, or `done` once the receipt is ready. */
-export type PublicDemoProgress = { done: false; step: number; steps: number } | { done: true }
+type PublicDemoProgress = { done: false; step: number; steps: number } | { done: true }
 
 /* Creates the public demo's organization, its people and the visitor's
  * appearance, and notes the organization, the anchor and the write time on

@@ -9,11 +9,9 @@
  * releases it. */
 /// <reference types="vite/client" />
 
-import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, components, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
-import { KEY_PAGE, RUN } from '../internal/nameKeysBackfill'
 import { byId } from '../lib/db'
 import { nameKey } from '../lib/nameKey'
 import { deleteOrgDeep } from '../model/cascade'
@@ -39,8 +37,6 @@ import { assertNoDanglingRefs } from './refs.setup'
 
 const START = Date.parse('2026-05-04T10:00:00.000Z')
 const COPY_DEFAULTS = structuredClone(NAME_COPIES)
-const PAGE_DEFAULTS = { ...KEY_PAGE }
-const RUN_DEFAULTS = { ...RUN }
 const OPERATOR = { auth_user_id: 'operator-login', email: 'operator@platform.test' }
 
 beforeEach(() => {
@@ -49,8 +45,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   Object.assign(NAME_COPIES, structuredClone(COPY_DEFAULTS))
-  Object.assign(KEY_PAGE, PAGE_DEFAULTS)
-  Object.assign(RUN, RUN_DEFAULTS)
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -540,30 +534,6 @@ describe('writers', () => {
   })
 })
 
-describe('the over-limit name repair', () => {
-  it('gives a cut name its key and lets the copies follow', async () => {
-    const t = newT()
-    const f = await withOrg(t)
-    // 80 code points that are 81 UTF-16 units, valid before names counted units
-    const long = `${'Ä'.repeat(79)}😀`
-    await t.run(async (ctx) => {
-      await ctx.db.patch(f.user._id, { name: long })
-      await ctx.db.patch(f.team._id, { name: long })
-      await ctx.db.insert('project_team_access', {
-        project_id: f.meta.id,
-        team_id: f.team.id,
-        level: 'viewer',
-      })
-    })
-    await t.action(internal.internal.overCapRows.fix, { dry_run: false })
-    const cut = 'a'.repeat(79)
-    expect((await profileOf(t, f.user.id))?.name_key).toBe(cut)
-    expect((await teamOf(t, f.team.id))?.name_key).toBe(cut)
-    expect((await copiesOf(t, f.user.id)).team_members).toEqual([cut])
-    expect(await sharesOf(t, f.team.id)).toEqual([cut])
-  })
-})
-
 describe('Deleted items', () => {
   it('writes a project back with the keys of the current names', async () => {
     const t = newT()
@@ -953,284 +923,5 @@ describe('readiness', () => {
       expect(exported.length).toBeGreaterThan(0)
       for (const row of exported) expect(row).not.toHaveProperty('name_key')
     }
-  })
-})
-
-describe('the backfill', () => {
-  type RunArgs = FunctionArgs<typeof internal.internal.nameKeysBackfill.run>
-  type RunResult = FunctionReturnType<typeof internal.internal.nameKeysBackfill.run>
-  const run = (t: T, args: RunArgs) => t.action(internal.internal.nameKeysBackfill.run, args)
-  const zero = { missing: 0, stale: 0 }
-
-  /** Calls run, each call from the cursor the one before answered, until it
-   * answers `done`, and answers every call's result. */
-  async function drain(t: T, dry_run: boolean): Promise<RunResult[]> {
-    const calls: RunResult[] = []
-    let cursor: RunArgs['cursor']
-    for (let n = 0; n < 200; n++) {
-      const got = await run(t, { dry_run, ...(cursor === undefined ? {} : { cursor }) })
-      calls.push(got)
-      if (got.done) return calls
-      cursor = got.cursor ?? undefined
-    }
-    throw new Error('the backfill did not finish in 200 calls')
-  }
-
-  /** The keys of `calls` summed by table. */
-  const summed = (calls: RunResult[]) =>
-    Object.fromEntries(
-      Object.keys(calls[0].keys).map((table) => [
-        table,
-        {
-          missing: calls.reduce(
-            (sum, call) => sum + call.keys[table as keyof RunResult['keys']].missing,
-            0,
-          ),
-          stale: calls.reduce(
-            (sum, call) => sum + call.keys[table as keyof RunResult['keys']].stale,
-            0,
-          ),
-        },
-      ]),
-    )
-
-  it('reports without writing, then keys and stamps every organization', async () => {
-    const t = newT()
-    const f = await withOrg(t)
-    const dry = await run(t, { dry_run: true })
-    expect(dry).toMatchObject({
-      dry_run: true,
-      orgs: 2,
-      stamped: 0,
-      at_least: false,
-      done: true,
-      cursor: null,
-      keys: {
-        // five people and an agent here, an admin in the other organization
-        profiles: { missing: 6, stale: 0 },
-        teams: { missing: 1, stale: 0 },
-        projects: { missing: 5, stale: 0 },
-        team_members: { missing: 2, stale: 0 },
-        project_access: { missing: 2, stale: 0 },
-        project_team_access: zero,
-      },
-    })
-    expect(dry.unstamped?.sort()).toEqual([f.org.id, f.otherOrg.id].sort())
-    expect(dry.to_fix.map((o) => o.org_id).sort()).toEqual([f.org.id, f.otherOrg.id].sort())
-    // a dry run writes nothing
-    expect((await keysOf(t, f.org.id)).profiles.every((p) => p.stored === undefined)).toBe(true)
-    expect(await t.run((ctx) => ctx.db.query('org_ready').collect())).toEqual([])
-
-    const done = await run(t, { dry_run: false })
-    expect(done).toMatchObject({ dry_run: false, orgs: 2, stamped: 2, done: true })
-    expect(done.keys).toEqual(dry.keys)
-    await expectExact(t, f.org.id)
-    await expectExact(t, f.otherOrg.id)
-    expect(await t.run((ctx) => nameKeysReady(ctx, f.org.id))).toBe(true)
-    expect(await t.run((ctx) => nameKeysReady(ctx, f.otherOrg.id))).toBe(true)
-    const audit = await t.run((ctx) =>
-      ctx.db
-        .query('platform_audit_log')
-        .filter((q) => q.eq(q.field('action'), 'name_keys_backfill'))
-        .collect(),
-    )
-    expect(audit.map((row) => [row.actor_email, row.detail])).toEqual([
-      ['system', { orgs: 2, stamped: 2, missing: 16, stale: 0, done: true, cursor: null }],
-    ])
-
-    const again = await run(t, { dry_run: true })
-    expect(Object.values(again.keys)).toEqual(Array(6).fill(zero))
-    expect(again.unstamped).toEqual([])
-    expect(again.to_fix).toEqual([])
-    // a run walks the stamped organizations too, and finds nothing
-    expect(await run(t, { dry_run: false })).toMatchObject({
-      orgs: 2,
-      stamped: 0,
-      keys: again.keys,
-    })
-    await assertNoDanglingRefs(t, 'after the name key backfill')
-  })
-
-  it('finds stale keys in a stamped organization and mends them', async () => {
-    const t = newT()
-    const f = await withOrg(t)
-    await run(t, { dry_run: false })
-    await t.run(async (ctx) => {
-      await ctx.db.patch(f.viewer._id, { name_key: 'not the name' })
-      const member = await ctx.db
-        .query('team_members')
-        .withIndex('by_profile', (q) => q.eq('profile_id', f.admin.id))
-        .unique()
-      await ctx.db.patch(member!._id, { name_key: 'stale' })
-    })
-    const dry = await run(t, { dry_run: true })
-    expect(dry.keys.profiles).toEqual({ missing: 0, stale: 1 })
-    expect(dry.keys.team_members).toEqual({ missing: 0, stale: 1 })
-    expect(dry.to_fix).toEqual([{ org_id: f.org.id, missing: 0, stale: 2 }])
-    expect(await run(t, { dry_run: false })).toMatchObject({ orgs: 2, stamped: 0, keys: dry.keys })
-    await expectExact(t, f.org.id)
-  })
-
-  it('finishes a person with more copies than one page brings in line', async () => {
-    KEY_PAGE.copies = 3
-    KEY_PAGE.rows = 2
-    const t = newT()
-    const f = await withOrg(t)
-    const person = await plantBusyPerson(t, f, 4)
-    const dry = await run(t, { dry_run: true })
-    // the dry run counts no more copies a page than one step brings in line
-    expect(dry.at_least).toBe(true)
-    expect(dry.keys.team_members.missing + dry.keys.project_access.missing).toBeLessThan(10)
-    await run(t, { dry_run: false })
-    expect(await copiesOf(t, person.id)).toEqual({
-      team_members: Array(4).fill('busy person'),
-      project_access: Array(4).fill('busy person'),
-    })
-    await expectExact(t, f.org.id)
-    expect((await run(t, { dry_run: true })).at_least).toBe(false)
-  })
-
-  it.each([1, 100])(
-    'stops after a step past its time and goes on inside an organization, %i organizations a read',
-    async (orgs) => {
-      const t = newT()
-      const f = await withOrg(t)
-      const whole = await run(t, { dry_run: true })
-      expect(whole.done).toBe(true)
-      RUN.orgs = orgs
-      RUN.ms = 0
-      KEY_PAGE.rows = 2
-      // every call takes one step, so the counts of a dry run split over
-      // calls add up to one call's only when no call walks a page again
-      const dry = await drain(t, true)
-      expect(summed(dry)).toEqual(whole.keys)
-      expect(dry.length).toBeGreaterThan(5)
-      // every organization with keys to fix is reported, also by the calls
-      // that stopped inside it, and its counts add up to one call's
-      const reported = new Map<string, { missing: number; stale: number }>()
-      for (const call of dry)
-        for (const o of call.to_fix) {
-          const was = reported.get(o.org_id) ?? { missing: 0, stale: 0 }
-          reported.set(o.org_id, { missing: was.missing + o.missing, stale: was.stale + o.stale })
-        }
-      expect(whole.to_fix.length).toBeGreaterThan(0)
-      expect(Object.fromEntries(reported)).toEqual(
-        Object.fromEntries(
-          whole.to_fix.map((o) => [o.org_id, { missing: o.missing, stale: o.stale }]),
-        ),
-      )
-      expect(dry.some((call) => call.to_fix.some((o) => o.partial === true))).toBe(true)
-      const [first] = dry
-      expect(first).toMatchObject({ done: false, orgs: 0, cursor: { dry_run: true } })
-      const inside = dry.flatMap((call) =>
-        call.cursor !== null && 'org_id' in call.cursor ? [call.cursor] : [],
-      )
-      // some call stopped inside a table, past its first page
-      expect(inside.some((cursor) => typeof cursor.page === 'string')).toBe(true)
-      // a call that finished an organization answers the next one's start
-      expect(
-        dry.some(
-          (call) =>
-            call.orgs === 1 &&
-            call.cursor !== null &&
-            'org_id' in call.cursor &&
-            call.cursor.table === 'profiles' &&
-            call.cursor.page === null,
-        ),
-      ).toBe(true)
-
-      const runs = await drain(t, false)
-      expect(summed(runs)).toEqual(whole.keys)
-      expect(runs.reduce((sum, call) => sum + call.stamped, 0)).toBe(2)
-      await expectExact(t, f.org.id)
-      await expectExact(t, f.otherOrg.id)
-      expect(await t.run((ctx) => nameKeysReady(ctx, f.org.id))).toBe(true)
-      expect(await t.run((ctx) => nameKeysReady(ctx, f.otherOrg.id))).toBe(true)
-      // a cursor from a dry run does not resume a run that writes
-      await expect(run(t, { dry_run: false, cursor: first.cursor! })).rejects.toThrow(
-        'other dry_run',
-      )
-    },
-  )
-
-  it('records what committed when a step throws, and goes on from that step', async () => {
-    KEY_PAGE.rows = 1
-    // withOrg writes 20 documents in one transaction
-    const t = newT({ transactionLimits: { documentsWritten: 20 } })
-    const f = await withOrg(t)
-    // the fixture's people each write two rows at most, this one 21
-    const busy = await plantBusyPerson(t, f, 10)
-    const failed = await run(t, { dry_run: false })
-    expect(failed).toMatchObject({ done: false, error: expect.any(String) })
-    expect(failed.cursor).toMatchObject({ table: 'profiles', page: expect.any(String) })
-    const audit = async () =>
-      (
-        await t.run((ctx) =>
-          ctx.db
-            .query('platform_audit_log')
-            .filter((q) => q.eq(q.field('action'), 'name_keys_backfill'))
-            .collect(),
-        )
-      ).map((row) => row.detail)
-    expect(await audit()).toEqual([
-      {
-        orgs: failed.orgs,
-        stamped: failed.stamped,
-        missing: Object.values(failed.keys).reduce((sum, k) => sum + k.missing, 0),
-        stale: 0,
-        done: false,
-        cursor: failed.cursor,
-        error: failed.error,
-      },
-    ])
-    expect((await profileOf(t, busy.id))?.name_key).toBeUndefined()
-    // a page that brings fewer copies in line at once fits
-    KEY_PAGE.copies = 10
-    let last = await run(t, { dry_run: false, cursor: failed.cursor! })
-    while (!last.done) last = await run(t, { dry_run: false, cursor: last.cursor! })
-    expect(last.error).toBeUndefined()
-    await expectExact(t, f.org.id)
-    await expectExact(t, f.otherOrg.id)
-  })
-
-  it('leaves the copies of a removed person alone and keys rows written while it runs', async () => {
-    const t = newT()
-    const f = await withOrg(t)
-    // a membership whose profile is gone, waiting for its cleanup
-    const gone = uuid()
-    await t.run((ctx) =>
-      ctx.db.insert('team_members', { team_id: f.team.id, profile_id: gone, is_leader: false }),
-    )
-    // one page of each table at a time, and a rename between two of them
-    KEY_PAGE.rows = 1
-    const page = (cursor: string | null) =>
-      t.mutation(internal.internal.nameKeysBackfill.step, {
-        org_id: f.org.id,
-        table: 'profiles',
-        cursor,
-      })
-    const first = await page(null)
-    expect(first.done).toBe(false)
-    await renamePerson(t, f, f.admin.id, 'Renamed Admin')
-    let at = first.cursor
-    for (;;) {
-      const got = await page(at)
-      if (got.done) break
-      at = got.cursor
-    }
-    expect((await profileOf(t, f.admin.id))?.name_key).toBe('renamed admin')
-    expect((await copiesOf(t, f.admin.id)).team_members).toEqual(['renamed admin'])
-    const orphan = await t.run((ctx) =>
-      ctx.db
-        .query('team_members')
-        .withIndex('by_profile', (q) => q.eq('profile_id', gone))
-        .unique(),
-    )
-    expect(orphan?.name_key).toBeUndefined()
-    const check = await t.query(internal.internal.nameKeysBackfill.check, {
-      org_id: f.org.id,
-      table: 'profiles',
-    })
-    expect(check.keys.team_members).toEqual(zero)
   })
 })

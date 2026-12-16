@@ -213,19 +213,4 @@ describe('demo creator attribution lifecycle', () => {
     expect(stored.visitor_country).toBeUndefined()
     expect(JSON.stringify(stored)).not.toMatch(/"NO"|v1\.1789387200/)
   })
-
-  it('still lets earlier demo pages send the legacy header through the preflight', async () => {
-    const response = await http('/api/auth/sign-in/anonymous', {
-      method: 'OPTIONS',
-      headers: {
-        Origin: 'https://demo.qivo.io',
-        'Access-Control-Request-Method': 'POST',
-        'Access-Control-Request-Headers': 'content-type,x-qivo-demo-visitor',
-      },
-    })
-    expect(response.status).toBe(204)
-    expect(response.headers.get('Access-Control-Allow-Headers')?.toLowerCase()).toContain(
-      'x-qivo-demo-visitor',
-    )
-  })
 })

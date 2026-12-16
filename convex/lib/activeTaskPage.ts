@@ -104,7 +104,7 @@ export const TASK_LIST_UNREADABLE =
 
 /** One page of an active task list: its rows, and the cursor of the next
  * page, null once every project of the list is read to its end. */
-export type ActivePage<Row> = { rows: Row[]; next: string | null }
+type ActivePage<Row> = { rows: Row[]; next: string | null }
 
 /* A position in the order of an active list, just after the task with this
  * created_at and number. */

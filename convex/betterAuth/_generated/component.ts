@@ -38,13 +38,6 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         any,
         Name
       >;
-      microsoftAccountKeys: FunctionReference<
-        "query",
-        "internal",
-        { cursor: string | null },
-        any,
-        Name
-      >;
       rekeyMicrosoftAccount: FunctionReference<
         "mutation",
         "internal",

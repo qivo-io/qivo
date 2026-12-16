@@ -121,7 +121,7 @@ export async function readTally(ctx: QueryCtx, hard: ReadTotals) {
 /** What the group and parent reads know of the caller: the caller's read
  * flags (lib/core.ts accessFlags), so they ask nothing of the database
  * about projects. */
-export type MachineView = {
+type MachineView = {
   me: Doc<'profiles'>
   readable: (projectId: string) => boolean
 }
@@ -131,9 +131,6 @@ const activeKids = (ctx: QueryCtx, taskId: string) =>
   ctx.db
     .query('issues')
     .withIndex('by_parent_archived', (q) => q.eq('parent_id', taskId).eq('archived_at', undefined))
-
-/** What subtreeReads answers. */
-export type SubtreeReads = ReturnType<typeof subtreeReads>
 
 /**
  * The group and parent reads of a list's rows, all counted by `tally`. It

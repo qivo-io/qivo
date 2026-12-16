@@ -202,7 +202,7 @@ export type SettingsListAnswer<Row> =
 
 /** A project as a row names its parent: its name, and its number to tell
  * equal names apart and to build its address. */
-export type ProjectRef = { id: string; name: string; num: number }
+type ProjectRef = { id: string; name: string; num: number }
 
 /** A row of Settings › Projects: a live top-level project, or with a
  * search also a live sub-project with its parent. */
@@ -291,9 +291,9 @@ const childRow = (sub: Doc<'projects'>, parent: Doc<'projects'>): NavChildRow =>
 
 /** The lists' names, which seal their cursors. */
 export const PROJECTS_LIST = 'projectSettings.projects'
-export const SUB_PROJECTS_LIST = 'projectSettings.subProjects'
-export const ARCHIVED_LIST = 'projectSettings.archived'
-export const ARCHIVED_CHILDREN_LIST = 'projectSettings.archivedSubProjects'
+const SUB_PROJECTS_LIST = 'projectSettings.subProjects'
+const ARCHIVED_LIST = 'projectSettings.archived'
+const ARCHIVED_CHILDREN_LIST = 'projectSettings.archivedSubProjects'
 
 /** The refusal of an `after` or `through` that is not a cursor of the
  * list for the same arguments. */
@@ -303,7 +303,7 @@ export const NOT_SETTINGS_LIST_CURSOR =
 /** The tie of an Archived projects position: the project's _creationTime,
  * then its _id, the fields by_org_state_archived orders equal archive
  * times by. */
-export type ArchiveTie = readonly [created: number, id: string]
+type ArchiveTie = readonly [created: number, id: string]
 
 /* A Settings › Projects position's tie, the project id and then the seat's
  * organization `orgId`, or null for any other shape. */
@@ -639,7 +639,7 @@ async function ordinaryMatch(
 /* ------------------------------------------------------ the sub-projects */
 
 /** What a Settings list of one project's sub-projects is asked for. */
-export type SettingsChildrenArgs = { project_id: string; after?: string; through?: string }
+type SettingsChildrenArgs = { project_id: string; after?: string; through?: string }
 
 /**
  * projectSettings.subProjects for `me`: one batch of the live sub-projects

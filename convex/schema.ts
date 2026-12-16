@@ -329,10 +329,6 @@ const issuesTable = defineTable({
   .index('by_parent_num', ['parent_id', 'num'])
   // The nightly leaf guard asks whether a parent has an unarchived child.
   .index('by_parent_archived', ['parent_id', 'archived_at'])
-  // Nothing reads it any more. An earlier release read a task's children
-  // outside a project moving to Deleted items through it, which a subtask in
-  // its parent's sub-project never is.
-  .index('by_parent_project', ['parent_id', 'project_id'])
   // Profile refs for removeProfile's SET NULLs. The removal transaction
   // reads only open tasks (archived_at absent), the background steps the
   // whole range.
@@ -568,7 +564,6 @@ export default defineSchema({
     .index('by_uuid', ['id'])
     .index('by_demo', ['demo_id'])
     .index('by_storage', ['storage_id'])
-    .index('by_state_started', ['state', 'started_at'])
     .index('by_state_lease', ['state', 'lease_until'])
     .index('by_expiry', ['expires_at']),
 
@@ -1000,7 +995,6 @@ export default defineSchema({
     name_key: v.optional(v.string()),
   })
     .index('by_org_period', ['org_id', 'period_start'])
-    .index('by_credential_period', ['credential_id', 'period_start'])
     .index('by_subject_credential_period', [
       'org_id',
       'profile_id',
@@ -2405,14 +2399,12 @@ export default defineSchema({
    * are only read to be deleted, by item (by_item_task): when a project
    * item's restore ends or its purge finishes (dropWaitingParents), and
    * with the item when its organization's Deleted items are cleared
-   * (clearOrgTrash). by_task is no longer read. */
+   * (clearOrgTrash). */
   deleted_item_parents: defineTable({
     item_id: v.string(),
     task_id: v.string(), // the task written back without its parent
     parent_id: v.string(), // the parent it had in Deleted items
-  })
-    .index('by_item_task', ['item_id', 'task_id'])
-    .index('by_task', ['task_id']),
+  }).index('by_item_task', ['item_id', 'task_id']),
 
   /* The archived subtasks a deleted task left, which background steps
    * detach (model/deletedItems.ts detachArchivedChildren). The delete writes
@@ -2581,8 +2573,6 @@ export default defineSchema({
     .index('by_task', ['task_id'])
     .index('by_item', ['item_id'])
     .index('by_org_num', ['org_id', 'num'])
-    // nothing reads it any more (cross_project_id)
-    .index('by_org_cross_project', ['org_id', 'cross_project_id'])
     // an organization's tasks of one assignee, newest delete first
     .index('by_org_assignee', ['org_id', 'assignee_id', 'deleted_at'])
     // one item's tasks of one assignee, by number
@@ -3246,9 +3236,7 @@ export default defineSchema({
     image_id: v.string(),
     updated_at: v.string(),
     updated_by: v.string(),
-  })
-    .index('by_day', ['day'])
-    .index('by_image', ['image_id']),
+  }),
 
   // Explicit platform curation authority, separate from org agent/MCP keys.
   // Secrets are revealed once; only SHA-256 + a display fingerprint persist.

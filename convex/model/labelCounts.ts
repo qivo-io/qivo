@@ -53,16 +53,6 @@ export const shownCount = (
 ): number | null =>
   counting || row === null || row.org_id !== label.org_id ? null : row.active_tasks
 
-/** shownCount for one label, reading its row and its organization's run. */
-export async function activeTaskCount(
-  ctx: QueryCtx,
-  label: Pick<Doc<'labels'>, 'id' | 'org_id'>,
-): Promise<number | null> {
-  const row = await labelCountRow(ctx, label.id)
-  if (row === null || row.org_id !== label.org_id) return null
-  return shownCount(row, label, (await labelCountRun(ctx, label.org_id)) !== null)
-}
-
 /** Adds the row of a label just created, at zero: no task can carry a
  * label before it exists. Every path that creates a label calls it. A row
  * that an earlier label with the same id left, which only a delete by an

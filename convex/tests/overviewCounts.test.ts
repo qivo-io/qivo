@@ -22,7 +22,7 @@ import {
   CountMoves,
   countsOfRows,
   countsReady,
-  countWhole,
+  familyCounts,
   noCounts,
   OVERVIEW_SHARDS,
   OVERVIEW_TABLES,
@@ -31,7 +31,6 @@ import {
   ownerRows,
   slotOf,
   stampOverview,
-  subProjectCounts,
   taskRecord,
 } from '../model/overviewCounts'
 import { removeProjectGrantCore } from '../model/projectAccess'
@@ -248,22 +247,6 @@ describe('overview counts', () => {
         (r) => r.owner_id === leaver.id,
       ),
     ).toEqual([])
-
-    // the operator repair of hours past the cap, on a row stored over it
-    const over = await w.create({ remaining_hours: 5 })
-    await t.run(async (ctx) => {
-      const row = (await byId(ctx, 'issues', over.id)) as Doc<'issues'>
-      await ctx.db.patch(row._id, { remaining_hours: 250_000 })
-      await countWhole(ctx.db, org_id, NOW)
-    })
-    await exact('a row stored over the cap')
-    await t.mutation(internal.internal.overCapRows.page, {
-      phase: 'issues',
-      dry_run: false,
-      cursor: null,
-    })
-    expect((await t.run((ctx) => byId(ctx, 'issues', over.id)))?.remaining_hours).toBe(99_999.9)
-    await exact('the over-cap repair')
     await assertNoDanglingRefs(t, 'overview counts')
   })
 
@@ -323,7 +306,7 @@ describe('overview counts', () => {
     // not whole, and a write meanwhile reconciles the parent first
     await as(t, f.admin).mutation(api.projects.archive, { org_id, id: f.sub2.id })
     expect(await ready()).toBe(false)
-    expect(await t.run((ctx) => subProjectCounts(ctx.db, f.sub))).toBeNull()
+    expect(await countsNow(t, f.sub.id)).toBeNull()
     const second = await w.create({ parent_id: parent.id })
     await runSteps(t)
     expect(await ready()).toBe(true)
@@ -371,7 +354,7 @@ describe('overview counts', () => {
     const f = await withReadingAdmin(t)
     const org_id = f.org.id
     const w = writers(t, f)
-    const read = () => t.run((ctx) => subProjectCounts(ctx.db, f.sub))
+    const read = () => countsNow(t, f.sub.id)
     // not counted yet: a create moves nothing and the counts read as none
     const task = await w.create({ status: 'todo', remaining_hours: 1 })
     expect(await read()).toBeNull()
@@ -470,12 +453,12 @@ describe('overview counts', () => {
         group: true,
       })
     })
-    expect((await t.run((ctx) => subProjectCounts(ctx.db, f.sub)))?.leaves.done).toBe(0)
+    expect((await countsNow(t, f.sub.id))?.leaves.done).toBe(0)
     // a create with that id is a leaf, and its row starts from zero
     await w.create({ id, status: 'progress', remaining_hours: 3 })
     await w.create({ status: 'done' })
     await expectCountsExact(t, org_id, 'rows of an earlier generation')
-    expect((await t.run((ctx) => subProjectCounts(ctx.db, f.sub)))?.leaves).toMatchObject({
+    expect((await countsNow(t, f.sub.id))?.leaves).toMatchObject({
       done: 1,
       progress: 1,
     })
@@ -517,7 +500,7 @@ describe('overview counts', () => {
     // moves nothing, and no count shows
     expect(await step()).toMatchObject({ done: false, deleted: 1 })
     await w.update(tasks[1].id, { paused: true })
-    expect(await t.run((ctx) => subProjectCounts(ctx.db, f.sub))).toBeNull()
+    expect(await countsNow(t, f.sub.id)).toBeNull()
     expect(await step()).toMatchObject({ done: false, deleted: 1 })
     expect(await step()).toMatchObject({ done: false, deleted: 0 })
     expect(await t.run((ctx) => overviewCountRun(ctx.db, org_id))).toMatchObject({
@@ -962,12 +945,16 @@ async function earlierLeafInArchive(t: T, f: OrgFixture): Promise<Doc<'issues'>>
   })
 }
 
-/** The leaf counts of sub-project `projectId` as it is stored now
- * (subProjectCounts). */
+/** The leaf counts of sub-project `projectId` as it is stored now. */
 const countsNow = (t: T, projectId: string) =>
-  t.run(async (ctx) =>
-    subProjectCounts(ctx.db, (await byId(ctx, 'projects', projectId)) as Doc<'projects'>),
-  )
+  t.run(async (ctx) => {
+    const project = (await byId(ctx, 'projects', projectId)) as Doc<'projects'>
+    if (project.parent_id === undefined || project.archived_at !== undefined) return null
+    return (
+      (await familyCounts(ctx.db, project.org_id, project.parent_id, [project]))?.get(project.id) ??
+      null
+    )
+  })
 
 const backfill = (t: T, args: Omit<RunArgs, never>) =>
   t.action(internal.internal.overviewCountsBackfill.run, args)

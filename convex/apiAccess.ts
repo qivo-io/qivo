@@ -89,13 +89,13 @@ import { nameKeysReady, profileIndex } from './model/nameKeys'
 import { revokeConnectionTokens } from './oauthConnectionEnd'
 
 const CREDENTIAL_TABLES = ['agent_keys', 'mcp_tokens', 'oauth_connections'] as const
-export type CredentialTable = (typeof CREDENTIAL_TABLES)[number]
+type CredentialTable = (typeof CREDENTIAL_TABLES)[number]
 const vCredentialTable = v.union(...CREDENTIAL_TABLES.map((table) => v.literal(table)))
 
 /** The most credentials one page answers, and the most people one batch of
  * the person filter answers. A page size, not a limit on what the
  * organization holds. */
-export const API_ACCESS_PAGE = 25
+const API_ACCESS_PAGE = 25
 
 /**
  * What one page or people batch may read, as transaction totals: at most
@@ -124,7 +124,7 @@ export const API_ACCESS_SCAN: { candidates: number; read: ReadCeiling } = {
 
 /** One period the page can show. `current` marks the bucket calls are
  * recorded in now (usagePeriod); the others are past buckets with calls. */
-export type ApiUsagePeriod = {
+type ApiUsagePeriod = {
   key: string
   kind: UsagePeriod['kind'] | UsageKeyRange['kind']
   start: string
@@ -137,7 +137,7 @@ export type ApiUsagePeriod = {
  * whose row is gone (or an owner-deleted connected app) that still had calls
  * in the period, or a connected app whose OAuth client Qivo no longer has,
  * which can never act again (lib/access.ts oauthClientLive). */
-export type ApiCredentialState = 'active' | 'revoked' | 'expired' | 'inactive' | 'deleted'
+type ApiCredentialState = 'active' | 'revoked' | 'expired' | 'inactive' | 'deleted'
 
 /** One row of the page. `prefix` is the token prefix, the agent key's
  * fingerprint or the connected app's OAuth client id; a deleted credential
@@ -169,7 +169,7 @@ export type ApiCredential = {
  * the default plan, else none (`plan: null`); a past paid period's from the
  * plan and seats it was billed with, and other past periods have none.
  * `waived` says the period's calls are not charged. */
-export type ApiUsageSummary = {
+type ApiUsageSummary = {
   calls: number | null
   included_calls: number | null
   plan: {
@@ -183,14 +183,14 @@ export type ApiUsageSummary = {
 
 /** What summary answers: the periods and the figures of the one asked for,
  * or `period_unavailable` with the periods when no period has that key. */
-export type ApiAccessSummary =
+type ApiAccessSummary =
   | { state: 'ready'; periods: ApiUsagePeriod[]; period: string; summary: ApiUsageSummary }
   | { state: 'period_unavailable'; periods: ApiUsagePeriod[] }
 
 /** A person the page filters by or the person filter lists. `removed` is a
  * profile that left the organization whose usage still names it, shown as
  * 'Removed user'. */
-export type ApiAccessPerson = { id: string; name: string; agent: boolean; removed: boolean }
+type ApiAccessPerson = { id: string; name: string; agent: boolean; removed: boolean }
 
 /** What page answers. `period_unavailable` for a period key the summary
  * does not list, `unknown_person` for a person who is neither in the
@@ -215,7 +215,7 @@ export type ApiAccessPage =
 /** What people answers: `not_ready` while the organization's profiles are
  * not all name keyed (model/nameKeys.ts nameKeysReady), else one batch with
  * `next` and `stopped` as on a page. */
-export type ApiAccessPeople =
+type ApiAccessPeople =
   | { state: 'not_ready' }
   | { state: 'ready'; rows: ApiAccessPerson[]; next: string | null; stopped: boolean }
 

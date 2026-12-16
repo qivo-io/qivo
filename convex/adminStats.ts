@@ -119,7 +119,7 @@ export async function inParallel<I, R>(
 
 /* ------------------------------------------------------------------ listOrgs */
 
-export type AdminOrgRow = {
+type AdminOrgRow = {
   id: string
   name: string
   created_at: string
@@ -138,7 +138,7 @@ export type AdminOrgRow = {
 
 const vCursor = v.union(v.string(), v.null())
 
-export type AdminOrgName = { id: string; name: string }
+type AdminOrgName = { id: string; name: string }
 
 type OrgPage = { orgs: AdminOrgName[]; next: string | null }
 
@@ -474,7 +474,7 @@ export const orgNames = platformAction({
 
 /* ------------------------------------------------------------- platformStats */
 
-export type AdminPlatformStats = {
+type AdminPlatformStats = {
   totals: {
     orgs: number
     members: number

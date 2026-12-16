@@ -138,7 +138,7 @@ export type NeedsRow = ViewRow & {
 
 /** Every kind's count: the stored facts' whole, the verdicts' unavailable
  * where some verdict could not be read. `all` counts each task once. */
-export type NeedsCounts = Record<'overdue' | 'blocked' | 'no_reviewer' | 'paused', number> &
+type NeedsCounts = Record<'overdue' | 'blocked' | 'no_reviewer' | 'paused', number> &
   Record<'projected' | 'behind' | 'all', Figure<{ count: number }>>
 
 /** What overview.needs answers. */

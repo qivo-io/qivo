@@ -122,7 +122,7 @@ export const PREVIEW: { items: number; changerProjects: number; bytes: number } 
 const ARRAY_MAX = 8192
 
 /** A project as the preview names it. */
-export type ProjectRef = { id: string; name: string; key: string; parent_id: string | null }
+type ProjectRef = { id: string; name: string; key: string; parent_id: string | null }
 
 /** What the removal would do. `people` lose sight of at least one open task
  * they hold, and `tasks` counts those tasks once each. A holding is one
@@ -168,7 +168,7 @@ export type ProjectRef = { id: string; name: string; key: string; parent_id: str
  * the caller neither sees nor manages as an organization admin, whose name
  * the caller does not know; the caller then cannot keep anyone as Viewer
  * there, so Keep as Viewer is refused. */
-export type RemovalEffect = {
+type RemovalEffect = {
   pending: boolean
   leave_only: boolean
   people: {
@@ -214,7 +214,7 @@ export type RemovalEffect = {
  * `too_large`: working out who loses sight would not fit in one request,
  * or the answer would pass PREVIEW.bytes or hold a list longer than Convex
  * allows (REMOVAL_FULL). */
-export type Unanswered =
+type Unanswered =
   | { state: 'unavailable' }
   | { state: 'refused'; message: string }
   | { state: 'too_large'; message: string }
@@ -663,7 +663,7 @@ export type ReassignChoices =
 
 /** What the Reassign picker is asked for: the removal, a search, and the
  * cursor of the batch's start. */
-export type ReassignArgs = { change: RemovalChange; search?: string; after?: string }
+type ReassignArgs = { change: RemovalChange; search?: string; after?: string }
 
 /* The roles that can hold work (lib/access.ts canHoldWork). */
 const HOLDER_ROLES = ['admin', 'user', 'guest'] as const

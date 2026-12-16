@@ -9,8 +9,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { api } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import { OVERVIEW, readHealth } from '../lib/overview'
-import { readWork, WORK, type WorkAnswer, type WorkGroup } from '../lib/overviewWork'
+import { readWork, WORK, type WorkAnswer } from '../lib/overviewWork'
 import { OWNER_LOADS } from '../lib/ownerLoads'
+import type { WorkGroup } from '../lib/workGroups'
 import { plantTasks } from './board.setup'
 import {
   as,

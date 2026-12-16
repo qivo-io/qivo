@@ -9,14 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
-import { childIndexOf } from '../lib/core'
-import {
-  aboutShownTasks,
-  groupRemainingHours,
-  linkShown,
-  parentLink,
-  workingSetOf,
-} from '../lib/workingSet'
+import { groupRemainingHours, inWorkingSet, linkShown, parentLink } from '../lib/workingSet'
 import { postComment } from '../model/comments'
 import { moveTasksToTrash } from '../model/deletedItems'
 import {
@@ -265,7 +258,10 @@ describe('the working-set rules', () => {
       const active = (await ctx.db.query('issues').collect()).filter(
         (i) => i.archived_at === undefined,
       )
-      return workingSetOf(active, await orgProjectView(ctx, f.guest)).tasks.map((i) => i.id)
+      const view = await orgProjectView(ctx, f.guest)
+      return active
+        .filter((i) => inWorkingSet(i, view.byUuid.get(i.project_id), view.visible(i.project_id)))
+        .map((i) => i.id)
     })
     expect(ws.sort()).toEqual([r.parent.id, r.shownKid.id, r.loner.id].sort())
     expect(ws).not.toContain(r.hiddenTask.id) // a project the guest cannot see
@@ -279,16 +275,21 @@ describe('the working-set rules', () => {
     const r = await tree(t, f)
     const { rows, links } = await t.run(async (ctx) => {
       const active = await ctx.db.query('issues').collect()
-      const ws = workingSetOf(active, await orgProjectView(ctx, f.guest))
+      const view = await orgProjectView(ctx, f.guest)
+      const tasks = active.filter((i) =>
+        inWorkingSet(i, view.byUuid.get(i.project_id), view.visible(i.project_id)),
+      )
+      const shownIds = new Set(tasks.map((i) => i.id))
+      const shown = (id: string) => shownIds.has(id)
       const byTask = new Map(active.map((i) => [i.id, i]))
       const parentOf = (i: Doc<'issues'>) =>
-        i.parent_id === undefined || !ws.shown(i.parent_id) ? undefined : byTask.get(i.parent_id)
+        i.parent_id === undefined || !shown(i.parent_id) ? undefined : byTask.get(i.parent_id)
       return {
-        rows: ws.tasks.map((i) => ({ id: i.id, link: parentLink(i, parentOf(i)) })),
+        rows: tasks.map((i) => ({ id: i.id, link: parentLink(i, parentOf(i)) })),
         links: [
-          linkShown({ source_id: r.parent.id, target_id: r.loner.id }, ws.shown),
-          linkShown({ source_id: r.parent.id, target_id: r.hiddenTask.id }, ws.shown),
-          linkShown({ source_id: r.archivedHome.id, target_id: r.loner.id }, ws.shown),
+          linkShown({ source_id: r.parent.id, target_id: r.loner.id }, shown),
+          linkShown({ source_id: r.parent.id, target_id: r.hiddenTask.id }, shown),
+          linkShown({ source_id: r.archivedHome.id, target_id: r.loner.id }, shown),
         ],
       }
     })
@@ -299,15 +300,6 @@ describe('the working-set rules', () => {
     expect(links).toEqual([true, false, false])
     // a task that is not the one the link names is no parent
     expect(parentLink(r.loner, r.parent)).toEqual({})
-  })
-
-  it('keeps only rows about shown tasks', () => {
-    const rows = [{ issue_id: 'a' }, { issue_id: 'b' }, { issue_id: 'a' }]
-    expect(aboutShownTasks(rows, (id) => id === 'a')).toEqual([
-      { issue_id: 'a' },
-      { issue_id: 'a' },
-    ])
-    expect(aboutShownTasks(rows, () => false)).toEqual([])
   })
 
   it('a group total counts only the shown, unfinished subtasks under it', async () => {
@@ -323,8 +315,7 @@ describe('the working-set rules', () => {
     const hidden = await task({ parent_id: group.id, remaining_hours: 7 })
     await task({ parent_id: group.id, remaining_hours: 9, archived_at: NOW })
     const rows = await t.run((ctx) => ctx.db.query('issues').collect())
-    const index = childIndexOf(rows)
-    const childrenOf = (id: string) => index.get(id) ?? []
+    const childrenOf = (id: string) => rows.filter((i) => i.parent_id === id)
     const active = new Set(rows.filter((i) => i.archived_at === undefined).map((i) => i.id))
     const shown = (id: string) => active.has(id) && id !== hidden.id
     // 1.25 + 2.1: the done subtask, the hidden one and the archived one never count

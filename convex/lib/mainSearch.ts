@@ -157,7 +157,7 @@ export const SEAT_SHARE: ReadCeiling = { ranges: 32, documents: 32, bytes: 256 <
  * from its own start: a page of rows whose tasks and descriptions are at
  * LIMITS.description, with their projects and first subtasks. Tests lower
  * it. */
-export const PAGE_READS: ReadCeiling = { ranges: 300, documents: 1_000, bytes: 3 << 20 }
+const PAGE_READS: ReadCeiling = { ranges: 300, documents: 1_000, bytes: 3 << 20 }
 
 /* The most one step of a seat or of the page reserves, which it reserves
  * against the real limit before it reads (readBudget): two documents at
@@ -222,7 +222,7 @@ export const SEARCH_RESERVE: ReadCeiling = {
  * a check refuses, which stops the search's reads (endsReads) and never
  * shows less as complete. Computed from OWN_READS when a seat is read, so
  * tests that lower it lower these too. */
-export const searchReads = (): OwnReads => ({
+const searchReads = (): OwnReads => ({
   ...OWN_READS,
   teams: Math.min(OWN_READS.teams, 64),
   lookups: Math.min(OWN_READS.lookups, 8),
@@ -248,7 +248,7 @@ export type SearchScope = { org_id: string; project_id?: string }
 /** One task result as main Search shows it. `status` is null for a group,
  * whose own status is dormant. `parent` is the top-level project above
  * the task's project. */
-export type TaskResult = {
+type TaskResult = {
   kind: 'task'
   org_id: string
   id: string
@@ -265,7 +265,7 @@ export type TaskResult = {
  * sees whose name matches. `parent` is the top-level project above a
  * sub-project, so equal names can be told apart, and null for a top-level
  * project. */
-export type ProjectResult = {
+type ProjectResult = {
   kind: 'project'
   org_id: string
   id: string
@@ -275,7 +275,7 @@ export type ProjectResult = {
 
 /** Whether a search covered everything it was asked to (coverageOf), and
  * if not, why, and how many of the seats asked about it searched. */
-export type Coverage =
+type Coverage =
   | { complete: true }
   | {
       complete: false
@@ -295,7 +295,7 @@ export type MainSearchPage = {
 }
 
 /** What one call did, for tests: how many search queries it ran. */
-export type SearchStats = { searches: number }
+type SearchStats = { searches: number }
 
 /* ------------------------------------------------------------ the order */
 
@@ -306,10 +306,10 @@ export type SearchStats = { searches: number }
  * by `tie`, a task's or a project's number, newest first, and 0 for a match
  * only in a task's description, whose task the search does not read before
  * the page; then by `id`. */
-export type Position = { score: number; kind: number; seat: string; tie: number; id: string }
+type Position = { score: number; kind: number; seat: string; tie: number; id: string }
 
 /** The order of main Search's results (Position). */
-export function comparePositions(a: Position, b: Position): number {
+function comparePositions(a: Position, b: Position): number {
   return (
     b.score - a.score ||
     a.kind - b.kind ||
@@ -321,7 +321,7 @@ export function comparePositions(a: Position, b: Position): number {
 
 /** The order key of seat `me`: the home seat (any role but guest) first,
  * then the others, each by organization id. */
-export const seatKey = (me: Pick<Doc<'profiles'>, 'org_role' | 'org_id'>): string =>
+const seatKey = (me: Pick<Doc<'profiles'>, 'org_role' | 'org_id'>): string =>
   `${me.org_role === 'guest' ? 1 : 0}~${me.org_id}`
 
 /* ----------------------------------------------------------- the cursor */
@@ -339,7 +339,7 @@ const CURSOR_MAX = 64 << 10
 
 /** The key of a search a cursor belongs to: its terms, its toggle and its
  * scope. A cursor from another key is refused. */
-export const searchKey = (
+const searchKey = (
   terms: readonly SearchTerm[],
   includeArchived: boolean,
   scope: SearchScope | undefined,
@@ -352,14 +352,14 @@ export const searchKey = (
   ])
 
 /** The cursor of the position after `position` for the search of `key`. */
-export const searchCursorText = async (key: string, p: Position): Promise<string> =>
+const searchCursorText = async (key: string, p: Position): Promise<string> =>
   `${CURSOR_PREFIX}${await sealCursorText(
     JSON.stringify([CURSOR_VERSION, key, p.score, p.kind, p.seat, p.tie, p.id]),
   )}`
 
 /** The position `text` names for the search of `key`, or null when it is
  * not a cursor searchCursorText wrote for that key. */
-export async function parseSearchCursor(text: string, key: string): Promise<Position | null> {
+async function parseSearchCursor(text: string, key: string): Promise<Position | null> {
   if (!text.startsWith(CURSOR_PREFIX) || text.length > CURSOR_MAX) return null
   const opened = await openCursorText(text.slice(CURSOR_PREFIX.length))
   if (opened === null) return null
@@ -476,7 +476,7 @@ type Stops = {
  * of projects planning found it sees, so it reads no name of a project it
  * cannot see.
  */
-export function coverageOf(stops: Stops): Coverage {
+function coverageOf(stops: Stops): Coverage {
   const left = stops.searched < stops.of
   if (!stops.wide && !stops.unready && !stops.reads && !stops.candidates && !left)
     return { complete: true }
@@ -619,7 +619,7 @@ const plus = (a: ReadCeiling, b: ReadCeiling): ReadCeiling => ({
  * STEP and SLACK: as many seats as get at least SEAT_SHARE each, and each an
  * equal part of MAIN_SEARCH.parse.
  */
-export function allowancesOf(
+function allowancesOf(
   planned: number,
   start: ReadCeiling,
   now: ReadCeiling,
@@ -810,7 +810,7 @@ async function ownProjects(
  * readiness is needed, as these are read from project rows, leads, grants
  * and shares, which archive states and reach rows do not change.
  */
-export async function searchPlaces(
+async function searchPlaces(
   ctx: QueryCtx,
   me: Doc<'profiles'>,
   scope: Doc<'projects'> | null,

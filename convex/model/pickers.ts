@@ -168,7 +168,7 @@ export async function withinRule<T>(
 export type PickerField = 'assignee' | 'reviewer' | 'recipient'
 
 /** The task fields the owner picker fills. */
-export type OwnerField = Exclude<PickerField, 'recipient'>
+type OwnerField = Exclude<PickerField, 'recipient'>
 
 /** What a people picker answers: `unavailable` alike for every task the
  * caller cannot pick for, `refused` with the write's sentence, `not_ready`
@@ -184,7 +184,7 @@ export type PeopleBatch =
 
 /** One person canOwn was asked about: their row, null for an id the
  * organization does not hold, and whether they could be chosen now. */
-export type OwnerCheck = { id: string; person: PersonRow | null; eligible: boolean }
+type OwnerCheck = { id: string; person: PersonRow | null; eligible: boolean }
 
 /** What canOwn answers: the gate's states, `over_budget` as the lists
  * answer it, or a check for each distinct id asked, in the order asked. */
@@ -312,11 +312,11 @@ const RECIPIENTS_CURSOR =
 
 /** What the owner picker is asked for: the task, the field and a list's
  * search and cursors. */
-export type TaskOwnersArgs = ListArgs & { issue_id: string; field: OwnerField }
+type TaskOwnersArgs = ListArgs & { issue_id: string; field: OwnerField }
 
 /** What the recipient picker is asked for: the task and a list's search
  * and cursors. */
-export type SyncRecipientsArgs = ListArgs & { issue_id: string }
+type SyncRecipientsArgs = ListArgs & { issue_id: string }
 
 type ChoiceTie = IdTie | readonly [owner: string, agentKey: string, agent: string]
 
@@ -484,7 +484,7 @@ export async function syncRecipientsOf(
 /* ------------------------------------------------------------- the check */
 
 /** What canOwn is asked: the task, the field and the people by id. */
-export type CanOwnArgs = { issue_id: string; field: PickerField; ids: readonly string[] }
+type CanOwnArgs = { issue_id: string; field: PickerField; ids: readonly string[] }
 
 /**
  * pickers.canOwn for `me`: for each distinct id of `a.ids`, in the order
@@ -575,7 +575,7 @@ const mentionText = (profile: Doc<'profiles'>) => `${profile.name}\n${profile.in
 
 /** What the mention popup is asked for: the task whose text holds the "@"
  * and a list's search and cursors. */
-export type MentionsArgs = ListArgs & { issue_id: string }
+type MentionsArgs = ListArgs & { issue_id: string }
 
 /** What the mention popup's read answers: `unavailable` alike for every
  * task the caller cannot see or that takes no text, `not_ready` until the
@@ -690,7 +690,7 @@ export const VIEW_OWNERS = {
 
 /** What the Assignee menu is asked: the project its view selects and a
  * search. */
-export type ViewOwnersArgs = { project_id: string; search?: string }
+type ViewOwnersArgs = { project_id: string; search?: string }
 
 /**
  * pickers.viewOwners for `me`: the people the view filter's Assignee menu
@@ -793,7 +793,7 @@ export const followerRow = (profile: Doc<'profiles'>): FollowerRow => ({
 
 /** What the follower popover's Add list is asked for: the task and a
  * list's search and cursors. */
-export type TaskFollowersArgs = ListArgs & { issue_id: string }
+type TaskFollowersArgs = ListArgs & { issue_id: string }
 
 /** What the follower popover's Add list answers: `unavailable` for a task
  * the caller cannot see, `refused` with the write's sentence for a caller

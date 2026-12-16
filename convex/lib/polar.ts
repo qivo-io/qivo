@@ -214,7 +214,7 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<un
   }
 }
 
-export const POLAR_SUBSCRIPTION_STATUSES = [
+const POLAR_SUBSCRIPTION_STATUSES = [
   'incomplete',
   'incomplete_expired',
   'trialing',
@@ -224,7 +224,7 @@ export const POLAR_SUBSCRIPTION_STATUSES = [
   'unpaid',
   'paused',
 ] as const
-export type PolarSubscriptionStatus = (typeof POLAR_SUBSCRIPTION_STATUSES)[number]
+type PolarSubscriptionStatus = (typeof POLAR_SUBSCRIPTION_STATUSES)[number]
 export type PolarSubscription = {
   id: string
   customerId: string
@@ -484,7 +484,7 @@ export async function createPolarCheckout(input: {
   return checkout
 }
 
-export type PolarCheckout = {
+type PolarCheckout = {
   id: string
   url: string
   expiresAt: number
@@ -537,7 +537,7 @@ export async function createPolarPortal(input: {
   return { url: hostedUrl(result.customer_portal_url) }
 }
 
-export type PolarPrice = {
+type PolarPrice = {
   id: string
   amountType: string
   currency: string
@@ -551,7 +551,7 @@ export type PolarPrice = {
   capAmount?: number
   meter?: Record<string, unknown>
 }
-export type PolarProduct = {
+type PolarProduct = {
   id: string
   organizationId: string
   name: string
@@ -564,7 +564,7 @@ export type PolarProduct = {
   prices: PolarPrice[]
 }
 
-export function parsePolarProduct(input: unknown): PolarProduct {
+function parsePolarProduct(input: unknown): PolarProduct {
   const product = object(input)
   const id = uuid(product.id)
   if (!Array.isArray(product.prices)) return invalid()
@@ -626,14 +626,14 @@ export async function getPolarProduct(id: string): Promise<PolarProduct> {
   return product
 }
 
-export type PolarMeter = {
+type PolarMeter = {
   id: string
   archivedAt?: number
   filter: Record<string, unknown>
   aggregation: Record<string, unknown>
 }
 
-export async function getPolarMeter(id: string): Promise<PolarMeter> {
+async function getPolarMeter(id: string): Promise<PolarMeter> {
   const meter = object(await request(`/meters/${uuid(id)}`))
   if (uuid(meter.id) !== id) return invalid()
   return withoutUndefined({
@@ -735,7 +735,7 @@ export async function validatePolarProduct(
   return product
 }
 
-export type PolarUsageEvent = {
+type PolarUsageEvent = {
   name: string
   externalCustomerId: string
   timestamp: number
@@ -776,7 +776,7 @@ export async function ingestPolarEvents(
   return { inserted, duplicates }
 }
 
-export type PolarWebhook = {
+type PolarWebhook = {
   id: string
   timestamp: number
   type: string

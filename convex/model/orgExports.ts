@@ -31,7 +31,7 @@ export const MAX_ARCHIVE_BYTES = LIMITS.exportSize.max * MIB
  * chunks and once joined, then the joined bytes and the compressed copy,
  * so about 22 MiB with deflate's tables and the answer it reads, well under
  * the 64 MiB a Convex action may use. */
-export const PART_RAW_BYTES = 4 * 1024 * 1024
+const PART_RAW_BYTES = 4 * 1024 * 1024
 
 /** The most bytes one archive may hold on the public demo, where any
  * visitor is an admin and up to 500 demos run at once. A seeded demo's
@@ -164,7 +164,7 @@ export const STOP_MESSAGES = {
   deleted_changing:
     'The export stopped because many deleted items changed while it ran. Start a new export.',
 } as const
-export type StopCode = keyof typeof STOP_MESSAGES
+type StopCode = keyof typeof STOP_MESSAGES
 
 const eraseRef = makeFunctionReference<'mutation', { export_id: string }, null>('orgExport:erase')
 
@@ -216,7 +216,7 @@ export async function stopReason(ctx: QueryCtx, job: Doc<'org_exports'>): Promis
 }
 
 /** How a job ends: failed with a code, cancelled by an admin, or expired. */
-export type JobEnd =
+type JobEnd =
   | { state: 'failed'; code: StopCode }
   | { state: 'cancelled'; by: string }
   | { state: 'expired' }

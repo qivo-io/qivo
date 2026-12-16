@@ -34,13 +34,13 @@
  * Team utilization. A paused task in a project the caller cannot see
  * reaches no one, staff included. */
 
-import { ConvexError, v } from 'convex/values'
+import { v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
-import { accessOf, accessUnchecked, isOrgStaff } from './lib/access'
+import { accessOf, isOrgStaff } from './lib/access'
 import { byId } from './lib/db'
 import type { OrgRole, ProfileKind } from './lib/enums'
-import { authedQuery, badRequest, orgQuery, type Refusal, rule } from './lib/functions'
+import { badRequest, orgQuery, rule } from './lib/functions'
 import {
   CURSOR_REFUSAL,
   filtersKey,
@@ -61,95 +61,6 @@ import {
 } from './lib/ownerLoads'
 import { weekGrid } from './lib/workload'
 import { type IdTie, nameKeysReady, profileIndex } from './model/nameKeys'
-
-/* plan_assignee_load's wire shape — the SQL column names exactly. The client
- * never reads `title` today, but it is in the SQL contract; kept. */
-export type AssigneeLoadRow = {
-  issue_id: string | null
-  title: string | null
-  project_id: string | null
-  project_name: string | null
-  start_week: string
-  end_week: string
-  remaining: number | null
-  remaining_set_at: string | null
-  visible: boolean
-}
-
-/** The reason of the refusal of a load that does not fit the owner
- * reader's bounds (loadUnavailable). */
-export const LOAD_UNAVAILABLE = 'load_unavailable'
-
-/** The refusal of a person's load that the owner reader (lib/ownerLoads.ts)
- * could not read within its bounds, so the planning panel says the
- * workload is unavailable rather than counting the missing work as free
- * time. */
-export const loadUnavailable = (): ConvexError<Refusal> =>
-  new ConvexError<Refusal>({
-    code: 'rule',
-    reason: LOAD_UNAVAILABLE,
-    message: "Qivo could not read all of this person's planned work in one request.",
-  })
-
-/* AssigneeLoadRows in one total order, so the answer never tells the
- * creation order or project of a row the caller cannot see: by weeks, the
- * measurement and the hours, an unestimated row first, then the task id, a
- * hidden row's null first (lib/ownerLoads.ts byLoadRow). */
-function byAssigneeRow(a: AssigneeLoadRow, b: AssigneeLoadRow): number {
-  const keys = (r: AssigneeLoadRow) => [r.start_week, r.end_week, r.remaining_set_at ?? '']
-  const [x, y] = [keys(a), keys(b)]
-  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1
-  if (a.remaining !== b.remaining) return (a.remaining ?? -1) - (b.remaining ?? -1)
-  if (a.issue_id === b.issue_id) return 0
-  if (a.issue_id === null) return -1
-  if (b.issue_id === null) return 1
-  return a.issue_id < b.issue_id ? -1 : 1
-}
-
-/* The person whose owned load: the assignee, or the reviewer while the task
- * is In Review (lib/review.ts). The arg keeps its `assignee_id` name. The
- * org is resolved server-side as that person's own org (the client's
- * `rows.profiles.get(uuid).org_id || HOME_ORG` fallback wart, removed).
- * Parity with the SQL fences: an unknown person, or a caller holding no
- * active seat in that person's org, yields an EMPTY ARRAY, not an error.
- *
- * The rows are the person's own open tasks, read by the owner reader
- * (lib/ownerLoads.ts) with unestimated ones kept, in one total order
- * (byAssigneeRow). Where the reader's bounds stop the read it refuses with
- * loadUnavailable, and where a bound stopped a check of the caller's access
- * with accessUnchecked, so the planning panel says the workload is
- * unavailable, never that the person is free. */
-export const assigneeLoad = authedQuery({
-  args: { assignee_id: v.string() },
-  handler: async (ctx, { assignee_id }): Promise<AssigneeLoadRow[]> => {
-    const assignee = await byId(ctx, 'profiles', assignee_id)
-    if (assignee === null) return []
-    const me = ctx.myProfiles.get(assignee.org_id)
-    if (me === undefined) return []
-    const access = accessOf(ctx, me)
-    const reader = ownerLoadReader(ctx, { me, access, room: callRoom, unestimated: true })
-    const load = await reader.read(assignee.id)
-    if (load.state === 'unavailable' && load.why === 'access') throw accessUnchecked()
-    // the first owner of a read is never not_read
-    if (load.state !== 'ok') throw loadUnavailable()
-    return load.tasks
-      .map(
-        ({ task, project, visible }): AssigneeLoadRow => ({
-          issue_id: visible ? task.id : null,
-          title: visible ? task.title : null,
-          project_id: visible ? task.project_id : null,
-          project_name: visible ? project.name : null,
-          // the reader answers scheduled tasks only
-          start_week: task.start_week ?? '',
-          end_week: task.end_week ?? '',
-          remaining: task.remaining_hours ?? null,
-          remaining_set_at: task.remaining_set_at ?? null,
-          visible,
-        }),
-      )
-      .sort(byAssigneeRow)
-  },
-})
 
 /** One span of an owner's load on the wire, a load row (lib/loadRows.ts
  * OrgLoadRow) without its owner, with its task's project. `issue_id` and
@@ -174,7 +85,7 @@ export type OwnerPausedSpan = {
  * `not_read` when the call had no room left for it, or did not read it
  * because the caller is a guest or Viewer and it is not the first, so
  * asking again with fewer owners reads it. */
-export type OwnerLoadJson =
+type OwnerLoadJson =
   | { owner_id: string; state: 'ok'; spans: OwnerLoadSpan[]; paused: OwnerPausedSpan[] }
   | { owner_id: string; state: 'unavailable' }
   | { owner_id: string; state: 'not_read' }
@@ -306,7 +217,7 @@ export const ownerLoads = orgQuery({
 })
 
 /** One person of a workload page, as REST and MCP read them. */
-export type PersonWorkloadJson = {
+type PersonWorkloadJson = {
   id: string
   name: string
   org_role: OrgRole
@@ -351,7 +262,7 @@ export type WorkloadJson = {
 
 /** The refusal of a workload window with a week outside the years 0000 to
  * 9999. */
-export const WORKLOAD_YEARS = 'the workload window must fall within the years 0000 to 9999'
+const WORKLOAD_YEARS = 'the workload window must fall within the years 0000 to 9999'
 
 const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/
 

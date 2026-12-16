@@ -16,7 +16,7 @@ export function deploymentEnvironment() {
 }
 
 /** Require an exact origin without credentials, paths, query strings or fragments. */
-export function deploymentOrigin(): string {
+function deploymentOrigin(): string {
   const site = process.env.SITE_URL
   if (!site) throw new Error('SITE_URL is not set')
   let url: URL

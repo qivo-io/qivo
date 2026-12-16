@@ -220,7 +220,7 @@ export function monthSpan(month: string): Span | null {
 
 /** A REST and MCP usage bucket (billing_usage period_start) and the share of
  * its calls that falls in the month. */
-export type ApiBucket = { key: string; share: number }
+type ApiBucket = { key: string; share: number }
 
 /** The figures of one organization read in one transaction, or null once it
  * is gone or its deletion has begun. */
@@ -248,7 +248,7 @@ export type UsageHead = {
  * current period or its end), and without one its calls count in the month
  * it began, so they never spread into months it did not reach.
  */
-export async function apiBuckets(
+async function apiBuckets(
   ctx: QueryCtx,
   orgId: string,
   month: string,

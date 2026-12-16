@@ -54,7 +54,7 @@ const vInvite = v.object({
   by: v.optional(v.string()),
   row: v.optional(v.id('platform_audit_log')),
 })
-export type ScheduledInvite = Infer<typeof vInvite>
+type ScheduledInvite = Infer<typeof vInvite>
 
 const vActor = v.object({ auth_user_id: v.optional(v.string()), email: v.string() })
 type Actor = Infer<typeof vActor>
@@ -366,14 +366,14 @@ export async function sendInvites(
 /** How a seat's newest invitation email went: in flight, delivered, refused
  * or never reached the provider ('unsent'), possibly delivered ('uncertain'),
  * or held back by the hourly cap ('held'). */
-export type InviteDelivery = 'sending' | 'sent' | 'unsent' | 'uncertain' | 'held'
+type InviteDelivery = 'sending' | 'sent' | 'unsent' | 'uncertain' | 'held'
 
 /* A send still unsettled this long after it was reserved will not settle:
  * its action died between reserve() and settle(). It is reported as
  * uncertain, since the letter may have gone out. The batch budget is a minute.
  * A query does not run again as time passes, so the app also turns a
  * 'sending' row uncertain at this age (src/lib/inviteDeliveries.ts). */
-export const STALE_SEND_MS = 5 * 60_000
+const STALE_SEND_MS = 5 * 60_000
 
 const deliveryOf = (row: SendRow & { ts: string }, now: number): InviteDelivery =>
   row.detail.limited === true

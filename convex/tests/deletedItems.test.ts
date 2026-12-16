@@ -2226,7 +2226,31 @@ describe("an organization's deletion", () => {
       }),
     )
     // counted, so each step below keeps the counts while the organization lasts
-    await t.action(internal.internal.liveCountsBackfill.run, { dry_run: false })
+    await t.run(async (ctx) => {
+      const issues = await ctx.db
+        .query('issues')
+        .withIndex('by_org', (q) => q.eq('org_id', f.org.id))
+        .collect()
+      const projects = await ctx.db
+        .query('projects')
+        .withIndex('by_org', (q) => q.eq('org_id', f.org.id))
+        .collect()
+      const active_tasks = issues.filter((row) => row.archived_at === undefined).length
+      const live_projects = projects.length
+      const counter = await ctx.db
+        .query('org_counters')
+        .withIndex('by_org', (q) => q.eq('org_id', f.org.id))
+        .unique()
+      if (counter) await ctx.db.patch(counter._id, { active_tasks, live_projects })
+      else
+        await ctx.db.insert('org_counters', {
+          org_id: f.org.id,
+          next_issue_num: 1,
+          next_project_num: 1,
+          active_tasks,
+          live_projects,
+        })
+    })
     vi.setSystemTime((await requestDeletion(t, f)) + 60_000)
     await t.action(internal.orgRemovals.begin, { org_id: f.org.id })
     expect((await removalOf(t, f.org.id))?.phase).toBe('profiles')

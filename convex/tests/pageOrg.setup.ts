@@ -8,7 +8,7 @@
 
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
-import { rosterNames } from '../lib/archivedTasks'
+import { namesOf, rosterOf } from '../lib/archivedTasks'
 import { accessFlags, asMachineCaller, loadCatalogue } from '../lib/core'
 import { byId } from '../lib/db'
 import { MIB } from '../lib/limits'
@@ -135,7 +135,7 @@ export async function readBefore(t: T, callerId: string) {
 export async function readArchivedBefore(t: T, caller: Doc<'profiles'>) {
   return await t.query(async (ctx) => {
     await catalogueReads(ctx, caller.id)
-    await rosterNames(ctx, caller.org_id)
+    namesOf(await rosterOf(ctx, caller.org_id))
     await byId(ctx, 'organizations', caller.org_id)
     return await readsSoFar(ctx)
   })

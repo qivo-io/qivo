@@ -382,36 +382,13 @@ afterEach(() => {
 })
 
 describe('public Northstar provisioning and bounded deletion', () => {
-  it('keeps every label and team count right or gone while a demo is deleted and a backfill runs', async () => {
+  it('deletes every label, team and overview count while a demo is deleted', async () => {
     const t = testBackend()
     const a = await makeDemo(t)
     const orgId = a.org_id as string
     // shown from the seed's start
     expect(await expectListCounts(t, orgId)).toBeGreaterThan(0)
-    let cursor: string | null = null
-    await deleteDemo(t, a, async () => {
-      // a label and team count step, as a backfill run meanwhile would take
-      const got: { done: boolean; cursor: string | null } = await t.mutation(
-        makeFunctionReference<'mutation', { org_id: string; cursor: string | null }>(
-          'internal/labelCountsBackfill:step',
-        ),
-        { org_id: orgId, cursor },
-      )
-      cursor = got.done ? null : got.cursor
-      const teams = await t.run((ctx) =>
-        ctx.db
-          .query('teams')
-          .withIndex('by_org', (q) => q.eq('org_id', orgId))
-          .collect(),
-      )
-      for (const { id } of teams)
-        await t.mutation(
-          makeFunctionReference<'mutation', { team_id: string }>(
-            'internal/teamCountsBackfill:step',
-          ),
-          { team_id: id },
-        )
-    })
+    await deleteDemo(t, a)
     expect(await t.run((ctx) => ctx.db.get(a._id))).toBeNull()
     for (const table of [
       'label_counts',

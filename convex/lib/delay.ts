@@ -75,7 +75,7 @@ export function finishWithoutLoad(it: DelayIssue, from: number): number | null {
  * differs from the task, as with a pending edit, or that the load lacks or
  * holds twice, gets a walk of the load with the task's own span in its
  * place. */
-export function ownerProjection(
+function ownerProjection(
   load: readonly LoadSpan[],
   todayWeek: number,
 ): (it: DelayIssue, from: number) => number {

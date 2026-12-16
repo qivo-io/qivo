@@ -16,10 +16,10 @@ import { countsAsSubtask } from '../lib/liveTasks'
 import { taskOwnerId } from '../lib/review'
 import {
   addCounts,
+  familyCounts,
   type LeafCounts,
   noCounts,
   OVERVIEW_SHARDS,
-  subProjectCounts,
 } from '../model/overviewCounts'
 import type { T } from './helpers.setup'
 
@@ -142,7 +142,7 @@ export async function expectCountsExact(t: T, orgId: string, label = ''): Promis
       .withIndex('by_org', (q) => q.eq('org_id', orgId))
       .collect())
       if (p.parent_id !== undefined && p.archived_at === undefined)
-        out[p.id] = await subProjectCounts(ctx.db, p)
+        out[p.id] = (await familyCounts(ctx.db, p.org_id, p.parent_id, [p]))?.get(p.id) ?? null
     return out
   })
   for (const [projectId, counts] of Object.entries(read)) {

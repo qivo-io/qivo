@@ -495,27 +495,15 @@ describe('marketing demo rebuild ownership', () => {
     vi.setSystemTime(Date.parse('2026-09-20T12:00:00.000Z'))
     const t = newAuthT()
     await seeded(t)
-    const clean = {
-      unranked: 0,
-      differing_accounts: 0,
-      differing_totals: 0,
-      unsettled: 0,
-      done: true,
-    }
-    // six months of three callers' calls
-    expect(await t.action(internal.internal.usageRanksBackfill.check, {})).toMatchObject({
-      ...clean,
-      buckets: 6,
-    })
     const first = await t.run(async (ctx) => ctx.db.query('billing_usage').collect())
+    expect(new Set(first.map((row) => row.period_start)).size).toBe(6)
     expect(first.every((row) => row.neg_calls === -row.calls)).toBe(true)
     // a month later the reseed moves every month's calls and adds one month
     vi.setSystemTime(Date.parse('2026-10-20T12:00:00.000Z'))
     await reset(t, NEXT_ANCHOR)
-    expect(await t.action(internal.internal.usageRanksBackfill.check, {})).toMatchObject({
-      ...clean,
-      buckets: 7,
-    })
+    const second = await t.run(async (ctx) => ctx.db.query('billing_usage').collect())
+    expect(new Set(second.map((row) => row.period_start)).size).toBe(7)
+    expect(second.every((row) => row.neg_calls === -row.calls)).toBe(true)
     vi.useRealTimers()
   })
 
@@ -1475,10 +1463,6 @@ describe('marketing demo rebuild ownership', () => {
     expect(rows).toHaveLength(4)
     for (const row of rows)
       expect(row.created_at, row.profile_id).toBe(row.profile_id === nora.id ? later : began)
-    // so no row is older than its seat, and the repair's dry run keeps all
-    const dry = await t.action(internal.internal.favoritesRepair.run, { dry_run: true })
-    expect(dry.counts.profile_newer).toBe(0)
-    expect(dry.counts.ok).toBe(4)
   }, 30_000)
 
   it("wipes the seats' favorites with the projects, and refuses a seed while one is left", async () => {

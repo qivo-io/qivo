@@ -7,10 +7,10 @@ import { LIMITS, MIB } from './limits'
 
 const MAX_MIB = LIMITS.backgroundSize.max
 export const PANORAMA_MAX_BYTES = MAX_MIB * MIB
-export const PANORAMA_MIN_WIDTH = 1600
-export const PANORAMA_MIN_HEIGHT = 800
-export const PANORAMA_MIN_RATIO = 1.3
-export const PANORAMA_MAX_RATIO = 3
+const PANORAMA_MIN_WIDTH = 1600
+const PANORAMA_MIN_HEIGHT = 800
+const PANORAMA_MIN_RATIO = 1.3
+const PANORAMA_MAX_RATIO = 3
 export const PANORAMA_MAX_PIXELS = 32_000_000
 export const PANORAMA_IMAGE_REQUIREMENTS = `JPEG, at least 1600 × 800 pixels, landscape ratio 1.3:1–3:1, up to 32 megapixels and ${MAX_MIB} MiB`
 /** The manual image rules as one sentence, with `maxMib` as the size limit,

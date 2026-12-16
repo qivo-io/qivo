@@ -92,9 +92,13 @@ describe('parent task status', () => {
       const parent = await plantIssue(t, { ...base, status, remaining_hours: 99 })
       await plantIssue(t, { ...base, parent_id: parent.id, remaining_hours: 3 })
     }
-    const load = await as(t, f.admin).query(api.planning.assigneeLoad, { assignee_id: f.user.id })
-    expect(load).toHaveLength(2)
-    expect(load.map((r) => r.remaining)).toEqual([3, 3])
+    const loads = await as(t, f.admin).query(api.planning.ownerLoads, {
+      org_id: f.org.id,
+      owner_ids: [f.user.id],
+    })
+    const load = loads.owners.find((o) => o.owner_id === f.user.id)
+    expect(load?.state === 'ok' ? load.spans : []).toHaveLength(2)
+    expect(load?.state === 'ok' ? load.spans.map((r) => r.remaining) : []).toEqual([3, 3])
     const snapshot = await wholeOf(t, f.admin)
     expect(snapshot && appLoadRows(snapshot).map((r) => r.remaining)).toEqual([3, 3])
   })

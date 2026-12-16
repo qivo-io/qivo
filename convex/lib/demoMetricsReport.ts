@@ -1,5 +1,5 @@
 /** Aggregate-only wire contract between the isolated demo and operator console. */
-export type DemoAudience = {
+type DemoAudience = {
   browsers: { name: string; count: number }[]
   operatingSystems: { name: string; count: number }[]
   /** Always empty. Demos no longer record countries, but admin pages and

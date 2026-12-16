@@ -85,7 +85,7 @@
 
 import { v } from 'convex/values'
 import { authedQuery } from './lib/functions'
-import { readAttention, readHealth, readPaused, readRisk, readSummary } from './lib/overview'
+import { readHealth, readSummary } from './lib/overview'
 import { readNeeds, vNeedsFilter } from './lib/overviewNeeds'
 import { readWork } from './lib/overviewWork'
 import { vClock } from './lib/viewLoads'
@@ -98,21 +98,6 @@ const vScope = v.union(
 export const summary = authedQuery({
   args: { scope: vScope, day: v.string() },
   handler: (ctx, args) => readSummary(ctx, ctx.myProfiles, args),
-})
-
-export const risk = authedQuery({
-  args: { scope: vScope, ...vClock },
-  handler: (ctx, args) => readRisk(ctx, ctx.myProfiles, args),
-})
-
-export const attention = authedQuery({
-  args: { scope: vScope, ...vClock, cursor: v.optional(v.string()), end: v.optional(v.string()) },
-  handler: (ctx, args) => readAttention(ctx, ctx.myProfiles, ctx.authUserId, args),
-})
-
-export const paused = authedQuery({
-  args: { scope: vScope, cursor: v.optional(v.string()), end: v.optional(v.string()) },
-  handler: (ctx, args) => readPaused(ctx, ctx.myProfiles, ctx.authUserId, args),
 })
 
 /* The Needs attention list of a project or sub-project's Overview: the

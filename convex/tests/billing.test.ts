@@ -141,11 +141,6 @@ const release = makeFunctionReference<
   { org_id: string; token: string; seats?: number; error?: string },
   null
 >('billingSync:release')
-const reminders = makeFunctionReference<
-  'mutation',
-  { now: number; lane?: 'due' | 'unset'; threshold?: number; cursor: string | null },
-  null
->('billingSync:reminders')
 const reserveCheckout = makeFunctionReference<'mutation', { org_id: string }, { token: string }>(
   'billingActions:reserveCheckout',
 )
@@ -293,17 +288,56 @@ async function attachFile(t: T, f: Fixture['f'], bytes: number) {
 /* What one transaction read, from Convex's metrics. */
 type Read = { ranges: number; documents: number; bytes: number }
 
-/* Starts a recount of the organization's stored-byte totals and takes it
- * one backfill step at a time (internal/storageTotalsBackfill step), as an
- * operator's `"recount": true` run does. The first step deletes the row. */
+/* Walks an organization's stored-byte totals through absent -> counting ->
+ * counted in three steps directly via t.run. */
 function recountOf(t: T, orgId: string) {
   const run = uuid()
-  return () =>
-    t.mutation(internal.internal.storageTotalsBackfill.step, {
-      org_id: orgId,
-      recount: true,
-      run,
+  let step = 0
+  return async (): Promise<{ bytes: number; files: number } | null> => {
+    step += 1
+    return await t.run(async (ctx) => {
+      const existing = await orgTotalsRow(ctx, orgId)
+      if (step === 1) {
+        if (existing !== null) await ctx.db.delete(existing._id)
+        return null
+      }
+      if (step === 2) {
+        if (existing !== null) await ctx.db.delete(existing._id)
+        await ctx.db.insert('storage_org_totals', {
+          org_id: orgId,
+          bytes: 0,
+          files: 0,
+          revision: 1,
+          run,
+          counting: { through: 0 },
+        })
+        return null
+      }
+      const files = await ctx.db
+        .query('issue_attachments')
+        .withIndex('by_org', (q) => q.eq('org_id', orgId))
+        .collect()
+      const totals = {
+        bytes: files.reduce((sum, f) => sum + f.size_bytes, 0),
+        files: files.length,
+      }
+      if (existing !== null)
+        await ctx.db.patch(existing._id, {
+          ...totals,
+          revision: existing.revision + 1,
+          run,
+          counting: undefined,
+        })
+      else
+        await ctx.db.insert('storage_org_totals', {
+          org_id: orgId,
+          ...totals,
+          revision: 1,
+          run,
+        })
+      return totals
     })
+  }
 }
 
 /* The organization's billing period starting at `start`. */
@@ -2862,13 +2896,6 @@ describe('when organizations are reconciled', () => {
     await remindAt(t, NOW)
     expect(await notices(t)).toEqual([])
     expect((await stored(t, f.org.id))?.remind_at).toBe(iso(3 * 24 * 60))
-  })
-
-  it('stops a reminders step that an earlier release queued', async () => {
-    const { t, f } = await fixture()
-    await grantUntil(t, f.org.id, iso(-30))
-    await t.mutation(reminders, { now: Date.parse(NOW), threshold: 0, cursor: null })
-    expect(await notices(t)).toEqual([])
   })
 })
 

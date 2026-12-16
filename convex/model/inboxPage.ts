@@ -186,7 +186,7 @@ type Bound =
  * position it reads the item of the position's task at its time when this
  * seat comes after the position's seat (two organizations can hold one
  * task id), the rest of its time past its task, then every later time. */
-export function itemIndex(
+function itemIndex(
   ctx: QueryCtx,
   recipientId: string,
   a: { snoozed: boolean; unread_only: boolean; order: NamedOrder },
@@ -232,7 +232,7 @@ export function itemIndex(
 /* ------------------------------------------------------------ the walk */
 
 /** What a walk of the Inbox is asked, its arguments checked. */
-export type InboxAsk = {
+type InboxAsk = {
   /** desc for newest first, asc for oldest first */
   order: NamedOrder
   unread_only: boolean
@@ -265,7 +265,7 @@ export type InboxGroup = {
 
 /** One walk of the Inbox (inboxWalk): the batch, and what it says about
  * the groups it could not judge or reach. */
-export type InboxWalk<Out> = NamedBatch<Out> & {
+type InboxWalk<Out> = NamedBatch<Out> & {
   /** the list time of the last examined group whose task the caller is
    * shown, null when the walk examined none */
   checked_to: string | null
@@ -532,7 +532,7 @@ async function matches(
 
 /** A project as an Inbox row names it: its name, and its number to tell two
  * of one name apart. */
-export type InboxPlace = { id: string; num: number; name: string }
+type InboxPlace = { id: string; num: number; name: string }
 
 /** One row of an Inbox page, a task group. */
 export type InboxRow = {

@@ -27,8 +27,6 @@
  * owner-bound upload ticket. */
 
 export const FILE_TOKEN_TTL_SECONDS = 600
-/* Client re-mint skew: a cached URL within this window of exp is stale. */
-export const FILE_TOKEN_SKEW_MS = 120_000
 
 export type FileTokenKind =
   | 'attachment'

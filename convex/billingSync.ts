@@ -191,7 +191,7 @@ export const STORAGE_FINALIZE_RETRY_MS = 3 * DAY_MS
  * charges the periods recorded from then on by the average
  * (qivo-internal docs/deployment.md). Billing, and with it this, never runs
  * on the demo (billingEnabled). */
-export const dailyStorageBilling = () => process.env.DAILY_STORAGE_BILLING === 'true'
+const dailyStorageBilling = () => process.env.DAILY_STORAGE_BILLING === 'true'
 
 // API responses are normalized by the adapter; serialize their raw-equivalent
 // fields for one shared validator on the write boundary and webhook path.
@@ -969,7 +969,7 @@ async function stopFinalize(ctx: MutationCtx, period: Doc<'billing_periods'>): P
  * recorded it as unavailable, or waits for a reading of its last day or for
  * a run of a day without a sample to finish or stall, or did nothing (null)
  * for a period that is gone, not daily or already recorded. */
-export type FinalizeOutcome = 'recorded' | 'unavailable' | 'waiting' | null
+type FinalizeOutcome = 'recorded' | 'unavailable' | 'waiting' | null
 
 /* A sample row as a reading of its day, or null. */
 const readingOf = (row: Doc<'storage_daily_samples'> | null): DayReading | null =>
@@ -1284,7 +1284,7 @@ export const WEBHOOK_LEASE_MS = 2 * 60_000
 /** How long a receipt is kept to recognize a repeated delivery. Polar's own
  * retries end within about an hour, and a repeat after this reads Polar
  * again, which changes nothing a fresh read would not. */
-export const WEBHOOK_RETENTION_MS = 30 * DAY_MS
+const WEBHOOK_RETENTION_MS = 30 * DAY_MS
 
 /** Stored deliveries the minute's sweep starts again at most. */
 export const WEBHOOK_PAGE = { size: 20 }
@@ -1667,12 +1667,9 @@ export const reminders = internalMutation({
     now: v.number(),
     lane: v.optional(v.union(v.literal('due'), v.literal('unset'))),
     cursor: v.union(v.string(), v.null()),
-    // A step an earlier release queued for one reminder time. It stops, and
-    // the next sweep reads what is due.
-    threshold: v.optional(v.number()),
   },
-  handler: async (ctx, { now, lane = 'due', cursor, threshold }) => {
-    if (!billingEnabled() || threshold !== undefined) return null
+  handler: async (ctx, { now, lane = 'due', cursor }) => {
+    if (!billingEnabled()) return null
     const page = await reminded(ctx, lane, now).paginate({ cursor, numItems: REMINDER_PAGE.size })
     for (const sub of page.page) {
       const until = sub.polar_subscription_id ? undefined : sub.complimentary_until

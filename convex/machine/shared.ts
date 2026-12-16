@@ -164,7 +164,7 @@ export function hasLoneSurrogate(x: unknown): boolean {
 }
 
 /** REST's refusal for a body that holds an unpaired surrogate. */
-export const REST_UNPAIRED_SURROGATE =
+const REST_UNPAIRED_SURROGATE =
   'request body holds an unpaired surrogate, which UTF-8 cannot encode'
 
 /**
@@ -339,7 +339,7 @@ declare class TextDecoder {
  * would, with each byte sequence that is not UTF-8 replaced by U+FFFD, and
  * `utf8` says whether the bytes held none. REST and MCP both refuse a body
  * that is not UTF-8. */
-export type RequestBody = { text: string; utf8: boolean }
+type RequestBody = { text: string; utf8: boolean }
 
 /**
  * A REST or MCP request body, or null when it is longer than

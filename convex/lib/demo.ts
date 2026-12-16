@@ -74,7 +74,7 @@ export async function demoForOrg(ctx: QueryCtx, orgId: string) {
     .unique()
 }
 
-export function assertDemoActive(
+function assertDemoActive(
   receipt: Doc<'demo_sessions'> | null,
   ready = true,
 ): asserts receipt is Doc<'demo_sessions'> {
@@ -92,15 +92,6 @@ export async function requireActiveDemo(
   requireDemoDeployment()
   const receipt = await demoForAuth(ctx, authUserId)
   assertDemoActive(receipt, opts?.ready !== false)
-  return receipt
-}
-
-/** Gate capabilities that resolve a profile/org instead of a browser identity. */
-export async function requireActiveDemoOrg(ctx: QueryCtx, orgId: string) {
-  if (!isDemoDeployment()) return null
-  requireDemoDeployment()
-  const receipt = await demoForOrg(ctx, orgId)
-  assertDemoActive(receipt)
   return receipt
 }
 

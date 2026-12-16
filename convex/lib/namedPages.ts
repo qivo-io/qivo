@@ -234,12 +234,12 @@ export function inGroup<Row, Tie extends NamedTie>(
  * sub-project's document and a child reach row of it are for the search,
  * which puts the documents' streams first so the row handed out is the
  * document. */
-export type MergeTies = { ties: 'first'; reads: NamedReads }
+type MergeTies = { ties: 'first'; reads: NamedReads }
 
 /** What mergeNamed is asked: the direction its streams read in, ascending
  * by default, and whether to hand out one row at a shared position
  * (MergeTies), which needs the batch's reads. */
-export type MergeOptions = { order?: NamedOrder } & Partial<MergeTies>
+type MergeOptions = { order?: NamedOrder } & Partial<MergeTies>
 
 /** The rows of `streams`, each in name order, as one stream in name order.
  * A position names one row, so no two streams may hand out the same one: a

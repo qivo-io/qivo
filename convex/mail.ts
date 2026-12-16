@@ -383,7 +383,7 @@ export async function sendBillingReminder(input: {
   })
 }
 
-export type InviteOutcome = 'sent' | 'unsent' | 'uncertain'
+type InviteOutcome = 'sent' | 'unsent' | 'uncertain'
 
 /** Organization invitations (invites.ts), from the operator console and the
  * app, use the same transport and From address. The organization name is stored

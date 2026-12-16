@@ -99,7 +99,7 @@ export const promoteOrgAdmin = platformMutation({
 
 /* ------------------------------------------------------------------ auditLog */
 
-export type AdminAuditRow = {
+type AdminAuditRow = {
   id: string
   ts: string
   actor_email: string

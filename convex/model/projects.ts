@@ -90,7 +90,7 @@ export function cleanProjectName(raw: string): string {
 
 /** The stored project review time: null clears it (the project inherits
  * again), a value is kept to the 0.1 h grain within LIMITS.reviewHours. */
-export function cleanReviewHours(v: number | null): number | undefined {
+function cleanReviewHours(v: number | null): number | undefined {
   if (v === null) return undefined
   return roundReviewHours(limitedNumber(LIMITS.reviewHours, v))
 }
@@ -196,7 +196,7 @@ export const LEAD_ACCESS_NEEDED = 'requires lead access to this project'
  * (model/projectSettings.ts settingsRights), so an organization admin
  * manages a project they take no part in. Ordinary access decides nothing
  * here. A broken chain of parents throws not found, as rootMetaOf does. */
-export async function assertManages(
+async function assertManages(
   ctx: QueryCtx,
   me: Doc<'profiles'>,
   project: Doc<'projects'>,
@@ -284,7 +284,7 @@ async function grantRows(ctx: QueryCtx, projectId: string) {
 
 /** The refusal of a new sub-project whose parent the caller cannot see, in
  * this organization or another, which reads like a missing one. */
-export const PARENT_NOT_FOUND = 'parent project not found'
+const PARENT_NOT_FOUND = 'parent project not found'
 
 /** The refusal of a new sub-project under a sub-project. */
 export const PARENT_NOT_TOP_LEVEL =
@@ -298,7 +298,7 @@ export const SORT_ORDER_SHAPE = "a project's sort order is a finite number"
 
 /** What subProjectParent answers: the parent, a parent that reads as
  * missing (PARENT_NOT_FOUND), or the refusal the create throws. */
-export type ParentCheck =
+type ParentCheck =
   | { state: 'ok'; parent: Doc<'projects'> }
   | { state: 'missing' }
   | { state: 'refused'; refusal: ConvexError<Refusal> }
@@ -364,7 +364,7 @@ async function managesSubProject(
 
 /** A new project as a caller asks for it. The core checks the parent, the
  * lead and every grant itself. */
-export type NewProject = {
+type NewProject = {
   id: string
   type: ProjectType
   parent_id?: string
@@ -585,7 +585,7 @@ export type ProjectPatch = {
 
 /** The keys of a project's `expected`. REST and MCP read a project with no
  * lead of its own as led by its parent's lead, and cannot change the key. */
-export const PROJECT_FIELDS: Fields<Doc<'projects'>> = {
+const PROJECT_FIELDS: Fields<Doc<'projects'>> = {
   // cleanProjectName's rule
   name: { sends: 'name', type: filledText(LIMITS.projectName), form: trimmedForm },
   // projectDescription's rule
@@ -1000,7 +1000,7 @@ export const REMOVAL_COUNT = { cap: 5000, bytes: 8 * 1024 * 1024 }
  * limit before it read all of them. Where it stopped it read one more task
  * than it counted, so there are more than `tasks`; it counts nothing in the
  * projects after that one. */
-export type RemovalCount = { tasks: number; archived_tasks: number; more: boolean }
+type RemovalCount = { tasks: number; archived_tasks: number; more: boolean }
 
 /**
  * What archiving or deleting `project` takes along, for the app's Archive

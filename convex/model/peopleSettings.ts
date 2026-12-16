@@ -62,8 +62,8 @@ import { type ListArgs, orderedListAsk, type PersonRow, personRow } from './proj
 /* The marks that put the page's groups in one order. Every position's key
  * starts with its group's mark, so people and agents come before guests
  * (lib/namedPages.ts compareNamed compares the marks first). */
-export const PEOPLE_MARK = '0'
-export const GUEST_MARK = '1'
+const PEOPLE_MARK = '0'
+const GUEST_MARK = '1'
 
 /* Whether `key` is a position of the page, which every key it hands out
  * starts with a mark of. */
@@ -72,7 +72,7 @@ const markedPerson = (key: string): boolean =>
 
 /** The organization roles the page lists as people and agents, before the
  * guests. */
-export const USER_ROLES = ['admin', 'user', 'viewer'] as const
+const USER_ROLES = ['admin', 'user', 'viewer'] as const
 
 /** The refusal of the page and the person for anyone but an active
  * organization admin. */
@@ -97,7 +97,7 @@ export const GUEST_PROJECTS = { shown: 10 }
 /** The most creators the creators line names in full, and how far it
  * counts the others. It names two and counts 100, and reads one more to
  * know that there are more (projectCreatorsOf). */
-export const CREATORS = { named: 2, counted: 100 }
+const CREATORS = { named: 2, counted: 100 }
 
 /* ------------------------------------------------------------- the rows */
 
@@ -251,7 +251,7 @@ function assertManagesPeople(me: Doc<'profiles'>, refusal: string): void {
  * cursors of the page's start (`after`) and, for the shape the Settings
  * lists share, its end (`through`), which no app caller sends, since the
  * page mode reads one page open (src/lib/pagedList.ts usePagedPages). */
-export type PeoplePageArgs = ListArgs
+type PeoplePageArgs = ListArgs
 
 /**
  * people.settingsPage for `me`, one page of Settings › Users of LIST_BATCH

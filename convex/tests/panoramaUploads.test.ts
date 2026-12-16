@@ -6,6 +6,7 @@ import type { Id } from '../_generated/dataModel'
 import authSchema from '../betterAuth/schema'
 import { LIMITS } from '../lib/limits'
 import { PANORAMA_MAX_BYTES } from '../lib/panoramaImage'
+import { approvedImageForDate, imageRow } from '../panoramaImages'
 import {
   as,
   expectRefusal,
@@ -21,6 +22,12 @@ import { plantTicket } from './uploadTickets.setup'
 declare class Blob {
   constructor(parts: unknown[], options?: { type?: string })
 }
+
+const forDate = (t: T, date: string) =>
+  t.run(async (ctx) => {
+    const image = await approvedImageForDate(ctx, date)
+    return image ? imageRow(ctx, image) : null
+  })
 
 const INPUT = { title: ' Winter lake ', creator: ' Jane Doe ', rights_confirmed: true }
 type Caller = ReturnType<T['withIdentity']>
@@ -275,9 +282,7 @@ describe('manual background library uploads', () => {
     expect(JSON.parse(image.source_metadata)).toMatchObject(details)
     await op.mutation(api.panoramaImages.approve, { id: result.image.id })
     await op.mutation(api.panoramaImages.assignDate, { day: '09-13', image_id: result.image.id })
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-09-13' })).toMatchObject(
-      details,
-    )
+    expect(await forDate(t, '2026-09-13')).toMatchObject(details)
   })
 
   it.each([undefined, '  \n  '])(
@@ -472,14 +477,37 @@ describe('manual background library uploads', () => {
   it('honors source tombstones from the earlier Unsplash manual uploader even for changed bytes', async () => {
     const { t, op } = await setup()
     const source = 'https://unsplash.com/photos/LBI7cgq3pbM'
-    const original = await op.action(api.panoramaCuration.addLibraryFile, {
-      url: source,
-      storage_id: await store(t),
-      title: 'Lake',
-      creator: 'Photographer',
-      license_confirmed: true,
+    const originalStorage = await store(t)
+    const originalId = uuid()
+    await t.run(async (ctx) => {
+      await ctx.db.insert('panorama_images', {
+        id: originalId,
+        source_id: 'unsplash:LBI7cgq3pbM',
+        source_url: source,
+        download_url: source,
+        title: 'Lake',
+        creator: 'Photographer',
+        filename: 'lake_photographer.jpg',
+        license: 'Unsplash License',
+        license_url: 'https://unsplash.com/license',
+        attribution: `Lake by Photographer on Unsplash. ${source}`,
+        source_metadata: JSON.stringify({ acquisition: 'operator_upload', source_url: source }),
+        storage_id: originalStorage,
+        sha256: 'a'.repeat(64),
+        byte_size: 16,
+        width: 1920,
+        height: 1080,
+        imported_at: NOW,
+        status: 'pending',
+      })
+      await ctx.db.insert('panorama_library', {
+        key: 'default',
+        pending: 1,
+        approved: 0,
+        removed: 0,
+      })
     })
-    await op.mutation(api.panoramaImages.remove, { id: original.image.id })
+    await op.mutation(api.panoramaImages.remove, { id: originalId })
     const sid = await store(t, jpeg(1920, 1080, 1))
     await expectRefusal(
       upload(op, sid, {
@@ -530,15 +558,15 @@ describe('manual background library uploads', () => {
       op.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: result.image.id }),
       'rule',
     )
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toBeNull()
+    expect(await forDate(t, '2026-12-25')).toBeNull()
     await op.mutation(api.panoramaImages.approve, { id: result.image.id })
     await op.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: result.image.id })
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toMatchObject({
+    expect(await forDate(t, '2026-12-25')).toMatchObject({
       id: result.image.id,
       image_url: expect.any(String),
     })
     await op.mutation(api.panoramaImages.remove, { id: result.image.id })
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toBeNull()
+    expect(await forDate(t, '2026-12-25')).toBeNull()
     expect(await exists(t, sid)).toBe(false)
     expect(await state(t)).toMatchObject({ pending: 0, approved: 0, removed: 1 })
     await noPublication(t)

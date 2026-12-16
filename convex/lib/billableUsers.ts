@@ -9,7 +9,7 @@ import { isDemoDeployment } from './demo'
 import type { OrgRole, ProfileKind } from './enums'
 import type { ReadGuard } from './namedPages'
 
-export type BillableUser = {
+type BillableUser = {
   profile_id: string
   name: string
   kind: ProfileKind
@@ -17,7 +17,7 @@ export type BillableUser = {
   reason: 'member' | 'guest_without_home'
 }
 
-export type BillableUsers = {
+type BillableUsers = {
   total: number
   members: number
   guests: number
@@ -39,7 +39,7 @@ const hasHomeRole = (profile: Doc<'profiles'>): boolean =>
  * - `inactive`, a profile an admin deactivated, whatever its role, who
  *   does not count.
  * The roster excludes personal agents, who share their owner's seat. */
-export type BillingStanding = 'member' | 'guest_without_home' | 'guest_with_home' | 'inactive'
+type BillingStanding = 'member' | 'guest_without_home' | 'guest_with_home' | 'inactive'
 
 /** The standings that count toward the bill. */
 export const BILLABLE_STANDINGS: readonly BillingStanding[] = ['member', 'guest_without_home']
@@ -119,7 +119,7 @@ export async function getBillableUsers(ctx: QueryCtx, orgId: string): Promise<Bi
 /** The counters of Billing's Users section: who counts toward the bill,
  * the active profiles, the inactive ones and the active guests billed in
  * their home organization. */
-export type RosterCounts = {
+type RosterCounts = {
   billable: number
   active: number
   inactive: number
@@ -189,7 +189,7 @@ export async function markBillingMembershipChanged(
  * index key of the last profile it read, its _creationTime and _id. A
  * position stored before the _id was kept has none and stands for every
  * profile of that _creationTime, which the step then read in full. */
-export type MarkingPosition = { through: number; through_id?: Id<'profiles'> }
+type MarkingPosition = { through: number; through_id?: Id<'profiles'> }
 
 /** Organization deletion removes profiles without the membership mutations
  * that call markBillingMembershipChanged. A deleted active home profile can

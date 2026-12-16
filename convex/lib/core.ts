@@ -31,7 +31,6 @@
 import { ConvexError } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
-import { machineDetail } from '../model/activity'
 import { type AttachmentJson, attachmentsJson, countedAttachments } from '../model/attachments'
 import {
   assertArchiveReasonRoom,
@@ -154,8 +153,6 @@ import type { EventOwner } from './taskEvents'
 import { INT4_MAX, issueKey, parseIssueRef, UUID } from './taskRefs'
 import { groupRemainingHours, linkShown, parentLink, type Shown } from './workingSet'
 
-export { machineDetail }
-
 /* ------------------------------------------------------------------ caller
  * Uuid convention: machine internal fns take `callerId: v.string()` (the
  * profile uuid the auth query resolved) and `access: vCredentialAccess` (what
@@ -237,7 +234,7 @@ export async function asMachineCaller(
  * range is a clean miss, never a crash (verify-mcp pins QN-3000000000 →
  * not-found). */
 
-export { issueKey, parseIssueRef, UUID } from './taskRefs'
+export { issueKey, UUID } from './taskRefs'
 
 /* Resolve an issue ref inside the caller's org — org-fenced (numbers are
  * org-scoped and a login can span orgs since 0081; the fence is the
@@ -506,7 +503,7 @@ export type ActiveListOpts = ListFilters & {
   today: string
 }
 
-export type ArchivedListOpts = ListFilters & {
+type ArchivedListOpts = ListFilters & {
   /** project ids from taskListScope; archived tasks are listed one project
    *  at a time */
   scope: string[]
@@ -596,7 +593,7 @@ export const ARCHIVED_TOO_WIDE =
 
 /** One page of archived tasks, with its rows and where the next page
  * starts, or null when no archived task follows. */
-export type ArchivedPage<Row> = { rows: Row[]; next: ArchiveCursor | null }
+type ArchivedPage<Row> = { rows: Row[]; next: ArchiveCursor | null }
 
 /**
  * One page of the archived tasks of `o.scope` after `o.cursor`, as list
@@ -762,7 +759,7 @@ export function taskListScope(
  * scope and filters, and names the project the call names. An archived
  * list names its project, whose list its cursors belong to
  * (archiveCursorText). */
-export type TaskListRequest =
+type TaskListRequest =
   | { archived: false; project: string | null; scope: string[] | null; cursor: string | null }
   | { archived: true; project: string; scope: string[]; cursor: ArchiveCursor | null }
 
@@ -969,11 +966,6 @@ export async function projectUserPage(
   return { next_cursor: batch.next, users: batch.rows }
 }
 
-/* The most comments one REST or MCP read answers, and how many it answers
- * unless the caller asks for fewer, and the refusal for a `before` that
- * names no comment on the task read (model/comments.ts). */
-export { BEFORE_NOT_A_COMMENT, COMMENT_PAGE_MAX } from '../model/comments'
-
 /* A page of a task's discussion thread for REST and MCP. It holds the
  * newest `limit` comments (model/comments.ts newestComments), or with
  * `before`, a comment's id, the newest ones the thread holds before that
@@ -1065,7 +1057,7 @@ type IssueOutCommon = {
  * groupProgress). It counts `done` of `total` leaves under it that the
  * reader is shown, with `percent` rounded and 0 without leaves. `partial` is
  * the app's "Completion unknown" (GroupFacts). */
-export type ProgressJson = { done: number; total: number; percent: number; partial: boolean }
+type ProgressJson = { done: number; total: number; percent: number; partial: boolean }
 
 /* REST issueJson (rest:240-254): superset minus project_name, plus the
  * `archived` boolean. A group's plan weeks and progress are calculated
@@ -1074,7 +1066,7 @@ export type RestIssueJson = IssueOutCommon & { archived: boolean }
 
 /* MCP issueOut (mcp:93-102): superset minus the boolean (archived_at only);
  * names the project. */
-export type McpIssueOut = IssueOutCommon & { project_name: string }
+type McpIssueOut = IssueOutCommon & { project_name: string }
 
 /** An MCP list_tasks row, which carries `description` only when the call
  * asks for it (ListView). */
@@ -1092,7 +1084,7 @@ async function profileName(
   return (await byId(ctx, 'profiles', id))?.name ?? null
 }
 
-export type IssueOutPre = {
+type IssueOutPre = {
   /** the issue's project, when the caller already holds it */
   project?: Doc<'projects'>
   /** the organization's projects by id, for list calls (skips per-project
@@ -1115,17 +1107,6 @@ export type IssueOutPre = {
 
 /** Tasks keyed by parent id, from whatever rows the caller read. */
 export type ChildIndex = ReadonlyMap<string, readonly Doc<'issues'>[]>
-
-export function childIndexOf(rows: Iterable<Doc<'issues'>>): ChildIndex {
-  const index = new Map<string, Doc<'issues'>[]>()
-  for (const row of rows) {
-    if (row.parent_id === undefined) continue
-    const kids = index.get(row.parent_id)
-    if (kids === undefined) index.set(row.parent_id, [row])
-    else kids.push(row)
-  }
-  return index
-}
 
 /** model/issues.ts hasSubtasks over an index (lib/liveTasks.ts
  * countsAsSubtask). An active task needs its active subtasks in the index,
@@ -1601,7 +1582,7 @@ export type TaskDetailJson = TaskFollowJson & {
 
 /** Whether the reader follows the task, from their own follow, and the
  * first page of who follows it, by name. */
-export type TaskFollowJson = {
+type TaskFollowJson = {
   following: boolean
   /** the cursor of the followers after `followers`, null only at the end */
   followers_next_cursor: string | null
@@ -2087,7 +2068,7 @@ async function firstPage<L extends TaskRelatedList>(
  * from before it included), by lowercase name, and whether `me` follows the
  * task, from their own follow alone, never from a page of followers. A
  * duplicate follow row from bad data does not throw. */
-export async function taskRelations(
+async function taskRelations(
   ctx: QueryCtx,
   me: Caller,
   issue: Doc<'issues'>,
@@ -2649,7 +2630,7 @@ export const userJson = (
   ...(m.personal_owner_id === undefined ? {} : { personal_owner_id: m.personal_owner_id }),
 })
 
-export type CommentOutCommon = {
+type CommentOutCommon = {
   id: string
   author_id: string | null
   author_name: string | null

@@ -21,7 +21,7 @@ export type MdInline =
    emits (sanitizeAlt replaces them). */
 export const MENTION_DEST = /^user:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
 
-export type MdListItem = { children: MdInline[]; nested: MdList[]; checked?: boolean }
+type MdListItem = { children: MdInline[]; nested: MdList[]; checked?: boolean }
 
 export type MdList =
   | { t: 'ul'; items: MdListItem[] }

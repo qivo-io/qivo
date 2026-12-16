@@ -415,7 +415,7 @@ export const mcpConfirmUpload = internalMutation({
 
 /* The largest text attach_text_file stores, in UTF-8 bytes (LIMITS.textFile,
  * in KiB). The organization's per-file limit applies too. */
-export const TEXT_FILE_MAX_BYTES = LIMITS.textFile.max * 1024
+const TEXT_FILE_MAX_BYTES = LIMITS.textFile.max * 1024
 
 /* The media type of a text file attached without one. */
 const TEXT_FILE_TYPE = 'text/plain; charset=utf-8'

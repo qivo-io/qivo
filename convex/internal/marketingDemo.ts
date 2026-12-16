@@ -121,7 +121,7 @@ const LOGIN_TO_ADD =
 /** The humans of the dataset whose login `authIds`, a receipt's, does not
  * name: people the dataset gained after that demo was provisioned, for
  * whom the demo holds neither a login nor a seat. */
-export const newcomersOf = (authIds: Record<string, string>): DemoPerson[] =>
+const newcomersOf = (authIds: Record<string, string>): DemoPerson[] =>
   MARKETING_DEMO.people.filter((p) => p.kind === 'person' && authIds[p.key] === undefined)
 
 /** The receipt's demo, its organization and its profiles. Only
@@ -530,7 +530,7 @@ const RESERVED = [
  * three index ranges, so a part reads at most 240 of the whole check's
  * about 920 ranges, which in one call could pass Convex's 1 s limit on a
  * loaded machine. */
-export const RESERVED_PART = 80
+const RESERVED_PART = 80
 
 /** How many parts the reserved-id check has (checkReserved). */
 export const RESERVED_PARTS = Math.ceil(RESERVED.length / RESERVED_PART)
@@ -802,7 +802,7 @@ async function seedUsage(ctx: MutationCtx, org: Doc<'organizations'>, now: strin
  * version. A seed stores it with its step and refuses to resume when it
  * differs: a step index from another layout would write rows twice or
  * skip them. */
-export const SEED_LAYOUT = (() => {
+const SEED_LAYOUT = (() => {
   const text = JSON.stringify({
     version: MARKETING_DEMO_VERSION,
     part: RESERVED_PART,
@@ -840,7 +840,7 @@ const RESET_TO_CHANGE = 'marketing demo: use reset to change dates or dataset ve
  * pass. Every deleted row counts, and the used-id phase also counts each
  * id it keeps and each index range it reads for one (model/usedIds.ts).
  * It counts rows and bytes, not time. */
-export const WIPE_BUDGET = { rows: 128, bytes: 2 * 1024 * 1024 }
+const WIPE_BUDGET = { rows: 128, bytes: 2 * 1024 * 1024 }
 
 /* Seeds or wipes the owned demo's work, each call one transaction. There is
  * deliberately no single-call reset, and no single-call seed, so that no

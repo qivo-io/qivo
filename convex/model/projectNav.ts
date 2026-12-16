@@ -168,7 +168,7 @@ const rowFor = (
 
 /** One reach row as it is (null for none) and as it should be (null for
  * none), where the two differ. */
-export type ReachChange = { row: StoredReach | null; want: ReachRow | null }
+type ReachChange = { row: StoredReach | null; want: ReachRow | null }
 
 const FIELDS = [
   'org_id',
@@ -272,7 +272,7 @@ export async function syncReach(
 
 /** Writes the changes planReach found, and answers each row as it is now,
  * null for none, in their order. */
-export async function applyReach(
+async function applyReach(
   ctx: MutationCtx,
   changes: readonly ReachChange[],
 ): Promise<(StoredReach | null)[]> {
@@ -782,7 +782,7 @@ export const PROJECT_SIGHT = { teams: 64, roots: 512, children: 4 }
  * index ranges and `documents` more documents of any size fit, and
  * `recount` follows reads it was not asked about, those of an access check.
  * lib/mainSearch.ts readBudget is one. */
-export type SightBudget = {
+type SightBudget = {
   need(ranges: number, documents: number): Promise<void>
   recount(): void
 }

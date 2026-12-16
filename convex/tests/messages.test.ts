@@ -20,7 +20,6 @@ import { projectSightForProfiles, SIGHT_READ } from '../lib/access'
 import { byId } from '../lib/db'
 import type { MessageKind } from '../lib/enums'
 import {
-  extractMentions,
   FOLLOWER_FANOUT,
   ITEM_TRIM_STEP,
   ITEM_UNREAD_CAP,
@@ -1409,48 +1408,6 @@ describe('notifyCommentInsert (model — composed by phase 5 comments.create)', 
     expect(await messagesFor(t, f.guest.id, issue.id)).toHaveLength(2)
     await comment(false)
     expect(await messagesFor(t, f.guest.id, issue.id)).toHaveLength(2)
-  })
-})
-
-describe('extractMentions (0075, not 0074)', () => {
-  const prof = (id: string) => ({ id }) as unknown as Doc<'profiles'>
-  const u1 = uuid()
-  const u2 = uuid()
-  const profiles = [prof(u1), prof(u2)]
-
-  it('matches @[label](user:uuid), case-insensitively, with space/tab padding', () => {
-    expect(extractMentions(`hi @[Ann](user:${u1})`, profiles).map((p) => p.id)).toEqual([u1])
-    expect(
-      extractMentions(`hi @[Ann]( \tUSER:${u1.toUpperCase()}\t )`, profiles).map((p) => p.id),
-    ).toEqual([u1])
-  })
-
-  it('a plain link is not a mention, and labels cannot contain brackets', () => {
-    expect(extractMentions(`[Ann](user:${u1})`, profiles)).toEqual([])
-    expect(extractMentions(`@[An[n](user:${u1})`, profiles)).toEqual([])
-  })
-
-  it('a mention in a fence, closed or open to the end, or in a backtick span is no mention', () => {
-    expect(
-      extractMentions(`\`\`\`\n@[A](user:${u1})\n\`\`\`\n@[B](user:${u2})`, profiles).map(
-        (p) => p.id,
-      ),
-    ).toEqual([u2])
-    expect(
-      extractMentions(`@[A](user:${u1})\n\`\`\`\n@[B](user:${u2})`, profiles).map((p) => p.id),
-    ).toEqual([u1]) // the unclosed fence swallows to EOF
-    expect(
-      extractMentions(`\`@[A](user:${u1})\` and @[B](user:${u2})`, profiles).map((p) => p.id),
-    ).toEqual([u2])
-  })
-
-  it('distinct uuids, unknown uuids dropped', () => {
-    expect(
-      extractMentions(`@[A](user:${u1}) @[A again](user:${u1.toUpperCase()})`, profiles).map(
-        (p) => p.id,
-      ),
-    ).toEqual([u1])
-    expect(extractMentions(`@[X](user:${uuid()})`, profiles)).toEqual([])
   })
 })
 

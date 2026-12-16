@@ -155,7 +155,7 @@ async function missedBelow(
 /** A catch-up's answer and the keys of the unread events after `recent` of
  * the items it counted, for the summary records (notifications.ts
  * claimSummary). */
-export type Missed = { state: 'found' | 'none' | 'stopped'; keys: string[] }
+type Missed = { state: 'found' | 'none' | 'stopped'; keys: string[] }
 
 /**
  * Whether the seats `seats`, the caller's, hold eligible unread activity
@@ -353,7 +353,7 @@ export type Feed = {
 class FeedStop extends Error {}
 
 /** The feed's order: newest first, then by key, last first. */
-export const newerEvent = (a: Pick<FeedEvent, 'at' | 'key'>, b: Pick<FeedEvent, 'at' | 'key'>) =>
+const newerEvent = (a: Pick<FeedEvent, 'at' | 'key'>, b: Pick<FeedEvent, 'at' | 'key'>) =>
   b.at - a.at || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0)
 
 /* Item `item`'s newest unread message, one index read. */

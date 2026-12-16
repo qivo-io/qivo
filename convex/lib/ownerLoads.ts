@@ -504,7 +504,7 @@ export function loadRowsOf(me: Doc<'profiles'>, tasks: readonly OwnedTask[]): Or
 
 /** An owner's planned hours in each week of a window, and the part of them
  * from projects the caller cannot see. */
-export type WeeklyHours = { hours: number[]; hidden_hours: number[] }
+type WeeklyHours = { hours: number[]; hidden_hours: number[] }
 
 /**
  * The planned hours of `tasks`, an owned load that read() answered `ok` for

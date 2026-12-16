@@ -27,6 +27,11 @@ declare class Blob {
 
 type Caller = ReturnType<T['withIdentity']>
 const testContext = newT
+const forDate = (t: T, date: string) =>
+  t.run(async (ctx) => {
+    const image = await panoramaModule.approvedImageForDate(ctx, date)
+    return image ? panoramaModule.imageRow(ctx, image) : null
+  })
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -218,7 +223,7 @@ describe('manual library counters and retained import history', () => {
       removed: 0,
       total: 1,
     })
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toMatchObject({
+    expect(await forDate(t, '2026-12-25')).toMatchObject({
       id: p.image.id,
       source_id: p.image.source_id,
     })
@@ -258,9 +263,9 @@ describe('review, explicit assignment and deletion', () => {
       total: 1,
     })
     expect(await dates(t)).toEqual([])
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toBeNull()
+    expect(await forDate(t, '2026-12-25')).toBeNull()
     await asOp.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: image.id })
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toMatchObject({
+    expect(await forDate(t, '2026-12-25')).toMatchObject({
       id: image.id,
     })
     expect((await audit(t)).filter((row) => row.action === 'panorama_image_approved')).toHaveLength(
@@ -278,14 +283,14 @@ describe('review, explicit assignment and deletion', () => {
       await asOp.mutation(api.panoramaImages.assignDate, { day, image_id: a.image.id })
     await asOp.mutation(api.panoramaImages.assignDate, { day: 'W09', image_id: b.image.id })
     expect(await dates(t)).toHaveLength(2)
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2028-02-29' })).toMatchObject({
+    expect(await forDate(t, '2028-02-29')).toMatchObject({
       id: b.image.id,
     })
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2028-03-06' })).toMatchObject({
+    expect(await forDate(t, '2028-03-06')).toMatchObject({
       id: a.image.id,
     })
     await asOp.mutation(api.panoramaImages.assignDate, { day: 'W09', image_id: null })
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2028-02-29' })).toBeNull()
+    expect(await forDate(t, '2028-02-29')).toBeNull()
     expect(await dates(t)).toHaveLength(1)
   })
 
@@ -377,12 +382,12 @@ describe('53 recurring ISO week assignments', () => {
       for (let offset = 0; offset < 7; offset++) {
         const date = new Date(`${start}T00:00:00Z`)
         date.setUTCDate(date.getUTCDate() + offset)
-        expect(
-          await t.query(internal.panoramaImages.forDate, { date: date.toISOString().slice(0, 10) }),
-        ).toMatchObject({ id: assignments.get(week) })
+        expect(await forDate(t, date.toISOString().slice(0, 10))).toMatchObject({
+          id: assignments.get(week),
+        })
       }
     }
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2028-03-06' })).toBeNull()
+    expect(await forDate(t, '2028-03-06')).toBeNull()
   })
 
   it('preserves legacy daily rows deterministically and consolidates the whole week when edited', async () => {
@@ -409,7 +414,7 @@ describe('53 recurring ISO week assignments', () => {
       (await asOp.query(api.panoramaImages.calendar, {})).slots.find((slot) => slot.day === 'W52')
         ?.image?.id,
     ).toBe(latest.image.id)
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-21' })).toMatchObject({
+    expect(await forDate(t, '2026-12-21')).toMatchObject({
       id: latest.image.id,
     })
     await asOp.mutation(api.panoramaImages.assignDate, { day: 'W52', image_id: first.image.id })
@@ -417,7 +422,7 @@ describe('53 recurring ISO week assignments', () => {
     expect((await dates(t))[0]).toMatchObject({ day: 'W52', image_id: first.image.id })
     await asOp.mutation(api.panoramaImages.assignDate, { day: '12-25', image_id: null })
     expect(await dates(t)).toEqual([])
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toBeNull()
+    expect(await forDate(t, '2026-12-25')).toBeNull()
   })
 
   it.each([true, false])(
@@ -447,7 +452,7 @@ describe('53 recurring ISO week assignments', () => {
       await asOp.mutation(api.panoramaImages.remove, {
         id: (removeWinner ? newer : older).image.id,
       })
-      expect(await t.query(internal.panoramaImages.forDate, { date: '2026-09-16' })).toMatchObject({
+      expect(await forDate(t, '2026-09-16')).toMatchObject({
         id: (removeWinner ? fallback : newer).image.id,
       })
       expect(await dates(t)).toHaveLength(removeWinner ? 0 : 1)
@@ -477,10 +482,7 @@ describe('53 recurring ISO week assignments', () => {
     '2028-01-01T00:00:00Z',
     '',
   ])('rejects invalid date %s', async (date) => {
-    await expectRefusal(
-      testContext().query(internal.panoramaImages.forDate, { date }),
-      'bad_request',
-    )
+    await expectRefusal(forDate(testContext(), date), 'bad_request')
   })
 })
 
@@ -505,23 +507,23 @@ describe('approved default Canvas background', () => {
       default_image: { id: fallback.image.id, image_url: expect.any(String) },
     })
     for (const date of ['2026-12-25', '2028-03-06'])
-      expect(await t.query(internal.panoramaImages.forDate, { date })).toMatchObject({
+      expect(await forDate(t, date)).toMatchObject({
         id: fallback.image.id,
       })
     for (const date of ['2026-02-28', '2028-02-29'])
-      expect(await t.query(internal.panoramaImages.forDate, { date })).toMatchObject({
+      expect(await forDate(t, date)).toMatchObject({
         id: scheduled.image.id,
       })
     expect(await dates(t)).toHaveLength(1)
 
     // A disappeared scheduled file uses the same fallback as an empty date.
     await t.run((ctx) => ctx.storage.delete(scheduled.storage_id))
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2028-02-29' })).toMatchObject({
+    expect(await forDate(t, '2028-02-29')).toMatchObject({
       id: fallback.image.id,
     })
     await asOp.mutation(api.panoramaImages.setDefaultImage, { image_id: null })
     expect(await state(t)).not.toHaveProperty('default_image_id')
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toBeNull()
+    expect(await forDate(t, '2026-12-25')).toBeNull()
     expect(await dates(t)).toHaveLength(1)
     const events = (await audit(t)).filter((row) => row.action === 'panorama_default_image_set')
     expect(events.map((row) => row.detail)).toEqual([
@@ -562,13 +564,13 @@ describe('approved default Canvas background', () => {
       image_id: scheduled.image.id,
     })
     await asOp.mutation(api.panoramaImages.remove, { id: scheduled.image.id })
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toMatchObject({
+    expect(await forDate(t, '2026-12-25')).toMatchObject({
       id: fallback.image.id,
     })
     await asOp.mutation(api.panoramaImages.remove, { id: fallback.image.id })
     expect(await exists(t, fallback.storage_id)).toBe(false)
     expect(await state(t)).not.toHaveProperty('default_image_id')
-    expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toBeNull()
+    expect(await forDate(t, '2026-12-25')).toBeNull()
     expect(await asOp.query(api.panoramaImages.calendar, {})).toMatchObject({
       default_image_id: null,
       default_image: null,
@@ -588,7 +590,7 @@ describe('approved default Canvas background', () => {
         if (condition === 'missing_file') await ctx.storage.delete(fallback.storage_id)
         else await ctx.db.patch(fallback.image._id, { status: condition })
       })
-      expect(await t.query(internal.panoramaImages.forDate, { date: '2026-12-25' })).toBeNull()
+      expect(await forDate(t, '2026-12-25')).toBeNull()
       expect((await asOp.query(api.panoramaImages.calendar, {})).default_image).toBeNull()
     },
   )

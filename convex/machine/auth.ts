@@ -63,9 +63,9 @@ export const sha256hex = async (text: string): Promise<string> => {
  *   inactive    deactivated profile, ineligible personal agent owner or a
  *               missing or banned login for the person or agent owner.
  *               Lifting a ban restores access without issuing a new key. */
-export type AuthFail = 'missing' | 'unknown' | 'revoked' | 'inactive' | 'wrong_kind'
+type AuthFail = 'missing' | 'unknown' | 'revoked' | 'inactive' | 'wrong_kind'
 
-export type MachineCredential = {
+type MachineCredential = {
   profileId: string
   orgId: string
   tokenId: string
@@ -83,7 +83,7 @@ export type MachineCredential = {
 /* During organization deletion, otherwise valid credentials keep the
  * deletion's 403 even after their profiles are deactivated or the deletion
  * removes the credential (removed_access). Independent refusals keep 401. */
-export type AuthResult =
+type AuthResult =
   | { ok: true; cred: MachineCredential }
   | { ok: false; why: AuthFail; isAgent: boolean }
   | { ok: false; why: 'org_deleting'; isAgent: boolean }

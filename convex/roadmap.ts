@@ -119,7 +119,7 @@ function writer(ctx: Context, projectId: string): ReturnType<typeof checkWriter>
  * still checks the organization's webhook subscriptions, so no count of
  * operations bounds a save (LIMIT counts them). The rest of each limit is
  * room for one task's own reads and writes and the journal entry. */
-export const ROADMAP_ROOM = 0.95
+const ROADMAP_ROOM = 0.95
 
 /** The refusals of a save or an undo too large for one transaction. The app
  * quotes them in its toasts, so they carry no closing period. */
@@ -127,7 +127,7 @@ export const ROADMAP_CHANGE_TOO_LARGE =
   'this roadmap change is too large to save at once; change fewer tasks at a time'
 export const ROADMAP_UNDO_TOO_LARGE =
   'these roadmap changes are too large to undo at once; undo them one step at a time'
-export const ROADMAP_STEP_TOO_LARGE = 'this roadmap change is too large to undo at once'
+const ROADMAP_STEP_TOO_LARGE = 'this roadmap change is too large to undo at once'
 
 /* What one roadmap mutation shares across its task writes: one BulkUpdate
  * per organization, built at its first task there (model/issues.ts
@@ -507,11 +507,6 @@ async function restoreStep(
   for (const change of changes) {
     await batch.room()
     if (change.kind === 'task') {
-      // A receipt that still carries `authorities` was written while child
-      // edits widened their ancestors, so it may restore ancestor dates that
-      // no write changes any more. Receipts live 24 hours, so such a visit
-      // simply expires.
-      if ('authorities' in change) throw expired()
       // A receipt from a release that still journaled Remaining names
       // remaining_hours or remaining_set_at, which an undo no longer
       // restores. It expires the same way, rather than undoing only part

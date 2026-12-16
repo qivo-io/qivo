@@ -179,7 +179,7 @@ export type StorageDay = { day: string; bytes?: number; from?: string }
  * (`estimated`, of them `estimated_earlier` from an earlier day at the
  * cutoff) and left unresolved, and the average of the resolved days
  * rounded up to a whole byte, or null when none resolved. */
-export type PeriodAverage = {
+type PeriodAverage = {
   days: StorageDay[]
   measured: number
   estimated: number
@@ -259,7 +259,7 @@ export function periodAverage(
 
 /** One day of storageSamples.costReport: its run's start, its end or null
  * while it has not finished, and its counters. */
-export type DayCost = {
+type DayCost = {
   day: string
   started_at: number
   finished_at: number | null

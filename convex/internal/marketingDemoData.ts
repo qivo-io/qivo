@@ -29,14 +29,14 @@ export type DemoPerson = {
   favorites?: readonly string[]
 }
 
-export type DemoTeam = {
+type DemoTeam = {
   key: string
   name: string
   lead: string
   members: string[]
 }
 
-export type DemoProject = {
+type DemoProject = {
   key: string
   code: string
   name: string
@@ -48,7 +48,7 @@ export type DemoProject = {
   lead: string
 }
 
-export type DemoIssue = {
+type DemoIssue = {
   key: string
   project: string
   title: string

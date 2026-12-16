@@ -43,7 +43,7 @@ import { newestFirst } from '../lib/inbox'
 import { newUuid } from './orgs'
 
 /** One inbox item: a recipient's messages about one task. */
-export type Pair = { recipient_id: string; issue_id: string }
+type Pair = { recipient_id: string; issue_id: string }
 
 type Message = Doc<'messages'>
 type MessageFields = WithoutSystemFields<Message>
@@ -197,7 +197,7 @@ async function newestOf(ctx: QueryCtx, pair: Pair): Promise<Message | null> {
 /* ------------------------------------------------------------ build gate */
 
 /** Profile `profileId`'s inbox_state row, or null. */
-export const inboxState = (ctx: QueryCtx, profileId: string) => stateRows(ctx, profileId).first()
+const inboxState = (ctx: QueryCtx, profileId: string) => stateRows(ctx, profileId).first()
 
 /** What the build gate reads of an inbox_state row. */
 type BuildState = Pick<Doc<'inbox_state'>, 'built' | 'built_through'>
@@ -471,7 +471,7 @@ async function applyChanges(
 
 /** Stores `built` as the item's row in place of `stored`, the row read
  * before, or deletes the row when `built` is null. */
-export async function storeItem(
+async function storeItem(
   ctx: MutationCtx,
   stored: Doc<'inbox_items'> | null,
   built: ItemFields | null,

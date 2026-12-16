@@ -23,11 +23,16 @@ import { describe, expect, it } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
-import { BEFORE_NOT_A_COMMENT } from '../lib/core'
 import type { Refusal, RefusalCode } from '../lib/functions'
 import { LIMITS } from '../lib/limits'
 import { sha256hex } from '../machine/auth'
-import { COMMENT_PAGE_BYTES, COMMENT_PAGE_MAX, newestComments, threadPage } from '../model/comments'
+import {
+  BEFORE_NOT_A_COMMENT,
+  COMMENT_PAGE_BYTES,
+  COMMENT_PAGE_MAX,
+  newestComments,
+  threadPage,
+} from '../model/comments'
 import {
   as,
   expectRefusal,

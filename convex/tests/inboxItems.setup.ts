@@ -80,6 +80,46 @@ export const drift = (t: T): Promise<string[]> =>
     return out
   })
 
+/** Builds inbox_items and marks inbox_state built directly from stored
+ * messages, for `profileId` or every recipient with messages. */
+export const buildInboxItems = (t: T, profileId?: string): Promise<void> =>
+  t.run(async (ctx) => {
+    const messages =
+      profileId === undefined
+        ? await ctx.db.query('messages').collect()
+        : await ctx.db
+            .query('messages')
+            .withIndex('by_recipient_issue', (q) => q.eq('recipient_id', profileId))
+            .collect()
+    const pairs = new Map<string, Doc<'messages'>[]>()
+    const recipients = new Set<string>(profileId === undefined ? [] : [profileId])
+    for (const m of messages) {
+      recipients.add(m.recipient_id)
+      const list = pairs.get(keyOf(m)) ?? []
+      list.push(m)
+      pairs.set(keyOf(m), list)
+    }
+    for (const recipient of recipients) {
+      const existingItems = await ctx.db
+        .query('inbox_items')
+        .withIndex('by_recipient_issue', (q) => q.eq('recipient_id', recipient))
+        .collect()
+      for (const row of existingItems) await ctx.db.delete(row._id)
+      const state = await ctx.db
+        .query('inbox_state')
+        .withIndex('by_profile', (q) => q.eq('profile_id', recipient))
+        .unique()
+      if (state === null) await ctx.db.insert('inbox_state', { profile_id: recipient, built: true })
+      else await ctx.db.patch(state._id, { built: true, built_through: undefined })
+    }
+    for (const rows of pairs.values()) {
+      const pair = { recipient_id: rows[0].recipient_id, issue_id: rows[0].issue_id }
+      const task = await byId(ctx, 'issues', pair.issue_id)
+      const want = itemOf(pair, rows, task?.project_id)
+      if (want !== null) await ctx.db.insert('inbox_items', want)
+    }
+  })
+
 /** Posts one message through postMessage, the single insert path, at
  * minute `minute`, with detail `body` ("Update minute" by default), and
  * answers its row, or null when postMessage stored none (a recipient who

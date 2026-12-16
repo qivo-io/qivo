@@ -55,7 +55,7 @@ export const ISSUES_PAGE_SIZE = 6
  * also read its target task, up to Convex's 1 MiB document limit, and the
  * target's project, at most lib/limits.ts PROJECT_ROW_MAX_BYTES, so 4 rows
  * plus the page's own rows stay under the 16 MiB read limit. */
-export const IN_FLIGHT_LINKS_PAGE_SIZE = 4
+const IN_FLIGHT_LINKS_PAGE_SIZE = 4
 /* An issues page read while a project item is in flight. Each row can also
  * read the task's project, its parent and the parent's project, and its
  * text, two description rows at most: three documents of up to 1 MiB and
@@ -145,7 +145,7 @@ function sectionRange(ctx: QueryCtx, section: PagedSection, scope: string): Sect
  * at most `bytes` of rows besides the one that passes them. A task can
  * carry a large description, so these pages need headroom beyond the
  * pagination byte budget for the source rows themselves. */
-export const readPage = (
+const readPage = (
   ctx: QueryCtx,
   section: PagedSection,
   scope: string,
@@ -186,7 +186,7 @@ async function wholeRange(
  * the target's project while a deleted item is in flight (`inFlight`). An
  * issues page reads each task's text, and while a deleted item is in
  * flight also each task's parent. */
-export function pageSizeOf(section: OrgExportSection, inFlight: boolean): number {
+function pageSizeOf(section: OrgExportSection, inFlight: boolean): number {
   if (section === 'issues') return inFlight ? IN_FLIGHT_ISSUES_PAGE_SIZE : ISSUES_PAGE_SIZE
   if (inFlight && section === 'issue_links') return IN_FLIGHT_LINKS_PAGE_SIZE
   return JOINED_SECTIONS.has(section) ? JOINED_PAGE_SIZE : PAGE_SIZE
@@ -264,7 +264,7 @@ function once<V>(cache: Map<string, Promise<V>>, key: string, read: () => Promis
 
 /** Whether a project, or a task's parent and its project, is live, each
  * read once while the checks last (one page, or one readBatch). */
-export type LiveChecks = {
+type LiveChecks = {
   project: (id: string) => Promise<boolean>
   parent: (id: string) => Promise<boolean>
 }
@@ -420,7 +420,7 @@ export type ExportBatch = {
 /** How readBatch reads: `wide: false` reads the tasks section six a page
  * (ISSUES_PAGE_SIZE) instead of 100 with their texts under TEXT_ROOM, and
  * `job` is what the Deleted items sections need of the job (BatchJob). */
-export type BatchOptions = { wide?: boolean; job?: BatchJob }
+type BatchOptions = { wide?: boolean; job?: BatchJob }
 
 /* Whether readBatch may start another read: under PAGE_BYTES read so far
  * and under half of each of Convex's other limits for one transaction. */
@@ -703,7 +703,7 @@ type ItemView = Pick<
  * items, so the items section never calls one complete, also when the
  * batch finds none of its rows (D3). A stuck item is partial by its own
  * state, and a purging one cannot come back. */
-export async function itemsInFlight(ctx: QueryCtx, orgId: string): Promise<string[]> {
+async function itemsInFlight(ctx: QueryCtx, orgId: string): Promise<string[]> {
   const ids: string[] = []
   for (const state of ['moving', 'restoring'] as const) {
     const left = EXPORT_LIMITS.unsettled + 1 - ids.length

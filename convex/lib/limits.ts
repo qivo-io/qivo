@@ -1002,8 +1002,6 @@ export const LIMITS = {
   },
 } as const satisfies Record<string, Limit>
 
-export type LimitName = keyof typeof LIMITS
-
 /** The refusal of a file over the organization's per-file limit of `capMb`
  * MiB, which an admin chooses from 1 to 20. */
 export function attachmentTooLarge(capMb: number): string {

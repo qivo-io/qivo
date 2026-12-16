@@ -57,7 +57,7 @@ import { uncountedWriter } from '../lib/demo'
 export type Amount = { bytes: number; files: number }
 
 /** What a total reads of an attachment, live or as Deleted items stores it. */
-export type CountedFile = Pick<Doc<'issue_attachments'>, 'org_id' | 'issue_id' | 'size_bytes'>
+type CountedFile = Pick<Doc<'issue_attachments'>, 'org_id' | 'issue_id' | 'size_bytes'>
 
 /** A task as the totals know it: the task a file is attached to, or one a
  * move takes to another project, before the move. */
@@ -65,11 +65,11 @@ type CountedTask = Pick<Doc<'issues'>, 'id' | 'org_id' | 'num' | 'project_id'>
 
 /** A project as a totals row names it: its number and name, both absent
  * when no copy of the project is left. */
-export type ProjectKey = { num?: number; name?: string }
+type ProjectKey = { num?: number; name?: string }
 
 /** A project as projectOf finds it, with when it was created, which tells
  * a project from a later one that took its id after a purge. */
-export type ProjectFound = ProjectKey & { created_at?: string }
+type ProjectFound = ProjectKey & { created_at?: string }
 
 /** The organization's totals row, or null while it is not counted. */
 export const orgTotalsRow = (ctx: QueryCtx, orgId: string) =>
@@ -144,7 +144,7 @@ export async function projectOf(
  * task that may have taken the id since; the paths that delete a live task
  * for good take its stored copies out first, with its number.
  */
-export async function taskNumOf(
+async function taskNumOf(
   ctx: QueryCtx,
   orgId: string,
   issueId: string,

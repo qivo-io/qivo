@@ -12,13 +12,11 @@
  * (trash.setup.ts installTrashTimers). */
 /// <reference types="vite/client" />
 
-import type { FunctionArgs } from 'convex/server'
 import { ConvexError, getDocumentSize } from 'convex/values'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
-import { NAV_STEP, RUN } from '../internal/navBackfill'
 import { byId } from '../lib/db'
 import type { Refusal } from '../lib/functions'
 import { LIMITS, MIB } from '../lib/limits'
@@ -33,7 +31,7 @@ import {
 } from '../model/deletedItems'
 import { ARCHIVED_READ_PROJECTS } from '../model/messages'
 import { deleteOrgStep } from '../model/orgDeletion'
-import { countersRow, insertOrgRows, newOrgDefaults } from '../model/orgs'
+import { countersRow } from '../model/orgs'
 import {
   grantBatch,
   grantee,
@@ -60,53 +58,32 @@ import {
 import { sectionRows } from './orgExport.setup'
 import { ready as navListsReady, navRowsOf } from './projectNavFixtures.setup'
 import {
-  expectedReach,
   expectReachExact,
   expectReachMatchesAccess,
   reachRows,
+  withReach,
 } from './projectReach.setup'
 import { assertNoDanglingRefs } from './refs.setup'
 import { installTrashTimers, itemFor, jobFor, runSteps, step } from './trash.setup'
 
 installTrashTimers()
 
-const STEP_DEFAULTS = { ...NAV_STEP }
-const RUN_DEFAULTS = { ...RUN }
 const TREE_DEFAULTS = { ...TREE_READ }
 const PASS_DEFAULTS = { ...ACCESS_FIRST_PASS }
 const REMOVAL_DEFAULTS = { ...REMOVAL_BUDGET }
 const DEFAULT_ROWS = TRASH_BUDGET.rows
 afterEach(() => {
-  Object.assign(NAV_STEP, STEP_DEFAULTS)
-  Object.assign(RUN, RUN_DEFAULTS)
   Object.assign(TREE_READ, TREE_DEFAULTS)
   Object.assign(ACCESS_FIRST_PASS, PASS_DEFAULTS)
   Object.assign(REMOVAL_BUDGET, REMOVAL_DEFAULTS)
 })
 
-/** Where a call of the backfill goes on, as the last call answered it. */
-type Cursor = FunctionArgs<typeof internal.internal.navBackfill.run>['cursor']
-
-const backfill = (t: T, dry_run: boolean, cursor?: Cursor) =>
-  t.action(internal.internal.navBackfill.run, { dry_run, ...(cursor ? { cursor } : {}) })
-
-/** The backfill's audit rows, oldest first. */
-const audits = (t: T) =>
-  t.run(async (ctx) =>
-    (
-      await ctx.db
-        .query('platform_audit_log')
-        .filter((q) => q.eq(q.field('action'), 'nav_backfill'))
-        .collect()
-    ).map((row) => row.detail),
-  )
-
-/** withOrg with its archive states and reach rows written by the backfill,
+/** withOrg with its archive states and reach rows written directly,
  * checked against the oracle, and a person without access, `pia`. */
 async function ready(t: T) {
   const f = await withOrg(t)
   const pia = await plantSeat(t, { org_id: f.org.id, name: 'Pia Lund', email: 'pia@testbed.test' })
-  await backfill(t, false)
+  await withReach(t)
   await expectReachExact(t)
   return { ...f, pia }
 }
@@ -267,7 +244,7 @@ describe('projects outside every tree', () => {
         level: 'viewer',
       })
     })
-    await backfill(t, false)
+    await withReach(t)
     await expectAll(t, f)
     expect(await rowsOf(t, f.pia.id)).toEqual([
       expect.objectContaining({ kind: 'child', project_id: f.sub.id }),
@@ -276,10 +253,6 @@ describe('projects outside every tree', () => {
     // a recompute on the nested project leaves the sub-project's row alone
     await t.run((ctx) => syncReach(ctx, grantee.profile(f.pia.id), nested.id))
     await expectReachExact(t)
-    expect(await backfill(t, true)).toMatchObject({
-      archive_state: { missing: 0, stale: 0 },
-      reach: { missing: 0, extra: 0, stale: 0 },
-    })
   })
 })
 
@@ -1487,16 +1460,6 @@ describe('a restore and the work around it', () => {
     return { f, item, pia }
   }
 
-  it('keeps through a backfill the rows a restore wrote before its reveal', async () => {
-    const t = newT()
-    const { f, pia } = await halfRestored(t)
-    expect(await backfill(t, false)).toMatchObject({ done: true })
-    expect(await rowsOf(t, f.pia.id)).toEqual(pia)
-    await runSteps(t)
-    await expectAll(t, f)
-    expect((await backfill(t, true)).reach).toEqual({ missing: 0, extra: 0, stale: 0 })
-  })
-
   it('writes after its reveal the rows an earlier release left out', async () => {
     const t = newT()
     const { f } = await halfRestored(t)
@@ -1569,7 +1532,7 @@ describe('a restore and the work around it', () => {
         parent_id: f.meta.id,
         lead_id: f.user.id,
       })
-    await backfill(t, false)
+    await withReach(t)
     await as(t, f.user).mutation(api.projects.deleteDeep, { org_id, id: f.meta.id })
     await runSteps(t)
     const item = await itemFor(t, f.meta.id)
@@ -1676,7 +1639,7 @@ describe('a restore and the work around it', () => {
         live_projects: projects.length,
       })
     })
-    await backfill(t, false)
+    await withReach(t)
     const ofLeads = async () => (await reachRows(t)).filter((row) => leads.includes(row.grantee_id))
     await as(t, f.user).mutation(api.projects.deleteDeep, { org_id, id: f.meta.id })
     await runSteps(t)
@@ -1743,7 +1706,7 @@ describe('a restore and the work around it', () => {
       const row = await byId(ctx, 'projects', f.sub2.id)
       if (row !== null) await ctx.db.patch(row._id, { lead_id: f.pia.id, ...extra })
     })
-    await backfill(t, false)
+    await withReach(t)
     // Pia leads Board rev now, so the admin deletes and restores it
     await as(t, f.admin).mutation(api.projects.deleteDeep, { org_id, id: f.sub2.id })
     await runSteps(t)
@@ -1919,175 +1882,6 @@ describe('fixtures and migrations', () => {
     expect((await zz()).torn_down).toBe(true)
     await expectReachExact(t)
   })
-
-  it('keeps the rows of a project whose name the over-cap fix cuts', async () => {
-    const t = newT()
-    const f = await ready(t)
-    // 80 code points that are 81 UTF-16 units, a name valid before names
-    // counted units
-    const long = `${'n'.repeat(79)}😀`
-    await t.run(async (ctx) => {
-      const row = await byId(ctx, 'projects', f.meta.id)
-      if (row !== null) await ctx.db.patch(row._id, { name: long, name_key: nameKey(long) })
-    })
-    await t.action(internal.internal.overCapRows.fix, { dry_run: false })
-    expect((await projectOf(t, f.meta.id))?.name).not.toBe(long)
-    await expectAll(t, f)
-  })
-
-  it('leaves for a later run the project names whose reach rows a page has no room for', async () => {
-    const t = newT()
-    const f = await ready(t)
-    const long = `${'n'.repeat(79)}😀`
-    // two long names on one page whose rows fit one budget alone, and a
-    // third with more rows than any change may update
-    const [a, b, c] = [f.meta.id, f.hidden.id, f.otherProject.id]
-    const sizes = { [a]: 1_200, [b]: 1_200, [c]: LIMITS.projectTreeChange.max }
-    for (const id of [a, b, c]) {
-      const project = (await projectOf(t, id))!
-      await t.run(async (ctx) => {
-        await ctx.db.patch(project._id, { name: long, name_key: nameKey(long) })
-        const have = (
-          await ctx.db
-            .query('project_reach')
-            .withIndex('by_project_grantee', (q) => q.eq('project_id', id))
-            .collect()
-        ).length
-        for (let i = have; i < sizes[id]; i++)
-          await ctx.db.insert('project_reach', {
-            org_id: project.org_id,
-            grantee_kind: 'profile',
-            grantee_id: uuid(),
-            kind: 'root',
-            project_id: id,
-            root_id: id,
-            name_key: nameKey(long),
-            key: project.key,
-            live: true,
-            on_root: false,
-          })
-      })
-    }
-    const outcomes = (got: {
-      rows: { table: string; id: string; field: string; outcome: string }[]
-    }) =>
-      Object.fromEntries(
-        got.rows
-          .filter((row) => row.table === 'projects' && row.field === 'name')
-          .map((row) => [row.id, row.outcome]),
-      )
-    const ids = async () =>
-      Object.fromEntries(
-        await Promise.all([a, b, c].map(async (id) => [(await projectOf(t, id))!._id, id])),
-      ) as Record<string, string>
-    const byDoc = await ids()
-    const run = async () => {
-      const got = outcomes(await t.action(internal.internal.overCapRows.fix, { dry_run: false }))
-      return Object.fromEntries(Object.entries(got).map(([doc, o]) => [byDoc[doc], o]))
-    }
-    // the fix answers instead of throwing; the first name fits the page,
-    // the others wait for a run with room
-    expect(await run()).toEqual({ [a]: 'fixed', [b]: 'skipped', [c]: 'skipped' })
-    expect(await run()).toEqual({ [b]: 'fixed', [c]: 'skipped' })
-    // first on a page of its own, and still too many rows
-    expect(await run()).toEqual({ [c]: 'reported' })
-    expect((await projectOf(t, c))?.name).toBe(long)
-    for (const id of [a, b]) {
-      const project = (await projectOf(t, id))!
-      expect(project.name).not.toBe(long)
-      const rows = (await reachRows(t)).filter((row) => row.project_id === id)
-      expect(new Set(rows.map((row) => row.name_key))).toEqual(new Set([nameKey(project.name)]))
-    }
-  })
-})
-
-describe('the over-cap fix and its page budget', () => {
-  const long = `${'n'.repeat(79)}😀`
-
-  /** A project with a name over NAME_MAX and `rows` reach rows. */
-  async function longNamed(t: T, org_id: string, rows: number): Promise<Doc<'projects'>> {
-    const project = await plantProject(t, { org_id, name: long })
-    await t.run(async (ctx) => {
-      for (let n = 0; n < rows; n++)
-        await ctx.db.insert('project_reach', {
-          org_id,
-          grantee_kind: 'profile',
-          grantee_id: uuid(),
-          kind: 'root',
-          project_id: project.id,
-          root_id: project.id,
-          name_key: nameKey(long),
-          key: project.key,
-          live: true,
-          on_root: false,
-        })
-    })
-    return project
-  }
-
-  /** A run of the fix, answering the outcome of each project's name, or
-   * undefined for a name it no longer finds. */
-  const fixRun = (t: T, projects: Doc<'projects'>[]) => async () => {
-    const got = await t.action(internal.internal.overCapRows.fix, { dry_run: false })
-    return projects.map(
-      (p) =>
-        got.rows.find((row) => row.table === 'projects' && row.id === p._id && row.field === 'name')
-          ?.outcome,
-    )
-  }
-
-  it('charges the reach rows of a name it skips and defers the rest without a read', async () => {
-    // a page that read each skipped name's rows again would read more
-    // than this
-    const t = newT({ transactionLimits: { documentsRead: 4_500 } })
-    const f = await withOrg(t)
-    const projects: Doc<'projects'>[] = []
-    for (let i = 0; i < 6; i++) projects.push(await longNamed(t, f.org.id, 1_500))
-    const run = fixRun(t, projects)
-    // one name a run fits; the next reads what is left and waits, the
-    // others wait without a read
-    const waiting = Array(4).fill('skipped')
-    expect(await run()).toEqual(['fixed', 'skipped', ...waiting])
-    expect(await run()).toEqual([undefined, 'fixed', ...waiting])
-    for (let i = 0; i < 4; i++) await run()
-    for (const p of projects) {
-      const after = (await projectOf(t, p.id))!
-      expect(after.name).not.toBe(long)
-      const keys = await t.run(async (ctx) =>
-        (
-          await ctx.db
-            .query('project_reach')
-            .withIndex('by_project_grantee', (q) => q.eq('project_id', p.id))
-            .collect()
-        ).map((row) => row.name_key),
-      )
-      expect(new Set(keys)).toEqual(new Set([nameKey(after.name)]))
-    }
-  })
-
-  it('fixes the names after one a person must shorten, and reads four of those a page', async () => {
-    // a page that read a fifth such name would read more than this
-    const t = newT({ transactionLimits: { documentsRead: 9_500 } })
-    const f = await withOrg(t)
-    const max = LIMITS.projectTreeChange.max
-    const projects: Doc<'projects'>[] = []
-    for (const rows of [max, 100, 100, max, max, max, max, 100])
-      projects.push(await longNamed(t, f.org.id, rows))
-    const run = fixRun(t, projects)
-    // each name's outcome, or none once it is fixed or shortened
-    const [R, F, S, N] = ['reported', 'fixed', 'skipped', undefined]
-    // the first name has more rows than one change may update, and the two
-    // after it still fit; the fourth reads what is left and waits
-    expect(await run()).toEqual([R, F, F, S, S, S, S, S])
-    // four such names a page, and the names after them wait
-    expect(await run()).toEqual([R, N, N, R, R, R, S, S])
-    // until a person shortens two of them
-    await t.run(async (ctx) => {
-      for (const p of [projects[0], projects[3]])
-        await ctx.db.patch(p._id, { name: 'Shortened', name_key: nameKey('Shortened') })
-    })
-    expect(await run()).toEqual([N, N, N, N, R, R, R, F])
-  })
 })
 
 describe('teardowns', () => {
@@ -2217,225 +2011,5 @@ describe('teardowns', () => {
     expect(await t.run((ctx) => byId(ctx, 'organizations', f.org.id))).toBeNull()
     expect((await reachRows(t)).filter((row) => row.org_id === f.org.id)).toEqual([])
     await expectReachExact(t)
-  })
-})
-
-describe('the backfill', () => {
-  it('reports what an organization from before this release lacks, writes it and stamps it', async () => {
-    const t = newT()
-    const f = await withOrg(t)
-    const dry = await backfill(t, true)
-    // the five projects of the two organizations, each without a state;
-    // the product lead's, the guest's and the viewer's root rows, and the
-    // hidden project lead's
-    expect(dry).toMatchObject({
-      archive_state: { missing: 5, stale: 0 },
-      done: true,
-      unstamped: expect.arrayContaining([f.org.id, f.otherOrg.id]),
-    })
-    expect(dry.reach.missing).toBeGreaterThanOrEqual(4)
-    expect(await reachRows(t)).toEqual([])
-    const run = await backfill(t, false)
-    expect(run).toMatchObject({ done: true, stamped: 2 })
-    await expectAll(t, f)
-    expect(await states(t, [f.meta.id, f.sub.id, f.hidden.id])).toEqual(['live', 'live', 'live'])
-    const ready = await t.run((ctx) =>
-      ctx.db
-        .query('org_ready')
-        .withIndex('by_org', (q) => q.eq('org_id', f.org.id))
-        .unique(),
-    )
-    expect(ready?.nav_at).toBeDefined()
-    // name-ordered lists need the name keys as well
-    expect(await t.run((ctx) => navReady(ctx, f.org.id))).toBe(false)
-    await t.action(internal.internal.nameKeysBackfill.run, { dry_run: false })
-    expect(await t.run((ctx) => navReady(ctx, f.org.id))).toBe(true)
-    expect(await backfill(t, true)).toMatchObject({
-      archive_state: { missing: 0, stale: 0 },
-      reach: { missing: 0, extra: 0, stale: 0 },
-      to_fix: [],
-      unstamped: [],
-    })
-  })
-
-  it('finds and mends what an earlier release leaves after a rollback', async () => {
-    const t = newT()
-    const f = await ready(t)
-    const ole = await plantSeat(t, {
-      org_id: f.org.id,
-      name: 'Ole Berg',
-      email: 'ole@testbed.test',
-    })
-    await t.run(async (ctx) => {
-      const patch = async (id: string, fields: Partial<Doc<'projects'>>) => {
-        const row = await byId(ctx, 'projects', id)
-        if (row !== null) await ctx.db.patch(row._id, fields)
-      }
-      // a rename and an archive without their copies, a grant without its
-      // rows, a removed grant that left its rows, and a row of nothing
-      await patch(f.meta.id, { name: 'Renamed meanwhile' })
-      await patch(f.hidden.id, { archived_at: NOW })
-      await ctx.db.insert('project_access', {
-        project_id: f.sub.id,
-        profile_id: ole.id,
-        level: 'user',
-      })
-      const guest = await ctx.db
-        .query('project_access')
-        .withIndex('by_project_profile', (q) =>
-          q.eq('project_id', f.meta.id).eq('profile_id', f.guest.id),
-        )
-        .unique()
-      if (guest !== null) await ctx.db.delete(guest._id)
-      await ctx.db.insert('project_reach', {
-        org_id: f.org.id,
-        grantee_kind: 'team',
-        grantee_id: f.team.id,
-        kind: 'root',
-        project_id: f.hidden.id,
-        root_id: f.hidden.id,
-        name_key: 'skunkworks',
-        key: f.hidden.key,
-        live: true,
-        on_root: true,
-      })
-    })
-    const dry = await backfill(t, true)
-    expect(dry.archive_state).toEqual({ missing: 0, stale: 1 })
-    expect(dry.reach.missing).toBeGreaterThanOrEqual(2)
-    expect(dry.reach.extra).toBeGreaterThanOrEqual(2)
-    expect(dry.reach.stale).toBeGreaterThanOrEqual(2)
-    expect(dry.to_fix).toEqual([f.org.id])
-    await backfill(t, false)
-    await expectAll(t, f)
-    expect((await projectOf(t, f.hidden.id))?.archive_state).toBe('listed')
-  })
-
-  it('goes on from its cursor one row and one stamp a call while writers change the rows', async () => {
-    const t = newT()
-    const f = await withOrg(t)
-    NAV_STEP.rows = 1
-    // every call is past its time after its first step
-    RUN.ms = 0
-    let cursor: Cursor
-    let calls = 0
-    const stamping: string[] = []
-    for (;;) {
-      const got = await backfill(t, false, cursor)
-      calls++
-      if (got.cursor?.table === 'organizations' && got.cursor.after !== null)
-        stamping.push(got.cursor.after)
-      // a writer between two calls
-      if (calls === 3)
-        await as(t, f.admin).mutation(api.projects.setAccess, {
-          org_id: f.org.id,
-          id: f.sub2.id,
-          user_id: f.agent.id,
-          level: 'user',
-        })
-      if (got.done) break
-      cursor = got.cursor ?? undefined
-      expect(calls).toBeLessThan(200)
-    }
-    expect(calls).toBeGreaterThan(10)
-    // the stamping stopped between the two organizations
-    expect(stamping).toEqual([[f.org.id, f.otherOrg.id].sort()[0]])
-    await expectAll(t, f)
-    expect(await expectedReach(t)).toEqual(await reachRows(t))
-    expect((await audits(t)).length).toBe(calls)
-  })
-
-  it('records what committed when a step throws, and goes on from that step', async () => {
-    // withOrg writes 20 documents in one transaction
-    const t = newT({ transactionLimits: { documentsWritten: 20 } })
-    const f = await withOrg(t)
-    // 24 grants on the product, whose rows one step writes at once
-    const people: string[] = []
-    for (let i = 0; i < 24; i++)
-      people.push(
-        (await plantSeat(t, { org_id: f.org.id, name: `P${i}`, email: `p${i}@testbed.test` })).id,
-      )
-    for (const half of [people.slice(0, 12), people.slice(12)])
-      await t.run(async (ctx) => {
-        for (const id of half)
-          await ctx.db.insert('project_access', {
-            project_id: f.meta.id,
-            profile_id: id,
-            level: 'user',
-          })
-      })
-    const failed = await backfill(t, false)
-    expect(failed).toMatchObject({
-      done: false,
-      error: expect.any(String),
-      cursor: { dry_run: false, table: 'project_access' },
-    })
-    expect(await audits(t)).toEqual([
-      {
-        stamped: 0,
-        archive_states: failed.archive_state.missing,
-        reach_missing: failed.reach.missing,
-        reach_extra: 0,
-        reach_stale: 0,
-        done: false,
-        cursor: failed.cursor,
-        error: failed.error,
-      },
-    ])
-    // the projects committed, the grants' step did not, and no organization
-    // is stamped while its rows are missing
-    expect((await projectOf(t, f.meta.id))?.archive_state).toBe('live')
-    expect(await rowsOf(t, people[0])).toEqual([])
-    expect(await t.run((ctx) => ctx.db.query('org_ready').collect())).toEqual([])
-    // smaller steps fit
-    NAV_STEP.rows = 5
-    let last = await backfill(t, false, failed.cursor ?? undefined)
-    while (!last.done) last = await backfill(t, false, last.cursor ?? undefined)
-    expect(last.error).toBeUndefined()
-    await expectAll(t, f)
-  })
-
-  it("refuses to resume a run that writes from a dry run's cursor", async () => {
-    const t = newT()
-    await withOrg(t)
-    RUN.ms = 0
-    const first = await backfill(t, true)
-    expect(first.cursor).toMatchObject({ dry_run: true })
-    await expect(backfill(t, false, first.cursor ?? undefined)).rejects.toThrow('other dry_run')
-  })
-
-  it('walks projects stored before the caps inside the limits of a transaction', async () => {
-    // a 256th of Convex's 16 MiB and of NAV_STEP.bytes, as projects near
-    // Convex's 1 MiB were under the real ones
-    const t = newT({ transactionLimits: { bytesRead: (16 * MIB) / 256 } })
-    NAV_STEP.bytes /= 256
-    const f = await withOrg(t)
-    // descriptions of 4,000 characters stored before the caps, each project
-    // a document of about 4 KB, without an archive state, so every row
-    // walked is patched and read again
-    const description = 'Boards, firmware and test rigs for the next sensor generation. '.repeat(70)
-    for (let i = 0; i < 12; i++)
-      await plantProject(t, {
-        org_id: f.org.id,
-        lead_id: f.user.id,
-        description: description.slice(0, 4_000),
-      })
-    let got = await backfill(t, false)
-    for (let calls = 0; !got.done; calls++) {
-      expect(got.error).toBeUndefined()
-      expect(calls).toBeLessThan(20)
-      got = await backfill(t, false, got.cursor ?? undefined)
-    }
-    expect(got.error).toBeUndefined()
-    await expectAll(t, f)
-  })
-
-  it('stamps an organization created since this release at its creation', async () => {
-    const t = newT()
-    const orgId = uuid()
-    await t.run((ctx) =>
-      insertOrgRows(ctx, { id: orgId, name: 'Fresh', slug: 'fresh', ...newOrgDefaults(NOW) }),
-    )
-    expect(await t.run((ctx) => navReady(ctx, orgId))).toBe(true)
   })
 })

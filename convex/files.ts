@@ -106,10 +106,9 @@ import {
 } from './model/fileHolds'
 import { assertProfileExpected, organizationSeat } from './model/people'
 
-/* The byte-reference fence and the attach result live in the shared
- * attachment model (model/attachments.ts); other modules still import them
- * from here. */
-export { type AttachmentRow, type AttachResult, storageIdInUse } from './model/attachments'
+/* The byte-reference fence lives in model/attachments.ts; other modules still
+ * import it from here. */
+export { storageIdInUse } from './model/attachments'
 
 type MeCtx = MutationCtx & { me: Doc<'profiles'> }
 type AuthedCtx = MutationCtx & { authUserId: string; myProfiles: Map<string, Doc<'profiles'>> }

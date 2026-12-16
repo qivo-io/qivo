@@ -68,11 +68,6 @@ import {
   viewRow,
 } from './viewReads'
 
-/** The Board's search reads a label assignment at this fixed size
- * (lib/viewFilters.ts), re-exported where tests/rowBounds.test.ts checks
- * it. */
-export { LABEL_ASSIGNMENT_BYTES } from './viewFilters'
-
 /** The Board's budgets, which tests lower and set back with
  * structuredClone.
  *

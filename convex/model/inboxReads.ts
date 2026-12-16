@@ -21,7 +21,6 @@
 
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
-import { BUILD } from '../internal/inboxItemsBackfill'
 import { accessOf, isAccessUnchecked } from '../lib/access'
 import { byId, usedMoreThan } from '../lib/db'
 import { MENTION_DETAILS } from '../lib/messageDetails'
@@ -38,6 +37,10 @@ import { bulkRows } from './messages'
  * usedMoreThan, which counts every read as the deployment does). It then
  * answers the count so far as a lower bound. Tests lower them. */
 export const SUMMARY = { most: 100, batch: 16, room: 0.5 }
+
+/** The most unread messages unreadChange walks for an item kept from before
+ * the item cap. Tests lower it. */
+export const UNREAD_WALK = { pair_rows: 1_000 }
 
 /** One seat's view of its inbox items, the tasks it is shown and the
  * projects that can hold them, each task read once and each project checked
@@ -127,7 +130,7 @@ export function stepBudget(
 /** One seat of the summary, with its organization, whether its items are
  * complete (seatReady), and whether Mark all as read and Remove all read
  * would change anything there. */
-export type SeatSummary = {
+type SeatSummary = {
   org_id: string
   ready: boolean
   can_mark_all_read: boolean
@@ -341,7 +344,7 @@ export async function unreadChange(
       if (tellsChange(message)) return true
       seen += 1
       // the unread messages past the bound may tell of one
-      if (seen === BUILD.pair_rows) return row.unread_count > seen
+      if (seen === UNREAD_WALK.pair_rows) return row.unread_count > seen
     }
     return false
   }

@@ -232,7 +232,6 @@ describe('beside the other reads', () => {
     const scope = { kind: 'project' as const, org_id: f.org.id, project_id: f.meta.id }
     const caller = as(t, f.user)
     const summary = await caller.query(api.overview.summary, { scope, day: DAY })
-    const risk = await caller.query(api.overview.risk, { scope, ...WEEKS })
     const health = await caller.query(api.overview.health, {
       scope,
       ...WEEKS,
@@ -241,14 +240,20 @@ describe('beside the other reads', () => {
       limit: 10,
     })
     const got = okOf(await needsOf(t, f.user, f.meta))
-    if (summary.state !== 'ok' || risk.state !== 'ok' || health.state !== 'ok')
-      throw new Error('a read refused')
-    if (summary.overdue.state !== 'ok' || risk.projected.state !== 'ok')
-      throw new Error('a figure is missing')
+    if (summary.state !== 'ok' || health.state !== 'ok') throw new Error('a read refused')
+    if (summary.overdue.state !== 'ok') throw new Error('a figure is missing')
     let behind = 0
-    for (const row of health.rows) if (row.delays.state === 'ok') behind += row.delays.behind
+    let late = 0
+    for (const row of health.rows)
+      if (row.delays.state === 'ok') {
+        behind += row.delays.behind
+        late += row.delays.late
+      }
     expect(got.counts.overdue).toBe(summary.overdue.count)
-    expect(got.counts.projected).toEqual({ state: 'ok', count: risk.projected.count })
+    expect(got.counts.projected).toEqual({
+      state: 'ok',
+      count: late - summary.overdue.count,
+    })
     expect(got.counts.behind).toEqual({ state: 'ok', count: behind })
     // the mix holds every kind the stored facts give
     expect(got.counts.overdue).toBeGreaterThan(0)

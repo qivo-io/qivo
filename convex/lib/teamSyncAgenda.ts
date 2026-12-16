@@ -755,7 +755,7 @@ async function doneOf(
 /** What blockersOf reads from: the rows whose blockers it reads, the
  * tasks the view read already, by id, all in the reader's working set, and
  * what the view knows of their subtasks, which it adds to. */
-export type BlockerRead = {
+type BlockerRead = {
   rows: readonly Doc<'issues'>[]
   tasks: ReadonlyMap<string, Doc<'issues'>>
   known: Subtasks

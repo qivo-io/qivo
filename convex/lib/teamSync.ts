@@ -123,7 +123,7 @@ const HOUR_MS = 60 * 60 * 1000
  * first day of its week, YYYY-MM-DD, the instants (ms) its last local weeks
  * began at, oldest first, the last the local midnight of `week`, and the
  * instant its next week begins at. */
-export type ReadingClock = {
+type ReadingClock = {
   day: string
   week: string
   week_starts: readonly number[]
@@ -282,7 +282,7 @@ export function readingBounds(
 
 /** How many days past the reader's day "Needs an owner" lists an
  * unassigned task by its due date. */
-export const ASK_DAYS = 14
+const ASK_DAYS = 14
 
 /* The statuses of a Team sync row. */
 const OPEN = new Set(['todo', 'progress', 'review'])
@@ -295,7 +295,7 @@ export const askHorizon = (today: string): string =>
 /** A task as "Needs an owner" reads it. The page fills it from a task's
  * view model (src/lib/teamSync.ts needsOwner) and the server from its row
  * (lib/teamSyncAgenda.ts). */
-export type AskFacts = {
+type AskFacts = {
   status: string
   /** Urgent or High */
   pressing: boolean

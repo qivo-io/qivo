@@ -130,7 +130,7 @@ export async function assertArchiveReasonRoom(ctx: MutationCtx, a: ArchiveReason
  * the ordinary level rule, so an organization admin passes only as the
  * project's lead, since admin status gives no access to project work.
  */
-export async function assertCommentEditor(
+async function assertCommentEditor(
   ctx: QueryCtx,
   a: {
     me: Doc<'profiles'>

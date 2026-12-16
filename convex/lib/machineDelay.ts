@@ -66,7 +66,7 @@ export const UNAVAILABLE_DELAY: DelayJson = { status: 'unavailable', projected_e
 
 /** The day every verdict of one read is judged on, and the organization's
  * week grid. */
-export type DelayClock = { grid: WeekGrid; today: string; todayWeek: number }
+type DelayClock = { grid: WeekGrid; today: string; todayWeek: number }
 
 /** Today's UTC day, YYYY-MM-DD, as an HTTP action passes it to a read. */
 export const utcToday = (): string => new Date().toISOString().slice(0, 10)
@@ -189,7 +189,7 @@ function spansByOwner(rows: readonly OrgLoadRow[], grid: WeekGrid) {
  * a range and a document. A small single read takes 29 ranges and 16
  * documents in all (convex/tests/taskDelay.test.ts reads the owner's
  * Done-free load under a limit of 250 documents). Tests lower these. */
-export const DELAY_READ_RESERVE: ReadCeiling = {
+const DELAY_READ_RESERVE: ReadCeiling = {
   ranges: 96,
   documents: 96,
   bytes: DOCUMENT_MAX_BYTES + 96 * TEAM_ROW_MAX_BYTES,
@@ -342,7 +342,7 @@ const shareRoom =
 
 /** A row of a list page, as its delay is judged: the task, its project and
  * whether it is a group. */
-export type PageDelayRow = { issue: Doc<'issues'>; project: Doc<'projects'>; group: boolean }
+type PageDelayRow = { issue: Doc<'issues'>; project: Doc<'projects'>; group: boolean }
 
 /**
  * Verdicts for the rows of one page of an active task list

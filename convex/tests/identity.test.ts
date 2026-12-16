@@ -15,7 +15,6 @@ import authSchema from '../betterAuth/schema'
 import { LIMITS, NAME_MAX } from '../lib/limits'
 import { homeElsewhere } from '../model/people'
 import {
-  as,
   expectRefusal,
   newT,
   type OrgFixture,
@@ -210,7 +209,14 @@ describe('companyOrganizationStatus', () => {
     expect(await status()).toBe('none')
     await accounts(t, [f.admin.auth_user_id, f.otherAdmin.auth_user_id], 'google', 'work.example')
     expect(await status()).toBe('match')
-    expect((await login.as.query(api.identity.whoami)).profiles).toEqual([])
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('profiles')
+          .withIndex('by_auth', (q) => q.eq('auth_user_id', login.userId))
+          .collect(),
+      ),
+    ).toEqual([])
     await t.run((ctx) => ctx.db.patch(f.admin._id, { active: false }))
     expect(await status()).toBe('match')
     await t.run((ctx) => ctx.db.patch(f.otherAdmin._id, { accepted_at: undefined }))
@@ -769,118 +775,5 @@ describe("the root part's create state", () => {
     const created = login.as.mutation(api.identity.createOrganization, { name: 'Nimbus' })
     if (creates) expect(typeof (await created)).toBe('string')
     else await expectRefusal(created, 'rule', /^you already belong to an organization$/)
-  })
-})
-
-describe('acceptInvitation (0118)', () => {
-  const caller = () => t.withIdentity({ subject: 'ba_accepting' })
-
-  it("uniformly answers 'invitation not found' — absent id, someone else's seat, an unclaimed seat", async () => {
-    const foreign = await plantSeat(t, {
-      org_id: f.org.id,
-      email: 'theirs@example.test',
-      auth_user_id: 'someone-else',
-    })
-    const unclaimed = await plantSeat(t, { org_id: f.org.id, email: 'nobody@example.test' })
-    for (const profile_id of [uuid(), foreign.id, unclaimed.id]) {
-      await expectRefusal(
-        caller().mutation(api.identity.acceptInvitation, { profile_id }),
-        'rule',
-        /^invitation not found$/,
-      )
-    }
-    // the id is not an existence oracle: nothing changed either
-    expect((await reload(t, foreign)).accepted_at).toBeUndefined()
-    expect((await reload(t, unclaimed)).auth_user_id).toBeUndefined()
-  })
-
-  it("accepts the caller's pending seat, keeping its role when no home exists", async () => {
-    const seat = await plantSeat(t, {
-      org_id: f.org.id,
-      email: 'mine@example.test',
-      auth_user_id: 'ba_accepting',
-    })
-    const team_id = await plantMembership(t, f.org.id, seat.id)
-    await caller().mutation(api.identity.acceptInvitation, { profile_id: seat.id })
-    const accepted = await reload(t, seat)
-    expect(accepted.accepted_at).toBeDefined()
-    expect(accepted.org_role).toBe('user')
-    expect(await membershipsOf(t, seat.id)).toEqual([
-      expect.objectContaining({ team_id, is_leader: true }),
-    ])
-  })
-
-  it('re-runs the home check at accept time — a second non-guest acceptance demotes to guest', async () => {
-    await plantSeat(t, {
-      org_id: f.org.id,
-      email: 'mine@example.test',
-      auth_user_id: 'ba_accepting',
-      accepted_at: NOW,
-    })
-    const pending = await plantSeat(t, {
-      org_id: f.otherOrg.id,
-      email: 'mine@example.test',
-      auth_user_id: 'ba_accepting',
-      can_create_projects: true,
-    })
-    await plantMembership(t, f.otherOrg.id, pending.id)
-    await caller().mutation(api.identity.acceptInvitation, { profile_id: pending.id })
-    const accepted = await reload(t, pending)
-    expect(accepted.accepted_at).toBeDefined()
-    expect(accepted.org_role).toBe('guest')
-    // leaving the standard user role clears the project-creation right
-    expect(accepted.can_create_projects).toBeUndefined()
-    // a guest is never a team member
-    expect(await membershipsOf(t, pending.id)).toEqual([])
-  })
-
-  it('an already-accepted seat returns silently, changing nothing', async () => {
-    await plantSeat(t, {
-      org_id: f.org.id,
-      email: 'mine@example.test',
-      auth_user_id: 'ba_accepting',
-      accepted_at: NOW,
-    })
-    const settled = await plantSeat(t, {
-      org_id: f.otherOrg.id,
-      email: 'mine@example.test',
-      auth_user_id: 'ba_accepting',
-      accepted_at: DAY2, // planted past the home check — the early return must not demote it
-    })
-    await caller().mutation(api.identity.acceptInvitation, { profile_id: settled.id })
-    const after = await reload(t, settled)
-    expect(after.accepted_at).toBe(DAY2)
-    expect(after.org_role).toBe('user')
-  })
-})
-
-describe('whoami', () => {
-  it("returns the caller's active seats and nobody else's", async () => {
-    await plantSeat(t, {
-      org_id: f.otherOrg.id,
-      email: f.admin.email,
-      auth_user_id: f.admin.auth_user_id,
-      accepted_at: NOW,
-      org_role: 'guest',
-    })
-    await plantSeat(t, {
-      org_id: uuid(),
-      email: f.admin.email,
-      auth_user_id: f.admin.auth_user_id,
-      accepted_at: NOW,
-      active: false, // deactivated seats stay invisible
-    })
-    const me = await as(t, f.admin).query(api.identity.whoami, {})
-    expect(me.authUserId).toBe(f.admin.auth_user_id)
-    expect(me.profiles.map((p) => p.org_id).sort()).toEqual([f.org.id, f.otherOrg.id].sort())
-    const home = me.profiles.find((p) => p.org_id === f.org.id)
-    expect(home?.id).toBe(f.admin.id)
-    expect(home?.org_role).toBe('admin')
-  })
-
-  it('a seatless login gets an empty list, not an error', async () => {
-    const me = await t.withIdentity({ subject: 'ba_seatless' }).query(api.identity.whoami, {})
-    expect(me.authUserId).toBe('ba_seatless')
-    expect(me.profiles).toEqual([])
   })
 })

@@ -25,7 +25,7 @@ import type { Doc } from '../_generated/dataModel'
 export type LinkEnd = Pick<Doc<'issues'>, 'id' | 'org_id' | 'project_id'>
 
 /** The fields of a subtask that liveLink compares. */
-export type LinkStart = Pick<Doc<'issues'>, 'parent_id' | 'org_id' | 'project_id'>
+type LinkStart = Pick<Doc<'issues'>, 'parent_id' | 'org_id' | 'project_id'>
 
 /**
  * Whether `child` names `parent` as its parent and both are tasks of one
@@ -50,15 +50,3 @@ export const countsAsSubtask = (
   child: LinkStart & Pick<Doc<'issues'>, 'archived_at'>,
 ): boolean =>
   liveLink(parent, child) && (parent.archived_at !== undefined || child.archived_at === undefined)
-
-/** Whether the project with this id exists and is not archived. */
-export type ProjectLive = (projectId: string) => boolean
-
-/** ProjectLive over projects a caller already holds by id. A project missing
- * from `byUuid` is not live, as a project row that no longer exists is not. */
-export const liveIn =
-  (byUuid: ReadonlyMap<string, Pick<Doc<'projects'>, 'archived_at'>>): ProjectLive =>
-  (projectId) => {
-    const project = byUuid.get(projectId)
-    return project !== undefined && project.archived_at === undefined
-  }

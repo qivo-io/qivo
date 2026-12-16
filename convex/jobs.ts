@@ -130,7 +130,7 @@ export const ARCHIVE_LIMITS = {
  * full pass again. Half a day short of four weeks, so a nightly cron that
  * starts a little early still makes every 28th run full, as the read-message
  * sweep's SWEEP_FULL_AFTER_MS does. */
-export const ARCHIVE_FULL_AFTER_MS = 27.5 * DAY
+const ARCHIVE_FULL_AFTER_MS = 27.5 * DAY
 
 const vRechecks = v.array(v.id('archive_rechecks'))
 
@@ -140,10 +140,7 @@ const archiveRunArgs = {
   // reads the Done tasks that fell due since the last finished run, and
   // 'projects', the full pass, pages the live projects. 'hand' hands the
   // marked projects to chains. Absent on the cron's call, which starts a
-  // run with the flagged phase, and on a step queued two releases before,
-  // whose cursor paged the organizations. Such a step starts the run again
-  // with its `now`. A 'projects' step the release before queued goes on as
-  // the full pass.
+  // run with the flagged phase.
   phase: v.optional(
     v.union(v.literal('projects'), v.literal('flagged'), v.literal('window'), v.literal('hand')),
   ),
@@ -152,14 +149,12 @@ const archiveRunArgs = {
   // order, which this step checks instead of reading a page
   left: v.optional(v.array(v.string())),
   // in the hand phase, the projects gathered so far of the organization the
-  // step before ended in, with their rows, not yet handed to a chain. On a
-  // projects step the release before queued, the due projects it found and
-  // had not handed, without rows.
+  // step before ended in, with their rows, not yet handed to a chain.
   due: v.optional(
     v.object({
       org_id: v.string(),
       projects: v.array(v.string()),
-      rows: v.optional(vRechecks),
+      rows: vRechecks,
     }),
   ),
   // the flagged phase's last organization, which the next step starts after
@@ -167,20 +162,13 @@ const archiveRunArgs = {
   // the window's lower end, the threshold of the last finished run
   since: v.optional(v.string()),
   now: v.optional(v.string()),
-  // the projects the hand phase handed so far. A projects step the release
-  // before queued carries its own count of due projects, which is not used.
+  // the projects the hand phase handed so far.
   projects: v.optional(v.number()),
   repairs: v.optional(v.number()),
   // the tasks the find phase read so far
   tasks: v.optional(v.number()),
   // whether the run's find phase was the full pass, set on its hand steps
   full: v.optional(v.boolean()),
-  // set on the steps of a run whose projects phase a step of the release
-  // before began: that release's chains marked no project for a recheck, so
-  // the run's last step records no full pass, and the next run makes one
-  resumed: v.optional(v.boolean()),
-  // the running count of a step queued two releases before, unused
-  organizations: v.optional(v.number()),
 }
 
 const archiveProjectArgs = {
@@ -206,19 +194,6 @@ const repairOrgArgs = {
   org_id: v.string(),
   now: v.string(),
   cursor: v.optional(v.string()),
-  flagged: v.number(),
-}
-
-/* The legs of the release before, one chain per organization. A leg it
- * queued may still arrive after a deploy. */
-const archiveOrgArgs = {
-  org_id: v.string(),
-  now: v.string(),
-  phase: v.union(v.literal('archive'), v.literal('repair')),
-  cutoff: v.optional(v.string()),
-  cursor: v.optional(v.string()),
-  size: v.optional(v.number()),
-  archived: v.number(),
   flagged: v.number(),
 }
 
@@ -649,20 +624,11 @@ async function windowStep(ctx: MutationCtx, a: RunStep): Promise<void> {
  * ARCHIVE_LIMITS.projects and ARCHIVE_LIMITS.bytes. It asks each project for
  * a due Done task, marks each project that has one in archive_rechecks, and
  * stops once the tasks it read pass ARCHIVE_LIMITS.bytes, which one project
- * always fits. The next step then checks the rest of the page. A step the
- * release before queued carries its count of due projects (`projects`) and
- * may carry the due projects it had not handed (`due` without rows), which
- * are marked first. Such a run goes on as `resumed`: the chains that
- * release started before the deploy marked nothing, such as a Done parent
- * whose child they archived, and this run checks only the projects after
- * its cursor. The pass's last step schedules the hand phase. */
+ * always fits. The next step then checks the rest of the page. The pass's
+ * last step schedules the hand phase. */
 async function projectsStep(ctx: MutationCtx, a: RunStep): Promise<void> {
   const cutoff = archiveCutoff(a.now)
   let tasks = a.tasks ?? 0
-  const resumed = a.resumed === true || a.projects !== undefined
-  if (a.due !== undefined && a.due.rows === undefined)
-    for (const project_id of a.due.projects)
-      await recheckProject(ctx.db, { org_id: a.due.org_id, project_id, due_by: cutoff })
 
   let ids: string[]
   let cursor: string
@@ -688,7 +654,6 @@ async function projectsStep(ctx: MutationCtx, a: RunStep): Promise<void> {
     cursor,
     now: a.now,
     repairs: a.repairs,
-    ...(resumed ? { resumed } : {}),
   }
   let bytes = 0
   for (const [i, id] of ids.entries()) {
@@ -712,7 +677,6 @@ async function projectsStep(ctx: MutationCtx, a: RunStep): Promise<void> {
     repairs: a.repairs,
     tasks,
     full: true,
-    ...(resumed ? { resumed } : {}),
   })
 }
 
@@ -809,7 +773,7 @@ async function handStep(ctx: MutationCtx, a: RunStep): Promise<void> {
     kept = claimed
     projects += 1
   }
-  const step = { now: a.now, repairs: a.repairs, tasks: a.tasks, full: a.full, resumed: a.resumed }
+  const step = { now: a.now, repairs: a.repairs, tasks: a.tasks, full: a.full }
   if (!page.isDone) {
     await ctx.scheduler.runAfter(0, archiveRunRef, {
       ...step,
@@ -821,8 +785,7 @@ async function handStep(ctx: MutationCtx, a: RunStep): Promise<void> {
     return
   }
   await hand()
-  const resumed = a.resumed === true
-  const full = a.full === true && !resumed
+  const full = a.full === true
   await audit(ctx, {
     ts: a.now,
     actor_email: 'system',
@@ -832,18 +795,10 @@ async function handStep(ctx: MutationCtx, a: RunStep): Promise<void> {
       repairs: a.repairs ?? 0,
       full,
       tasks: a.tasks ?? 0,
-      ...(resumed ? { resumed } : {}),
     },
   })
   const through = cutoff
   const state = await ctx.db.query('archive_runs').first()
-  // A run the release before began proves no window, so it moves neither
-  // value, and drops the last full pass a row kept from before a rollback,
-  // so the next run is full.
-  if (resumed) {
-    if (state?.full_at !== undefined) await ctx.db.patch(state._id, { full_at: undefined })
-    return
-  }
   // A row deleted while an incremental run ran stays deleted, so the next
   // run is full.
   if (state === null) {
@@ -892,16 +847,6 @@ export const repairOrg = internalMutation({
   },
 })
 
-/** A leg the release before queued, one chain per organization, whose
- * cursor paged indexes this release no longer has. It does nothing. A
- * dispatcher step of that release starts the run again, which schedules
- * the chains this one would have run, and the next night's run covers it
- * otherwise, because what it left is still due. */
-export const archiveOrg = internalMutation({
-  args: archiveOrgArgs,
-  handler: async (): Promise<null> => null,
-})
-
 /** Sizes of one read-message sweep step. Tests lower them. */
 export const SWEEP_LIMITS = {
   /** Profiles per dispatcher page, and the most one leg visits. */
@@ -945,16 +890,6 @@ const wakeSnoozesArgs = {
   woken: v.number(),
 }
 
-/* The legs of the release before, one chain per id range of profiles. A
- * leg it queued may still arrive after a deploy. */
-const sweepProfilesArgs = {
-  from: v.string(),
-  to: v.string(),
-  now: v.string(),
-  deleted: v.number(),
-  woken: v.number(),
-}
-
 const sweepRunRef = makeFunctionReference<'mutation', ObjectType<typeof sweepRunArgs>, null>(
   'jobs:sweepReadMessages',
 )
@@ -975,7 +910,7 @@ const overdueSnoozes = (ctx: QueryCtx, now: string) =>
 /** How long after the run of the last full pass a run starts with the full
  * pass again. Half a day short of four weeks, so a nightly cron that starts
  * a little early still makes every 28th run full. */
-export const SWEEP_FULL_AFTER_MS = 27.5 * DAY
+const SWEEP_FULL_AFTER_MS = 27.5 * DAY
 
 /* Whether a run at `now` starts with the full pass: no run has finished one
  * (message_sweep_seeds), so the messages read before message_sweeps existed
@@ -1216,13 +1151,4 @@ export const wakeSnoozes = internalMutation({
     if (woken > 0) console.info('Read-message sweep finished', { deleted: 0, woken })
     return null
   },
-})
-
-/** A leg the release before queued, one chain per id range of profiles. It
- * does nothing. A dispatcher step of that release starts the run again, and
- * the next night's run covers these profiles otherwise: until a run has
- * finished the full pass, each run starts with it. */
-export const sweepProfiles = internalMutation({
-  args: sweepProfilesArgs,
-  handler: async (): Promise<null> => null,
 })

@@ -23,7 +23,6 @@ import { accessOf } from '../lib/access'
 import {
   accessFlags,
   applyTaskUpdate,
-  childIndexOf,
   issueOut,
   loadCatalogue,
   taskOut,
@@ -342,12 +341,16 @@ describe('a single-task read walks only the subtasks that can count', () => {
           : await taskOut(ctx, issue, { surface, me, today: TODAY })
       const metrics = await ctx.meta.getTransactionMetrics()
       const project = (await byId(ctx, 'projects', issue.project_id)) as Doc<'projects'>
-      const children = childIndexOf(
-        await ctx.db
-          .query('issues')
-          .withIndex('by_org', (q) => q.eq('org_id', issue.org_id))
-          .collect(),
-      )
+      const children = new Map<string, Doc<'issues'>[]>()
+      for (const r of await ctx.db
+        .query('issues')
+        .withIndex('by_org', (q) => q.eq('org_id', issue.org_id))
+        .collect()) {
+        if (r.parent_id === undefined) continue
+        const kids = children.get(r.parent_id)
+        if (kids === undefined) children.set(r.parent_id, [r])
+        else kids.push(r)
+      }
       const cat = await loadCatalogue(ctx, me)
       const flags = await accessFlags(ctx, me, cat, 'read')
       const readable = (id: string) => flags.get(id)?.read === true

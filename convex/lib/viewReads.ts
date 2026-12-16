@@ -1287,7 +1287,7 @@ export function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<str
 
 /** One count row as a read keeps room for it: a few hundred bytes, the
  * same for every row, as its fields are ids and numbers. */
-export const COUNT_ROW: Reads = { bytes: 1024, documents: 1, ranges: 0 }
+const COUNT_ROW: Reads = { bytes: 1024, documents: 1, ranges: 0 }
 
 /** What familyCounts reads for one sub-project: its range and its rows. */
 export const SUB_COUNTS: Reads = { bytes: 4 * COUNT_ROW.bytes, documents: 4, ranges: 1 }
@@ -1361,7 +1361,7 @@ export async function mineCounts(
 /** The count rows of person `ownerId` (counts by_owner_project), ordered by
  * project, read in steps: a step that ends on a row goes on with the rest
  * of that row's project from its creation time, then the later projects. */
-export function ownerRange(
+function ownerRange(
   ctx: QueryCtx,
   ownerId: string,
   from?: { project: string; part: 'same' | 'later' },
@@ -1409,7 +1409,7 @@ export type ViewRow = ReturnType<typeof taskFields> &
   }
 
 /** The tasks a view shows, by id. */
-export type ShownTasks = ReadonlyMap<string, Doc<'issues'>>
+type ShownTasks = ReadonlyMap<string, Doc<'issues'>>
 
 /** `task` as a view sends it (ViewRow), with `facts` for a group and null
  * for a task without subtasks. `shown` holds the tasks the view shows. */

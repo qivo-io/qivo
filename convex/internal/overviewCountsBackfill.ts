@@ -513,7 +513,7 @@ const DRY_TRIES = 3
  * by row key, the tasks read, the stored rows read after them and whether
  * nothing moved (`settled`), or null when `late` said true in the middle of
  * a read, as no partial count says anything. */
-export async function dryCount(
+async function dryCount(
   ctx: Pick<ActionCtx, 'runQuery'>,
   orgId: string,
   late: () => boolean = () => false,

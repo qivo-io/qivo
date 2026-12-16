@@ -33,7 +33,7 @@ export const isTaskLinkKind = (value: unknown): value is TaskLinkKind =>
   (TASK_LINK_KINDS as readonly unknown[]).includes(value)
 
 /** The pair's unique key, the sorted `min:max` of the two task ids. */
-export const pairKey = (a: string, b: string): string => (a < b ? `${a}:${b}` : `${b}:${a}`)
+const pairKey = (a: string, b: string): string => (a < b ? `${a}:${b}` : `${b}:${a}`)
 
 /** The stored row for a link of `kind` from task `fromId` to task `toId`. */
 export function storedLink(

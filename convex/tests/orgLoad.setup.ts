@@ -17,7 +17,7 @@ import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { isOrgStaff } from '../lib/access'
 import { byId } from '../lib/db'
-import { countsAsSubtask, liveIn } from '../lib/liveTasks'
+import { countsAsSubtask } from '../lib/liveTasks'
 import { loadRowFor, type OrgLoadRow } from '../lib/loadRows'
 import { roundTenths } from '../lib/numbers'
 import { canonicalLoad, committedByWeek, type LoadSpan, weekGrid } from '../lib/workload'
@@ -80,7 +80,10 @@ export function orgLoadRows(
   issues: readonly Doc<'issues'>[],
 ): OrgLoadRow[] {
   const staff = isOrgStaff(me)
-  const live = liveIn(view.byUuid)
+  const live = (projectId: string) => {
+    const project = view.byUuid.get(projectId)
+    return project !== undefined && project.archived_at === undefined
+  }
   const isGroup = groupTest(issues)
   const ownerInOrg = (id: string) => orgProfileIds.has(id)
   const rows: OrgLoadRow[] = []
