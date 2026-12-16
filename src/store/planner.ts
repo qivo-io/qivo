@@ -15778,10 +15778,8 @@ const PLANNER = {
     const { id, avatar, portrait } = known.face
     return { id, avatar, portrait: portrait ?? null }
   },
-  agentPictureUrl: ({ id, avatar, portrait }: AgentPicture): string => {
-    const uploaded = avatar && avatarSources.url(`avatar:${id}:${avatar}`)
-    return uploaded || agentPortraitUrl(id, portrait)
-  },
+  agentPictureUrl: ({ id, avatar, portrait }: AgentPicture) =>
+    avatar ? avatarSources.url(`avatar:${id}:${avatar}`) : agentPortraitUrl(id, portrait),
   setAgentPicture: withUpdateBlock(
     async (agent: AgentPicture, next: File | number | null): Promise<string | null> => {
       const org_id = HOME_ORG

@@ -9,10 +9,38 @@ import { P } from '@/store/planner'
 import { ModalShell } from '../Modals'
 
 type Props = {
-  agent: { id: string; label: string; avatar: string | null; portrait: number | null }
+  agent: {
+    id: string
+    label: string
+    initials: string
+    avatar: string | null
+    portrait: number | null
+  }
   readOnly: boolean
   reload: () => Promise<void>
   fallback?: () => HTMLElement | null
+}
+
+function SavedPicture({ agent, alt }: { agent: Props['agent']; alt: string }) {
+  const src = P.agentPictureUrl(agent)
+  const [failed, setFailed] = useState<string>()
+  return src && failed !== src ? (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      className="size-full rounded-[inherit] bg-surface-2 object-cover"
+      onError={() => setFailed(src)}
+    />
+  ) : (
+    <span
+      role="img"
+      aria-label="Current picture unavailable"
+      className="grid size-full place-items-center rounded-[inherit] bg-surface-2 font-semibold text-text-2"
+    >
+      {agent.initials}
+    </span>
+  )
 }
 
 export function AgentPicture({ agent: saved, readOnly, reload, fallback }: Props) {
@@ -22,27 +50,28 @@ export function AgentPicture({ agent: saved, readOnly, reload, fallback }: Props
   const label = `Change ${agent.label}’s picture`
   return (
     <>
-      <Button
-        ref={trigger}
-        type="button"
-        variant="unstyled"
-        className="avatarpick size-9 shrink-0 [[data-phone]_&]:size-11"
-        aria-label={label}
-        title={readOnly ? undefined : label}
-        aria-haspopup="dialog"
-        aria-expanded={!!editing}
-        disabled={readOnly}
-        onClick={() => setEditing(agent)}
-      >
-        <img
-          src={P.agentPictureUrl(agent)}
-          alt=""
-          className="size-full rounded-[5px] object-cover"
-        />
-        <span className="avatarveil">
-          <Icon name="camera" size={16} />
+      {readOnly ? (
+        <span className="size-9 shrink-0 rounded-[5px] [[data-phone]_&]:size-11">
+          <SavedPicture agent={agent} alt={agent.label} />
         </span>
-      </Button>
+      ) : (
+        <Button
+          ref={trigger}
+          type="button"
+          variant="unstyled"
+          className="avatarpick size-9 shrink-0 [[data-phone]_&]:size-11"
+          aria-label={label}
+          title={label}
+          aria-haspopup="dialog"
+          aria-expanded={!!editing}
+          onClick={() => setEditing(agent)}
+        >
+          <SavedPicture agent={agent} alt="" />
+          <span className="avatarveil">
+            <Icon name="camera" size={16} />
+          </span>
+        </Button>
+      )}
       {editing && (
         <PictureDialog
           agent={editing}
@@ -78,7 +107,7 @@ function PictureDialog({
   const fallback = defaultPortrait(agent.id)
   const selected = choice === null ? fallback : typeof choice === 'number' ? choice : undefined
   const upload = typeof choice === 'object' ? choice : null
-  const preview = upload?.url ?? (selected ? portraitUrl(selected) : P.agentPictureUrl(agent))
+  const preview = upload?.url ?? (selected ? portraitUrl(selected) : null)
   const disabled = readOnly || busy
   const canSave = !disabled && choice !== original && (!upload || loaded)
   const problem = readOnly ? 'Editing is paused in this organization.' : error
@@ -148,18 +177,24 @@ function PictureDialog({
     >
       <div className="mx-auto max-w-[400px] space-y-4 text-sm text-text-1">
         <div className="flex items-center gap-3">
-          <img
-            key={preview}
-            src={preview}
-            alt={selected ? portraitNames[selected - 1] : 'Upload preview'}
-            className="size-20 shrink-0 rounded-lg bg-surface-2 object-cover"
-            onLoad={() => upload && setLoaded(true)}
-            onError={() => {
-              if (!upload) return
-              setChoice(original)
-              setError('Couldn’t open this image. Choose a different file.')
-            }}
-          />
+          <div className="size-20 shrink-0 rounded-lg bg-surface-2">
+            {preview ? (
+              <img
+                key={preview}
+                src={preview}
+                alt={selected ? portraitNames[selected - 1] : 'Upload preview'}
+                className="size-full rounded-[inherit] object-cover"
+                onLoad={() => upload && setLoaded(true)}
+                onError={() => {
+                  if (!upload) return
+                  setChoice(original)
+                  setError('Couldn’t open this image. Choose a different file.')
+                }}
+              />
+            ) : (
+              <SavedPicture agent={agent} alt="Current picture" />
+            )}
+          </div>
           <div className="min-w-0 space-y-2">
             <div className="text-base font-semibold [overflow-wrap:anywhere]">{agent.label}</div>
             <div className="flex flex-wrap items-center gap-1">

@@ -40,7 +40,7 @@ Changing your own name again updates all your existing copies.
 
 To [manage a personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#manage-a-personal-agent),
 open **Settings → Account → MCP access → Personal agents**.
-Select the agent's name to rename it. Select its picture to choose a
+Select the agent's name, then choose **Rename**. Select its picture to choose a
 robot or upload an image.
 
 Your profile picture is a picture you upload, or your initials when there

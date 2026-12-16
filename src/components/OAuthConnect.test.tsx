@@ -231,6 +231,7 @@ describe('choosing who the app connects as', () => {
     await render(vi.fn())
     expect(input('Me (Ada)').checked).toBe(true)
     expect(input('Example App (personal agent)').checked).toBe(false)
+    expect(container.textContent).toContain('MCP access → Connected apps')
     await act(async () => button('Connect').click())
     expect(approval()).toEqual({ kind: 'me', profileId: 'ada', orgId: 'acme' })
   })
@@ -249,6 +250,8 @@ describe('choosing who the app connects as', () => {
     expect(container.textContent).not.toContain('Create personal agent')
     await act(async () => input('Planner (personal agent)').click())
     expect(description(checkbox)).toBe('Make changes allowed by your Qivo permissions.')
+    expect(container.textContent).toContain('Under Personal agents, select the agent’s name')
+    expect(container.textContent).not.toContain('MCP access → Connected apps')
     await act(async () => checkbox.click())
     expect(description(checkbox)).toBe('This connection will be read-only.')
     await act(async () => button('Connect').click())
@@ -261,6 +264,7 @@ describe('choosing who the app connects as', () => {
     })
     expect(consent.mock.lastCall?.[0].scope).toBe('qivo:read offline_access')
     expect(container.textContent).toContain('Planner (personal agent)')
+    expect(container.textContent).toContain('Under Personal agents, select the agent’s name')
     expect(container.textContent).not.toContain('Reviewer')
   })
 
@@ -354,6 +358,7 @@ describe('choosing who the app connects as', () => {
       orgId: 'acme',
     })
     expect(container.textContent).toContain('Created and approved as Atlas Writer (personal agent)')
+    expect(container.textContent).toContain('Under Personal agents, select the agent’s name')
     expect(container.textContent).toContain('Go back to Example App to finish connecting.')
   })
 

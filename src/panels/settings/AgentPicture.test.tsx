@@ -18,7 +18,7 @@ vi.mock('../../lib/auth', () => ({
   signOut: vi.fn(),
 }))
 
-const agent = { id: 'atlas', label: 'Atlas', avatar: null, portrait: 2 }
+const agent = { id: 'atlas', label: 'Atlas', initials: 'AT', avatar: null, portrait: 2 }
 const reload = vi.fn(async () => {})
 let root: Root
 let org: string
@@ -153,6 +153,19 @@ it('discards a cancelled choice and resets a previous upload to the default on s
   ])
 })
 
+it('shows initials instead of an unrelated robot until a saved upload is available', async () => {
+  await show(false, { ...agent, avatar: 'saved-image', portrait: null })
+  expect(button(trigger).textContent).toBe('AT')
+  expect(button(trigger).querySelector('img')).toBeNull()
+  await press(trigger)
+  expect(dialog()?.querySelector('[aria-label="Current picture unavailable"]')?.textContent).toBe(
+    'AT',
+  )
+  expect(dialog()?.querySelector('[aria-pressed="true"]')).toBeNull()
+  await press('Choose Orbit')
+  expect(preview()).toBe('/agent-portraits/03.webp')
+})
+
 it('blocks unsupported files and only uploads the previewed picture on save', async () => {
   const create = vi.fn(() => 'blob:preview')
   const revoke = vi.fn()
@@ -179,6 +192,7 @@ it('blocks unsupported files and only uploads the previewed picture on save', as
   await pick(file)
   expect(create).toHaveBeenCalledWith(file)
   expect(preview()).toBe('blob:preview')
+  expect(dialog()?.querySelector('img')?.alt).toBe('Upload preview')
   expect(dialog()?.querySelector('[aria-pressed="true"]')).toBeNull()
   expect(upload).not.toHaveBeenCalled()
   await act(async () => dialog()?.querySelector('img')?.dispatchEvent(new Event('load')))
@@ -200,7 +214,10 @@ it('blocks unsupported files and only uploads the previewed picture on save', as
 
 it('prevents opening or saving while read-only, including an access change mid-edit', async () => {
   await show(true)
-  await press(trigger)
+  const picture = document.querySelector<HTMLImageElement>('img[alt="Atlas"]')
+  expect(picture?.getAttribute('src')).toBe('/agent-portraits/02.webp')
+  expect(picture?.closest('button')).toBeNull()
+  await act(async () => picture?.click())
   expect(dialog()).toBeNull()
   await show()
   await press(trigger)
