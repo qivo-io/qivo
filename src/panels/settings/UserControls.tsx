@@ -12,9 +12,11 @@
 import React, { useEffect as useEffectS, useRef as useRefS, useState as useStateS } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
 import { asciiEmail, cleanEmail } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
@@ -168,7 +170,7 @@ export function UserName({
           data-viewer-chip
           className="[margin-left:7px] [font-size:var(--fs-xs)] [font-weight:700] [color:var(--text-2)]"
         >
-          read-only
+          {ORG_ROLE_LABELS.viewer}
         </span>
       )}
     </>
@@ -660,16 +662,15 @@ export function ProjectRightCell({
             !locked && 'cursor-pointer',
           )}
         >
-          <Input
+          <Checkbox
             id={inputId}
-            type="checkbox"
             data-can-create-projects={user.id}
             aria-label={`${user.name} can create projects`}
             checked={box === 'locked' || (sent?.on ?? !!user.canCreateProjects)}
             disabled={locked}
             title={waiting ? WAITING : undefined}
-            onChange={(e) => {
-              const on = e.target.checked
+            onCheckedChange={(checked) => {
+              const on = checked === true
               if (waiting || P.refusePausedEdit()) return
               // the person as the box showed them, with an earlier write's
               // value while it waits
@@ -687,7 +688,7 @@ export function ProjectRightCell({
                   : `${user.name} can no longer create projects`,
               )
             }}
-            className={cn('[accent-color:var(--primary)]', !locked && 'cursor-pointer')}
+            className="enabled:cursor-pointer"
           />
           {labelled && 'Can create projects'}
         </label>
@@ -799,9 +800,9 @@ export function UserRoleSelect({
       style={{ opacity: lastAdmin || waiting ? 0.55 : 1 }}
       className="h-control-sm w-[132px] shrink-0 bg-surface-1 text-sm font-sans"
     >
-      {canBeAdmin && <option value="admin">Org admin</option>}
-      <option value="user">Standard user</option>
-      <option value="viewer">Viewer</option>
+      {canBeAdmin && <option value="admin">{ORG_ROLE_LABELS.admin}</option>}
+      <option value="user">{ORG_ROLE_LABELS.user}</option>
+      <option value="viewer">{ORG_ROLE_LABELS.viewer}</option>
       {/* never offered on your own row: it takes effect at once and there is
           nobody left signed in to undo it */}
       {!isSelf && <option value="inactive">Inactive</option>}

@@ -37,7 +37,7 @@ import type {
   SettingsListAnswer,
   SettingsProjectRow,
 } from '../../../convex/model/projectSettingsLists'
-import { LimitedInput } from '../../components/LimitedField'
+import { FilterSearch } from '../../components/FilterSearch'
 import { navRowDiv } from '../../components/navRow'
 import { PageFold } from '../../components/pageFold'
 import { pagesState, useMoveFocus } from '../../components/pageMoves'
@@ -216,22 +216,15 @@ function ListSearch({
   onChange: (text: string) => void
 }) {
   return (
-    <LimitedInput
+    <FilterSearch
+      limited
       ref={box}
-      limit={LIMITS.search}
       aria-label={label}
       placeholder={label}
       {...{ [hook]: '' }}
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && value) {
-          e.stopPropagation()
-          onChange('')
-        }
-      }}
-      wrapperClassName="mb-2"
-      className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+      onValue={onChange}
+      className="mb-2"
     />
   )
 }
@@ -388,18 +381,6 @@ export function OrgProjectsPage({
           <Popover width={196} align="right" button={menuButton('Project actions')}>
             {(close) => (
               <>
-                {offersSubProject(row) && (
-                  <MenuItem
-                    onClick={(e) => {
-                      const trigger = menuTrigger(e.currentTarget)
-                      close()
-                      newSubProject(row.id, () => trigger)
-                    }}
-                  >
-                    <Icon name="plus" size={16} />
-                    New sub-project…
-                  </MenuItem>
-                )}
                 <MenuItem
                   onClick={() => {
                     close()
@@ -418,6 +399,18 @@ export function OrgProjectsPage({
                   <Icon name="inbox" size={14} />
                   Archived tasks
                 </MenuItem>
+                {offersSubProject(row) && (
+                  <MenuItem
+                    onClick={(e) => {
+                      const trigger = menuTrigger(e.currentTarget)
+                      close()
+                      newSubProject(row.id, () => trigger)
+                    }}
+                  >
+                    <Icon name="plus" size={16} />
+                    New sub-project…
+                  </MenuItem>
+                )}
               </>
             )}
           </Popover>

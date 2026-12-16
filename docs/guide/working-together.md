@@ -363,6 +363,7 @@ reached with a plus, such as **12+**. Read state follows you across devices.
 
 **Finding messages on desktop.** Use the bar above the Inbox to choose
 **Newest first** (the default) or **Oldest first** and filter the list.
+A raised filter button is on. Press it again to turn it off.
 
 - **Mentions**, **Changes** and **Comment** start on. A task matches if your
   Inbox still holds at least one message of a type you leave on. Turn all
@@ -373,7 +374,7 @@ reached with a plus, such as **12+**. Read state follows you across devices.
   and summaries once you pause typing. You can enter up to 200 characters
   ([Limits](./limits.md)).
 
-Qivo saves the sort order and all four switches with your account. If the
+Qivo saves the sort order and all four filters with your account. If the
 settings fail to load, choose **Try again**. Search text stays while the
 Inbox is loaded and clears on reload. **Snoozed** has a separate list at
 the bottom left.
@@ -383,7 +384,7 @@ shows when it's loading the task from the server or can't open it. Click
 **Description** to expand its collapsed description. The pane shows the
 current assignee or reviewer, Activity and comment box. Use the pop-out button
 for editable details, attachments and links; a related task opened there
-opens in both the pane and the pop-out. **Open task in board**, in the
+opens in both the pane and the pop-out. **Open task on Board**, in the
 pane's **Task actions** menu or a row's right-click menu, opens the full
 task window over its Board, scrolls to the task's card and rings it until a
 moment after the window closes. It shows for every task with a project,
@@ -444,7 +445,7 @@ notification settings also apply.
 
 **Managing messages.** Right-click a row or use its **Message actions**
 button to choose **Mark as read**, **Mark as unread** or **Remove
-notification**. Tasks with a project also have **Open task in board**.
+notification**. Tasks with a project also have **Open task on Board**.
 Read and removal apply
 to the task's messages up to the newest one the row shows, so an update
 that arrives meanwhile stays unread, or stays as the row's only message

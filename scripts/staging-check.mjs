@@ -2788,10 +2788,9 @@ async function revokeTokenInUi(name) {
   await openAccountMcp()
   await searchMcpList(MCP_LISTS.tokens, name)
   const row = app.locator('[data-mcp-token]').filter({ hasText: name })
-  await confirmTwice(
-    row.getByRole('button', { name: 'Revoke this token', exact: true }),
-    row.getByRole('button', { name: /^Confirm revocation/ }),
-  )
+  await row.getByRole('button', { name: `Revoke ${name}`, exact: true }).click()
+  const dialog = app.getByRole('dialog', { name: `Revoke ${name}?`, exact: true })
+  await dialog.getByRole('button', { name: 'Revoke', exact: true }).click()
   await row.getByText('revoked', { exact: true }).waitFor()
 }
 
@@ -8728,7 +8727,7 @@ export function sentMutation(text, udfPath) {
  *  unread (messages.unreadItem), Snooze for an hour (messages.snoozeItem
  *  with a time), after which the row moves to Snoozed with its remaining
  *  time, and Unsnooze (messages.snoozeItem with null).
- *  Open task in board must show Alpha's Board with t0's window over it and
+ *  Open task on Board must show Alpha's Board with t0's window over it and
  *  its card ringed. Back in the Inbox, when the first page has a Next, Next
  *  and Previous must show t0's row again; else it notes one page. Last,
  *  Remove notification (messages.removeItem with the cutoff) leaves Nora's
@@ -8862,7 +8861,6 @@ async function inboxListCheck() {
       eq(woke.until, null, "Unsnooze's return time")
       await reminder.waitFor({ state: 'detached', timeout: 30_000 })
       await row.waitFor({ timeout: 60_000 })
-      // Open task in board: Alpha's Board, t0's window over it, its card ringed
       await row.click({ button: 'right' })
       await app.locator(`[${m.board}]`).click()
       expect(
@@ -8879,7 +8877,7 @@ async function inboxListCheck() {
             ),
           60_000,
         ),
-        "Open task in board did not ring t0's card",
+        "Open task on Board did not ring t0's card",
       )
       // the Board of Alpha, which the app remembers as the project the
       // person opened last

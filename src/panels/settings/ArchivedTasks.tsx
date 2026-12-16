@@ -40,7 +40,7 @@ import { PageTitle } from '@/components/settingsPage'
 import { Button } from '@/components/ui/button'
 import { HoverTooltip } from '@/components/ui/tooltip'
 import { LIMITS } from '../../../convex/lib/limits'
-import { LimitedInput } from '../../components/LimitedField'
+import { FilterSearch } from '../../components/FilterSearch'
 import { PickChips, ProjectPicker } from '../../components/ProjectPicker'
 import { Icon, StatusDot } from '../../components/qivo'
 import { archivedAtLabel, deletedAtFull, monthLabel } from '../../lib/deletedTime'
@@ -702,46 +702,17 @@ export function ArchivedTasksPage({
       </PageTitle>
       <div ref={pageRef} data-archived-tasks>
         <div className="archived-filters flex items-center gap-2">
-          <div
-            data-archive-search-box
-            className="archived-search flex h-control items-center gap-2 rounded-md border border-border bg-surface-1 px-2"
-          >
-            <Icon name="search" size={16} color="var(--text-3)" />
-            <LimitedInput
-              limit={LIMITS.search}
-              ref={searchRef}
-              data-archive-search
-              aria-label="Search archived tasks"
-              placeholder="Search archived tasks…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                // Escape clears a search first; an empty box lets it reach
-                // Settings, which closes
-                if (e.key === 'Escape' && search) {
-                  e.stopPropagation()
-                  setSearch('')
-                }
-              }}
-              wrapperClassName="h-full flex-1"
-              className="h-full rounded-none border-none bg-transparent p-0 text-base text-text-1 shadow-none focus-visible:ring-0"
-            />
-            {search && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-6 shrink-0"
-                aria-label="Clear the search"
-                onClick={() => {
-                  setSearch('')
-                  searchRef.current?.focus()
-                }}
-              >
-                <Icon name="close" size={12} />
-              </Button>
-            )}
-          </div>
+          <FilterSearch
+            limited
+            ref={searchRef}
+            data-archive-search
+            aria-label="Search archived tasks"
+            placeholder="Search archived tasks…"
+            value={search}
+            onValue={setSearch}
+            wrapperData={{ 'data-archive-search-box': '' }}
+            className="archived-search"
+          />
           <ProjectPicker
             trigger={{ 'data-archive-project': '' }}
             name="Projects"

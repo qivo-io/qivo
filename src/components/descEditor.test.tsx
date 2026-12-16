@@ -165,6 +165,28 @@ async function editAt(
   return open(text, edit.mock.calls[0][0], history)
 }
 
+it.each([
+  ['Heading 2', '## Review'],
+  ['Code block', '```\nReview\n```'],
+])('keeps %s when chosen again until Text is selected', async (style, formatted) => {
+  const editor = await open('Review')
+  await select(editor, 'Review')
+  const choose = async (label: string) => {
+    await click('Text style')
+    const option = [...document.querySelectorAll<HTMLButtonElement>('[data-mdpop] button')].find(
+      (row) => row.textContent?.endsWith(label),
+    )
+    if (!option) throw new Error(`Missing style ${label}`)
+    await act(async () => option.click())
+  }
+  await choose(style)
+  expect(editorRef.current!.getText()).toBe(formatted)
+  await choose(style)
+  expect(editorRef.current!.getText()).toBe(formatted)
+  await choose('Text')
+  expect(editorRef.current!.getText()).toBe('Review')
+})
+
 it('types in the clicked empty cell even when more text follows the table', async () => {
   const text = '|Task|Owner|\n|-|-|\n|Review||\n\nNext steps'
   const editor = await editAt(text, 'td:last-child', (cell) => [cell, 0])

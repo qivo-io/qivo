@@ -291,9 +291,6 @@ html[data-appearance]
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-html[data-appearance] [data-filter-search] input:focus-visible {
-  outline: none;
-}
 html[data-appearance] .board-status-band {
   background: transparent;
 }

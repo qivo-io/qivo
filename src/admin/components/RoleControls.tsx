@@ -4,14 +4,10 @@
 import { Lock } from 'lucide-react'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
 import type { InviteRole } from '../api'
 
-const ROLE_LABEL: Record<InviteRole, string> = {
-  admin: 'Org admin',
-  user: 'Standard user',
-  viewer: 'Viewer',
-}
 const ROLE_ORDER: InviteRole[] = ['user', 'viewer', 'admin']
 
 /* `agent` leaves Org admin out, because an agent cannot be one. */
@@ -43,7 +39,7 @@ export function RoleSelect({
     >
       {ROLE_ORDER.filter((role) => !agent || role !== 'admin').map((role) => (
         <option key={role} value={role}>
-          {ROLE_LABEL[role]}
+          {ORG_ROLE_LABELS[role]}
         </option>
       ))}
     </NativeSelect>
@@ -63,7 +59,8 @@ export function LockedRole({ title, className }: { title?: string; className?: s
         )}
       >
         <span>
-          Org admin<span className="sr-only">, locked</span>
+          {ORG_ROLE_LABELS.admin}
+          <span className="sr-only">, locked</span>
         </span>
         <Lock className="size-3.5 text-text-2" aria-hidden="true" />
       </div>

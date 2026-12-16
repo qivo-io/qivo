@@ -3,6 +3,7 @@
    teams, and break-glass admin access. */
 import { Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { FilterSearch } from '@/components/FilterSearch'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -33,6 +34,7 @@ import { useRecoveryLink } from '../recoveryLink'
 import {
   AdminEmptyState,
   AdminPageHeader,
+  AdminRefresh,
   AdminToolbar,
   ErrorNote,
   LinkReveal,
@@ -136,18 +138,11 @@ export function Orgs() {
         description="Review workspace health, membership and billing one organization at a time."
         actions={
           <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={loading}
-              onClick={() => setAttempt((value) => value + 1)}
-            >
-              {loading ? 'Refreshing…' : 'Refresh'}
-            </Button>
             <Button type="button" variant="primary" onClick={() => setCreating(true)}>
               <Plus />
               New organization
             </Button>
+            <AdminRefresh loading={loading} onClick={() => setAttempt((value) => value + 1)} />
           </>
         }
       />
@@ -155,10 +150,10 @@ export function Orgs() {
         <NewOrganizationDialog onClose={() => setCreating(false)} onCreated={openCreated} />
       )}
       <AdminToolbar>
-        <Input
+        <FilterSearch
           ref={searchInput}
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onValue={setSearch}
           placeholder="Search organizations…"
           aria-label="Search organizations"
           className="min-w-0 flex-1 basis-72"

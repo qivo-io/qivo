@@ -159,6 +159,9 @@ export function rangeLabel(first: number, count: number): string | null {
   return count === 1 ? `${first + 1}` : `${first + 1}–${first + count}`
 }
 
+export const PERSONAL_TOKEN_REVOKE =
+  'Your personal token stops working right away. You can create a new one.'
+
 /** The revoke window's sentence, which says what stops and what the owner
     can do next. */
 export function revokeSentence(row: ApiCredentialRow, me: string): string {
@@ -168,7 +171,7 @@ export function revokeSentence(row: ApiCredentialRow, me: string): string {
   switch (row.table) {
     case 'mcp_tokens':
       return mine
-        ? 'Your personal token stops working right away. You can create a new one.'
+        ? PERSONAL_TOKEN_REVOKE
         : `${whose} personal token stops working right away. ${first} sees it as revoked by an admin and can create a new one.`
     case 'oauth_connections':
       return `${whose} connection to ${row.name} stops working right away. ${mine ? 'You' : first} can connect it again.`

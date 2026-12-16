@@ -65,7 +65,18 @@ describe('the audit log', () => {
     expect(shown()).toBe(2)
     expect(host.textContent).toContain('Showing the newest 2')
     await act(async () => button('Load older entries')?.click())
+    let finishNames!: () => void
+    api.listOrgNames.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        finishNames = resolve
+      })
+      return []
+    })
     await act(async () => button('Refresh')?.click())
+    expect(shown()).toBe(2)
+    expect(button('Refreshing…')?.disabled).toBe(true)
+    await act(async () => finishNames())
+    expect(button('Refresh')?.disabled).toBe(false)
     // the older page answers after the refresh did
     await act(async () => older({ rows: [entry(3), entry(4)], next: null }))
     expect(shown()).toBe(2)

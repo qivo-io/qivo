@@ -256,9 +256,9 @@ stays off.
 
 A team's page shows its member count and lists 25 members at a time, with a
 search over the whole team and **Load more**. **Add member** lists 25 people
-at a time who can join the team, with a search and **Load more**. They are
-people and organization agents who are not members yet, Viewers included,
-switched-off and invited people included, and never guests. After 200
+at a time who can join the team, with a search and **Load more**. You can
+add people and organization agents who are not members yet, including
+Viewers, invited people and anyone marked **Inactive**. Guests cannot join. After 200
 members, or 500 people in **Add member**, the list asks you to search for the
 rest.
 

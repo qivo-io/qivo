@@ -280,11 +280,22 @@ describe('the Users page', () => {
   it('filters the logins with no organization by role and access', async () => {
     const role = 'Filter users by role'
     const access = 'Filter users by access'
+    const roles = host.querySelectorAll(`select[aria-label="${role}"] option`)
+    expect([...roles].map((option) => option.textContent)).toEqual([
+      'All roles',
+      'Org admin',
+      'Standard user',
+      'Viewer',
+      'Guest',
+      'No organization',
+    ])
+    expect(row('Bo').textContent).toContain('Org admin')
     await pick(role, 'none')
     expect(names()).toEqual(['Entra', 'Fresh', 'Loose', 'Spare'])
     expect(summary()).toBe('4 accounts matching your filters')
     await pick(role, 'user')
     expect(names()).toEqual(['Ada'])
+    expect(row('Ada').textContent).toContain('Standard user')
     await pick(role, 'all')
     // Password sign-in refuses an unconfirmed address, and a Microsoft
     // sign-in gets a session that asks to confirm it.

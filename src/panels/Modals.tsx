@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { grouped, LIMITS } from '../../convex/lib/limits'
 import { projectKeyBase, projectKeyCandidate } from '../../convex/lib/projectKeys'
 import { issueKey } from '../../convex/lib/taskRefs'
+import { FilterSearch } from '../components/FilterSearch'
 import { LegalLink } from '../components/LegalLink'
 import { LimitedInput, LimitedTextarea } from '../components/LimitedField'
 import { MilestoneSectionPart } from '../components/MilestoneSectionPart'
@@ -940,19 +941,18 @@ function NewSubProjectModal({
         </div>
       )}
       {offersStarter && (
-        <label
+        <Label
           htmlFor="subproject-starter"
-          className="flex flex-wrap items-center gap-2 [font-size:var(--fs-base)] [color:var(--text-1)] [margin-bottom:24px] [cursor:pointer]"
+          className="mb-6 flex cursor-pointer items-center gap-2 text-base font-normal text-text-1"
         >
-          <Input
+          <Checkbox
             id="subproject-starter"
-            type="checkbox"
             checked={withStarter}
-            onChange={(e) => setWithStarter(e.target.checked)}
-            className="[accent-color:var(--primary)]"
+            onCheckedChange={(checked) => setWithStarter(checked === true)}
+            className="cursor-pointer"
           />
           Create a starter task
-        </label>
+        </Label>
       )}
     </ModalShell>
   )
@@ -1749,21 +1749,13 @@ function ReassignChoiceList({
             : null
   return (
     <div data-reassign-people="" className="flex flex-col gap-1">
-      <LimitedInput
-        limit={LIMITS.search}
+      <FilterSearch
+        limited
         aria-label="Search people"
         data-reassign-search=""
         placeholder="Search people"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          // Escape clears the search first; an empty field closes the list
-          if (e.key === 'Escape' && text) {
-            e.stopPropagation()
-            setText('')
-          }
-        }}
-        className="h-control text-sm"
+        onValue={setText}
       />
       <PickerList className="max-h-[280px] overflow-y-auto">
         <MenuItem active={to === null} onClick={() => onPick(null)} data-reassign-choice="">

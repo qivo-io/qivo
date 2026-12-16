@@ -7,13 +7,13 @@
   display: none;
 }
 
-/* The personal token columns need about 520px. A narrower token list (a
+/* The personal token columns need about 560px. A narrower token list (a
    phone, or a tablet beside the settings menu) hides them, and each row says
    its access, expiry and last use in a line under its name instead. */
 [data-mcp-token-list] {
   container: mcp-tokens / inline-size;
 }
-@container mcp-tokens (max-width: 520px) {
+@container mcp-tokens (max-width: 560px) {
   :is([data-mcp-token-columns], [data-mcp-token-cell]) {
     display: none;
   }

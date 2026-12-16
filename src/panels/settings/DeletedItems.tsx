@@ -46,7 +46,7 @@ import { HoverTooltip } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { LIMITS } from '../../../convex/lib/limits'
-import { LimitedInput } from '../../components/LimitedField'
+import { FilterSearch } from '../../components/FilterSearch'
 import { PickChips, ProjectPicker } from '../../components/ProjectPicker'
 import { PageFold } from '../../components/pageFold'
 import { pagesState, useMoveFocus } from '../../components/pageMoves'
@@ -842,43 +842,16 @@ export function DeletedItemsPage() {
                 onPick={choosePick}
                 className="deleted-scope h-control"
               />
-              <div className="deleted-search flex h-control items-center gap-2 rounded-md border border-border bg-surface-1 px-2">
-                <Icon name="search" size={16} color="var(--text-3)" />
-                <LimitedInput
-                  limit={LIMITS.search}
-                  ref={searchRef}
-                  data-deleted-search
-                  aria-label="Search deleted items"
-                  placeholder="Search deleted items…"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => {
-                    // Escape clears the search first; an empty field lets it
-                    // reach Settings, which closes
-                    if (e.key === 'Escape' && text) {
-                      e.stopPropagation()
-                      setText('')
-                    }
-                  }}
-                  wrapperClassName="h-full flex-1"
-                  className="h-full rounded-none border-none bg-transparent p-0 text-base text-text-1 shadow-none focus-visible:ring-0"
-                />
-                {text && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-6 shrink-0"
-                    aria-label="Clear the search"
-                    onClick={() => {
-                      setText('')
-                      searchRef.current?.focus()
-                    }}
-                  >
-                    <Icon name="close" size={12} />
-                  </Button>
-                )}
-              </div>
+              <FilterSearch
+                limited
+                ref={searchRef}
+                data-deleted-search
+                aria-label="Search deleted items"
+                placeholder="Search deleted items…"
+                value={text}
+                onValue={setText}
+                className="deleted-search"
+              />
             </div>
             <div className="deleted-filters-row flex flex-wrap items-center gap-2">
               <Seg<KindFilter>

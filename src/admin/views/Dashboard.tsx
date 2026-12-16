@@ -1,11 +1,17 @@
 /* Platform totals and activity, followed by the shared demo creation report. */
-import { RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import type { DemoMetricsResult } from '../../../convex/lib/demoMetricsReport'
 import { demoMetrics, fmtBytes, type PlatformStats, platformStats } from '../api'
-import { AdminEmptyState, AdminPageHeader, AdminStat, ErrorNote, Loading } from '../ui'
+import {
+  AdminEmptyState,
+  AdminPageHeader,
+  AdminRefresh,
+  AdminStat,
+  ErrorNote,
+  Loading,
+} from '../ui'
 import { DemoCreationChart, MetricsChart } from './Demos'
 
 export function Dashboard() {
@@ -85,12 +91,7 @@ export function Dashboard() {
       <AdminPageHeader
         title="Dashboard"
         description="Platform activity, workspace totals and demo growth."
-        actions={
-          <Button type="button" disabled={busy} onClick={refresh}>
-            <RefreshCw className="size-4" aria-hidden="true" />
-            {busy ? 'Refreshing…' : 'Refresh'}
-          </Button>
-        }
+        actions={<AdminRefresh loading={busy} onClick={refresh} />}
       />
       <section className="space-y-4" aria-label="Platform overview" aria-busy={loading}>
         {error && (

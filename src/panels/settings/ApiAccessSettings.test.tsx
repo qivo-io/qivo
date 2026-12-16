@@ -510,11 +510,14 @@ describe('the API access page', () => {
     expect(summaryCalls()).toHaveLength(1)
   })
 
+  const choices = () =>
+    [...find('[data-api-access-people] [data-picker-results]').querySelectorAll('button')].map(
+      (b) => b.textContent,
+    )
+
   it('picks a person from a searchable list read from the server, and keeps them named', async () => {
     await render(<ui.OrgApiAccessPage />)
     await click(find('[data-api-access-person]'))
-    const choices = () =>
-      [...find('[data-api-access-people]').querySelectorAll('button')].map((b) => b.textContent)
     expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Release botagent'])
     expect(calls('apiAccess:people').at(-1)?.[1]).toEqual({ org_id: snap.profiles[0].org_id })
     await type(find<HTMLInputElement>('[data-api-access-people-search]'), 'rel')
@@ -561,8 +564,6 @@ describe('the API access page', () => {
     server.peopleBatch = 2
     await render(<ui.OrgApiAccessPage />)
     await click(find('[data-api-access-person]'))
-    const choices = () =>
-      [...find('[data-api-access-people]').querySelectorAll('button')].map((b) => b.textContent)
     expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Load more'])
     vi.spyOn(console, 'error').mockImplementation(() => {})
     network.query.mockRejectedValueOnce(new Error('offline'))

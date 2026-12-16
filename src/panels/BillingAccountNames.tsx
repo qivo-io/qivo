@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { api } from '../../convex/_generated/api'
 import type { AccountNameRow, AccountNames } from '../../convex/lib/billingTypes'
 import { LIMITS } from '../../convex/lib/limits'
-import { LimitedInput } from '../components/LimitedField'
+import { FilterSearch } from '../components/FilterSearch'
 import { NAME_LIST } from '../lib/billingDisplay'
 import { convex } from '../lib/convex'
 import { limitSentence } from '../lib/fieldLimits'
@@ -112,23 +112,15 @@ export function BillingAccountNames({
 
   return (
     <div className="mt-3" data-billing-names={kind}>
-      <LimitedInput
+      <FilterSearch
+        limited
         ref={searchBox}
-        limit={LIMITS.search}
         aria-label={words.search}
         data-billing-names-search={kind}
         placeholder="Search names"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          // Escape clears a typed search first
-          if (e.key === 'Escape' && text) {
-            e.stopPropagation()
-            setText('')
-          }
-        }}
-        wrapperClassName="mb-2"
-        className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+        onValue={setText}
+        className="mb-2"
       />
       <div
         data-billing-names-list={kind}

@@ -31,11 +31,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { HoverTooltip } from '@/components/ui/tooltip'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { cn } from '@/lib/utils'
 import { api } from '../../../convex/_generated/api'
 import { emailRefusal } from '../../../convex/lib/email'
 import { LIMITS } from '../../../convex/lib/limits'
 import { CopyValue } from '../../components/CopyValue'
+import { FilterSearch } from '../../components/FilterSearch'
 import { LimitedInput } from '../../components/LimitedField'
 import { PageFold } from '../../components/pageFold'
 import { pagesState, useMoveFocus } from '../../components/pageMoves'
@@ -699,7 +701,8 @@ function PhoneRow({
           {note ? ` · ${note}` : ''}
         </span>
         <span>
-          {u.isAgent ? 'Agent' : u.email || 'No email'} · {u.active ? u.orgRole : 'Inactive'}
+          {u.isAgent ? 'Agent' : u.email || 'No email'} ·{' '}
+          {u.active ? ORG_ROLE_LABELS[u.orgRole] : 'Inactive'}
         </span>
       </span>
       <Icon name="chevronRight" size={16} />
@@ -1341,23 +1344,15 @@ export function OrgUsersPage({
         )}
 
         <SettingsSection title={narrow ? undefined : 'Users'}>
-          <LimitedInput
+          <FilterSearch
+            limited
             ref={searchBox}
-            limit={LIMITS.search}
             aria-label="Search people"
             placeholder="Search by name or email address"
             data-users-search=""
             value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              // a typed search clears before Settings' own Escape leaves
-              if (e.key === 'Escape' && text) {
-                e.stopPropagation()
-                setText('')
-              }
-            }}
-            wrapperClassName="mb-2"
-            className="h-control w-full bg-surface-1 px-2.5 text-base font-sans"
+            onValue={setText}
+            className="mb-2"
           />
           <InviteReadsFailed reads={inviteRows} />
           <div
@@ -1521,9 +1516,9 @@ export function OrgUsersPage({
                     onChange={(e) => setAddRole(e.target.value as NewUserInput['orgRole'])}
                     className="h-control w-[132px] shrink-0 bg-surface-1 font-sans text-sm"
                   >
-                    <option value="user">Standard user</option>
-                    <option value="viewer">Viewer</option>
-                    {!agentMode && <option value="admin">Org admin</option>}
+                    <option value="user">{ORG_ROLE_LABELS.user}</option>
+                    <option value="viewer">{ORG_ROLE_LABELS.viewer}</option>
+                    {!agentMode && <option value="admin">{ORG_ROLE_LABELS.admin}</option>}
                   </NativeSelect>
                 </div>
                 <div

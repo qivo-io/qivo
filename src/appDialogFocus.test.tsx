@@ -735,7 +735,7 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     // she will see Docs, as a Viewer
     const shell = await waitFor(() => document.querySelector('[data-modal-shell]'), 'the dialog')
     expect(shell.textContent).not.toContain("You won't see this sub-project.")
-    const offered = document.querySelector<HTMLInputElement>('#subproject-starter')?.checked
+    const offered = document.querySelector('#subproject-starter')?.getAttribute('aria-checked')
     await finish(true)
     const create = sent.find((w) => w.name === 'projects:create')
     expect(create?.args).toMatchObject({ parent_id: 'ops', lead_id: 'leo', name: 'Docs' })
@@ -745,7 +745,7 @@ describe('New sub-project', { timeout: 30_000 }, () => {
     expect(document.body.textContent).toContain('Sub-project “Docs” created')
     expect(document.body.textContent).not.toContain("You don't have access to it.")
     expect(sent.some((w) => w.name.startsWith('issues:'))).toBe(false)
-    return offered === true
+    return offered === 'true'
   }
 
   it('offers no starter task to an admin who views the parent and names another lead, and sends none', async () => {
@@ -797,11 +797,11 @@ describe("New sub-project's starter task", { timeout: 30_000 }, () => {
     const { __layerProbe } = await import('./store/planner')
     await press(await find('Add sub-project'))
     const box = await waitFor(
-      () => document.querySelector<HTMLInputElement>('#subproject-starter'),
+      () => document.querySelector<HTMLButtonElement>('#subproject-starter'),
       'Create a starter task',
     )
     if (!starter) await press(box)
-    expect(box.checked).toBe(starter)
+    expect(box.getAttribute('aria-checked')).toBe(String(starter))
     await finish(true)
     await save()
     expect(sent.some((w) => w.name === 'issues:create')).toBe(starter)

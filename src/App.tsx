@@ -3090,11 +3090,8 @@ function App() {
     return layout
   }
 
-  /* Leaves Settings for the workspace, closing the task window over it,
-     before Show on board or Plan on roadmap act as from the floating
-     window. The callers check first that the action will act, so one that
-     would only say why, or do nothing, leaves the window and Settings as
-     they are. */
+  /* Callers check that the Board or Roadmap can open before leaving
+     Settings, so a refused action keeps the task window in place. */
   const leaveSettingsFor = (act: () => void) =>
     closeOrAsk([unsent.task, unsent.page], () => {
       settingsReturn.current = NO_RETURN

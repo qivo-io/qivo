@@ -676,11 +676,10 @@ textarea {
      its calendar closes. Gate :focus-visible on the shared input modality,
      since browsers also grant it for incidental keys and scripted refocus.
    Unlayered on purpose: it must win over the primitives' utility classes and
-   the :focus-visible outline above, so a field opts out only with !important
-   or its own inline style, and none should. Search fields are the stated
-   exception (deviation #225, a quiet hairline, never the accent), as is a
-   field reporting an invalid value, which keeps its danger colour. */
+   the :focus-visible outline above. A search field's border belongs to the
+   wrapper so the magnifier and Clear sit inside it. */
 :is(
+  [data-filter-search]:has(input:focus:not([aria-invalid="true"])),
   :is(
     [data-slot="input"]:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
     [data-slot="textarea"],
@@ -692,10 +691,16 @@ textarea {
     [data-state="open"],
     [aria-expanded="true"]
   )
-):not(:disabled, [aria-invalid="true"], [data-filter-search] *) {
+):not(:disabled, [aria-invalid="true"]) {
   border-color: var(--primary);
   outline: none;
   box-shadow: none;
+}
+[data-filter-search]:has(input[aria-invalid="true"]) {
+  border-color: var(--destructive);
+}
+[data-filter-search] input:focus {
+  outline: none;
 }
 
 /* One dropdown face (deviation #326). Every dropdown closes to the same

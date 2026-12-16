@@ -18,6 +18,7 @@ import type { FunctionReference, FunctionReturnType } from 'convex/server'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
+import { DropdownChevron } from '@/components/ui/select'
 import { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
 import { ACCESS_CAPS } from '../lib/accessCaps'
@@ -42,7 +43,7 @@ import {
   P,
   REMOVAL_CHECKING,
 } from '../store/planner'
-import { LimitedInput } from './LimitedField'
+import { FilterSearch } from './FilterSearch'
 import { ChoiceEnd, PickerList, PickerSearch } from './pickerParts'
 import { ACCESS_WORDS, escapeClearsFirst, LEAD_WORDS } from './pickerWords'
 import { Avatar, Icon, MenuItem, Popover } from './qivo'
@@ -268,22 +269,15 @@ function ListSearch({
 }) {
   const label = kind === 'team' ? 'Search teams' : 'Search people'
   return (
-    <LimitedInput
+    <FilterSearch
+      limited
       ref={inputRef}
-      limit={LIMITS.search}
       aria-label={label}
       placeholder={label}
       data-project-access-list-search={kind}
       value={text}
-      onChange={(e) => onText(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && text) {
-          e.stopPropagation()
-          onText('')
-        }
-      }}
-      wrapperClassName="mb-1.5"
-      className="h-control-sm w-full bg-surface-1 px-2.5 text-sm font-sans"
+      onValue={onText}
+      className="mb-1.5 h-control-sm"
     />
   )
 }
@@ -983,23 +977,22 @@ export function LeadPicker({
       modal={modal}
       onEscapeKeyDown={escapeClearsFirst('data-lead-picker-search')}
       wrapStyle={{ minWidth: 0 }}
-      button={(toggle, open) => (
+      button={(toggle) => (
         <Button
           type="button"
-          variant="outline"
           data-project-lead-picker={lead?.id ?? ''}
-          data-on={open ? '' : undefined}
+          data-field-trigger
           aria-label={`Lead: ${label}`}
           aria-busy={busy || undefined}
           disabled={off}
           onClick={toggle}
-          className="h-control w-full max-w-full justify-between gap-2 bg-surface-1 px-2.5 text-base font-normal text-text-1"
+          className="w-full max-w-full justify-between bg-surface-1 pr-2 pl-2.5 text-base font-normal has-[>svg]:pr-2"
         >
           <span className="flex min-w-0 items-center gap-2">
             {lead && <Avatar id={lead.id} size={20} />}
             <span className="min-w-0 truncate">{label}</span>
           </span>
-          <Icon name="chevronDown" size={14} color="var(--text-2)" />
+          <DropdownChevron />
         </Button>
       )}
     >

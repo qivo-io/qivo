@@ -328,9 +328,9 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
   const current = syncScopeKey(scope)
   const [value, setValue] = useState(current || ALL)
 
-  const rowClass = 'gap-2 py-1.5 text-sm'
+  const rowClass = (key: string) => cn('gap-2 py-1.5 text-sm', key === current && 'font-semibold')
   const check = (key: string) =>
-    key === current ? <Icon name="check" size={14} color="var(--muted-foreground)" /> : null
+    key === current ? <Icon name="check" size={16} color="var(--muted-foreground)" /> : null
   return (
     <Command
       aria-label="Choose a scope"
@@ -359,7 +359,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
             value={ALL}
             data-sync-scope-choice={ALL}
             onSelect={() => onPick(ALL)}
-            className={rowClass}
+            className={rowClass(ALL)}
           >
             <Icon name="layers" size={14} />
             <span className="min-w-0 flex-1 truncate">All projects</span>
@@ -378,7 +378,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
               data-sync-scope-choice={key}
               disabled={stale}
               onSelect={() => onPick(key)}
-              className={rowClass}
+              className={rowClass(key)}
             >
               <Icon name="people" size={14} />
               <span className="min-w-0 flex-1 wrap-anywhere whitespace-normal">{row.name}</span>
@@ -402,7 +402,7 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
                 seedNavRow(p)
                 onPick(key)
               }}
-              className={rowClass}
+              className={rowClass(key)}
             >
               <span className="min-w-0 flex-1 wrap-anywhere whitespace-normal">{labelOf(p)}</span>
               {check(key)}

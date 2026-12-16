@@ -1,8 +1,10 @@
 /* Small shared pieces for the operator views — table, badges, headings. */
-import { type ReactNode, type Ref, useEffect } from 'react'
+import { Check, Copy, RefreshCw } from 'lucide-react'
+import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
 import { Badge as UiBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { copyText } from '@/lib/clipboard'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useConfirmArm } from '@/lib/useConfirmArm'
 import { cn } from '@/lib/utils'
@@ -36,8 +38,34 @@ export function AdminPageHeader({
           <p className="mt-2 max-w-2xl text-sm leading-6 text-text-2">{description}</p>
         )}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+          {actions}
+        </div>
+      )}
     </header>
+  )
+}
+
+export function AdminRefresh({
+  loading,
+  disabled,
+  onClick,
+}: {
+  loading: boolean
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return (
+    <Button
+      type="button"
+      className="min-w-[130px]"
+      disabled={loading || disabled}
+      onClick={onClick}
+    >
+      <RefreshCw className="size-4" aria-hidden="true" />
+      {loading ? 'Refreshing…' : 'Refresh'}
+    </Button>
   )
 }
 
@@ -120,12 +148,38 @@ export function Loading() {
   return <div className="py-2 text-base text-text-2">Loading…</div>
 }
 
+export function useLinkCopy(link: string) {
+  const [result, setResult] = useState<'copied' | 'failed'>()
+  const attempt = useRef(0)
+  useEffect(() => {
+    setResult(undefined)
+    return () => {
+      attempt.current += 1
+    }
+  }, [link])
+  useEffect(() => {
+    if (result !== 'copied') return
+    const timer = setTimeout(() => setResult(undefined), 2000)
+    return () => clearTimeout(timer)
+  }, [result])
+  const copy = async (onFailure?: () => void) => {
+    const current = ++attempt.current
+    setResult(undefined)
+    const ok = await copyText(link)
+    if (current !== attempt.current) return
+    setResult(ok ? 'copied' : 'failed')
+    if (!ok) onFailure?.()
+  }
+  return { copy, copied: result === 'copied', failed: result === 'failed' }
+}
+
 /* One-shot reveal for a generated recovery link: shown once, copy and done.
    It names whose link it is, as the server found the login, so it is not
    sent to someone else. Rendered inline (not a browser dialog) so nothing
    blocks the session. */
 export function LinkReveal({ recovery, onClose }: { recovery: RecoveryLink; onClose: () => void }) {
   useUpdateBlocker(true)
+  const { copy, copied, failed } = useLinkCopy(recovery.link)
   return (
     <div
       data-link-reveal
@@ -135,18 +189,24 @@ export function LinkReveal({ recovery, onClose }: { recovery: RecoveryLink; onCl
         One-time recovery link for {recovery.name} ({recovery.email})
       </div>
       <p className="mb-2 text-sm text-text-2">Copy it now. It won’t be shown again.</p>
-      <div className="mb-2 break-all whitespace-normal font-mono text-sm text-text-1">
+      <div className="mb-2 select-all break-all whitespace-normal font-mono text-sm text-text-1">
         {recovery.link}
       </div>
+      {failed && (
+        <p role="alert" className="mb-2 text-sm text-danger">
+          Could not copy. Select and copy the link.
+        </p>
+      )}
       <div className="flex gap-2">
         <Button
           type="button"
           variant="primary"
-          onClick={() => {
-            void navigator.clipboard.writeText(recovery.link)
-          }}
+          className="min-w-[104px]"
+          aria-live="polite"
+          onClick={() => void copy()}
         >
-          Copy link
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {copied ? 'Copied' : 'Copy link'}
         </Button>
         <Button type="button" onClick={onClose}>
           Done

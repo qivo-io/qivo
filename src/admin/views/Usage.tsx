@@ -31,7 +31,14 @@ import {
   type UsageRow,
   usageMonth,
 } from '../api'
-import { AdminEmptyState, AdminPageHeader, AdminToolbar, ErrorNote, Loading } from '../ui'
+import {
+  AdminEmptyState,
+  AdminPageHeader,
+  AdminRefresh,
+  AdminToolbar,
+  ErrorNote,
+  Loading,
+} from '../ui'
 import {
   type Column,
   fmtMonth,
@@ -156,23 +163,19 @@ export function Usage() {
           <>
             <Button
               type="button"
-              variant="outline"
-              disabled={loading}
-              onClick={() => {
-                setMonths(pickerMonths(Date.now()))
-                setAttempt((n) => n + 1)
-              }}
-            >
-              {loading ? 'Loading…' : 'Refresh'}
-            </Button>
-            <Button
-              type="button"
               variant="primary"
               disabled={!table}
               onClick={() => table && download(`qivo-usage-${table.month}.csv`, usageCsv(table))}
             >
               Download CSV
             </Button>
+            <AdminRefresh
+              loading={loading}
+              onClick={() => {
+                setMonths(pickerMonths(Date.now()))
+                setAttempt((n) => n + 1)
+              }}
+            />
           </>
         }
       />

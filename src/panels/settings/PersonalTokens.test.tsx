@@ -21,7 +21,7 @@ import { plannerFixture } from '../../store/plannerFixture.setup'
    a case sets, and records every call; a case can hold the answers back to
    release them in its own order. The clock is fixed at 15 Oct 2026 in
    local time, so every date below reads the same in any time zone. A click
-   that confirms moves the clock past CONFIRM_IGNORE_MS first, because the
+   that confirms deletion moves the clock past CONFIRM_IGNORE_MS first, because the
    clock does not move on its own. */
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
@@ -210,8 +210,8 @@ function find<T extends Element = HTMLElement>(selector: string) {
   if (!element) throw new Error(`Missing ${selector}`)
   return element
 }
-const button = (text: string) => {
-  const match = [...document.querySelectorAll('button')].find((b) => b.textContent === text)
+const button = (text: string, within: ParentNode = document) => {
+  const match = [...within.querySelectorAll('button')].find((b) => b.textContent === text)
   if (!match) throw new Error(`Missing button ${text}`)
   return match
 }
@@ -232,6 +232,17 @@ async function type(selector: string, value: string) {
 async function click(element: HTMLElement) {
   await act(async () => element.click())
 }
+const confirmRevoke = () => click(button('Revoke', find('[data-modal-shell]')))
+
+async function revokeToken(id: string) {
+  const press = find<HTMLButtonElement>(`[data-mcp-token="${id}"] button`)
+  press.focus()
+  await click(press)
+  await confirmRevoke()
+  await settle()
+  return press
+}
+
 /* Radix listens for clicks outside one tick after the dialog opens. */
 async function openDialog() {
   await click(find('[data-mcp-new-token]'))
@@ -275,7 +286,7 @@ describe('the token list', () => {
 
     for (const id of ['weekly', 'laptop', 'cursor']) {
       expect(row(id).className).not.toContain('opacity-60')
-      expect(action(id)).toBe('Revoke this token')
+      expect(action(id)).toBe(`Revoke ${id}`)
     }
     expect(row('zapier').textContent).toContain('zapierexpired')
     expect(row('zapier').className).toContain('opacity-60')
@@ -288,35 +299,45 @@ describe('the token list', () => {
     expect(action('old')).toBe('Delete revoked token')
   })
 
-  it('asks for a second click before revoking, and disarms when New token opens', async () => {
-    tokens = [token('laptop', {})]
+  it('names the token before revoking it, lets the owner cancel and submits only once', async () => {
+    tokens = [token('laptop', { name: 'Weekly reports' }), token('other', {})]
     await render()
     const revoke = find('[data-mcp-token="laptop"] button')
+    expect(revoke.textContent).toBe('Revoke')
+    revoke.focus()
     await click(revoke)
-    expect(revoke.getAttribute('aria-label')).toBe(
-      'Confirm revocation. Connected clients lose access immediately',
-    )
+    const prompt = find('[data-modal-shell]')
+    expect(prompt.textContent).toContain('Revoke Weekly reports?')
+    expect(prompt.textContent).toContain('Your personal token stops working right away.')
+    await click(button('Cancel', prompt))
+    await settle()
+    expect(document.activeElement).toBe(revoke)
     expect(mutations()).not.toContain('tokens:revokeMcpToken')
-    // opening New token disarms it, so a later click starts over
-    await openDialog()
-    await click(button('Cancel'))
-    expect(revoke.getAttribute('aria-label')).toBe('Revoke this token')
+    await click(revoke)
+    const confirm = button('Revoke', find('[data-modal-shell]'))
+    await click(confirm)
+    expect(confirm.disabled).toBe(true)
+    await click(confirm)
+    expect(
+      network.mutation.mock.calls
+        .filter(([ref]) => getFunctionName(ref) === 'tokens:revokeMcpToken')
+        .map(([, args]) => args),
+    ).toEqual([{ id: 'laptop' }])
+  })
 
-    // a double click only arms it
-    await click(revoke)
-    await click(revoke)
-    expect(mutations()).not.toContain('tokens:revokeMcpToken')
-    expect(revoke.getAttribute('aria-label')).toBe(
-      'Confirm revocation. Connected clients lose access immediately',
-    )
-
-    // a later click revokes once; a click while that runs only arms again
-    vi.setSystemTime(Date.now() + CONFIRM_IGNORE_MS)
-    await click(revoke)
-    expect(mutations().filter((n) => n === 'tokens:revokeMcpToken')).toHaveLength(1)
-    expect(revoke.getAttribute('aria-label')).toBe('Revoke this token')
-    await click(revoke)
-    expect(mutations().filter((n) => n === 'tokens:revokeMcpToken')).toHaveLength(1)
+  it('keeps the confirmation open after a failed revoke and lets the owner retry', async () => {
+    tokens = [token('laptop', {})]
+    await render()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    network.mutation.mockRejectedValueOnce(new Error('offline'))
+    await click(find('[data-mcp-token="laptop"] button'))
+    await confirmRevoke()
+    expect(find('[data-modal-shell]').textContent).toContain("That didn't go through. Try again.")
+    network.mutation.mockResolvedValueOnce(null)
+    await confirmRevoke()
+    await settle()
+    expect(document.querySelector('[data-modal-shell]')).toBeNull()
+    expect(mutations().filter((name) => name === 'tokens:revokeMcpToken')).toHaveLength(2)
   })
 
   it('deletes an expired token on the second click, and only once', async () => {
@@ -358,7 +379,7 @@ describe('the token list', () => {
     expect(document.querySelector('[data-mcp-token="zapier"]')).toBeNull()
     expect(document.activeElement).toBe(find('[data-mcp-token="laptop"] button'))
     // a revoked token keeps its row, and its button keeps focus
-    const revoke = await confirm('laptop')
+    const revoke = await revokeToken('laptop')
     expect(revoke.getAttribute('aria-label')).toBe('Delete revoked token')
     expect(document.activeElement).toBe(revoke)
     await confirm('laptop')
@@ -373,7 +394,7 @@ describe('the token list', () => {
     await render()
     const row = find('[data-mcp-token="cursor"]')
     expect(row.textContent).not.toContain('expired')
-    expect(row.querySelector('button')?.getAttribute('aria-label')).toBe('Revoke this token')
+    expect(row.querySelector('button')?.getAttribute('aria-label')).toBe('Revoke cursor')
 
     vi.setSystemTime(new Date(ends.getTime() + 10))
     await act(async () => await new Promise((r) => setTimeout(r, 100)))
@@ -738,9 +759,13 @@ describe('the token list read from the server', () => {
     await search('x'.repeat(LIMITS.search.max + 1))
     expect(tokenReads()).toHaveLength(before)
     expect(end()).toBe('too_long')
-    // the box stays for the rest of the visit, also without a search
-    await search('')
-    expect(searchBox()).not.toBeNull()
+    const clear = find('[aria-label="Clear search"]')
+    clear.focus()
+    await click(clear)
+    expect(searchBox()?.value).toBe('')
+    expect(document.activeElement).toBe(searchBox())
+    expect(document.querySelector('[aria-label="Clear search"]')).toBeNull()
+    await settle()
     expect(shownNames()).toHaveLength(25)
   })
 
@@ -888,16 +913,7 @@ describe('the token list read from the server', () => {
     })
     await render()
     holding = true
-    const confirm = async (id: string) => {
-      const press = find<HTMLButtonElement>(`[data-mcp-token="${id}"] button`)
-      press.focus()
-      await click(press)
-      vi.setSystemTime(Date.now() + CONFIRM_IGNORE_MS)
-      await click(press)
-      await settle()
-      return press
-    }
-    const first = await confirm('t029')
+    const first = await revokeToken('t029')
     // while the refresh reads, the row and its button stay with focus
     expect(held).toHaveLength(1)
     expect(document.activeElement).toBe(first)
@@ -910,7 +926,7 @@ describe('the token list read from the server', () => {
     await settle()
     expect(shownNames()).toHaveLength(30)
     holding = true
-    await confirm('t002')
+    await revokeToken('t002')
     await release()
     expect(shownNames()).toHaveLength(25)
     expect(document.activeElement).toBe(find('[data-mcp-token="t005"] button'))
@@ -922,12 +938,7 @@ describe('the token list read from the server', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await render()
     force = { fail: true }
-    const press = find<HTMLButtonElement>('[data-mcp-token="t002"] button')
-    press.focus()
-    await click(press)
-    vi.setSystemTime(Date.now() + CONFIRM_IGNORE_MS)
-    await click(press)
-    await settle()
+    await revokeToken('t002')
     expect(shownNames()).toEqual([])
     expect(note()).toBe("Couldn't load MCP tokens.Retry")
     expect(document.activeElement).toBe(find('[data-mcp-tokens-retry]'))
@@ -939,8 +950,7 @@ describe('the token list read from the server', () => {
     network.mutation.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
     const revoke = find<HTMLButtonElement>('[data-mcp-token="t001"] button')
     await click(revoke)
-    vi.setSystemTime(Date.now() + CONFIRM_IGNORE_MS)
-    await click(revoke)
+    await confirmRevoke()
     const before = tokenReads().length
     await act(async () => root.unmount())
     root = createRoot(container)
@@ -984,6 +994,7 @@ describe('MCP access', () => {
 
   it('searches and refreshes one list without reading the other, which keeps its rows, armed button and dialog', async () => {
     tokens = many(26)
+    tokens[25].revokedAt = NOW.toISOString()
     connections = Array.from({ length: 26 }, (_, n) => app(`a${n}`, n))
     network.mutation.mockImplementation(() => Promise.resolve(null))
     await renderSection()
@@ -992,7 +1003,6 @@ describe('MCP access', () => {
         .map(([name]) => name)
         .sort(),
     ).toEqual(['connectedApps:list', 'tokens:personalTokens'])
-    // arm a token's revoke, then search the connected apps
     const armed = find<HTMLButtonElement>('[data-mcp-token="t025"] button')
     await click(armed)
     const appsBox = find<HTMLInputElement>('[data-connected-apps-search]')
@@ -1007,11 +1017,8 @@ describe('MCP access', () => {
     await settle()
     expect(reads().filter(([name]) => name === 'tokens:personalTokens')).toHaveLength(1)
     expect(reads().at(-1)).toEqual(['connectedApps:list', { search: 'app 3' }])
-    expect(armed.getAttribute('aria-label')).toBe(
-      'Confirm revocation. Connected clients lose access immediately',
-    )
+    expect(armed.getAttribute('aria-label')).toBe('Confirm token deletion')
     expect(shownNames()).toHaveLength(25)
-    // open a connection's delete question, then revoke a token behind it
     await act(async () => find('[data-oauth-connection="a3"]').querySelector('button')?.click())
     expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
     const appReads = reads().filter(([name]) => name === 'connectedApps:list').length

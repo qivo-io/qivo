@@ -1,52 +1,75 @@
-import { type ComponentPropsWithoutRef, forwardRef, useImperativeHandle, useRef } from 'react'
+import { type ComponentProps, type RefObject, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { LIMITS } from '../../convex/lib/limits'
 import { type Ground, groundRadius } from './ground'
-import { Icon } from './qivo'
+import { LimitedInput } from './LimitedField'
+import { Icon } from './qivo/icon'
 
 type FilterSearchProps = Omit<
-  ComponentPropsWithoutRef<'input'>,
-  'value' | 'onChange' | 'width' | 'className'
+  ComponentProps<'input'>,
+  'value' | 'onChange' | 'width' | 'ref' | 'maxLength'
 > & {
   value: string
   onValue: (value: string) => void
+  ref?: RefObject<HTMLInputElement | null>
   width?: number
-  ground: Ground
+  ground?: Ground
+  limited?: boolean
+  wrapperData?: Record<`data-${string}`, string>
 }
 
-/**
- * The search field of a filter row, the Board's, the Roadmap's and All
- * projects': a magnifier, the field the input props describe, and Clear
- * while it holds text. The ref is the field's.
- */
-export const FilterSearch = forwardRef<HTMLInputElement, FilterSearchProps>(function FilterSearch(
-  { value, onValue, width, ground, ...input },
+export function FilterSearch({
+  value,
+  onValue,
+  width,
+  ground = 'page',
+  className,
+  limited,
+  wrapperData,
   ref,
-) {
-  const field = useRef<HTMLInputElement>(null)
-  useImperativeHandle(ref, () => field.current)
-  /* In a well it is drawn like the sidebar's Search: a quiet hairline on no
-     fill, that strengthens on hover and while the field has focus — never the
-     accent. On a page it keeps the control fill the page's buttons have. */
+  ...input
+}: FilterSearchProps) {
+  const local = useRef<HTMLInputElement>(null)
+  const field = ref ?? local
+  const props = {
+    'aria-label': input.placeholder,
+    ...input,
+    ref: field,
+    value,
+    onChange: (event) => onValue(event.target.value),
+    className:
+      'h-full min-w-0 flex-1 rounded-none border-none bg-transparent p-0 font-sans text-base text-text-1 shadow-none',
+  } satisfies ComponentProps<typeof Input>
   return (
     <div
+      {...wrapperData}
       data-filter-search
       style={width === undefined ? undefined : { flex: `0 1 ${width}px` }}
       className={cn(
-        'flex h-control min-w-24 items-center gap-2 border border-border px-2 text-text-3 transition-[border-color,color] hover:border-border-strong hover:text-text-2 focus-within:border-border-strong focus-within:text-text-2',
+        'flex h-control min-w-24 items-center gap-2 border border-border px-2 text-text-3 transition-[border-color,color] hover:border-border-strong hover:text-text-2 focus-within:text-text-2',
         ground === 'well' ? 'bg-transparent' : 'bg-surface-1',
         groundRadius(ground),
+        className,
       )}
     >
       <Icon name="search" size={16} />
-      <Input
-        ref={field}
-        {...input}
-        value={value}
-        onChange={(e) => onValue(e.target.value)}
-        className="h-full min-w-0 flex-1 rounded-none border-none bg-transparent p-0 font-sans text-base text-text-1 shadow-none focus-visible:outline-none focus-visible:ring-0"
-      />
+      {limited ? (
+        <LimitedInput
+          {...props}
+          limit={LIMITS.search}
+          wrapperClassName="h-full flex-1"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && value) {
+              event.stopPropagation()
+              onValue('')
+            } else input.onKeyDown?.(event)
+          }}
+        />
+      ) : (
+        <Input {...props} />
+      )}
       {value && (
         <Button
           type="button"
@@ -66,4 +89,4 @@ export const FilterSearch = forwardRef<HTMLInputElement, FilterSearchProps>(func
       )}
     </div>
   )
-})
+}

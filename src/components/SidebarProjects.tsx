@@ -426,18 +426,6 @@ export function SidebarProjects({
             {(close) => (
               <>
                 <RowNamed id={row.id} />
-                {P.canManageOwnProjectAccess(row.id) && (
-                  <MenuItem
-                    onClick={(e) => {
-                      const trigger = menuTrigger(e.currentTarget)
-                      close()
-                      actions.newProject({ parent: row.id }, () => trigger)
-                    }}
-                  >
-                    <Icon name="plus" size={16} />
-                    New sub-project…
-                  </MenuItem>
-                )}
                 <MenuItem
                   onClick={() => {
                     close()
@@ -456,6 +444,18 @@ export function SidebarProjects({
                   <Icon name="inbox" size={14} />
                   Archived tasks
                 </MenuItem>
+                {P.canManageOwnProjectAccess(row.id) && (
+                  <MenuItem
+                    onClick={(e) => {
+                      const trigger = menuTrigger(e.currentTarget)
+                      close()
+                      actions.newProject({ parent: row.id }, () => trigger)
+                    }}
+                  >
+                    <Icon name="plus" size={16} />
+                    New sub-project…
+                  </MenuItem>
+                )}
               </>
             )}
           </Popover>

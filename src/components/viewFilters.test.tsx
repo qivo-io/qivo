@@ -183,6 +183,30 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+it('keeps the selected priority on a second pick until explicitly cleared', async () => {
+  await load({ people: 1 })
+  await render()
+  const click = async (selector: string) => {
+    const button = document.querySelector<HTMLButtonElement>(selector)
+    if (!button) throw new Error(`Missing ${selector}`)
+    await act(async () => button.click())
+  }
+  const pick = async (selector: string) => {
+    await click('[data-filter-prio-menu]')
+    await click(selector)
+  }
+  await pick('[data-filter-prio="high"]')
+  expect(shown.priority).toBe('high')
+  await pick('[data-filter-prio="high"]')
+  expect(shown.priority).toBe('high')
+  await click('[data-filter-x="priority"]')
+  expect(shown.priority).toBeNull()
+  await pick('[data-filter-prio="low"]')
+  expect(shown.priority).toBe('low')
+  await pick('[data-filter-anyprio]')
+  expect(shown.priority).toBeNull()
+})
+
 describe("the view filter's Assignee menu among 1,000 people", { timeout: 30_000 }, () => {
   beforeEach(() => load())
 

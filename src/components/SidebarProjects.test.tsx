@@ -1004,14 +1004,14 @@ describe('rows', { timeout: 60_000 }, () => {
       await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
       await settle()
       const menu = find('[data-slot="popover-content"]')
-      const out = [...menu.querySelectorAll('button')].map((b) => b.textContent?.trim())
-      await click([...menu.querySelectorAll('button')].at(-1))
-      return out
+      const buttons = [...menu.querySelectorAll('button')]
+      await click(buttons.find((b) => b.textContent?.trim() === 'Archived tasks'))
+      return buttons.map((b) => b.textContent?.trim())
     }
     // the menu names its row's project with the project cache, so New
     // sub-project… shows where the person leads it, and a pick also moves
     // the scope to its row's project, for every row, saying nothing
-    expect(await items(led)).toEqual(['New sub-project…', 'Project settings', 'Archived tasks'])
+    expect(await items(led)).toEqual(['Project settings', 'Archived tasks', 'New sub-project…'])
     expect(await items(used)).toEqual(['Project settings', 'Archived tasks'])
     expect(await items(late)).toEqual(['Project settings', 'Archived tasks'])
     expect(actions.openArchivedTasks).toHaveBeenCalledWith(late)

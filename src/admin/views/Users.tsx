@@ -1,8 +1,8 @@
 /* Users: cross-org account search and recovery actions. */
 import { useEffect, useState } from 'react'
+import { FilterSearch } from '@/components/FilterSearch'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import {
   Table,
@@ -12,12 +12,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { UserActions } from '../actions'
 import { fmtWhen, isBanned, listUsers, type UserRow } from '../api'
 import { useRecoveryLink } from '../recoveryLink'
 import {
   AdminEmptyState,
   AdminPageHeader,
+  AdminRefresh,
   AdminToolbar,
   Badge,
   ErrorNote,
@@ -104,21 +106,12 @@ export function Users() {
       <AdminPageHeader
         title="Users"
         description="Find an account across organizations, review access and help a customer sign in."
-        actions={
-          <Button
-            type="button"
-            variant="outline"
-            disabled={loading}
-            onClick={() => setTick((n) => n + 1)}
-          >
-            {loading ? 'Refreshing…' : 'Refresh'}
-          </Button>
-        }
+        actions={<AdminRefresh loading={loading} onClick={() => setTick((n) => n + 1)} />}
       />
       <AdminToolbar>
-        <Input
+        <FilterSearch
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onValue={setSearch}
           placeholder="Search name, email, or organization…"
           aria-label="Search users"
           className="min-w-0 flex-1 basis-72"
@@ -129,10 +122,10 @@ export function Users() {
           onChange={(event) => setRole(event.target.value)}
         >
           <option value="all">All roles</option>
-          <option value="admin">Organization admins</option>
-          <option value="user">Users</option>
-          <option value="viewer">Viewers</option>
-          <option value="guest">Guests</option>
+          <option value="admin">{ORG_ROLE_LABELS.admin}</option>
+          <option value="user">{ORG_ROLE_LABELS.user}</option>
+          <option value="viewer">{ORG_ROLE_LABELS.viewer}</option>
+          <option value="guest">{ORG_ROLE_LABELS.guest}</option>
           <option value="none">No organization</option>
         </NativeSelect>
         <NativeSelect
@@ -237,7 +230,7 @@ export function Users() {
                             <div className="flex max-w-56 flex-wrap gap-1.5">
                               {seat && (
                                 <Badge kind={seat.org_role === 'admin' ? 'accent' : 'muted'}>
-                                  {seat.org_role === 'admin' ? 'org admin' : seat.org_role}
+                                  {ORG_ROLE_LABELS[seat.org_role]}
                                 </Badge>
                               )}
                               {seat && !seat.has_login && <Badge kind="muted">no login</Badge>}

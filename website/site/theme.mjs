@@ -251,23 +251,6 @@ button { font: inherit; cursor: pointer; }
   gap: 24px;
   margin-top: 28px;
 }
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 14px 24px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: var(--accent);
-  color: var(--onaccent, #fff);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.button:hover {
-  filter: brightness(0.94);
-}
 .intro {
   max-width: 510px;
   font-size: 18px;
@@ -513,8 +496,7 @@ button { font: inherit; cursor: pointer; }
 .airspace .closing p { margin: 20px auto 25px; }
 .airspace + footer.site { margin-top: 0; border-top: 0; }
 .media .enlarge { min-height: 44px; text-decoration: none; }
-.button:hover { text-decoration: none; }
-.button:focus-visible, .enlarge:focus-visible { outline-offset: 5px; }
+.enlarge:focus-visible { outline-offset: 5px; }
 .lightbox { overscroll-behavior: contain; }
 .lightbox-head button { min-height: 44px; }
 .lightbox-note { margin: 0; }
@@ -542,7 +524,6 @@ button { font: inherit; cursor: pointer; }
   .feature-copy .feature-label { margin-top: 14px; font-size: 19px; }
   .airspace .intro { max-width: 470px; font-size: 17px; }
   .actions { gap: 22px; flex-wrap: wrap; }
-  .button { padding: 14px 19px; }
   .airspace .hero-visual { width: 100%; padding: 6px; border-radius: 15px; margin-top: 40px; }
   .airspace .hero-visual .media { aspect-ratio: 1.55; }
   .airspace .proof-rail { flex-wrap: wrap; gap: 14px 24px; padding: 30px 0; }

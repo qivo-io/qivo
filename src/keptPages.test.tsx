@@ -860,7 +860,6 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     const inbox = await shownPage('inbox')
     await waitFor(() => inbox.textContent?.includes('Write the release notes'), 'the task pane')
     await waitFor(() => threads.length > 0, "the task's comments")
-    // the task opens over the Board, as the pane's Open task in board does
     await go(`/app/${org}/board/tasks/qn-1`)
     await shownPage('kanban')
     expect(inbox.dataset.hiddenView).toBe('inbox')

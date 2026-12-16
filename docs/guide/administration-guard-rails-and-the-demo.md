@@ -252,12 +252,15 @@ reached or fails, it shows **Couldn't reach Qivo** with **Try again** instead
 of the sign-in page. **Confirm your email address** shows the address
 you signed in with. A confirmed address claims its pending invitations.
 
-If you see **Your company already uses Qivo**, ask your organization's
-admin for an invitation. If you were a guest there and your access was
-deactivated, ask the admin to reactivate it. Then choose **Check for
-invitation**. If they invited a different address, choose **Use another
-account** and sign in with that address. The message shows no names or
-email addresses.
+If you see **Your company already uses Qivo**, check the email address
+under the heading. It's the address you signed in with. This message
+doesn't show the organization's name or anyone else's name or email address.
+If your admin invited a different address, choose **Use another account**
+and sign in with that address.
+
+If you need an invitation, ask your organization's admin. If you were a
+guest there and your access was deactivated, ask the admin to reactivate
+it. Then choose **Check for invitation**.
 
 Qivo can show this message when your sign-in provider has supplied the
 same Microsoft work or school directory or managed Google domain for you
@@ -419,6 +422,15 @@ Restoring payment restores editing.
 
 **Qivo Admin** at `/admin` is only for Qivo IT administrators and has a
 separate session. Signing in or out there does not change your planner session.
+
+In **Qivo Admin → Users**, filter by **Org admin**, **Standard user**,
+**Viewer** or **Guest**. Choose **No organization** to find accounts that
+do not belong to an organization. When you copy a one-time recovery link,
+**Copied** confirms the copy. If the browser refuses, select and copy the
+link yourself before choosing **Done**.
+
+On pages with **Refresh**, the button reads **Refreshing…** and stays
+disabled until the page finishes loading.
 
 Qivo Admin pauses changes the way the app does. If the connection drops,
 **You’re offline** waits for you to use Qivo Admin and for at least two

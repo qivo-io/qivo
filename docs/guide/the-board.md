@@ -159,7 +159,7 @@ project ended, it says so instead of showing an empty Board.
 
 ## Showing a task on the Board
 
-**Board** on a Team sync row and **Open task in board** in the Inbox open
+Choose **Open task on Board** on a Team sync row or in the Inbox to open
 the task window over its sub-project's Board with the task's card behind
 it. Picking an active task in Search while a Board is open shows the
 window and card on that Board.

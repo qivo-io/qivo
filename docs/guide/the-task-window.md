@@ -28,7 +28,7 @@ all four sides. The discussion on the left expands to fill the available
 space. The details on the right keep their width. Use **Close** to return.
 In the desktop Inbox, the right pane shows only the discussion.
 Choose **Open task in a window** to
-see the details too, or **Open task in board** in the menu to open the full
+see the details too, or **Open task on Board** in the menu to open the full
 window over the Board with the task's card behind it
 ([Your inbox](./working-together.md#your-inbox)).
 
@@ -51,7 +51,9 @@ or expand a section without opening the editor.
 
 Descriptions and comments share the same formatting row. You can paste
 Markdown, use the buttons or type shortcuts for headings, lists, quotes
-and code. Formatting keys include Ctrl/Cmd+B/I/E, Ctrl/Cmd+Shift+X and
+and code. In **Text style**, selecting a heading or code block again keeps
+that style. Choose **Text** to return to a plain paragraph.
+Formatting keys include Ctrl/Cmd+B/I/E, Ctrl/Cmd+Shift+X and
 Ctrl/Cmd+K for links.
 Shift+Enter or Ctrl/Cmd+Enter starts a new line within a paragraph.
 
