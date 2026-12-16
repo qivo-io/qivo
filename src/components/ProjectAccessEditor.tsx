@@ -18,7 +18,7 @@ import type { FunctionReference, FunctionReturnType } from 'convex/server'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
-import { DropdownChevron } from '@/components/ui/select'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
 import { ACCESS_CAPS } from '../lib/accessCaps'
@@ -43,6 +43,7 @@ import {
   P,
   REMOVAL_CHECKING,
 } from '../store/planner'
+import { FieldTrigger } from './FieldTrigger'
 import { FilterSearch } from './FilterSearch'
 import { ChoiceEnd, PickerList, PickerSearch } from './pickerParts'
 import { ACCESS_WORDS, escapeClearsFirst, LEAD_WORDS } from './pickerWords'
@@ -506,17 +507,17 @@ export function ProjectAccessEditor({
     <>
       {person.org_role === 'guest' && (
         <span data-guest-chip className="ml-1.5 text-xs font-bold text-text-2">
-          guest
+          {ORG_ROLE_LABELS.guest}
         </span>
       )}
       {person.org_role === 'viewer' && (
         <span data-viewer-chip className="ml-1.5 text-xs font-bold text-text-2">
-          viewer
+          {ORG_ROLE_LABELS.viewer}
         </span>
       )}
       {person.pending && !DEMO_MODE && (
         <span data-invited-chip className="ml-1.5 text-xs font-bold text-[var(--warn)]">
-          invited
+          Invited
         </span>
       )}
     </>
@@ -796,17 +797,14 @@ function AddPicker({
       // grows into the row; a phone gives it a row of its own
       // (mobile-settings.css)
       wrapStyle={{ minWidth: 160, flexGrow: 1 }}
-      button={(toggle, open) => (
-        <Button
-          type="button"
-          variant="outline"
+      button={(toggle) => (
+        <FieldTrigger
           data-project-access-picker=""
           data-project-access-target={target ? `${target.type}:${target.id}` : ''}
-          data-on={open ? '' : undefined}
           aria-label={`${canManageTeams ? 'Add team or user' : 'Add user'}: ${target ? target.name : 'none chosen'}`}
           disabled={disabled}
           onClick={toggle}
-          className="h-control w-full justify-between gap-2 bg-surface-1 px-2.5 text-base font-normal text-text-1"
+          className="w-full"
         >
           <span className="flex min-w-0 items-center gap-2">
             {target?.type === 'user' && <Avatar id={target.id} size={20} />}
@@ -814,8 +812,7 @@ function AddPicker({
               {target?.name ?? empty}
             </span>
           </span>
-          <Icon name="chevronDown" size={14} color="var(--text-2)" />
-        </Button>
+        </FieldTrigger>
       )}
     >
       {(close) => (
@@ -897,10 +894,10 @@ function AccessChoiceList({
       {row.type === 'user' && <Avatar id={row.id} size={20} />}
       <span className="min-w-0 truncate">{row.name}</span>
       {row.type === 'user' && (row.org_role === 'guest' || row.org_role === 'viewer') && (
-        <span className="ml-auto text-xs text-text-2">{row.org_role}</span>
+        <span className="ml-auto text-xs text-text-2">{ORG_ROLE_LABELS[row.org_role]}</span>
       )}
       {row.type === 'user' && row.kind === 'agent' && (
-        <span className="ml-auto text-xs text-text-2">agent</span>
+        <span className="ml-auto text-xs text-text-2">Agent</span>
       )}
     </MenuItem>
   )
@@ -978,22 +975,19 @@ export function LeadPicker({
       onEscapeKeyDown={escapeClearsFirst('data-lead-picker-search')}
       wrapStyle={{ minWidth: 0 }}
       button={(toggle) => (
-        <Button
-          type="button"
+        <FieldTrigger
           data-project-lead-picker={lead?.id ?? ''}
-          data-field-trigger
           aria-label={`Lead: ${label}`}
           aria-busy={busy || undefined}
           disabled={off}
           onClick={toggle}
-          className="w-full max-w-full justify-between bg-surface-1 pr-2 pl-2.5 text-base font-normal has-[>svg]:pr-2"
+          className="w-full max-w-full"
         >
           <span className="flex min-w-0 items-center gap-2">
             {lead && <Avatar id={lead.id} size={20} />}
             <span className="min-w-0 truncate">{label}</span>
           </span>
-          <DropdownChevron />
-        </Button>
+        </FieldTrigger>
       )}
     >
       {(close) => (
@@ -1054,9 +1048,9 @@ function LeadChoiceList({
           >
             <Avatar id={person.id} size={20} />
             <span className="min-w-0 truncate">{person.name}</span>
-            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">agent</span>}
+            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">Agent</span>}
             {person.org_role === 'guest' && (
-              <span className="ml-auto text-xs text-text-2">guest</span>
+              <span className="ml-auto text-xs text-text-2">{ORG_ROLE_LABELS.guest}</span>
             )}
           </MenuItem>
         ))}

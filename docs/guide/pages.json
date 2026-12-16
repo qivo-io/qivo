@@ -93,7 +93,7 @@
       "slug": "working-together",
       "title": "Working together",
       "order": 12,
-      "description": "Each person has a name and email address. An admin adds them in Settings → Organization → Users. Their seat shows invited until they sign in with that email…"
+      "description": "Each person has a name and email address. An admin adds them in Settings → Organization → Users. Their seat shows Invited until they sign in with that email…"
     },
     {
       "file": "who-sees-what-the-access-model.md",

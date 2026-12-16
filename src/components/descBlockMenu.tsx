@@ -19,7 +19,9 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownChevron } from '@/components/ui/select'
+import { cn } from '@/lib/utils'
 import { insertSection, textBeside, unwrapSection } from './descBlocks'
+import { menuControl } from './ground'
 
 export function DescBlockMenu({
   editor,
@@ -74,7 +76,7 @@ export function DescBlockMenu({
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="w-auto gap-1 px-1.5 aria-expanded:bg-primary-soft"
+          className={cn(menuControl('well'), 'w-auto gap-1 px-1.5')}
           title={label}
           aria-label={label}
           disabled={disabled}

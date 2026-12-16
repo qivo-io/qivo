@@ -213,6 +213,25 @@ describe("Team sync's scope menu", () => {
     expect(end()).toContain('No matching teams.')
   })
 
+  it('clears a search with Enter without picking a team and returns focus to the field', async () => {
+    await render({ kind: 'all' })
+    await open()
+    await type('team 07')
+    expect(teamChoices()).toEqual([team(7)])
+    const field = document.querySelector<HTMLInputElement>('[data-sync-scope-search]')!
+    const clear = document.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')
+    if (!clear) throw new Error('Missing Clear search')
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      clear.focus()
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      if (clear.dispatchEvent(enter)) clear.click()
+    })
+    expect(picked).toEqual([])
+    expect(document.activeElement).toBe(field)
+    expect(field.value).toBe('')
+  })
+
   it('says why it lists no team while the server is not ready, and offers Try again after a failure', async () => {
     force = { notReady: true }
     await render({ kind: 'all' })

@@ -120,7 +120,7 @@
   .settings-content-scroll :is(input:not([type="checkbox"], [type="file"]), select, textarea) {
     font-size: 16px;
   }
-  .settings-content-scroll button {
+  .settings-content-scroll button:where(:not([data-slot="checkbox"])) {
     min-height: 44px;
     max-width: 100%;
   }

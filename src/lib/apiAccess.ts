@@ -168,20 +168,20 @@ export function revokeSentence(row: ApiCredentialRow, me: string): string {
   const mine = row.profile_id === me
   const whose = mine ? 'Your' : `${row.person}'s`
   const first = row.person.split(/\s+/)[0] || row.person
+  const inactive = row.state === 'inactive'
+  const effect = inactive ? 'will be revoked permanently' : 'stops working right away'
+  const when = inactive ? ' after regaining access' : ''
   switch (row.table) {
     case 'mcp_tokens':
+      if (inactive)
+        return `${whose} personal token ${effect}. ${mine ? 'You' : first} can create a new one${when}.`
       return mine
         ? PERSONAL_TOKEN_REVOKE
         : `${whose} personal token stops working right away. ${first} sees it as revoked by an admin and can create a new one.`
     case 'oauth_connections':
-      return `${whose} connection to ${row.name} stops working right away. ${mine ? 'You' : first} can connect it again.`
-    case 'agent_keys': {
-      if (row.agent)
-        return `${whose} agent key stops working right away. Create a new key for it in Users.`
-      const inactive = row.state === 'inactive'
-      const effect = inactive ? 'will be revoked permanently' : 'stops working right away'
-      const when = inactive ? ' after regaining access' : ''
+      return `${whose} connection to ${row.name} ${effect}. ${mine ? 'You' : first} can connect it again${when}.`
+    case 'agent_keys':
+      if (row.agent) return `${whose} agent key ${effect}. Create a new key for it in Users.`
       return `${whose} personal agent key ${effect}. Only ${mine ? 'you' : first} can create a new key in MCP access → Personal agents${when}.`
-    }
   }
 }

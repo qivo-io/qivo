@@ -26,8 +26,8 @@ Tasks have these fields:
 - **Priority**. Urgent, High, Medium or Low.
 - **Assignee**. One active person or agent, or **Unassigned**. New selections
   need **User** or **Lead** project access, including inherited access.
-  Organization Viewers ([User roles](./administration-guard-rails-and-the-demo.md#four-ways-to-be-a-user)), people with only Viewer access and switched-off
-  users cannot be selected. Reducing access to Viewer keeps existing
+  Organization Viewers ([User roles](./administration-guard-rails-and-the-demo.md#four-ways-to-be-a-user)), people with only Viewer access and users marked
+  **Inactive** cannot be selected. Reducing access to Viewer keeps existing
   assignments but prevents new ones. Removing someone's access while they
   hold open tasks asks whether to keep them as Viewer or reassign the tasks
   ([Project access](./who-sees-what-the-access-model.md)).
@@ -44,7 +44,7 @@ Tasks have these fields:
   the task. The app sets this to the signed-in user. A task created by a
   personal agent defaults to its owner as reporter. REST and MCP can name another
   user in the task's organization who can see its project, including a
-  Viewer or switched-off user. Reporting grants no access and sends no
+  Viewer or a user marked **Inactive**. Reporting grants no access and sends no
   notification. The reporter cannot be changed or cleared afterward, except
   when their profile is removed from the organization. Moving the task or
   losing project access does not change it.
@@ -90,7 +90,7 @@ Tasks have these fields:
 
 Moving a task requires its assignee and reviewer to be eligible in the
 destination. Clear or change either person first if they cannot edit that
-project or are switched off. For a grouping parent, an ineligible reviewer
+project or are **Inactive**. For a grouping parent, an ineligible reviewer
 saved before it gained subtasks is cleared instead of preventing the move.
 A move to another sub-project takes the task's subtasks along, and a subtask
 moved there stops being a subtask of its parent ([Moving a task](./the-task-window.md#moving-a-task)).

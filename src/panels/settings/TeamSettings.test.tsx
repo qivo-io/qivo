@@ -956,7 +956,7 @@ describe("a team's page", () => {
       ],
     )
     expect(offered).toEqual([
-      ['inv', 'Ina Invited', 'invited'],
+      ['inv', 'Ina Invited', 'Invited'],
       ['off', 'Oli Off', 'Inactive'],
       [me(), 'Planner', null],
     ])

@@ -290,8 +290,8 @@ and use **New task** in the header ([Creating a task](./how-work-is-organized.md
 title on a desktop: your favorites first, 25 projects a page, a star on each project,
 **Sub-projects** under each and a search that also finds sub-projects
 ([All projects](./finding-your-way-around.md#all-projects)). Each project
-has **People & settings**; in project settings, **Manage people** opens
-user, team and email invitation controls. Its **…** menu holds **Archived
+has a **Project settings** button. Choose **Manage people** there to open
+user, team and email invitation controls. The card’s **…** menu holds **Archived
 tasks** and, where you may add one, **New sub-project…**.
 
 **Overview** uses two columns when they fit and one otherwise. A project's

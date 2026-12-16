@@ -1268,7 +1268,12 @@ describe('a project the workspace does not hold', () => {
     expect(rows('user')).toEqual(['Mira Holm', 'Ada Lind', 'Leo Berg', 'Vic Viewer'])
     // its sub-projects come from the server too
     expect(subProjects()).toEqual(['Work'])
-    await click(find('[data-project-delay-toggle] button'))
+    const hint = [...document.querySelectorAll<HTMLElement>('*')].find(
+      (el) =>
+        el.textContent ===
+        'Turn on to highlight tasks that are past their due date, or projected to miss it or their planned end.',
+    )
+    await click(hint)
     expect(sent('projects:update')).toEqual([
       { org_id: org, id: 'plan', patch: { track_delay: true }, expected: { track_delay: false } },
     ])

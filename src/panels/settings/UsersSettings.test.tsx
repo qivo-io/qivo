@@ -1352,13 +1352,13 @@ describe('invitation labels', () => {
     ).toEqual([100, 1])
     expect([label(seats[0]), label(seats[50]), label(seats[100])]).toEqual([
       'invitation not sent',
-      'invited',
+      'Invited',
       'invitation not sent',
     ])
     // each read is live, so a send that went out since shows
     extra.deliveries[1].state = 'sent'
     await act(async () => server.rerun())
-    expect(label(seats[100])).toBe('invited')
+    expect(label(seats[100])).toBe('Invited')
   })
 
   it("says it couldn't check a pending seat's invitation while its read fails, with Try again, never invited", async () => {

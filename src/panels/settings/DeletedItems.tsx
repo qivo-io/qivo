@@ -38,6 +38,7 @@
    sentences live in lib/deletedItems.ts, and times in lib/deletedTime.ts. */
 
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { FieldTrigger } from '@/components/FieldTrigger'
 import { PageTitle } from '@/components/settingsPage'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -1185,26 +1186,22 @@ function PeoplePicker({
   onFixed: (id: string) => void
   onPerson: (person: DeletedPerson) => void
 }) {
-  const trigger = (toggle: () => void, open: boolean) => (
-    <Button
-      type="button"
-      variant="default"
+  const trigger = (toggle: () => void) => (
+    <FieldTrigger
       {...{ [hook]: '' }}
-      data-on={open ? '' : undefined}
       aria-disabled={why !== null || undefined}
       data-disabled-why={why ?? undefined}
       onClick={() => why === null && toggle()}
       className={cn(
-        'deleted-person h-control min-w-0 max-w-[260px] justify-between gap-2 bg-surface-1 font-sans text-sm',
+        'deleted-person min-w-0 max-w-[260px] font-sans text-sm',
         why !== null && 'cursor-default text-text-2',
       )}
     >
       <span className="min-w-0 truncate">{label}</span>
-      <Icon name="chevronDown" size={14} color="var(--text-2)" />
-    </Button>
+    </FieldTrigger>
   )
   if (why !== null || org === null)
-    return <HoverTooltip content={why ?? undefined}>{trigger(() => undefined, false)}</HoverTooltip>
+    return <HoverTooltip content={why ?? undefined}>{trigger(() => undefined)}</HoverTooltip>
   return (
     <Popover
       picker
@@ -1289,9 +1286,9 @@ function PeopleChoices({
             onClick={() => onPerson(person)}
           >
             <span className="min-w-0 truncate">{person.name}</span>
-            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">agent</span>}
+            {person.kind === 'agent' && <span className="ml-auto text-xs text-text-2">Agent</span>}
             {person.pending && person.kind === 'person' && (
-              <span className="ml-auto text-xs text-text-2">invited</span>
+              <span className="ml-auto text-xs text-text-2">Invited</span>
             )}
           </MenuItem>
         ))}

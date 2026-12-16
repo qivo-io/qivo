@@ -163,7 +163,7 @@ const focusLost = () => document.activeElement === null || document.activeElemen
 function PersonStatus({ member: m }: { member: OrgMember }) {
   let text = 'Invited'
   let danger = false
-  if (m.kind === 'agent') text = 'Agent'
+  if (m.kind === 'agent') text = m.active === false ? 'Agent · Inactive' : 'Agent'
   else if (!m.active) text = 'Inactive'
   else if (m.has_login)
     text = m.last_sign_in_at ? `Signed in ${fmtWhen(m.last_sign_in_at)}` : 'Signed in'

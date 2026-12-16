@@ -1501,6 +1501,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
         canIndent: !!item && ed.can().sinkListItem(item),
         table: isInTable(ed.state),
         summary: ed.isActive('detailsSummary'),
+        paragraph: ed.isActive('paragraph'),
         codeBlock: ed.isActive('codeBlock'),
         h1: ed.isActive('heading', { level: 1 }),
         h2: ed.isActive('heading', { level: 2 }),
@@ -1567,7 +1568,7 @@ const DescEditorInner = forwardRef<DescEditorHandle, DescEditorProps>(function D
     focusEditor() // the view-mode popover has no input to take focus for us
     openLinkPopover()
   }
-  const plainBlock = !!active && !styled && !active.quote && !active.list && !inlineOnly
+  const plainBlock = !!active?.paragraph && !active.quote && !active.list && !inlineOnly
 
   const applyLink = () => {
     const ed = editorRef.current

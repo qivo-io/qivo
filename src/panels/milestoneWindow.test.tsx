@@ -425,6 +425,11 @@ describe('Past', { timeout: 30_000 }, () => {
     await typeInto(box, 'nothing like it')
     await searchSettles()
     expect(noteOf('past')).toEqual(['empty: No past milestones match.'])
+    await press(q('[data-milestone-section="past"] [aria-label="Clear search"]'))
+    expect(document.activeElement).toBe(box)
+    expect(box.value).toBe('')
+    await searchSettles()
+    expect(shown('past')).toEqual(['p1', 'p2'])
   })
 
   it('releases its reads and forgets its search and place when collapsed', async () => {

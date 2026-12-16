@@ -1,13 +1,13 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { MenuLabel } from '@/components/MenuLabel'
 import { Icon, MenuDivider, Popover, PriorityIcon, StatusDot } from '@/components/qivo'
+import { SwitchRow } from '@/components/SwitchRow'
 import { Button } from '@/components/ui/button'
 import { FilterMenuButton, PriorityRows } from '@/components/viewFilters'
 import { useAppearance } from '@/lib/appearanceContext'
 import { hidesBacklog, hidesDone } from '@/lib/roadmapVisibility'
 import { cn } from '@/lib/utils'
 import { type IssueFilters, P } from '@/store/planner'
-import { RoadmapSwitch } from './RoadmapSwitch'
 
 const row = 'h-9 w-full justify-start px-2 text-base font-normal has-[>svg]:px-2'
 
@@ -47,7 +47,7 @@ function OptionSwitch({
   [key: `data-${string}`]: unknown
 }) {
   return (
-    <RoadmapSwitch
+    <SwitchRow
       {...props}
       checked={checked}
       aria-disabled={disabled || undefined}
@@ -61,7 +61,7 @@ function OptionSwitch({
         {icon}
       </span>
       <span className="min-w-0 wrap-anywhere">{label}</span>
-    </RoadmapSwitch>
+    </SwitchRow>
   )
 }
 

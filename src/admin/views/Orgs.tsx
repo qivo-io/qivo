@@ -276,7 +276,8 @@ export function Orgs() {
 function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
   const [detail, setDetail] = useState<OrgDetail | null>(null)
   const [error, setError] = useState('')
-  const links = useRecoveryLink()
+  const bgInput = useRef<HTMLInputElement>(null)
+  const links = useRecoveryLink(bgInput)
   const [peopleError, setPeopleError] = useState('')
   const [bgEmail, setBgEmail] = useState('')
   const [bgBusy, setBgBusy] = useState(false)
@@ -322,7 +323,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
     setError('')
     setPeopleError('')
     setBgOutcome(null)
-    const request = links.begin()
+    const request = links.begin(bgInput.current)
     createBreakGlassLogin(org.id, bgEmail.trim())
       .then((made) => {
         setBgOutcome({ made: made.email, shown: request.show(made) })
@@ -353,7 +354,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
         }
       />
       {error && detail && <ErrorNote message={error} />}
-      {links.link && <LinkReveal recovery={links.link} onClose={links.close} />}
+      {links.link && <LinkReveal {...links.link} onClose={links.close} />}
       {!detail ? (
         error ? (
           <div className="space-y-2" role="alert">
@@ -405,6 +406,7 @@ function OrgDetailView({ org, onBack }: { org: OpenOrg; onBack: () => void }) {
               </div>
               <form onSubmit={createBreakGlass} className="flex flex-wrap gap-2">
                 <Input
+                  ref={bgInput}
                   value={bgEmail}
                   onChange={(e) => setBgEmail(e.target.value)}
                   type="email"

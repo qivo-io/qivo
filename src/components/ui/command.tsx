@@ -86,11 +86,19 @@ function CommandDialog({
 function CommandInput({
   className,
   endAdornment,
+  filterSearch,
   onKeyDown,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Input> & { endAdornment?: React.ReactNode }) {
+}: React.ComponentProps<typeof CommandPrimitive.Input> & {
+  endAdornment?: React.ReactNode
+  filterSearch?: boolean
+}) {
   return (
-    <div data-slot="command-input-wrapper" className="flex items-center gap-2 border-b px-5 py-2">
+    <div
+      data-slot="command-input-wrapper"
+      data-filter-search={filterSearch}
+      className="flex items-center gap-2 border-b px-5 py-2"
+    >
       <SearchIcon className="size-4 shrink-0 opacity-50" />
       <CommandPrimitive.Input
         data-slot="command-input"

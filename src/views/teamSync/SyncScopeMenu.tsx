@@ -33,6 +33,7 @@
    page's sentence, also after the trigger named it. */
 
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { ClearSearch } from '@/components/FilterSearch'
 import { MenuLabel } from '@/components/MenuLabel'
 import { navCursors, navTags, seedNavRow } from '@/components/projectNavRows'
 import { Icon, Popover } from '@/components/qivo'
@@ -170,6 +171,7 @@ export function SyncScopeMenu({
             type="button"
             variant="unstyled"
             data-fieldselect
+            data-field-trigger={inBar ? undefined : ''}
             data-sync-scope-trigger={shown.label}
             aria-label="Sync scope"
             aria-description={shown.label}
@@ -327,6 +329,12 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
   }
   const current = syncScopeKey(scope)
   const [value, setValue] = useState(current || ALL)
+  const input = useRef<HTMLInputElement>(null)
+  const [keyboard, setKeyboard] = useState(false)
+  const searchFor = (next: string) => {
+    setText(next)
+    setKeyboard(next !== '')
+  }
 
   const rowClass = (key: string) => cn('gap-2 py-1.5 text-sm', key === current && 'font-semibold')
   const check = (key: string) =>
@@ -337,20 +345,32 @@ function ScopeList({ scope, onPick }: { scope: SyncPlaceScope; onPick: (key: str
       shouldFilter={false}
       value={value}
       onValueChange={setValue}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') setKeyboard(true)
+      }}
+      onPointerMove={() => setKeyboard(false)}
+      className={cn(
+        !keyboard &&
+          '[&_[data-selected=true]:not(:hover)]:bg-transparent [&_[data-selected=true]:not(:hover)]:text-inherit [&_[data-selected=true]:not(:hover)]:shadow-none!',
+      )}
       data-sync-scope-menu=""
       data-picker-state={stale ? 'loading' : list.phase}
       aria-busy={stale || list.phase === 'more' || undefined}
     >
       <CommandInput
+        filterSearch
+        ref={input}
+        className="min-w-0"
         value={text}
-        onValueChange={setText}
+        onValueChange={searchFor}
+        endAdornment={text && <ClearSearch field={input} onValue={searchFor} />}
         placeholder="Find a team or project…"
         aria-label="Find a team or project"
         {...{ [SCOPE_SEARCH]: '', [ESCAPE_CLEARS]: '' }}
         onKeyDown={(event) => {
           // Enter acts only on the answer for the typed text
           if (event.key === 'Enter' && stale) event.preventDefault()
-          if (event.key === 'Escape' && text !== '') setText('')
+          if (event.key === 'Escape' && text !== '') searchFor('')
         }}
       />
       <PickerCommandList className="max-h-72">

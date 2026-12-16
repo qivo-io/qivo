@@ -67,10 +67,6 @@
     "count": 6,
     "reason": "key action state, user role state, and protected/deleting roster row emphasis"
   },
-  "src/panels/settings/controls.tsx": {
-    "count": 2,
-    "reason": "toggle state geometry"
-  },
   "src/views/Kanban.tsx": {
     "count": 13,
     "reason": "column templates, drag drop-target colors, sticky headers, lane frames and scroll geometry"

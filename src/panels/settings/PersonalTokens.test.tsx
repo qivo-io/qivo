@@ -340,6 +340,20 @@ describe('the token list', () => {
     expect(mutations().filter((name) => name === 'tokens:revokeMcpToken')).toHaveLength(2)
   })
 
+  it('drops a token removed elsewhere when the owner closes a failed revoke', async () => {
+    tokens = [token('laptop', {}), token('calendar', {})]
+    await render()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await click(find('[data-mcp-token="laptop"] button'))
+    tokens = [token('calendar', {})]
+    network.mutation.mockRejectedValueOnce(new Error('not found'))
+    await confirmRevoke()
+    await click(button('Cancel', find('[data-modal-shell]')))
+    await settle()
+    expect(document.querySelector('[data-mcp-token="laptop"]')).toBeNull()
+    expect(find('[data-mcp-token="calendar"] button').textContent).toBe('Revoke')
+  })
+
   it('deletes an expired token on the second click, and only once', async () => {
     tokens = [token('zapier', { access: 'read', expiresAt: ending('2026-09-30') })]
     await render()

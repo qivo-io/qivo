@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { PageTitle, SettingsSection } from '../../components/settingsPage'
 import { noteCapabilityChange } from '../../lib/notify'
 import { useUpdateBlocker } from '../../lib/updateSafety'
-import { Toggle } from './controls'
+import { SettingsSwitch } from './controls'
 
 const fields = [
   {
@@ -88,43 +88,35 @@ export function DesktopSettingsPage({
           <div className="space-y-6">
             {fields.map((field) => {
               const controlId = `${id}-${field.key}`
-              const hintId = `${controlId}-hint`
               const errorId = `${controlId}-error`
               const startupError =
                 field.key === 'startAtLogin' ? values.startAtLoginError : undefined
               return (
-                <div key={field.key} className="flex items-center justify-between gap-6">
-                  <div className="min-w-0">
-                    <label htmlFor={controlId} className="text-base text-text-1">
-                      {field.label}
-                    </label>
-                    <p id={hintId} className="mt-1.5 text-sm leading-normal text-text-2">
-                      {field.hint}
-                    </p>
-                    {startupError && (
-                      <div className="mt-2">
-                        <p id={errorId} role="alert" className="text-sm leading-normal text-danger">
-                          {startupError}
-                        </p>
-                        <Button
-                          type="button"
-                          className="mt-2"
-                          disabled={saving}
-                          onClick={() => void save({ startAtLogin: values.startAtLogin })}
-                        >
-                          Retry
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                  <Toggle
+                <div key={field.key}>
+                  <SettingsSwitch
                     id={controlId}
-                    aria-label={field.label}
-                    aria-describedby={startupError ? `${hintId} ${errorId}` : hintId}
-                    on={values[field.key]}
+                    label={field.label}
+                    hint={field.hint}
+                    errorId={startupError ? errorId : undefined}
+                    checked={values[field.key]}
                     disabled={saving}
                     onClick={() => void save({ [field.key]: !values[field.key] })}
                   />
+                  {startupError && (
+                    <div className="mt-2">
+                      <p id={errorId} role="alert" className="text-sm leading-normal text-danger">
+                        {startupError}
+                      </p>
+                      <Button
+                        type="button"
+                        className="mt-2"
+                        disabled={saving}
+                        onClick={() => void save({ startAtLogin: values.startAtLogin })}
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )
             })}

@@ -29,6 +29,7 @@
    rows in one keyed list, so a search never drops typed hours, nor the
    field a refused save brings them back in. */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { FieldTrigger } from '@/components/FieldTrigger'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -899,17 +900,14 @@ function AddMember({
           backLayer
           onEscapeKeyDown={escapeClearsFirst('data-team-member-picker-search')}
           wrapStyle={{ minWidth: 160, flexGrow: 1 }}
-          button={(toggle, open) => (
-            <Button
-              type="button"
-              variant="outline"
+          button={(toggle) => (
+            <FieldTrigger
               data-team-member-picker=""
               data-team-member-target={target?.id ?? ''}
-              data-on={open ? '' : undefined}
               aria-label={`Add member: ${target ? target.name : 'none chosen'}`}
               disabled={disabled}
               onClick={toggle}
-              className="h-control w-full justify-between gap-2 bg-surface-1 px-2.5 text-base font-normal text-text-1"
+              className="w-full"
             >
               <span className="flex min-w-0 items-center gap-2">
                 {target && <Avatar id={target.id} size={20} />}
@@ -917,8 +915,7 @@ function AddMember({
                   {target?.name ?? 'Add member…'}
                 </span>
               </span>
-              <Icon name="chevronDown" size={14} color="var(--text-2)" />
-            </Button>
+            </FieldTrigger>
           )}
         >
           {(close) => (
@@ -989,9 +986,9 @@ function MemberChoiceList({
           const status = !person.active
             ? 'Inactive'
             : person.pending && !DEMO_MODE
-              ? 'invited'
+              ? 'Invited'
               : person.kind === 'agent'
-                ? 'agent'
+                ? 'Agent'
                 : person.org_role === 'viewer'
                   ? ORG_ROLE_LABELS.viewer
                   : null

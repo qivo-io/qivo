@@ -518,12 +518,12 @@ describe('the API access page', () => {
   it('picks a person from a searchable list read from the server, and keeps them named', async () => {
     await render(<ui.OrgApiAccessPage />)
     await click(find('[data-api-access-person]'))
-    expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Release botagent'])
+    expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Release botAgent'])
     expect(calls('apiAccess:people').at(-1)?.[1]).toEqual({ org_id: snap.profiles[0].org_id })
     await type(find<HTMLInputElement>('[data-api-access-people-search]'), 'rel')
     await rest()
     expect(calls('apiAccess:people').at(-1)?.[1]).toMatchObject({ search: 'rel' })
-    expect(choices()).toEqual(['Everyone', 'Release botagent'])
+    expect(choices()).toEqual(['Everyone', 'Release botAgent'])
     await click(find('[data-api-access-person-choice="relay"]'))
     expect(pageCalls().at(-1)).toEqual({
       kind: 'all',
@@ -580,7 +580,7 @@ describe('the API access page', () => {
     await settle()
     expect(calls('apiAccess:people')).toHaveLength(before + 1)
     expect(calls('apiAccess:people').at(-1)?.[1]).toMatchObject({ cursor: '2' })
-    expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Release botagent'])
+    expect(choices()).toEqual(['Everyone', 'Planner (you)', 'Daniel Berg', 'Release botAgent'])
   })
 
   it('continues from its place on Retry after a failed Load more that followed batches with no match', async () => {

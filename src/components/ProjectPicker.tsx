@@ -101,6 +101,8 @@ import {
 import { useMobile } from '../lib/useMobile'
 import { P } from '../store/planner'
 import { duplicateNameTags, type TaggableProject } from '../store/viewModels'
+import { FieldTrigger } from './FieldTrigger'
+import { ClearSearch } from './FilterSearch'
 import { PickerList } from './pickerParts'
 import { foreignOrg } from './projectNavRows'
 import { Icon, Popover } from './qivo'
@@ -520,6 +522,10 @@ export function ProjectPickerPanel({
     )
   }
 
+  const searchFor = (value: string) => {
+    setText(value)
+    setActive(null)
+  }
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const field = event.currentTarget
     const at = activeEntry ? walk.indexOf(activeEntry) : -1
@@ -561,7 +567,7 @@ export function ProjectPickerPanel({
       // the text clears first; an empty field lets Escape close the picker
       event.preventDefault()
       event.stopPropagation()
-      setText('')
+      searchFor('')
     }
   }
 
@@ -719,7 +725,7 @@ export function ProjectPickerPanel({
       aria-busy={state === 'loading' || state === 'more' || undefined}
       className={cn('flex min-h-0 flex-col', fill && 'flex-1')}
     >
-      <div className="flex items-center gap-2 border-b px-2 pb-1.5 pt-1">
+      <div data-filter-search className="flex items-center gap-2 border-b px-2 pb-1.5 pt-1">
         <Icon name="search" size={16} color="var(--text-3)" />
         <Input
           ref={searchBox}
@@ -730,13 +736,11 @@ export function ProjectPickerPanel({
           aria-activedescendant={activeEntry ? domId(activeEntry.key) : undefined}
           value={text}
           placeholder="Search projects…"
-          onChange={(event) => {
-            setText(event.target.value)
-            setActive(null)
-          }}
+          onChange={(event) => searchFor(event.target.value)}
           onKeyDown={onKeyDown}
           className="h-control-sm min-w-0 flex-1 rounded-none border-none bg-transparent p-0 text-base shadow-none focus-visible:ring-0"
         />
+        {text && <ClearSearch field={searchBox} onValue={searchFor} />}
       </div>
       {(otherOrg || atMost) && (
         <div
@@ -874,21 +878,15 @@ export function ProjectPicker({
           if (target.value !== '') event.preventDefault()
       }}
       button={() => (
-        <Button
+        <FieldTrigger
           ref={triggerRef}
-          type="button"
-          variant="default"
           {...trigger}
           aria-label={`${name}, ${text}`}
           data-project-picker-busy={busyLabel === null ? undefined : ''}
-          className={cn(
-            'min-w-0 max-w-[260px] justify-between gap-2 bg-surface-1 font-sans text-sm',
-            className,
-          )}
+          className={cn('min-w-0 max-w-[260px] font-sans', className)}
         >
           <span className="min-w-0 truncate">{text}</span>
-          <Icon name="chevronDown" size={14} color="var(--text-2)" />
-        </Button>
+        </FieldTrigger>
       )}
     >
       {(close) => <ProjectPickerPanel {...panel} onDone={() => close()} />}

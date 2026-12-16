@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { SwitchRow } from '@/components/SwitchRow'
 import { Button } from '@/components/ui/button'
 import { Avatar, Icon } from '../../components/qivo'
 import { personLabel } from '../../components/usePeople'
@@ -6,7 +7,6 @@ import type { captureWeekDates } from '../../lib/weekDrafts'
 import { hasPlannableWeek, type LoadItem, loadByProject } from '../../lib/workload'
 import { type IssueVM, P } from '../../store/planner'
 import { CAPACITY_UNKNOWN, capacityOf, hoursLoading } from '../capacity'
-import { RoadmapSwitch } from './RoadmapSwitch'
 
 /** What the planning panel says under auto-fit while its owner's details,
     and so their weekly hours, are still loading. The first fit waits for
@@ -154,7 +154,7 @@ export function PlanCard({
           </span>
         </div>
 
-        <RoadmapSwitch
+        <SwitchRow
           checked={autoFit}
           disabled={!canFit}
           onClick={onToggleAutoFit}
@@ -189,7 +189,7 @@ export function PlanCard({
                                 : `On drop, ends in a week ${first} is projected to finish it`}
             </span>
           </span>
-        </RoadmapSwitch>
+        </SwitchRow>
 
         {canFit && (
           <div className="[border-top:1px_solid_var(--border)] [padding-top:24px] [display:flex] [flex-direction:column] [gap:8px]">

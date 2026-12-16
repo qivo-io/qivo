@@ -68,12 +68,17 @@ describe('one-time recovery link', () => {
       .mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     await show()
+    button().focus()
     await click()
     expect(writeText).toHaveBeenCalledWith(link)
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       'Could not copy. Select and copy the link.',
     )
     expect(container.textContent).toContain(link)
+    const field = container.querySelector<HTMLTextAreaElement>('[aria-label="Recovery link"]')!
+    expect(field?.readOnly).toBe(true)
+    expect(document.activeElement).toBe(field)
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(link)
     expect(button().textContent).toBe('Copy link')
     await click()
     expect(writeText).toHaveBeenCalledTimes(2)

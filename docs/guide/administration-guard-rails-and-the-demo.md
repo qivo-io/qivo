@@ -167,10 +167,12 @@ opens API access on that account and Billing's usage period, with every
 kind and state and no search. If that period is no longer available, the
 page says so and **Show the current period** changes it.
 
-**Revoke** asks for confirmation and stops the credential at once, including
-its task event subscriptions. The person sees a token or connected app
-revoked this way as revoked by an admin and can create a new token or connect
-the app again. Admins create replacement keys for organization agents in
+**Revoke** asks for confirmation and permanently ends the credential and
+its task event subscriptions. If the account is **Inactive**, the credential
+is already unusable and will stay that way when access returns. The owner
+sees a token or connected app revoked this way as revoked by an admin.
+With an active account, they can create a new token or connect the app again.
+Admins create replacement keys for organization agents in
 **Users**. Only a personal agent's owner can create a replacement key.
 In **Settings → Account → MCP access → Personal agents**, select the agent's name and choose
 **New key** under **Manual keys**. A revocation is kept in

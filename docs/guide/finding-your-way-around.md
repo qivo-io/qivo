@@ -60,8 +60,9 @@ same projects as the tree. **Settings › Projects › All projects** lists
 every project of the organization, and a project they only manage opens
 from there, on its settings page.
 
-A project row's **…** menu opens settings, **Archived tasks** and, for its
-lead and organization admins, **New sub-project…**. Sub-project rows have settings and **Archived tasks**.
+The **…** menu on a project row and the **Project** menu on a phone list
+**Project settings** and **Archived tasks** first. For the project lead
+and organization admins, **New sub-project…** comes last on a parent project.
 The Projects header's **+** creates a project. It appears for organization
 admins, and for standard users when
 [Who can create projects](./organization-and-team-settings.md#who-can-create-projects)
@@ -152,7 +153,7 @@ once, as the sidebar does. On a desktop a click anywhere on its row opens
 it, except on the arrow, the star and the **…** menu. A project's **…**
 menu opens its **Project settings** on a desktop, its **Archived tasks**
 and, for those who may add one, **New sub-project…**. On a phone
-**People & settings** on the card opens the project's settings.
+**Project settings** opens directly from the card.
 
 **Filter projects…** at the top finds projects and sub-projects by their
 own names, every word in any order, ignoring case and accents, so “cafe”

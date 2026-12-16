@@ -26,6 +26,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 import { LIMITS } from '../../../convex/lib/limits'
+import { FieldTrigger } from '../../components/FieldTrigger'
 import { FilterSearch } from '../../components/FilterSearch'
 import { PickerList } from '../../components/pickerParts'
 import { Avatar, Icon, MenuItem, Popover, Seg } from '../../components/qivo'
@@ -645,15 +646,10 @@ function ApiAccessPage({
           credentialKey={credentialKey(revoking)}
           message={revokeSentence(revoking, me)}
           revoke={() => P.revokeApiCredential(revoking.table, revoking.id)}
-          onClose={() => {
-            // closed without a revoke, so a later end of the credential, as
-            // another admin's revoke, moves nothing
-            setAsked(undefined)
+          onClose={(attempted) => {
             setRevoking(null)
-          }}
-          onRevoked={() => {
-            setRevoking(null)
-            refresh()
+            if (attempted) refresh()
+            else setAsked(undefined)
           }}
         />
       )}
@@ -724,19 +720,15 @@ function PersonFilter({
         if (field instanceof HTMLInputElement && field.matches('[data-api-access-people-search]'))
           if (field.value !== '') event.preventDefault()
       }}
-      button={(toggle, open) => (
-        <Button
-          type="button"
-          variant="outline"
+      button={(toggle) => (
+        <FieldTrigger
           data-api-access-person=""
-          data-on={open ? '' : undefined}
           aria-label={`Person: ${label}`}
           onClick={toggle}
-          className="h-control w-[160px] shrink-0 justify-between bg-surface-1 px-2 text-sm font-normal"
+          className="w-[160px] text-sm"
         >
           <span className="min-w-0 truncate">{label}</span>
-          <Icon name="chevronDown" size={14} />
-        </Button>
+        </FieldTrigger>
       )}
     >
       {(close) => (
@@ -819,7 +811,7 @@ function PersonChoices({
               {person.name}
               {person.id === me ? ' (you)' : ''}
             </span>
-            {person.agent && <span className="ml-auto text-xs text-text-2">agent</span>}
+            {person.agent && <span className="ml-auto text-xs text-text-2">Agent</span>}
           </MenuItem>
         ))}
         {tooLong ? (

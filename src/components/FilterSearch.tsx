@@ -20,6 +20,34 @@ type FilterSearchProps = Omit<
   wrapperData?: Record<`data-${string}`, string>
 }
 
+export function ClearSearch({
+  field,
+  onValue,
+}: {
+  field: RefObject<HTMLInputElement | null>
+  onValue: (value: string) => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-6 shrink-0 bg-transparent hover:bg-transparent hover:border-border-strong [[data-phone]_&]:size-control"
+      title="Clear search"
+      aria-label="Clear search"
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.stopPropagation()
+      }}
+      onClick={() => {
+        field.current?.focus()
+        onValue('')
+      }}
+    >
+      <Icon name="close" size={12} />
+    </Button>
+  )
+}
+
 export function FilterSearch({
   value,
   onValue,
@@ -70,23 +98,7 @@ export function FilterSearch({
       ) : (
         <Input {...props} />
       )}
-      {value && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-6 shrink-0 bg-transparent hover:bg-transparent hover:border-border-strong"
-          title="Clear search"
-          aria-label="Clear search"
-          onClick={() => {
-            // Clear leaves with the text, and focus would go with it
-            field.current?.focus()
-            onValue('')
-          }}
-        >
-          <Icon name="close" size={12} />
-        </Button>
-      )}
+      {value && <ClearSearch field={field} onValue={onValue} />}
     </div>
   )
 }

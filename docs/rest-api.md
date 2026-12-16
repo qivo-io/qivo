@@ -1431,7 +1431,7 @@ API never branched on it.)
 
 Two of these fields say whether someone is personally eligible to be handed
 work, and both are worth reading before the `400` rather than after. `active`
-is `false` for a user who has been switched off (migration 0099), and
+is `false` for a user marked **Inactive** (migration 0099), and
 `org_role` is `"viewer"` for one who is read-only (0102): a viewer holds a
 seat and signs in, reads exactly the projects they were added to, and writes
 nothing — being assigned a task included. Either way they keep their history
@@ -1460,7 +1460,7 @@ who cannot see the task's project answers
 `user "<uuid>" has no access to this project`.
 
 Existing assignments survive a downgrade to Viewer access, an organization
-Viewer role or a switched-off account; updates that omit `assignee_id`
+Viewer role or an account marked **Inactive**. Updates that omit `assignee_id`
 preserve them.
 Resubmitting the current person or organization agent passes
 even when that user is no longer eligible, as in the app, unless the same

@@ -92,19 +92,21 @@ export function UserActions({
         <Button
           type="button"
           size="sm"
-          className="px-2"
-          disabled={busy !== ''}
+          className="px-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
+          disabled={busy !== '' && busy !== 'link'}
+          aria-disabled={busy === 'link' || undefined}
           title="One-time password reset link"
-          onClick={() =>
+          onClick={(event) => {
+            if (busy) return
+            const request = beginLink(event.currentTarget)
             run('link', async () => {
-              const request = beginLink()
               try {
                 request.show(await recoveryLink({ email, ...row }))
               } catch (e) {
                 if (request.isNewest()) throw e
               }
             })
-          }
+          }}
         >
           <StableLabel
             labels={['Recovery link', '…']}

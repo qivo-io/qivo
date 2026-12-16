@@ -346,7 +346,7 @@ export function ProjectDirectory({ actions }: { actions: Actions }) {
         </div>
         <div className="mobile-project-actions">
           <Button variant="ghost" onClick={() => actions.openSettings(`project:${row.id}`)}>
-            <Icon name="people" size={16} /> People & settings
+            <Icon name="cog" size={16} /> Project settings
           </Button>
           <RowMenu row={row} actions={actions} />
         </div>

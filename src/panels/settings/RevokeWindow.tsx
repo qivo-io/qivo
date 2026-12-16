@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '../../components/qivo'
 import { type ApiCredentialRow, KIND_ICON, KIND_LABEL } from '../../lib/apiAccess'
+import { useFocusAfterRender } from '../../lib/focusWhenGone'
 import { ModalShell } from '../Modals'
 
 export function RevokeWindow({
@@ -11,7 +12,6 @@ export function RevokeWindow({
   message,
   revoke,
   onClose,
-  onRevoked,
 }: {
   name: string
   kind: ApiCredentialRow['table']
@@ -19,23 +19,25 @@ export function RevokeWindow({
   credentialKey?: string
   message: string
   revoke: () => Promise<boolean>
-  onClose: () => void
-  onRevoked: () => void
+  onClose: (attempted: boolean) => void
 }) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
+  const focusAfterRender = useFocusAfterRender()
   const submit = async () => {
     if (busy) return
+    const focused = document.activeElement
     setBusy(true)
-    setError('')
+    setFailed(false)
     const ok = await revoke()
     setBusy(false)
     if (!ok) {
-      setError("That didn't go through. Try again.")
+      setFailed(true)
+      if (focused instanceof HTMLButtonElement) focusAfterRender(() => focused)
       return
     }
     window.showToast?.(`“${name}” revoked`)
-    onRevoked()
+    onClose(true)
   }
   return (
     <ModalShell
@@ -44,11 +46,15 @@ export function RevokeWindow({
       danger
       width={440}
       busy={busy}
-      onClose={onClose}
+      onClose={() => onClose(failed)}
       onSubmit={() => void submit()}
       canSubmit={!busy}
       submitLabel={busy ? 'Revoking…' : 'Revoke'}
-      footerLeft={error ? <span className="text-sm text-danger">{error}</span> : undefined}
+      footerLeft={
+        failed ? (
+          <span className="text-sm text-danger">That didn't go through. Try again.</span>
+        ) : null
+      }
     >
       <div data-api-access-revoke={credentialKey}>
         <p className="text-base leading-normal text-text-2">{message}</p>

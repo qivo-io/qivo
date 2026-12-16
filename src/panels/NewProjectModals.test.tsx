@@ -88,7 +88,7 @@ function fixture(myRole: Profile['org_role']): Snapshot {
   next.profiles.push(
     person('leo', 'Leo Martins', 'user'),
     person('nora', 'Nora Berg', 'admin'),
-    person('vic', 'Vic Viewer', 'viewer'),
+    person('vic', 'Vic Larsen', 'viewer'),
     { ...person('aisha-b', 'Aisha Rahman', 'guest', beacon), auth_user_id: 'test-account' },
     person('bea', 'Bea Lund', 'admin', beacon),
   )
@@ -531,14 +531,13 @@ describe("New project's Project access", () => {
     await click('[data-project-access-user-option="nora"]')
     expect(accessField()).toBe('Nora Berg')
     // an org Viewer is offered as Viewer only
-    await click('[data-project-access-user-option="vic"]')
+    const option = find<HTMLElement>('[data-project-access-user-option="vic"]')
+    expect(option.closest('label')?.textContent).toContain('Viewer')
+    await click(option)
     const vic = find<HTMLSelectElement>('[data-project-role="vic"]')
     expect(vic.value).toBe('viewer')
     expect(vic.disabled).toBe(true)
     expect([...vic.options].map((o) => o.value)).toEqual(['viewer'])
-    expect(find('[data-project-access-user-option="vic"]').closest('div')?.textContent).toContain(
-      'viewer',
-    )
     expect(accessField()).toBe('2 users')
   })
 

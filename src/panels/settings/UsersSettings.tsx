@@ -712,7 +712,7 @@ function PhoneRow({
 
 /** The line a page shows while a read of its invitation rows failed,
     with Try again, which reads them all afresh. Meanwhile the labels of
-    those seats say Qivo couldn't check them, never "invited". */
+    those seats say Qivo couldn't check them, never "Invited". */
 function InviteReadsFailed({ reads }: { reads: InviteReads }) {
   if (reads.failed.size === 0) return null
   return (

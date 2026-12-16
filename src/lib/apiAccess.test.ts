@@ -163,6 +163,17 @@ describe('the revoke window sentence', () => {
     )
   })
 
+  it('explains permanent revocation when the account is already inactive', () => {
+    expect(revokeSentence(row('Cursor', { state: 'inactive' }), 'me')).toBe(
+      "Daniel Berg's personal token will be revoked permanently. Daniel can create a new one after regaining access.",
+    )
+    expect(
+      revokeSentence(row('Calendar', { table: 'oauth_connections', state: 'inactive' }), 'me'),
+    ).toBe(
+      "Daniel Berg's connection to Calendar will be revoked permanently. Daniel can connect it again after regaining access.",
+    )
+  })
+
   it('says whose access stops and what they can do next, per kind', () => {
     expect(revokeSentence(row('Cursor'), 'me')).toBe(
       "Daniel Berg's personal token stops working right away. Daniel sees it as revoked by an admin and can create a new one.",

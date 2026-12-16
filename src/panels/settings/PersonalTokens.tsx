@@ -289,11 +289,10 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
           prefix={revoking.prefix}
           message={PERSONAL_TOKEN_REVOKE}
           revoke={() => P.revokeMcpToken(revoking.id)}
-          onClose={() => setRevoking(null)}
-          onRevoked={() => {
-            trackFocus(revoking.id)
+          onClose={(attempted) => {
+            if (attempted) trackFocus(revoking.id)
             setRevoking(null)
-            refresh()
+            if (attempted) refresh()
           }}
         />
       )}

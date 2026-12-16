@@ -1,5 +1,5 @@
 /* Users: cross-org account search and recovery actions. */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FilterSearch } from '@/components/FilterSearch'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -34,13 +34,15 @@ export function Users() {
   const [sort, setSort] = useState('organization')
   const [rows, setRows] = useState<UserRow[] | null>(null)
   const [error, setError] = useState('')
-  const links = useRecoveryLink()
+  const searchInput = useRef<HTMLInputElement>(null)
+  const links = useRecoveryLink(searchInput)
   const [tick, setTick] = useState(0)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
     setLoading(true)
+    setRows(null)
     setError('')
     const timer = setTimeout(
       () => {
@@ -110,6 +112,7 @@ export function Users() {
       />
       <AdminToolbar>
         <FilterSearch
+          ref={searchInput}
           value={search}
           onValue={setSearch}
           placeholder="Search name, email, or organization…"
@@ -158,7 +161,7 @@ export function Users() {
           <ErrorNote message={error} />
         </div>
       )}
-      {links.link && <LinkReveal recovery={links.link} onClose={links.close} />}
+      {links.link && <LinkReveal {...links.link} onClose={links.close} />}
       {loading ? (
         <Loading />
       ) : (
@@ -233,6 +236,7 @@ export function Users() {
                                   {ORG_ROLE_LABELS[seat.org_role]}
                                 </Badge>
                               )}
+                              {seat?.active === false && <Badge kind="muted">Inactive</Badge>}
                               {seat && !seat.has_login && <Badge kind="muted">no login</Badge>}
                               {!('profile_id' in user) && !user.email_verified && (
                                 <Badge kind="muted">unconfirmed address</Badge>

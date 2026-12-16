@@ -3,6 +3,7 @@
 import { useContext, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
+import { ORG_ROLE_LABELS } from '@/lib/orgRoles'
 import { CopyValue } from '../../components/CopyValue'
 import { LegalLinks } from '../../components/LegalLink'
 import { Avatar, Icon } from '../../components/qivo'
@@ -137,7 +138,7 @@ export function AccountPage({
                       className="[font-size:var(--fs-xs)] [color:var(--text-2)] [overflow:hidden] [text-overflow:ellipsis] [white-space:nowrap]"
                     >
                       {DEMO_MODE ? 'Private demo' : profile.email || 'no email address'}
-                      {profile.orgRole === 'admin' ? ', Admin' : ''}
+                      {profile.orgRole === 'admin' ? `, ${ORG_ROLE_LABELS.admin}` : ''}
                     </div>
                   </div>
                 </>

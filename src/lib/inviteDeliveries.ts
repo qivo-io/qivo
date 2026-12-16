@@ -150,12 +150,12 @@ export function inviteLabel(
         failed: true,
       }
     default:
-      return { text: 'invited', failed: false }
+      return { text: 'Invited', failed: false }
   }
 }
 
 /** What a pending seat says while the read of its invitation failed
-    (InviteLabel), never "invited", beside the page's Try again. */
+    (InviteLabel), never "Invited", beside the page's Try again. */
 export const INVITE_UNCHECKED = {
   text: "couldn't check invitation",
   detail: "Qivo couldn't check whether the invitation email went out. Use Try again on this page.",

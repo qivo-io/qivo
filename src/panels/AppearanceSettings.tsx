@@ -28,7 +28,7 @@ import { assertDemoFileSize, DEMO_FILE_MIB } from '../lib/demoMode'
 import { useUnsaved } from '../lib/leaveGuard'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { type AppearancePreferences, P } from '../store/planner'
-import { Toggle } from './settings/controls'
+import { SettingsSwitch } from './settings/controls'
 
 /* Image of the week gets the same thumbnail frame a custom upload gets
    (deviation #237), from the provider's preview (lib/appearanceContext.ts
@@ -339,21 +339,12 @@ export function AppearanceSettings() {
       <div
         data-appearance-hide-backlog={choice === 'roadmap_hide_backlog' ? state : undefined}
         data-appearance-hide-done={choice === 'roadmap_hide_done' ? state : undefined}
-        className="flex items-center justify-between gap-6"
       >
-        <div className="min-w-0">
-          <Label htmlFor={controlId} className="text-base text-text-1">
-            {label}
-          </Label>
-          <p id={`${controlId}-hint`} className="mt-1.5 text-sm leading-normal text-text-2">
-            {hint}
-          </p>
-        </div>
-        <Toggle
+        <SettingsSwitch
           id={controlId}
-          aria-label={label}
-          aria-describedby={`${controlId}-hint`}
-          on={on}
+          label={label}
+          hint={hint}
+          checked={on}
           disabled={stale || (busy && !saving)}
           saving={saving}
           onClick={() => void toggle(choice, !on)}
