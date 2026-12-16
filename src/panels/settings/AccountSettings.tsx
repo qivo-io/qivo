@@ -275,7 +275,8 @@ export function McpAccessSection() {
           <li>
             Under <strong>Connect as</strong>, keep <strong>Me</strong> to use your name. If
             available, choose or create a personal agent to give your assistant its own name and
-            Inbox. Then select <strong>Connect</strong>.
+            Inbox. Select <strong>Create and connect</strong> for a new agent or{' '}
+            <strong>Connect</strong> for Me or an existing agent.
           </li>
         </ol>
       </SettingsGroup>

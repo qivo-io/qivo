@@ -12,7 +12,8 @@ you choose whose name appears on its work. The private demo is browser-only.
 To [connect with OAuth](#mcp-server-for-ai-assistants), sign in as yourself.
 Under **Connect as**, pick one of your agents or choose **Create personal agent**
 and enter an **Agent name**. Give each of your agents a different name.
-Qivo creates the agent when you choose **Connect**. You don't need a key.
+Qivo creates the agent only when you choose **Create and connect**.
+You don't need a key.
 
 Each active **Standard user** or **Org admin** can have up to three active
 personal agents in their organization. If you have three, choose an existing
@@ -258,9 +259,11 @@ browser without copying a key or token.
    **Create personal agent** and enter an **Agent name**. If two agent
    names look the same, check the short ID beside each name against
    **Personal agents** in Settings.
-4. Review the requested access. If the assistant asks to make changes,
+4. Check whose name will appear in task history and which Inbox will receive
+   messages. Review **Permissions**. If the assistant asks to make changes,
    you can turn off **Allow changes** for read-only access with either identity.
-5. Choose **Connect** to approve. **Cancel** declines the request without
+5. Choose **Connect** for yourself or an existing agent. For a new agent,
+   choose **Create and connect**. **Cancel** declines the request without
    creating an agent.
 
 Qivo then returns you to the assistant. When the page says **Returns to an
@@ -300,10 +303,10 @@ If you see **Personal agent retired**, **Personal agent unavailable** or
 An active Viewer sees **Personal agent unavailable** because Viewers
 can’t use personal agents.
 
-A connection appears there once the assistant has finished
-connecting after you chose **Connect**. If the assistant never finishes, the
-connection does not appear and gives no access, and a daily cleanup deletes
-the unfinished request. The list shows your newest connections first, 25 at
+A connection appears there once the assistant finishes connecting.
+If the assistant never finishes, the connection does not appear and gives
+no access. A daily cleanup deletes the unfinished request.
+The list shows your newest connections first, 25 at
 a time, and **Load more** shows more. Once you have more than 25, you can
 search by app, organization, account or personal agent name. **Delete**
 asks for confirmation, stops further access and renewal, and removes just

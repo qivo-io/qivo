@@ -40,7 +40,7 @@ address invited to Qivo and complete Qivo's email confirmation when prompted.
 
 Connecting an AI assistant has a separate approval in Qivo. After Microsoft
 sign-in works, continue the assistant's connection flow and review its Qivo
-organization and access before choosing **Connect**. See
+organization and access before approving the connection. See
 [connecting an assistant](./automation-ai-the-rest-api-and-the-mcp-server.md#mcp-server-for-ai-assistants)
 or the [agent authentication guide](https://qivo.io/auth.md).
 

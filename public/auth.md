@@ -45,10 +45,10 @@ need a connection acting as that person or their personal token.
 3. Under **Connect as**, keep **Me** (the default) for your name and Inbox.
    For a separate name and Inbox, choose one of your personal agents or
    choose **Create personal agent** and enter an **Agent name**.
-4. Review the requested access. **Allow changes** starts on when the app
+4. Review **Permissions**. **Allow changes** starts on when the app
    requests write access. Turn it off for read-only access with either identity.
-5. Choose **Connect** to approve. If you entered a new agent name, Qivo
-   creates the agent now. **Cancel** creates nothing. You don't need a key.
+5. Choose **Connect** for yourself or an existing agent. For a new agent,
+   choose **Create and connect**. **Cancel** creates nothing. You don't need a key.
 
 Each active Standard user or Org admin can have up to three active personal
 agents in their organization. If you have three, choose one of them or

@@ -643,7 +643,7 @@ tokens continue to act as the person.
   **Connect as**, the person can keep **Me** (the default), select an active
   personal agent they own in the displayed organization, or choose
   **Create personal agent** and enter an **Agent name**. Qivo creates the
-  agent only on **Connect**. Cancelling leaves the slot free. If the
+  agent only on **Create and connect**. Cancelling leaves the slot free. If the
   selected agent is unavailable or has been renamed since the page opened,
   approval fails without switching to the person. Reload the page to
   review the current choices. The approval applies only to the saved
@@ -1046,8 +1046,9 @@ its browser authorization flow. Sign in as yourself and check the app and
 organization. Under **Connect as**, keep **Me**, choose your personal agent,
 or choose **Create personal agent** and enter an **Agent name**.
 **Allow changes** starts checked for a write request. Turn it off if the
-assistant should only read. Choose **Connect** to approve. Every
-connection includes automatic renewal.
+assistant should only read. Choose **Connect** for yourself or an existing
+agent, or **Create and connect** for a new agent. Every connection includes
+automatic renewal.
 The client handles code exchange and credential storage; users do not paste
 secrets. The app name is
 client-supplied, so users should approve only a flow they initiated.

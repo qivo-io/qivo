@@ -20,7 +20,6 @@ const request = vi.hoisted(() => ({
   canCreatePersonalAgent: false,
   organizationReadOnly: false,
 }))
-// a request for both scopes, so the page shows the Allow changes checkbox
 vi.mock('../store/planner', () => ({
   P: {
     getOAuthConnectionContext: async () => ({
@@ -34,7 +33,7 @@ vi.mock('../store/planner', () => ({
       personalAgents: request.personalAgents,
       canCreatePersonalAgent: request.canCreatePersonalAgent,
       organizationReadOnly: request.organizationReadOnly,
-      scopes: ['qivo:read', 'qivo:write'],
+      scopes: ['qivo:read', 'qivo:write', 'offline_access'],
     }),
   },
 }))
@@ -96,7 +95,7 @@ describe('the connect page when the person uses another account', () => {
     const controls = [
       pressed,
       button('Cancel'),
-      button('Connect'),
+      button('Create and connect'),
       checkbox,
       input('Me (Ada)'),
       input('Planner (personal agent)'),
@@ -185,6 +184,10 @@ async function nameAgent(name: string) {
   })
 }
 
+function description(control: HTMLElement) {
+  return document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent
+}
+
 function approval() {
   const submission = consent.mock.lastCall?.[0]
   expect(submission.accept).toBe(true)
@@ -193,6 +196,34 @@ function approval() {
 }
 
 describe('choosing who the app connects as', () => {
+  it('updates the name and Inbox as you type and switch to an existing agent', async () => {
+    request.personalAgents = [{ id: 'planner', name: 'Planner' }]
+    request.canCreatePersonalAgent = true
+    consent.mockResolvedValueOnce(decided(WEB_CALLBACK, 'code'))
+    await render(vi.fn())
+    expect(description(input('Me (Ada)'))).toBe(
+      'Your name will appear in task history. Messages go to your Inbox.',
+    )
+    await act(async () => input('Create personal agent').click())
+    expect(description(input('Agent name'))).toBe('Enter a name for your personal agent.')
+    await nameAgent('  Release   writer  ')
+    expect(description(input('Agent name'))).toBe(
+      'Release writer will appear in task history and use its own Inbox.',
+    )
+    await act(async () => input('Planner (personal agent)').click())
+    expect(description(input('Planner (personal agent)'))).toBe(
+      'Planner will appear in task history and use its own Inbox.',
+    )
+    await act(async () => button('Connect').click())
+    expect(approval()).toEqual({
+      kind: 'agent',
+      agentId: 'planner',
+      name: 'Planner',
+      profileId: 'ada',
+      orgId: 'acme',
+    })
+  })
+
   it('approves as the signed-in person by default even when an agent matches the app name', async () => {
     request.personalAgents = [{ id: 'matching', name: 'Example App' }]
     request.canCreatePersonalAgent = true
@@ -217,7 +248,9 @@ describe('choosing who the app connects as', () => {
     expect(container.textContent).not.toContain('This organization is read-only')
     expect(container.textContent).not.toContain('Create personal agent')
     await act(async () => input('Planner (personal agent)').click())
+    expect(description(checkbox)).toBe('Make changes allowed by your Qivo permissions.')
     await act(async () => checkbox.click())
+    expect(description(checkbox)).toBe('This connection will be read-only.')
     await act(async () => button('Connect').click())
     expect(approval()).toEqual({
       kind: 'agent',
@@ -226,7 +259,7 @@ describe('choosing who the app connects as', () => {
       profileId: 'ada',
       orgId: 'acme',
     })
-    expect(consent.mock.lastCall?.[0].scope).toBe('qivo:read')
+    expect(consent.mock.lastCall?.[0].scope).toBe('qivo:read offline_access')
     expect(container.textContent).toContain('Planner (personal agent)')
     expect(container.textContent).not.toContain('Reviewer')
   })
@@ -243,7 +276,11 @@ describe('choosing who the app connects as', () => {
     await render(vi.fn())
     expect(input('Scout (5128ba71) (personal agent)').checked).toBe(false)
     expect(input('Scout (607dd08d) (personal agent)').checked).toBe(false)
-    await act(async () => input('Scout\u2060 (607dd08d-27f3) (personal agent)').click())
+    const choice = input('Scout\u2060 (607dd08d-27f3) (personal agent)')
+    await act(async () => choice.click())
+    expect(description(choice)).toBe(
+      `${scout.name} will appear in task history and use its own Inbox.`,
+    )
     await act(async () => button('Connect').click())
     expect(approval()).toEqual({
       kind: 'agent',
@@ -263,17 +300,32 @@ describe('choosing who the app connects as', () => {
     consent.mockResolvedValueOnce(decided(APP_CALLBACK, 'error=access_denied'))
     await render(vi.fn())
     await act(async () => input('Create personal agent').click())
-    expect(button('Connect').disabled).toBe(true)
+    expect(button('Create and connect').disabled).toBe(true)
     await nameAgent('A'.repeat(81))
-    expect(button('Connect').disabled).toBe(true)
+    expect(button('Create and connect').disabled).toBe(true)
     await nameAgent('Review assistant')
-    expect(button('Connect').disabled).toBe(false)
+    expect(button('Create and connect').disabled).toBe(false)
     expect(consent).not.toHaveBeenCalled()
     await act(async () => button('Cancel').click())
     expect(consent).toHaveBeenCalledOnce()
     expect(consent.mock.lastCall?.[0].accept).toBe(false)
     expect(consent.mock.lastCall?.[0].fetchOptions?.headers?.['X-Qivo-Connection']).toBeUndefined()
     expect(container.textContent).toContain('Connection request declined.')
+  })
+
+  it('shows Cancelling on Cancel while returning to the web app from agent creation', async () => {
+    request.personalAgents = []
+    request.canCreatePersonalAgent = true
+    consent.mockResolvedValueOnce(decided(WEB_CALLBACK, 'error=access_denied'))
+    await render(vi.fn())
+    await act(async () => input('Create personal agent').click())
+    await nameAgent('Review assistant')
+    await act(async () => button('Cancel').click())
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Returning to Example App…',
+    )
+    expect(button('Cancelling…').disabled).toBe(true)
+    expect(button('Create and connect').disabled).toBe(true)
   })
 
   it('keeps a refused agent name editable and approves only the corrected name on retry', async () => {
@@ -287,14 +339,14 @@ describe('choosing who the app connects as', () => {
     await render(vi.fn())
     await act(async () => input('Create personal agent').click())
     await nameAgent('Atlas')
-    await act(async () => button('Connect').click())
+    await act(async () => button('Create and connect').click())
     expect(approval()).toEqual({ kind: 'create', name: 'Atlas', profileId: 'ada', orgId: 'acme' })
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(message)
     expect(document.activeElement).toBe(container.querySelector('[role="alert"]'))
     expect(input('Agent name').value).toBe('Atlas')
     await nameAgent('  Atlas   Writer  ')
     expect(container.querySelector('[role="alert"]')).toBeNull()
-    await act(async () => button('Connect').click())
+    await act(async () => button('Create and connect').click())
     expect(approval()).toEqual({
       kind: 'create',
       name: 'Atlas Writer',
@@ -362,6 +414,7 @@ describe('the connect page after a decision that opens an app on this device', (
           ? [
               'Read tasks, projects and planning you can access.',
               'Make changes allowed by your Qivo permissions.',
+              'Renew access automatically.',
             ]
           : [],
       )
