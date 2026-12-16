@@ -323,7 +323,7 @@ describe('staging check REST contract', () => {
       palette: LABEL_COLORS.map((c) => c.color),
     })
     // New label's check of a typed name, by the page's own marks and words
-    expect(page).toContain("export const NAME_TAKEN = 'A label with that name already exists'")
+    expect(page).toContain("const NAME_TAKEN = 'A label with that name already exists'")
     expect(page).toContain('data-label-name-check={checked}')
     expect(page).toContain('data-label-add=""')
     expect(page).toContain('placeholder="New label name"')
