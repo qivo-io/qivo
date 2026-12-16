@@ -15,8 +15,8 @@ Use the operating guide to choose between MCP, REST and the browser. Authenticat
 ## Start here
 
 - [Qivo operating skill](https://qivo.io/skill.md): Find, create, assign, update, move, link and label tasks. Attach files, read task history, check workload, follow tasks and work through the inbox. Manage projects, access, milestones and teams. Includes advice on choosing an interface and verifying changes, plus defaults and examples for presenting tasks in chat.
-- [Authentication and connection](https://qivo.io/auth.md) covers OAuth, personal tokens and both kinds of agent keys.
-- [Personal agents](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents) explains setup, delegation, mentions and retirement.
+- [Authentication and connection](https://qivo.io/auth.md): OAuth, personal tokens and both kinds of agent keys.
+- [Personal agents](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents): Setup, delegation, mentions and retirement.
 - [Microsoft sign-in and administrator approval](https://qivo.io/docs/microsoft-sign-in-and-administrator-approval/): Help Microsoft 365 and Entra organizations approve Qivo using its admin consent link when sign-in says "Need admin approval". Microsoft approval is separate from Qivo membership, project access and assistant connection approval.
 - [Qivo in one minute](https://qivo.io/docs/qivo-in-one-minute/): Understand the product and its main views.
 - [How work is organized](https://qivo.io/docs/how-work-is-organized/): Organizations, teams, projects, sub-projects, tasks and groups.
@@ -32,7 +32,7 @@ Use the operating guide to choose between MCP, REST and the browser. Authenticat
 
 - [The Board](https://qivo.io/docs/the-board/): Task status, filtering and project layouts.
 - [The Roadmap](https://qivo.io/docs/the-roadmap/): Schedule work, inspect dependencies and manage milestones.
-- [Planning against real capacity](https://qivo.io/docs/planning-against-real-capacity/) covers people's work across projects and organization agents with no weekly capacity limit.
+- [Planning against real capacity](https://qivo.io/docs/planning-against-real-capacity/): People's work across projects and organization agents with no weekly capacity limit.
 - [Projected delay](https://qivo.io/docs/will-it-be-ready-in-time-the-delay-status/): Interpret whether work is expected to finish within its planned window.
 
 ## Optional

@@ -77,6 +77,7 @@ import {
   projectLevelsForProfiles,
   readOnlyRefusal,
 } from './access'
+import { actorNames } from './actors'
 import {
   ARCHIVED_SCOPE,
   type ArchiveCursor,
@@ -996,26 +997,7 @@ export async function listCommentsCore(
 
 /** Task history and comments retain attribution after an agent retires. */
 export function machineActors(ctx: QueryCtx, me: Caller) {
-  const profiles = new Map<string, Promise<Doc<'profiles'> | null>>()
-  const profile = (id: string) => {
-    let found = profiles.get(id)
-    if (found === undefined) {
-      found = byId(ctx, 'profiles', id).then((row) => (row?.org_id === me.org_id ? row : null))
-      profiles.set(id, found)
-    }
-    return found
-  }
-  return async (id: string | undefined) => {
-    const actor = id === undefined ? null : await profile(id)
-    const owner =
-      actor?.kind === 'agent' && actor.personal_owner_id !== undefined
-        ? await profile(actor.personal_owner_id)
-        : null
-    return {
-      name: actor?.name ?? null,
-      owner: owner?.kind === 'person' ? owner : null,
-    }
-  }
+  return actorNames(me.org_id, (id) => byId(ctx, 'profiles', id))
 }
 
 /* ------------------------------------------------------------- projections

@@ -82,6 +82,7 @@ import type * as labels from "../labels.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_activeTaskPage from "../lib/activeTaskPage.js";
 import type * as lib_activityVisibility from "../lib/activityVisibility.js";
+import type * as lib_actors from "../lib/actors.js";
 import type * as lib_archiveCursorSeal from "../lib/archiveCursorSeal.js";
 import type * as lib_archivedTasks from "../lib/archivedTasks.js";
 import type * as lib_arrayLimit from "../lib/arrayLimit.js";
@@ -383,6 +384,7 @@ declare const fullApi: ApiFromModules<{
   "lib/access": typeof lib_access;
   "lib/activeTaskPage": typeof lib_activeTaskPage;
   "lib/activityVisibility": typeof lib_activityVisibility;
+  "lib/actors": typeof lib_actors;
   "lib/archiveCursorSeal": typeof lib_archiveCursorSeal;
   "lib/archivedTasks": typeof lib_archivedTasks;
   "lib/arrayLimit": typeof lib_arrayLimit;

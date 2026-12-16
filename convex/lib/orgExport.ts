@@ -65,7 +65,7 @@ export function archiveRow(row: OrgExportRow): OrgExportRow {
 export const COMMON_EXCLUSIONS = [
   'Private inbox messages (messages)',
   'Which tasks each person follows (task_subscriptions)',
-  'Private assignments to personal agents on live and deleted tasks',
+  'Personal agent IDs in the assignee and reviewer fields of live and deleted tasks',
   'Personal preferences, project favorites and notification delivery (user_prefs, project_favorites, account_notifications, notification_sessions, notification_deliveries)',
   'Personal appearance and backgrounds (account_appearance, custom_backgrounds, background_uploads)',
   'Personal MCP tokens (mcp_tokens)',
@@ -254,7 +254,8 @@ detail names. Some events from before October 2026 lack it.
 
 Tasks name the person responsible for any work they delegated to a personal
 agent. A personal agent's profile names that person in personal_owner_id.
-Comments and activity keep the agent that performed the action.
+Comments and activity keep the agent that performed the action. Activity can
+also name the agent that took an assignment or review.
 
 Dates ending in _at, and activity ts values, are ISO-8601 UTC timestamps. Week/date
 fields are YYYY-MM-DD strings. Optional fields can be absent. Internal Convex

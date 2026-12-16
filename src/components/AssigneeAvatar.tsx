@@ -219,10 +219,11 @@ export function OwnerPickList({
 
   const matches = allWordsMatcher(nameKey(typed))
   const showNone = typed === '' || matches(nameKey(none))
+  const holderText = agent && holderLabel ? `${holderLabel} ${myName}` : holderLabel
   const showHolder =
     holder !== null &&
     !batchHolder?.personal_owner_id &&
-    (typed === '' || (holderLabel !== null && matches(nameKey(holderLabel))))
+    (typed === '' || (holderText !== null && matches(nameKey(holderText))))
   const stale = !answered
   const people = list.rows.filter((row) => !showHolder || row.id !== holder)
   const showMe = (showHolder && holder === me) || people.some((row) => row.id === me)
@@ -313,6 +314,9 @@ export function OwnerPickList({
       })
     })
   }
+  const nestedHolder = !!agent && showMe
+  const options: (OwnerChoice | null)[] = [...people]
+  if (showHolder) options.splice(nestedHolder ? 1 : 0, 0, null)
   const rowClass = 'gap-2 py-2'
   return (
     <Command
@@ -373,46 +377,55 @@ export function OwnerPickList({
             )}
           </CommandItem>
         )}
-        {showHolder && holder && (
-          <CommandItem
-            value={holder}
-            data-owner-holder=""
-            disabled={closes || ineligible}
-            title={off}
-            onSelect={() => pick(holder)}
-            // the chosen person reads like a chosen dropdown row (deviation #326)
-            className={cn(rowClass, 'font-semibold')}
-          >
-            {holderLabel === null && holderName?.state === 'gone' ? (
-              <Avatar id={null} size={28} />
-            ) : (
-              <Avatar id={holder} size={28} />
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="block truncate">
-                {holderLabel ??
-                  (holderName?.state === 'failed'
-                    ? "Couldn't load this person"
-                    : holderName?.state === 'gone'
-                      ? none
-                      : 'Loading…')}
-                {holder === me && <span className="font-normal text-text-2"> (you)</span>}
-              </span>
-              {agent && myName && (
-                <span className="block truncate text-xs font-normal text-text-2">for {myName}</span>
-              )}
-              {ineligible && (
-                <span data-owner-ineligible="" className="block text-sm font-normal text-text-2">
-                  {shown === 'reviewer'
-                    ? 'Can no longer review this task'
-                    : 'Can no longer take this task'}
+        {options.map((person) => {
+          if (!person) {
+            if (!holder) return null
+            return (
+              <CommandItem
+                key={holder}
+                value={holder}
+                data-agent-child={nestedHolder ? '' : undefined}
+                data-owner-holder=""
+                disabled={closes || ineligible}
+                title={off}
+                onSelect={() => pick(holder)}
+                className={cn(rowClass, 'font-semibold')}
+              >
+                {holderLabel === null && holderName?.state === 'gone' ? (
+                  <Avatar id={null} size={28} />
+                ) : (
+                  <Avatar id={holder} size={28} />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">
+                    {holderLabel ??
+                      (holderName?.state === 'failed'
+                        ? "Couldn't load this person"
+                        : holderName?.state === 'gone'
+                          ? none
+                          : 'Loading…')}
+                    {holder === me && <span className="font-normal text-text-2"> (you)</span>}
+                  </span>
+                  {agent && !nestedHolder && myName && (
+                    <span className="block truncate text-xs font-normal text-text-2">
+                      for {myName}
+                    </span>
+                  )}
+                  {ineligible && (
+                    <span
+                      data-owner-ineligible=""
+                      className="block text-sm font-normal text-text-2"
+                    >
+                      {shown === 'reviewer'
+                        ? 'Can no longer review this task'
+                        : 'Can no longer take this task'}
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-            <Icon name="check" size={16} strokeWidth={2} color="var(--muted-foreground)" />
-          </CommandItem>
-        )}
-        {people.map((person) => {
+                <Icon name="check" size={16} strokeWidth={2} color="var(--muted-foreground)" />
+              </CommandItem>
+            )
+          }
           const current = person.id === holder
           const personal = person.personal_owner_id === me
           const description = personal

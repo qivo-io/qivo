@@ -92,7 +92,8 @@ have not joined:
 
 - Projects and tasks, including archived work, comments and activity.
   When work is delegated to a personal agent, the task row names only the
-  person responsible for that role. Activity still records the agent's actions.
+  person responsible for that role. Activity can name both the agent who
+  did the work and the agent chosen for an assignment or review.
 - People and roles, including inactive people, organization agents, personal
   agents with their names and owners, and unclaimed seats.
 - Teams, access grants, labels, task relationships, milestones, organization

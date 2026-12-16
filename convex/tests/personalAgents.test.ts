@@ -2,7 +2,24 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import { AVATAR_COLORS } from '../lib/avatarColors'
 import { byId } from '../lib/db'
-import { as, expectRefusal, NOW, newT, uuid, withOrg } from './helpers.setup'
+import { LIMITS } from '../lib/limits'
+import { REMOVAL_BUDGET } from '../model/cascade'
+import {
+  activityFor,
+  as,
+  expectRefusal,
+  NOW,
+  newT,
+  plantIssue,
+  plantSeat,
+  plantSubscription,
+  uuid,
+  withOrg,
+} from './helpers.setup'
+import { deleteTask, itemFor, liveTask, runSteps } from './trash.setup'
+
+const removalRows = REMOVAL_BUDGET.rows
+const followerLimit = LIMITS.followers.max
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -12,6 +29,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  REMOVAL_BUDGET.rows = removalRows
+  Object.assign(LIMITS.followers, { max: followerLimit })
   vi.useRealTimers()
   vi.unstubAllEnvs()
 })
@@ -117,6 +136,114 @@ it('gives only one concurrent create the third slot and never reuses a retired i
     await ctx.db.patch(stored._id, { revoked_at: undefined })
   })
   expect(await lookup(credential.key_hash)).toMatchObject({ ok: false, why: 'inactive' })
+})
+
+it('frees live and archived follower slots in batches without dropping other followers', async () => {
+  REMOVAL_BUDGET.rows = 1
+  Object.assign(LIMITS.followers, { max: 2 })
+  const { t, f, org_id, owner, create } = await fixture()
+  const agent_id = await create('Release notes')
+  const project = { org_id, project_id: f.sub.id }
+  const task = await plantIssue(t, project)
+  const archived = await plantIssue(t, { ...project, status: 'done', archived_at: NOW })
+  await t.mutation(internal.machine.discussion.mcpSetFollowing, {
+    callerId: agent_id,
+    access: 'write',
+    ref: task.id,
+    following: true,
+  })
+  await plantSubscription(t, { issue_id: task.id, profile_id: f.viewer.id })
+  await t.run((ctx) =>
+    ctx.db.insert('issue_subscriptions', {
+      issue_id: archived.id,
+      profile_id: agent_id,
+      created_at: NOW,
+      task_archived: true,
+    }),
+  )
+  const follow = () => owner.mutation(api.issues.subscribe, { org_id, issue_id: task.id })
+  await expectRefusal(follow(), 'rule')
+  await owner.mutation(api.personalAgents.retire, { org_id, agent_id })
+  await runSteps(t)
+  await follow()
+  expect(await t.run((ctx) => ctx.db.query('issue_subscriptions').collect())).toMatchObject([
+    { issue_id: task.id, profile_id: f.viewer.id },
+    { issue_id: task.id, profile_id: f.user.id },
+  ])
+})
+
+it('leaves a new profile’s follows alone when it reuses an id during retirement cleanup', async () => {
+  REMOVAL_BUDGET.rows = 1
+  const { t, f, org_id, owner, create } = await fixture()
+  const agent_id = await create('Editor')
+  const project = { org_id, project_id: f.sub.id }
+  for (const task of [await plantIssue(t, project), await plantIssue(t, project)]) {
+    await plantSubscription(t, { issue_id: task.id, profile_id: agent_id })
+  }
+  await owner.mutation(api.personalAgents.retire, { org_id, agent_id })
+  await t.run(async (ctx) => {
+    const retired = await byId(ctx, 'profiles', agent_id)
+    if (!retired) throw new Error('Missing retired agent')
+    const remaining = await ctx.db.query('issue_subscriptions').collect()
+    expect(remaining).toHaveLength(1)
+    await ctx.db.delete(remaining[0]._id)
+    await ctx.db.delete(retired._id)
+  })
+  const replacement = await plantSeat(t, { org_id, id: agent_id, name: 'Rita' })
+  const task = await plantIssue(t, project)
+  await plantSubscription(t, { issue_id: task.id, profile_id: replacement.id })
+  await runSteps(t)
+  expect(await t.run((ctx) => ctx.db.query('issue_subscriptions').collect())).toMatchObject([
+    { issue_id: task.id, profile_id: replacement.id },
+  ])
+})
+
+it('restores a retired agent’s authorship without restoring its follow', async () => {
+  const { t, f, org_id, owner, create } = await fixture()
+  const agent_id = await create('Editor')
+  const reviewer = await create('Reviewer')
+  const task = await plantIssue(t, { org_id, project_id: f.sub.id, created_by: agent_id })
+  const note = await t.mutation(internal.machine.rest.addComment, {
+    callerId: agent_id,
+    access: 'write',
+    ref: task.id,
+    body: JSON.stringify({ body: 'Ready to review' }),
+  })
+  await plantSubscription(t, { issue_id: task.id, profile_id: reviewer })
+  await deleteTask(t, f, task.id)
+  await runSteps(t)
+  const item = await itemFor(t, task.id)
+  await owner.mutation(api.personalAgents.retire, { org_id, agent_id })
+  await owner.mutation(api.deletedItems.restore, { org_id, ids: [item.id] })
+  await runSteps(t)
+  expect((await liveTask(t, task.id))?.created_by).toBe(agent_id)
+  expect(await t.run((ctx) => byId(ctx, 'comments', note.id))).toMatchObject({ author: agent_id })
+  expect(await t.run((ctx) => ctx.db.query('issue_subscriptions').collect())).toMatchObject([
+    { issue_id: task.id, profile_id: reviewer },
+  ])
+})
+
+it('records only real name changes and summarizes newly revoked keys once on retirement', async () => {
+  const { t, f, org_id, owner, create, key } = await fixture()
+  const agent_id = await create('  Copy editor ')
+  const rename = (name: string) =>
+    owner.mutation(api.personalAgents.rename, { org_id, agent_id, name })
+  await rename(' Proofreader ')
+  await rename('Proofreader')
+  const target = { actor_id: f.user.id, target_type: 'user', target_id: agent_id }
+  expect(await activityFor(t, org_id)).toMatchObject([
+    { ...target, verb: 'added', label: 'Copy editor', detail: 'as a personal agent' },
+    { ...target, verb: 'renamed', label: 'Proofreader', detail: 'from “Copy editor”' },
+  ])
+  const { id } = await owner.mutation(api.personalAgents.createKey, key(agent_id))
+  await owner.mutation(api.personalAgents.revokeKey, { org_id, agent_id, id })
+  await owner.mutation(api.personalAgents.createKey, key(agent_id))
+  await owner.mutation(api.personalAgents.createKey, key(agent_id))
+  const before = await activityFor(t, org_id)
+  await owner.mutation(api.personalAgents.retire, { org_id, agent_id })
+  expect((await activityFor(t, org_id)).slice(before.length)).toMatchObject([
+    { ...target, verb: 'retired', label: 'Proofreader', detail: 'and revoked 2 keys' },
+  ])
 })
 
 it('lets admins inspect and revoke a personal key without granting them control of the agent', async () => {

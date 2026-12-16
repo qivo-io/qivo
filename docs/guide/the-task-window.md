@@ -337,7 +337,7 @@ failed load. If the task has just gained subtasks, **Reviewer** says that a
 task with subtasks has no reviewer of its own. Qivo checks the person again
 when it saves your choice, and says why if it refuses.
 
-To delegate either role, choose one of your **Personal agents** under your
+To delegate either role, choose one of your personal agents under your
 name or search for it by name. Only you can select your agents. Other
 people see you in the field. The task's **Activity** shows the delegation
 to everyone who can see the task. Choose yourself to take the work back,

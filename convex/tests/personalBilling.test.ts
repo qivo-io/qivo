@@ -287,12 +287,12 @@ it('counts monthly activity by seat even when a personal agent wrote the changes
     billable: 5,
     agents: 1,
     active_people: 2,
-    changes: 4,
+    changes: 6,
   })
   const { people } = await admin.action(api.usage.orgPeople, { org_id, month })
   expect(people.map((p) => [p.profile_id, p.changes]).sort()).toEqual(
     [
-      [f.user.id, 3],
+      [f.user.id, 5],
       [f.agent.id, 1],
     ].sort(),
   )

@@ -14,7 +14,12 @@ import { type AccessLevel, type CredentialAccess, LEVEL_RANK, type OrgRole } fro
 import { badRequest, forbidden, notFound, type Refusal } from './functions'
 import { MIB } from './limits'
 import { namedCeiling, readGuard } from './namedPages'
-import { activeAgent, isPersonalAgentOwner, personalOwner } from './personalAgents'
+import {
+  activeAgent,
+  isPersonalAgentOwner,
+  personalOwner,
+  personalOwnerIncludingInactive,
+} from './personalAgents'
 import type { EventOwner } from './taskEvents'
 import { inWorkingSet } from './workingSet'
 
@@ -2271,19 +2276,29 @@ export async function findAuthUser(ctx: QueryCtx, authUserId: string): Promise<L
   return await ctx.runQuery(components.betterAuth.lookups.userBan, { userId: authUserId })
 }
 
+export async function personalOwnerAccess(
+  ctx: QueryCtx,
+  profile: Doc<'profiles'>,
+  now: number,
+  key?: Doc<'agent_keys'>,
+): Promise<'allowed' | 'deactivated' | 'denied'> {
+  if (key && key.personal_owner_id !== profile.personal_owner_id) return 'denied'
+  if (profile.personal_owner_id === undefined) return 'allowed'
+  if (key && key.org_id !== profile.org_id) return 'denied'
+  const owner = await personalOwnerIncludingInactive(ctx, profile)
+  if (!owner?.auth_user_id) return 'denied'
+  const login = await findAuthUser(ctx, owner.auth_user_id)
+  if (login === null || loginBanned(login, now)) return 'denied'
+  return profile.active && owner.active ? 'allowed' : 'deactivated'
+}
+
 export async function personalOwnerAllowsAccess(
   ctx: QueryCtx,
   profile: Doc<'profiles'>,
   now: number,
   key?: Doc<'agent_keys'>,
 ): Promise<boolean> {
-  if (key && key.personal_owner_id !== profile.personal_owner_id) return false
-  if (profile.personal_owner_id === undefined) return true
-  if (key && key.org_id !== profile.org_id) return false
-  const owner = await personalOwner(ctx, profile)
-  if (!owner?.auth_user_id) return false
-  const login = await findAuthUser(ctx, owner.auth_user_id)
-  return login !== null && !loginBanned(login, now)
+  return (await personalOwnerAccess(ctx, profile, now, key)) === 'allowed'
 }
 
 /**

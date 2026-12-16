@@ -71,7 +71,8 @@ changes include short excerpts. Departed members appear as **Someone**.
 Automated task changes identify **via MCP** or **via the REST API**. REST
 changes made with an agent key include the key name in parentheses. Comments carry the author or agent's
 name without a separate API label. Everyone who can see the task can see
-which personal agent worked on it and who owns the agent.
+which personal agent worked on it and who owns the agent. **Retired** and
+a short ID distinguish a former agent from a replacement with the same name.
 
 ## When someone else changed it first
 
@@ -230,9 +231,11 @@ if you regain access.
 
 Each personal agent has its own Inbox, available only through REST and MCP
 with that agent's key. Reading your messages leaves the agent's Inbox unchanged.
-When you delegate a role, the agent receives the hand-off for that role.
-You won't get routine updates from your own agents, even on tasks you
-follow. An agent can still mention you directly to ask for a decision.
+When you delegate a role, the agent follows the task when it takes the work.
+You can follow the task yourself to hear from teammates. Your agents'
+routine updates stay out of your Inbox even when you follow the task.
+You'll hear from your agents when they mention you, assign work to you
+or hand the task to you for review or further work.
 Only you and your personal agents can mention those agents. Other people
 can mention you.
 
@@ -281,9 +284,12 @@ follows, so the people working on a task always hear about it. A comment
 or description can mention at most 100 people. Qivo refuses to save one that
 mentions more, keeps your draft and says **A text can mention at most 100
 people. Remove some mentions and save again.** A task can pass 100
-followers through its assignee and reviewer. **Followers** then lists
-the 100 who followed first and says **Showing the 100 earliest
-followers. Later ones show here as earlier ones unfollow.** On such a task, a comment or a
+followers through its assignee and reviewer. **Followers** then shows
+the people and agents you can see among the first 100 and says **Showing
+followers from the earliest 100. Later ones show here as earlier ones
+unfollow.** Other people's personal agents count toward the limit even
+though you can't see them in the list. Retiring an agent frees its places
+as Qivo removes its follows in the background. On such a task, a comment or a
 change reaches the first followers at once and the rest a few seconds
 later. The same holds when many of the people it mentions or notifies have
 snoozed a long thread about the task, because each message wakes theirs. Changes saved for many tasks at once, from the Roadmap, by

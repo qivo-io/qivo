@@ -47,7 +47,7 @@
 
 import type { Doc, Id, TableNames } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
-import { findAuthUser, loginBanned, tokenExpired } from '../lib/access'
+import { findAuthUser, loginBanned, personalOwnerAccess, tokenExpired } from '../lib/access'
 import { markHomeProfileRemoved } from '../lib/billableUsers'
 import { orgRemovalFor } from '../lib/billingAccess'
 import { byId } from '../lib/db'
@@ -198,6 +198,17 @@ const profilesWithRows = async (ctx: MutationCtx, orgId: string, budget: Removal
   const removed = (kind: RemovedAccessKind, key: string) =>
     recordRemoved(ctx, orgId, budget, kind, key)
   const now = Date.now()
+  const recordKey = async (key: Doc<'agent_keys'>, profile: Doc<'profiles'>) => {
+    if (key.revoked_at !== undefined) return
+    const agent =
+      key.profile_id === profile.id ? profile : await byId(ctx, 'profiles', key.profile_id)
+    if (
+      agent?.kind === 'agent' &&
+      agent.org_id === orgId &&
+      (await personalOwnerAccess(ctx, agent, now, key)) !== 'denied'
+    )
+      await removed('agent_keys', key.key_hash)
+  }
   // read once, for the first upload ticket that holds a file
   let restore: RestoreState | undefined
   return await parents(
@@ -275,14 +286,17 @@ const profilesWithRows = async (ctx: MutationCtx, orgId: string, budget: Removal
           drain(
             ctx,
             budget,
-            ctx.db
-              .query('agent_keys')
-              .withIndex('by_profile', (q) => q.eq('profile_id', profile.id)),
-            {
-              before: async (key) => {
-                if (key.revoked_at === undefined) await removed('agent_keys', key.key_hash)
-              },
-            },
+            // A personal key must go before either profile, while the
+            // owner's role and login can still decide its refusal.
+            profile.kind === 'person'
+              ? ctx.db
+                  .query('agent_keys')
+                  .withIndex('by_personal_owner_name', (q) => q.eq('personal_owner_id', profile.id))
+                  .filter((q) => q.eq(q.field('org_id'), orgId))
+              : ctx.db
+                  .query('agent_keys')
+                  .withIndex('by_profile', (q) => q.eq('profile_id', profile.id)),
+            { before: (key) => recordKey(key, profile) },
           ),
         () =>
           drain(

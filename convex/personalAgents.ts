@@ -1,6 +1,7 @@
 import { v } from 'convex/values'
+import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
-import type { QueryCtx } from './_generated/server'
+import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server'
 import { AVATAR_COLORS, shownAvatarColor } from './lib/avatarColors'
 import { byId, insertUnique } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
@@ -8,6 +9,8 @@ import { authedMutation, forbidden, notFound, orgMutation, orgQuery, rule } from
 import { DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS } from './lib/limits'
 import { named, nameKey } from './lib/nameKey'
 import { isPersonalAgentOwner, personalAgentsOf } from './lib/personalAgents'
+import { logActivity } from './model/activity'
+import { REMOVAL_BUDGET, sweep } from './model/cascade'
 import { nameInitials, newUuid } from './model/orgs'
 import { assertNameShape, cleanName } from './model/people'
 import { agentKeyArgs, insertAgentKey, revokeKeyForAgent } from './tokens'
@@ -89,6 +92,8 @@ export const create = orgMutation({
     const color = AVATAR_COLORS.find((candidate) => !usedColors.has(candidate.toLowerCase()))
     if (!color) throw new Error('No unused avatar color for a personal agent')
     const id = newUuid()
+    const fields = agentName(name, agents)
+    const now = new Date().toISOString()
     await insertUnique(
       ctx,
       'profiles',
@@ -98,16 +103,26 @@ export const create = orgMutation({
         id,
         org_id: owner.org_id,
         personal_owner_id: owner.id,
-        ...agentName(name, agents),
+        ...fields,
         color,
         active: true,
         kind: 'agent',
         org_role: 'user',
         message_retention_days: DEFAULT_MESSAGE_RETENTION_DAYS,
-        created_at: new Date().toISOString(),
+        created_at: now,
       },
       rule('could not create the personal agent. Try again.'),
     )
+    await logActivity(ctx, {
+      org_id: owner.org_id,
+      actor_id: owner.id,
+      verb: 'added',
+      target_type: 'user',
+      target_id: id,
+      label: fields.name,
+      detail: 'as a personal agent',
+      ts: now,
+    })
     return id
   },
 })
@@ -115,9 +130,22 @@ export const create = orgMutation({
 export const rename = orgMutation({
   args: { agent_id: v.string(), name: v.string() },
   handler: async (ctx, { agent_id, name }) => {
-    const agents = await personalAgentsOf(ctx, requireOwner(ctx.me))
+    const owner = requireOwner(ctx.me)
+    const agents = await personalAgentsOf(ctx, owner)
     const agent = ownAgent(agents, agent_id)
-    await ctx.db.patch(agent._id, agentName(name, agents, agent.id))
+    const fields = agentName(name, agents, agent.id)
+    if (fields.name === agent.name) return true
+    await ctx.db.patch(agent._id, fields)
+    await logActivity(ctx, {
+      org_id: owner.org_id,
+      actor_id: owner.id,
+      verb: 'renamed',
+      target_type: 'user',
+      target_id: agent.id,
+      label: fields.name,
+      detail: `from “${agent.name}”`,
+      ts: new Date().toISOString(),
+    })
     return true
   },
 })
@@ -146,16 +174,51 @@ export const revokeKey = authedMutation({
   },
 })
 
+async function removeSubscriptions(ctx: MutationCtx, agent: Profile): Promise<void> {
+  const rows = ctx.db
+    .query('issue_subscriptions')
+    .withIndex('by_profile_task_archived', (q) => q.eq('profile_id', agent.id))
+  const done = await sweep({ ...REMOVAL_BUDGET }, rows, (row) => ctx.db.delete(row._id))
+  if (!done) {
+    await ctx.scheduler.runAfter(0, internal.personalAgents.removeRetiredSubscriptions, {
+      profile: agent._id,
+    })
+  }
+}
+
+export const removeRetiredSubscriptions = internalMutation({
+  args: { profile: v.id('profiles') },
+  handler: async (ctx, { profile }): Promise<null> => {
+    const agent = await ctx.db.get(profile)
+    if (agent?.kind === 'agent' && agent.personal_owner_id !== undefined && !agent.active) {
+      await removeSubscriptions(ctx, agent)
+    }
+    return null
+  },
+})
+
 export const retire = authedMutation({
   args: { org_id: v.string(), agent_id: v.string() },
   handler: async (ctx, { org_id, agent_id }) => {
     const owner = requireOwner(ctx.myProfiles.get(org_id))
     const agent = ownAgent(await personalAgentsOf(ctx, owner), agent_id)
     const revoked_at = new Date().toISOString()
-    for (const key of await activeKeys(ctx, agent)) {
+    const keys = await activeKeys(ctx, agent)
+    for (const key of keys) {
       await ctx.db.patch(key._id, { revoked_at })
     }
     await ctx.db.patch(agent._id, { active: false })
+    await removeSubscriptions(ctx, agent)
+    await logActivity(ctx, {
+      org_id,
+      actor_id: owner.id,
+      verb: 'retired',
+      target_type: 'user',
+      target_id: agent.id,
+      label: agent.name,
+      detail: `and revoked ${keys.length} ${keys.length === 1 ? 'key' : 'keys'}`,
+      ts: revoked_at,
+    })
     return true
   },
 })

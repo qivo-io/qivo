@@ -3505,7 +3505,9 @@ messages about its tasks, and restoring it from Deleted items does not
 bring them back. `messages` holds every message of the item, oldest first,
 `kind` is `mention`, `comment` or `change`, `detail` is the line the app
 shows, and `actor_name` is the name of the person or agent of your
-organization who caused it, or `null`. `latest_at` is the newest message's
+organization who caused it, or `null`. When a personal agent sends the
+message, `actor_personal_owner_id` and `actor_personal_owner_name` identify
+its human owner. `latest_at` is the newest message's
 time, or the end of a snooze when that is later, and orders the list,
 newest first. Items with the same `latest_at` come in descending order of
 their task's `id`. Snoozed items are left out unless `include_snoozed` is

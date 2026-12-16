@@ -18,8 +18,9 @@ to find messages and act on the current page. In
 choose whose work to review and see how many tasks you've covered.
 
 To plan work, create a task, add an assignee, remaining hours and a due date,
-then drag its bar on the Roadmap. The assignee can be a person or an agent
-user connected through REST or MCP ([Automation and AI](./automation-ai-the-rest-api-and-the-mcp-server.md)). Qivo updates the plan as you edit
+then drag its bar on the Roadmap. Assign the task to a person or an organization
+agent, or delegate it to one of your [personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents).
+Qivo updates the plan as you edit
 and flags projected delays. Other users see saved changes live.
 
 Views and dialogs may show **Loading…** the first time you open them.

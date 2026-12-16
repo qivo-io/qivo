@@ -788,17 +788,19 @@ function evIcon(verb: string) {
    here without touching them. */
 const spineNodeRing: React.CSSProperties = { position: 'relative', zIndex: 1 }
 
-function actorOwner(person: PersonView | null) {
-  if (person?.state !== 'ok' || !person.personalOwnerId) return undefined
-  return person.personalOwnerName ?? nameOf(P.person(person.personalOwnerId, person.org))
+function agentAttribution(person: PersonView | null) {
+  if (person?.state !== 'ok' || !person.personalOwnerId) return ''
+  const owner = person.personalOwnerName ?? nameOf(P.person(person.personalOwnerId, person.org))
+  const retired = person.active ? '' : ` · Retired (${person.id.slice(0, 8)})`
+  return owner ? ` · ${owner}’s agent${retired}` : retired
 }
 
 function ActorName({ person }: { person: PersonView | null }) {
-  const owner = actorOwner(person)
+  const attribution = agentAttribution(person)
   return (
     <>
       {personLabel(person, 'Someone')}
-      {owner && <span className="text-sm font-normal text-text-2"> · {owner}’s agent</span>}
+      {attribution && <span className="text-sm font-normal text-text-2">{attribution}</span>}
     </>
   )
 }
@@ -846,8 +848,7 @@ function EventRow({ e, org }: { e: ActivityVM; org: string }) {
 function EditedGlyph({ c }: { c: CommentVM }) {
   const foreign = !!c.editedBy && c.editedBy !== c.author
   const person = P.person(c.editedBy)
-  const owner = actorOwner(person)
-  const editor = personLabel(person, 'someone') + (owner ? ` · ${owner}’s agent` : '')
+  const editor = personLabel(person, 'someone') + agentAttribution(person)
   const tip = `Edited ${new Date(c.editedTs).toLocaleString()}${foreign ? ` by ${editor}` : ''}`
   return (
     <Button

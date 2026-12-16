@@ -57,6 +57,83 @@ async function setup() {
 }
 
 describe('personal agent Inboxes', () => {
+  it('tells the owner once when their agent creates a task for them to do or review', async () => {
+    const { t, owner, builder, checker, project } = await setup()
+    const create = (agent: Participant, assignee_id?: string, description?: string) =>
+      t.mutation(internal.machine.rest.createIssue, {
+        ...caller(agent),
+        keyName: agent.name,
+        body: JSON.stringify({
+          project: project.project_id,
+          title: 'Review the revised plan',
+          status: 'review',
+          reviewer_id: owner.id,
+          assignee_id,
+          description,
+        }),
+      })
+    const assigned = await create(builder, owner.id)
+    const review = await create(checker)
+    const mentioned = await create(builder, owner.id, `Please confirm, ${mention(owner)}.`)
+    expect(await messagesFor(t, owner.id)).toMatchObject([
+      { issue_id: assigned.id, actor_id: builder.id, detail: 'Assigned to you' },
+      { issue_id: review.id, actor_id: checker.id, detail: 'Ready for your review' },
+      { issue_id: mentioned.id, kind: 'mention' },
+    ])
+  })
+
+  it('tells the human assignee when their agents assign and return work from review', async () => {
+    const { t, owner, builder, checker, task, notices } = await setup()
+    await as(t, owner).mutation(api.issues.update, {
+      org_id: owner.org_id,
+      id: task.id,
+      patch: { reviewer_id: checker.id },
+    })
+    const edit = internal.machine.mcp.updateIssue
+    const byBuilder = { ...caller(builder), ref: task.id }
+    const byChecker = { ...caller(checker), ref: task.id }
+    await t.mutation(edit, { ...byBuilder, assignee_id: owner.id })
+    await t.mutation(edit, { ...byBuilder, status: 'review' })
+    await t.mutation(edit, { ...byChecker, status: 'progress' })
+    await t.mutation(edit, { ...byBuilder, status: 'review' })
+    FOLLOWER_FANOUT.inline = 0
+    await t.mutation(edit, { ...byChecker, reviewer_id: null })
+    await t.mutation(edit, { ...byChecker, priority: 'high' })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await notices(owner)).toMatchObject([
+      { actor_id: builder.id, detail: 'Assigned to you' },
+      { actor_id: checker.id, detail: 'Status: In Review → In Progress' },
+      { actor_id: checker.id, detail: 'Reviewer removed (was Checker)' },
+    ])
+  })
+
+  it('queues the owner’s review on entry and reassignment without routine updates', async () => {
+    const { t, owner, builder, checker, lead, task, target, notices } = await setup()
+    const human = as(t, owner)
+    await human.mutation(api.issues.update, {
+      org_id: owner.org_id,
+      id: task.id,
+      patch: { assignee_id: builder.id, reviewer_id: owner.id },
+    })
+    expect((await human.query(api.issues.subscribers, target)).subscribers).toMatchObject([
+      { id: builder.id },
+    ])
+    FOLLOWER_FANOUT.inline = 0
+    const edit = internal.machine.mcp.updateIssue
+    const byBuilder = { ...caller(builder), ref: task.id }
+    const byChecker = { ...caller(checker), ref: task.id }
+    await t.mutation(edit, { ...byBuilder, status: 'review' })
+    await t.mutation(edit, { ...byBuilder, reviewer_id: lead.id })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    await t.mutation(edit, { ...byChecker, reviewer_id: owner.id })
+    await t.mutation(edit, { ...byChecker, priority: 'high' })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await notices(owner)).toMatchObject([
+      { actor_id: builder.id, detail: expect.stringMatching(/^Ready for your review\./) },
+      { actor_id: checker.id, detail: 'Ready for your review' },
+    ])
+  })
+
   it('delivers both roles on creation In Review even when one person holds both', async () => {
     const { t, owner, builder, checker, project } = await setup()
     const id = uuid()

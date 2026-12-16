@@ -601,7 +601,7 @@ export function canAddress(
 /* ------------------------------------------------------------- postMessage
  * THE single insert path (0109:95-114) — no other code may insert messages.
  * Silent drops, never errors: the actor's own copy, an agent's owner unless
- * directly mentioned, an inaccessible personal agent, a recipient outside the
+ * mentioned or handed work, an inaccessible personal agent, a recipient outside the
  * issue's org, a recipient without an inbox (a Viewer or Inactive agent,
  * lib/access.ts keepsInbox, which could never read or remove the row) and a
  * recipient who cannot see the project are all skipped without a trace — a
@@ -632,6 +632,7 @@ export async function postMessage(
     recipient_id: string
     issue_id: string
     kind: MessageKind
+    handoff?: boolean
     body: string
     actor_id: string | undefined
     actor?: Doc<'profiles'>
@@ -651,7 +652,7 @@ export async function postMessage(
     m.actor ?? (m.actor_id === undefined ? undefined : await byId(ctx, 'profiles', m.actor_id))
   if (m.kind === 'mention') {
     if (!canAddress(actor ?? undefined, recipient)) return false
-  } else if (actor?.personal_owner_id === recipient.id) return false
+  } else if (actor?.personal_owner_id === recipient.id && !m.handoff) return false
   const issue = m.issue ?? (await byId(ctx, 'issues', m.issue_id))
   if (issue === null) return false
   const project = m.project ?? (await byId(ctx, 'projects', issue.project_id))
@@ -1667,9 +1668,10 @@ export const FOLLOWER_FANOUT = { inline: 128, step: 256, stepRoom: 2000, inlineR
 const vPersonalLine = v.object({ owner_id: v.string(), line: v.string() })
 
 /** What a fan-out tells every follower, before each reader's own lines. A
- * change carries its parts, its assignment and reviewer lines with the
- * assignee and reviewer they name, whether the reviewer was handed the task
- * in this write, and the new parent's key and project for the attach line.
+ * change carries its parts, its assignment and reviewer lines, the reviewer
+ * and whether they were handed the task, and the new parent's key and project
+ * for the attach line. assignee_id names only a new assignee or the assignee
+ * handed work back from review, even if the task changes again before delivery.
  * The parent also carries its id, which the background step of an earlier
  * release reads, so a step scheduled before a rollback still runs. */
 const vFollowerNote = v.union(
@@ -1806,11 +1808,15 @@ async function tellFollowers(
     if (cx.also.length > 0 && !(await seesAll(cx.also))) continue
     const line = followerLine(notice, recipient)
     if (line === null) continue
+    const { note } = notice
     await postMessage(ctx, {
       org_id: notice.org_id,
       recipient_id: s.profile_id,
       issue_id: notice.issue_id,
-      kind: notice.note.kind,
+      kind: note.kind,
+      handoff:
+        note.kind === 'change' &&
+        (note.assignee_id === recipient.id || (note.handed && note.reviewer_id === recipient.id)),
       body: line,
       actor_id: notice.actor_id,
       actor: cx.actor,
@@ -2168,6 +2174,7 @@ export async function notifyIssueInsert(
       recipient_id: id,
       issue_id: issue.id,
       kind: 'change',
+      handoff: true,
       body,
       actor_id: actor.id,
       actor,
@@ -2324,6 +2331,7 @@ export async function notifyIssueUpdate(
   }
   const handedToReviewer =
     reviewerOwns(to, isGroup) && (handoff || from.reviewer_id !== to.reviewer_id)
+  const handedToAssignee = to.assignee_id !== from.assignee_id || (handoff && !handedToReviewer)
 
   // the cheap exit: with nobody following, there is nothing to narrate for.
   // A bulk save tells no follower itself, so one row tells whether any does.
@@ -2434,7 +2442,7 @@ export async function notifyIssueUpdate(
     ...(review?.common === undefined ? {} : { reviewer: review.common }),
     ...(assignment?.personal === undefined ? {} : { personal_assigned: assignment.personal }),
     ...(review?.personal === undefined ? {} : { personal_reviewer: review.personal }),
-    ...(to.assignee_id === undefined ? {} : { assignee_id: to.assignee_id }),
+    ...(handedToAssignee && to.assignee_id !== undefined ? { assignee_id: to.assignee_id } : {}),
     ...(to.reviewer_id === undefined ? {} : { reviewer_id: to.reviewer_id }),
     ...(parent === undefined ? {} : { parent }),
   }

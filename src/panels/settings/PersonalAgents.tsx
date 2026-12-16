@@ -282,7 +282,7 @@ function AgentDialog({
           </Button>
         }
       >
-        <div ref={fresh} className="rounded-md border border-primary bg-accent-soft p-5">
+        <div ref={fresh} className="rounded-md border border-primary bg-primary-soft p-5">
           <p className="mb-1 text-sm">Copy this key now. It cannot be shown again.</p>
           <CopyValue label="Copy key" value={secret} data-fresh-key="" />
         </div>

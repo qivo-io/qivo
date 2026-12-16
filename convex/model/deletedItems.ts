@@ -2114,8 +2114,9 @@ async function restoreRows(run: Run): Promise<boolean> {
 /** Writes a stored relation row back without its archive mark, with org_id
  * where the table has it (design 5.2): a comment keeps its author and
  * editor, an attachment its uploader, only while they pass the reference
- * predicate; a follow and a label assignment stay only while their profile
- * or label passes it. Deletes the stored row. */
+ * predicate. Follows and label assignments also require the original
+ * profile or label. A retired personal agent keeps authorship but cannot
+ * follow again. Deletes the stored row. */
 async function writeRowBack(run: Run, row: Doc<'deleted_rows'>): Promise<void> {
   const { org_id } = run.item
   const r = row.row
@@ -2143,11 +2144,16 @@ async function writeRowBack(run: Run, row: Doc<'deleted_rows'>): Promise<void> {
       await tallyAssignment(run.ctx, r.doc, 1, task)
     }
   } else if (r.table === 'issue_subscriptions') {
-    if ((await keptProfile(run, r.doc.profile_id)) !== undefined)
+    const profile = await profileOf(run, r.doc.profile_id)
+    if (
+      sameReference(profile, run.item) &&
+      (profile.personal_owner_id === undefined || activeAgent(profile))
+    ) {
       await db.insert('issue_subscriptions', {
         ...r.doc,
         task_archived: undefined,
       })
+    }
   } else if (r.table === 'issue_attachments') {
     await db.insert('issue_attachments', {
       ...r.doc,

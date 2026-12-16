@@ -808,7 +808,7 @@ export const TOOLS: McpTool[] = [
           },
           reporter_id: {
             description:
-              'Real Qivo user who can see the destination project; omit to use the authenticated caller. Cannot be changed after creation.',
+              'A user from list_project_users. Defaults to the authenticated user or, for a personal agent, its human owner. Cannot be changed after creation.',
             type: 'string',
             format: 'uuid',
             pattern: UUID_PATTERN,

@@ -280,8 +280,8 @@ export function McpAccessSection() {
       <PersonalTokens mcpUrl={mcpUrl} />
       {P.homeOrg && <PersonalAgents key={P.CURRENT_USER} />}
       <p className="mt-4 text-sm text-text-2">
-        For an agent with separate project access, an organization admin can create an agent user in
-        Settings → Organization → Users.
+        For separate project access, an admin can create an organization agent in Settings →
+        Organization → Users.
       </p>
     </div>
   )

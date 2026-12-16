@@ -29,6 +29,7 @@ import {
   findAuthUser,
   liveCredentialRow,
   loginBanned,
+  personalOwnerAccess,
   personalOwnerAllowsAccess,
   tokenExpired,
 } from '../lib/access'
@@ -79,11 +80,9 @@ export type MachineCredential = {
   access: CredentialAccess
 }
 
-/* A credential that would still work but for its organization's deletion,
- * which has begun: the deletion already deleted it (removed_access), or its
- * profile is no longer active. Every surface refuses it with the deletion's
- * own sentence and status (lib/billingAccess.ts ORG_DELETING, 403), as it
- * refuses every other call into that organization, rather than with a 401. */
+/* During organization deletion, otherwise valid credentials keep the
+ * deletion's 403 even after their profiles are deactivated or the deletion
+ * removes the credential (removed_access). Independent refusals keep 401. */
 export type AuthResult =
   | { ok: true; cred: MachineCredential }
   | { ok: false; why: AuthFail; isAgent: boolean }
@@ -137,12 +136,15 @@ export const lookupCredential = internalQuery({
           profile.personal_owner_id === undefined &&
           profile.auth_user_id !== undefined)
     if (profile === null || !shapeOk) return { ok: false, why: 'wrong_kind', isAgent }
-    if (!profile.active) {
-      const deleting = await deletionBegun(ctx, profile.org_id)
-      return { ok: false, why: deleting ? 'org_deleting' : 'inactive', isAgent }
-    }
-    if (agentKey && !(await personalOwnerAllowsAccess(ctx, profile, nowMs, agentKey)))
-      return { ok: false, why: 'inactive', isAgent }
+    const ownerAccess = agentKey && (await personalOwnerAccess(ctx, profile, nowMs, agentKey))
+    if (ownerAccess === 'denied') return { ok: false, why: 'inactive', isAgent }
+    const inactive = !profile.active || ownerAccess === 'deactivated'
+    if (
+      (inactive || profile.personal_owner_id !== undefined) &&
+      (await deletionBegun(ctx, profile.org_id))
+    )
+      return { ok: false, why: 'org_deleting', isAgent }
+    if (inactive) return { ok: false, why: 'inactive', isAgent }
     if (personal !== null && profile.auth_user_id !== undefined) {
       const user = await findAuthUser(ctx, profile.auth_user_id)
       if (user === null || loginBanned(user, nowMs)) return { ok: false, why: 'inactive', isAgent }
