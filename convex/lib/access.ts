@@ -14,6 +14,7 @@ import { type AccessLevel, type CredentialAccess, LEVEL_RANK, type OrgRole } fro
 import { badRequest, forbidden, notFound, type Refusal } from './functions'
 import { MIB } from './limits'
 import { namedCeiling, readGuard } from './namedPages'
+import { activeAgent, isPersonalAgentOwner, personalOwner } from './personalAgents'
 import type { EventOwner } from './taskEvents'
 import { inWorkingSet } from './workingSet'
 
@@ -129,13 +130,20 @@ async function leadsTeam(
   return tm?.is_leader ?? false
 }
 
-/** Whether a profile's role lets it lead a project. Guests may lead a
- * project they were explicitly invited to; viewers and unknown future roles
- * cannot. Creating a new top-level project follows the organization's
- * project_creators setting (lib/projectCreators.ts), and team administration
- * still requires organization staff. */
-export const canLeadProjects = (me: Pick<Doc<'profiles'>, 'org_role'>): boolean =>
-  me.org_role === 'admin' || me.org_role === 'user' || me.org_role === 'guest'
+export const canLeadProjects = (
+  me: Pick<Doc<'profiles'>, 'org_role' | 'personal_owner_id'>,
+): boolean =>
+  me.personal_owner_id === undefined &&
+  (me.org_role === 'admin' || me.org_role === 'user' || me.org_role === 'guest')
+
+/** Resolve only for project levels. The original profile remains the actor
+ * for writes, the Inbox and checks of management rights. */
+export async function projectSeat(
+  ctx: QueryCtx,
+  profile: Doc<'profiles'>,
+): Promise<Doc<'profiles'> | null> {
+  return profile.personal_owner_id === undefined ? profile : await personalOwner(ctx, profile)
+}
 
 /* A named lead controls its project. A parent lead has Edit on children
  * with a different lead; legacy children without a lead use their parent's.
@@ -182,10 +190,12 @@ async function directLevel(ctx: QueryCtx, me: Doc<'profiles'>, project: Doc<'pro
  * (snapshot.ts threadTask, lib/core.ts findIssue). */
 export async function projectLevel(
   ctx: QueryCtx,
-  me: Doc<'profiles'>,
+  profile: Doc<'profiles'>,
   project: Doc<'projects'>,
   includeNavigation = true,
 ): Promise<AccessLevel | null> {
+  const me = await projectSeat(ctx, profile)
+  if (me === null) return null
   const root = await rootMetaOf(ctx, project)
   const direct = (p: Doc<'projects'>) => directLevel(ctx, me, p)
   return await levelUnder(me, project, root, includeNavigation, {
@@ -459,6 +469,30 @@ export function projectLevelsOf(
   /* what the reads of the person's own rows cost so far, the same for every
    * part of the person */
   const shared = { ranges: 0, documents: 0, bytes: 0 }
+  const forSeat = (seat: Doc<'profiles'>) => levelsForSeat(ctx, seat, project, shared, bounds)
+  const seen = (p: Doc<'projects'>) => {
+    if (!projects.has(p.id)) projects.set(p.id, Promise.resolve(p))
+  }
+  if (me.personal_owner_id === undefined) return { shared, project, seen, ...forSeat(me) }
+  let inherited: Promise<ReturnType<typeof forSeat> | null> | undefined
+  const levels = () =>
+    (inherited ??= personalOwner(ctx, me).then((owner) => (owner ? forSeat(owner) : null)))
+  return {
+    shared,
+    project,
+    seen,
+    level: async (id: string, navigation = true) => (await levels())?.level(id, navigation) ?? null,
+    sees: async (id: string, navigation = true) => (await levels())?.sees(id, navigation) ?? false,
+  }
+}
+
+function levelsForSeat(
+  ctx: QueryCtx,
+  me: Doc<'profiles'>,
+  project: (id: string) => Promise<Doc<'projects'> | null>,
+  shared: { ranges: number; documents: number; bytes: number },
+  bounds: OwnReads,
+) {
   const counted = <R>(rows: R[]) => {
     shared.ranges += 1
     shared.documents += rows.length
@@ -993,23 +1027,6 @@ export function projectLevelsOf(
       return false
     })
   return {
-    /** About what the reads of the person's own rows cost so far, which
-     * every part of theirs repeats however few rows it holds: each read of
-     * their grants, memberships or team shares (at a step of OWN_READS, for
-     * a project shared with many teams, or for navigation, which may read
-     * them again), and navigation's reads of the organization's readiness,
-     * of their reach rows' root rows and of their teams or the
-     * organization's teams. Documents and ranges as Convex counts them,
-     * bytes as JSON. */
-    shared,
-    /** The project with this id, of any organization, or null. */
-    project,
-    /** Keeps project `p`, which the caller read in this transaction, so
-     * project() answers it without reading it again. A project already
-     * asked about keeps its first answer. */
-    seen: (p: Doc<'projects'>) => {
-      if (!projects.has(p.id)) projects.set(p.id, Promise.resolve(p))
-    },
     /** projectLevel on the project with this id, null when it is missing.
      * Rejects with accessUnchecked where a bound stopped the check. */
     level,
@@ -1158,8 +1175,8 @@ export async function canAccessProject(
   return (await projectLevel(ctx, profile, project, false)) !== null
 }
 
-// Recipient visibility uses the same permission rules, without an active-seat
-// restriction: callers decide whether inactive recipients are eligible.
+// Inactive people can receive notices. A personal agent needs a live owner
+// even as a recipient.
 export async function profileCanSeeProject(
   ctx: QueryCtx,
   profile: Doc<'profiles'>,
@@ -1199,8 +1216,12 @@ export async function hasLevelOn(
 /** The seat half of profileCanBeAssigned: an active profile whose role can
  * hold work. Positively enumerate eligible org roles so new roles fail
  * closed. */
-export const canHoldWork = (profile: Pick<Doc<'profiles'>, 'active' | 'org_role'>): boolean =>
-  profile.active && (isOrgStaff(profile) || profile.org_role === 'guest')
+export const canHoldWork = (
+  profile: Pick<Doc<'profiles'>, 'active' | 'org_role' | 'personal_owner_id'>,
+): boolean =>
+  profile.active &&
+  profile.personal_owner_id === undefined &&
+  (isOrgStaff(profile) || profile.org_role === 'guest')
 
 /* Assignment is new work: the recipient must be active and hold effective
  * Edit access, including inherited individual/team grants and leadership.
@@ -1313,6 +1334,8 @@ export type OrgProjectLevels = {
   navigationOnly: (projectId: string) => boolean
 }
 
+const noLevels: OrgProjectLevels = { levelOf: () => null, navigationOnly: () => false }
+
 /** Every project of organization `orgId`, archived ones included, oldest
  * first. At the design size that is the catalogue's 2,000 projects and
  * sub-projects, a read at the design size's sum that projectLevelsForOrg
@@ -1337,9 +1360,11 @@ export const orgProjects = (ctx: QueryCtx, orgId: string): Promise<Doc<'projects
  * 2,000 projects and accessRowsOf's person, accepted as accessRowsOf says. */
 export async function projectLevelsForOrg(
   ctx: QueryCtx,
-  me: Doc<'profiles'>,
+  profile: Doc<'profiles'>,
   loadedProjects?: readonly Doc<'projects'>[],
 ): Promise<OrgProjectLevels> {
+  const me = await projectSeat(ctx, profile)
+  if (me === null) return noLevels
   const [projects, { grants, shares }] = await Promise.all([
     loadedProjects ?? orgProjects(ctx, me.org_id),
     accessRowsOf(ctx, me),
@@ -1375,8 +1400,10 @@ export async function projectLevelsForOrg(
  * once keep their own bounds: projectLevelsForPeople with LEVELS_READ. */
 export async function accessRowsOf(
   ctx: QueryCtx,
-  me: Doc<'profiles'>,
+  profile: Doc<'profiles'>,
 ): Promise<{ grants: Doc<'project_access'>[]; shares: Doc<'project_team_access'>[] }> {
+  const me = await projectSeat(ctx, profile)
+  if (me === null) return { grants: [], shares: [] }
   const [grants, perTeam] = await Promise.all([
     ctx.db
       .query('project_access')
@@ -1428,8 +1455,9 @@ export type RemovedAccess = {
 }
 
 /** projectLevelsForOrg for each of `people`, by profile id, over `projects`,
- * every project of one organization. Each person costs one index range for
- * their own grants. Their teams come from every membership of the
+ * every project of one organization. Each personal agent costs one owner
+ * lookup and shares that person's result. Each person costs one index range
+ * for their own grants. Their teams come from every membership of the
  * organization's teams, one range a team, when there are more people than
  * teams and those memberships are at most LEVELS_READ.max rows, and
  * otherwise from one range a person. Each team's shares are read once for
@@ -1449,6 +1477,23 @@ export async function projectLevelsForPeople(
 ): Promise<Map<string, OrgProjectLevels>> {
   const out = new Map<string, OrgProjectLevels>()
   if (people.length === 0 || projects.length === 0) return out
+  if (people.some((p) => p.personal_owner_id !== undefined)) {
+    const seats = new Map<string, Doc<'profiles'>>()
+    const byProfile = new Map<string, string>()
+    for (const profile of people) {
+      if (profile.personal_owner_id !== undefined) await guard()
+      const seat = await projectSeat(ctx, profile)
+      if (!seat) continue
+      seats.set(seat.id, seat)
+      byProfile.set(profile.id, seat.id)
+    }
+    const levels = await projectLevelsForPeople(ctx, [...seats.values()], projects, guard, without)
+    for (const profile of people) {
+      const seat = byProfile.get(profile.id)
+      out.set(profile.id, seat === undefined ? noLevels : (levels.get(seat) ?? noLevels))
+    }
+    return out
+  }
   const orgId = projects[0].org_id
   // a deleted team's shares and memberships go with it
   const teams = (
@@ -1560,6 +1605,7 @@ export function levelsFrom(
   grants: Iterable<Pick<Doc<'project_access'>, 'project_id' | 'level'>>,
   shares: Iterable<Pick<Doc<'project_team_access'>, 'project_id' | 'level'>>,
 ): OrgProjectLevels {
+  if (me.personal_owner_id !== undefined) return noLevels
   const byUuid = new Map(projects.map((p) => [p.id, p]))
   const levels = new Map<string, AccessLevel>()
   const add = (g: { project_id: string; level: AccessLevel }) =>
@@ -1612,8 +1658,27 @@ export type ProjectLevelReads = {
 /** An empty ProjectLevelReads. */
 export const projectLevelReads = (): ProjectLevelReads => ({ rows: new Map(), members: new Map() })
 
-/** The level every profile of `project`'s organization holds on it, leaving
- * out the read-only navigation a parent gets from its sub-projects. It is
+type ProfileLevelOptions = {
+  guard?: () => Promise<void>
+  reads?: ProjectLevelReads
+  /** The live human profile whose private choices this list can include.
+   * Without it a synchronous predicate cannot validate a personal agent. */
+  personalOwner?: Doc<'profiles'>
+}
+
+function listedSeat(profile: Doc<'profiles'>, owner?: Doc<'profiles'>): Doc<'profiles'> | null {
+  if (profile.personal_owner_id === undefined) return profile
+  return owner &&
+    owner.id === profile.personal_owner_id &&
+    owner.org_id === profile.org_id &&
+    isPersonalAgentOwner(owner) &&
+    activeAgent(profile)
+    ? owner
+    : null
+}
+
+/** The level of each organization profile and any personal agents of
+ * `o.personalOwner`, excluding read-only navigation to sub-projects. It is
  * projectLevel(ctx, profile, project, false) for many profiles at once, so a
  * profile with a level is one canAccessProject admits, and one at User or
  * above passes hasProjectLevel 'user'. It reads the individual grants and
@@ -1645,7 +1710,7 @@ export const projectLevelReads = (): ProjectLevelReads => ({ rows: new Map(), me
 export async function projectLevelsForProfiles(
   ctx: QueryCtx,
   project: Doc<'projects'>,
-  o: { without?: RemovedAccess; guard?: () => Promise<void>; reads?: ProjectLevelReads } = {},
+  o: ProfileLevelOptions & { without?: RemovedAccess } = {},
 ): Promise<(profile: Doc<'profiles'>) => AccessLevel | null> {
   const { without = {}, guard = async () => {}, reads = projectLevelReads() } = o
   await guard()
@@ -1696,8 +1761,9 @@ export async function projectLevelsForProfiles(
       }
     }
   }
-  return (profile) => {
-    if (profile.org_id !== project.org_id) return null
+  return (candidate) => {
+    const profile = listedSeat(candidate, o.personalOwner)
+    if (!profile || profile.org_id !== project.org_id) return null
     const { levelOf, navigationOnly } = levelsFrom(
       profile,
       tree,
@@ -1708,12 +1774,11 @@ export async function projectLevelsForProfiles(
   }
 }
 
-/** profileCanBeAssigned for every profile of `project`'s organization at
- * once, which is whether the profile can hold work (canHoldWork, an active
- * admin, user or guest) and holds User or Lead on `project`, with its
- * level from projectLevelsForProfiles. It reads what that reads, a few
- * index ranges for the project, its top-level project and each team
- * sharing them, and then answers each profile without a read. `guard` and
+/** profileCanBeAssigned for the profiles in projectLevelsForProfiles.
+ * A person can delegate to their personal agent only if they can hold
+ * the work themselves. It reads a few index ranges for the project, its
+ * top-level project and each team sharing them, then answers for each
+ * profile without a read. `guard` and
  * `reads` go to projectLevelsForProfiles, so a caller stops it before its
  * reads fill the transaction and shares its reads with later calls. A
  * profile of another organization answers false. The task owner pickers
@@ -1726,13 +1791,18 @@ export async function projectLevelsForProfiles(
 export async function canBeAssignedFor(
   ctx: QueryCtx,
   project: Doc<'projects'>,
-  o: { guard?: () => Promise<void>; reads?: ProjectLevelReads } = {},
+  o: ProfileLevelOptions = {},
 ): Promise<(profile: Doc<'profiles'>) => boolean> {
   const levelOf = await projectLevelsForProfiles(ctx, project, o)
-  return (profile) => canHoldWork(profile) && levelRank(levelOf(profile)) >= LEVEL_RANK.user
+  return (candidate) => {
+    const profile = listedSeat(candidate, o.personalOwner)
+    return (
+      profile !== null && canHoldWork(profile) && levelRank(levelOf(profile)) >= LEVEL_RANK.user
+    )
+  }
 }
 
-/** canSeeProject for every profile of `project`'s organization at once,
+/** canSeeProject for the profiles in projectLevelsForProfiles,
  * from the project's side. A profile sees the project with a level from
  * projectLevelsForProfiles. A top-level meta project also shows, read-only,
  * to whoever holds a level on one of its sub-projects, live or archived,
@@ -1754,10 +1824,11 @@ export async function canBeAssignedFor(
 export async function canSeeProjectFor(
   ctx: QueryCtx,
   project: Doc<'projects'>,
-  o: { guard?: () => Promise<void>; reads?: ProjectLevelReads } = {},
+  o: ProfileLevelOptions = {},
 ): Promise<(profile: Doc<'profiles'>) => boolean> {
   const { guard = async () => {}, reads = projectLevelReads() } = o
-  const own = await projectLevelsForProfiles(ctx, project, { guard, reads })
+  const options = { guard, reads, personalOwner: o.personalOwner }
+  const own = await projectLevelsForProfiles(ctx, project, options)
   const subs: ((profile: Doc<'profiles'>) => AccessLevel | null)[] = []
   // projectLevel's navigation, which levelUnder asks only inside a meta tree
   if (project.parent_id === undefined && project.type === 'meta') {
@@ -1767,7 +1838,7 @@ export async function canSeeProjectFor(
     )
     for (const child of children) {
       if (child.org_id !== project.org_id) continue
-      subs.push(await projectLevelsForProfiles(ctx, child, { guard, reads }))
+      subs.push(await projectLevelsForProfiles(ctx, child, options))
     }
   }
   return (profile) => own(profile) !== null || subs.some((level) => level(profile) !== null)
@@ -1782,10 +1853,10 @@ export const SIGHT_READ = { max: 1000 }
 
 /** canSeeProject for many profiles of `project`'s organization, for a write
  * that notifies many followers. It reads the grants and team shares on the
- * project and its root, each sharing team and its members once, so a
- * profile then costs no index range. Past SIGHT_READ rows, the grants of a
- * project, or the members of a team, it did not read in full are looked up
- * for each profile instead: one range for each such project, and one for
+ * project and its root, each sharing team and its members once. Only a
+ * personal agent needs another index range to read its owner. Past
+ * SIGHT_READ rows it looks up incomplete grant and team membership
+ * lists per profile, one range for each such project and one for
  * the profile's memberships if any such team remains. canSeeProject costs a
  * few ranges for each profile and two more for each team sharing the
  * project, and a fan-out of some hundreds of followers each asked alone
@@ -1852,7 +1923,9 @@ export async function projectSightForProfiles(
     }
   }
   const someTeamUnread = [...membersOf.values()].includes(null)
-  const sees = async (profile: Doc<'profiles'>): Promise<boolean> => {
+  const sees = async (candidate: Doc<'profiles'>): Promise<boolean> => {
+    const profile = await projectSeat(ctx, candidate)
+    if (profile === null) return false
     if (profile.org_id !== project.org_id || root.org_id !== project.org_id) return false
     const grants: Level[] = []
     for (const { id } of tree) {
@@ -1963,10 +2036,12 @@ export const LABEL_WRITE_READ = {
  */
 export async function canWriteOrgLabels(
   ctx: QueryCtx,
-  me: Doc<'profiles'>,
+  caller: Doc<'profiles'>,
 ): Promise<boolean | null> {
-  if (!isOrgStaff(me)) return false
-  if (me.org_role === 'admin') return true
+  if (!isOrgStaff(caller)) return false
+  const me = await projectSeat(ctx, caller)
+  if (me === null) return false
+  if (caller.org_role === 'admin') return true
   const guard = readGuard(ctx, await namedCeiling(ctx, LABEL_WRITE_READ))
   let rows = 0
   // counts one of the person's own rows, and answers whether the check may go on
@@ -2178,8 +2253,7 @@ export type LoginBan = { banned?: boolean | null; banExpires?: number | null }
  * Whether a platform ban on a login is in force at `now` (epoch
  * milliseconds). A ban without `banExpires` never ends. Once `banExpires`
  * has passed the ban no longer counts, even though Better Auth clears the
- * flag only at the login's next sign-in. Personal tokens, OAuth grants,
- * webhook ownership and account appearance all decide with this rule.
+ * flag only at the login's next sign-in.
  */
 export function loginBanned(user: LoginBan, now: number): boolean {
   return user.banned === true && (user.banExpires == null || user.banExpires > now)
@@ -2190,11 +2264,26 @@ export function loginBanned(user: LoginBan, now: number): boolean {
  * Better Auth no longer has it. Each call is a query into the Better Auth
  * component, one more read than the app's own tables, so callers make it
  * after their cheaper checks pass. The query loads no Better Auth
- * (betterAuth/lookups.ts userBan), because every REST and MCP call made with
- * a personal token or an OAuth access token makes it.
+ * (betterAuth/lookups.ts userBan), as every REST and MCP call with a
+ * personal token, personal agent key or OAuth access token needs it.
  */
 export async function findAuthUser(ctx: QueryCtx, authUserId: string): Promise<LoginBan | null> {
   return await ctx.runQuery(components.betterAuth.lookups.userBan, { userId: authUserId })
+}
+
+export async function personalOwnerAllowsAccess(
+  ctx: QueryCtx,
+  profile: Doc<'profiles'>,
+  now: number,
+  key?: Doc<'agent_keys'>,
+): Promise<boolean> {
+  if (key && key.personal_owner_id !== profile.personal_owner_id) return false
+  if (profile.personal_owner_id === undefined) return true
+  if (key && key.org_id !== profile.org_id) return false
+  const owner = await personalOwner(ctx, profile)
+  if (!owner?.auth_user_id) return false
+  const login = await findAuthUser(ctx, owner.auth_user_id)
+  return login !== null && !loginBanned(login, now)
 }
 
 /**

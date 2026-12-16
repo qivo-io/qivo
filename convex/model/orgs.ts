@@ -56,7 +56,7 @@ import {
 } from './labelCounts'
 import { readyRow } from './nameKeys'
 import { overviewCountRun } from './overviewCounts'
-import { assertProfileExpected } from './people'
+import { assertProfileExpected, organizationSeat } from './people'
 import { deleteOrgTotals, startOrgTotals } from './storageTotals'
 import { countingOrg, countMemberRemoved, insertTeamCount } from './teamCounts'
 
@@ -687,7 +687,7 @@ export async function setPlannableHoursCore(
   },
 ): Promise<Doc<'profiles'>> {
   const rights = rule(PLANNABLE_HOURS_RIGHTS)
-  const target = await byId(ctx, 'profiles', a.profile_id)
+  const target = await organizationSeat(ctx, a.profile_id)
   if (target === null || target.org_id !== a.me.org_id) throw rights
   if (a.me.org_role !== 'admin') {
     // Leadership is the shared lib/access isTeamLeader, so leader rows held

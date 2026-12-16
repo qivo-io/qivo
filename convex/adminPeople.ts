@@ -47,6 +47,7 @@ import { byId } from './lib/db'
 import type { OrgRole, ProfileKind } from './lib/enums'
 import { badRequest, notFound, platformAction, require } from './lib/functions'
 import { allWordsMatcher } from './lib/search'
+import { organizationSeats } from './model/people'
 import { keptSignInAt } from './model/usage'
 
 /** Rows per internal page, and the bytes one page's range may read. Tests
@@ -250,9 +251,8 @@ type ListedPerson = PersonFields & { org_name: string }
 
 type ProfilePage = { profiles: ListedPerson[]; next: string | null }
 
-/** One page of every organization's profiles, at most `size` of them, each
- * with its organization's name. A profile whose organization row is gone is
- * left out, as the SQL's inner join on organizations did. */
+/** Reads up to `size` profiles and returns the seats with their
+ * organization's name. Profiles without an organization are omitted. */
 export const profilePage = internalQuery({
   args: { cursor: vCursor, size: v.optional(v.number()) },
   handler: async (ctx, { cursor, size }): Promise<ProfilePage> => {
@@ -264,6 +264,7 @@ export const profilePage = internalQuery({
     const names = new Map<string, string | null>()
     const profiles: ListedPerson[] = []
     for (const p of page.page) {
+      if (p.personal_owner_id !== undefined) continue
       let name = names.get(p.org_id)
       if (name === undefined) {
         name = (await byId(ctx, 'organizations', p.org_id))?.name ?? null
@@ -520,16 +521,17 @@ type Member = PersonFields & { invite: Invite }
  * many to read on it. Their invite is null until the action reads them. */
 type MemberPage = { members: Member[]; deferred: string[]; next: string | null }
 
-/** One page of an organization's profiles, with each pending seat's newest
+/** One page of an organization's seats, with each pending seat's newest
  * invitation email when its newest PEOPLE_PAGE.invites audit rows hold it or
  * hold every row it has. */
 export const memberPage = internalQuery({
   args: { org_id: v.string(), cursor: vCursor },
   handler: async (ctx, { org_id, cursor }): Promise<MemberPage> => {
-    const page = await ctx.db
-      .query('profiles')
-      .withIndex('by_org', (q) => q.eq('org_id', org_id))
-      .paginate({ cursor, numItems: PEOPLE_PAGE.members, maximumBytesRead: PEOPLE_PAGE.bytes })
+    const page = await organizationSeats(ctx, org_id).paginate({
+      cursor,
+      numItems: PEOPLE_PAGE.members,
+      maximumBytesRead: PEOPLE_PAGE.bytes,
+    })
     const members: Member[] = []
     const deferred: string[] = []
     for (const p of page.page) {

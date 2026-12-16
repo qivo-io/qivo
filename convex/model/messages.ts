@@ -47,7 +47,9 @@ import { badRequest, forbidden, rule } from '../lib/functions'
 import { LIMITS } from '../lib/limits'
 import { mentionIds } from '../lib/mentions'
 import { MENTION_DETAILS } from '../lib/messageDetails'
+import { activeAgent, isPersonalAgentOwner } from '../lib/personalAgents'
 import { reviewerOwns, taskOwnerId } from '../lib/review'
+import { effectiveRoleId, type TaskRole } from '../lib/taskDelegation'
 import { issueKey, PRIORITY_NAMES, STATUS_NAMES } from '../lib/taskRefs'
 import { scheduleArchiveMarks } from './archiveMarks'
 import { textsOf } from './descriptions'
@@ -583,9 +585,23 @@ export type ItemTrims = { inline: number; later: string[] }
 /** A fan-out's ItemTrims, before it posts. */
 export const newItemTrims = (): ItemTrims => ({ inline: 0, later: [] })
 
+export function canAddress(
+  actor: Doc<'profiles'> | undefined,
+  recipient: Doc<'profiles'>,
+): boolean {
+  const owner = recipient.personal_owner_id
+  if (owner === undefined) return true
+  if (actor === undefined || actor.org_id !== recipient.org_id) return false
+  return (
+    (actor.id === owner && isPersonalAgentOwner(actor)) ||
+    (activeAgent(actor) && actor.personal_owner_id === owner)
+  )
+}
+
 /* ------------------------------------------------------------- postMessage
  * THE single insert path (0109:95-114) — no other code may insert messages.
- * Silent drops, never errors: the actor's own copy, a recipient outside the
+ * Silent drops, never errors: the actor's own copy, an agent's owner unless
+ * directly mentioned, an inaccessible personal agent, a recipient outside the
  * issue's org, a recipient without an inbox (a Viewer or Inactive agent,
  * lib/access.ts keepsInbox, which could never read or remove the row) and a
  * recipient who cannot see the project are all skipped without a trace — a
@@ -605,7 +621,7 @@ export const newItemTrims = (): ItemTrims => ({ inline: 0, later: [] })
  * comment, edit or detach notice. The Restored notice is written after the
  * restore, so it arrives unread.
  *
- * `issue` / `project` / `recipient` are optional preloads; when absent they
+ * `actor` / `issue` / `project` / `recipient` are optional preloads; when absent they
  * are read by uuid. `visibility` is the fan-out's RecipientSight; without
  * one the recipient's sight is asked alone. The issue_title snapshot is
  * the issue's CURRENT title (the SQL passed new.title). */
@@ -618,6 +634,7 @@ export async function postMessage(
     kind: MessageKind
     body: string
     actor_id: string | undefined
+    actor?: Doc<'profiles'>
     now: string
     issue?: Doc<'issues'>
     project?: Doc<'projects'>
@@ -630,6 +647,11 @@ export async function postMessage(
   if (m.actor_id !== undefined && m.recipient_id === m.actor_id) return false
   const recipient = m.recipient ?? (await byId(ctx, 'profiles', m.recipient_id))
   if (recipient === null || recipient.org_id !== m.org_id || !keepsInbox(recipient)) return false
+  const actor =
+    m.actor ?? (m.actor_id === undefined ? undefined : await byId(ctx, 'profiles', m.actor_id))
+  if (m.kind === 'mention') {
+    if (!canAddress(actor ?? undefined, recipient)) return false
+  } else if (actor?.personal_owner_id === recipient.id) return false
   const issue = m.issue ?? (await byId(ctx, 'issues', m.issue_id))
   if (issue === null) return false
   const project = m.project ?? (await byId(ctx, 'projects', issue.project_id))
@@ -1591,19 +1613,20 @@ export function extractMentions(text: string, profiles: Doc<'profiles'>[]): Doc<
 }
 
 /* The profiles of organization `orgId` that `text` mentions, read by uuid
- * through `cache`. Unknown and foreign uuids drop. Writes refuse a text with
- * more than LIMITS.mentions.max mentions, and the bound here keeps the reads
- * to that many regardless. */
+ * through `cache`. Unknown, foreign and inaccessible uuids drop. Writes refuse
+ * a text with more than LIMITS.mentions.max mentions, and the bound here
+ * keeps the reads to that many regardless. */
 async function mentionedIn(
   ctx: QueryCtx,
   text: string,
   cache: ProfileCache,
   orgId: string,
+  actor: Doc<'profiles'> | undefined,
 ): Promise<Doc<'profiles'>[]> {
   const out: Doc<'profiles'>[] = []
   for (const id of mentionIds(text, LIMITS.mentions.max)) {
     const profile = await orgProfile(ctx, cache, orgId, id)
-    if (profile !== undefined) out.push(profile)
+    if (profile !== undefined && canAddress(actor, profile)) out.push(profile)
   }
   return out
 }
@@ -1641,6 +1664,8 @@ async function mentionedIn(
  * lower these. */
 export const FOLLOWER_FANOUT = { inline: 128, step: 256, stepRoom: 2000, inlineRoom: 1250 }
 
+const vPersonalLine = v.object({ owner_id: v.string(), line: v.string() })
+
 /** What a fan-out tells every follower, before each reader's own lines. A
  * change carries its parts, its assignment and reviewer lines with the
  * assignee and reviewer they name, whether the reviewer was handed the task
@@ -1654,6 +1679,8 @@ const vFollowerNote = v.union(
     parts: v.array(v.string()),
     assigned: v.optional(v.string()),
     reviewer: v.optional(v.string()),
+    personal_assigned: v.optional(vPersonalLine),
+    personal_reviewer: v.optional(vPersonalLine),
     handed: v.boolean(),
     assignee_id: v.optional(v.string()),
     reviewer_id: v.optional(v.string()),
@@ -1698,12 +1725,13 @@ const followersFrom = (ctx: QueryCtx, issueId: string, after: string | undefined
     )
     .take(n)
 
-/* The line follower `profileId` reads of `notice`, or null for none. A
+/* The line a follower reads of `notice`, or null for none. A
  * comment's mentioned people read their mention instead, and a fresh
  * mention replaces the bare description line, as they read it in the
  * message view. */
-function followerLine(notice: FollowerNotice, profileId: string): string | null {
+function followerLine(notice: FollowerNotice, profile: Doc<'profiles'>): string | null {
   const { note } = notice
+  const profileId = profile.id
   const mentioned = notice.mentioned.includes(profileId)
   if (note.kind === 'comment') return mentioned ? null : 'New comment'
   let mine = mentioned ? note.parts.filter((x) => x !== 'Description updated') : [...note.parts]
@@ -1724,14 +1752,18 @@ function followerLine(notice: FollowerNotice, profileId: string): string | null 
     mine = mine.map((x) => (x === ATTACH_SLOT ? `Attached under ${key}` : x))
   }
   // unshifted before the assignment line, so it reads second
-  let reviewLine = note.reviewer
+  const owner = profile.personal_owner_id ?? profileId
+  let reviewLine =
+    note.personal_reviewer?.owner_id === owner ? note.personal_reviewer.line : note.reviewer
   if (profileId === note.reviewer_id) {
     if (note.handed) reviewLine = REVIEW_READY
-    else if (note.reviewer !== undefined) reviewLine = 'Reviewer set to you'
+    else if (reviewLine !== undefined) reviewLine = 'Reviewer set to you'
   }
   if (reviewLine !== undefined) mine.unshift(reviewLine)
-  if (note.assigned !== undefined) {
-    mine.unshift(profileId === note.assignee_id ? 'Assigned to you' : note.assigned)
+  const assigned =
+    note.personal_assigned?.owner_id === owner ? note.personal_assigned.line : note.assigned
+  if (assigned !== undefined) {
+    mine.unshift(profileId === note.assignee_id ? 'Assigned to you' : assigned)
   }
   return mine.length === 0 ? null : mine.join('. ')
 }
@@ -1747,6 +1779,7 @@ async function tellFollowers(
   notice: FollowerNotice,
   subs: readonly Doc<'issue_subscriptions'>[],
   cx: {
+    actor: Doc<'profiles'> | undefined
     issue: Doc<'issues'>
     project: Doc<'projects'> | null
     also: readonly Doc<'projects'>[]
@@ -1764,14 +1797,14 @@ async function tellFollowers(
     handled += 1
     await cx.guard?.()
     const recipient = await orgProfile(ctx, cx.profiles, notice.org_id, s.profile_id)
+    if (recipient === undefined) continue
     const seesAll = async (projects: readonly Doc<'projects'>[]) => {
-      if (recipient === undefined) return false
       for (const p of projects)
         if (!(await recipientCanSee(ctx, recipient, p, cx.visibility))) return false
       return true
     }
     if (cx.also.length > 0 && !(await seesAll(cx.also))) continue
-    const line = followerLine(notice, s.profile_id)
+    const line = followerLine(notice, recipient)
     if (line === null) continue
     await postMessage(ctx, {
       org_id: notice.org_id,
@@ -1780,6 +1813,7 @@ async function tellFollowers(
       kind: notice.note.kind,
       body: line,
       actor_id: notice.actor_id,
+      actor: cx.actor,
       now: notice.now,
       issue: cx.issue,
       project: cx.project ?? undefined,
@@ -1826,7 +1860,8 @@ export async function notifyFollowersStep(step: MutationCtx, a: FollowerStep): P
   const used = { calls: 0 }
   const ctx = counting(step, used)
   const { after, ...written } = a
-  const notice = { ...written, actor_id: await actorThen(ctx, written) }
+  const actor = await actorThen(ctx, written)
+  const notice = { ...written, actor_id: actor?.id }
   const issue = await ctx.db.get(notice.task)
   if (issue === null || issue.id !== notice.issue_id || issue.org_id !== notice.org_id) return
   const project = await byId(ctx, 'projects', issue.project_id)
@@ -1837,6 +1872,7 @@ export async function notifyFollowersStep(step: MutationCtx, a: FollowerStep): P
   const trims = newItemTrims()
   const subs = await followersFrom(ctx, issue.id, after, FOLLOWER_FANOUT.step + 1)
   await fanOut(ctx, notice, subs, FOLLOWER_FANOUT.step, {
+    actor,
     issue,
     project,
     also: then === project ? [] : [then],
@@ -1848,18 +1884,18 @@ export async function notifyFollowersStep(step: MutationCtx, a: FollowerStep): P
   await scheduleItemTrims(ctx, issue.id, trims)
 }
 
-/** The author of a notice a background step posts: `actor_id` while a
- * profile with that id exists and already existed when the write happened
- * (`now`), else none. An author removed meanwhile has had every message
+/** A background notice keeps its author only if their profile still exists
+ * and predates the write or was created at the same instant (`now`).
+ * An author removed meanwhile has had every message
  * naming them cleared (profileRemovals.ts), so a step must not name them
  * again, nor a later profile that took their id. */
 async function actorThen(
   ctx: QueryCtx,
   a: { actor_id?: string; now: string },
-): Promise<string | undefined> {
+): Promise<Doc<'profiles'> | undefined> {
   if (a.actor_id === undefined) return undefined
   const actor = await byId(ctx, 'profiles', a.actor_id)
-  return actor !== null && actor.created_at <= a.now ? actor.id : undefined
+  return actor !== null && actor.created_at <= a.now ? actor : undefined
 }
 
 /** `ctx` whose database calls each add one to `used.calls`. A read uses an
@@ -1920,7 +1956,7 @@ async function tellMentioned(
   a: {
     issue: Doc<'issues'>
     project: Doc<'projects'> | null
-    actor_id: string | undefined
+    actor: Doc<'profiles'> | undefined
     now: string
     body: string
     mentioned: readonly Doc<'profiles'>[]
@@ -1954,7 +1990,8 @@ async function tellMentioned(
       issue_id: issue.id,
       kind: 'mention',
       body: a.body,
-      actor_id: a.actor_id,
+      actor_id: a.actor?.id,
+      actor: a.actor,
       now: a.now,
       issue,
       project: project ?? undefined,
@@ -1970,7 +2007,7 @@ async function tellMentioned(
       issue_id: issue.id,
       task: issue._id,
       project_id: issue.project_id,
-      actor_id: a.actor_id,
+      actor_id: a.actor?.id,
       now: a.now,
       body: a.body,
       recipients: later,
@@ -1986,7 +2023,7 @@ async function tellMentioned(
 export async function notifyMentionsStep(step: MutationCtx, a: MentionStep): Promise<void> {
   const used = { calls: 0 }
   const ctx = counting(step, used)
-  const actor_id = await actorThen(ctx, a)
+  const actor = await actorThen(ctx, a)
   const issue = await ctx.db.get(a.task)
   if (issue === null || issue.id !== a.issue_id || issue.org_id !== a.org_id) return
   const project = await byId(ctx, 'projects', issue.project_id)
@@ -2009,7 +2046,8 @@ export async function notifyMentionsStep(step: MutationCtx, a: MentionStep): Pro
       issue_id: issue.id,
       kind: 'mention',
       body: a.body,
-      actor_id,
+      actor_id: actor?.id,
+      actor,
       now: a.now,
       issue,
       project,
@@ -2059,6 +2097,7 @@ export async function notifyFollowersOfChange(
     subs,
     FOLLOWER_FANOUT.inline,
     {
+      actor: a.actor,
       issue,
       project,
       also: [],
@@ -2097,12 +2136,12 @@ export async function notifyIssueInsert(
   const profiles = preload?.profiles ?? new Map()
   const visibility: RecipientSight = preload?.visibility ?? new Map()
   const trims = newItemTrims()
-  const mentioned = await mentionedIn(ctx, a.description, profiles, issue.org_id)
+  const mentioned = await mentionedIn(ctx, a.description, profiles, issue.org_id, actor)
   const notices = inlineRoom(ctx)
   await tellMentioned(notices.ctx, {
     issue,
     project,
-    actor_id: actor.id,
+    actor,
     now,
     body: MENTION_DETAILS.description,
     mentioned,
@@ -2111,70 +2150,41 @@ export async function notifyIssueInsert(
     items: preload?.items,
     room: notices.room,
   })
-  if (issue.assignee_id !== undefined) {
-    const assignee = await orgProfile(ctx, profiles, issue.org_id, issue.assignee_id)
-    // a missing profile is skipped (the org fence would drop both writes),
-    // but the reviewer below still hears about the task
-    if (assignee !== undefined) {
-      await subscribeToIssue(ctx, {
-        issue_id: issue.id,
-        profile: assignee,
-        org_id: issue.org_id,
-        project,
-        now,
-        cap: 'pass',
-        visibility,
-      })
-      if (assignee.id !== actor.id && !mentioned.some((p) => p.id === assignee.id)) {
-        await postMessage(ctx, {
-          org_id: issue.org_id,
-          recipient_id: assignee.id,
-          issue_id: issue.id,
-          kind: 'change',
-          body: 'Assigned to you',
-          actor_id: actor.id,
-          now,
-          issue,
-          project: project ?? undefined,
-          recipient: assignee,
-          visibility,
-          trims,
-          items: preload?.items,
-        })
-      }
-    }
+  const tellRole = async (id: string, body: string) => {
+    const recipient = await orgProfile(ctx, profiles, issue.org_id, id)
+    if (recipient === undefined) return
+    await subscribeToIssue(ctx, {
+      issue_id: issue.id,
+      profile: recipient,
+      org_id: issue.org_id,
+      project,
+      now,
+      cap: 'pass',
+      visibility,
+    })
+    if (mentioned.some((p) => p.id === id)) return
+    await postMessage(ctx, {
+      org_id: issue.org_id,
+      recipient_id: id,
+      issue_id: issue.id,
+      kind: 'change',
+      body,
+      actor_id: actor.id,
+      actor,
+      now,
+      issue,
+      project: project ?? undefined,
+      recipient,
+      visibility,
+      trims,
+      items: preload?.items,
+    })
   }
-  // a task created In Review is the reviewer's: they follow it and hear so
-  if (reviewerOwns(issue) && issue.reviewer_id !== issue.assignee_id) {
-    const reviewer = await orgProfile(ctx, profiles, issue.org_id, issue.reviewer_id as string)
-    if (reviewer !== undefined) {
-      await subscribeToIssue(ctx, {
-        issue_id: issue.id,
-        profile: reviewer,
-        org_id: issue.org_id,
-        project,
-        now,
-        cap: 'pass',
-        visibility,
-      })
-      if (reviewer.id !== actor.id && !mentioned.some((p) => p.id === reviewer.id)) {
-        await postMessage(ctx, {
-          org_id: issue.org_id,
-          recipient_id: reviewer.id,
-          issue_id: issue.id,
-          kind: 'change',
-          body: REVIEW_READY,
-          actor_id: actor.id,
-          now,
-          issue,
-          project: project ?? undefined,
-          recipient: reviewer,
-          visibility,
-          trims,
-          items: preload?.items,
-        })
-      }
-    }
+  const assignee = await effectiveRoleId(ctx, issue, 'assignee')
+  if (assignee !== undefined) await tellRole(assignee, 'Assigned to you')
+  if (reviewerOwns(issue)) {
+    const reviewer = await effectiveRoleId(ctx, issue, 'reviewer')
+    if (reviewer !== undefined && reviewer !== assignee) await tellRole(reviewer, REVIEW_READY)
   }
   await scheduleItemTrims(ctx, issue.id, trims)
 }
@@ -2213,9 +2223,8 @@ export async function notifyIssueInsert(
  *
  * `preload` is a bulk writer's NotifyPreload, which keeps the profiles,
  * the projects and the recipients' sight it read for the next task, and
- * whose `guard` runs before each mention and follower. Without one each
- * profile the call names is read once, and the recipients' sight is worked
- * out once per project for the call (RecipientSight).
+ * whose `guard` runs before each mention and follower. Delegate eligibility
+ * is checked separately on handoffs (lib/taskDelegation.ts).
  *
  * Past FOLLOWER_FANOUT.inline followers or the save's notice room, and for
  * every follower of a bulk save (NotifyPreload.deferFollowers), background
@@ -2259,7 +2268,7 @@ export async function notifyIssueUpdate(
   const described = texts.after !== texts.before
   const oldMentions = described ? mentionIds(texts.before) : []
   const newMentions = described
-    ? (await mentionedIn(ctx, texts.after, profiles, after.org_id)).filter(
+    ? (await mentionedIn(ctx, texts.after, profiles, after.org_id, actor)).filter(
         (p) => !oldMentions.includes(p.id),
       )
     : []
@@ -2268,7 +2277,7 @@ export async function notifyIssueUpdate(
   await tellMentioned(notices.ctx, {
     issue: after,
     project,
-    actor_id: actor?.id,
+    actor,
     now,
     body: MENTION_DETAILS.description,
     mentioned: newMentions,
@@ -2279,45 +2288,42 @@ export async function notifyIssueUpdate(
     guard: preload?.guard,
   })
 
-  // a new assignee starts following; the old one keeps following — being
-  // taken off a task is news you want (0114:228-229)
-  if (after.assignee_id !== before.assignee_id && after.assignee_id !== undefined) {
-    const assignee = await profileOf(after.assignee_id)
-    if (assignee !== undefined) {
-      await subscribeToIssue(ctx, {
-        issue_id: after.id,
-        profile: assignee,
-        org_id: after.org_id,
-        project,
-        now,
-        cap: 'pass',
-        visibility,
-      })
-    }
+  const handoff = reviewerOwns(before, isGroup) !== reviewerOwns(after, isGroup)
+  const roles = ({ status, assignee_id, reviewer_id }: Doc<'issues'>) => ({
+    status,
+    assignee_id,
+    reviewer_id,
+  })
+  const from = roles(before)
+  const to = roles(after)
+  for (const role of ['assignee', 'reviewer'] as const) {
+    const field = `${role}_id` as const
+    const delegate = `${role}_agent_id` as const
+    const changed = before[field] !== after[field] || before[delegate] !== after[delegate]
+    if (!changed && !handoff) continue
+    to[field] = await effectiveRoleId(ctx, after, role)
+    from[field] = changed ? await effectiveRoleId(ctx, before, role) : to[field]
   }
-
-  // whoever the task passes to starts following it: the reviewer when it
-  // enters Review or is handed over in Review, the assignee when it leaves
-  // Review (#314). A reviewer set outside Review owns nothing yet.
-  const ownerAfter = taskOwnerId(after, isGroup)
-  if (ownerAfter !== undefined && ownerAfter !== taskOwnerId(before, isGroup)) {
-    const owner = await profileOf(ownerAfter)
-    if (owner !== undefined) {
-      await subscribeToIssue(ctx, {
-        issue_id: after.id,
-        profile: owner,
-        org_id: after.org_id,
-        project,
-        now,
-        cap: 'pass',
-        visibility,
-      })
-    }
+  const follow = new Set<string>()
+  if (to.assignee_id !== undefined && to.assignee_id !== from.assignee_id)
+    follow.add(to.assignee_id)
+  const ownerAfter = taskOwnerId(to, isGroup)
+  if (ownerAfter !== undefined && ownerAfter !== taskOwnerId(from, isGroup)) follow.add(ownerAfter)
+  for (const id of follow) {
+    const profile = await profileOf(id)
+    if (profile === undefined) continue
+    await subscribeToIssue(ctx, {
+      issue_id: after.id,
+      profile,
+      org_id: after.org_id,
+      project,
+      now,
+      cap: 'pass',
+      visibility,
+    })
   }
-  // the reviewer was handed the task in this write, not merely kept
   const handedToReviewer =
-    reviewerOwns(after, isGroup) &&
-    !(reviewerOwns(before, isGroup) && before.reviewer_id === after.reviewer_id)
+    reviewerOwns(to, isGroup) && (handoff || from.reviewer_id !== to.reviewer_id)
 
   // the cheap exit: with nobody following, there is nothing to narrate for.
   // A bulk save tells no follower itself, so one row tells whether any does.
@@ -2395,32 +2401,28 @@ export async function notifyIssueUpdate(
     parts.push(after.archived_at !== undefined ? 'Archived' : 'Restored')
   }
 
-  // the assignment line, said from the reader's side at fan-out
-  let assignedLine: string | undefined
-  if (after.assignee_id !== before.assignee_id) {
-    if (after.assignee_id === undefined) {
-      const oldName =
-        before.assignee_id === undefined ? undefined : (await profileOf(before.assignee_id))?.name
-      assignedLine = `Unassigned (was ${oldName ?? 'someone'})`
-    } else {
-      const newName = (await profileOf(after.assignee_id))?.name
-      assignedLine = `Assigned to ${newName ?? 'someone'}`
+  const roleLines = async (role: TaskRole) => {
+    const field = `${role}_id` as const
+    if (to[field] === from[field]) return
+    const holder = after[field] ?? before[field]
+    const effective = to[field] ?? from[field]
+    if (holder === undefined || effective === undefined) return
+    const line = async (id: string) => {
+      const name = (await profileOf(id))?.name ?? 'someone'
+      if (role === 'assignee')
+        return to[field] === undefined ? `Unassigned (was ${name})` : `Assigned to ${name}`
+      return to[field] === undefined ? `Reviewer removed (was ${name})` : `Reviewer set to ${name}`
     }
+    const common = before[field] === after[field] ? undefined : await line(holder)
+    const personal =
+      common === undefined || effective !== holder
+        ? { owner_id: holder, line: await line(effective) }
+        : undefined
+    return { common, personal }
   }
-  // the reviewer line, likewise; the reviewer's own copy is chosen per reader
-  let reviewerLine: string | undefined
-  if (after.reviewer_id !== before.reviewer_id) {
-    if (after.reviewer_id === undefined) {
-      const oldName =
-        before.reviewer_id === undefined ? undefined : (await profileOf(before.reviewer_id))?.name
-      reviewerLine = `Reviewer removed (was ${oldName ?? 'someone'})`
-    } else {
-      const newName = (await profileOf(after.reviewer_id))?.name
-      reviewerLine = `Reviewer set to ${newName ?? 'someone'}`
-    }
-  }
-
-  if (parts.length === 0 && assignedLine === undefined && reviewerLine === undefined) {
+  const assignment = await roleLines('assignee')
+  const review = await roleLines('reviewer')
+  if (parts.length === 0 && assignment === undefined && review === undefined) {
     return await scheduleItemTrims(ctx, after.id, trims)
   }
 
@@ -2428,10 +2430,12 @@ export async function notifyIssueUpdate(
     kind: 'change',
     parts,
     handed: handedToReviewer,
-    ...(assignedLine === undefined ? {} : { assigned: assignedLine }),
-    ...(reviewerLine === undefined ? {} : { reviewer: reviewerLine }),
-    ...(after.assignee_id === undefined ? {} : { assignee_id: after.assignee_id }),
-    ...(after.reviewer_id === undefined ? {} : { reviewer_id: after.reviewer_id }),
+    ...(assignment?.common === undefined ? {} : { assigned: assignment.common }),
+    ...(review?.common === undefined ? {} : { reviewer: review.common }),
+    ...(assignment?.personal === undefined ? {} : { personal_assigned: assignment.personal }),
+    ...(review?.personal === undefined ? {} : { personal_reviewer: review.personal }),
+    ...(to.assignee_id === undefined ? {} : { assignee_id: to.assignee_id }),
+    ...(to.reviewer_id === undefined ? {} : { reviewer_id: to.reviewer_id }),
     ...(parent === undefined ? {} : { parent }),
   }
   await fanOut(
@@ -2449,6 +2453,7 @@ export async function notifyIssueUpdate(
     subs,
     inline,
     {
+      actor,
       issue: after,
       project,
       also: [],
@@ -2489,13 +2494,13 @@ export async function notifyCommentInsert(
   const profiles = preload?.profiles ?? new Map()
   const visibility: RecipientSight = preload?.visibility ?? new Map()
   const trims = newItemTrims()
-  const mentioned = await mentionedIn(ctx, comment.body, profiles, issue.org_id)
+  const mentioned = await mentionedIn(ctx, comment.body, profiles, issue.org_id, actor)
   // mentions and followers share the room the write leaves its notices
   const notices = inlineRoom(ctx)
   await tellMentioned(notices.ctx, {
     issue,
     project,
-    actor_id: actor.id,
+    actor,
     now,
     body: MENTION_DETAILS.comment,
     mentioned,
@@ -2529,6 +2534,7 @@ export async function notifyCommentInsert(
     subs,
     FOLLOWER_FANOUT.inline,
     {
+      actor,
       issue,
       project,
       also: [],
@@ -2560,7 +2566,7 @@ export async function notifyCommentUpdate(
   if (after.body === before.body) return
   const project = await byId(ctx, 'projects', issue.project_id)
   const oldMentions = mentionIds(before.body)
-  const added = (await mentionedIn(ctx, after.body, new Map(), issue.org_id)).filter(
+  const added = (await mentionedIn(ctx, after.body, new Map(), issue.org_id, actor)).filter(
     (p) => !oldMentions.includes(p.id),
   )
   const trims = newItemTrims()
@@ -2568,7 +2574,7 @@ export async function notifyCommentUpdate(
   await tellMentioned(notices.ctx, {
     issue,
     project,
-    actor_id: actor.id,
+    actor,
     now,
     body: MENTION_DETAILS.comment,
     mentioned: added,

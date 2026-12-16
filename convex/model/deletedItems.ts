@@ -35,6 +35,7 @@ import { notFound, rule } from '../lib/functions'
 import { limitedText } from '../lib/limitRules'
 import { cutText, LIMITS, TEXT_MAX } from '../lib/limits'
 import { nameKey } from '../lib/nameKey'
+import { activeAgent, isPersonalAgentOwner } from '../lib/personalAgents'
 import { insertActivity, logActivity } from './activity'
 import { recheckParent } from './archiveRechecks'
 import { beginCount, type CommentWrite, deleteCommentRows, tallyComments } from './commentLimits'
@@ -1432,7 +1433,7 @@ async function cleanGrant(
   g: Stored<'project_access'>,
 ): Promise<Stored<'project_access'> | null> {
   const profile = await profileOf(s, g.profile_id)
-  if (!sameReference(profile, s.item)) return null
+  if (!sameReference(profile, s.item) || profile.personal_owner_id !== undefined) return null
   const grant = { ...g, name_key: nameKey(profile.name) }
   return profile.org_role === 'viewer' ? { ...grant, level: 'viewer' } : grant
 }
@@ -1645,14 +1646,25 @@ function keepsHolder(s: Scope, id: string, projectId: string): Promise<boolean> 
 const keptHolder = async (s: Scope, id: string | undefined, projectId: string) =>
   id !== undefined && (await keepsHolder(s, id, projectId)) ? id : undefined
 
-/** The assignee and reviewer stored task `doc` comes back with (keepsHolder). */
-const restoredHolders = async (
-  s: Scope,
-  doc: Pick<Stored<'issues'>, 'assignee_id' | 'reviewer_id' | 'project_id'>,
-) => ({
-  assignee_id: await keptHolder(s, doc.assignee_id, doc.project_id),
-  reviewer_id: await keptHolder(s, doc.reviewer_id, doc.project_id),
-})
+async function keptDelegate(s: Scope, holder: string | undefined, id: string | undefined) {
+  if (holder === undefined || id === undefined) return undefined
+  const agent = await profileOf(s, id)
+  if (!sameReference(agent, s.item) || !activeAgent(agent) || agent.personal_owner_id !== holder)
+    return undefined
+  const owner = await profileOf(s, holder)
+  return owner !== null && isPersonalAgentOwner(owner) ? id : undefined
+}
+
+async function restoredHolders(s: Scope, doc: Stored<'issues'>) {
+  const assignee_id = await keptHolder(s, doc.assignee_id, doc.project_id)
+  const reviewer_id = await keptHolder(s, doc.reviewer_id, doc.project_id)
+  return {
+    assignee_id,
+    reviewer_id,
+    assignee_agent_id: await keptDelegate(s, assignee_id, doc.assignee_agent_id),
+    reviewer_agent_id: await keptDelegate(s, reviewer_id, doc.reviewer_agent_id),
+  }
+}
 
 /** Whether organization `orgId` is read-only, because billing pauses
  * editing or the organization waits for its deletion (lib/billingAccess.ts

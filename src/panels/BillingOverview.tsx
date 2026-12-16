@@ -186,7 +186,7 @@ export function BillingOverview({
       </SettingsSection>
       <SettingsSection
         title="Users"
-        description="People, viewers and agents count, unless they are inactive."
+        description="Active people and organization agents count, including Viewers and pending invitations. Guests with an active home membership are exempt. Personal agents share their owner’s seat."
         data-billing-users=""
       >
         <SettingsField label="Current billable users" width={550}>

@@ -61,6 +61,7 @@ import { nameKey } from '../lib/nameKey'
 import { allWordsMatcher } from '../lib/search'
 import { NO_WRITE_ACCESS } from './issues'
 import { nameKeysReady, profileRoleIndex } from './nameKeys'
+import { organizationSeat } from './people'
 import {
   type AccessSubject,
   assertManagesAccess,
@@ -261,7 +262,7 @@ async function planOf(
     let subject: AccessSubject
     if (change.kind === 'user_grant') {
       const profile = await ownRow(ctx, me, 'profiles', change.user_id)
-      if (profile === null) return 'unavailable'
+      if (profile === null || profile.personal_owner_id !== undefined) return 'unavailable'
       subject = { profile }
     } else {
       const team = await ownRow(ctx, me, 'teams', change.team_id)
@@ -289,7 +290,7 @@ async function planOf(
     await assertManagesMembers(ctx, me, team)
     const row = await membershipOf(ctx, team.id, change.user_id)
     if (row === null) return null
-    const member = await byId(ctx, 'profiles', change.user_id)
+    const member = await organizationSeat(ctx, change.user_id)
     const people = new Map<string, Doc<'profiles'>>()
     if (member !== null && member.org_id === team.org_id) people.set(member.id, member)
     const reach = await withinRoom(() => teamReach(ctx, team))
@@ -414,7 +415,7 @@ export async function previewRemoval(
     if (reassignTo === undefined) return { state: 'ok', ...effect }
     let eligible = false
     if (effect.reassign.allowed) {
-      const person = await byId(ctx, 'profiles', reassignTo)
+      const person = await organizationSeat(ctx, reassignTo)
       if (person !== null && person.org_id === me.org_id)
         eligible = (await withinRoom(() => takerRule(ctx, me, taken)))(person)
     }

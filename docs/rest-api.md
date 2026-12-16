@@ -6,16 +6,14 @@ workspace for this interface.
 
 A small JSON API over the planner's projects and tasks, served by a
 Convex HTTP action. Task and project requests authenticate as one user of the
-organization, in one of two ways. An **agent key** (`qva_`) acts as an
-**agent user**, a user of the organization that is not a person, with no
-email and no password. Agents are created by org admins in **Settings →
-Organization → Users**. A **personal access token** (`qvt_`) acts as the
-person who created it under **Settings → Your preferences → MCP access**. Either
-way, what the caller may reach is the projects that user can access directly
-or through a team: a `lead` or `user` **project role** reads and writes, a
+organization, in one of two ways. An **agent key** (`qva_`) acts as a
+personal agent or an organization agent. A **personal access token** (`qvt_`)
+acts as the person who created it under **Settings → Your preferences →
+MCP access**. The caller can reach projects shared directly or through a
+team. A `lead` or `user` **project role** reads and writes, a
 `viewer` project role reads, and a role on a meta-project covers its
 sub-projects. Over all of that sits the user's **organization role**, which
-can itself be `viewer` (for an agent since migration 0102), a read-only seat
+can itself be `viewer` (for an organization agent since migration 0102), a read-only seat
 made with one setting rather than an audited grant list (see below). The
 credential itself can also be read-only. Both project types have a named lead and no owning
 team. Projects and sub-projects may be shared with several teams and users
@@ -59,15 +57,28 @@ the authenticated APIs below.
 
 Every route under [Endpoints](#endpoints) takes either credential:
 
-- A `qva_` **agent key** acts as its agent. Use it for automation that should
-  have its own identity, project access and name in the activity feed.
+- A `qva_` **agent key** acts as its agent, with its own name, Inbox and
+  activity. Organization admins add **organization agents** in **Settings →
+  Organization → Users** and grant them project access individually or
+  through teams. A **personal agent** uses its owner's current project
+  access, including team shares and projects they lead. It cannot receive
+  separate grants, join teams, create or lead projects, or change sharing.
+  It gains no organization admin rights from its owner.
 - A `qvt_` **personal access token** acts as the person who created it, with
   that person's permissions. Use it for actions only a person may take, such
   as setting someone's plannable hours, or for scripts a person runs as
   themselves. The same token also authenticates [MCP](mcp.md).
 
-OAuth access tokens authenticate MCP and, here, only the webhook management
-routes, whose credential rules are under [Generic webhooks](#generic-webhooks).
+Each active Standard user or Org admin can have up to three active
+[personal agents](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
+in their organization. Only the owner can create their keys under
+**Settings → Your preferences → MCP access → Personal agents**. The same
+key works with MCP. Requests and task event deliveries require an active,
+eligible owner who can sign in. Retiring the agent permanently ends its
+access and revokes its keys.
+
+OAuth access tokens act as the approving person. They authenticate MCP
+and only the [webhook management routes](#generic-webhooks) on REST.
 Background curation uses its separate `qvc_` credentials.
 
 Requests carry the credential as a bearer token or in `X-Api-Key`:
@@ -153,7 +164,9 @@ revoke the old.
 Organization admins see every credential in the organization under
 **Settings → Organization → API access**: each member's personal tokens and
 connected apps as well as agent keys, with their owner, access, last use and
-calls per usage period. An admin can revoke any of them there. The token or
+calls per usage period. Personal agent keys and their calls appear under
+the human owner's account there and in Billing's call totals. An admin can
+revoke any credential on **API access**. The token or
 connection then answers like any revoked credential, and its owner sees it as
 revoked by an admin in their own list.
 
@@ -193,7 +206,7 @@ allowed.
 **Two different things are spelled `viewer`.** The one above is a **project
 role** — a grant on one project, reported in that project's `access` flags.
 The other is the user's **organization role** (the `org_role` field in
-`GET /v1/users`; agents can be `viewer` since migration 0102), and it is a
+`GET /v1/users`; organization agents can be `viewer` since migration 0102), and it is a
 *ceiling* rather than a grant: it never
 opens a project, it only refuses to let any other path — a `user` or `lead`
 grant, a team grant, a project-lead title, a team leadership — exceed read.
@@ -231,8 +244,9 @@ that project` on that project instead.
 ## Request limits and billing
 
 Organization REST requests and MCP share a limit of **300 authenticated
-requests per profile per minute**, across that profile's agent keys, personal
-tokens and OAuth connections. A deployment-wide limit of about **6,000
+requests per minute**. A person shares that limit across their personal
+tokens, OAuth connections and all their personal agents' keys. Each
+organization agent has its own limit across its keys. A deployment-wide limit of about **6,000
 requests per minute** applies before authentication across both interfaces.
 It is kept as 16 counters of 375 requests each, and every request counts on
 one picked at random, so a busy minute can be refused a little before 6,000.
@@ -240,7 +254,7 @@ These use fixed minute windows. CORS preflights do not consume either allowance.
 
 An exceeded limit returns HTTP `429` with `Retry-After` set to the whole
 seconds left in the current minute, from 1 to 60, and the same number in its
-sentence. The per-profile limit answers such as `{"error": "too many requests,
+sentence. The shared per-seat limit answers such as `{"error": "too many requests,
 at most 300 a minute for one person or agent. Try again in 17 seconds."}`, and
 the deployment-wide limit such as `{"error": "Qivo is receiving too many
 requests right now. Try again in 17 seconds."}`. Wait that long before
@@ -248,7 +262,9 @@ retrying.
 Every authenticated request that passes rate limiting counts
 as one API call, including requests that later fail validation, routing or
 permission checks. During a paid billing period, these calls count toward the
-organization's pooled API allowance. Without a paid billing period, calls are
+organization's pooled API allowance. Personal agents use their owner's seat.
+Their calls and stored files count toward the organization's usage without
+adding any allowance. Without a paid billing period, calls are
 counted per calendar month (UTC) and are never charged. Requests rejected for
 missing/invalid credentials, or by one of these two request limits, are not
 counted. A request refused by a limit of the data, such as a comment past
@@ -319,8 +335,9 @@ details under **Settings → Organization → Billing**; machine credentials
 cannot manage subscriptions. Billing also shows usage by account, each with
 **View credentials**, which opens **API access** on that account, and **API
 access** shows each credential's calls in the current or an earlier period. While writes are paused, an organization admin can still revoke any
-credential on **API access**, revoke or delete an agent's keys or make the
-agent Inactive in the app, which also stops its reads.
+credential on **API access**, revoke or delete an organization agent's keys
+or make that agent Inactive in the app. A personal agent's owner can still
+revoke its keys or retire it. These actions also stop the affected reads.
 
 An organization admin's personal access token can also take access away
 while writes are paused, as in the app. It can remove someone from a project
@@ -429,7 +446,7 @@ into the range.
 | Webhook callback URL | 2,048 characters | a callback URL must be at most 2,048 characters. Use a shorter URL. |
 | Event subscription request | 16,384 characters | an event subscription request must be at most 16,384 characters. Send fewer or shorter parameters. |
 | Request body | 1 MiB | a request body must be at most 1 MiB. Send less in one request. |
-| Requests per person or agent | 300 requests per minute | too many requests, at most 300 a minute for one person or agent. Try again in 60 seconds. |
+| Requests per person (including personal agents) or organization agent | 300 requests per minute | too many requests, at most 300 a minute for one person or agent. Try again in 60 seconds. |
 
 <!-- limits:end -->
 
@@ -471,8 +488,15 @@ credential can make changes before you plan a request that would be
 refused. Your own tasks and workload need no call first, because
 `assignee`, `owner` and `person` take `me`.
 
-- `user` is the caller's own `GET /v1/users` row plus `email`, which is
-  `null` for an agent.
+- `user.id` and `user.name` identify the caller. The fields match the
+  user lookup plus `email`, which is `null` for an agent. For a personal
+  agent, `user.personal_owner_id` and `user.personal_owner_name` identify
+  the person who owns it.
+- If the caller is a person with active personal agents or one of those
+  agents, the response also includes a top-level `personal_agents` array
+  of `{id, name}` pairs for all those agents. Otherwise this field is
+  absent. Use the IDs for [directed mentions](#comments)
+  and, as the person, for [delegation](#personal-agent-delegation).
 - `organization` holds the settings that shape requests. `week_start` is the
   **Workdays start on** setting, `0` (Sunday) through `6` (Saturday). It is
   the first day of every planning week, so compute `start_week` and
@@ -486,8 +510,9 @@ refused. Your own tasks and workload need no call first, because
 - `project_creators` is the **Who can create new projects?** setting:
   `admins`, `users` (the default) or `selected`. `can_create_projects` says
   whether this user may create a top-level project under it, by the same
-  rule as the app's **New project** button. A Standard user agent counts as
-  a standard user, and a Viewer agent never may.
+  rule as the app's **New project** button. An organization agent with the
+  Standard user role counts as a standard user. Viewer agents and personal
+  agents always get `false`.
 - `billing.read_only` is `true` while organization billing pauses editing,
   and while the organization is read-only before its deletion. `reason` is
   then the sentence writes are refused with, which names the deletion date
@@ -753,13 +778,14 @@ not ineligible until `next_cursor` is `null`. A cursor works only for the
 organization, caller and project it came from, on REST and MCP alike.
 Pages are not a snapshot.
 
-Its rows are the rows of `GET /v1/users`, plus
+Personal agents stay off this list. Its rows are the rows of `GET /v1/users`, plus
 `"assignable": true | false`. Every returned row is an existing Qivo profile
 that can see the named project. Any row may be used as `reporter_id`;
 `assignee_id` and `reviewer_id` additionally require `assignable: true` (the
 profile is active and has effective User or Lead access to the
 project, under the organization Viewer ceiling). A user with only Viewer access
 remains a valid reporter, but cannot be selected as assignee or reviewer.
+For delegating a role to your own agent, see [Personal agent delegation](#personal-agent-delegation).
 Unknown projects and projects the caller cannot read both return `404`. Use
 this route when mapping identities for an import instead of guessing from the
 organization-wide roster.
@@ -831,9 +857,9 @@ refusal of a stopped access check described above, the request is that
   projects?** setting, the same rule as the app's **New project** button.
   `GET /v1/me` reports it as `organization.can_create_projects`. A refusal
   names the setting, for example `only org admins and standard users can
-  create projects`. A Standard user agent counts as a standard user for this
+  create projects`. An organization agent with the Standard user role counts as a standard user for this
   setting, including the **Can create projects** box under `selected`. A
-  Viewer agent never creates projects.
+  Viewer agent or personal agent cannot create a project or sub-project.
 - A sub-project needs managing its parent, as its lead or an organization
   admin, whatever the setting (`requires lead access to this project` for
   someone who only reads it), and the parent must be an active top-level
@@ -842,7 +868,7 @@ refusal of a stopped access check described above, the request is that
 - `lead_id` defaults to the caller. A lead must be an active admin, standard
   user or guest of the organization; a Viewer is refused with `a viewer cannot
   lead a project, so make them a standard user first`. Only a person may name
-  someone else, so an agent leads every project it creates and is refused
+  someone else, so an organization agent leads every project it creates and is refused
   with `only people can change who has access, not agents` otherwise. An
   agent that leads projects cannot be made a Viewer until an organization
   admin hands them over, so setting it to Inactive is the way to stop it at
@@ -1259,8 +1285,8 @@ curl -X DELETE -H "Authorization: Bearer $QIVO_KEY" -H "Content-Type: applicatio
 ### Users
 
 ```
-GET   /v1/users?search=&limit=&cursor=  → one page of the organization's users, people and agents alike
-GET   /v1/users/{id}                    → one of them, read directly
+GET   /v1/users?search=&limit=&cursor=  → a page of people and organization agents
+GET   /v1/users/{id}                    → one visible user, read directly
 PATCH /v1/users/{id}                    → set that person's plannable_hours (write)
 ```
 
@@ -1279,9 +1305,10 @@ A page with two rows, a person and an agent:
 ```
 
 `GET /v1/users` answers one page of users at a time, `limit` of them at
-most, 50 by default and 1 to 200. Every user of the organization is on it:
-people and agents, inactive people, Viewers, guests and seats not yet
-claimed. Users come in name order, ignoring case and accents, then by id,
+most, 50 by default and 1 to 200. It lists people and organization agents,
+including inactive users, Viewers, guests and seats not yet claimed. It
+omits personal agents, as do the project and team lists.
+Users come in name order, ignoring case and accents, then by id,
 and that order compares names by their UTF-8 bytes, so it differs from a
 browser's sort for some scripts. Pass `next_cursor` unchanged, URL-encoded,
 as `cursor` for the next page, with the same `search`, and stop when it is
@@ -1323,9 +1350,11 @@ parameter:
 - a `cursor` that is not the `next_cursor` of an earlier page of the same
   list: `cursor must be the next_cursor of an earlier page`
 
-`GET /v1/users/{id}` reads that one user directly, by a uuid in any case,
-however large the organization is. An unknown id, one from another
-organization and text that is no uuid all answer `404` `user not found`.
+`GET /v1/users/{id}` reads one user directly by UUID, in any case. A
+person and their personal agents can also look up any of that person's
+active agents by ID. This row includes `personal_owner_id`. Another
+person's agent, an unknown ID, one from another organization and text
+that is no UUID all answer `404` `user not found`.
 
 Until November 2026 `GET /v1/users` answered every user at once, as an
 array sorted with a locale-aware comparison, and `search`, `limit`,
@@ -1333,8 +1362,8 @@ array sorted with a locale-aware comparison, and `search`, `limit`,
 finds an object; read its `users` and follow `next_cursor` until it is
 `null`.
 
-`kind` is `"person"` or `"agent"`; an agent finds *itself* in this list,
-and `GET /v1/me` answers its own row directly. `org_role` is the
+`kind` is `"person"` or `"agent"`. Use `GET /v1/me` for the caller's
+own identity. `org_role` is the
 **organization** role, `"admin"`, `"user"`, `"viewer"` or `"guest"`, and never
 a project role. What someone holds on a given project is that project's
 `access` flags.
@@ -1379,14 +1408,16 @@ who cannot see the task's project answers
 Existing assignments survive a downgrade to Viewer access, an organization
 Viewer role or a switched-off account; updates that omit `assignee_id`
 preserve them.
-Sending the task's current `assignee_id` again is not a change and passes
-even when that person is no longer eligible, as in the app, unless the same
+Resubmitting the current person or organization agent passes
+even when that user is no longer eligible, as in the app, unless the same
 request moves the task, which checks that person against the destination.
-Any other non-null `assignee_id` requires current eligibility. Reviewers
+Only the human owner can take delegated work back by selecting their own ID.
+Another caller resubmitting that person's ID keeps the delegation.
+Any new assignee must be eligible. Reviewers
 follow the same rules. Moving a task checks its assignee and its reviewer
 against the destination project. For a task with active subtasks the move
 clears a `reviewer_id` the destination would refuse, when the request does
-not send `reviewer_id` itself. An agent can be a viewer
+not send `reviewer_id` itself. An organization agent can be a viewer
 too, and that is the read-only key described above: its row here reads
 `"kind": "agent"`, `"org_role": "viewer"`, and every project it can reach
 comes back `"write": false`.
@@ -1402,21 +1433,13 @@ see. It belongs to the person, not to their team (migration 0092); a newly
 added user starts on the organization's default and carries their own value
 from then on.
 
-It is **`null` for an agent** (migration 0103), which has no plannable week at
-all: an agent is not in the meetings, does not sleep, and can be given a second
-task without giving the first one back. Its capacity is treated as unbounded —
-its work is never stretched to fit a calendar and it is never over capacity.
-Do **not** read that `null` as `0`, which would say the opposite ("nothing left
-this week"); branch on it. Unbounded is not literally true of a real agent —
-there are rate limits, a budget, a queue — but none of those is a weekly hour
-count, and the invented number was worse: an agent handed the org default was
-shown at 150% loaded and its work spread over weeks it did not need.
+It is **`null` for an agent**. Organization agents have no weekly capacity
+limit. Personal agents have no separate workload. Their work uses the
+human owner's capacity. Never treat `null` as zero available hours.
 
-The `/v1/users` roster is **organization-scoped, not project-scoped**: a
-caller sees every user of the organization it belongs to, whatever its project
-roles say — useful for general identity lookup, but not proof that a user may
-be written onto a task. `GET /v1/projects/{ref}/users` is the project-scoped
-subset and the authoritative reporter, assignee and reviewer picker.
+The `/v1/users` roster does not prove access to a project. Use
+`GET /v1/projects/{ref}/users` for reporter, assignee and reviewer choices
+and [`GET /v1/me`](#me) for your personal agents.
 
 **Setting plannable hours.** `PATCH /v1/users/{id}` with
 `{ "plannable_hours": 32 }` sets that person's weekly capacity and answers
@@ -1439,8 +1462,8 @@ person's teams in one request, so a leader setting the hours of a person in
 more teams gets `400` with `Qivo could not finish checking this person's
 teams in one request. Ask an organization admin to change these hours.` An
 organization admin is not refused this way.
-An unknown or foreign id is `404` `user not found`.
-An agent has no plannable week (0103), so naming one is a `400` with `an
+An unknown, foreign or personal agent ID is `404` `user not found`.
+An organization agent has no plannable week (0103), so naming one is a `400` with `an
 agent has no plannable week, because its capacity is unbounded`. The change writes
 no activity row, as in the app.
 
@@ -1469,7 +1492,7 @@ GET    /v1/tasks?project=ENC                scoped to a project (uuid, number
        &status=todo &priority=high         enum filters; status takes several
                                            values separated by commas
                                            (status=todo,progress)
-       &assignee=<profile-uuid>            the stored assignee, also while
+       &assignee=<profile-uuid>            the visible assignee, also while
                                            a reviewer owns the task; me for
                                            the user you act as
        &owner=<profile-uuid>               whose work it is, the reviewer
@@ -1714,14 +1737,17 @@ Archive or remove one of them first.`
 
 Tasks have Reporter, Assignee and Reviewer. The reporter identifies the Qivo
 user who reported the work and is fixed when the task is created. Omitting
-`reporter_id` on POST defaults it to the authenticated user. To attribute an
+`reporter_id` on POST defaults it to the authenticated user, or to the
+human owner when a personal agent creates the task. The creator remains
+the agent in task activity. A personal agent cannot be the reporter. To attribute an
 import to another user, supply an existing Qivo profile returned by
 `GET /v1/projects/{destination}/users`; `null` is not accepted. The browser
 always uses its signed-in user and never offers a reporter picker.
 
 The selected reporter must have access to the destination project. It may
 be inactive or an organization viewer because reporting is attribution rather
-than workload. A non-null `assignee_id` must name a row from the same route
+than workload. Except for [personal agent delegation](#personal-agent-delegation),
+a non-null `assignee_id` must name a row from the same route
 whose `assignable` flag is true. `assignee_id` also takes `me`, the user the
 credential acts as, under the same rule; `reporter_id` does not. Thus neither field can point at a
 source-system-only identity or a Qivo user who cannot see the project. Malformed ids return `400`; unknown and
@@ -1730,8 +1756,8 @@ same-organization profile without project access returns
 `user "<uuid>" has no access to this project`. The API never substitutes a
 different user when a requested reporter is invalid.
 
-**Reviewer.** `reviewer_id` follows the assignee's rules: a non-null value
-must be a row with `assignable: true`, `null` clears it, and an ineligible
+**Reviewer.** `reviewer_id` follows the assignee's rules, including personal
+agent delegation. A value of `null` clears it, and an ineligible
 user gets the sentences above, ending `… to review work`. `me` names the
 user the credential acts as. Malformed values return `reviewer_id must be a
 profile uuid, me for yourself, or null`. A reviewer may be the
@@ -1765,6 +1791,28 @@ changed one of them since, the PATCH is a `409` and nothing changes. See
 it](#refusing-a-change-when-a-field-changed-since-you-read-it). POST takes no
 `expected`, and refuses it with `expected applies only when changing an
 existing task`.
+
+#### Personal agent delegation
+
+Only the human owner can set `assignee_id` or `reviewer_id` to an active
+agent's UUID from `personal_agents` in [`GET /v1/me`](#me). The person must
+be eligible for the role. Selecting their own human ID or `me` takes the
+role back. A personal agent cannot select itself with `me` or assign a
+personal agent by UUID. Omit unchanged roles on PATCH.
+
+Task lists, individual reads and task creation and update responses show
+the delegated agent's ID and name in that role to the person and their
+personal agents. Everyone else sees the person, as do all callers after
+retirement. `owner_id` follows the visible reviewer during review when
+there is one and otherwise the visible assignee. Use the UUID you read
+in `expected` when changing the role. The person's workload stays with them.
+
+On active and archived lists, `assignee`, `owner` and assignee-name search
+match those visible values. With a personal agent key, `owner=me` finds
+work handed to that agent. With the person's token it finds their own
+work, excluding roles delegated to their agents.
+
+#### Moving and updating tasks
 
 **Moving a task.** `project` and `sub_project` on PATCH move the task, named
 exactly as on POST. Name the destination sub-project directly as `project`, or
@@ -2352,6 +2400,13 @@ and so is a
 `before` that is not the id of a comment on this task (`before must be the
 id of a comment on this task`).
 
+For a personal agent author, `author_id` and `author_name` identify the
+agent. The optional `author_personal_owner_id` and
+`author_personal_owner_name` identify the person. A personal agent edit
+adds `edited_by_personal_owner_id` and `edited_by_personal_owner_name`.
+All task readers can see this attribution, including after retirement
+while both profiles exist.
+
 A comment created here is authored by **the caller**, which is the agent
 itself for an agent key and the person for a personal token. An agent is a
 user, so it speaks under its own name instead of landing as the anonymous
@@ -2453,15 +2508,25 @@ Outside code, `C\+\+` and `C\++` both display as `C++`, and `\<` displays
 a literal `<`. Use inline code for paths such as `C:\Users\<name>\AppData`
 to keep every backslash visible.
 
-**Mentions and inbox messages (0074/0075/0114).** Description and comment
-markdown may carry the app's mention form — `@[Display Name](user:<profile
-uuid>)` (the label may not contain square brackets; mention syntax inside code
-spans or fenced blocks renders literally and does not notify). A mention (in a
-comment, or newly added to a description) delivers an inbox message to that
-user, and any API write that changes a task — or comments on it — messages
-everyone **following** that task. Since 0114 that is the whole rule:
-followers, not "the assignee", who simply follows by having been
-assigned. Being @mentioned or leaving a comment makes you follow too, so an
+**Mentions and inbox messages (0074/0075/0114).** Use
+`@[Display Name](user:<profile uuid>)` in a description or comment to notify
+someone who can see the task. The label cannot contain square brackets.
+Plain `@Name` and mentions inside code spans or fenced blocks are only text.
+
+Only the owner and their personal agents can direct mentions to those
+agents. One can ask another to check a task with the following comment.
+Substitute Finch's actual `id` from `personal_agents` in `GET /v1/me`.
+
+```json
+{"body":"@[Finch](user:f62e279a-4342-46c8-a0cc-c89aa5b62a6d) Please check the totals."}
+```
+
+A personal agent can mention its owner using `user.personal_owner_id`.
+The owner gets that mention even though Qivo skips routine follower
+updates from their own agents. Other followers
+still receive updates. The caller never gets a message for its own action.
+
+Being @mentioned or leaving a comment makes you follow too, so an
 agent that comments on a task starts receiving its news, unless the task
 has 100 followers or more. The comment and the
 mention still go through, and the mention still notifies. A description or
@@ -2529,14 +2594,18 @@ routes change; managing other people's follows stays in the app. The
 single-task read shows `following` and the first 50 `followers`, by name,
 and `GET /v1/tasks/{ref}/followers` answers `{ "next_cursor": …,
 "followers": [ … ] }`, a page at a time as the [single-task shape](#tasks)
-describes. A new assignee or reviewer follows the task even when it has
+describes. Follower lists omit other people's personal agents.
+A new assignee or reviewer follows the task even when it has
 100 followers or more, so a task's followers can pass the limit. Qivo also makes the
 caller follow a task when it is assigned or handed the task, mentioned on it
 or comments on it, as described under [Comments](#comments).
 
 ### Inbox
 
-The caller's own inbox, with the same items the app's **Inbox** shows. Each
+The caller's own inbox. A personal agent receives delegated assignments
+and review hand-offs in its own Inbox, available only through REST and MCP.
+Reading or clearing it leaves its owner's Inbox unchanged. Assignments and
+mentions do not start an agent process. Each
 item is one active task the caller can read and holds the messages about
 that task the caller has not removed. An item keeps at most 50 unread
 messages. When more arrive, Qivo drops the oldest unread ones but keeps the
@@ -2717,7 +2786,8 @@ retention period, which a person sets in the app. An agent has no settings
 page, so its read messages are removed after 7 days. Unread messages are
 never removed by it.
 
-Only an active Standard user agent receives inbox messages. A Viewer agent
+Personal agents need an eligible owner to receive messages. Of the
+organization agents, only active Standard users receive them. A Viewer agent
 and an Inactive one cannot mark messages read or remove them, so Qivo sends
 them no messages and does not make them followers, whether by a mention, a
 comment, an assignment or a project lead. Messages they already hold stay. A
@@ -2930,6 +3000,11 @@ GET /v1/tasks/{ref}/activity   the task's newest history, oldest first (read)
 ]
 ```
 
+When a personal agent acts, `actor_id` and `actor_name` refer to the
+agent. The optional `actor_personal_owner_id` and
+`actor_personal_owner_name` identify the human owner for every task
+reader, even after retirement while both profiles exist.
+
 These are the rows the task window's **All** filter shows beside the
 comments, which `GET /v1/tasks/{ref}/comments` lists instead. `actor_id` and
 `actor_name` are `null` once the user who made the change has been removed
@@ -3002,8 +3077,9 @@ scheduled, not Done, not paused, has remaining hours and is not archived or
 in an archived project. Its remaining hours spread evenly from the week of
 its `remaining_set_at`, or its start week if later, through its end week; an
 estimate saved after the end week counts in the week it was saved. Compare
-`hours` with `plannable_hours`, which is `null` for an agent, because agents
-have no weekly limit.
+`hours` with `plannable_hours`, which is `null` for an organization agent
+because it has no weekly limit. Work delegated to a personal agent uses
+the human owner's capacity.
 
 Hours from projects the caller cannot see are counted the way the app counts
 them. Organization admins and Standard users receive them, in both `hours`
@@ -3028,7 +3104,7 @@ work alone does not fit in one. `unavailable` never means free time. With `proje
 unavailable because of open work outside that project, since their open
 work is read before the project's part of it is kept.
 
-`people` lists every active user and agent of the organization, any
+`people` lists every active person and organization agent, any
 inactive one with hours in the window, and any inactive one whose hours
 are `unavailable`, since those cannot be judged. People come in name order,
 ignoring case and accents, then by id, and that order compares names by
@@ -3056,6 +3132,11 @@ UTC, so pass `from_week` while you page, or a page asked for after the week
 turns refuses the cursor. Pages are not a snapshot. A person added or
 renamed while you page lands where their name puts them, so a page may
 miss them or show them again.
+
+The paged list omits personal agents. A person and their agents can look
+up any of their active agents directly with `person`. With a personal
+agent key, `person=me` identifies the agent and shows no separate workload.
+Pass `user.personal_owner_id` from `GET /v1/me` for the person's hours.
 
 `person` (a user uuid from `GET /v1/users`, or `me` for the user you act
 as) answers that person alone, with
@@ -3098,10 +3179,11 @@ at https://qivo.io/app.
   name, address, calendar, attachment limit, default planning hours and who
   can create projects, and exporting its data.
 - Billing, subscriptions and payment details.
-- Inviting people, adding agents, changing a user's name, email, role or
+- Inviting people, adding organization agents, changing a user's name, email, role or
   **Can create projects**, making a user Inactive and removing a user.
   Plannable weekly hours are the exception (`PATCH /v1/users/{id}`,
   `update_user`).
+- Creating, renaming or retiring personal agents.
 - Creating, revoking or deleting agent keys, and revoking credentials on
   **API access**.
 - A person's own name, picture, appearance, inbox retention and other

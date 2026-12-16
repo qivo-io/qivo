@@ -113,6 +113,7 @@ import {
   accessUnchecked,
   inMetaTree,
   isAccessUnchecked,
+  projectSeat,
   receivesTeamAccess,
 } from '../lib/access'
 import { byId } from '../lib/db'
@@ -877,11 +878,13 @@ export function seatSight(
   const mine = new Map<string, Promise<readonly Grantee[]>>()
   const grantees = () =>
     once(mine, seat.id, async () => {
-      const self = grantee.profile(seat.id)
-      if (!receivesTeamAccess(seat)) return [self]
+      const profile = await projectSeat(ctx, seat)
+      if (!profile) return []
+      const self = grantee.profile(profile.id)
+      if (!receivesTeamAccess(profile)) return [self]
       const rows = await ctx.db
         .query('team_members')
-        .withIndex('by_profile', (q) => q.eq('profile_id', seat.id))
+        .withIndex('by_profile', (q) => q.eq('profile_id', profile.id))
         .take(PROJECT_NAV.teams + 1)
       if (rows.length > PROJECT_NAV.teams) throw accessUnchecked()
       return [self, ...rows.map((row) => grantee.team(row.team_id))]
@@ -915,6 +918,7 @@ export function seatSight(
         throw new Unproven(accessUnchecked().data)
       }
       const [self, ...teams] = await grantees()
+      if (!self) return false
       let left = PROJECT_NAV.children
       // the teams first and the seat last, as a lead a Viewer kept gives
       // the seat rows that show nothing

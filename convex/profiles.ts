@@ -83,6 +83,7 @@ import {
   cleanName,
   inheritedRetention,
   normalizeEmail,
+  organizationSeat,
   vProfileExpected,
 } from './model/people'
 import { countingOrg, countMemberAdded, countMemberRemoved } from './model/teamCounts'
@@ -288,7 +289,7 @@ async function updateProfile(
   expected?: Infer<typeof vProfileExpected>,
 ): Promise<null> {
   const now = new Date().toISOString()
-  const row = await byId(ctx, 'profiles', id)
+  const row = await organizationSeat(ctx, id)
   if (row === null || row.org_id !== ctx.me.org_id) throw notFound('user not found')
   const org = await byId(ctx, 'organizations', ctx.me.org_id)
   require(org !== null, notFound('organization not found'))
@@ -477,7 +478,7 @@ export const remove = accessRemovalMutation({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
     const now = new Date().toISOString()
-    const target = await byId(ctx, 'profiles', id)
+    const target = await organizationSeat(ctx, id)
     if (target === null || target.org_id !== ctx.me.org_id || ctx.me.org_role !== 'admin') {
       throw rule('user not found')
     }

@@ -173,8 +173,10 @@ on its way the list says **Searching…**, and an
 Enter you press then picks the first person it finds. In a large
 organization the list can say **Showing the people found so far.**, and
 **Load more** goes on from there. After 64 people it asks you to keep
-typing. Mentions in descriptions and comments notify other people in Inbox
-and make them follow the task.
+typing. You can also search for your [personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
+or choose one under your name. Only you and your own agents can mention
+them. Select a name from the list to send the mention to that
+[Inbox](./working-together.md#your-inbox). Typing a name alone sends no mention.
 
 Paste or drag images into descriptions. While the images upload, the
 description blurs and shows **Uploading file**. Editing and **Save**
@@ -334,6 +336,12 @@ when it shows only the people found so far, and offers **Try again** after a
 failed load. If the task has just gained subtasks, **Reviewer** says that a
 task with subtasks has no reviewer of its own. Qivo checks the person again
 when it saves your choice, and says why if it refuses.
+
+To delegate either role, choose one of your **Personal agents** under your
+name or search for it by name. Only you can select your agents. Other
+people see you in the field. The task's **Activity** shows the delegation
+to everyone who can see the task. Choose yourself to take the work back,
+or choose someone else to reassign it.
 
 Use the buttons beside **Labels**, **Parent**, **Subtasks** and **Linked tasks**
 to add or change them. Relationship pickers can create a task if no existing

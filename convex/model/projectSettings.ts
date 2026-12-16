@@ -112,6 +112,7 @@ import { LEAD_ACCESS_NEEDED, subProjectParent } from './projects'
  * app paints avatars from the people it holds. */
 export type PersonRow = {
   id: string
+  personal_owner_id?: string
   name: string
   org_role: OrgRole
   kind: ProfileKind

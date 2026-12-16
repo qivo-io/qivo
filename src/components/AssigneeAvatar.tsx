@@ -27,7 +27,7 @@ import { nameKey } from '../../convex/lib/nameKey'
 import { allWordsMatcher } from '../../convex/lib/search'
 import { CommandChoiceEnd, PickerCommandList } from './pickerParts'
 import { ESCAPE_CLEARS, escapeClearsFirst, OWNER_WORDS, REVIEWER_WORDS } from './pickerWords'
-import { personLabel, useOrgPeople, usePeople } from './usePeople'
+import { nameOf, personLabel, roleAgent, useOrgPeople, usePeople } from './usePeople'
 
 export type OwnerField = 'assignee' | 'reviewer'
 
@@ -44,14 +44,29 @@ const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End'])
 
 /** The task an owner list writes: the workspace's, a view's answer's, or
     the one the task window shows from its own answer. */
-const liveTask = (id: string) => P.anyTask(id) ?? P.taskShown(id)
+const liveTask = (id: string) => P.taskShown(id) ?? P.anyTask(id)
+
+function ChoiceName({ name, you, detail }: { name: string; you?: boolean; detail?: string }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block truncate">
+        {name}
+        {you && <span className="font-normal text-text-2"> (you)</span>}
+      </span>
+      {detail && (
+        <span className="block truncate text-xs leading-[15px] font-normal text-text-2">
+          {detail}
+        </span>
+      )}
+    </span>
+  )
+}
 
 /** The people behind every owner control, as a list the server answers.
  * It holds the people who could become the task's assignee or reviewer
  * (pickers.taskOwners through P.ownerChoices), 25 a batch, read once each
  * while the list is open and never before, with the server's search, Load
- * more and at most PICKER_CAPS.owners people kept. The browser filters,
- * sorts and adds no person.
+ * more and at most PICKER_CAPS.owners people kept.
  *
  * "Unassigned" or "No reviewer" comes first, apart from the batches and
  * never counted in the cap; under a search it shows only when its own
@@ -65,7 +80,8 @@ const liveTask = (id: string) => P.anyTask(id) ?? P.taskShown(id)
  * no read names yet reads "Loading…", one whose name read failed "Couldn't
  * load this person", and one people.byIds says the organization does not
  * hold the field's own "Unassigned" or "No reviewer", as OwnerField names
- * them. Then the batches' rows, each id once, the holder left out.
+ * them. A personal agent stays under its owner when listed, even when
+ * checked. Then the batches' remaining rows, each id once.
  *
  * Rows of an older text read dimmed and take no pick until the list
  * answers the typed text, which moves the highlight to its first row;
@@ -122,7 +138,8 @@ export function OwnerPickList({
   editable?: boolean
 }) {
   const shown = field ?? issue.ownerField
-  const holder = issue[shown] || null
+  const me = P.seatIn(issue.org)
+  const myName = nameOf(P.person(me, issue.org)) ?? 'you'
   const none = shown === 'reviewer' ? 'No reviewer' : 'Unassigned'
   const find = shown === 'reviewer' ? 'Find a reviewer' : 'Find an assignee'
   const words = shown === 'reviewer' ? REVIEWER_WORDS : OWNER_WORDS
@@ -157,6 +174,12 @@ export function OwnerPickList({
   })
   const answered =
     !search.tooLong && query === typed && opened.current === listKey && list.phase !== 'first'
+  const first = list.answers[0]
+  const fromList =
+    first?.state === 'ready' && opened.current === listKey ? first.delegate_id : undefined
+  const detail = P.taskShown(issue.id)
+  const agent = detail ? roleAgent(detail, shown) : issue[shown] === me ? fromList : undefined
+  const holder = agent ?? issue[shown] ?? null
 
   // The holder's one check, sent with the first batch, and once for each
   // other holder or field while the list stays open. An answer after the
@@ -197,10 +220,16 @@ export function OwnerPickList({
   const matches = allWordsMatcher(nameKey(typed))
   const showNone = typed === '' || matches(nameKey(none))
   const showHolder =
-    holder !== null && (typed === '' || (holderLabel !== null && matches(nameKey(holderLabel))))
+    holder !== null &&
+    !batchHolder?.personal_owner_id &&
+    (typed === '' || (holderLabel !== null && matches(nameKey(holderLabel))))
   const stale = !answered
-  const people = list.rows.filter((row) => row.id !== holder)
-  const first = list.answers[0]
+  const people = list.rows.filter((row) => !showHolder || row.id !== holder)
+  const showMe = (showHolder && holder === me) || people.some((row) => row.id === me)
+  if (issue[shown] === me && showMe) {
+    const mine = (row: OwnerChoice) => row.id === me || row.personal_owner_id === me
+    people.sort((a, b) => Number(mine(b)) - Number(mine(a)))
+  }
   // the write refuses a clear on a task the list could not open. A refused
   // assignee list is one below Edit. A refused reviewer list may be a task
   // with subtasks, whose dormant reviewer the write still clears.
@@ -219,6 +248,7 @@ export function OwnerPickList({
   const firstValue = () => {
     const person = firstPerson()
     if (typed !== '' && person) return person
+    if (agent && !ineligible && (showHolder || batchHolder)) return agent
     return showNone && !closed ? NONE : (person ?? '')
   }
   // whether the list answered the typed text at the last render. The
@@ -256,7 +286,9 @@ export function OwnerPickList({
     const at = from.current
     from.current = null
     const row =
-      list.phase === 'ready' ? list.rows.slice(at).find((r) => r.id !== holder) : undefined
+      list.phase === 'ready'
+        ? list.rows.slice(at).find((r) => !showHolder || r.id !== holder)
+        : undefined
     if (row) setValue(row.id)
     restoreFocus(input.current)
   })
@@ -274,12 +306,11 @@ export function OwnerPickList({
       const now = liveTask(issue.id)
       if (!now) return
       const f = field ?? now.ownerField
-      if ((now[f] || null) === id) return
-      void P.updateIssue(issue.id, f === 'reviewer' ? { reviewer: id } : { assignee: id }).then(
-        (saved) => {
-          if (saved) onPick?.(id)
-        },
-      )
+      if ((f === shown ? holder : (roleAgent(now, f) ?? now[f] ?? null)) === id) return
+      const seen = f === shown ? { [`${f}_id`]: issue[f], [`${f}_agent_id`]: agent } : undefined
+      void P.updateIssue(issue.id, { [f]: id }, { seen }).then((saved) => {
+        if (saved) onPick?.(id)
+      })
     })
   }
   const rowClass = 'gap-2 py-2'
@@ -365,7 +396,11 @@ export function OwnerPickList({
                     : holderName?.state === 'gone'
                       ? none
                       : 'Loading…')}
+                {holder === me && <span className="font-normal text-text-2"> (you)</span>}
               </span>
+              {agent && myName && (
+                <span className="block truncate text-xs font-normal text-text-2">for {myName}</span>
+              )}
               {ineligible && (
                 <span data-owner-ineligible="" className="block text-sm font-normal text-text-2">
                   {shown === 'reviewer'
@@ -377,24 +412,43 @@ export function OwnerPickList({
             <Icon name="check" size={16} strokeWidth={2} color="var(--muted-foreground)" />
           </CommandItem>
         )}
-        {people.map((person) => (
-          <CommandItem
-            key={person.id}
-            value={person.id}
-            data-owner-choice={person.id}
-            disabled={closes || stale}
-            title={off}
-            onSelect={() => {
-              // a name the server answered, kept for the task's fields
-              P.takePeople(issue.org, [person])
-              pick(person.id)
-            }}
-            className={rowClass}
-          >
-            <Avatar id={person.id} size={28} />
-            <span className="min-w-0 flex-1 truncate">{person.name}</span>
-          </CommandItem>
-        ))}
+        {people.map((person) => {
+          const current = person.id === holder
+          const personal = person.personal_owner_id === me
+          const description = personal
+            ? `for ${myName}`
+            : person.kind === 'agent'
+              ? 'Organization agent'
+              : undefined
+          return (
+            <CommandItem
+              key={person.id}
+              value={person.id}
+              data-owner-choice={current ? undefined : person.id}
+              data-owner-holder={current ? '' : undefined}
+              data-agent-child={personal && showMe ? '' : undefined}
+              aria-label={personal ? `${person.name} ${description}` : undefined}
+              disabled={closes || stale}
+              title={off}
+              onSelect={() => {
+                // a name the server answered, kept for the task's fields
+                P.takePeople(issue.org, [person])
+                pick(person.id)
+              }}
+              className={cn('min-h-11 gap-2', current && 'font-semibold')}
+            >
+              <Avatar id={person.id} size={28} />
+              <ChoiceName
+                name={person.name}
+                you={person.id === me}
+                detail={personal && showMe ? undefined : description}
+              />
+              {current && (
+                <Icon name="check" size={16} strokeWidth={2} color="var(--muted-foreground)" />
+              )}
+            </CommandItem>
+          )
+        })}
         <CommandChoiceEnd
           end={end}
           tooLong={search.tooLong}
@@ -432,7 +486,10 @@ export function OwnerField({
   disabled?: boolean
   title?: string
 }) {
-  const holder = issue[field] || null
+  const agent = roleAgent(issue, field)
+  const holder = agent ?? issue[field] ?? null
+  const owner = agent && nameOf(P.person(issue[field], issue.org))
+  const detail = owner ? `for ${owner}` : undefined
   const none = field === 'reviewer' ? 'No reviewer' : 'Unassigned'
   const [name] = useOrgPeople(issue.org, [holder])
   const label =
@@ -458,13 +515,14 @@ export function OwnerField({
           variant="unstyled"
           data-fieldselect
           data-owner-field={field}
-          aria-label={`${named}, ${label}`}
+          aria-label={[`${named}, ${label}`, detail].filter(Boolean).join(', ')}
           aria-haspopup="dialog"
           aria-expanded={open}
           disabled={disabled}
           title={title}
           className={cn(
             'flex h-auto min-h-[46px] w-fit max-w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-surface-1 py-2 pr-2 pl-2.5 text-left text-base whitespace-nowrap text-text-1 shadow-xs outline-none transition-[color,box-shadow] disabled:cursor-not-allowed disabled:opacity-50',
+            detail && 'py-1',
             !known && 'text-muted-foreground',
           )}
         >
@@ -474,8 +532,13 @@ export function OwnerField({
             ) : (
               <Avatar id={null} size={28} />
             )}
-            <span className="truncate" data-owner-name="">
-              {label}
+            <span className="min-w-0">
+              <span className="block truncate" data-owner-name="">
+                {label}
+              </span>
+              {detail && (
+                <span className="block truncate text-xs leading-[15px] text-text-2">{detail}</span>
+              )}
             </span>
           </span>
           <DropdownChevron />

@@ -39,7 +39,12 @@ vi.mock('../store/planner', () => ({
     mentionChoices: (o: { org: string; task: string }, search: string, cursor: string | null) =>
       new Promise((resolve) => store.reads.push({ ...o, search, cursor, resolve })),
     createOnItsWay: (task: string) => store.creating.has(task),
-    person: (id: string) => ({ state: 'ok', id, picture: store.pictures.get(id) ?? null }),
+    person: (id: string) => ({
+      state: 'ok',
+      id,
+      name: id === 'me' ? 'Mira Holm' : undefined,
+      picture: store.pictures.get(id) ?? null,
+    }),
     namePeople: (owner: string, people: { org: string; id: string }[]) => {
       if (people.length === 0) store.named.delete(owner)
       else store.named.set(owner, [...people])
@@ -238,6 +243,29 @@ describe('the mention popup', () => {
     expect(store.reads.at(-1)?.org).toBe('org-home')
     await answer()
     expect(ids(home)).toEqual(['home-anna'])
+  })
+
+  it('distinguishes a personal agent from a namesake and mentions the chosen profile', async () => {
+    const p = popup()
+    p.start('scout')
+    await rest()
+    const scout = { name: 'Scout', initials: 'S', color: '#335577' }
+    store.reads.at(-1)?.resolve({
+      state: 'ready',
+      rows: [
+        { ...scout, id: 'public' },
+        { ...scout, id: 'personal', personal_owner_id: 'me' },
+      ],
+      next: null,
+      stopped: false,
+    })
+    await rest(0)
+    expect(p.el()?.querySelector('[data-mention-id="personal"]')?.textContent).toContain(
+      'for Mira Holm',
+    )
+    p.key('ArrowDown')
+    p.key('Enter')
+    expect(p.command).toHaveBeenCalledWith({ id: 'personal', label: 'Scout' })
   })
 
   it('shows only the newest answer when two arrive out of order', async () => {

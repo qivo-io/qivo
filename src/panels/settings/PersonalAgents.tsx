@@ -1,0 +1,351 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { api } from '../../../convex/_generated/api'
+import { LIMITS } from '../../../convex/lib/limits'
+import { CopyValue } from '../../components/CopyValue'
+import { LimitedInput } from '../../components/LimitedField'
+import { Icon } from '../../components/qivo'
+import { SettingsGroup } from '../../components/settingsPage'
+import { convex } from '../../lib/convex'
+import { cleanName, limitSentence, overLimit } from '../../lib/fieldLimits'
+import { useFocusWhenGone } from '../../lib/focusWhenGone'
+import { useViewVisibility } from '../../lib/viewVisibility'
+import { P } from '../../store/planner'
+import { MField, ModalShell } from '../Modals'
+
+type List = Awaited<ReturnType<typeof P.personalAgents>>
+type Agent = List['agents'][number]
+type Action =
+  | { kind: 'add' }
+  | { kind: 'rename' | 'retire' | 'key'; agent: Agent }
+  | { kind: 'revoke'; agent: Agent; key: Agent['keys'][number] }
+
+export function PersonalAgents() {
+  const [list, setList] = useState<List | null>()
+  const [access, setAccess] = useState<'loading' | 'writable' | 'readOnly' | 'failed'>('loading')
+  const [attempt, setAttempt] = useState(0)
+  const [action, setAction] = useState<Action>()
+  const group = useRef<HTMLDivElement>(null)
+  const request = useRef(0)
+  const { visible } = useViewVisibility()
+  const reload = useCallback(async () => {
+    const mine = ++request.current
+    const answer = await P.personalAgents().catch(() => null)
+    if (request.current === mine) setList(answer)
+  }, [])
+  useEffect(() => {
+    if (!visible) return
+    void reload()
+    const stop = convex.onUpdate(
+      api.billing.status,
+      { org_id: P.homeOrg },
+      (status) => setAccess(status.writable ? 'writable' : 'readOnly'),
+      () => setAccess('failed'),
+    )
+    return () => {
+      request.current++
+      stop()
+    }
+  }, [visible, reload, attempt])
+  const fallback = () =>
+    group.current?.querySelector<HTMLButtonElement>('button:enabled') ?? group.current
+  useFocusWhenGone(list === null || access === 'failed', fallback)
+  const readOnly = access !== 'writable'
+  const full = list && list.agents.length >= LIMITS.personalAgents.max
+
+  return (
+    <SettingsGroup legend="Personal agents" data-personal-agents="">
+      <div ref={group} tabIndex={-1} className="space-y-3 text-sm text-text-2">
+        {list === undefined ? (
+          <p role="status">Loading personal agents…</p>
+        ) : list === null ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
+            Couldn't load personal agents.
+            <Button type="button" size="sm" onClick={reload}>
+              Retry
+            </Button>
+          </div>
+        ) : !list.eligible ? (
+          <p>Only Standard users and organization admins can have personal agents.</p>
+        ) : (
+          <>
+            <p>
+              Your plan includes {LIMITS.personalAgents.max} personal agents with no extra seats.
+              They use your project access and appear under their own names in task history.
+            </p>
+            {access === 'readOnly' && (
+              <p>This organization is read-only. You can still revoke keys and retire agents.</p>
+            )}
+            {access === 'failed' && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
+                Couldn't check whether you can make changes.
+                <Button type="button" size="sm" onClick={() => setAttempt((n) => n + 1)}>
+                  Retry
+                </Button>
+              </div>
+            )}
+            {list.agents.map((agent) => (
+              <AgentRow key={agent.id} agent={agent} readOnly={readOnly} open={setAction} />
+            ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                disabled={readOnly || !!full}
+                onClick={() => setAction({ kind: 'add' })}
+              >
+                <Icon name="plus" size={16} />
+                Add agent
+              </Button>
+              {full && <span>Retire an agent to add another.</span>}
+            </div>
+          </>
+        )}
+      </div>
+      {action && (
+        <AgentDialog
+          action={action}
+          readOnly={readOnly}
+          reload={reload}
+          onClose={() => setAction(undefined)}
+          fallback={fallback}
+        />
+      )}
+    </SettingsGroup>
+  )
+}
+
+function AgentRow({
+  agent,
+  readOnly,
+  open,
+}: {
+  agent: Agent
+  readOnly: boolean
+  open: (action: Action) => void
+}) {
+  const full = agent.keys.length >= LIMITS.personalAgentKeys.max
+  return (
+    <fieldset
+      data-personal-agent={agent.id}
+      aria-label={agent.name}
+      className="min-w-0 space-y-2 rounded-md border border-border bg-surface-1 p-2 text-text-1"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-[1_1_160px] items-center gap-2">
+          <Icon name="zap" size={16} color="var(--text-2)" />
+          <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
+            {agent.name}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <Button
+            type="button"
+            size="sm"
+            disabled={readOnly || full}
+            onClick={() => open({ kind: 'key', agent })}
+          >
+            New key
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={readOnly}
+            onClick={() => open({ kind: 'rename', agent })}
+          >
+            Rename
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-danger"
+            onClick={() => open({ kind: 'retire', agent })}
+          >
+            Retire
+          </Button>
+        </div>
+      </div>
+      {full && <p className="text-text-2">{limitSentence(LIMITS.personalAgentKeys)}</p>}
+      {agent.keys.length === 0 ? (
+        <p className="text-text-2">Create a key to connect this agent with REST or MCP.</p>
+      ) : (
+        <ul className="max-h-64 space-y-2 overflow-y-auto">
+          {agent.keys.map((key) => (
+            <li key={key.id} className="flex items-center gap-2">
+              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                <div>{key.name}</div>
+                <div className="font-mono text-xs text-text-2">{key.prefix}</div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="text-danger"
+                onClick={() => open({ kind: 'revoke', agent, key })}
+              >
+                Revoke
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </fieldset>
+  )
+}
+
+const dialogs = {
+  add: { title: 'Add agent', submit: 'Add agent' },
+  rename: { title: 'Rename agent', submit: 'Save' },
+  key: { title: 'New key', submit: 'Create key' },
+  retire: { title: 'Retire agent?', submit: 'Retire agent' },
+  revoke: { title: 'Revoke key?', submit: 'Revoke key' },
+}
+
+function AgentDialog({
+  action,
+  readOnly,
+  reload,
+  onClose,
+  fallback,
+}: {
+  action: Action
+  readOnly: boolean
+  reload: () => Promise<void>
+  onClose: () => void
+  fallback: () => HTMLElement | null
+}) {
+  const { kind } = action
+  const original = kind === 'rename' ? action.agent.name : ''
+  const [draft, setDraft] = useState(original)
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [opener] = useState(() => document.activeElement)
+  const focusAfterClose = () =>
+    opener instanceof HTMLButtonElement && opener.isConnected && !opener.disabled
+      ? opener
+      : fallback()
+  const fresh = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (secret) fresh.current?.querySelector('button')?.focus()
+  }, [secret])
+  const danger = kind === 'revoke' || kind === 'retire'
+  const key = kind === 'key'
+  const label = key ? 'Key name' : 'Agent name'
+  const limit = key ? LIMITS.keyName : LIMITS.personName
+  const name = key ? draft.trim() : cleanName(draft)
+  const canSubmit =
+    !busy && (danger || (!readOnly && !!name && name !== original && !overLimit(limit, name)))
+  const submit = async () => {
+    if (!canSubmit) return
+    setBusy(true)
+    setError('')
+    try {
+      switch (kind) {
+        case 'add':
+          await P.createPersonalAgent(name)
+          break
+        case 'rename':
+          await P.renamePersonalAgent(action.agent.id, name)
+          break
+        case 'key':
+          setSecret(await P.createPersonalAgentKey(action.agent.id, name))
+          void reload()
+          return
+        case 'retire':
+          await P.retirePersonalAgent(action.agent.id)
+          break
+        case 'revoke':
+          await P.revokePersonalAgentKey(action.agent.id, action.key.id)
+          break
+      }
+      await reload()
+      onClose()
+    } catch (e) {
+      setError(P.refusalSentence(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (secret) {
+    return (
+      <ModalShell
+        icon="zap"
+        title="Key created"
+        keepOnOutsideClick
+        onClose={onClose}
+        focusAfterClose={focusAfterClose}
+        footer={
+          <Button type="button" variant="primary" className="ml-auto" onClick={onClose}>
+            Done
+          </Button>
+        }
+      >
+        <div ref={fresh} className="rounded-md border border-primary bg-accent-soft p-5">
+          <p className="mb-1 text-sm">Copy this key now. It cannot be shown again.</p>
+          <CopyValue label="Copy key" value={secret} data-fresh-key="" />
+        </div>
+      </ModalShell>
+    )
+  }
+  return (
+    <ModalShell
+      icon={danger ? 'blocked' : 'zap'}
+      title={dialogs[kind].title}
+      danger={danger}
+      onClose={onClose}
+      focusAfterClose={focusAfterClose}
+      busy={busy}
+      unsent={[!danger && name !== original && label.toLowerCase()]}
+      onSubmit={submit}
+      canSubmit={canSubmit}
+      submitLabel={busy ? 'Saving…' : dialogs[kind].submit}
+    >
+      <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
+        {kind === 'retire' ? (
+          <p>
+            Retiring {action.agent.name} permanently ends its access and revokes all its keys. Its
+            task history stays visible. You can’t undo this.
+          </p>
+        ) : kind === 'revoke' ? (
+          <p>
+            Any client using {action.agent.name}’s key “{action.key.name}” ({action.key.prefix})
+            will lose access immediately. You can’t undo this.
+          </p>
+        ) : (
+          <>
+            {kind === 'key' && (
+              <p>Anyone with this key can act as {action.agent.name} using your project access.</p>
+            )}
+            <MField label={label}>
+              <LimitedInput
+                aria-label={label}
+                value={draft}
+                limit={limit}
+                clean={key ? undefined : cleanName}
+                readOnly={busy}
+                placeholder={key ? 'e.g. Laptop' : 'e.g. Atlas'}
+                onChange={(e) => {
+                  setDraft(e.target.value)
+                  setError('')
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229)
+                    void submit()
+                }}
+                className="h-control w-full bg-surface-1 font-sans text-base"
+              />
+            </MField>
+            {readOnly && <p>Editing is paused in this organization.</p>}
+          </>
+        )}
+        {error && (
+          <p role="alert" className="text-danger">
+            {error}
+          </p>
+        )}
+      </div>
+    </ModalShell>
+  )
+}

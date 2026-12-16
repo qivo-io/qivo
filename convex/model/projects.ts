@@ -18,6 +18,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server'
 import {
   ACCESS_NEEDS_A_PERSON,
   canChangeAccess,
+  canLeadProjects,
   canManageOwnProjectAccess,
   canManageProjectUsers,
   levelRank,
@@ -56,6 +57,7 @@ import {
 import { scheduleArchivedReads } from './messages'
 import { nextProjectNum, tallyRow } from './orgs'
 import { startRegroup } from './overviewCounts'
+import { organizationSeat } from './people'
 import {
   archiveStateOf,
   childRows,
@@ -212,11 +214,11 @@ async function assertLeadAllowed(
   me: Doc<'profiles'>,
   leadId: string,
 ): Promise<void> {
-  const p = await byId(ctx, 'profiles', leadId)
+  const p = await organizationSeat(ctx, leadId)
   if (p === null || p.org_id !== me.org_id) {
     throw rule("the lead must be a member of the project's organization")
   }
-  if (!p.active || (p.org_role !== 'admin' && p.org_role !== 'user' && p.org_role !== 'guest')) {
+  if (!p.active || !canLeadProjects(p)) {
     if (p.org_role === 'viewer') {
       throw rule('a viewer cannot lead a project, so make them a standard user first')
     }
@@ -235,7 +237,7 @@ export async function assertGrantee(
   profileId: string,
   level: GrantLevel,
 ): Promise<Doc<'profiles'>> {
-  const p = await byId(ctx, 'profiles', profileId)
+  const p = await organizationSeat(ctx, profileId)
   if (p === null || p.org_id !== project.org_id) {
     throw forbidden('the grantee must hold a profile in this organization')
   }
@@ -437,6 +439,9 @@ export async function createProjectCore(
   a: { me: Doc<'profiles'>; project: NewProject; now: string; provenance?: string },
 ): Promise<Doc<'projects'>> {
   const { me, now, project: p } = a
+  if (me.personal_owner_id !== undefined) {
+    throw forbidden('personal agents cannot create projects or sub-projects')
+  }
   assertNewRowId(p.id)
   if (p.sort_order !== undefined && !Number.isFinite(p.sort_order))
     throw badRequest(SORT_ORDER_SHAPE)

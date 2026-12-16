@@ -19,8 +19,9 @@
  * documents, but always clears at least one row. The byte budget matters
  * because comment bodies are large. They hold up to TEXT_MAX characters
  * (lib/limits.ts, at most about 60 KB stored). The finish
- * phase checks every range once more and starts again from the first phase
- * if a row is left.
+ * phase checks for late rows and starts again from the first phase if it
+ * finds any. A personal agent needs a live owner to be created, so no new
+ * one can appear after the access phase drops the owner's retired agents.
  *
  * Convex drops the calls a failed mutation scheduled, so a step that fails
  * leaves the row at its last committed phase. `recover` runs every minute
@@ -44,6 +45,7 @@ import {
   pendingRemoval,
   REMOVAL_BUDGET,
   type RemovalBudget,
+  removePersonalAgents,
   sweep,
   TASK_HOLDERS,
 } from './model/cascade'
@@ -283,6 +285,16 @@ export const step = internalMutation({
     const budget: RemovalBudget = { ...REMOVAL_BUDGET }
     let phase: RemovalPhase = job.phase
     for (;;) {
+      if (phase === 'access' && job.personal_agents_org_id !== undefined) {
+        const done = await removePersonalAgents(
+          ctx,
+          job.personal_agents_org_id,
+          profile_id,
+          budget,
+          now,
+        )
+        if (!done) break
+      }
       if (phase === 'finish') {
         const left = await phaseWithRows(ctx, profile_id)
         if (left === null) {

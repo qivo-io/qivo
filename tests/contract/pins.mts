@@ -1,7 +1,7 @@
 import { expect } from 'vitest'
 
-export const SHA_TOOLS_LEGACY = '65fac8554f92611813519c4b84b7ca40be5b9f7ed4a9297c08e0e0946040fe9b'
-export const SHA_TOOLS_MODERN = 'd204e89c42d08f632f593edec68476a8fdf3e6b70ccc06799ebd0c7dd312464b'
+export const SHA_TOOLS_LEGACY = 'f0c75098ddb08c4f85d61af74e4540215933cbde9ac73361f8b5881e925c0aee'
+export const SHA_TOOLS_MODERN = '773648f8f3f7ed6dc74e2fd0c135e3958fa582085b25b729433750837533946e'
 
 export const INSTRUCTIONS = [
   'Qivo plans work as projects, sub-projects and tasks. For tasks assigned to you, call list_tasks with assignee_id "me". Add status ["todo","progress","review"] to keep only current tasks.',
@@ -11,8 +11,8 @@ export const INSTRUCTIONS = [
   '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
   '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
   '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
-  "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
-  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An agent key can make changes once an organization admin makes its agent an active Standard user.',
+  "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those or the ids of your personal agents for mentions.",
+  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An organization agent key can make changes once an organization admin makes its agent an active Standard user.',
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
   '',
   "For Qivo tasks in chat, the user's scope, format and order override these defaults. Answer directly. One sentence suffices for a single fact. For plain text, omit Markdown and code fences.",

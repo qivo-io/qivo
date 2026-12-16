@@ -45,6 +45,7 @@ import {
   commentOut,
   findIssue,
   issueKey,
+  machineActors,
   machineShown,
   type RestCommentJson,
   type TaskRefJson,
@@ -525,7 +526,7 @@ export const mcpUpdateComment = internalMutation({
       expected: a.expected,
       view: 'machine',
     })
-    const { id, ...out } = await commentOut(ctx, comment, { surface: 'mcp' })
+    const { id, ...out } = await commentOut(comment, 'mcp', machineActors(ctx, me))
     return toolText({ id, task: issueKey(found.issue.num), changed, ...out })
   },
 })
@@ -629,7 +630,7 @@ export const restUpdateComment = internalMutation({
       expected,
       view: 'machine',
     })
-    return (await commentOut(ctx, comment, { surface: 'rest' })) as RestCommentJson
+    return await commentOut(comment, 'rest', machineActors(ctx, me))
   },
 })
 

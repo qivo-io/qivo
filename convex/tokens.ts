@@ -7,10 +7,11 @@
  * plaintext never touches the server; create returns `{id}` and the client
  * assembles the P.* `{id, secret}` shape itself.
  *
- * Rights split (the two tables' whole difference): agent keys are managed
- * by ADMINS of the agent's org — nobody else sees the rows at all — while
- * MCP tokens are created, listed and deleted by their owner here. An
- * organization admin can also list every member's tokens and revoke them on
+ * Organization admins manage organization agent keys. Personal agent
+ * owners manage their own keys in personalAgents.ts. Admins may also
+ * inspect and revoke those keys. MCP tokens are created, listed and
+ * deleted by their owner here. An organization admin can also list
+ * every member's tokens and revoke them on
  * API access (apiAccess.ts), which marks the row revoked_by_admin and
  * narrates for admins only, who read it in the organization export.
  * Narration is equally split (T8): agent key create/revoke narrate against
@@ -38,7 +39,7 @@
  * call, so a live read of key or token rows would run again on each API
  * call of each credential on screen. */
 
-import { v } from 'convex/values'
+import { type ObjectType, v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { cleanTokenExpiry } from './lib/access'
@@ -134,18 +135,14 @@ const ownSeat = (
 const isMine = (myProfiles: Map<string, Doc<'profiles'>>, profileId: string): boolean =>
   ownSeat(myProfiles, profileId) !== undefined
 
-/* ------------------------------------------------------------- agent keys
- * agent_keys policies (0100:66-84): every operation requires admin of the
- * agent's org. The fence reads uniform not-found for a missing, foreign or
- * non-agent target (agents are org-visible, so this leaks nothing), then
- * the admin gate. */
 async function myAgentKey(
   ctx: MeCtx,
   id: string,
 ): Promise<{ key: Doc<'agent_keys'>; agent: Doc<'profiles'> }> {
+  refuseDemoFeature()
   const key = await byId(ctx, 'agent_keys', id)
   const agent = key === null ? null : await byId(ctx, 'profiles', key.profile_id)
-  if (key === null || agent === null || agent.org_id !== ctx.me.org_id) {
+  if (key === null || agent?.kind !== 'agent' || agent.org_id !== ctx.me.org_id) {
     throw notFound('key not found')
   }
   if (ctx.me.org_role !== 'admin') throw forbidden('admin only')
@@ -215,66 +212,79 @@ export async function agentKeysOf(
   return { agents }
 }
 
-/* P.createAgentKey (awaited — the secret exists only in the client). */
+export const agentKeyArgs = {
+  id: v.string(),
+  agent_id: v.string(),
+  name: v.string(),
+  key_prefix: v.string(),
+  key_hash: v.string(),
+}
+
 export const createAgentKey = orgMutation({
-  args: {
-    id: v.string(),
-    agent_id: v.string(),
-    name: v.string(),
-    key_prefix: v.string(),
-    key_hash: v.string(),
-  },
-  handler: async (ctx, { id, agent_id, name, key_prefix, key_hash }) => {
+  args: agentKeyArgs,
+  handler: async (ctx, args) => {
     refuseDemoFeature()
-    assertNewRowId(id)
-    const now = new Date().toISOString()
-    const agent = await byId(ctx, 'profiles', agent_id)
-    if (agent === null || agent.org_id !== ctx.me.org_id || agent.kind !== 'agent') {
+    const agent = await byId(ctx, 'profiles', args.agent_id)
+    if (
+      agent === null ||
+      agent.org_id !== ctx.me.org_id ||
+      agent.kind !== 'agent' ||
+      agent.personal_owner_id !== undefined
+    ) {
       throw notFound('agent not found')
     }
     if (ctx.me.org_role !== 'admin') throw forbidden('admin only')
-    const keyName = credentialName(name, 'key')
-    if (!HASH_RE.test(key_hash)) throw badRequest('a key hash is 64 lowercase hex characters')
-    if (!KEY_PREFIX_RE.test(key_prefix)) {
-      throw badRequest(
-        'a key prefix is the first 7 and last 5 characters of the key, such as qva_012...abcde',
-      )
-    }
-    if ((await byId(ctx, 'agent_keys', id)) !== null) {
-      throw badRequest('a key with this id already exists')
-    }
-    await insertUnique(
-      ctx,
-      'agent_keys',
-      'by_hash',
-      { key_hash },
-      {
-        id,
-        profile_id: agent.id,
-        org_id: agent.org_id,
-        ...named(keyName),
-        key_prefix,
-        key_hash,
-        created_by: ctx.me.id,
-        created_at: now,
-      },
-      rule('that key already exists'),
-    )
-    // narrated against the AGENT, not the key: the feed answers "what
-    // happened to this user", and a key row is not a thing anyone can open
-    await logActivity(ctx, {
-      org_id: agent.org_id,
-      actor_id: ctx.me.id,
-      verb: 'created',
-      target_type: 'user',
-      target_id: agent.id,
-      label: agent.name,
-      detail: `a new key “${keyName}”`,
-      ts: now,
-    })
-    return { id }
+    return insertAgentKey(ctx, agent, args)
   },
 })
+
+export async function insertAgentKey(
+  ctx: MeCtx,
+  agent: Doc<'profiles'>,
+  { id, name, key_prefix, key_hash }: ObjectType<typeof agentKeyArgs>,
+) {
+  assertNewRowId(id)
+  const now = new Date().toISOString()
+  const keyName = credentialName(name, 'key')
+  if (!HASH_RE.test(key_hash)) throw badRequest('a key hash is 64 lowercase hex characters')
+  if (!KEY_PREFIX_RE.test(key_prefix)) {
+    throw badRequest(
+      'a key prefix is the first 7 and last 5 characters of the key, such as qva_012...abcde',
+    )
+  }
+  if ((await byId(ctx, 'agent_keys', id)) !== null) {
+    throw badRequest('a key with this id already exists')
+  }
+  await insertUnique(
+    ctx,
+    'agent_keys',
+    'by_hash',
+    { key_hash },
+    {
+      id,
+      profile_id: agent.id,
+      personal_owner_id: agent.personal_owner_id,
+      org_id: agent.org_id,
+      ...named(keyName),
+      key_prefix,
+      key_hash,
+      created_by: ctx.me.id,
+      created_at: now,
+    },
+    rule('that key already exists'),
+  )
+  await logActivity(ctx, {
+    org_id: agent.org_id,
+    actor_id: ctx.me.id,
+    verb: 'created',
+    target_type: 'user',
+    target_id: agent.id,
+    label: agent.name,
+    detail: `a new key “${keyName}”`,
+    ts: now,
+  })
+  return { id }
+}
 
 /* P.revokeAgentKey — the stamp, plus the 'revoked' line against the agent.
  * Revoke and delete only take access away, so an admin can still run them
@@ -282,28 +292,38 @@ export const createAgentKey = orgMutation({
 export const revokeAgentKey = accessRemovalMutation({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
-    const now = new Date().toISOString()
     const { key, agent } = await myAgentKey(ctx, id)
-    await ctx.db.patch(key._id, { revoked_at: now })
-    await logActivity(ctx, {
-      org_id: agent.org_id,
-      actor_id: ctx.me.id,
-      verb: 'revoked',
-      target_type: 'user',
-      target_id: agent.id,
-      label: agent.name,
-      detail: `the key “${key.name}”`,
-      ts: now,
-    })
-    return true
+    return revokeKeyForAgent(ctx, ctx.me, agent, key)
   },
 })
+
+export async function revokeKeyForAgent(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  agent: Doc<'profiles'>,
+  key: Doc<'agent_keys'>,
+) {
+  const now = new Date().toISOString()
+  await ctx.db.patch(key._id, { revoked_at: now })
+  await logActivity(ctx, {
+    org_id: agent.org_id,
+    actor_id: actor.id,
+    verb: 'revoked',
+    target_type: 'user',
+    target_id: agent.id,
+    label: agent.name,
+    detail: `the key “${key.name}”`,
+    ts: now,
+  })
+  return true
+}
 
 /* P.deleteAgentKey — row gone, no narration. */
 export const deleteAgentKey = accessRemovalMutation({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
     const { key, agent } = await myAgentKey(ctx, id)
+    if (agent.personal_owner_id !== undefined) throw notFound('key not found')
     await ctx.db.delete(key._id)
     await forgetStagingRunUsage(ctx, { table: 'agent_keys', row: key, agent })
     return true

@@ -6,6 +6,7 @@ import {
   liveCredentialRow,
   loginBanned,
   oauthClientLive,
+  personalOwnerAllowsAccess,
   profileCanSeeProject,
 } from '../lib/access'
 import { deletionBegun } from '../lib/billingAccess'
@@ -45,7 +46,7 @@ export async function eventOwner(
   if (owner.credential_table === 'agent_keys' && profile.kind !== 'agent') return null
   if (
     owner.credential_table !== 'agent_keys' &&
-    (profile.kind !== 'person' || !profile.auth_user_id)
+    (profile.kind !== 'person' || profile.personal_owner_id !== undefined || !profile.auth_user_id)
   )
     return null
   if ('scopes' in credential) {
@@ -82,8 +83,7 @@ export async function eventOwner(
       access: credentialAccess({ table: 'mcp_tokens', token: credential, now }, profile),
     }
   }
-  // Agent keys belong to no login, so a platform ban cannot reach them and
-  // they skip the read. The agent's active flag stops them.
+  if (!(await personalOwnerAllowsAccess(ctx, profile, now, credential))) return null
   return { profile, access: credentialAccess({ table: 'agent_keys' }, profile) }
 }
 

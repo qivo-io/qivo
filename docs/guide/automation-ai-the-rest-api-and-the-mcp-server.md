@@ -1,6 +1,54 @@
-Connect an assistant through MCP or use REST for scripts. Both act as a Qivo
-user with that user's project permissions ([User roles](./administration-guard-rails-and-the-demo.md#four-ways-to-be-a-user)). External connections require
-a regular account; the private demo is browser-only.
+Choose whose name should appear on the work. The private demo is browser-only.
+
+- To act as **yourself**, connect an assistant through MCP with OAuth or
+  use your personal access token with MCP or REST.
+- To give your assistant **its own name and Inbox** with your project
+  access, create a [personal agent](#personal-agents).
+- For an agent with **its own project access and workload**, ask an admin
+  to add an [organization agent](./administration-guard-rails-and-the-demo.md#agent-users).
+
+## Personal agents
+
+Each active **Standard user** or **Org admin** can have up to three active
+personal agents in their organization. They use no extra seats. Their calls
+and files count toward the organization's shared [usage allowances](./administration-guard-rails-and-the-demo.md#billing).
+You and your personal agents share one limit of 300 REST and MCP requests
+per minute.
+
+1. Open **Settings → Your preferences → MCP access → Personal agents**.
+2. Choose **Add agent**, enter an **Agent name** and choose **Add agent**.
+   Give each of your agents a different name.
+3. On that agent, choose **New key**, enter a **Key name** and choose
+   **Create key**. Choose **Copy key** before **Done**. Qivo shows it once.
+4. Configure your client with that agent key (`qva_`) for
+   [REST or MCP](https://qivo.io/auth.md#connect-and-verify). Check the name
+   with `GET /v1/me` or `get_me`.
+
+The key gives the agent access to the projects you can read in that
+organization, including through teams. It can change tasks wherever you
+can. Giving it one task does not limit it to that task.
+It follows changes to your access, cannot change sharing and gets no
+organization admin powers. Its key stops working if you become a Viewer or
+your account is deactivated.
+
+Open a task and choose your agent under your name in **Assignee** or
+**Reviewer**. Choose yourself to take the work back. The team still sees
+you in that role and the hours still count toward your workload. Task
+history shows who you delegated to, and the agent's own comments and
+changes carry its name.
+
+To ask for a review without changing the reviewer, type **@** in a comment
+and select your agent. Its [Inbox](./working-together.md#your-inbox) is
+separate from yours. Your client must read it through REST or MCP and
+decide what to do. A mention or assignment alone does not start the client.
+
+Return to **Personal agents** to **Rename** an agent or **Revoke** a key.
+Each personal agent can have up to 50 active keys. To replace one, create
+another, switch your client to it, then revoke the old one.
+**Retire** permanently stops the agent and all its keys. Its work
+stays in the task history and you keep responsibility for its tasks.
+
+## What you can do with REST and MCP
 
 MCP offers `list_tasks`, `get_task`, `list_task_related`, `create_task`,
 `update_task`, `delete_task`, `set_task_link`, `list_labels`, `set_label`,
@@ -36,8 +84,9 @@ through the inbox ([Your inbox](./working-together.md#your-inbox)). MCP uses
 `set_following`, `list_inbox` and `update_inbox`. REST uses
 `/v1/tasks/{ref}/comments`, `/v1/comments/{id}`, `/v1/tasks/{ref}/following`
 and `/v1/inbox`. Both read the inbox a page at a time and give the next
-page's cursor until the end. A Standard user agent reads and clears its own
-inbox this way. A Viewer agent gets no new inbox messages and cannot follow tasks or
+page's cursor until the end. A personal agent or an organization agent
+with the Standard user role reads and clears its own inbox this way.
+A Viewer agent gets no new inbox messages and cannot follow tasks or
 clear its inbox, but it can still read messages it received before. An
 Inactive agent can neither read nor clear its inbox.
 
@@ -52,9 +101,9 @@ their name or by their key, create projects and sub-projects,
 change their settings, archive and restore them, add and change milestones
 and change sharing one user or team at a time, by the same rules as the app
 ([Creating projects and sub-projects](./who-sees-what-the-access-model.md#creating-projects-and-sub-projects)).
-A **Standard user** agent creates top-level projects like a standard user
+An organization agent with the **Standard user** role creates top-level projects like a standard user
 when [Who can create projects](./organization-and-team-settings.md#who-can-create-projects)
-allows it, and a **Viewer** agent never does. Only a person can change
+allows it. Viewer agents and personal agents cannot create projects. Only a person can change
 sharing or hand over a lead; an agent cannot, even for a project it leads. Removing someone's access takes a choice for the
 open tasks they would lose sight of, like the app's removal window.
 
@@ -82,6 +131,13 @@ measurement only if they change the value ([Review time](./will-it-be-ready-in-t
 still match the assigned person while a reviewer owns the work. The task
 list's assignee and owner filters, a task's assignee and reviewer and the
 workload's person also take `me`, the user the credential acts as.
+
+Use `get_me` or `GET /v1/me` for the IDs of your `personal_agents`.
+Only you can select one as assignee or reviewer. You and your agents
+see that agent in the role through REST and MCP. Other callers see you.
+For example, the agent can find work you delegated to it with
+`owner_id: "me"` in `list_tasks` or `GET /v1/tasks?owner=me`.
+Use your own ID for the workload, which still includes that work.
 
 ## Guides for agents
 
@@ -174,7 +230,7 @@ Automatic agent work depends on the receiving app's support.
 
 ## MCP server. For AI assistants
 
-Use **OAuth** when your assistant supports it:
+To have your assistant act as you, use **OAuth** when it supports it:
 
 1. Add `https://api.qivo.io/mcp` as a remote MCP server in the assistant.
 2. Start the connection and sign in to Qivo.
@@ -236,9 +292,8 @@ refused like a revoked one and stays in the list until you delete it. Revoke a
 token when you no longer need it. Every personal token also works with the
 REST API. Tokens created before Qivo recorded access never expire and can
 only read, so the list shows them as **Read only**. If such a client needs to
-make changes, create a new token with **Allow changes**. Organization admins
-can instead create an agent user with its own key
-([Agent users](./administration-guard-rails-and-the-demo.md#agent-users)).
+make changes, create a new token with **Allow changes**. To act under an
+agent's name, use that agent's key.
 
 MCP tools say who the connection acts as and whether it can make changes;
 list teams, projects, users, project users and tasks; read and change tasks
@@ -267,14 +322,14 @@ home account changes. A home-organization connection cannot reach projects
 shared with you by another organization. Use the browser for that work, or ask
 the other organization's admin for an agent with access.
 
-Task changes appear under your name with **via MCP** attribution. Comments
-use your name. Manual tokens and agent keys show creation and last-used dates
-and can be revoked individually. OAuth access tokens expire after an hour,
+With OAuth or a personal token, task changes appear under your name with
+**via MCP** attribution and comments use your name. With an agent key, both
+name the agent. Tokens and keys can be revoked individually. OAuth access tokens expire after an hour,
 and the connection renews them automatically. Deactivating the account stops
 all its credentials.
 
-Organization admins can see every member's personal tokens and connected apps,
-with their calls, and revoke any of them on
+Organization admins can see every member's personal tokens, connected apps
+and personal agent keys with their calls, and revoke any of them on
 [API access](./administration-guard-rails-and-the-demo.md#api-access). A token
 an admin revoked reads **revoked by an admin** in your list, and such a
 connection reads **Revoked by an admin**. Create a new token or connect the

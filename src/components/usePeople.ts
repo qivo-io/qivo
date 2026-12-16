@@ -6,8 +6,12 @@
    more batch included, never a page it has not read. */
 
 import { useEffect, useId, useRef } from 'react'
-import { type NamedPerson, P, type PersonView } from '@/store/planner'
+import { type IssueVM, type NamedPerson, P, type PersonView } from '@/store/planner'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
+
+export function roleAgent(issue: IssueVM, field: IssueVM['ownerField']) {
+  return issue[field] === P.seatIn(issue.org) ? issue[`${field}Agent`] : undefined
+}
 
 /**
  * The people `people` as P.person answers them, in the order given, named

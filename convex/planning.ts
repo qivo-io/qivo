@@ -375,7 +375,7 @@ async function workloadPosition(text: string, scope: readonly string[]): Promise
  * hours for `weeks` weeks from the week holding `fromDay` (YYYY-MM-DD), as
  * `me` may see them, for REST GET /v1/workload and MCP get_workload.
  *
- * The people come in name order (profiles.by_org_name, by the name key,
+ * The people come in name order (profiles.by_org_public_name, by the name key,
  * which ignores case and accents, in Convex's byte order, then the id),
  * after `cursor`, the next_cursor of an earlier page. Each person's hours
  * come from their own open tasks through the owner reader

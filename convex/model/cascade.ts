@@ -164,6 +164,8 @@ export async function clearHolder(
 ): Promise<void> {
   const patch: TaskPatch = { updated_at: now }
   patch[holder] = undefined
+  if (holder === 'assignee_id') patch.assignee_agent_id = undefined
+  if (holder === 'reviewer_id') patch.reviewer_agent_id = undefined
   await patchTaskRow(ctx.db, task, patch)
   await emitTaskEvent(ctx, {
     name: 'task.updated',
@@ -245,10 +247,9 @@ type AccessTable =
   | 'org_export_requests'
 
 /* The rows that give a profile access, hold its own settings or ask for an
- * export in its name, each read through its by_profile index, in the order
- * a removal deletes them. Rows left after the profile row is gone grant
- * nothing, because every reader asks with a live profile or drops ids
- * without one:
+ * export in its name, including keys of its personal agents. Rows left
+ * after the profile row is gone grant nothing, because every reader asks
+ * with a live profile or drops ids without one:
  * - agent_keys, mcp_tokens: machine/auth.ts lookupCredential refuses a
  *   credential whose profile is gone, and the owner's own list reads
  *   through the live seat (tokens.ts). API access reads them by
@@ -277,6 +278,10 @@ const ACCESS_RANGES: ((
 })[] = [
   (ctx, profileId) =>
     ctx.db.query('agent_keys').withIndex('by_profile', (q) => q.eq('profile_id', profileId)),
+  (ctx, profileId) =>
+    ctx.db
+      .query('agent_keys')
+      .withIndex('by_personal_owner_name', (q) => q.eq('personal_owner_id', profileId)),
   (ctx, profileId) =>
     ctx.db.query('mcp_tokens').withIndex('by_profile', (q) => q.eq('profile_id', profileId)),
   (ctx, profileId) =>
@@ -353,6 +358,10 @@ const ACTED_ROWS_FIRST_PASS = 500
  * it created and the revoked connections in bounded steps. Readers already
  * show an id that no longer resolves as "Someone" or "Unknown user" until
  * then.
+ *
+ * A person's active agents lose their profiles in this transaction. Retired
+ * agents can outnumber a single transaction's budget, so the access phase
+ * drops them before releasing the person's id.
  *
  * Three FK behaviors, spelled out:
  * - SET NULL + touch: issues.assignee_id (0001:94), issues.reviewer_id,
@@ -432,10 +441,6 @@ export async function removeProfile(
     .order('desc')
     .take(ACTED_ROWS_FIRST_PASS)
   for (const e of acted) await ctx.db.patch(e._id, { actor_id: undefined })
-  // the person's Team sync stamp and read-message sweep row, one row each
-  // (model/syncStamps.ts, model/messages.ts lowerSweepDue)
-  await deleteStamp(ctx, profile.id)
-  await deleteSweepRow(ctx, profile.id)
   // The background step deletes the connections with their replay hashes.
   // Every OAuth path already refuses once the profile row is gone, so this
   // only hides the newest connections from the person's own list at once;
@@ -453,15 +458,39 @@ export async function removeProfile(
       revocation_reason: 'deleted',
     })
   }
-  // Usage remains owed by the organization after its profile departs.
+  if (profile.kind === 'person') {
+    const active = await ctx.db
+      .query('profiles')
+      .withIndex('by_personal_owner', (q) =>
+        q.eq('personal_owner_id', profile.id).eq('active', true),
+      )
+      .take(LIMITS.personalAgents.max)
+    for (const agent of active) {
+      if (agent.org_id === profile.org_id) await dropProfile(ctx, agent, now)
+    }
+  }
+  await dropProfile(ctx, profile, now, membershipsLeft ? countedIn : null)
+}
+
+/** Personal agents never own leads or memberships. Dropping their profiles
+ * ends access immediately, and each gets its own budget for keys and history. */
+async function dropProfile(
+  ctx: MutationCtx,
+  profile: Doc<'profiles'>,
+  now: string,
+  countedIn: string | null = null,
+): Promise<void> {
+  await deleteStamp(ctx, profile.id)
+  await deleteSweepRow(ctx, profile.id)
   await deleteProfileRateLimit(ctx, profile.id)
   const scheduled_id = await ctx.scheduler.runAfter(0, removalStepRef, { profile_id: profile.id })
   // A row left by an earlier removal of the same id starts over, still
   // counting the memberships it counted.
   const earlier = await pendingRemoval(ctx, profile.id)
-  const counted_org_id = membershipsLeft ? (countedIn ?? undefined) : earlier?.counted_org_id
+  const counted_org_id = countedIn ?? earlier?.counted_org_id
   const job = {
     profile_id: profile.id,
+    personal_agents_org_id: profile.kind === 'person' ? profile.org_id : undefined,
     removed_at: now,
     phase: REMOVAL_PHASES[0],
     progress_at: new Date().toISOString(),
@@ -473,6 +502,19 @@ export async function removeProfile(
   // the row, then its picture, which is held for a restore (model/fileHolds.ts)
   await ctx.db.delete(profile._id)
   await releaseFile(ctx, profile.avatar_storage_id)
+}
+
+export function removePersonalAgents(
+  ctx: MutationCtx,
+  orgId: string,
+  ownerId: string,
+  budget: RemovalBudget,
+  now: string,
+): Promise<boolean> {
+  const agents = ctx.db
+    .query('profiles')
+    .withIndex('by_org_public_name', (q) => q.eq('org_id', orgId).eq('personal_owner_id', ownerId))
+  return sweep(budget, agents, (agent) => dropProfile(ctx, agent, now))
 }
 
 /** The whole organization, every org-scoped row and byte, then the org row,

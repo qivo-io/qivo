@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+import { createHash } from 'node:crypto'
+import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { plannerFixture } from '../../store/plannerFixture.setup'
+
+const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
+vi.mock('../../lib/convex', async () => ({
+  convex: network,
+  live: (await import('../../store/guard/liveDouble.setup')).liveOver(network),
+}))
+vi.mock('../../lib/auth', () => ({
+  armConvexAuth: async () => true,
+  authClient: { getSession: async () => ({ data: { session: {}, user: { id: 'test-account' } } }) },
+  signOut: vi.fn(),
+}))
+
+const agent = (name: string, id = 'atlas') => ({
+  id,
+  name,
+  color: '#335577',
+  initials: name.slice(0, 2),
+  keys: [] as { id: string; name: string; prefix: string }[],
+})
+let agents: ReturnType<typeof agent>[]
+let root: Root
+let org: string
+let writable: boolean
+let eligible: boolean
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }))
+  const snap = plannerFixture()
+  snap.profiles[0].org_role = 'user'
+  org = snap.orgs[0].id
+  agents = []
+  eligible = true
+  writable = true
+  network.onUpdate.mockImplementation((ref, _args, next) => {
+    next(getFunctionName(ref) === 'billing:status' ? { writable } : structuredClone(snap))
+    return () => {}
+  })
+  network.query.mockImplementation(async (ref) =>
+    getFunctionName(ref) === 'personalAgents:list'
+      ? structuredClone({ eligible, agents })
+      : { rows: [], next: null, stopped: false },
+  )
+  network.mutation.mockResolvedValue(null)
+  const container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.resetAllMocks()
+})
+
+async function openSettings() {
+  const store = await import('../../store/planner')
+  await store.initStore()
+  const { AccountPage } = await import('./AccountSettings')
+  const { TooltipProvider } = await import('../../components/ui/tooltip')
+  await act(async () => {
+    root.render(
+      <TooltipProvider>
+        <AccountPage narrow section="mcp" setPage={vi.fn()} />
+      </TooltipProvider>,
+    )
+  })
+}
+
+const writes = () =>
+  network.mutation.mock.calls
+    .map(([ref, args]) => [getFunctionName(ref), args] as const)
+    .filter(([name]) => name.startsWith('personalAgents:'))
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+function button(text: string) {
+  const match = [...(dialog() ?? document).querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === text,
+  )
+  if (!match) throw new Error(`Missing button ${text}`)
+  return match
+}
+const press = async (label: string) => act(async () => button(label).click())
+async function type(label: string, name: string) {
+  const input = dialog()?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)
+  if (!input) throw new Error(`Missing ${label}`)
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, name)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  return input
+}
+
+it('adds an agent without a key, keeps a refused rename editable and confirms retirement', async () => {
+  await openSettings()
+  expect(document.body.textContent).toContain('3 personal agents')
+  expect(document.body.textContent).toContain('no extra seats')
+  await press('Add agent')
+  expect(button('Add agent').disabled).toBe(true)
+  await type('Agent name', ' Atlas  Writer ')
+  agents = [agent('Atlas Writer')]
+  network.mutation.mockResolvedValueOnce('atlas')
+  await press('Add agent')
+  expect(writes()).toEqual([['personalAgents:create', { org_id: org, name: 'Atlas Writer' }]])
+  expect(document.body.textContent).toContain('Atlas Writer')
+  await press('Rename')
+  const input = await type('Agent name', 'Atlas')
+  network.mutation.mockRejectedValueOnce(
+    new ConvexError({ code: 'rule', message: 'choose a different name.' }),
+  )
+  await press('Save')
+  expect(dialog()?.textContent).toContain('Choose a different name.')
+  expect(input.value).toBe('Atlas')
+  await type('Agent name', 'Review assistant')
+  agents[0].name = 'Review assistant'
+  await press('Save')
+  expect(writes().at(-1)).toEqual([
+    'personalAgents:rename',
+    { org_id: org, agent_id: 'atlas', name: 'Review assistant' },
+  ])
+  await press('Retire')
+  expect(dialog()?.textContent).toContain('Review assistant')
+  await press('Cancel')
+  expect(writes()).toHaveLength(3)
+  await press('Retire')
+  agents = []
+  await press('Retire agent')
+  expect(writes().at(-1)).toEqual(['personalAgents:retire', { org_id: org, agent_id: 'atlas' }])
+  expect(document.body.textContent).not.toContain('Review assistant')
+  expect(button('Add agent').disabled).toBe(false)
+})
+
+it('shows a key only after a successful save, sends just its hash and prefix and confirms revocation', async () => {
+  agents = [agent('Atlas')]
+  await openSettings()
+  await press('New key')
+  const input = await type('Key name', 'Laptop')
+  network.mutation.mockRejectedValueOnce(
+    new ConvexError({ code: 'rule', message: 'try another key name.' }),
+  )
+  const create = async () => {
+    const calls = writes().length
+    await act(async () => {
+      button('Create key').click()
+      await vi.waitFor(() => expect(writes()).toHaveLength(calls + 1))
+    })
+  }
+  await create()
+  expect(input.value).toBe('Laptop')
+  expect(dialog()?.textContent).toContain('Try another key name.')
+  expect(document.body.textContent).not.toMatch(/qva_[0-9a-f]{48}/)
+  network.mutation.mockImplementationOnce(async (_ref, args) => {
+    agents[0].keys.push({ id: args.id, name: args.name, prefix: args.key_prefix })
+    return { id: args.id }
+  })
+  await create()
+  const secret = dialog()?.textContent?.match(/qva_[0-9a-f]{48}/)?.[0]
+  if (!secret) throw new Error('No one-time agent key')
+  const id = agents[0].keys[0].id
+  expect(writes().at(-1)).toEqual([
+    'personalAgents:createKey',
+    {
+      org_id: org,
+      agent_id: 'atlas',
+      name: 'Laptop',
+      id,
+      key_hash: createHash('sha256').update(secret).digest('hex'),
+      key_prefix: `${secret.slice(0, 7)}...${secret.slice(-5)}`,
+    },
+  ])
+  await press('Done')
+  expect(document.body.textContent).not.toContain(secret)
+  expect(document.body.textContent).toContain(agents[0].keys[0].prefix)
+  await press('Revoke')
+  expect(dialog()?.textContent).toContain('Laptop')
+  expect(writes()).toHaveLength(2)
+  agents[0].keys = []
+  await press('Revoke key')
+  expect(writes().at(-1)).toEqual([
+    'personalAgents:revokeKey',
+    { org_id: org, agent_id: 'atlas', id },
+  ])
+  expect(document.body.textContent).not.toContain('Laptop')
+})
+
+it('keeps removal available when all three agents and one agent’s 50 keys are in use', async () => {
+  agents = [agent('Atlas'), agent('Scout', 'scout'), agent('Sage', 'sage')]
+  agents[0].keys = Array.from({ length: 50 }, (_, n) => ({
+    id: `key-${n}`,
+    name: `Runner ${n}`,
+    prefix: `qva_000...${String(n).padStart(5, '0')}`,
+  }))
+  await openSettings()
+  expect(button('Add agent').disabled).toBe(true)
+  expect(button('New key').disabled).toBe(true)
+  expect(button('Revoke').disabled).toBe(false)
+  expect(button('Retire').disabled).toBe(false)
+})
+
+it('allows only revocation and retirement in a read-only organization', async () => {
+  writable = false
+  agents = [agent('Atlas')]
+  agents[0].keys = [{ id: 'key-1', name: 'Laptop', prefix: 'qva_123...45678' }]
+  await openSettings()
+  expect(button('Add agent').disabled).toBe(true)
+  expect(button('New key').disabled).toBe(true)
+  expect(button('Rename').disabled).toBe(true)
+  expect(button('Revoke').disabled).toBe(false)
+  expect(button('Retire').disabled).toBe(false)
+})
+
+it('keeps new keys disabled if the organization’s write status fails to load, then retries', async () => {
+  const subscribe = network.onUpdate.getMockImplementation()
+  let first = true
+  network.onUpdate.mockImplementation((ref, args, next, fail) => {
+    if (getFunctionName(ref) === 'billing:status' && first) {
+      first = false
+      fail(new Error('Offline'))
+      return () => {}
+    }
+    return subscribe?.(ref, args, next, fail)
+  })
+  agents = [agent('Atlas')]
+  await openSettings()
+  expect(button('New key').disabled).toBe(true)
+  expect(button('Retire').disabled).toBe(false)
+  await press('Retry')
+  expect(button('New key').disabled).toBe(false)
+})
+
+it('shows the demo restriction without requesting personal agents or keys', async () => {
+  vi.stubEnv('VITE_APP_MODE', 'demo')
+  await openSettings()
+  expect(document.body.textContent).toContain('credentials are unavailable in the demo')
+  expect(network.query.mock.calls.map(([ref]) => getFunctionName(ref))).not.toContain(
+    'personalAgents:list',
+  )
+})
+
+it('offers a retry on a failed read and no editing for an ineligible seat', async () => {
+  const read = network.query.getMockImplementation()
+  let first = true
+  network.query.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) === 'personalAgents:list' && first) {
+      first = false
+      throw new Error('Offline')
+    }
+    return read?.(ref, args)
+  })
+  eligible = false
+  await openSettings()
+  expect(document.body.textContent).toContain("Couldn't load personal agents")
+  await press('Retry')
+  expect(document.body.textContent).toContain('Standard users')
+  expect(document.body.textContent).not.toContain('Add agent')
+})

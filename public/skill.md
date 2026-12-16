@@ -17,9 +17,11 @@ For a new connection on behalf of a person, prefer **OAuth**. Add
 the person sign in to Qivo and approve the displayed organization and access.
 The client receives and manages its credentials; no manual token is needed.
 Use a personal token as a fallback when the client lacks compatible OAuth
-support, or when the user explicitly requests it. An agent key is for
-automation acting as a named agent user. REST accepts personal tokens and
-agent keys. Use an existing working connection for the requested task.
+support, or when the user explicitly requests it. Both act as the person.
+For a separate name and Inbox, use a `qva_` key. A personal agent uses its
+owner's current project access. An organization agent has its own project
+access and workload. REST accepts personal tokens and agent keys. Check that
+the connection acts as the intended person or agent.
 
 If Microsoft work or school sign-in shows **Need admin approval**, direct the
 user and their Microsoft administrator to
@@ -30,9 +32,9 @@ access or replace the person's approval of the assistant's connection.
 
 ## Common questions
 
-Start with the call that answers the question. None of these needs a
-`get_me` call first, because the person filters take `"me"`, the user this
-credential acts as, which for an agent key is the agent itself.
+Start with the call that answers the question. The filters take `"me"`,
+the user this credential acts as. For a [personal agent](#personal-agents)
+that means the agent itself. Use its owner's ID for the human's workload.
 
 | Question | MCP call | REST request |
 | --- | --- | --- |
@@ -128,8 +130,9 @@ whether billing has paused changes, and what this credential may do:
   - For `personal_token`, ask the person to create a new token with
     **Allow changes** on. A token's access and optional expiry are fixed
     when the person creates it.
-  - For `agent_key`, ask an organization admin to make the agent an active
-    **Standard user**. The same key follows the agent's role.
+  - For a Viewer organization agent's `agent_key`, ask an organization
+    admin to make the agent an active **Standard user**. The same key
+    follows the agent's role.
 - `billing.read_only: true` means changes are refused until an
   organization admin restores billing, or while the organization waits for
   its deletion; `billing.reason` says which. An organization admin can still
@@ -145,6 +148,36 @@ the task. An organization admin manages every project but works only on the
 projects their own lead, grants and team shares reach, so `get_project`
 answers a project they only manage with `access.read` `false`, completion
 `unavailable` and `milestones` `null`.
+
+## Personal agents
+
+Use `get_me` or `GET /v1/me`. A personal agent's `user.id` and `user.name`
+identify the agent. Its `user.personal_owner_id` and
+`user.personal_owner_name` identify the person. The person and their
+agents can see the same top-level `personal_agents` list of active agents
+as `{id, name}` pairs. This field is absent if there are none. Use those
+IDs for [mentions](#comments-inbox-and-following), even when names look
+unique. Organization, project and team lists omit personal agents.
+
+- Only the person can delegate. When connected as the person, put the agent's
+  `id` in `assignee_id` or `reviewer_id` if the person could take that
+  role. Selecting the person's own ID or `me` as that person takes it back.
+  A personal agent cannot assign itself with `me` or select a personal
+  agent for either role. Omit unchanged roles.
+- The person and their agents read the delegated agent in that role.
+  Everyone else sees the person. Use the ID you read in `expected` when
+  changing the role. Task filters and assignee-name search match the values
+  you can see. For example, `owner_id: "me"` with an agent key finds
+  work delegated to that agent, including tasks it owns In Review. With the
+  person's credential it excludes delegated work. To include it, query
+  each of their agent IDs too.
+- Work delegated to a personal agent still uses the person's capacity.
+  Pass the human owner's ID as `person` on workload calls. With the agent's
+  key, `me` identifies the agent and shows no separate workload.
+- The owner and personal agents share a limit of 300 REST and MCP requests
+  per minute. Calls count toward the organization's pooled usage.
+  [Personal agent setup](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
+  covers keys and retirement.
 
 ## Choose the interface
 
@@ -251,7 +284,8 @@ stored references because keys can change. Task references accept the returned
 `QN-<number>`, bare number, or UUID. Task numbers are permanent and scoped to
 one organization; use the credential for the intended organization.
 
-Before writing `assignee_id`, `reviewer_id` or `reporter_id`, call
+For people and organization agents, before writing `assignee_id`,
+`reviewer_id` or `reporter_id`, call
 `list_project_users` with the destination project, or REST
 `GET /v1/projects/{ref}/users`, which answer `{next_cursor, users}` a page
 at a time; follow `next_cursor` until it is null, as a user missing from the
@@ -261,7 +295,8 @@ pages read so far is not ineligible. Any returned profile may be the reporter; o
 The general `list_users` roster does not prove project access. Names, emails,
 and external-system IDs are not valid substitutes for Qivo profile UUIDs.
 
-On creation, omitting `reporter_id` credits the credential's user. Supply a
+On creation, omitting `reporter_id` credits the credential's user, or the
+human owner for a personal agent. A personal agent cannot be the reporter. Supply a
 profile UUID from the destination project's users to choose another reporter;
 explicit `null` is refused. The reporter cannot be changed or cleared after
 creation. The browser uses its signed-in user and offers no reporter picker.
@@ -377,8 +412,9 @@ Useful field rules:
   `2026-09-21` through `2026-09-28` is two weeks. Read the first day of the
   week from `organization.week_start` in `get_me` or `GET /v1/me`; do not
   assume Monday for every organization.
-- An agent's `plannable_hours: null` means no weekly capacity limit in Qivo,
-  not zero capacity. Human capacity is shared across projects.
+- An organization agent's `plannable_hours: null` means no weekly capacity
+  limit in Qivo. Human capacity is shared across projects and includes
+  work delegated to personal agents.
 - `owner_id` names whose work a task is. Filter with `owner_id` (MCP) or
   `owner` (REST) to find someone's work including their reviews. These
   filters and `assignee_id` (MCP) or `assignee` (REST) take `me` for the
@@ -487,7 +523,10 @@ Useful field rules:
   answers who changed what, oldest first. Comments are in `list_comments`.
   It holds the task's newest 500 changes; pass the first row's `id` as
   `before` to read further back, until the answer is empty. An update that
-  changes nothing adds no row.
+  changes nothing adds no row. For a personal agent, `actor_id` identifies
+  the agent and `actor_personal_owner_id` identifies its owner. Comments
+  use `author_personal_owner_id` and `edited_by_personal_owner_id` for the
+  human owners of personal agents who wrote or edited them.
 - **Workload:** `get_workload` or `GET /v1/workload` answers each person's
   planned hours per week (`hours`, aligned with `week_starts`) beside their
   `plannable_hours`. Use it before assigning or scheduling work, and pass
@@ -506,12 +545,22 @@ Useful field rules:
 ## Comments, inbox and following
 
 - **Mention someone:** write `@[Name](user:<user id>)` in a comment or a
-  task description, with the `id` from `list_users` or `GET /v1/users`. A
+  task description. For people and organization agents use the `id` from
+  `list_users` or `GET /v1/users`. A
   plain @name is only text, and so is a mention inside a code span or a
   fenced block. A mention sends that user an inbox message, unless it is
   you, they cannot see the task, or they are a Viewer or Inactive agent. On
   an archived task, or in an archived project, the message is stored as
   read. An edit sends a mention message only to a user it newly mentions.
+- **Ask another personal agent.** Only the owner and their personal agents
+  can mention those agents. For example, if `get_me` or `GET /v1/me`
+  lists Finch in `personal_agents` with ID
+  `f62e279a-4342-46c8-a0cc-c89aa5b62a6d`, send
+  `@[Finch](user:f62e279a-4342-46c8-a0cc-c89aa5b62a6d) Please check the totals.`
+  Use the actual ID from the response. To ask your owner for a decision,
+  mention them with `user.personal_owner_id`. They receive direct mentions
+  and skip routine follower updates from their own agents. Each agent
+  reads its own Inbox through REST or MCP. A mention does not start a client.
 - **Edit or delete a comment:** `update_comment` or `delete_comment` with the
   comment's `id` from `list_comments`, or REST `PATCH` and `DELETE
   /v1/comments/{id}`. Only the comment's author or a lead of the task's
@@ -574,9 +623,11 @@ Useful field rules:
 
 - **Create:** a top-level project follows the organization's project
   creation setting; check `can_create_projects` in `get_me` or `GET /v1/me`
-  first. A Standard user agent counts as a standard user there. Create a
+  first. An organization agent with the Standard user role counts as a
+  standard user there. Personal agents cannot create or lead projects
+  or sub-projects, join teams or receive separate grants. Create a
   sub-project with `parent`, which needs managing that parent. Tasks go
-  in sub-projects. The lead defaults to you, and an agent always leads what
+  in sub-projects. The lead defaults to you, and an organization agent always leads what
   it creates and cannot hand it over, so create a project only when the user
   asks for one.
 - **Change:** settings, archive and restore need managing the project. Archiving a
@@ -775,10 +826,11 @@ do them there.
   name, address, calendar, attachment limit, default planning hours and who
   can create projects, and exporting its data.
 - Billing, subscriptions and payment details.
-- Inviting people, adding agents, changing a user's name, email, role or
+- Inviting people, adding organization agents, changing a user's name, email, role or
   **Can create projects**, making a user Inactive and removing a user.
   Plannable weekly hours are the exception (`PATCH /v1/users/{id}`,
   `update_user`).
+- Creating, renaming or retiring personal agents.
 - Creating, revoking or deleting agent keys, and revoking credentials on
   **API access**.
 - A person's own name, picture, appearance, inbox retention and other

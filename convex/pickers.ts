@@ -28,7 +28,8 @@
  * once from the project's side. The lists answer `not_ready` until the
  * organization's names are keyed and `over_budget` when the rule's reads
  * pass their share, and a list cursor opens only for the list,
- * organization, task, field and search it came from. Rows are person rows
+ * organization, task, field and search it came from. The owner and mention
+ * lists bind cursors to the caller too. Rows are person rows
  * (model/projectSettings.ts PersonRow), with no email, picture, team,
  * level, task, title or project. None reads a task's title, description,
  * comments or files, and none writes.
@@ -46,8 +47,8 @@
  *   and initials (src/components/mentionSuggestion.ts reads it once a
  *   batch while the popup is open). Its gate is the pickers' without the
  *   Edit check, since a comment's author may edit it as a Viewer, and it
- *   offers the active profiles, people and agents, who have access to the
- *   task's project, the caller too, by the sight the mention fan-out
+ *   offers active people and organization agents with project access,
+ *   plus the caller's own personal agents, by the sight the mention fan-out
  *   asks of a recipient. Its rows hold the initials and color and no email
  *   (model/pickers.ts mentionsOf).
  * - viewOwners: the people the view filter's Assignee menu offers above a
@@ -85,7 +86,9 @@ const vListArgs = {
 /** One batch, in name order, of the people issues.update accepts as task
  * `issue_id`'s new assignee or reviewer (`field`), the active admins, users
  * and guests with User or Lead on the task's project (model/pickers.ts
- * taskOwnersOf). A reviewer asked
+ * taskOwnersOf) and the caller's own active agents under their name.
+ * The caller sees their own current `delegate_id` for this field even
+ * when that agent is outside the batch. A reviewer asked
  * for a task with an active subtask is refused with the write's sentence.
  * Answers `unavailable`, `refused`, `not_ready`, `over_budget`, or `ready`
  * with the rows, `next` and `stopped` (lib/namedPages.ts ListBatch). */
@@ -108,8 +111,8 @@ export const syncRecipients = orgQuery({
 })
 
 /** For each distinct id of `ids` (at most 100 as sent, repeats counted), in
- * the order asked, the person's row, null for an id the organization does
- * not hold, and whether they could be chosen now in task `issue_id`'s
+ * the order asked, the person's row, null for an unknown or private id
+ * outside this picker, and whether they could be chosen now in task `issue_id`'s
  * picker for `field`, by the rule its list offers people by
  * (model/pickers.ts canOwnOf). A current holder answers their row also
  * when switched off, and not eligible when the write would refuse them as
@@ -140,13 +143,14 @@ export const taskFollowers = orgQuery({
 })
 
 /** One batch, in name order, of the people the editor's @ mention popup
- * offers in a text of task `issue_id`: the active profiles, people and
- * agents, who have access to the task's project, the caller too, whose
+ * offers in a text of task `issue_id`: active people, organization agents
+ * and the caller's personal agents with project access, whose
  * name and initials hold every word of the search in any order, ignoring
  * case but not accents (model/pickers.ts mentionsOf). Answers
  * `unavailable` for a task the caller cannot see or that is archived,
  * `not_ready`, `over_budget`, or
- * `ready` with rows of id, name, initials and color, never an email,
+ * `ready` with rows of id, name, initials, color and, for personal agents,
+ * `personal_owner_id`, never an email,
  * `next` and `stopped` (lib/namedPages.ts ListBatch). */
 export const mentions = orgQuery({
   args: { issue_id: v.string(), ...vListArgs },

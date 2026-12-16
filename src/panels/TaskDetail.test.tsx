@@ -2830,6 +2830,82 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     sample_avatar: null,
     plannable_hours: 32,
   }
+  const scout = {
+    ...GINA,
+    id: 'scout',
+    name: 'Scout',
+    initials: 'S',
+    kind: 'agent',
+    personal_owner_id: 'mira',
+    personal_owner_name: 'Mira Holm',
+    plannable_hours: null,
+  }
+
+  it('lets the owner take a delegated task back from their agent', async () => {
+    await load()
+    const row = far({ assignee_agent_id: 'scout' })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [scout] }))
+    await repaint()
+    expect(field('Assignee')?.getAttribute('aria-label')).toBe('Assignee, Scout, for Mira Holm')
+    const me = { ...GINA, id: 'mira', name: 'Mira Holm' }
+    network.query.mockImplementation(async (ref) =>
+      getFunctionName(ref) === 'pickers:taskOwners'
+        ? { state: 'ready', rows: [me, scout], next: null, stopped: false, delegate_id: 'scout' }
+        : { state: 'ready', rows: [{ id: 'mira', person: me, eligible: true }] },
+    )
+    await click(field('Assignee'))
+    await settle()
+    expect(document.querySelector('[data-owner-holder]')?.textContent).toContain('Scout')
+    await click(document.querySelector('[data-owner-choice="mira"]'))
+    expect(sentArgs('issues:update').at(-1)).toMatchObject({
+      patch: { assignee_id: 'mira' },
+      expected: { assignee_id: 'mira', assignee_agent_id: 'scout' },
+    })
+  })
+
+  it('names another person’s agent on comments and activity while showing the human assignee', async () => {
+    await load()
+    const row = far({ assignee_id: 'leo' })
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [comment('c-1', FAR, 'scout', 'Ready to review.')],
+      earlier: false,
+    })
+    await click(buttonNamed('All'))
+    await answer('snapshot:threadHistory', {
+      events: [
+        {
+          id: 'ev-1',
+          org_id: snap.orgs[0].id,
+          ts: AT,
+          actor_id: 'scout',
+          verb: 'created',
+          target_type: 'issue',
+          target_id: FAR,
+          label: 'QN-40',
+        },
+      ],
+      earlier: false,
+      next: null,
+    })
+    for (const read of byIds()) {
+      await act(async () =>
+        read.deliver({
+          rows: [
+            { ...GINA, id: 'leo', name: 'Leo Park' },
+            { ...scout, personal_owner_id: 'leo', personal_owner_name: 'Leo Park' },
+          ],
+        }),
+      )
+    }
+    await repaint()
+    expect(fieldName('Assignee')).toBe('Leo Park')
+    for (const selector of ['[data-comment="c-1"]', '[data-event="ev-1"]'])
+      expect(document.querySelector(selector)?.textContent).toContain('Scout · Leo Park’s agent')
+  })
 
   it('opens the shared owner list in a popover, keeping the field’s hooks, and writes a pick', async () => {
     await load(false, (next) => {

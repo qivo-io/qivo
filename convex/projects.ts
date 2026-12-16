@@ -66,7 +66,7 @@ import {
   vMilestoneExpected,
 } from './model/milestones'
 import { newUuid } from './model/orgs'
-import { cleanName } from './model/people'
+import { cleanName, organizationSeat } from './model/people'
 import {
   type AccessSubject,
   assertGrantExpected,
@@ -252,7 +252,7 @@ async function accessSubject(
   a: { user_id?: string; team_id?: string },
 ): Promise<AccessSubject> {
   if (a.user_id !== undefined && a.team_id === undefined) {
-    const profile = await byId(ctx, 'profiles', a.user_id)
+    const profile = await organizationSeat(ctx, a.user_id)
     if (profile === null || profile.org_id !== ctx.me.org_id) throw notFound('user not found')
     return { profile }
   }

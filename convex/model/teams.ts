@@ -73,6 +73,7 @@ import {
   teamMemberIndex,
 } from './nameKeys'
 import { assertNotLastTeam, newTeamDefaults } from './orgs'
+import { organizationSeat } from './people'
 import {
   type AccessRemoval,
   assertRoom,
@@ -276,7 +277,7 @@ export async function memberProfile(
   membership: Doc<'team_members'>,
   lookup: ReadGuard['lookup'] = (read) => read(),
 ): Promise<Doc<'profiles'> | null> {
-  const profile = await lookup(() => byId(ctx, 'profiles', membership.profile_id))
+  const profile = await lookup(() => organizationSeat(ctx, membership.profile_id))
   return profile === null || profile.org_id !== team.org_id || profile.org_role === 'guest'
     ? null
     : profile
@@ -301,7 +302,7 @@ async function unkeyedMembersGone(ctx: QueryCtx, team: Doc<'teams'>): Promise<bo
     .take(most)
   if (rows.length === most) return false
   for (const row of rows)
-    if ((await byId(ctx, 'profiles', row.profile_id))?.org_id === team.org_id) return false
+    if ((await organizationSeat(ctx, row.profile_id))?.org_id === team.org_id) return false
   return true
 }
 
@@ -838,7 +839,7 @@ export async function addTeamMemberCore(
 ): Promise<{ changed: boolean }> {
   const { me, team } = a
   await assertManagesMembers(ctx, me, team)
-  const member = await byId(ctx, 'profiles', a.profileId)
+  const member = await organizationSeat(ctx, a.profileId)
   if (member === null || member.org_id !== team.org_id) throw notFound('user not found')
   if (member.org_role === 'guest') throw forbidden('a guest is never a team member')
   if ((await membershipOf(ctx, team.id, member.id)) !== null) return { changed: false }
@@ -887,7 +888,7 @@ export async function setTeamLeaderCore(
   await assertManagesMembers(ctx, me, team)
   const row = await membershipOf(ctx, team.id, a.profileId)
   if (row === null || row.is_leader === isLeader) return { changed: false }
-  const member = await byId(ctx, 'profiles', a.profileId)
+  const member = await organizationSeat(ctx, a.profileId)
   // a removed person's membership that waits for its cleanup
   // (profileRemovals.ts) counts as none
   if (member === null) return { changed: false }
@@ -984,7 +985,7 @@ export async function removeTeamMemberCore(
   await assertManagesMembers(ctx, me, team)
   const row = await membershipOf(ctx, team.id, a.profileId)
   if (row === null) return { removed: false, stranded: [], kept_as_viewer: [], reassigned: [] }
-  const member = await byId(ctx, 'profiles', a.profileId)
+  const member = await organizationSeat(ctx, a.profileId)
   const people = new Map<string, Doc<'profiles'>>()
   if (member !== null && member.org_id === team.org_id) people.set(member.id, member)
   // a removed person's membership that waits for its cleanup counts

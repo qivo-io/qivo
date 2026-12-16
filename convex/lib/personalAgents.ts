@@ -1,0 +1,48 @@
+import type { Doc } from '../_generated/dataModel'
+import type { QueryCtx } from '../_generated/server'
+import { byId } from './db'
+import { LIMITS } from './limits'
+
+export function isPersonalAgentOwner(p: Doc<'profiles'>): boolean {
+  return (
+    p.active &&
+    p.kind === 'person' &&
+    p.personal_owner_id === undefined &&
+    !!p.auth_user_id &&
+    (p.org_role === 'admin' || p.org_role === 'user')
+  )
+}
+
+export function activeAgent(
+  agent: Doc<'profiles'>,
+): agent is Doc<'profiles'> & { personal_owner_id: string } {
+  return (
+    agent.active &&
+    agent.kind === 'agent' &&
+    !!agent.personal_owner_id &&
+    agent.org_role === 'user' &&
+    agent.auth_user_id === undefined &&
+    agent.email === undefined
+  )
+}
+
+export async function personalOwner(
+  ctx: QueryCtx,
+  agent: Doc<'profiles'>,
+): Promise<Doc<'profiles'> | null> {
+  if (!activeAgent(agent)) return null
+  const owner = await byId(ctx, 'profiles', agent.personal_owner_id)
+  return owner && owner.org_id === agent.org_id && isPersonalAgentOwner(owner) ? owner : null
+}
+
+export async function personalAgentsOf(
+  ctx: QueryCtx,
+  owner: Doc<'profiles'>,
+): Promise<Doc<'profiles'>[]> {
+  if (!isPersonalAgentOwner(owner)) return []
+  const agents = await ctx.db
+    .query('profiles')
+    .withIndex('by_personal_owner', (q) => q.eq('personal_owner_id', owner.id).eq('active', true))
+    .take(LIMITS.personalAgents.max)
+  return agents.filter((agent) => agent.org_id === owner.org_id && activeAgent(agent))
+}

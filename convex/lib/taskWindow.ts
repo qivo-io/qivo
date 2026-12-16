@@ -16,8 +16,8 @@
  * the sub-projects they name, once the organization's are complete, or
  * else that project's sub-projects and, for a caller in many teams, the
  * organization's teams (lib/access.ts projectLevelsOf), so an edit of those
- * reruns a read, as it reruns the workspace parts. No other edit elsewhere
- * in the organization does. A check of the caller's access that a bound of
+ * reruns a read, as it reruns the workspace parts. The opened task also
+ * depends on its caller's delegates. A check of the caller's access that a bound of
  * those reads stopped (accessUnchecked) answers the opened task
  * `unavailable` where it is the task's or its parent's, and ends a list as
  * incomplete where it is a subtask's or a link end's.
@@ -55,7 +55,7 @@ import { MIB, PROJECT_ROW_MAX_BYTES, TEAM_ROW_MAX_BYTES } from './limits'
 import { liveLink } from './liveTasks'
 import { parseIssueRef } from './taskRefs'
 import { linkShown, parentLink } from './workingSet'
-import { relationRow, type TaskRow, taskFields } from './workspaceParts'
+import { appDelegates, relationRow, type TaskRow, taskFields } from './workspaceParts'
 
 /** The task window's read budgets, which tests lower.
  *
@@ -114,7 +114,7 @@ export const TASK_WINDOW = {
  * Status, owners, dates, remaining hours and pause stay, because the window
  * computes a group's progress, remaining total and plan span from its
  * subtasks. */
-export type ShortRow = Omit<TaskRow, 'description' | 'parent_id' | 'has_subtasks'> & {
+export type ShortRow = ReturnType<typeof taskFields> & {
   has_subtasks: boolean
   level: AccessLevel
 }
@@ -577,18 +577,19 @@ async function windowTask(ctx: QueryCtx, me: Doc<'profiles'>, ref: string) {
     if (!(await access.visible(task.project_id))) return UNAVAILABLE
     // what the window shows of it read-only: its text, labels and the
     // caller's level, which says whether they may restore it
-    const [row, description, labels, level, project] = await Promise.all([
+    const [row, description, labels, level, project, delegates] = await Promise.all([
       archivedRowOf(ctx, { ...task, archived_at }),
       descriptionOf(ctx.db, task),
       labelRows(),
       access.level(task.project_id),
       access.project(task.project_id),
+      appDelegates(ctx, me, task),
     ])
     // the project and its parent, which the access check read already
     const parent = project?.parent_id === undefined ? null : await access.project(project.parent_id)
     return {
       state: 'archived' as const,
-      task: row,
+      task: { ...row, ...delegates },
       description,
       labels: labels.map(relationRow),
       level,
@@ -597,7 +598,7 @@ async function windowTask(ctx: QueryCtx, me: Doc<'profiles'>, ref: string) {
   }
   if (!(await access.holds(task))) return UNAVAILABLE
   // the reads every answer needs, before the subtasks spend the rest
-  const [level, labels, follow, parent, description] = await Promise.all([
+  const [level, labels, follow, parent, description, delegates] = await Promise.all([
     access.level(task.project_id),
     labelRows(),
     ctx.db
@@ -606,6 +607,7 @@ async function windowTask(ctx: QueryCtx, me: Doc<'profiles'>, ref: string) {
       .unique(),
     shownParent(ctx, task),
     descriptionOf(ctx.db, task),
+    appDelegates(ctx, me, task),
   ])
   if (level === null) return UNAVAILABLE
   const { documents, ranges } = TASK_WINDOW
@@ -614,6 +616,7 @@ async function windowTask(ctx: QueryCtx, me: Doc<'profiles'>, ref: string) {
   const kids = await subtaskList(ctx, access, budget, task)
   const row: TaskRow = {
     ...taskFields(task),
+    ...delegates,
     description,
     ...parentLink(task, parent),
     has_subtasks: kids.counting.length > 0,

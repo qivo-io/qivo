@@ -90,6 +90,8 @@ import {
   homeElsewhere,
   inheritedRetention,
   normalizeEmail,
+  organizationSeat,
+  organizationSeats,
 } from './model/people'
 
 /* The roles an operator assigns. Guests come from project invitations and
@@ -104,7 +106,7 @@ type Actor = Infer<typeof vActor>
 
 /* An active org admin, invited or signed in. */
 async function hasActiveAdmin(ctx: QueryCtx, orgId: string): Promise<boolean> {
-  const seats = ctx.db.query('profiles').withIndex('by_org', (q) => q.eq('org_id', orgId))
+  const seats = organizationSeats(ctx, orgId)
   for await (const p of seats) if (p.org_role === 'admin' && p.active) return true
   return false
 }
@@ -154,10 +156,7 @@ async function addPeople(
   }
 
   const now = new Date().toISOString()
-  const existing = await ctx.db
-    .query('profiles')
-    .withIndex('by_org', (q) => q.eq('org_id', org.id))
-    .collect()
+  const existing = await organizationSeats(ctx, org.id).collect()
   const ids: string[] = []
   for (const [i, row] of rows.entries()) {
     const id = newUuid()
@@ -426,12 +425,9 @@ export const cancelInvite = platformMutation({
       seat.auth_user_id === undefined &&
       seat.org_role !== 'guest', notFound('invitation not found'))
     if (seat.org_role === 'admin' && seat.active) {
-      const others = (
-        await ctx.db
-          .query('profiles')
-          .withIndex('by_org', (q) => q.eq('org_id', seat.org_id))
-          .collect()
-      ).filter((p) => p.id !== seat.id)
+      const others = (await organizationSeats(ctx, seat.org_id).collect()).filter(
+        (p) => p.id !== seat.id,
+      )
       const otherAdmin = others.some((p) => p.org_role === 'admin' && p.active)
       require(otherAdmin || others.length === 0, rule(
         'Add another org admin before cancelling this invite.',
@@ -462,7 +458,7 @@ export const cancelInvite = platformMutation({
 export const setMemberRole = platformMutation({
   args: { profile_id: v.string(), role: vRole },
   handler: async (ctx, { profile_id, role }): Promise<null> => {
-    const row = await byId(ctx, 'profiles', profile_id)
+    const row = await organizationSeat(ctx, profile_id)
     require(row !== null, notFound('person not found'))
     require(row.org_role !== 'guest', rule('A guest gets access from project settings.'))
     if (row.org_role === role) return null

@@ -284,6 +284,7 @@ export const orgPart = internalQuery({
           .paginate(opts(STATS_PAGE.rows))
         for (const p of page.page) {
           counts.bytes += sizeOf(p)
+          if (p.personal_owner_id !== undefined) continue
           // The 0086 split counts guests apart, as they hold a profile but no seat.
           if (p.org_role === 'guest') counts.guests += 1
           else counts.members += 1
@@ -510,11 +511,12 @@ const TOTAL_TABLES = [
 ] as const
 type TotalTable = (typeof TOTAL_TABLES)[number]
 
-/** Counts of one table. logins come from profiles, activity_30d from
+/** Counts of one table. Members and logins come from profiles, activity_30d from
  * activity_events, and weekly from both. */
 type TableCounts = {
   rows: number
   bytes: number
+  members: number
   logins: number
   activity_30d: number
   weekly: Week[]
@@ -580,13 +582,22 @@ export const tablePage = internalQuery({
     ))
     const { cutoff30, cutoff84 } = window ?? { cutoff30: '', cutoff84: '' }
     const opts = { cursor, numItems: STATS_PAGE.table, maximumBytesRead: STATS_PAGE.bytes }
-    const counts: TableCounts = { rows: 0, bytes: 0, logins: 0, activity_30d: 0, weekly: [] }
+    const counts: TableCounts = {
+      rows: 0,
+      bytes: 0,
+      members: 0,
+      logins: 0,
+      activity_30d: 0,
+      weekly: [],
+    }
     const weeks = new Weeks()
     let page: { page: unknown[]; isDone: boolean; continueCursor: string }
     if (table === 'profiles') {
       const profiles = await ctx.db.query('profiles').paginate(opts)
       for (const p of profiles.page) {
         counts.bytes += sizeOf(p)
+        if (p.personal_owner_id !== undefined) continue
+        counts.members += 1
         if (p.auth_user_id !== undefined) counts.logins += 1
         if (p.created_at > cutoff84) weeks.add(weekMonday(p.created_at), 'new_members')
       }
@@ -613,7 +624,7 @@ export const tablePage = internalQuery({
 
 /** Every page of one table, summed. */
 async function tableCounts(ctx: Runner, table: TotalTable, window: Window): Promise<TableCounts> {
-  const sum = { rows: 0, bytes: 0, logins: 0, activity_30d: 0 }
+  const sum = { rows: 0, bytes: 0, members: 0, logins: 0, activity_30d: 0 }
   const weeks = new Weeks()
   let cursor: string | null = null
   do {
@@ -624,6 +635,7 @@ async function tableCounts(ctx: Runner, table: TotalTable, window: Window): Prom
     })
     sum.rows += page.rows
     sum.bytes += page.bytes
+    sum.members += page.members
     sum.logins += page.logins
     sum.activity_30d += page.activity_30d
     weeks.merge(page.weekly)
@@ -652,7 +664,7 @@ export async function platformTotals(ctx: Runner): Promise<AdminPlatformStats> {
   return {
     totals: {
       orgs: of('organizations').rows,
-      members: of('profiles').rows,
+      members: of('profiles').members,
       logins: of('profiles').logins,
       teams: of('teams').rows,
       projects: of('projects').rows,
@@ -664,8 +676,8 @@ export async function platformTotals(ctx: Runner): Promise<AdminPlatformStats> {
   }
 }
 
-/* admin_platform_stats. totals.members counts EVERY profile (guests and
- * agents included, as the SQL did). weekly merges profile created_at counts
+/* totals.members counts guests and organization agents, but personal
+ * agents count only toward storage. weekly merges member created_at counts
  * with activity counts over the last 84 days into sparse week-Monday
  * buckets, ascending. The SQL aggregated actual rows, so a week with
  * neither members nor activity is absent, exactly as before. Both windows

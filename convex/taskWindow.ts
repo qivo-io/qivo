@@ -12,6 +12,7 @@
  *   range with one more range each for whether that subtask is a group. Of
  *   an archived task it reads the row, whether it is a group, its
  *   description row, its label rows and the caller's level on its project.
+ *   Only the opened task includes active delegates for the caller's own roles.
  * - links: the task's links whose other end the caller is shown, and those
  *   ends as short rows. Its two link ranges, each other end by id, and one
  *   range each for whether that end is a group.
@@ -33,8 +34,7 @@
  * name, once the organization's are complete, or else that project's
  * sub-projects and, for a caller in many teams, the organization's teams
  * (lib/access.ts projectLevelsOf). An edit of those reruns a query, as it
- * reruns the workspace parts, and no other edit elsewhere in the
- * organization does.
+ * reruns the workspace parts.
  *
  * A task outside the caller's working set answers `{state: 'unavailable'}`,
  * the same for every reason, a check of its access or its parent's that a

@@ -60,7 +60,6 @@ import {
   CALLER_GONE,
   type Caller,
   childProjectsCore,
-  commentNames,
   commentOut,
   credentialVia,
   destinationOf,
@@ -71,6 +70,7 @@ import {
   listArchivedIssuesCore,
   listCommentsCore,
   loadCatalogue,
+  machineActors,
   meCore,
   projectUserPage,
   seesProject,
@@ -285,7 +285,7 @@ export const TOOLS: McpTool[] = [
       name: 'get_me',
       title: 'Who am I',
       description:
-        'Your own user, your organization\'s settings (calendar, upload limit, who may create projects), whether billing has paused changes, and this credential\'s kind and access (`read` or `write`). Call it when you need one of these, such as your user id, the first day of the week (`organization.week_start`, 0 Sunday to 6 Saturday) or whether you can make changes. Your own tasks need no call first, because list_tasks takes "me".',
+        'Your own user, your organization\'s settings (calendar, upload limit, who may create projects), whether billing has paused changes, and this credential\'s kind and access (`read` or `write`). Call it when you need one of these, such as your user id, the first day of the week (`organization.week_start`, 0 Sunday to 6 Saturday) or whether you can make changes. Your own tasks need no call first, because list_tasks takes "me". For a person with personal agents or one of those agents, `personal_agents` lists their active agents by id and name for mentions. A personal agent also gets `user.personal_owner_id` and `user.personal_owner_name`.',
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -442,7 +442,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'list_users',
       title: 'List users',
-      description: `Users of the organization (use their id as assignee_id, reviewer_id or reporter_id), one page in name order, ignoring case and accents. \`search\` keeps users whose name holds every word of it, in any order. The answer is \`{next_cursor, users}\`; pass \`next_cursor\` back as \`cursor\`, with the same \`search\`, until it is null, because a page may hold fewer than \`limit\` users (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listUsers.max}), even none. \`offset\` is refused unless 0. A user missing from the pages you have read is not gone until \`next_cursor\` is null. A roster entry is not proof of assignment eligibility: use \`list_project_users\` for the destination project and select an assignee or reviewer only from rows with \`assignable: true\`. \`kind\` is "person" or "agent", and an agent is a user like you, reachable through the API rather than a login. An assignee must be active and have effective User or Lead access to the destination project; users with Viewer access cannot be assigned work, including when their organization role is "user" or "guest". Reporters may be inactive or viewers when they can see the project. \`plannable_hours\` is that user's own capacity: the whole hours per week they have for planned project work, the work week minus meetings and other overhead. It is what the planner divides by, so plan someone at most that many hours in a week, and remember the week is shared across every project they work on, not just yours. It is null for an agent, which has no weekly capacity at all: an agent's work is never stretched to fit a calendar and an agent is never over capacity, so do not treat null as zero.`,
+      description: `People and organization agents, one page in name order, ignoring case and accents. For personal agents, use \`get_me\`. \`search\` keeps users whose name holds every word of it, in any order. The answer is \`{next_cursor, users}\`; pass \`next_cursor\` back as \`cursor\`, with the same \`search\`, until it is null, because a page may hold fewer than \`limit\` users (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listUsers.max}), even none. \`offset\` is refused unless 0. A user missing from the pages you have read is not gone until \`next_cursor\` is null. Check assignment eligibility with \`list_project_users\` for the destination project and select a row with \`assignable: true\`. \`kind\` is "person" or "agent", and organization agents use the API. An assignee must be active and have effective User or Lead access to the destination project. Users with Viewer access cannot be assigned work, including when their organization role is "user" or "guest". Reporters may be inactive or viewers when they can see the project. \`plannable_hours\` is the whole hours per week they have for planned project work, the work week minus meetings and other overhead. It is what the planner divides by, so plan someone at most that many hours in a week, and remember the week is shared across every project they work on, not just yours. It is null for organization agents, which have no weekly limit. Work delegated to a personal agent still counts against its human owner.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -486,7 +486,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'list_project_users',
       title: 'List project users',
-      description: `Users who can see a destination project, for safe reporter_id, assignee_id and reviewer_id mapping, one page in name order, ignoring case and accents. \`project\` accepts a project number, a key like ENC, or a uuid and must be visible to your account. Every row is a real Qivo profile; \`assignable\` is true only when that user is active and has effective User or Lead access to the project. Any returned id may be a reporter_id, including an inactive user or viewer, while only rows with \`assignable: true\` may be an assignee_id or reviewer_id. The answer is \`{next_cursor, users}\`; pass \`next_cursor\` back as \`cursor\`, with the same \`project\`, until it is null, because a page may hold fewer than \`limit\` users (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listProjectUsers.max}), even none. A user missing from the pages you have read is not ineligible until \`next_cursor\` is null. \`offset\` is refused unless 0.`,
+      description: `People and organization agents who can see a destination project, one page in name order, ignoring case and accents. \`project\` accepts a project number, a key like ENC, or a uuid and must be visible to your account. Every row is a real Qivo profile; \`assignable\` is true only when that user is active and has effective User or Lead access to the project. Any returned id may be a reporter_id, including an inactive user or viewer. For assignee_id or reviewer_id, choose a row with \`assignable: true\`. If you are an assignable person, you may also delegate either role to your own personal agents from \`get_me\`. The answer is \`{next_cursor, users}\`; pass \`next_cursor\` back as \`cursor\`, with the same \`project\`, until it is null, because a page may hold fewer than \`limit\` users (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listProjectUsers.max}), even none. A user missing from the pages you have read is not ineligible until \`next_cursor\` is null. \`offset\` is refused unless 0.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -567,7 +567,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'list_tasks',
       title: 'List tasks',
-      description: `Tasks you can see, optionally filtered, oldest first by creation. \`assignee_id\` and \`owner_id\` take a user id, or \`me\` for yourself, so \`assignee_id: "me"\` lists the tasks assigned to you. Each row leaves out the task's \`description\` unless you pass \`include_description: true\`, and \`get_task\` gives one task's full text. \`is_group: true\` identifies a parent whose stored status is dormant; status filters exclude groups. Every task identifies its reporter (\`reporter_id\`, \`reporter_name\`), assignee (\`assignee_id\`, \`assignee_name\`) and reviewer (\`reviewer_id\`, \`reviewer_name\`); while a task is in \`review\` with a reviewer set, it is the reviewer's to act on, and \`owner_id\` names whose work it is. A group's \`progress\` counts the done and total tasks without subtasks under it, \`delay\` is the app's projected delay when the task's project tracks it, \`unavailable\` where the page could not read the owner's other work (get_task reads it for one task), and \`last_comment_at\` is when a task was last commented on. \`project\` accepts a project number, a key like ENC, or a uuid; a meta project includes its sub-projects. \`status\` takes one status or a list. \`search\` matches every whitespace-separated fragment across task ID, title, description, status, priority, assignee name and label names, case-insensitively and in any order. The answer is \`{next_cursor, tasks}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` tasks (${MCP_TASK_PAGE_SIZE} by default, at most ${LIMITS.listTasks.max}), even none. \`offset\` is refused unless 0. Active tasks only by default. \`archived: true\` lists archived tasks instead, most recently archived first, and needs \`project\`, which then includes all its sub-projects you can read, archived ones too; to cover them all, name each top-level project that \`list_projects\` pages, with and without \`archived: true\`. Tasks in an ARCHIVED PROJECT are left out of active lists unless \`project\` names that project. Archiving a project and archiving a task are separate things, and only the second has a flag here.`,
+      description: `Tasks you can see, optionally filtered, oldest first by creation. \`assignee_id\` and \`owner_id\` take a user id, or \`me\` for yourself, so \`assignee_id: "me"\` lists the tasks assigned to you. A person and their personal agents see delegated roles under the active agent's name and id. Filters and search use those values. Other callers see the person. Each row leaves out the task's \`description\` unless you pass \`include_description: true\`, and \`get_task\` gives one task's full text. \`is_group: true\` identifies a parent whose stored status is dormant; status filters exclude groups. Every task identifies its reporter (\`reporter_id\`, \`reporter_name\`), assignee (\`assignee_id\`, \`assignee_name\`) and reviewer (\`reviewer_id\`, \`reviewer_name\`); \`owner_id\` is the reviewer for a task in \`review\` with a reviewer and no subtasks, otherwise the assignee. A group's \`progress\` counts the done and total tasks without subtasks under it, \`delay\` is the app's projected delay when the task's project tracks it, \`unavailable\` where the page could not read the owner's other work (get_task reads it for one task), and \`last_comment_at\` is when a task was last commented on. \`project\` accepts a project number, a key like ENC, or a uuid; a meta project includes its sub-projects. \`status\` takes one status or a list. \`search\` matches every whitespace-separated fragment across task ID, title, description, status, priority, assignee name and label names, case-insensitively and in any order. The answer is \`{next_cursor, tasks}\`; pass \`next_cursor\` back as \`cursor\` until it is null, because a page may hold fewer than \`limit\` tasks (${MCP_TASK_PAGE_SIZE} by default, at most ${LIMITS.listTasks.max}), even none. \`offset\` is refused unless 0. Active tasks only by default. \`archived: true\` lists archived tasks instead, most recently archived first, and needs \`project\`, which then includes all its sub-projects you can read, archived ones too; to cover them all, name each top-level project that \`list_projects\` pages, with and without \`archived: true\`. Tasks in an ARCHIVED PROJECT are left out of active lists unless \`project\` names that project. Archiving a project and archiving a task are separate things, and only the second has a flag here.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -659,7 +659,7 @@ export const TOOLS: McpTool[] = [
       name: 'get_task',
       title: 'Get task',
       description:
-        "One task with its full description, its labels, whether you follow it (`following`), and the first 50 of each of its subtasks, links, followers and attachments (with 10-minute download links), each list with its cursor before it (`subtasks_next_cursor`, `links_next_cursor`, `followers_next_cursor`, `attachments_next_cursor`), null when the list ends there; pass a cursor to list_task_related for the rest. For a group (`is_group: true`, whose stored status is dormant) it has `group_remaining_hours`, which, like `progress`, covers the whole subtree, not the first page. Includes reporter (`reporter_id`, `reporter_name`), assignee (`assignee_id`, `assignee_name`) and reviewer (`reviewer_id`, `reviewer_name`); while a task is in `review` with a reviewer set, it is the reviewer's to act on, and `owner_id` names whose work it is. `parent_id` names the task's parent, which is in the task's own sub-project, or is null for a task without one. `ref` is a task ID like QN-482 (bare 482 works too) or a uuid. Task IDs are org-wide, permanent, and survive moves. Resolves archived tasks too (archived_at is non-null on them). It also has `progress` for a group, `delay` (the projected delay when its project tracks it; its `status` `ok`, `behind` or `late` is what the app names On track, Behind plan and Late, and it is `unavailable` when the owner's other open work is too large to read in one request) and `last_comment_at`.",
+        "One task with its full description, its labels, whether you follow it (`following`), and the first 50 of each of its subtasks, links, followers and attachments (with 10-minute download links), each list with its cursor before it (`subtasks_next_cursor`, `links_next_cursor`, `followers_next_cursor`, `attachments_next_cursor`), null when the list ends there; pass a cursor to list_task_related for the rest. For a group (`is_group: true`, whose stored status is dormant) it has `group_remaining_hours`, which, like `progress`, covers the whole subtree, not the first page. Includes reporter (`reporter_id`, `reporter_name`), assignee (`assignee_id`, `assignee_name`) and reviewer (`reviewer_id`, `reviewer_name`); `owner_id` is the reviewer for a task in `review` with a reviewer and no subtasks, otherwise the assignee. A person and their personal agents see delegated roles under the active agent's name and id. Other callers see the person. `parent_id` names the task's parent, which is in the task's own sub-project, or is null for a task without one. `ref` is a task ID like QN-482 (bare 482 works too) or a uuid. Task IDs are org-wide, permanent, and survive moves. Resolves archived tasks too (archived_at is non-null on them). It also has `progress` for a group, `delay` (the projected delay when its project tracks it; its `status` `ok`, `behind` or `late` is what the app names On track, Behind plan and Late, and it is `unavailable` when the owner's other open work is too large to read in one request) and `last_comment_at`.",
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -686,7 +686,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'list_comments',
       title: 'List comments',
-      description: `The newest comments on a task, oldest first. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. \`limit\` caps how many (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listComments.max}), and long comments can make a page shorter. To read further back, pass the first comment's \`id\` as \`before\`. An empty list means there are no earlier comments.`,
+      description: `The newest comments on a task, oldest first. When a personal agent wrote or edited a comment, the row identifies both the agent and its human owner. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. \`limit\` caps how many (${DEFAULT_PAGE_SIZE} by default, at most ${LIMITS.listComments.max}), and long comments can make a page shorter. To read further back, pass the first comment's \`id\` as \`before\`. An empty list means there are no earlier comments.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -729,7 +729,7 @@ export const TOOLS: McpTool[] = [
           },
           body: {
             description:
-              'Markdown. A mention is written as `@[Name](user:<user id>)`; a plain @name, or a mention inside a code span or a fenced block, is only text.',
+              'Markdown. A mention is written as `@[Name](user:<user id>)`; a plain @name, or a mention inside a code span or a fenced block, is only text. Use the ids in `personal_agents` from `get_me` to mention personal agents.',
             type: 'string',
             minLength: 1,
             maxLength: LIMITS.comment.max,
@@ -751,7 +751,7 @@ export const TOOLS: McpTool[] = [
     def: {
       name: 'create_task',
       title: 'Create task',
-      description: `Create a task in a sub-project you can write to. \`project\` is a project number, a key like ENC, or a uuid; when it names a type "meta" project, \`sub_project\` must name one of ITS sub-projects. A task is never created under another project's sub-project (create it in the right project, or move it later with update_task). \`parent\` (a task ref) makes it a subtask of that task; the parent must be in the same sub-project, becomes a group and loses its own \`remaining_hours\`. A task has one level of subtasks, at most ${LIMITS.subtasks.max} active ones (archived subtasks do not count): the parent cannot be a subtask itself, nor have ${LIMITS.subtasks.max} active subtasks already. \`start_week\` and \`end_week\` plan it as week starts in YYYY-MM-DD, both or neither. Description is markdown. \`reporter_id\` attributes the task to a real Qivo user who can see the destination project; omit it to use your authenticated user. Null is not accepted, and the reporter cannot be changed after creation. A non-null \`assignee_id\` must name an active Qivo user with effective User or Lead access to the destination project; use \`list_project_users\` and select a row with \`assignable: true\`. \`reviewer_id\` follows the same rule as \`assignee_id\` (a row with \`assignable: true\`); null clears it; a task with subtasks takes no reviewer. A task that enters \`review\`, created there or moved there, gets its project's review time as \`remaining_hours\` (${DEFAULT_REVIEW_HOURS} hours unless the project sets another) unless the same call sends a non-null \`remaining_hours\`; leaving \`review\` keeps whatever is left.`,
+      description: `Create a task in a sub-project you can write to. \`project\` is a project number, a key like ENC, or a uuid; when it names a type "meta" project, \`sub_project\` must name one of ITS sub-projects. A task is never created under another project's sub-project (create it in the right project, or move it later with update_task). \`parent\` (a task ref) makes it a subtask of that task; the parent must be in the same sub-project, becomes a group and loses its own \`remaining_hours\`. A task has one level of subtasks, at most ${LIMITS.subtasks.max} active ones (archived subtasks do not count): the parent cannot be a subtask itself, nor have ${LIMITS.subtasks.max} active subtasks already. \`start_week\` and \`end_week\` plan it as week starts in YYYY-MM-DD, both or neither. Description is markdown. \`reporter_id\` attributes the task to a real Qivo user who can see the destination project; omit it to use your authenticated user or, for a personal agent, its human owner. A personal agent cannot be the reporter. Null is not accepted, and the reporter cannot be changed after creation. A non-null \`assignee_id\` must name an active Qivo user with effective User or Lead access to the destination project. Select a row with \`assignable: true\` from \`list_project_users\`. If you are an assignable person, you can also delegate either role to an id from \`personal_agents\` in \`get_me\`. Agents cannot assign a personal agent, even themselves. \`reviewer_id\` follows the same rule as \`assignee_id\` including delegation. Null clears it. A task with subtasks takes no reviewer. A task that enters \`review\`, created there or moved there, gets its project's review time as \`remaining_hours\` (${DEFAULT_REVIEW_HOURS} hours unless the project sets another) unless the same call sends a non-null \`remaining_hours\`; leaving \`review\` keeps whatever is left.`,
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -879,7 +879,7 @@ export const TOOLS: McpTool[] = [
       name: 'update_task',
       title: 'Update task',
       description:
-        `Patch fields on a task in a project you can write to. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. Omitted fields stay unchanged. A task with subtasks is a group. Its stored status and dates are dormant, and \`status\`, \`start_week\` and \`end_week\` cannot be changed until its last active subtask is removed. The reporter is set at creation and cannot be changed or cleared. A non-null \`assignee_id\` must name an active Qivo user with effective User or Lead access to the task's project, or to the destination when the call also moves the task; use \`list_project_users\` for that project and select a row with \`assignable: true\`. Sending the current assignee again is no change and is not checked, but a move checks the assignee and the reviewer it keeps against the destination. \`archived: true/false\` archives / restores the task (archiving carries its subtasks along; restoring surfaces its parents, and a subtask whose parent already has ${LIMITS.subtasks.max} active subtasks comes back without it); \`archive_reason\` with \`archived: true\` posts the reason as a comment, so the comment limits of add_comment apply to it, and a refused reason archives nothing. \`reviewer_id\` follows the same rule as \`assignee_id\` (a row with \`assignable: true\`); null clears it; a task with subtasks takes no reviewer. \`project\` and \`sub_project\` move the task, named as in create_task; a move carries its subtasks along, and a subtask that moves must leave its parent in the same call (\`parent\` null, or a task in the destination sub-project). \`parent\` (a task ref) makes it a subtask, null detaches it; a task with subtasks cannot get a parent, and the parent follows create_task's rules. \`add_labels\` and \`remove_labels\` take label ids or names, at most ${LIMITS.taskLabelRefs.max} in each. A task that enters \`review\`, created there or moved there, gets its project's review time as \`remaining_hours\` (${DEFAULT_REVIEW_HOURS} hours unless the project sets another) unless the same call sends a non-null \`remaining_hours\`; leaving \`review\` keeps whatever is left. ` +
+        `Patch fields on a task in a project you can write to. \`ref\` is a task ID like QN-482 (bare 482 works too) or a uuid. Omitted fields stay unchanged. A task with subtasks is a group. Its stored status and dates are dormant, and \`status\`, \`start_week\` and \`end_week\` cannot be changed until its last active subtask is removed. The reporter is set at creation and cannot be changed or cleared. A non-null \`assignee_id\` must name an active Qivo user with effective User or Lead access to the task's project, or to the destination when the call also moves the task; use \`list_project_users\` for that project and select a row with \`assignable: true\`. An assignable person may also delegate either role to an id from \`personal_agents\` in \`get_me\`, or take it back with \`me\`. Agents cannot assign a personal agent, even themselves. Omit unchanged roles. Sending the current human or organization agent again skips the eligibility check. A move checks the assignee and the reviewer it keeps against the destination. \`archived: true/false\` archives / restores the task (archiving carries its subtasks along; restoring surfaces its parents, and a subtask whose parent already has ${LIMITS.subtasks.max} active subtasks comes back without it); \`archive_reason\` with \`archived: true\` posts the reason as a comment, so the comment limits of add_comment apply to it, and a refused reason archives nothing. \`reviewer_id\` follows the same rule as \`assignee_id\` including delegation. Null clears it. A task with subtasks takes no reviewer. \`project\` and \`sub_project\` move the task, named as in create_task; a move carries its subtasks along, and a subtask that moves must leave its parent in the same call (\`parent\` null, or a task in the destination sub-project). \`parent\` (a task ref) makes it a subtask, null detaches it; a task with subtasks cannot get a parent, and the parent follows create_task's rules. \`add_labels\` and \`remove_labels\` take label ids or names, at most ${LIMITS.taskLabelRefs.max} in each. A task that enters \`review\`, created there or moved there, gets its project's review time as \`remaining_hours\` (${DEFAULT_REVIEW_HOURS} hours unless the project sets another) unless the same call sends a non-null \`remaining_hours\`; leaving \`review\` keeps whatever is left. ` +
         EXPECTED_SENTENCE +
         ' Its keys are the fields as get_task reads them: `parent_id` for `parent`, and `project_id` for a move.',
       inputSchema: {
@@ -1224,8 +1224,8 @@ const INSTRUCTIONS = [
   '- A task ref is a key such as QN-482, its number or its uuid. A project ref is its number, key or uuid.',
   '- A list that answers next_cursor holds one page. Pass next_cursor back as cursor, with the same other arguments, until it is null. A page can hold fewer rows than limit, even none.',
   '- list_tasks rows leave out the description unless the call sends include_description: true. get_task reads one task with its description.',
-  "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those.",
-  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An agent key can make changes once an organization admin makes its agent an active Standard user.',
+  "- get_me answers your user id, your organization's settings, such as the first day of its week, and whether this credential can make changes. Call it when you need one of those or the ids of your personal agents for mentions.",
+  '- A read-only credential has every tool that changes data refused. Tell the person instead of retrying. A personal token or an OAuth connection cannot gain access later, so making changes takes a new token created with Allow changes, or a new connection approved with it. An organization agent key can make changes once an organization admin makes its agent an active Standard user.',
   '- A refusal that says the request changed nothing and to send it again is safe to send again unchanged. A refusal that says a field changed since you read it means the record changed after your read, so read it again before you decide.',
   '',
   "For Qivo tasks in chat, the user's scope, format and order override these defaults. Answer directly. One sentence suffices for a single fact. For plain text, omit Markdown and code fences.",
@@ -2143,7 +2143,7 @@ export const getIssue = internalQuery({
 /* list_comments answers a page of the thread, the newest comments or those
  * before the comment `before` names, oldest first (lib/core.ts
  * listCommentsCore), naming their authors and editors from their own
- * profiles (commentNames). `limit` is checked as REST checks it (shared.ts
+ * profiles (machineActors). `limit` is checked as REST checks it (shared.ts
  * pageLimit). */
 export const listComments = internalQuery({
   args: {
@@ -2160,9 +2160,9 @@ export const listComments = internalQuery({
       limit: pageLimit(LIMITS.listComments, limit),
       before,
     })
-    const names = await commentNames(ctx, me, rows)
+    const actor = machineActors(ctx, me)
     const out = []
-    for (const c of rows) out.push(await commentOut(ctx, c, { surface: 'mcp', names }))
+    for (const c of rows) out.push(await commentOut(c, 'mcp', actor))
     return toolText(out)
   },
 })
@@ -2248,8 +2248,8 @@ export const createIssue = internalMutation({
     const reviewer =
       typeof a.reviewer_id === 'string' ? callerRef(a.reviewer_id, me.id).toLowerCase() : undefined
     const reporter = typeof a.reporter_id === 'string' ? a.reporter_id.toLowerCase() : undefined
-    if (assignee !== undefined) await assertAssignable(ctx, target, assignee)
-    if (reviewer !== undefined) await assertAssignable(ctx, target, reviewer, 'reviewer')
+    if (assignee !== undefined) await assertAssignable(ctx, target, assignee, 'assignee', me)
+    if (reviewer !== undefined) await assertAssignable(ctx, target, reviewer, 'reviewer', me)
     if (reporter !== undefined) await assertReporter(ctx, target, reporter)
     if (!writable(target.id)) throw noWrite()
     // a subtask: the model checks the parent chain, sight and Edit on it
@@ -2391,10 +2391,13 @@ export const updateIssue = internalMutation({
     const project = await byId(ctx, 'projects', issue.project_id)
     if (project === null) throw notFound('task not found')
     const checkPeople = async (where: Doc<'projects'>): Promise<void> => {
-      if (typeof patch.assignee_id === 'string')
-        await assertAssignableChange(ctx, where, issue.assignee_id, patch.assignee_id)
-      if (typeof patch.reviewer_id === 'string')
-        await assertAssignableChange(ctx, where, issue.reviewer_id, patch.reviewer_id, 'reviewer')
+      for (const role of ['assignee', 'reviewer'] as const) {
+        const field = `${role}_id` as const
+        const id = patch[field]
+        if (typeof id === 'string') {
+          await assertAssignableChange(ctx, where, issue[field], id, role, me)
+        }
+      }
     }
     if (!moves) await checkPeople(project)
     // archived is a boolean on the surface, a timestamp underneath; matching

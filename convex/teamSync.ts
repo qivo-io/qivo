@@ -33,7 +33,6 @@ import { getDocumentSize, v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import type { QueryCtx } from './_generated/server'
 import { isAccessUnchecked, isOrgStaff } from './lib/access'
-import { byId } from './lib/db'
 import type { IssueStatus } from './lib/enums'
 import {
   authedQuery,
@@ -50,6 +49,7 @@ import { readAgenda } from './lib/teamSyncAgenda'
 import { vClock } from './lib/viewLoads'
 import { inSteps, isOverBudget, ROW, type StepRange, viewAccess, viewBudget } from './lib/viewReads'
 import { DOCUMENT_MAX_BYTES, latestComment } from './model/comments'
+import { organizationSeat } from './model/people'
 import { stampOf, writeStamp } from './model/syncStamps'
 
 /* One Team sync meeting of the organization `org_id` for `scope`, a
@@ -83,7 +83,7 @@ export const stamp = orgMutation({
   handler: async (ctx, { profile_id, first_since }) => {
     const now = new Date().toISOString()
     if (!isOrgStaff(ctx.me)) throw forbidden('no permission to run a team sync')
-    const person = await byId(ctx, 'profiles', profile_id)
+    const person = await organizationSeat(ctx, profile_id)
     if (person === null || person.org_id !== ctx.me.org_id) throw notFound('profile not found')
     // the profile itself is never written, so the person's own
     // subscriptions do not rerun

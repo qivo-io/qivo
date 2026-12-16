@@ -37,7 +37,8 @@ be removed: give some of those projects another lead first, or make the user
 
 While **Who can create new projects?** is set to **Selected users**, the list
 has a **Can create projects** column. It holds a checkbox for each active
-standard user, including pending invitations and **Standard user** agents.
+standard user, including pending invitations and organization agents with
+the **Standard user** role.
 The value stays when the organization picks another choice, but it counts
 only under **Selected users**. Changing someone's role to **Org admin** or
 **Viewer** clears it; making them **Inactive** keeps it. Active org admins
@@ -49,8 +50,8 @@ or delete the last team. An organization needs at least one team, so create
 another team before you delete the last one. Adding or reactivating a user requires no prepaid
 seat. An active guest counts toward billing only without an active home membership ([Guest billing](./who-sees-what-the-access-model.md#people-outside-your-organization)).
 
-**Organization → Users** lists 25 people at a time in name order, people and
-agents first, then guests with their projects and roles, with **Previous**
+**Organization → Users** lists 25 users at a time in name order, people and
+organization agents first, then guests with their projects and roles, with **Previous**
 and **Next**. The search finds anyone by the words of their name, ignoring
 case and accents, or by their email address as it is stored, also people on
 other pages. A person you add shows at the top until their page is open. A
@@ -62,7 +63,13 @@ organization, not just the page on screen.
 
 ## Agent users
 
-An agent signs in with an **API key**, without an email address or password.
+An **organization agent** has its own seat, project access and workload.
+For an assistant that uses your project access and leaves the workload
+with you, set up a [personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
+in your preferences. Personal agents do not appear in **Users**.
+
+Both kinds of agent use an **API key**, without an email address or password.
+To add an organization agent, open **Settings** as an organization admin.
 In **Organization → Users**, choose **Agent**, enter a name, optionally
 choose its **Teams**, press **Add agent** and copy the key.
 Qivo shows it once and stores only its hash and a display fingerprint, such as
@@ -77,24 +84,24 @@ keys…** rather than an earlier answer. If Qivo cannot check them, the row
 says so rather than claiming the agent has no key. A key panel lists the
 newest 50 keys, and **Organization → API access** lists every key.
 
-Agents use the same project roles as people. They cannot be organization
+Organization agents use the same project roles as people. They cannot be organization
 admins or lead a team. Set the organization role to **Viewer** for read-only
 automation. A Viewer agent's keys can only read. REST and MCP refuse every
 change with `this agent is a Viewer and can only read`, whatever project roles
 the agent holds. It can still create, list and remove its own task event
 subscriptions. Viewer and Inactive agents receive no inbox messages and
 cannot follow tasks, because they could never clear their inbox. Changes and
-comments name the agent. Active agents count toward billing; setting one to
+comments name the agent. Active organization agents count toward billing. Setting one to
 **Inactive** disables all its keys.
 
-A **Standard user** agent can create top-level projects whenever
+An organization agent with the **Standard user** role can create top-level projects whenever
 [Who can create projects](./organization-and-team-settings.md#who-can-create-projects)
 lets standard users create them. It leads every project it creates and
 cannot hand one over or change who has access. An agent that leads projects
 cannot be made a **Viewer** until an organization admin hands those projects
 to someone else, so **Inactive** is the way to stop it at once.
 
-Agents have **no weekly limit**. The Team strip shows their planned hours
+Organization agents have **no weekly limit**. The Team strip shows their planned hours
 without utilization percentages or overload warnings. Qivo does not model
 agent rate limits, budgets or queues. One agent key works with both REST and
 MCP ([Automation and AI](./automation-ai-the-rest-api-and-the-mcp-server.md)).
@@ -111,7 +118,8 @@ read, and she holds no work. The private demo signs you in as Nora and does not 
 
 **Settings → Organization → API access** lists every credential in the
 organization in one table: each member's personal tokens and connected apps
-and every agent key. A connected app appears once the app has finished
+and every agent key. Each personal agent key and its calls appear under the
+person who owns the agent. A connected app appears once the app has finished
 connecting, as on the member's own **Connected apps** list. Each row shows
 the person, kind, whether it can make changes or only read, the expiry of a
 token that has one, its last use and its calls in the selected period.
@@ -156,7 +164,9 @@ page says so and **Show the current period** changes it.
 **Revoke** asks for confirmation and stops the credential at once, including
 its task event subscriptions. The person sees a token or connected app
 revoked this way as revoked by an admin and can create a new token or connect
-the app again. Create a new agent key in **Users**. A revocation is kept in
+the app again. Admins create replacement keys for organization agents in
+**Users**. Only a personal agent's owner can create a replacement key, in
+**MCP access → Personal agents**. A revocation is kept in
 the organization's change history, which organization admins read in the
 [organization export](./organization-and-team-settings.md#export-data). The demo does not offer API
 access.
@@ -330,15 +340,20 @@ people as Viewers or reassigning their tasks saves more than the removal. In
 the app it therefore does not ask about the tasks. A message says who can no
 longer see how many tasks, so a project lead can reassign them once editing
 resumes. Project leads and team leaders who are not admins cannot remove
-access then. Reactivating users, deleting teams and every other change wait
+access then. You can still revoke your own personal agents' keys or retire
+those agents. Reactivating users, deleting teams and other changes wait
 until billing is active again. If you try a removal you cannot make then, or
 try to delete a team, the app says the organization is read-only and does not
 ask about the tasks.
 
 Each organization keeps its assigned plan version. New plans do not change
 existing prices or allowances. The published plan costs $1 per user/month,
-with a five-user minimum. Active people, viewers and agents count, including
-pending invitations. Guests with an active home membership are exempt.
+with a five-user minimum. Active people and organization agents count,
+including Viewers and pending invitations. Guests with an active home
+membership are exempt. Each **Standard user** or **Org admin** can have up
+to three active [personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
+in the organization. They add no seats or allowances. Their REST and MCP
+calls and stored files count toward the same shared usage as everyone else's.
 The number of active billable users at renewal sets the next month's charge,
 with no mid-month proration or credit.
 
@@ -355,7 +370,8 @@ search of names. Billing also shows shared storage and API allowances, API
 calls and current storage. **API calls by account** lists the accounts with
 the most calls first, 25 at a time with **Load more** and a search of account
 names across the whole list, each with its total over all its credentials and
-**View credentials**. Accounts of people who left show as **Removed user**.
+**View credentials**. Your total includes calls by your personal agents.
+Accounts of people who left show as **Removed user**.
 Current storage counts task attachments and description images, files in
 Deleted items included until they are deleted for good
 ([Deleted items](./how-work-is-organized.md#deleted-items)). Profile pictures
@@ -467,7 +483,7 @@ organizations it has stored so far. Each column sorts, and the first rows
 give the median, the 90th and 99th percentile and the maximum across
 organizations. **Download CSV** saves the month.
 
-The columns are billable seats, guests, agents, people active in the month
+The columns are billable seats, guests, active organization agents, people active in the month
 (signed in, made a change, commented or called the API), active tasks,
 projects, changes, comments, REST and MCP calls, stored bytes (attachments,
 description images, files in Deleted items and profile pictures), webhook
@@ -482,6 +498,7 @@ deleted files that Qivo still holds for up to 7 days
 ([Deleted items](./how-work-is-organized.md#deleted-items)) as a total of
 their own, because no organization's stored bytes include them.
 
+Activity by a personal agent counts toward its owner's activity.
 A sign-in belongs to a login, so a person counts as signed in in every
 organization where they hold an active seat. A person who signed in and
 later signed out still counts as active in the months they were signed in.

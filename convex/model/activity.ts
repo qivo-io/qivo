@@ -1,5 +1,5 @@
 import type { Doc } from '../_generated/dataModel'
-import type { MutationCtx } from '../_generated/server'
+import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { byId } from '../lib/db'
 import type { ActivityTarget, IssuePriority, IssueStatus } from '../lib/enums'
 import { notFound } from '../lib/functions'
@@ -92,12 +92,8 @@ const DIFF_FIELDS = [
   ['description', 'description'],
 ] as const
 
-/** Whether a task write changed anything its history narrates: a DIFF_FIELDS
- * column, the parent or the archive state. It compares the stored rows, so a
- * trimmed title, cleanRemaining and the unchanged-parent drop count as no
- * change. A write that changes the description passes both rows with their
- * text (model/descriptions.ts textsOf), and every other write the stored
- * rows on both sides, so their descriptions compare equal. */
+/** The two rows carry the effective IDs of changed roles and, when edited,
+ * the description text. Unchanged fields compare in their stored form. */
 export function narratedChange(before: Doc<'issues'>, after: Doc<'issues'>): boolean {
   return (
     DIFF_FIELDS.some(([col]) => (before[col] ?? '') !== (after[col] ?? '')) ||
@@ -113,6 +109,25 @@ export function narratedChange(before: Doc<'issues'>, after: Doc<'issues'>): boo
  * statusMoveOf), so free text written through this cannot add or hide one. */
 export const plainText = (s: string): string =>
   s.replace(/\s+/g, ' ').replace(/[“”]/g, "'").replace(/→/g, '-').trim()
+
+export async function taskRoleName(ctx: QueryCtx, id: string | undefined) {
+  if (id === undefined) return null
+  const person = await byId(ctx, 'profiles', id)
+  if (person === null) return null
+  if (person.personal_owner_id === undefined) return person.name
+  const owner = await byId(ctx, 'profiles', person.personal_owner_id)
+  if (owner?.org_id !== person.org_id) return null
+  return `${plainText(person.name)} (${plainText(owner.name)}’s agent)`
+}
+
+export async function createdDelegation(ctx: QueryCtx, issue: Doc<'issues'>) {
+  const assignee = await taskRoleName(ctx, issue.assignee_agent_id)
+  const reviewer = await taskRoleName(ctx, issue.reviewer_agent_id)
+  const parts: string[] = []
+  if (assignee !== null) parts.push(`assigned to ${assignee}`)
+  if (reviewer !== null) parts.push(`reviewer ${reviewer}`)
+  return parts.length ? parts.join(', ') : undefined
+}
 
 /** The longest excerpt of a title or description an activity line quotes,
  * in UTF-16 code units with its "…". A display length, not a limit: a
@@ -138,9 +153,6 @@ export const signedDetail = (
   provenance: string | undefined,
 ): string | undefined => (provenance === undefined ? detail : machineDetail(detail, provenance))
 
-// Narrate stored before/after values, resolving profile names when available.
-// No changed narratable fields means no detail string. A write that changes
-// the description passes both rows with their text, as narratedChange says.
 export function issueChanges(
   before: Doc<'issues'>,
   after: Doc<'issues'>,

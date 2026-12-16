@@ -35,8 +35,8 @@ import { checkoutDeadline } from './model/orgRetention'
  * The app keeps it a live subscription (convex.onUpdate), so a payment or a
  * renewal shows without a Refresh. It reads the organization row, the
  * subscription, any removal, the plan and one walk of the roster
- * (lib/billableUsers.ts rosterCounts), so it runs again on any change of a
- * profile of the organization, and answers a few dozen fields. The names of who
+ * (lib/billableUsers.ts rosterCounts), so it runs again on any change of the
+ * public roster, and answers a few dozen fields. The names of who
  * counts toward the bill and who does not come from billing.accountList, only
  * while a list is open. What it reads at the design size's people is logged by
  * convex/tests/billingLists.test.ts ("reads at the design size"), and a
@@ -150,7 +150,7 @@ export const apiAccounts = orgQuery({
  * One batch of Billing's Who counts toward your bill (`kind` billable) or
  * Who does not count toward your bill (`kind` non_billable) for an
  * organization admin (model/billingLists.ts accountNamesBatch): at most
- * LIST_BATCH of the organization's people and agents in name order, each
+ * LIST_BATCH of the organization's public roster in name order, each
  * kept by the rule that counts them (lib/billableUsers.ts
  * billingStanding), with its id and name only. `search` keeps those whose
  * name holds every whitespace-separated fragment of it, ignoring case and

@@ -45,6 +45,7 @@ let projectId: string
    follows the task besides, as the roster answers. */
 let crowd = 0
 let followers: string[] = []
+let filteredFull = false
 /* The roster's arguments, and the window's read of a task the workspace
    does not hold. */
 let rosterArgs: Record<string, unknown>[] = []
@@ -88,6 +89,7 @@ beforeEach(async () => {
     snap.profiles.push({ ...me, id, name: `Person ${id.slice(7)}`, auth_user_id: `account-${id}` })
   }
   rosterArgs = []
+  filteredFull = false
   rosterOpen = 0
   holdRoster = false
   heldRoster = []
@@ -122,11 +124,10 @@ beforeEach(async () => {
             created_at: NOW,
           })),
         }
-        next(
-          subscribersStandIn(server, args as { org_id: string; issue_id: string }, {
-            canManage: true,
-          }),
-        )
+        const roster = subscribersStandIn(server, args as { org_id: string; issue_id: string }, {
+          canManage: true,
+        })
+        next(filteredFull ? { ...roster, full: true } : roster)
       }
       if (holdRoster) heldRoster.push({ answer, fail: (error) => fail?.(error) })
       else answer()
@@ -413,6 +414,18 @@ describe('the task followers popover past the followers cap', () => {
     followers = []
   })
 
+  it('keeps new follows disabled when hidden followers fill the roster', async () => {
+    followers = ['aisha']
+    filteredFull = true
+    await showFromAnswer()
+    await press('[data-task-subscribe]')
+    expect(listed()).toEqual(['aisha'])
+    expect(document.querySelector('[data-task-subscribe-me]:disabled')).toBeTruthy()
+    expect(document.querySelector('[data-task-subscriber-add-open]:disabled')).toBeTruthy()
+    expect(document.querySelector('[data-task-subscriber-remove="aisha"]:enabled')).toBeTruthy()
+    expect(document.querySelector('[data-task-subscribers-more]')).toBeNull()
+  })
+
   it('lists the earliest followers and says the later ones show as earlier ones unfollow', async () => {
     // the cap lowered to 2, in the stand-in's limits and in the popover's,
     // which the store's modules loaded afresh
@@ -430,7 +443,7 @@ describe('the task followers popover past the followers cap', () => {
       )
       expect(listed).toEqual(['aisha', 'leo'])
       expect(document.querySelector('[data-task-subscribers-more]')?.textContent).toBe(
-        'Showing the 2 earliest followers. Later ones show here as earlier ones unfollow.',
+        'Showing followers from the earliest 2. Later ones show here as earlier ones unfollow.',
       )
     } finally {
       Object.assign(LIMITS.followers, { max: cap })

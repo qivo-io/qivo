@@ -96,8 +96,14 @@ organization admins can delete an item for good before it expires.
 
 Each project and sub-project has one named lead. Choosing a new lead changes
 the outgoing lead to **User**. An active guest with access to the project can
-become its lead. Only a person can hand over a lead; an agent that leads a
-project keeps it until a person changes the lead.
+become its lead. Only a person can hand over a lead. An organization agent
+that leads a project keeps it until a person changes the lead.
+
+[Personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
+use their owner's current access to projects in the same organization,
+including team shares. You cannot grant them access separately, add them
+to a team or name them as lead. They cannot change sharing, even when
+their owner leads the project.
 
 Parent **User** and **Viewer** grants apply to sub-projects at the same level.
 The parent lead has **User** access to a sub-project with a different lead.

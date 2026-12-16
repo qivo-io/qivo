@@ -360,6 +360,7 @@ export function createProfileCache(deps: ProfileCacheDeps) {
             name: row.name,
             org_role: row.org_role,
             kind: row.kind,
+            ...(row.personal_owner_id && { personal_owner_id: row.personal_owner_id }),
             active: row.active,
             pending: row.pending,
           },

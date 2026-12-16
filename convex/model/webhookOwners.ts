@@ -36,13 +36,15 @@ async function ownerWasRemoved(
   // the Better Auth reads come last, after the app's own rows
   if ('client_id' in credential && (await findOAuthClient(ctx, credential.client_id)) === null)
     return true
-  // a personal token or a grant acts as its person's login (taskEvents.ts
-  // eventOwner); an agent key belongs to none
-  return (
-    owner.credential_table !== 'agent_keys' &&
-    profile.auth_user_id !== undefined &&
-    (await findAuthUser(ctx, profile.auth_user_id)) === null
-  )
+  let login = profile.auth_user_id
+  if (owner.credential_table === 'agent_keys') {
+    if (profile.personal_owner_id === undefined) return false
+    // An inactive owner can return. Only removal releases their quota.
+    const human = await byId(ctx, 'profiles', profile.personal_owner_id)
+    if (!human || human.org_id !== subscription.org_id) return true
+    login = human.auth_user_id
+  }
+  return login !== undefined && (await findAuthUser(ctx, login)) === null
 }
 
 /** For each of `subscriptions`, `judge`'s answer for its owner, each owner

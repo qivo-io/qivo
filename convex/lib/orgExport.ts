@@ -65,6 +65,7 @@ export function archiveRow(row: OrgExportRow): OrgExportRow {
 export const COMMON_EXCLUSIONS = [
   'Private inbox messages (messages)',
   'Which tasks each person follows (task_subscriptions)',
+  'Private assignments to personal agents on live and deleted tasks',
   'Personal preferences, project favorites and notification delivery (user_prefs, project_favorites, account_notifications, notification_sessions, notification_deliveries)',
   'Personal appearance and backgrounds (account_appearance, custom_backgrounds, background_uploads)',
   'Personal MCP tokens (mcp_tokens)',
@@ -250,6 +251,10 @@ The organization's next_task_num is its task-number counter. Task activity event
 use target_type "task" and target_id references the task's UUID.
 Task events carry named_task_nums, the QN numbers of the other tasks their
 detail names. Some events from before October 2026 lack it.
+
+Tasks name the person responsible for any work they delegated to a personal
+agent. A personal agent's profile names that person in personal_owner_id.
+Comments and activity keep the agent that performed the action.
 
 Dates ending in _at, and activity ts values, are ISO-8601 UTC timestamps. Week/date
 fields are YYYY-MM-DD strings. Optional fields can be absent. Internal Convex

@@ -40,6 +40,7 @@ import {
   isAccessUnchecked,
   levelRank,
   projectLevelsOf,
+  projectSeat,
   receivesTeamAccess,
   rootMetaOf,
 } from '../lib/access'
@@ -902,7 +903,7 @@ export const MILESTONE_NAV = { children: 64 }
  * (accessUnchecked), which this check passes on beside its own refusal. */
 function navigationOf(
   ctx: QueryCtx,
-  me: Doc<'profiles'>,
+  caller: Doc<'profiles'>,
   ceiling: ReadCeiling,
   refusal: () => ConvexError<Refusal>,
 ): { shows(root: Doc<'projects'>): Promise<boolean> } {
@@ -924,6 +925,8 @@ function navigationOf(
   let own: Promise<Map<string, Doc<'projects'>[]>> | undefined
   const ownByParent = () =>
     (own ??= (async () => {
+      const me = await projectSeat(ctx, caller)
+      if (me === null) return new Map<string, Doc<'projects'>[]>()
       const ids = new Set<string>()
       await each(
         ctx.db.query('project_access').withIndex('by_profile', (q) => q.eq('profile_id', me.id)),
@@ -986,7 +989,7 @@ function navigationOf(
         children.length <= MILESTONE_NAV.children
           ? children
           : ((await ownByParent()).get(root.id) ?? [])
-      const levels = projectLevelsOf(ctx, me, [root, ...asked])
+      const levels = projectLevelsOf(ctx, caller, [root, ...asked])
       // a child whose check a bound of the access layer stopped refuses the
       // answer only if no later child shows the project
       let unchecked: unknown

@@ -607,6 +607,24 @@ export const LIMITS = {
     refusal: 'a text can mention at most 100 people. Remove some mentions and save again.',
     on: ALL,
   },
+  personalAgents: {
+    label: 'Active personal agents per person in an organization',
+    group: 'tasks',
+    max: 3,
+    unit: 'agents',
+    refusal:
+      'you already have 3 personal agents in this organization. Retire one before adding another.',
+    on: ['app'],
+  },
+  personalAgentKeys: {
+    label: 'Active keys per personal agent',
+    group: 'tasks',
+    max: 50,
+    unit: 'keys',
+    refusal:
+      'this personal agent already has 50 active keys. Revoke a key before creating another.',
+    on: ['app'],
+  },
   invitesPerHour: {
     label: 'Invitation emails per organization',
     group: 'tasks',
@@ -975,7 +993,7 @@ export const LIMITS = {
     on: MACHINE,
   },
   requestRate: {
-    label: 'Requests per person or agent',
+    label: 'Requests per person (including personal agents) or organization agent',
     group: 'machine',
     max: 300,
     unit: 'requests per minute',

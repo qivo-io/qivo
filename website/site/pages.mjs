@@ -85,9 +85,9 @@ function pricingPage() {
   const body = `<div class="wrap">
 <section class="band" style="padding-top:56px">
 <div class="wrap" style="padding:0;max-width:none">
-<h2 style="font-size:38px">One price, per person.</h2>
-<p class="lede">Each active user costs the same, whether they are a person
-or an AI agent. A guest with an active membership in their own Qivo
+<h2 style="font-size:38px">One price per user.</h2>
+<p class="lede">An organization agent costs the same as a person.
+A guest with an active membership in their own Qivo
 organization adds no user charge to yours.</p>
 
 <div class="plan">
@@ -98,7 +98,7 @@ organization adds no user charge to yours.</p>
   <ul>
     <li>Unlimited projects, sub-projects and tasks</li>
     <li>Every feature, with no higher tier</li>
-    <li>AI agents are users, priced the same and no differently</li>
+    <li>Up to three active personal agents per Standard user or Org admin</li>
     <li>REST API and MCP server included</li>
     <li>1&nbsp;GB of attachments per user (pooled)</li>
     <li>25,000 API calls per user a month (pooled)</li>
@@ -136,11 +136,10 @@ page shows the recorded charges and usage by account or project.</p>
 <div class="wrap" style="padding:0;max-width:none">
 <h2>Questions people actually ask</h2>
 <div class="grid">
-<div class="card"><h3>What counts as a user?</h3><p>Active people, viewers and AI
-agents count as soon as an admin adds them, including invitations that have
-not been accepted. Inactive users do not count. Add or deactivate users as
-needed: the next renewal uses the current count, without prorated charges
-or credits during the month.</p></div>
+<div class="card"><h3>What counts as a user?</h3><p>Active people and
+organization agents count, including Viewers and pending invitations.
+Inactive users and personal agents do not count. Each renewal uses the
+current count, with no prorated charges or credits during the month.</p></div>
 <div class="card"><h3>What about guests?</h3><p>If the guest you invite has
 an active membership in their own Qivo organization,
 you pay no extra user charge. That is the usual case for a
@@ -151,9 +150,11 @@ that person has no active membership in an organization of their own, each
 company counts them while they are active there. We could
 split it, but that would mean two unrelated companies knowing about each
 other, and at $1 the complexity costs more than the case is worth.</p></div>
-<div class="card"><h3>Do agents cost extra?</h3><p>No. An agent is a user and
-costs the same $1. An assistant driving Qivo through <em>your own</em> access
-token is you, not a second worker, and costs nothing.</p></div>
+<div class="card"><h3>Do agents cost extra?</h3><p>An organization agent has
+its own seat at $1 a month. <a href="/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents">Personal agents</a>
+are included with your seat. An assistant using your own token or OAuth
+connection acts as you. Personal agents and assistants use the organization’s
+pooled API calls and storage without increasing either allowance.</p></div>
 <div class="card"><h3>Why a five-user minimum?</h3><p>It is where the product
 covers its own infrastructure. It also means the price does not have to climb
 later to make small organizations viable.</p></div>
@@ -169,7 +170,7 @@ organization. No account or card is needed for the demo.</p></div>
     path: '/pricing/',
     title: `Pricing | ${SITE_NAME}`,
     description:
-      '$1 per user/month, five-user minimum. AI agents cost the same as people, a guest with their own organization costs you nothing, and every feature is in the one plan.',
+      '$1 per user/month, five-user minimum. Organization agents cost the same as people. Each Standard user and Org admin can have up to three personal agents included.',
     body,
   }
 }

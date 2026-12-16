@@ -18,7 +18,7 @@
  * else before it reads a row. Each reads one organization, the caller's
  * seat in it, and no task, team, membership, key or grant other than a
  * guest's own. The page reads in name order a batch at a time through
- * lib/namedPages.ts over profiles.by_org_role_name, one range a role,
+ * lib/namedPages.ts over profiles.by_org_public_role_name, one range a role,
  * marked so people and agents (the admin, user and viewer ranges) come
  * before guests (the guest range), as the Add team or user picker marks
  * teams before people (model/projectSettings.ts). It answers `not_ready`
@@ -54,7 +54,7 @@ import { canCreateProjects } from '../lib/projectCreators'
 import { allWordsMatcher } from '../lib/search'
 import { idTieOf, nameKeysReady, profileRoleIndex } from './nameKeys'
 import { activeAdmins } from './orgs'
-import { shownAvatarColor } from './people'
+import { organizationSeat, shownAvatarColor } from './people'
 import { type ListArgs, orderedListAsk, type PersonRow, personRow } from './projectSettings'
 
 /* ------------------------------------------------------------- the rules */
@@ -145,6 +145,7 @@ export type PersonSettingsAnswer =
  * fields the workspace's people part sent every seat before it was removed
  * (people.byIds). */
 export type PersonFaceRow = PersonRow & {
+  personal_owner_name?: string
   color: string
   initials: string
   avatar: string | null
@@ -316,7 +317,7 @@ export async function settingsPersonOf(
   id: string,
 ): Promise<PersonSettingsAnswer> {
   assertManagesPeople(me, PEOPLE_ADMINS_ONLY)
-  const profile = await byId(ctx, 'profiles', id)
+  const profile = await organizationSeat(ctx, id)
   if (profile === null || profile.org_id !== me.org_id) return { state: 'unavailable' }
   const admins = await activeAdmins(ctx, me.org_id, 2)
   const guard = readGuard(ctx, await namedCeiling(ctx))
@@ -331,8 +332,8 @@ export async function settingsPersonOf(
  * with its `active` and `pending`, so a reference to a person who left
  * keeps its name. An unknown id and a profile of another organization are
  * left out, a definite answer, since each was looked up. More than
- * BY_IDS_MAX ids are refused on the raw length, repeats included. It reads
- * each distinct profile once and nothing else.
+ * BY_IDS_MAX ids are refused on the raw length, repeats included. Each
+ * distinct profile, including a personal agent's owner, is read once.
  */
 export async function peopleByIdsOf(
   ctx: QueryCtx,
@@ -340,23 +341,36 @@ export async function peopleByIdsOf(
   ids: readonly string[],
 ): Promise<{ rows: PersonFaceRow[] }> {
   if (ids.length > BY_IDS_MAX) throw badRequest(`ids must name at most ${BY_IDS_MAX} people`)
-  const profiles = await Promise.all([...new Set(ids)].map((id) => byId(ctx, 'profiles', id)))
-  return {
-    rows: profiles.flatMap((p) =>
-      p !== null && p.org_id === me.org_id
-        ? [
-            {
-              ...personRow(p),
-              color: shownAvatarColor(p.color),
-              initials: p.initials,
-              avatar: p.avatar_storage_id ?? null,
-              sample_avatar: p.sample_avatar ?? null,
-              plannable_hours: p.plannable_hours ?? null,
-            },
-          ]
-        : [],
-    ),
+  const profiles = new Map<string, Promise<Doc<'profiles'> | null>>()
+  const load = (id: string) => {
+    const found = profiles.get(id)
+    if (found) return found
+    const profile = byId(ctx, 'profiles', id)
+    profiles.set(id, profile)
+    return profile
   }
+  const rows = await Promise.all(
+    [...new Set(ids)].map(async (id): Promise<PersonFaceRow | null> => {
+      const p = await load(id)
+      if (p === null || p.org_id !== me.org_id) return null
+      const owner =
+        p.kind === 'agent' && p.personal_owner_id !== undefined
+          ? await load(p.personal_owner_id)
+          : null
+      return {
+        ...personRow(p),
+        ...(owner?.kind === 'person' && owner.org_id === me.org_id
+          ? { personal_owner_id: owner.id, personal_owner_name: owner.name }
+          : {}),
+        color: shownAvatarColor(p.color),
+        initials: p.initials,
+        avatar: p.avatar_storage_id ?? null,
+        sample_avatar: p.sample_avatar ?? null,
+        plannable_hours: p.plannable_hours ?? null,
+      }
+    }),
+  )
+  return { rows: rows.filter((row) => row !== null) }
 }
 
 /**
@@ -367,7 +381,7 @@ export async function peopleByIdsOf(
  * included. Refused with CREATORS_ADMINS_ONLY unless `me` is an
  * organization admin, before any read.
  *
- * It walks profiles.by_org_role_name's admin range and then, unless the
+ * It walks profiles.by_org_public_role_name's admin range and then, unless the
  * setting is Org admins, its user range, each in name key order, and stops
  * once it holds two creators to name, 100 to count and one more, or at the
  * end. An index range by role holds every row of that role, keyed or not,

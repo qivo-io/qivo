@@ -369,8 +369,9 @@ export type CreatingInputs = {
     own first answer. */
 export function creatingAnswer(inputs: CreatingInputs): TaskOk {
   const { row, me } = inputs
-  const reviewer = row.status === 'review' && row.reviewer_id !== undefined
-  const follows = !!me && (row.assignee_id === me || (reviewer && row.reviewer_id === me))
+  const assignee = row.assignee_agent_id ?? row.assignee_id
+  const reviewer = row.reviewer_agent_id ?? row.reviewer_id
+  const follows = !!me && (assignee === me || (row.status === 'review' && reviewer === me))
   return {
     state: 'ok',
     task: { ...row, has_subtasks: inputs.child !== null },

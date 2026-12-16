@@ -21,6 +21,7 @@ import { AppearanceSettings } from '../AppearanceSettings'
 import { ConnectedApps } from '../ConnectedApps'
 import { BackLink, DemoCapabilityNotice } from './controls'
 import { NotificationDeliveryField } from './NotificationDeliveryField'
+import { PersonalAgents } from './PersonalAgents'
 import { PersonalTokens } from './PersonalTokens'
 import { AvatarField, NameField } from './ProfileControls'
 
@@ -66,7 +67,12 @@ export function AccountPage({
       hint: 'Where desktop alerts appear',
     },
     { id: 'inbox', label: 'Inbox', icon: 'inbox', hint: 'How long to keep read messages' },
-    { id: 'mcp', label: 'MCP access', icon: 'command', hint: 'Connect your assistant with OAuth' },
+    {
+      id: 'mcp',
+      label: 'MCP access',
+      icon: 'command',
+      hint: DEMO_MODE ? 'Unavailable in the demo' : 'Connected apps, tokens and personal agents',
+    },
   ]
   const currentSection = sections.find((item) => item.id === section)
   if (narrow && !currentSection) {
@@ -272,9 +278,10 @@ export function McpAccessSection() {
       </SettingsGroup>
       <ConnectedApps />
       <PersonalTokens mcpUrl={mcpUrl} />
+      {P.homeOrg && <PersonalAgents key={P.CURRENT_USER} />}
       <p className="mt-4 text-sm text-text-2">
-        For an agent with its own identity and project access, an organization admin can create an
-        agent user in Settings → Organization → Users.
+        For an agent with separate project access, an organization admin can create an agent user in
+        Settings → Organization → Users.
       </p>
     </div>
   )
