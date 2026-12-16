@@ -2959,6 +2959,61 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     )
   })
 
+  it.each([
+    ['a word joiner', { ...scout, name: 'Scout\u2060' }],
+    ['a human name', { ...GINA, name: 'Scout · Mira Holm’s agent' }],
+    [
+      'an organization agent name',
+      { ...GINA, name: 'Scout · Mira Holm’s agent', kind: 'agent', plannable_hours: null },
+    ],
+  ] as const)('distinguishes a matching label with %s', async (_, profile) => {
+    await load()
+    const row = far()
+    const first = { ...scout, id: '5128ba71-32d8-427e-bb4f-925b13434bb1' }
+    const second = { ...profile, id: '607dd08d-27f3-4f3d-b8e9-6d3fcf4f64ef' }
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR, first.id, 'Ready for review.'),
+        comment('c-2', FAR, second.id, 'Reviewed.'),
+      ],
+      earlier: false,
+    })
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [first, second] }))
+    await repaint()
+    expect(document.querySelector('[data-comment="c-1"]')?.textContent).toContain(
+      'Scout · Mira Holm’s agent (5128ba71)',
+    )
+    expect(document.querySelector('[data-comment="c-2"]')?.textContent).toContain(
+      profile.name === 'Scout\u2060'
+        ? 'Scout\u2060 · Mira Holm’s agent (607dd08d)'
+        : 'Scout · Mira Holm’s agent (607dd08d)',
+    )
+  })
+
+  it('keeps a retired agent distinct from someone using its complete label as a name', async () => {
+    await load()
+    const row = far()
+    const retired = { ...scout, active: false, id: '5128ba71-32d8-427e-bb4f-925b13434bb1' }
+    const person = { ...GINA, name: 'Scout · Mira Holm’s agent · Retired (5128ba71)' }
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR, retired.id, 'Ready for review.'),
+        comment('c-2', FAR, person.id, 'Reviewed.'),
+      ],
+      earlier: false,
+    })
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [retired, person] }))
+    await repaint()
+    expect(document.querySelector('[data-comment="c-1"]')?.textContent).toContain(
+      'Scout · Mira Holm’s agent · Retired (5128ba71-32d8)',
+    )
+    expect(document.querySelector('[data-comment="c-2"]')?.textContent).toContain(person.name)
+  })
+
   it('distinguishes agents whose names and owners’ names match across comments and history', async () => {
     await load()
     const row = far()

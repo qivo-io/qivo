@@ -27,6 +27,7 @@ import { useLatest } from '@/lib/useLatest'
 import { cn } from '@/lib/utils'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
 import { LIMITS, MIB } from '../../convex/lib/limits'
+import { nameKey } from '../../convex/lib/nameKey'
 import type { DescEditorHandle, DescriptionHistory } from '../components/descEditor'
 import { IssueSubscribers } from '../components/IssueSubscribers'
 import { LimitedTextarea } from '../components/LimitedField'
@@ -788,30 +789,45 @@ function evIcon(verb: string) {
    here without touching them. */
 const spineNodeRing: React.CSSProperties = { position: 'relative', zIndex: 1 }
 
-function agentAttributions(people: PersonView[]) {
+function taskAttributions(people: PersonView[]) {
   const labels = new Map<string, string>()
-  const first = new Map<string, string>()
-  const ambiguous = new Set<string>()
+  const groups = new Map<string, string[]>()
+  const retired = new Set<string>()
   for (const person of people) {
-    if (person.state !== 'ok' || !person.personalOwnerId || labels.has(person.id)) continue
-    const owner = person.personalOwnerName ?? nameOf(P.person(person.personalOwnerId, person.org))
-    const label = owner ? ` · ${owner}’s agent` : ''
-    const id = person.id
-    if (!person.active) {
-      labels.set(id, `${label} · Retired (${id.slice(0, 8)})`)
-      continue
+    if (person.state !== 'ok' || labels.has(person.id)) continue
+    const { id, personalOwnerId } = person
+    let label = ''
+    if (personalOwnerId) {
+      const owner = person.personalOwnerName ?? nameOf(P.person(personalOwnerId, person.org))
+      if (owner) label = ` · ${owner}’s agent`
+      if (!person.active) {
+        label += ' · Retired'
+        retired.add(id)
+      }
     }
     labels.set(id, label)
-    const text = person.name + label
-    const other = first.get(text)
-    if (other) {
-      ambiguous.add(other)
-      ambiguous.add(id)
-    } else {
-      first.set(text, id)
+    const text = nameKey(
+      (person.name + label).replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, ''),
+    )
+    const group = groups.get(text)
+    if (group) group.push(id)
+    else groups.set(text, [id])
+  }
+  const used = new Set(groups.keys())
+  for (const [text, ids] of groups) {
+    if (ids.length === 1 && !retired.has(ids[0])) continue
+    for (const id of ids.sort()) {
+      let short = ''
+      for (const part of id.split('-')) {
+        short = short ? `${short}-${part}` : part
+        if (!used.has(`${text} (${short})`)) break
+      }
+      let suffix = ` (${short})`
+      for (let n = 2; used.has(text + suffix); n++) suffix = ` (${short} #${n})`
+      used.add(text + suffix)
+      labels.set(id, (labels.get(id) ?? '') + suffix)
     }
   }
-  for (const id of ambiguous) labels.set(id, `${labels.get(id)} (${id.slice(0, 8)})`)
   return (id: string | null | undefined) => (id && labels.get(id)) || ''
 }
 
@@ -3029,7 +3045,7 @@ function IssueDetail({
         ]
       : [],
   )
-  const attribution = agentAttributions(people)
+  const attribution = taskAttributions(people)
   const all = actFilter === 'all'
   // whether everything the filter shows has arrived, and whether the thread
   // says it is loading: under All also while the history is on its way,
