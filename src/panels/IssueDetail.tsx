@@ -791,6 +791,7 @@ const spineNodeRing: React.CSSProperties = { position: 'relative', zIndex: 1 }
 function agentAttributions(people: PersonView[]) {
   const labels = new Map<string, string>()
   const first = new Map<string, string>()
+  const ambiguous = new Set<string>()
   for (const person of people) {
     if (person.state !== 'ok' || !person.personalOwnerId || labels.has(person.id)) continue
     const owner = person.personalOwnerName ?? nameOf(P.person(person.personalOwnerId, person.org))
@@ -800,16 +801,17 @@ function agentAttributions(people: PersonView[]) {
       labels.set(id, `${label} · Retired (${id.slice(0, 8)})`)
       continue
     }
-    const name = person.name + label
-    const other = first.get(name)
+    labels.set(id, label)
+    const pair = JSON.stringify([person.name, owner])
+    const other = first.get(pair)
     if (other) {
-      labels.set(other, `${label} (${other.slice(0, 8)})`)
-      labels.set(id, `${label} (${id.slice(0, 8)})`)
+      ambiguous.add(other)
+      ambiguous.add(id)
     } else {
-      first.set(name, id)
-      labels.set(id, label)
+      first.set(pair, id)
     }
   }
+  for (const id of ambiguous) labels.set(id, `${labels.get(id)} (${id.slice(0, 8)})`)
   return (id: string | null | undefined) => (id && labels.get(id)) || ''
 }
 

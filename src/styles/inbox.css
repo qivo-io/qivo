@@ -47,7 +47,9 @@
   font-size: var(--fs-sm);
 }
 .inbox-message-preview[data-personal-sender] {
-  display: -webkit-box;
+  display: block;
+  -webkit-line-clamp: unset;
+  white-space: normal;
 }
 .inbox-detail-frame {
   display: flex;

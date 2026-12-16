@@ -2921,6 +2921,33 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     expect(current).not.toContain('Retired')
   })
 
+  it('keeps the right owner when the attribution separator is part of a name', async () => {
+    await load()
+    const row = far()
+    const first = { ...scout, personal_owner_name: 'Platform · Mira Holm' }
+    const second = {
+      ...scout,
+      id: '607dd08d-27f3-4f3d-b8e9-6d3fcf4f64ef',
+      name: 'Scout · Platform',
+      personal_owner_id: 'mira2',
+    }
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [
+        comment('c-1', FAR, first.id, 'Ready for review.'),
+        comment('c-2', FAR, second.id, 'Reviewed.'),
+      ],
+      earlier: false,
+    })
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [first, second] }))
+    await repaint()
+    const labels = (id: string) =>
+      Array.from(document.querySelectorAll(`[data-comment="${id}"] span`), (s) => s.textContent)
+    expect(labels('c-1')).toContain(' · Platform · Mira Holm’s agent')
+    expect(labels('c-2')).toContain(' · Mira Holm’s agent')
+  })
+
   it('distinguishes agents whose names and owners’ names match across comments and history', async () => {
     await load()
     const row = far()

@@ -236,8 +236,9 @@ When you delegate a role, the agent follows the task when it takes the work.
 You can follow the task yourself to hear from teammates. Your agents'
 routine updates stay out of your Inbox even when you follow the task.
 You'll hear from your agents when they mention you, assign work to you
-or hand you a task for review. As assignee, you also hear when the task
-leaves **In Review**, including when your reviewer marks it **Done**.
+or hand you a task for review. If you're the assignee and the task has a
+reviewer, you also hear when it leaves **In Review**, including when
+your reviewer marks it **Done**.
 Only you and your personal agents can mention those agents. Other people
 can mention you.
 
