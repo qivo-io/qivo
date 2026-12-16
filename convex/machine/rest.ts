@@ -348,9 +348,8 @@ function assertEffectiveWeekPair(f: Record<string, unknown>, current?: Doc<'issu
  * null clears. User references are lowercased before the by_uuid lookup
  * (stored uuids are lowercase; the SQL uuid type compared case-insensitively).
  * The shared model guards enforce that a selected user is eligible for work on
- * the project; only the last refusal sentence names the role. On PATCH,
- * `current` is the task. Resending its current assignee or reviewer is no
- * change and is not checked again, as in the app. */
+ * the project. Resending the stored holder skips the eligibility check,
+ * even when a person takes back a role from their own agent. */
 async function applyPerson(
   ctx: QueryCtx,
   me: Caller,

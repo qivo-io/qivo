@@ -2384,10 +2384,7 @@ export const updateIssue = internalMutation({
         'project is required to move a task; sub_project names one of its sub-projects',
       )
     }
-    // the readable pre-check sentences fire before the core's rule backstop;
-    // resending the current assignee or reviewer is no change and is not
-    // checked again, as in the app. A move checks them at its destination,
-    // after the write gate.
+    // A move checks the people at its destination after the write gate.
     const project = await byId(ctx, 'projects', issue.project_id)
     if (project === null) throw notFound('task not found')
     const checkPeople = async (where: Doc<'projects'>): Promise<void> => {
