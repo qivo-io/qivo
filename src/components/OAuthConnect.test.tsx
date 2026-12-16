@@ -18,6 +18,7 @@ const request = vi.hoisted(() => ({
   redirectUri: 'https://app.example.com/callback',
   personalAgents: undefined as { id: string; name: string }[] | undefined,
   canCreatePersonalAgent: false,
+  organizationReadOnly: false,
 }))
 // a request for both scopes, so the page shows the Allow changes checkbox
 vi.mock('../store/planner', () => ({
@@ -32,6 +33,7 @@ vi.mock('../store/planner', () => ({
       orgName: 'Acme',
       personalAgents: request.personalAgents,
       canCreatePersonalAgent: request.canCreatePersonalAgent,
+      organizationReadOnly: request.organizationReadOnly,
       scopes: ['qivo:read', 'qivo:write'],
     }),
   },
@@ -59,6 +61,7 @@ afterEach(async () => {
   request.redirectUri = WEB_CALLBACK
   request.personalAgents = undefined
   request.canCreatePersonalAgent = false
+  request.organizationReadOnly = false
 })
 
 /* The button that reads `label`. */
@@ -211,6 +214,7 @@ describe('choosing who the app connects as', () => {
     consent.mockResolvedValueOnce(decided(APP_CALLBACK, 'code'))
     const { checkbox } = await render(vi.fn())
     expect(container.textContent).toContain('3 personal agents')
+    expect(container.textContent).not.toContain('This organization is read-only')
     expect(container.textContent).not.toContain('Create personal agent')
     await act(async () => input('Planner (personal agent)').click())
     await act(async () => checkbox.click())
@@ -297,9 +301,8 @@ describe('choosing who the app connects as', () => {
       profileId: 'ada',
       orgId: 'acme',
     })
-    expect(container.textContent).toContain(
-      'Created and connected as Atlas Writer (personal agent)',
-    )
+    expect(container.textContent).toContain('Created and approved as Atlas Writer (personal agent)')
+    expect(container.textContent).toContain('Go back to Example App to finish connecting.')
   })
 
   it('keeps an unavailable choice until the person picks a different identity', async () => {
@@ -380,15 +383,19 @@ describe('the connect page after a decision that opens an app on this device', (
   })
 })
 
-it.each([{ agents: [] }, { agents: [{ id: 'planner', name: 'Planner' }] }])(
-  'explains why a read-only organization cannot add an agent and keeps the available choices ($agents)',
-  async ({ agents }) => {
-    request.personalAgents = agents
+it.each([0, 1, 3])(
+  'explains the read-only restriction with %i personal agents and keeps the available choices',
+  async (count) => {
+    request.personalAgents = ['Planner', 'Writer', 'Editor']
+      .slice(0, count)
+      .map((name) => ({ id: name.toLowerCase(), name }))
     request.canCreatePersonalAgent = false
+    request.organizationReadOnly = true
     await render(vi.fn())
     expect(container.textContent).toContain('This organization is read-only')
     expect(container.textContent).not.toContain('Create personal agent')
     expect(input('Me (Ada)').checked).toBe(true)
-    if (agents.length) expect(input('Planner (personal agent)').disabled).toBe(false)
+    if (count) expect(input('Planner (personal agent)').disabled).toBe(false)
+    if (count === 3) expect(container.textContent).toContain('3 personal agents')
   },
 )

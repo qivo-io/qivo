@@ -83,7 +83,7 @@ export const REMOVED_ORGANIZATION = 'Removed organization'
 
 type ConnectionAgent =
   | { state: 'active' | 'retired'; name: string; suffix?: string }
-  | { state: 'unavailable' }
+  | { state: 'inactive' | 'unavailable' }
 
 export async function connectionAgent(
   row: Doc<'oauth_connections'>,
@@ -96,10 +96,11 @@ export async function connectionAgent(
     !owner ||
     owner.id !== row.profile_id ||
     owner.org_id !== row.org_id ||
-    owner.auth_user_id !== row.auth_user_id ||
-    !isPersonalAgentOwner(owner)
+    owner.auth_user_id !== row.auth_user_id
   )
     return { state: 'unavailable' }
+  if (!owner.active) return { state: 'inactive' }
+  if (!isPersonalAgentOwner(owner)) return { state: 'unavailable' }
   const agent = await profile(row.personal_agent_id)
   if (
     !agent ||

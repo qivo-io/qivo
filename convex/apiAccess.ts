@@ -561,7 +561,10 @@ function credentialRow(
 ): ApiCredential {
   const by = { profile_id: owner.id, person: owner.name, agent: owner.kind === 'agent' }
   const shared = { id: doc.id, ...by, removed: false, calls }
-  if ('key_hash' in doc)
+  if ('key_hash' in doc) {
+    const personal = profile.personal_owner_id !== undefined
+    const usable = !personal || (activeAgent(profile) && isPersonalAgentOwner(owner))
+    const state = stateOf(doc, owner.active && usable)
     return {
       table: 'agent_keys',
       ...shared,
@@ -572,13 +575,10 @@ function credentialRow(
       last_used_at: doc.last_used_at ?? null,
       revoked_at: doc.revoked_at ?? null,
       revoked_by_admin: false,
-      state: stateOf(
-        doc,
-        profile.personal_owner_id === undefined
-          ? profile.active
-          : activeAgent(profile) && isPersonalAgentOwner(owner),
-      ),
+      state,
+      ...(state === 'inactive' && owner.active && { personal_agent_state: 'unavailable' as const }),
     }
+  }
   if ('token_hash' in doc)
     return {
       table: 'mcp_tokens',
@@ -621,10 +621,8 @@ async function liveState(
 ): Promise<ApiCredential> {
   if (!('client_id' in doc) || row.state === 'deleted' || doc.revoked_at !== undefined) return row
   if (!(await joins.clientExists(doc.client_id, guard))) return { ...row, state: 'deleted' }
-  if (doc.personal_agent_id !== undefined && !isPersonalAgentOwner(owner))
-    return { ...row, state: 'inactive' }
   const agent = await connectionAgent(doc, owner, (id) => joins.member(id, guard))
-  if (agent && agent.state !== 'active')
+  if (agent && agent.state !== 'active' && agent.state !== 'inactive')
     return { ...row, state: 'inactive', personal_agent_state: agent.state }
   return row
 }

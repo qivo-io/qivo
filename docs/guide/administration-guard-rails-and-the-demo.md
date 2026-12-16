@@ -139,8 +139,9 @@ which can never act again.
 
 From the Settings menu, the page opens on **Active** and **Everyone**. Choose
 **All** to include revoked, expired and deleted credentials and those of
-inactive accounts. If the owner becomes inactive or a Viewer, the
-personal agent’s keys and connections show **account inactive**.
+inactive accounts. If the owner becomes inactive, the personal agent’s
+keys and connections show **account inactive**. If the owner is active
+but becomes a Viewer, they show **Personal agent unavailable**.
 A connection marked **Personal agent retired** or
 **Personal agent unavailable** appears under its owner in **All** only.
 You can still revoke it. Calls by these credentials count toward the period total.

@@ -20,7 +20,7 @@ import { assertOrgWritable, deletionBegun, orgWriteBlock } from './lib/billingAc
 import { CONNECTION_REQUEST_INVALID, returnPlace } from './lib/connectionRequest'
 import { byId } from './lib/db'
 import { refuseDemoFeature } from './lib/demo'
-import { authedMutation, badRequest, forbidden, notFound } from './lib/functions'
+import { authedMutation, badRequest, forbidden, loginMemberships, notFound } from './lib/functions'
 import { cleanName, LIMITS } from './lib/limits'
 import { nameKey } from './lib/nameKey'
 import {
@@ -101,6 +101,7 @@ export const getContext = authedMutation({
         authorization_expires_at: oauthRequestEnd(query.get('exp'), now),
       })
     const agents = isPersonalAgentOwner(profile) ? await personalAgentsOf(ctx, profile) : undefined
+    const organizationReadOnly = agents !== undefined && !!(await orgWriteBlock(ctx, org.id))
     return {
       oauthQuery,
       clientId: query.get('client_id') || '',
@@ -113,8 +114,8 @@ export const getContext = authedMutation({
       orgRole: profile.org_role,
       ...(agents && {
         personalAgents: agents.map(({ id, name }) => ({ id, name })),
-        canCreatePersonalAgent:
-          agents.length < LIMITS.personalAgents.max && !(await orgWriteBlock(ctx, org.id)),
+        organizationReadOnly,
+        canCreatePersonalAgent: agents.length < LIMITS.personalAgents.max && !organizationReadOnly,
       }),
       scopes: (query.get('scope') || '').split(' ').filter(Boolean),
       resource: mcpResource(),
@@ -140,11 +141,11 @@ export const revoke = authedMutation({
   },
 })
 
-const profilesForLogin = (ctx: QueryCtx, authUserId: string) =>
-  ctx.db
-    .query('profiles')
-    .withIndex('by_auth', (q) => q.eq('auth_user_id', authUserId))
-    .collect()
+async function newConnectionProfile(ctx: QueryCtx, authUserId: string) {
+  const { myProfiles, deleting } = await loginMemberships(ctx, authUserId)
+  if (!myProfiles.size && deleting.size) throw forbidden(ORGANIZATION_GONE)
+  return homeProfile([...myProfiles.values()])
+}
 
 /* Whether a login has a seat a new connection can act as (lib/oauth.ts
  * homeProfile). The provider sends a login without one to the connect page,
@@ -152,8 +153,13 @@ const profilesForLogin = (ctx: QueryCtx, authUserId: string) =>
  * refusal. Consent still refuses such a login on its own. */
 export const hasHome = internalQuery({
   args: { authUserId: v.string() },
-  handler: async (ctx, args) =>
-    findHomeProfile(await profilesForLogin(ctx, args.authUserId)) !== undefined,
+  handler: async (ctx, args) => {
+    const profiles = await ctx.db
+      .query('profiles')
+      .withIndex('by_auth', (q) => q.eq('auth_user_id', args.authUserId))
+      .collect()
+    return findHomeProfile(profiles) !== undefined
+  },
 })
 
 const ACCOUNT_CHANGED =
@@ -240,7 +246,7 @@ export const ensure = internalMutation({
     if (!row && args.choice) throw forbidden(ACCOUNT_CHANGED)
     const profile = row
       ? await byId(ctx, 'profiles', row.profile_id)
-      : homeProfile(await profilesForLogin(ctx, args.authUserId))
+      : await newConnectionProfile(ctx, args.authUserId)
     if (
       !profile?.active ||
       profile.kind !== 'person' ||
@@ -251,6 +257,9 @@ export const ensure = internalMutation({
     )
       throw forbidden(ORGANIZATION_GONE)
     if (!row) {
+      // Older pages send no seat ID. Only the saved request proves which
+      // organization the person saw before approving.
+      if (args.approve) throw forbidden(ACCOUNT_CHANGED)
       const id = await ctx.db.insert('oauth_connections', {
         id: newUuid(),
         authorization_hash: args.authorizationHash,

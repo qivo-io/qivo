@@ -646,7 +646,9 @@ tokens continue to act as the person.
   agent only on **Connect**. Cancelling leaves the slot free. If the
   selected agent is unavailable or has been renamed since the page opened,
   approval fails without switching to the person. Reload the page to
-  review the current choices. The default request includes
+  review the current choices. The approval applies only to the saved
+  request for the organization shown. A new request skips organizations
+  whose deletion has begun. The default request includes
   `qivo:read`, `qivo:write` and `offline_access`. For either identity the
   person can turn off **Allow changes** to approve reading only. Every approval
   includes `offline_access`, automatic renewal, also when the client's request

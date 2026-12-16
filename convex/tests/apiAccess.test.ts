@@ -603,13 +603,22 @@ describe('apiAccess.page', () => {
   })
 
   it.each(['inactive', 'viewer'] as const)(
-    'reports an owner who becomes %s as the reason an agent connection stopped',
+    'matches the reason for stopped agent access across both lists when the owner becomes %s',
     async (change) => {
       const t = newT()
       const f = await fixture(t)
       const agent = await as(t, f.user).mutation(api.personalAgents.create, {
         org_id: f.org.id,
         name: 'Planner',
+      })
+      const owner = as(t, f.user)
+      await owner.mutation(api.personalAgents.createKey, {
+        org_id: f.org.id,
+        agent_id: agent,
+        id: uuid(),
+        name: 'Planner key',
+        key_prefix: 'qva_012...abcde',
+        key_hash: await sha256hex(uuid()),
       })
       const id = uuid()
       await t.run(async (ctx) => {
@@ -621,7 +630,15 @@ describe('apiAccess.page', () => {
         everyRow(t, f, { kind: 'oauth_connections', person: f.user.id, state: 'all' })
       const stopped = await apps()
       expect(stopped).toMatchObject([{ id, state: 'inactive' }])
-      expect(stopped[0].personal_agent_state).toBeUndefined()
+      const reason = change === 'viewer' ? 'unavailable' : undefined
+      expect(stopped[0].personal_agent_state).toBe(reason)
+      const keys = await everyRow(t, f, { kind: 'agent_keys', person: f.user.id, state: 'all' })
+      expect(keys).toMatchObject([{ state: 'inactive', name: 'Planner key' }])
+      expect(keys[0].personal_agent_state).toBe(reason)
+      const mine = await owner.query(api.connectedApps.list, {})
+      expect(mine.rows.find((row) => row.id === id)?.personalAgent).toEqual({
+        state: reason ?? 'inactive',
+      })
       await t.run((ctx) => ctx.db.patch(f.user._id, { active: true, org_role: 'user' }))
       expect(await apps()).toMatchObject([{ id, state: 'active' }])
     },

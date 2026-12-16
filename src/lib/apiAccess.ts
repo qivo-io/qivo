@@ -39,6 +39,7 @@ export const KIND_ICON: Record<ApiCredentialKind, string> = {
 export const ACCESS_LABEL = { read: 'Read only', write: 'Can make changes' } as const
 
 export const PERSONAL_AGENT_STATUS = {
+  inactive: 'account inactive',
   retired: 'Personal agent retired',
   unavailable: 'Personal agent unavailable',
 } as const
@@ -134,7 +135,7 @@ export function stateTag(row: ApiCredentialRow, now: Date): string | null {
     case 'inactive':
       return row.personal_agent_state
         ? PERSONAL_AGENT_STATUS[row.personal_agent_state]
-        : 'account inactive'
+        : PERSONAL_AGENT_STATUS.inactive
     case 'deleted':
       return 'deleted'
     default:

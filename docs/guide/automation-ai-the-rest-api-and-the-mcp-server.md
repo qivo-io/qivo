@@ -291,8 +291,12 @@ doesn't change your existing connections or personal tokens.
 If you renamed the agent while the approval page was open, reload
 the page and check the new name before connecting. Renaming an agent
 after approval keeps the connection with that agent.
-If you see **Personal agent retired** or **Personal agent unavailable**,
-the app has lost access through that connection.
+If the organization shown is being deleted, start a new connection
+from the app and check which organization Qivo offers.
+If you see **Personal agent retired**, **Personal agent unavailable** or
+**account inactive**, the app has lost access through that connection.
+An active Viewer sees **Personal agent unavailable** because Viewers
+can’t use personal agents.
 
 A connection appears there once the assistant has finished
 connecting after you chose **Connect**. If the assistant never finishes, the

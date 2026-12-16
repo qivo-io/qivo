@@ -51,13 +51,14 @@ const rowButton = (id: string) =>
 
 function ConnectionIdentity({ connection }: { connection: Connection }) {
   const { personalAgent, profileName, orgName } = connection
+  const namedAgent = personalAgent && 'name' in personalAgent ? personalAgent : undefined
   return (
     <span className="block [overflow-wrap:anywhere]">
       {connection.profileRemoved && !personalAgent && <span className="block">{profileName}</span>}
-      {!connection.profileRemoved && personalAgent?.state !== 'unavailable' && (
+      {!connection.profileRemoved && (!personalAgent || namedAgent) && (
         <span className="block">
-          Connected as <bdi>{personalAgent ? personalAgent.name : profileName}</bdi>
-          {personalAgent?.suffix} {personalAgent ? '(personal agent)' : '(you)'}
+          Connected as <bdi>{namedAgent?.name ?? profileName}</bdi>
+          {namedAgent?.suffix} {namedAgent ? '(personal agent)' : '(you)'}
         </span>
       )}
       <bdi>{orgName}</bdi>

@@ -159,7 +159,6 @@ export function OAuthConnect({
   const agentLabel = (agent: (typeof agents)[number]) =>
     `${agent.name}${suffixes.get(agent.id) ?? ''} (personal agent)`
   const full = agents.length >= LIMITS.personalAgents.max
-  const readOnly = context.personalAgents !== undefined && !full && !context.canCreatePersonalAgent
   const identities: Identity[] = ['me', ...agents]
   if (context.canCreatePersonalAgent && !full) identities.push('create')
   const heading = (
@@ -202,7 +201,7 @@ export function OAuthConnect({
           <>
             {organization}
             <p className="mb-3 text-sm">
-              {identity === 'create' ? 'Created and connected as ' : 'Approved as '}
+              {identity === 'create' ? 'Created and approved as ' : 'Approved as '}
               <strong>
                 {identity === 'me'
                   ? context.profileName
@@ -288,7 +287,7 @@ export function OAuthConnect({
             existing agent or Me.
           </p>
         )}
-        {readOnly && (
+        {context.organizationReadOnly && (
           <p className="mt-1 text-sm text-text-2">
             This organization is read-only, so you can’t create a personal agent right now.
           </p>

@@ -328,6 +328,14 @@ describe('the Connected apps list read from the server', () => {
     expect(dialog()?.textContent).not.toContain('(you)')
   })
 
+  it('reports an inactive account without presenting a missing agent name', async () => {
+    const [app] = many(1)
+    app.personalAgent = { state: 'inactive' }
+    await fresh([app])
+    expect(container.textContent).toContain('account inactive')
+    expect(container.textContent).not.toContain('Connected as')
+  })
+
   it('keeps the distinguishing agent ID in the list and the delete question', async () => {
     const [app] = many(1)
     app.personalAgent = { name: 'Scout', state: 'active', suffix: ' (5128ba71)' }
