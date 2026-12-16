@@ -132,13 +132,13 @@ export function createSyncStatus(now = () => Date.now()) {
     // Keep an existing warning then, but never start one.
     if (!visible || (!down && (kind !== 'offline' || (fresh && warning !== 'shown'))))
       warning = 'quiet'
-    if (warning === 'requested') {
+    if (warning === 'requested' || warning === 'ready') {
       // Give the server time to answer from the later of the warning
       // deadline and the reconnect, even if nobody interacted until now.
       const deadline =
         down && !checkingSocket ? showOfflineAfter : showOfflineAfter + OFFLINE_DELAY_MS
-      if (at >= deadline) warning = 'ready'
-      else wake = Math.min(wake ?? deadline, deadline)
+      warning = at >= deadline ? 'ready' : 'requested'
+      if (warning === 'requested') wake = Math.min(wake ?? deadline, deadline)
     }
     if (timer) clearTimeout(timer)
     timer = wake === null ? null : setTimeout(evaluate, Math.max(0, wake - at))

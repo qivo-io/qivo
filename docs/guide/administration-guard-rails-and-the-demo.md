@@ -400,8 +400,8 @@ separate session. Signing in or out there does not change your planner session.
 Qivo Admin pauses changes the way the app does. If the connection drops,
 **You’re offline** waits for you to use Qivo Admin and for at least two
 seconds after the drop. Each time you return, it also waits three seconds
-and needs a new interaction. If you try to make a change while offline,
-Qivo Admin asks you to try again, even while the warning is delayed.
+and needs a new interaction. If Qivo Admin refuses a change because
+of the connection, it asks you to try again, even while the warning is delayed.
 A slow save has its own notice. **Hide notice** hides
 the current warning and leaves editing paused. Changes sent just before the
 connection dropped still save once it is back, and the notice counts them. Some changes

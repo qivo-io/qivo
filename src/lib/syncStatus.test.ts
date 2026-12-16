@@ -143,6 +143,20 @@ describe('sync status', () => {
     expect(heard).toHaveBeenLastCalledWith('offline', false)
   })
 
+  it('rechecks the deadline if the socket returns before a requested warning is shown', async () => {
+    const { status, heard, answer } = await connected()
+    status.setSocket(DOWN)
+    vi.advanceTimersByTime(4_000)
+    status.interact()
+    expect(status.notice()?.deferred).toBe(false)
+    status.setSocket(UP)
+    vi.advanceTimersByTime(300)
+    expect(status.notice()).toEqual({ kind: 'offline', waiting: 0, deferred: true })
+    await answer()
+    expect(status.pause()).toBeNull()
+    expect(heard).toHaveBeenLastCalledWith('offline', false)
+  })
+
   it('explains a continuing pause if the new connection never answers', async () => {
     const { status } = await connected()
     status.setVisible(false)

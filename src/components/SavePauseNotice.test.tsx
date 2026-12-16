@@ -121,6 +121,27 @@ describe('the console notice', () => {
     expect(shown()).toBeNull()
   })
 
+  it('hides only the slow save when the connection drops during the press', async () => {
+    const { status } = await slowPause()
+    status.setSocket({ connected: false, everConnected: true })
+    await act(async () => vi.advanceTimersByTime(1_800))
+    const button = shown()?.querySelector('button')
+    if (!button) throw new Error('Missing Hide notice')
+    const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }
+    button.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
+    await act(async () => {
+      status.interact()
+      vi.advanceTimersByTime(300)
+    })
+    const duringPress = shown()?.textContent
+    button.dispatchEvent(new PointerEvent('pointerup', pointer))
+    await act(async () => button.click())
+    await act(async () => vi.advanceTimersByTime(0))
+    expect(duringPress).toContain('Saving is taking longer than usual')
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+    expect(shown()?.textContent).toContain('1 change made before the connection dropped')
+  })
+
   it('shows a hidden notice again when the pause turns into another', async () => {
     const { status } = await slowPause()
     await hide()
