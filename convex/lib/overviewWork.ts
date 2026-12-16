@@ -44,7 +44,7 @@ import type { WorkGroup } from './workGroups'
 
 /** Tests lower these and set them back with structuredClone. `most` is
  * the Board's ceiling of matching tasks (lib/limits.ts BOARD_TASKS). */
-export const WORK = { first: 10, step: 10, most: 1000 }
+export const WORK = { first: 10, most: 1000 }
 
 export type WorkRow = ViewRow & {
   needs: {

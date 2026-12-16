@@ -3756,8 +3756,8 @@ grants no browser CORS permission and sends `Cache-Control: no-store`.
 The version-1 report contains generation/tracking/coverage timestamps,
 lifetime/current workspace counts, at most 800 UTC daily creation/storage
 buckets, the latest storage sample and aggregate browser/OS counts
-for seven days, 30 days and 12 calendar months. Each period also carries an
-empty `countries` list, kept so earlier releases can still read the report.
+for seven days, 30 days and 12 calendar months. The receiver discards the
+`countries` field if an older publisher includes it.
 Workspace records, identities, IP addresses, locations, raw User-Agent strings
 and credentials are excluded. The receiver
 projects only these fields, validates values and timeline ordering, and caches

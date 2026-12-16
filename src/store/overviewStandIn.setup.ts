@@ -56,7 +56,7 @@ import type { LeafCounts } from '../../convex/model/overviewCounts'
 import { groupProgress, isIssueDone } from '../lib/issueGroups'
 import { spanOf } from './boardStandIn.setup'
 import type { Whole } from './guard/liveDouble.setup'
-import { OVERVIEW_BATCH, type OverviewQuery } from './overviewLists'
+import type { OverviewQuery } from './overviewLists'
 import { ownerLoadsStandIn } from './ownerLoadsStandIn.setup'
 
 /** A state the stand-in answers whatever the tasks say: a scope refusal
@@ -218,6 +218,18 @@ export function overviewStandIn(
   args: OverviewArgs,
   { sees, force = {} }: { sees?: (projectId: string) => boolean; force?: ForcedOverview } = {},
 ): SummaryAnswer | HealthAnswer | NeedsAnswer | WorkAnswer {
+  if (
+    query === 'health' &&
+    (args.scope?.kind !== 'mine' ||
+      args.sort !== 'late' ||
+      args.dir !== 'desc' ||
+      args.open_only !== true ||
+      'search' in args)
+  )
+    throw new ConvexError({
+      code: 'bad_request',
+      message: 'Health only lists My view projects with work left, sorted by Late.',
+    })
   const mine = new Set(workspace.myProfileIds)
   const projectById = new Map(workspace.projects.map((p) => [p.id, p]))
   const profileById = new Map(workspace.profiles.map((p) => [p.id, p]))
@@ -525,8 +537,8 @@ export function overviewStandIn(
     // a lowered cap cuts the rows there, as the page's first ask of 10 rows
     // stays one the server takes
     const most = Math.min(h.most ?? HEALTH_ROWS, HEALTH_ROWS)
-    const asked = args.limit ?? OVERVIEW_BATCH
-    if (!Number.isInteger(asked) || asked < 1 || asked > HEALTH_ROWS)
+    const asked = args.limit
+    if (asked === undefined || !Number.isInteger(asked) || asked < 1 || asked > HEALTH_ROWS)
       throw new ConvexError({
         code: 'bad_request',
         message: `limit must be a whole number from 1 to ${HEALTH_ROWS}`,

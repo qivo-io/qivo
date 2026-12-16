@@ -171,6 +171,25 @@ const healthNames = (s: ReturnType<typeof server>) => {
 }
 
 describe('the health table', () => {
+  it('refuses a project or search instead of returning My view projects for it', () => {
+    const { snap, base, project } = projectsOf(1)
+    const args = {
+      ...clock(),
+      scope: base.scope,
+      sort: 'late',
+      dir: 'desc',
+      limit: OVERVIEW_BATCH,
+      open_only: true,
+    } as const
+    for (const request of [
+      { ...args, scope: project.scope },
+      { ...args, search: 'Project' },
+    ])
+      expect(() => overviewStandIn(snap, 'health', request)).toThrow(
+        expect.objectContaining({ data: expect.objectContaining({ code: 'bad_request' }) }),
+      )
+  })
+
   it('asks for projects with work left only while My view is visible', () => {
     const { snap, base, project } = projectsOf(3)
     const s = server(snap)

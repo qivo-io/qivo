@@ -132,10 +132,9 @@ export function useOverviewRead(
   }, [work, owner, ask])
   const view: OverviewView = P.overviewRead()
   // answers count only for the arguments on screen
-  const mine = key !== null && view.key === key
+  const mine = view.key === key
   return {
     request,
-    view,
     visible,
     summary: mine ? view.summary : null,
     health: mine ? view.health : null,

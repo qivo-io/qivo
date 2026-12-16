@@ -102,12 +102,8 @@ export const vNeedsFilter = v.union(v.literal('all'), ...NEEDS_KINDS.map((kind) 
 /** What the page asks the list for. */
 export type NeedsFilter = 'all' | NeedsKind
 
-/** The list's sizes, which tests lower and set back with structuredClone:
- * `first` rows at first and `step` more on each Load more, at most `most`
- * rows one answer holds. The design size's 800 open tasks of a project
- * with its sub-projects fit `most`; past it the list says it shows the
- * first ones. */
-export const NEEDS = { first: 20, step: 20, most: 1000 }
+/** A single answer must fit a project's 800 open tasks across its sub-projects. */
+export const NEEDS = { first: 20, most: 1000 }
 
 /** A row of the list: the task as a view sends it, and what it needs. */
 export type NeedsRow = ViewRow & {

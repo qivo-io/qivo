@@ -102,7 +102,7 @@ const NO_AUTH_COLUMNS: AuthColumns = { last_sign_in_at: null, banned_until: null
 /* The two approximated auth.users columns for one Better Auth login. The
  * catch is the LEFT JOIN's null arm. A vanished or unreadable user row means
  * no auth columns, never a failed console view. */
-export async function authColumnsFor(ctx: QueryCtx, authUserId: string): Promise<AuthColumns> {
+async function authColumnsFor(ctx: QueryCtx, authUserId: string): Promise<AuthColumns> {
   try {
     const user = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
       model: 'user',

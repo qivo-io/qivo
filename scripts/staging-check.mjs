@@ -10108,10 +10108,8 @@ export const LABELS_EXPECTED = {
  *  colors, and which the step deletes in the app. A rename in place with
  *  Enter reaches GET /labels, and its delete window says
  *  LABELS_EXPECTED.confirm and deletes it, which GET /labels then no
- *  longer lists. A count reads Counting… only while a label count backfill
- *  runs on the deployment, and the step then fails with that reason. The
- *  sweep finds a label a failure left by its tag. It runs while the run's
- *  tasks are active. */
+ *  longer lists. The sweep finds a label a failure left by its tag. It
+ *  runs while the run's tasks are active. */
 async function settingsLabelsCheck() {
   const w = run.creds.writeToken
   await check(LABELS_STEP, async () => {
@@ -10140,10 +10138,6 @@ async function settingsLabelsCheck() {
     eq(await row.locator('[data-label-kept]').count(), 0, 'kept rows')
     const count = async () =>
       ((await row.locator('[data-label-count]').first().textContent()) ?? '').trim()
-    expect(
-      (await count()) !== 'Counting…',
-      'the counts read Counting…, so a label count backfill runs on this deployment',
-    )
     expect(
       await until(async () => (await count()) === LABELS_EXPECTED.count),
       `its count reads ${short(await count())}, not ${LABELS_EXPECTED.count}`,

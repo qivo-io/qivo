@@ -2543,17 +2543,6 @@ const read = (name, args = {}) => {
     case 'overview:health':
     case 'overview:needs':
     case 'overview:work':
-      if (
-        name === 'overview:health' &&
-        (args.scope?.kind !== 'mine' ||
-          args.sort !== 'late' ||
-          args.dir !== 'desc' ||
-          args.open_only !== true ||
-          args.search !== undefined)
-      )
-        throw new Error(
-          'This benchmark serves only My view projects with work left, sorted by Late. Measure builds that request other health tables in their own checkout (scripts/benchmark-browser.mjs).',
-        )
       if (name === 'overview:health' && forcedOverview.healthError)
         throw new Error('the health table fails, as overview=health-error asks')
       return overviewStandIn(snapshot, name.slice('overview:'.length), args, {

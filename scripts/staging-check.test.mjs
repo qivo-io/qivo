@@ -2292,7 +2292,7 @@ describe('staging check REST contract', () => {
     // the lists MCP list_project_related takes, in the details' order, with
     // the REST routes that page them
     const projects = readFileSync(new URL('../convex/machine/projects.ts', import.meta.url), 'utf8')
-    const lists = projects.match(/export const PROJECT_RELATED_LISTS = \[([^\]]*)\] as const/)
+    const lists = projects.match(/const PROJECT_RELATED_LISTS = \[([^\]]*)\] as const/)
     expect(lists?.[1].split(',').map((name) => name.trim().replaceAll("'", ''))).toEqual(
       PROJECT_LISTS.map((l) => l.list),
     )

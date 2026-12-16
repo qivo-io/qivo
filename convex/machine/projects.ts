@@ -232,7 +232,7 @@ const milestoneJson = (m: Doc<'milestones'>): MilestoneJson => ({
  * on their own, as MCP list_project_related names them and REST GET
  * /v1/projects/{ref}/milestones, /access/users and /access/teams route
  * them, in the order the details read them. */
-export const PROJECT_RELATED_LISTS = ['milestones', 'user_grants', 'team_grants'] as const
+const PROJECT_RELATED_LISTS = ['milestones', 'user_grants', 'team_grants'] as const
 
 /** One of PROJECT_RELATED_LISTS. */
 export type ProjectRelatedList = (typeof PROJECT_RELATED_LISTS)[number]
