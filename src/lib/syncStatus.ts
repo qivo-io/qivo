@@ -110,8 +110,11 @@ export function createSyncStatus(now = () => Date.now()) {
       else wake = oldest + SLOW_SAVE_MS
     } else if (fresh) kind = null
     const wasDeferred = offlineDeferred
-    offlineDeferred = (down || kind === 'offline') && (!visible || at < showOfflineAfter)
-    if (offlineDeferred && visible) wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
+    const waitingForSave = wasDeferred && kind === 'offline' && !down && fresh
+    const returning = !visible || at < showOfflineAfter
+    offlineDeferred = waitingForSave || ((down || kind === 'offline') && returning)
+    if (offlineDeferred && visible && !waitingForSave)
+      wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
     if (timer) clearTimeout(timer)
     timer = wake === null ? null : setTimeout(evaluate, Math.max(0, wake - at))
     const count = countWaiting()

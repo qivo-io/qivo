@@ -275,7 +275,7 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(shown()).toBeNull()
     expect(await store.P.addTeam('Surveyors')).toBe(false)
     expect(window.showToast).toHaveBeenCalledWith(
-      'Qivo is reconnecting. Try again in a moment.',
+      'Editing is paused. Try again in a moment.',
       'error',
     )
     await socket(true)
@@ -286,6 +286,30 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(store.P.editsPaused()).toBe(false)
     expect(shown()).toBeNull()
     expect(window.showToast).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a confirmed reconnect quiet when a pending save outlasts the three seconds', async () => {
+    const { show, socket, advance } = await connectedPage()
+    let saved = () => {}
+    network.mutation.mockReturnValueOnce(
+      new Promise<null>((resolve) => (saved = () => resolve(null))),
+    )
+    void store.P.addTeam('Field crew')
+    await show('hidden')
+    await socket(false)
+    await advance(5_000)
+    await show('visible')
+    await advance(1_000)
+    await socket(true)
+    await advance(3_000)
+    expect(store.P.hasUnsavedWork()).toBe(true)
+    expect(store.P.editsPaused()).toBe(true)
+    expect(shown()).toBeNull()
+    expect(store.P.cannotSaveText()).toBe('Editing is paused. Try again in a moment.')
+    await act(async () => saved())
+    expect(store.P.editsPaused()).toBe(false)
+    expect(store.P.hasUnsavedWork()).toBe(false)
+    expect(window.showToast).not.toHaveBeenCalled()
   })
 
   it('waits three seconds from the latest return even for a drop detected just after return', async () => {

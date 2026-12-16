@@ -125,7 +125,7 @@ describe('console changes', () => {
     sync.syncStatus.setVisible(false)
     sync.syncStatus.setVisible(true)
     socket(false)
-    expect(() => gate.beginChange()).toThrow('Qivo is reconnecting. Try again in a moment.')
+    expect(() => gate.beginChange()).toThrow('Editing is paused. Try again in a moment.')
     vi.advanceTimersByTime(3_000)
     expect(() => gate.beginChange()).toThrow(OFFLINE)
   })
