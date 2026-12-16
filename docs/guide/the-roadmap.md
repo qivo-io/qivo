@@ -244,8 +244,10 @@ One Auto-move action counts as one undo step for all the tasks it moves.
 
 On the timeline toolbar, **Undo** shows how many steps you can undo and
 **Auto-move** shows how many tasks it would move. **9+** means 10 or more.
-Hover over either button to see the exact count. The phone timeline also
-uses **9+**. Switch to the agenda to see the exact counts on the buttons.
+Hover over either button to see the exact count. On a phone, the timeline
+also uses **9+** and the agenda shows the exact counts. If you're planning
+a task, choose **Confirm** before returning to the agenda to keep your new
+dates.
 
 History includes task dates and milestone additions, edits and deletions.
 Display preferences, filters and the visible date window are unaffected.
