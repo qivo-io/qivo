@@ -7417,7 +7417,9 @@ async function uploadAvatar(profileId: string, file: File, agentOrgId?: string) 
     return { error: 'A picture has to be a PNG, JPEG, WebP or GIF' }
   }
   const small = await avatarImage(file)
-  if (small.size > LIMITS.avatarSize.max * MIB) return { error: limitSentence(LIMITS.avatarSize) }
+  if ((small ?? file).size > LIMITS.avatarSize.max * MIB)
+    return { error: limitSentence(LIMITS.avatarSize) }
+  if (!small) return { error: "Couldn't prepare that picture. Try a smaller image." }
   const url = await sendAwaited(
     api.files.avatarUploadUrl,
     {

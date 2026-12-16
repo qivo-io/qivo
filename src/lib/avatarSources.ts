@@ -1,6 +1,6 @@
 import { MIB } from '../../convex/lib/limits'
 import type { AvatarImageCache } from './avatarImageCache'
-import { AVATAR_TYPES, avatarImage } from './images'
+import { AVATAR_BYTES, AVATAR_EDGE, AVATAR_TYPES, avatarImage } from './images'
 
 const REFRESH_SKEW = 120_000
 const RETRY_DELAY = 30_000
@@ -10,10 +10,8 @@ const LOAD_TIMEOUT = 15_000
 /** The bounds on profile pictures, an object the tests lower.
     - `downloads`: pictures downloading at once.
     - `pictureBytes` and `pictureEdge`: the most bytes and pixels on the
-      longest edge one kept picture holds. The app uploads 256-pixel WebP
-      of normally 10 to 30 KB (lib/images.ts avatarImage), so only a legacy
-      picture an older browser could not re-encode passes them. Such a
-      picture is re-encoded the same way, and kept only when the result
+      longest edge one kept picture holds. A legacy picture over either
+      bound is resized as an upload is, and kept only when the result
       fits, so one kept picture decodes to at most 256 KiB of pixels. One
       past pictureBytes is not decoded before its re-encode, and a
       re-encode that could not run is tried once more RETRY_DELAY later
@@ -39,8 +37,8 @@ const LOAD_TIMEOUT = 15_000
     `--files people=1000&pictures=1`. */
 export const AVATAR_SOURCES = {
   downloads: 6,
-  pictureBytes: 256 * 1024,
-  pictureEdge: 256,
+  pictureBytes: AVATAR_BYTES,
+  pictureEdge: AVATAR_EDGE,
   keptBytes: 32 * MIB,
 }
 
@@ -125,16 +123,11 @@ export function createAvatarSources(overrides: Partial<Dependencies> = {}) {
     },
     shrink: async (blob) => {
       const type = blob.type.toLowerCase().split(';')[0]?.trim() ?? ''
-      if (
-        !(AVATAR_TYPES as readonly string[]).includes(type) ||
-        typeof createImageBitmap !== 'function'
-      )
-        return blob
+      if (!(AVATAR_TYPES as readonly string[]).includes(type)) return blob
       const file = new File([blob], 'picture', { type: blob.type })
       const shrunk = await avatarImage(file)
-      // avatarImage hands back its input when the re-encode failed
-      if (shrunk === file) throw new Error('Profile picture could not be re-encoded')
-      return shrunk
+      if (!shrunk) throw new Error('Profile picture could not be re-encoded')
+      return shrunk === file ? blob : shrunk
     },
     changed: () => {},
     ...overrides,

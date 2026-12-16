@@ -49,6 +49,10 @@ then **Upload a picture…** or **Change picture…**. Organization admins can
 also change pictures in the Users list. **Remove picture** shows your initials
 again, or your sample portrait in the demo.
 
+Your browser prepares pictures for both you and your personal agents.
+If it can't prepare an image, your current picture stays in place. Try
+a smaller image.
+
 Uploaded pictures are visible to members and invited guests in that
 organization. Qivo uses temporary download links, which you should treat as
 private. Qivo loads your own picture and the pictures of the people the

@@ -436,6 +436,39 @@ describe('profile picture bounds', () => {
     expect(f.revokeUrl).toHaveBeenCalledWith('blob:portrait-1')
   })
 
+  it('shows an existing oversized picture as PNG when the browser rejects WebP encoding', async () => {
+    const bitmap = { width: 512, height: 512 }
+    const drawImage = vi.fn()
+    vi.stubGlobal('createImageBitmap', async () => bitmap)
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return { drawImage }
+        }
+        async convertToBlob({ type }: ImageEncodeOptions) {
+          if (type !== 'image/png') throw new Error('Unsupported codec')
+          return new Blob([new Uint8Array(80 * KIB)], { type })
+        }
+      },
+    )
+    try {
+      const f = fixture()
+      f.fetcher.mockResolvedValue(
+        new Response(new Blob([new Uint8Array(20 * KIB)], { type: 'image/jpeg' })),
+      )
+      f.decode.mockResolvedValueOnce(bitmap).mockResolvedValueOnce({ width: 256, height: 256 })
+      expect(await f.cache.prepare(KEY, LEASE)).toBe(true)
+      expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 256, 256)
+      expect(f.cache.url(KEY)).toBe('blob:portrait-2')
+      expect(f.createUrl).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'image/png', size: 80 * KIB }),
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('tries a picture whose re-encode could not run again later, and keeps it as initials after a second failure', async () => {
     const shrink = vi.fn(async (): Promise<Blob> => {
       throw new Error('could not re-encode')

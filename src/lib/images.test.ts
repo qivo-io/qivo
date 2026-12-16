@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  avatarImage,
   COMPRESSIBLE,
   fitWithin,
   hasApngMarker,
@@ -21,6 +22,54 @@ const png = (...chunks: string[]): Uint8Array => {
 }
 
 const BIG = MIN_BYTES + 1
+
+describe('avatarImage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const photo = (size: number) =>
+    new File([new Uint8Array(size)], 'portrait.jpg', { type: 'image/jpeg' })
+
+  function canvas(output: Blob | null) {
+    const drawImage = vi.fn()
+    const element = {
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage }),
+      toBlob: (receive: BlobCallback) => receive(output),
+    }
+    vi.stubGlobal('document', { createElement: () => element })
+    return { element, drawImage }
+  }
+
+  it('uses the PNG a browser supplies in place of WebP even when resizing adds bytes', async () => {
+    const bitmap = { width: 512, height: 320 }
+    vi.stubGlobal('createImageBitmap', async () => bitmap)
+    const { element, drawImage } = canvas(new Blob([new Uint8Array(24000)], { type: 'image/png' }))
+    const picture = await avatarImage(photo(16000))
+    expect(picture).toMatchObject({ name: 'portrait.png', type: 'image/png', size: 24000 })
+    expect([element.width, element.height]).toEqual([256, 160])
+    expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 256, 160)
+  })
+
+  it('keeps only originals within both display limits when encoding fails', async () => {
+    const bitmap = { width: 256, height: 256 }
+    vi.stubGlobal('createImageBitmap', async () => bitmap)
+    canvas(null)
+    const original = photo(256 * 1024)
+    expect(await avatarImage(original)).toBe(original)
+    expect(await avatarImage(photo(256 * 1024 + 1))).toBeNull()
+    bitmap.height = 257
+    expect(await avatarImage(photo(16000))).toBeNull()
+  })
+
+  it('refuses a resized picture that still exceeds the byte limit', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512 }))
+    canvas(new Blob([new Uint8Array(256 * 1024 + 1)], { type: 'image/png' }))
+    expect(await avatarImage(photo(16000))).toBeNull()
+  })
+})
 
 describe('shouldCompress', () => {
   it('takes the two lossy-worthwhile raster types', () => {
