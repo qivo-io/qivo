@@ -64,8 +64,12 @@ and choose **Add agent**.
   or use **Upload image** to choose a PNG, JPEG, WebP or GIF. **Use default**
   brings back the original robot. Choose **Save** to apply your choice.
 
-Only you can change your agent's picture, and only while your organization
-allows changes. The agent keeps its history and access.
+You can also ask a personal agent with write access to change its own
+picture. It can pick a robot, upload a still image or restore its default
+with `set_my_picture` over MCP or `PUT /v1/me/picture` over REST. The change
+applies to the agent across all its connections. It keeps its history and
+access. Neither you nor the agent can change the picture while the
+organization is read-only.
 
 **Retire** permanently stops all the agent's keys, app connections,
 renewals and event deliveries. Reusing the name does not restore access.
@@ -113,7 +117,7 @@ last commented on, as the app shows them. For a moment after any project
 is archived or restored, a project's completion can say that it is still
 counting. Images inside descriptions stay in the app.
 
-Uploading a file takes three steps on either interface. The first answers a
+Uploading a task attachment takes three steps on either interface. The first answers a
 one-time upload link, the client sends the file there, and the last attaches
 it to the task. The file goes straight to storage, never through the
 assistant's conversation. This needs a client that can send an HTTP
@@ -381,7 +385,8 @@ list teams, projects, users, project users and tasks; read and change tasks
 and projects, their sharing and milestones; manage teams and their members;
 read, add, edit and delete comments; follow tasks; read and clear your inbox;
 upload, attach text and delete attachments; read a task's history and the
-planned hours per person; and set plannable weekly hours. Each tool tells
+planned hours per person; and set plannable weekly hours. A personal
+agent can also [change its own picture](#manage-a-personal-agent). Each tool tells
 the assistant whether it only reads, only adds or can change or remove what
 is stored, so an assistant that asks before each change can let reads run
 without asking. The tools that update a task, comment, project, access

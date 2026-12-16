@@ -322,7 +322,8 @@ export const REST_NOT_UTF8 = 'request body is not valid UTF-8'
 
 /** The largest REST or MCP request body, in bytes (LIMITS.requestBody, in
  * MiB). A field at the 20,000-character text cap is at most about 120 KB of
- * JSON. Uploaded files go to signed upload URLs, never through these bodies.
+ * JSON. Attachments go to signed upload URLs. A personal agent's picture
+ * fits as base64 in the request body.
  * The at most 256 KiB of UTF-8 that MCP's attach_text_file takes fits as
  * JSON even with every non-ASCII character escaped, unless it is mostly
  * control characters, which JSON escapes to six bytes each. */
@@ -359,8 +360,6 @@ export async function readBody(request: Request): Promise<RequestBody | null> {
   }
 }
 
-/** An MCP tool's result text, the deployed `text()` body. It is compact
- * JSON, stringified inside the internal function so the projection's
- * insertion key order survives the Convex value boundary, which sorts
- * object keys. */
+/** Stringify inside the internal function when a projection's insertion
+ * order must survive the Convex value boundary, which sorts object keys. */
 export const toolText = (value: unknown): string => JSON.stringify(value)

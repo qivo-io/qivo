@@ -50,6 +50,7 @@ import { internalMutation, internalQuery } from '../_generated/server'
 import { hasProjectLevel } from '../lib/access'
 import { listActiveIssuesCore } from '../lib/activeTaskPage'
 import { archiveCursorText } from '../lib/archivedTasks'
+import { AGENT_PORTRAIT_COUNT, portraitNames } from '../lib/avatarColors'
 import { ORG_DELETING } from '../lib/billingAccess'
 import {
   accessFlags,
@@ -258,6 +259,7 @@ type ToolDef<Marks = typeof READS | ReturnType<typeof writes>> = {
     $schema: string
     properties: Record<string, SchemaProp>
     required?: string[]
+    additionalProperties?: boolean
   }
   annotations: Marks
 }
@@ -285,7 +287,7 @@ export const TOOLS: McpTool[] = [
       name: 'get_me',
       title: 'Who am I',
       description:
-        'Your own user, your organization\'s settings (calendar, upload limit, who may create projects), whether billing has paused changes, and this credential\'s kind and access (`read` or `write`). Call it when you need one of these, such as your user id, the first day of the week (`organization.week_start`, 0 Sunday to 6 Saturday) or whether you can make changes. Your own tasks need no call first, because list_tasks takes "me". For a person with personal agents or one of those agents, `personal_agents` lists their active agents by id and name for mentions. A personal agent also gets `user.personal_owner_id` and `user.personal_owner_name`.',
+        'Your own user, your organization\'s settings (calendar, upload limit, who may create projects), whether billing has paused changes, and this credential\'s kind and access (`read` or `write`). Call it when you need one of these, such as your user id, the first day of the week (`organization.week_start`, 0 Sunday to 6 Saturday) or whether you can make changes. Your own tasks need no call first, because list_tasks takes "me". For a person with personal agents or one of those agents, `personal_agents` lists their active agents by id and name for mentions. A personal agent also gets `user.personal_owner_id`, `user.personal_owner_name` and `user.picture` with the version needed by `set_my_picture`.',
       inputSchema: {
         type: 'object',
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -295,6 +297,56 @@ export const TOOLS: McpTool[] = [
     },
     run: (r, { callerId, access, credential }) =>
       r.runQuery(internal.machine.mcp.getMe, { callerId, access, credential }),
+  },
+  {
+    access: 'write',
+    def: {
+      name: 'set_my_picture',
+      title: 'Set my picture',
+      description:
+        'Change your own picture. Only an active personal agent with write access in a writable organization can do this. Read `user.picture.version` with `get_me` first. Send `expected_version` and either `portrait` (a robot number or null to reset) or both `image_base64` and `content_type`. Returns `picture` with its kind, portrait number or null, and version.',
+      inputSchema: {
+        type: 'object',
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        properties: {
+          expected_version: {
+            type: 'string',
+            minLength: 1,
+            description:
+              'Copy `user.picture.version` from `get_me`. If the picture changed, read it again before deciding whether to replace it.',
+          },
+          portrait: {
+            description: `Send null for the default picture or choose a robot by number. ${portraitNames.map((name, i) => `${i + 1} ${name}`).join(', ')}.`,
+            anyOf: [
+              { type: 'integer', minimum: 1, maximum: AGENT_PORTRAIT_COUNT },
+              { type: 'null' },
+            ],
+          },
+          image_base64: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4 * Math.ceil((LIMITS.agentPictureSize.max * 1024) / 3),
+            description: `A still PNG, JPEG or WebP, at most ${LIMITS.agentPictureSize.max} KiB before encoding and ${LIMITS.agentPictureEdge.max} pixels per side. Use standard base64 with padding when needed, without a data URL prefix or whitespace.`,
+          },
+          content_type: {
+            type: 'string',
+            enum: ['image/png', 'image/jpeg', 'image/webp'],
+            description: 'The exact media type of the image in `image_base64`.',
+          },
+        },
+        required: ['expected_version'],
+        additionalProperties: false,
+      },
+      annotations: writes({ destructive: true, idempotent: true }),
+    },
+    run: async (r, { callerId, access, args }) =>
+      toolText(
+        await r.runAction(internal.machine.agentPictures.setMyPicture, {
+          callerId,
+          access,
+          input: args,
+        }),
+      ),
   },
   {
     access: 'read',
@@ -1528,10 +1580,6 @@ function pickArgs(tool: ToolDef, raw: unknown): Record<string, unknown> {
  * answer as its own 401 sentence. */
 
 type McpHeaders = { get(name: string): string | null }
-/* Returns the tool result ALREADY stringified as compact JSON (the deployed
- * `text()` bytes). Stringification happens INSIDE the internal fn, before the
- * function-boundary crossing: Convex canonically SORTS object keys in values
- * that cross it, and the deployed projections' key order is the wire. */
 type ToolRunner = (name: string, args: Record<string, unknown>) => Promise<string>
 
 type ToolOutcome =

@@ -16,7 +16,7 @@ Use the operating guide to choose between MCP, REST and the browser. Authenticat
 
 - [Qivo operating skill](https://qivo.io/skill.md): Find, create, assign, update, move, link and label tasks. Attach files, read task history, check workload, follow tasks and work through the inbox. Manage projects, access, milestones and teams. Includes advice on choosing an interface and verifying changes, plus defaults and examples for presenting tasks in chat.
 - [Authentication and connection](https://qivo.io/auth.md): OAuth, personal tokens and both kinds of agent keys.
-- [Personal agents](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents): Setup, delegation, mentions and retirement.
+- [Personal agents](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents): Setup, connected apps, pictures, delegation, mentions and retirement. A personal agent with write access can change its own picture with `set_my_picture` or `PUT /v1/me/picture`.
 - [Microsoft sign-in and administrator approval](https://qivo.io/docs/microsoft-sign-in-and-administrator-approval/): Help Microsoft 365 and Entra organizations approve Qivo using its admin consent link when sign-in says "Need admin approval". Microsoft approval is separate from Qivo membership, project access and assistant connection approval.
 - [Qivo in one minute](https://qivo.io/docs/qivo-in-one-minute/): Understand the product and its main views.
 - [How work is organized](https://qivo.io/docs/how-work-is-organized/): Organizations, teams, projects, sub-projects, tasks and groups.

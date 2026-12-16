@@ -19,19 +19,14 @@
  * Routing is the ROUTES table, where each organization route is ONE registry
  * entry (machine/registry.ts) declaring its method, path, required read/write
  * `access` flag and success status, and a read route can only run queries.
- * Each endpoint is ONE internal fn —
- * resolve + rules + write + activity in one transaction — starting from
- * asMachineCaller(ctx, callerId, access), which first refuses a write from a
- * read-only credential (a Viewer agent or a read-only personal token), and
- * composing lib/core.ts + the
- * model layer with the trusted machine-narration override (model/issues.ts
- * `machine` arg): verbs created/changed/archived/restored/deleted, the
- * multi-field issueChanges diff, the provenance suffix. A PATCH carrying fields AND an
+ * asMachineCaller refuses writes from a read-only credential before body
+ * validation. PUT /v1/me/picture passes the raw body to its action so the
+ * check precedes parsing there too. A PATCH carrying fields AND an
  * archived toggle folds into ONE row write, ONE notify fan-out, ONE activity
  * row plus the cascade (updateIssueCore owns the fold).
  *
  * Refusal mapping: ConvexError e.data.code → {not_found:404, forbidden:403,
- * bad_request:400, rule:400}, body {"error": message}; the CALLER_GONE /
+ * bad_request:400, rule:400, conflict:409}, body {"error": message}. The CALLER_GONE /
  * CALLER_DEACTIVATED race reasons map back to the caller's own 401 sentences
  * BEFORE the code map, and a write that kept conflicting or running out of
  * time (WRITE_CONFLICT, machine/registry.ts retryConflicts) is a 503 with
@@ -1313,6 +1308,18 @@ export const ROUTES: RestRoute[] = [
       r.runQuery(internal.machine.rest.getMe, { callerId, access, credential }),
   }),
   route({
+    method: 'PUT',
+    path: 'me/picture',
+    access: 'write',
+    status: 200,
+    run: (r, { callerId, access, body }) =>
+      r.runAction(internal.machine.agentPictures.setMyPicture, {
+        callerId,
+        access,
+        input: body,
+      }),
+  }),
+  route({
     method: 'GET',
     path: 'projects',
     access: 'read',
@@ -1853,9 +1860,7 @@ const restHandler = answerAfterBody(async (ctx, req) => {
 
 /* Registration — http.ts calls this ONCE at its bolt-on seam and is never
  * edited from here. Per-method routes: httpRouter has no wildcard method, and
- * pathPrefix '/v1/' does not match bare /v1. PUT serves the task following,
- * project access and team member routes and answers the deployed
- * auth-then-404 everywhere else; HEAD cannot be registered (accepted edge).
+ * pathPrefix '/v1/' does not match bare /v1. HEAD cannot be registered.
  * Requests outside /v1/* get Convex's default 404, not the in-handler
  * sentence (an accepted delta, because a root catch-all would collide with
  * the auth + file-gateway prefixes). */

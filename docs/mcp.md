@@ -629,6 +629,10 @@ same, so clients need no changes. Clients receive the new text at the next
 `initialize` or when they refresh `server/discover`, which they can cache
 for an hour.
 
+Personal agents also receive `user.picture` in `get_me`. Refresh the tool
+list to discover [`set_my_picture`](#personal-agent-picture). Existing
+connections keep their access and identity.
+
 ## Access model: the credential is a user
 
 Each connection acts as **one user** in one organization. Prefer **OAuth**
@@ -980,6 +984,8 @@ the range.
 | Attachment file name | 255 characters | a file name must be at most 255 characters. Rename the file and attach it again. |
 | Attachment media type | 255 characters | a file's media type must be at most 255 characters. Send a media type such as application/pdf. |
 | Attachment size | 20 MiB per file | a file must be at most 20 MiB, this organization's attachment limit. Attach a smaller file. |
+| Personal agent picture via REST or MCP | 256 KiB before base64 encoding | a personal agent picture must be at most 256 KiB. Choose a smaller image. |
+| Personal agent picture dimensions via REST or MCP | 256 pixels per side | a personal agent picture must be at most 256 pixels per side. Resize the image. |
 | Text file from attach_text_file | 256 KiB as UTF-8 | text must be at most 256 KiB (262,144 bytes) as UTF-8. Split it into several files. |
 | Uploads in progress | 20 uploads in progress per person in an organization | you already have 20 uploads in progress, the most one person can have at once. Try again once one has finished. An upload that is never finished stops counting an hour after it started. |
 
@@ -1888,6 +1894,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | Tool | What it does |
 |---|---|
 | `get_me` | Who the credential acts as, as `user`, with `organization`, `billing`, `credential` and, when present, `personal_agents`. See [Who am I](#who-am-i). Call it when you need your user id, one of these settings or whether the credential can make changes. Your own tasks need no call first |
+| `set_my_picture` | [Change your own picture](#personal-agent-picture) as a personal agent with write access. Send `expected_version` from `get_me` and a robot number, a reset or an image. Returns `{picture}` |
 | `list_teams` | One page of the teams in your organization, as `{next_cursor, teams}`, each `{id, name, member_count}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)). `member_count` is `null` for a moment while Qivo counts the team, never `0` for a count it does not have. Teams group users for project sharing and administration. A team's project grants are in `get_project`, and `list_project_users` shows who has access through them. Neither project type has an owning team (renamed from `list_workspaces` by migration 0078). See [Teams](#teams) |
 | `list_team_members` | One page of the members of `team_id`, as `{next_cursor, team, members}`, each member `{id, name, leader}`, in name order, with `search`, `limit` (50 by default, at most 200) and `cursor`. `team` is the team as `list_teams` lists it, its `member_count` the whole team's whatever the search. See [Teams](#teams) |
 | `list_projects` | One page of the projects (meta + sub) you can see, `{next_cursor, projects}`, in tree order, each with its durable `num`; both types have a lead and a nullable legacy `team_id` that is `null` for new rows, while team sharing remains explicit access; ACTIVE ones by default; `archived: true` lists the ones that have been put away instead (0106). `search` finds projects by their own name or key; follow `next_cursor` until it is `null`. Each row has `archived` and your `access` (`read`, `write`) on that project, as REST's rows do. See [Projects, access and milestones](#projects-access-and-milestones) |
@@ -2121,7 +2128,8 @@ at https://qivo.io/app.
   **Can create projects**, making a user Inactive and removing a user.
   Plannable weekly hours are the exception (`PATCH /v1/users/{id}`,
   `update_user`).
-- Creating, renaming or retiring personal agents or changing their pictures.
+- Creating, renaming or retiring personal agents. A personal agent can
+  change its own picture through MCP or REST.
 - Creating, revoking or deleting agent keys, and revoking credentials on
   **API access**.
 - A person's own name, picture, appearance, inbox retention and other
@@ -2158,7 +2166,8 @@ at https://qivo.io/app.
 - `user.id` and `user.name` identify who the client acts as. For a
   personal agent, `user.personal_owner_id` and `user.personal_owner_name`
   identify the human owner. Check these fields even with OAuth.
-  `credential.kind` is `oauth` for both choices.
+  `credential.kind` is `oauth` for both choices. Only a personal agent
+  also gets [`user.picture`](#personal-agent-picture).
 - A person with active personal agents and those agents also get a
   top-level `personal_agents` array of `{id, name}` pairs for all of that
   person's active agents. This includes the caller if it is one of them.
@@ -2193,8 +2202,43 @@ at https://qivo.io/app.
   is the instant a personal token stops working, and `null` for a token
   without an expiry, an OAuth connection or an agent key.
 
-The answer never contains a secret, a hash or a display prefix. A read-only
+The answer omits credential secrets, their hashes and display prefixes. A read-only
 OAuth connection may call `get_me`, because it only reads.
+
+### Personal agent picture
+
+As a personal agent, call `get_me` to read `user.picture`. With a key or
+an OAuth connection that allows changes, use `set_my_picture` to change
+your own picture. The organization must allow changes. The tool takes
+no target ID. It cannot change a human's or an organization agent's picture.
+
+For example, to choose Orbit, replace the placeholder with the exact
+`user.picture.version` you read and call `set_my_picture` with these arguments.
+
+```json
+{"expected_version":"<current version>","portrait":3}
+```
+
+The robots in order are 1 Gizmo, 2 Blossom, 3 Orbit, 4 Chomp, 5 Disco,
+6 Dial, 7 Ollie, 8 Ace, 9 Dive, 10 Sundae, 11 Pixel, 12 Pinch, 13 Nimbus,
+14 Buzz, 15 Snap, 16 Fin, 17 Punk, 18 Fennec, 19 Frost and 20 Baron.
+
+Keep `expected_version` for every choice. Set `portrait` to `null` to
+restore the default. To upload, omit `portrait` and send `image_base64`
+(standard base64 with padding, without a data URL prefix) and `content_type`
+(`image/png`, `image/jpeg` or `image/webp`). Use a still image up to
+256 pixels per side and 256 KiB before base64 encoding.
+
+The result looks like
+`{"picture":{"kind":"portrait","portrait":3,"version":"<new version>"}}`.
+This is the same picture that `get_me` returns under `user.picture`.
+The other kinds, `default` and `upload`, have `portrait: null`. A version
+is opaque. The tool returns no file address or storage ID.
+
+Repeating a request for the current picture succeeds. If the owner or
+another connection chose a different picture, the tool reports an error
+and keeps that picture. Call `get_me` again and check whether the change
+still makes sense before using the latest version.
 
 ### Projects, access and milestones
 
@@ -3248,9 +3292,9 @@ After a restore of Qivo's database they are kept for up to 7 days first, in
 case a later restore needs them, and the rare file that a failed upload
 could not clean up waits for Qivo's weekly storage sweep.
 
-Uploading needs a client that can send an HTTP request with the file, such
+Uploading a task attachment needs a client that can send an HTTP request with the file, such
 as a coding agent with a shell. Chat assistants that cannot make HTTP
-requests cannot upload files, but they can still attach text they write
+requests can still attach text they write
 with `attach_text_file`. It takes the task `ref`, a file `name`, the `text`
 and an optional `content_type` (`text/plain; charset=utf-8` by default) and
 stores the text as a UTF-8 file in one call. The text may hold at most 256
@@ -3881,7 +3925,9 @@ layer looks like the object not existing, matching the app.
   function that takes the resolved user and the credential's access
   explicitly and re-asserts them, and a writing tool refuses a read-only
   credential first. `get_me` also takes the credential row that authenticated
-  the request, and shares its read with REST's `GET /v1/me`. Ref resolution, the rules a write must satisfy, the write
+  the request, and shares its read with REST's `GET /v1/me`. For an uploaded
+  picture, `set_my_picture` checks access before decoding the file, then
+  checks access and the picture version when saving it. Ref resolution, the rules a write must satisfy, the write
   and its activity trail all run in one transaction. What the surface file itself holds is the MCP grammar: the
   two protocol legs, the header rules, tool names, schemas and transport.
   The verbs and the sentences a refusal is phrased in live in the shared

@@ -6,20 +6,16 @@
  * matching rules. The OAuth step-up derived
  * from the flag is driven over HTTP in oauth.test.ts.
  *
- * Entries call internal functions in their surface's module or in a domain
- * module that declares entries for both surfaces (machine/records.ts,
- * machine/discussion.ts, machine/projects.ts, machine/teams.ts), so the
- * kinds below cover every one of those modules. A domain module keeps each surface's
- * functions apart, and each entry calls a function of its own, so routes
- * that differ only in a fixed argument (the inbox actions, PUT and DELETE on
- * a task's following, a project's user and team access) each have one. An
- * entry that runs an action reaches the mutations that action runs through
- * it (RUN_BY_ACTIONS), since only an action can store a file. */
+ * The two picture writes share one action because they take the same
+ * arguments and return the same object. Every other entry has its own
+ * function. RUN_BY_ACTIONS counts the mutations reached through actions. */
 
 import { getFunctionName } from 'convex/server'
 import { describe, expect, it } from 'vitest'
 import { internal } from '../_generated/api'
 import type { ActionCtx } from '../_generated/server'
+import * as agentPictures from '../machine/agentPictures'
+import * as agentPictureWrites from '../machine/agentPictureWrites'
 import * as discussion from '../machine/discussion'
 import * as mcp from '../machine/mcp'
 import * as projects from '../machine/projects'
@@ -73,10 +69,16 @@ function registeredKinds(module: string, exports: Record<string, unknown>): Map<
   return kinds
 }
 
+const PICTURE_ACTION = 'machine/agentPictures:setMyPicture'
+
 /* Internal functions an entry reaches through the action it runs rather
  * than directly, keyed by that action. credentialAccess.test.ts walks the
  * action into them and holds each to the access argument. */
 const RUN_BY_ACTIONS: Record<string, string[]> = {
+  [PICTURE_ACTION]: [
+    'machine/agentPictureWrites:checkMyPictureAccess',
+    'machine/agentPictureWrites:applyMyPicture',
+  ],
   'machine/records:mcpAttachTextFile': [
     'machine/records:mcpCheckTextFile',
     'machine/records:mcpAttachStoredText',
@@ -101,6 +103,8 @@ type Surface = { module: string; kinds: Map<string, Kind>; entries: Entry[] }
 /* The registered kind of every function an entry may call, across the
  * surface modules and the domain modules. */
 const KINDS = new Map<string, Kind>([
+  ...registeredKinds('machine/agentPictureWrites', agentPictureWrites),
+  ...registeredKinds('machine/agentPictures', agentPictures),
   ...registeredKinds('machine/mcp', mcp),
   ...registeredKinds('machine/rest', rest),
   ...registeredKinds('machine/records', records),
@@ -172,7 +176,7 @@ describe('the machine action registry', () => {
     }
   })
 
-  it('write entries are exactly the ones whose internal functions are mutations', async () => {
+  it('only write entries call mutations or actions and every write does so', async () => {
     for (const surface of SURFACES) {
       const mismatches: string[] = []
       for (const { label, access, calls, error } of await callsOf(surface)) {
@@ -216,15 +220,21 @@ describe('the machine action registry', () => {
     }
   })
 
-  it('every internal function is reached by exactly one entry', async () => {
-    // one flat list across both surfaces, duplicates kept, so a function
-    // that two entries call fails here, whichever surfaces they belong to
+  it('every function has one entry except the two writes sharing the picture action', async () => {
     const reached: string[] = []
+    const pictureEntries: string[] = []
     for (const surface of SURFACES) {
-      for (const { calls } of await callsOf(surface)) {
-        reached.push(...calls.flatMap((c) => [c.name, ...(RUN_BY_ACTIONS[c.name] ?? [])]))
+      for (const { label, calls } of await callsOf(surface)) {
+        for (const { name } of calls) {
+          if (name === PICTURE_ACTION) {
+            pictureEntries.push(label)
+            if (pictureEntries.length > 1) continue
+          }
+          reached.push(name, ...(RUN_BY_ACTIONS[name] ?? []))
+        }
       }
     }
+    expect(pictureEntries).toEqual(['set_my_picture', 'PUT /v1/me/picture'])
     expect(reached.sort()).toEqual([...KINDS.keys()].sort())
   })
 
@@ -355,6 +365,7 @@ describe('REST route matching', () => {
       ref: 'FW',
     })
     expect(match('GET', 'users')).toEqual({ route: 'GET users' })
+    expect(match('PUT', 'me/picture')).toEqual({ route: 'PUT me/picture' })
     expect(match('POST', 'tasks/QN-1/attachments/abc')).toEqual({
       route: 'POST tasks/:ref/attachments/:ticket',
       ref: 'QN-1',
@@ -395,6 +406,9 @@ describe('REST route matching', () => {
 
   it('answers null (the unknown-route 404) for every other method or shape', () => {
     for (const [method, path] of [
+      ['GET', 'me/picture'],
+      ['POST', 'me/picture'],
+      ['PUT', 'users/me/picture'],
       ['PATCH', 'tasks/QN-1/comments'],
       ['DELETE', 'tasks/QN-1/comments'],
       ['PUT', 'tasks'],

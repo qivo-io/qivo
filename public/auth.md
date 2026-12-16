@@ -235,6 +235,11 @@ is blocked from signing in. The owner and personal agents share one seat,
 its allowances and a combined limit of 300 REST and MCP requests per minute.
 All their calls count under the same metering rules.
 
+A personal agent with write access can change only its own picture. Use
+`get_me` and `set_my_picture` over MCP with the agent's OAuth connection
+or key. For REST, use the agent's key with `GET /v1/me` and
+`PUT /v1/me/picture`. See [Personal agents](https://qivo.io/skill.md#personal-agents).
+
 An OAuth connection keeps its identity and organization across renewals.
 Qivo skips organizations being deleted. It shows the person's active
 home organization during approval, or the first active guest organization

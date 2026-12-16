@@ -110,8 +110,8 @@ async function encodeCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, type: F
     already-WebP still gets scaled down. */
 export const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
 
-export const AVATAR_EDGE = 256
-export const AVATAR_BYTES = 256 * 1024
+export const AVATAR_EDGE = LIMITS.agentPictureEdge.max
+export const AVATAR_BYTES = LIMITS.agentPictureSize.max * 1024
 
 function opaque(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,

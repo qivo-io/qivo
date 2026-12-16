@@ -466,6 +466,7 @@ describe('body shape and leg selection', () => {
     const catalogue = JSON.parse(dataJson) as { result: { tools: { name: string }[] } }
     expect(catalogue.result.tools.map((tool) => tool.name)).toEqual([
       'get_me',
+      'set_my_picture',
       'list_teams',
       'list_team_members',
       'list_projects',
@@ -541,6 +542,7 @@ describe('body shape and leg selection', () => {
       ).result
       const titles = tools.map((tool) => tool.title)
       expect(titles).toContain('Who am I')
+      expect(titles).toContain('Set my picture')
       expect(tools.map((tool) => tool.annotations.title)).toEqual(titles)
     }
   })

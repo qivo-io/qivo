@@ -50,7 +50,13 @@ import type { Doc, Id } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { internalMutation, internalQuery } from './_generated/server'
 import { canSeeProject, hasProjectLevel } from './lib/access'
-import { AGENT_PORTRAIT_COUNT } from './lib/avatarColors'
+import {
+  type AgentPicture,
+  agentPictureJson,
+  currentAgentPicture,
+  isAgentPortrait,
+  vAgentPicture,
+} from './lib/agentPicture'
 import { assertOrgWritable } from './lib/billingAccess'
 import { seesProject } from './lib/core'
 import { byId } from './lib/db'
@@ -332,34 +338,55 @@ async function checkAvatarFile(ctx: QueryCtx, id: Id<'_storage'>) {
   }
   if (meta.size > AVATAR_MAX_BYTES) throw rule(LIMITS.avatarSize.refusal)
   if (await storageIdInUse(ctx, id)) throw badRequest('this file is already in use')
+  return meta
 }
 
-const vAgentPicture = v.union(v.id('_storage'), v.number(), v.null())
+export async function changeAgentPicture(
+  ctx: MutationCtx,
+  agent: Doc<'profiles'>,
+  picture: AgentPicture,
+  expected: AgentPicture | { version: string },
+): Promise<AgentPicture> {
+  for (const value of [picture, expected]) {
+    if (typeof value === 'number' && !isAgentPortrait(value))
+      throw rule('choose a picture from the available portraits')
+  }
+  const current = currentAgentPicture(agent)
+  if (picture === current) return current
+  const byVersion = typeof expected === 'object' && expected !== null
+  if (!byVersion && expected !== current)
+    throw conflict(
+      'This agent’s picture changed. Reload the page and try again.',
+      'agent_picture_changed',
+    )
+  if (typeof picture === 'string') {
+    const file = await checkAvatarFile(ctx, picture)
+    if (byVersion && typeof current === 'string') {
+      const previous = await ctx.db.system.get(current)
+      if (previous?.sha256 === file.sha256 && previous.contentType === file.contentType) {
+        await eraseFile(ctx, picture)
+        return current
+      }
+    }
+  }
+  if (byVersion && expected.version !== (await agentPictureJson(agent.id, current)).version)
+    throw conflict(
+      'This agent’s picture changed. Read the current picture and try again with its version.',
+      'agent_picture_changed',
+    )
+  await ctx.db.patch(agent._id, {
+    avatar_storage_id: typeof picture === 'string' ? picture : undefined,
+    agent_portrait: typeof picture === 'number' ? picture : undefined,
+  })
+  await releaseFile(ctx, agent.avatar_storage_id)
+  return picture
+}
 
 export const setAgentPicture = orgMutation({
   args: { agent_id: v.string(), picture: vAgentPicture, expected: vAgentPicture },
   handler: async (ctx, { agent_id, picture, expected }) => {
     const agent = await agentPictureTarget(ctx, ctx.me, agent_id)
-    for (const value of [picture, expected]) {
-      if (
-        typeof value === 'number' &&
-        (!Number.isInteger(value) || value < 1 || value > AGENT_PORTRAIT_COUNT)
-      )
-        throw rule('choose a picture from the available portraits')
-    }
-    const current = agent.avatar_storage_id ?? agent.agent_portrait ?? null
-    if (picture === current) return null
-    if (expected !== current)
-      throw conflict(
-        'This agent’s picture changed. Reload the page and try again.',
-        'agent_picture_changed',
-      )
-    if (typeof picture === 'string') await checkAvatarFile(ctx, picture)
-    await ctx.db.patch(agent._id, {
-      avatar_storage_id: typeof picture === 'string' ? picture : undefined,
-      agent_portrait: typeof picture === 'number' ? picture : undefined,
-    })
-    await releaseFile(ctx, agent.avatar_storage_id)
+    await changeAgentPicture(ctx, agent, picture, expected)
     return null
   },
 })

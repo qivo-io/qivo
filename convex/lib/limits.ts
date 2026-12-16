@@ -438,6 +438,22 @@ export const LIMITS = {
     refusal: 'a profile picture must be at most 2 MiB. Choose a smaller image.',
     on: ['app'],
   },
+  agentPictureSize: {
+    label: 'Personal agent picture via REST or MCP',
+    group: 'files',
+    max: 256,
+    unit: 'KiB before base64 encoding',
+    refusal: 'a personal agent picture must be at most 256 KiB. Choose a smaller image.',
+    on: MACHINE,
+  },
+  agentPictureEdge: {
+    label: 'Personal agent picture dimensions via REST or MCP',
+    group: 'files',
+    max: 256,
+    unit: 'pixels per side',
+    refusal: 'a personal agent picture must be at most 256 pixels per side. Resize the image.',
+    on: MACHINE,
+  },
   backgroundSize: {
     label: 'Background image size',
     group: 'files',

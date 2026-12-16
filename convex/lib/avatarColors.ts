@@ -20,7 +20,30 @@ export const AVATAR_COLORS = [
   '#0E7490',
 ] as const
 
-export const AGENT_PORTRAIT_COUNT = 20
+export const portraitNames = [
+  'Gizmo',
+  'Blossom',
+  'Orbit',
+  'Chomp',
+  'Disco',
+  'Dial',
+  'Ollie',
+  'Ace',
+  'Dive',
+  'Sundae',
+  'Pixel',
+  'Pinch',
+  'Nimbus',
+  'Buzz',
+  'Snap',
+  'Fin',
+  'Punk',
+  'Fennec',
+  'Frost',
+  'Baron',
+] as const
+
+export const AGENT_PORTRAIT_COUNT = portraitNames.length
 
 /** The gray a read sends in place of a stored color that breaks the rule. */
 const FALLBACK_AVATAR_COLOR = '#8A8F98'

@@ -31,12 +31,18 @@ export function validateManualImageFile(mime: string | undefined, size: number) 
  * replace complete decoding or human content/license review. */
 export function manualImageDimensions(bytes: Uint8Array, mime: string) {
   validateManualImageFile(mime, bytes.byteLength)
+  return stillImageDimensions(bytes, mime, validatePanoramaDimensions)
+}
+
+type CheckDimensions = (width: number, height: number) => void
+
+export function stillImageDimensions(bytes: Uint8Array, mime: string, check: CheckDimensions) {
   if (mime === 'image/jpeg') {
     // another format under a JPEG name or type, which jpegDimensions words
     // for a downloaded file
     if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8)
       throw new Error('The file is not a valid JPEG image.')
-    return jpegDimensions(bytes)
+    return jpegFrameDimensions(bytes, check)
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const signature = (offset: number, value: string) =>
@@ -67,7 +73,7 @@ export function manualImageDimensions(bytes: Uint8Array, mime: string) {
       offset += size + 12
     }
     if (!ended) throw new Error('The PNG image is truncated.')
-  } else {
+  } else if (mime === 'image/webp') {
     if (
       bytes.length < 20 ||
       !signature(0, 'RIFF') ||
@@ -93,7 +99,7 @@ export function manualImageDimensions(bytes: Uint8Array, mime: string) {
         if (bytes[data] & 2)
           throw new Error('Choose a still image. Animated WebP is not supported.')
         dimensions = { width: 1 + read24(data + 4), height: 1 + read24(data + 7) }
-        validatePanoramaDimensions(dimensions.width, dimensions.height)
+        check(dimensions.width, dimensions.height)
       } else if (signature(offset, 'VP8 ')) {
         if (
           bitstream ||
@@ -106,7 +112,7 @@ export function manualImageDimensions(bytes: Uint8Array, mime: string) {
           width: view.getUint16(data + 6, true) & 0x3fff,
           height: view.getUint16(data + 8, true) & 0x3fff,
         }
-        validatePanoramaDimensions(frame.width, frame.height)
+        check(frame.width, frame.height)
         if (dimensions && (dimensions.width !== frame.width || dimensions.height !== frame.height))
           throw new Error('The WebP image dimensions do not match its frame.')
         dimensions = frame
@@ -116,7 +122,7 @@ export function manualImageDimensions(bytes: Uint8Array, mime: string) {
           throw new Error('The WebP image has an invalid lossless frame.')
         const bits = view.getUint32(data + 1, true)
         const frame = { width: 1 + (bits & 0x3fff), height: 1 + ((bits >>> 14) & 0x3fff) }
-        validatePanoramaDimensions(frame.width, frame.height)
+        check(frame.width, frame.height)
         if (dimensions && (dimensions.width !== frame.width || dimensions.height !== frame.height))
           throw new Error('The WebP image dimensions do not match its frame.')
         dimensions = frame
@@ -127,7 +133,7 @@ export function manualImageDimensions(bytes: Uint8Array, mime: string) {
     if (!bitstream || offset !== bytes.length) throw new Error('The WebP image has no valid frame.')
   }
   if (!dimensions) throw new Error('The image has no supported frame.')
-  validatePanoramaDimensions(dimensions.width, dimensions.height)
+  check(dimensions.width, dimensions.height)
   return dimensions
 }
 
@@ -157,6 +163,10 @@ export function validatePanoramaDimensions(width: number, height: number) {
  * header, URL or thumbnail's nominal metadata. SVG/HTML/animated formats do
  * not enter the library. A browser decodes the stored JPEG during review. */
 export function jpegDimensions(bytes: Uint8Array): { width: number; height: number } {
+  return jpegFrameDimensions(bytes, validatePanoramaDimensions)
+}
+
+function jpegFrameDimensions(bytes: Uint8Array, check: CheckDimensions) {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
     throw new Error('the downloaded file is not a JPEG image')
   }
@@ -173,7 +183,7 @@ export function jpegDimensions(bytes: Uint8Array): { width: number; height: numb
       if (length < 8) throw new Error('invalid JPEG frame')
       const height = bytes[offset + 3] * 256 + bytes[offset + 4]
       const width = bytes[offset + 5] * 256 + bytes[offset + 6]
-      validatePanoramaDimensions(width, height)
+      check(width, height)
       return { width, height }
     }
     offset += length

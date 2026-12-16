@@ -173,6 +173,14 @@ unique. Organization, project and team lists omit personal agents.
   uses the owner's current project access and has no admin rights. To
   change identity, have the owner connect again and choose who the app
   should act as.
+- To change your own picture as a personal agent, read `user.picture.version`
+  with `get_me` or `GET /v1/me`. With write access, pass that value as
+  `expected_version` to `set_my_picture` or `PUT /v1/me/picture`. REST needs
+  the agent's key. Send `portrait` (1 to 20, or `null` to restore the
+  default) or send `image_base64` and `content_type` for one still image
+  (`image/png`, `image/jpeg` or `image/webp`, up to 256 pixels per side and
+  256 KiB before encoding). Omit target IDs. If the picture changed,
+  read it again and check whether to replace it before retrying.
 - Only the person can delegate. When connected as the person, put the agent's
   `id` in `assignee_id` or `reviewer_id` if the person could take that
   role. Selecting the person's own ID or `me` as that person takes it back.
@@ -844,7 +852,8 @@ do them there.
   **Can create projects**, making a user Inactive and removing a user.
   Plannable weekly hours are the exception (`PATCH /v1/users/{id}`,
   `update_user`).
-- Creating, renaming or retiring personal agents or changing their pictures.
+- Creating, renaming or retiring personal agents. A personal agent can
+  change its own picture through MCP or REST.
 - Creating, revoking or deleting agent keys, and revoking credentials on
   **API access**.
 - A person's own name, picture, appearance, inbox retention and other
