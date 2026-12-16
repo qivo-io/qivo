@@ -1,8 +1,6 @@
-/* The login's connected apps for Settings › Your preferences › MCP access,
- * read a batch at a time (model/connectedApps.ts). It lives apart from
- * oauthConnections.ts, which loads Better Auth for the consent screen, so
- * the list's first call on a fresh isolate loads no Better Auth package
- * (convex/tests/authTriggers.test.ts). */
+/* Keep this list separate from oauthConnections.ts, which loads Better
+ * Auth for the consent screen. The first call to list connected apps on
+ * a fresh isolate must load no Better Auth package (tests/authTriggers.test.ts). */
 
 import { v } from 'convex/values'
 import { authedQuery } from './lib/functions'

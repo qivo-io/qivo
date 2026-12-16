@@ -1282,7 +1282,7 @@ describe('the Settings shell', () => {
     expect(reset).not.toHaveBeenCalled()
     server.force = { unavailable: true }
     await rerun()
-    expect(reset).toHaveBeenCalledWith('account')
+    expect(reset).toHaveBeenCalledWith('preferences')
   })
 
   it('moves on from a team whose answer does not let the caller manage it', async () => {
@@ -1291,7 +1291,7 @@ describe('the Settings shell', () => {
       snap.teamMembers.push({ team_id: 'bench', profile_id: snap.profiles[0].id, is_leader: true })
     })
     const reset = await openSettings('team:crew')
-    expect(reset).toHaveBeenCalledWith('account')
+    expect(reset).toHaveBeenCalledWith('preferences')
   })
 })
 

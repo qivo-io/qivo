@@ -658,7 +658,7 @@ tokens continue to act as the person.
   includes `offline_access`, automatic renewal, also when the client's request
   leaves it out. Opaque access tokens (`qvo_…`) and rotating refresh tokens
   (`qvr_…`) go directly to the client. The connection appears under
-  **Settings → Your preferences → MCP access → Connected apps**, and for
+  **Settings → Account → MCP access → Connected apps**, and for
   organization admins under **API access**, once the client has finished
   connecting by exchanging its authorization code for tokens. A connection
   request that the client never finishes, approved or not, appears in
@@ -668,8 +668,8 @@ tokens continue to act as the person.
   which identity each app uses. Deleting one connection leaves the agent
   and its other connections intact. Previously revoked connections can
   also be deleted.
-- **A person's token.** Each person mints their own under **Settings → Your
-  preferences → MCP access → Personal access tokens**; the secret (`qvt_…`, shown once,
+- **A person's token.** Each person mints their own under **Settings →
+  Account → MCP access → Personal access tokens**. The secret (`qvt_…`, shown once,
   stored as SHA-256 + display prefix, migration 0030) maps to that account,
   and the client then acts as them. Personal tokens remain a secondary option
   below the OAuth setup and its copyable MCP server address. Each token
@@ -689,8 +689,8 @@ tokens continue to act as the person.
 Each active Standard user or Org admin can have up to three active personal
 agents per organization. Only the owner can connect one. OAuth needs no
 agent key and doesn't count toward the limit of 50 active keys per agent.
-For manual setup the owner can issue keys under **Settings → Your
-preferences → MCP access → Personal agents**.
+For manual setup the owner can issue keys under **Settings → Account →
+MCP access → Personal agents**.
 
 With OAuth or a key, a
 [personal agent](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)

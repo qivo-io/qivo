@@ -795,7 +795,7 @@ describe('pages without their saved values', () => {
   it('say they are loading until the store has loaded', async () => {
     await render(() => (
       <>
-        <pages.account.AccountPage narrow section="profile" setPage={vi.fn()} />
+        <pages.account.AccountPage page="account" narrow section="profile" setPage={vi.fn()} />
         <pages.general.OrgGeneralPage setPage={vi.fn()} />
       </>
     ))
@@ -811,7 +811,7 @@ describe('pages without their saved values', () => {
     snap.myProfileIds = ['gone']
     await open(() => (
       <>
-        <pages.account.AccountPage narrow section="profile" setPage={vi.fn()} />
+        <pages.account.AccountPage page="account" narrow section="profile" setPage={vi.fn()} />
         <pages.general.OrgGeneralPage setPage={vi.fn()} />
       </>
     ))
@@ -832,7 +832,7 @@ describe('pages without their saved values', () => {
 describe('the account and organization pages while the root part is not current', () => {
   const both = () => (
     <>
-      <pages.account.AccountPage narrow section="profile" setPage={vi.fn()} />
+      <pages.account.AccountPage page="account" narrow section="profile" setPage={vi.fn()} />
       <pages.general.OrgGeneralPage setPage={vi.fn()} />
     </>
   )

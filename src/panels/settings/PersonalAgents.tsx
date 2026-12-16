@@ -13,6 +13,7 @@ import { useFocusWhenGone } from '../../lib/focusWhenGone'
 import { useViewVisibility } from '../../lib/viewVisibility'
 import { P } from '../../store/planner'
 import { MField, ModalShell } from '../Modals'
+import { useMcpDialog } from './useMcpDialog'
 
 type List = Awaited<ReturnType<typeof P.personalAgents>>
 type Agent = List['agents'][number] & { label: string }
@@ -26,6 +27,7 @@ export function PersonalAgents({ onIdentityChange }: { onIdentityChange: () => v
   const [access, setAccess] = useState<'loading' | 'writable' | 'readOnly' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
   const [action, setAction] = useState<Action>()
+  useMcpDialog(!!action)
   const group = useRef<HTMLDivElement>(null)
   const request = useRef(0)
   const { visible } = useViewVisibility()

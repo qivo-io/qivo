@@ -6,7 +6,7 @@ export const hidesBacklog = (preferences: { roadmap_hide_backlog?: boolean } | n
   preferences?.roadmap_hide_backlog !== false
 
 export const BACKLOG_HIDDEN =
-  'Backlog tasks are hidden. To show them, turn off Hide Backlog in Roadmap in Settings → Your preferences → Appearance.'
+  'Backlog tasks are hidden. To show them, turn off Hide Backlog in Roadmap in Settings → Preferences → Appearance.'
 
 /** Whether task `it`, one without subtasks, has nothing to plan on the
     Roadmap, as it is Done without both dates, which the Roadmap's status
@@ -56,4 +56,4 @@ export function withoutDone<T>(
 }
 
 export const TURN_OFF_HIDE_DONE =
-  'turn off Hide Done in Roadmap in Settings → Your preferences → Appearance'
+  'turn off Hide Done in Roadmap in Settings → Preferences → Appearance'

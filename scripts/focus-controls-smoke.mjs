@@ -362,16 +362,16 @@ try {
 
   await route('inbox', '[data-inbox]')
   await sweep(page.locator('body'), 'Inbox filters, notification actions and sidebar')
-  await route('settings/account', '[data-appearance-settings]')
+  await route('settings/preferences', '[data-appearance-settings]')
   await page.locator('[data-appearance-mode="dark"]').scrollIntoViewIfNeeded()
-  await sweep(page.locator('body'), 'Account preferences and appearance radios')
+  await sweep(page.locator('body'), 'Preferences and appearance radios')
   const retention = page.locator('[data-message-retention]')
   await retention.scrollIntoViewIfNeeded()
   await retention.focus()
   await activeField(retention, 'Focused native retention select')
   await page.keyboard.press('Shift')
   await activeField(retention, 'Native select after screenshot modifier')
-  await sweep(page.locator('body'), 'Account preferences lower controls')
+  await sweep(page.locator('body'), 'Preferences lower controls')
   const hideDone = page.locator('[data-appearance-hide-done]')
   await hideDone.scrollIntoViewIfNeeded()
   await sweep(hideDone, 'Hide Done in Roadmap switch')
@@ -380,7 +380,7 @@ try {
   await sweep(page.locator('body'), 'Organization settings selectors')
 
   // The other settings pages, each within its own content, as the sweeps of
-  // Your preferences covered the settings navigation. Each waits for what
+  // Preferences covered the settings navigation. Each waits for what
   // its read shows, in a window tall enough to show all of it.
   await page.setViewportSize({ width: 1500, height: 3000 })
   const sensor = await navProject(page, 'Luma Sensor')
@@ -395,6 +395,7 @@ try {
   await route(`settings/project/${electronics.num}`, '[data-project-access-user]')
   await sweepSettings('Sub-project settings')
   for (const [path, ready, label] of [
+    ['account', '[data-account-name]', 'Account'],
     ['org-users', '[data-users-state]:not([aria-busy]) [data-user-row]', 'Organization users'],
     ['org-teams', '[data-team-row]', 'Organization teams'],
     ['org-labels', '[data-label-row]', 'Organization labels'],

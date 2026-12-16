@@ -1,5 +1,6 @@
 import { unsentList } from './discardQuestion'
 import type { UnsentScope } from './leaveGuard'
+import { personalSettingsPage } from './personalSettings'
 import type { UiState } from './router'
 
 /* Which windows a move in the app closes. The task window (floating, or the
@@ -11,11 +12,17 @@ import type { UiState } from './router'
 const taskWindowAt = (p: UiState) =>
   p.settingsPage ? null : p.inboxOpen ? `inbox:${p.openIssue ?? ''}` : (p.openIssue ?? null)
 
-export const isPreferencesPage = (page: string) => page === 'account' || page.startsWith('account-')
-
-export function settingsPageKey(page: string, narrow: boolean, keepProfile = false) {
-  if (page !== 'menu' && !isPreferencesPage(page)) return page
-  return !narrow || keepProfile ? 'account-profile' : page
+export function settingsPageKey(
+  page: string,
+  narrow: boolean,
+  active?: { draft: boolean; mcpDialog: boolean },
+) {
+  const parent = page === 'menu' ? 'preferences' : personalSettingsPage(page)
+  if (!narrow) return parent ?? page
+  if (parent === 'account' && active?.mcpDialog) return 'account-mcp'
+  if (parent === 'account' && active?.draft) return 'account-profile'
+  if (parent === 'preferences' && active?.draft) return 'account-appearance'
+  return page
 }
 
 /** The page a place shows under any task window. Each Team sync step shows

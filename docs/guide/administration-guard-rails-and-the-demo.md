@@ -172,7 +172,7 @@ its task event subscriptions. The person sees a token or connected app
 revoked this way as revoked by an admin and can create a new token or connect
 the app again. Admins create replacement keys for organization agents in
 **Users**. Only a personal agent's owner can create a replacement key, in
-**MCP access → Personal agents**. A revocation is kept in
+**Settings → Account → MCP access → Personal agents**. A revocation is kept in
 the organization's change history, which organization admins read in the
 [organization export](./organization-and-team-settings.md#export-data). The demo does not offer API
 access.
@@ -197,8 +197,7 @@ A project's settings page opens by the project's number, such as
 `qivo.io/app/acme/settings/project/7`, and an address opened that way keeps
 the number through a reload, Back and Forward. It opens for anyone who sees
 the project or manages it, so an organization admin's bookmark of a project
-they only manage opens its page; a number you cannot open shows **Your
-preferences**.
+they only manage opens its page. A number you cannot open shows **Preferences**.
 
 Project settings includes the name, description, lead, access, delay tracking
 and review time. The **Lead** field lists the people who may lead the

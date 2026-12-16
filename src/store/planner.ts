@@ -15398,7 +15398,7 @@ const PLANNER = {
   /* Account appearance stays separate from the navigation prefs blob and the
      planner snapshot. The app provider (AppearanceProvider.tsx) is its one
      caller. It applies it across every planner view and hands it to
-     Settings › Appearance, which reads no copy of its own. It watches on
+     Preferences › Appearance, which reads no copy of its own. It watches on
      the live transport (lib/liveView.ts watchLive), outside the visibility
      gate, since the theme and background paint also a page shown again,
      with `seen` for the connection each answer came on and `sharing` for
@@ -15768,7 +15768,7 @@ const PLANNER = {
   revokePersonalAgentKey: (agent_id: string, id: string) =>
     sendAwaited(api.personalAgents.revokeKey, { org_id: HOME_ORG, agent_id, id }, 'none'),
 
-  /* ---- personal MCP tokens (Settings → Your preferences) ----
+  /* ---- personal MCP tokens (Settings → Account → MCP access) ----
      Read a batch at a time on demand, as the connected apps are. The owner
      manages their own tokens here (authedMutations, no org_id) and nothing
      narrates; an organization admin can also list and revoke them on API

@@ -148,7 +148,7 @@ function storedFlat() {
  * kept mounted through loading, view, scope and settings changes. The weekly
  * image follows UTC week boundaries without reloading the planner.
  *
- * It also serves Settings › Appearance's preview of the selected background
+ * It also serves the selected background preview in Preferences › Appearance
  * (lib/appearanceContext.ts usePreview), read only while Settings asks: the
  * shared cache's copy of the derivative once its bytes decode, else the
  * derivative fetched into it with a signal that detaches Settings alone
@@ -161,7 +161,7 @@ function storedFlat() {
  * The account's appearance (appearance.get) is read here alone, on the
  * live transport and outside the visibility gate, since the theme and
  * background the app paints must be right the moment a page shows. The
- * provider hands it to Settings › Appearance with its state, whether it
+ * provider hands it to Preferences › Appearance with its state, whether it
  * is current (it arrived on the socket's newest connection and the socket
  * is up) and a Try again that has the server run it afresh, so the page
  * holds no read of its own. */

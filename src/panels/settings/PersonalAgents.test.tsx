@@ -76,7 +76,7 @@ async function openSettings() {
   await act(async () => {
     root.render(
       <TooltipProvider>
-        <AccountPage narrow section="mcp" setPage={vi.fn()} />
+        <AccountPage page="account" narrow section="mcp" setPage={vi.fn()} />
       </TooltipProvider>,
     )
   })

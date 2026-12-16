@@ -1,10 +1,8 @@
-/* The login's connected apps on Settings › Your preferences › MCP access
- * (connectedApps.list), a batch of LIST_BATCH at a time, newest approval
- * first, with a search over the whole list. A connection belongs to the
- * login that approved it, not to a seat, so the list reads one range of
- * oauth_connections by_auth_user_approved, also for a login without a
- * seat, and names a connection's seat and organization, or "Removed
- * member" and "Removed organization" once they are gone.
+/* A connection belongs to the login that approved it, so even a login
+ * without a seat can list its connections. The list reads one range of
+ * oauth_connections by_auth_user_approved and names a connection's
+ * seat and organization, or "Removed member" and "Removed organization"
+ * once they are gone.
  *
  * The list reads through the shared name-ordered reader
  * (lib/namedPages.ts) in descending order, keyed by approved_at with the

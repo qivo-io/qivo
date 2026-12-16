@@ -1,5 +1,4 @@
-/* Personal access tokens on Settings → Your preferences → MCP access. The
-   list shows each token's access, expiry and last use, newest first, 25 a
+/* The list shows each token's access, expiry and last use, newest first, 25 a
    batch from the server (tokens.personalTokens) with Load more, read once
    a batch through the shared paged list's `once` source (lib/pagedList.ts)
    and never subscribed, since every call made with a token stamps its last
@@ -41,6 +40,7 @@ import {
 import { useConfirmArm } from '../../lib/useConfirmArm'
 import { type McpTokenChoice, P, type PersonalTokenBatch } from '../../store/planner'
 import { MField, ModalShell } from '../Modals'
+import { useMcpDialog } from './useMcpDialog'
 
 /** One token as the list shows it (tokens.personalTokens). */
 type Token = PersonalTokenBatch['rows'][number]
@@ -104,6 +104,7 @@ export function PersonalTokens({ mcpUrl }: { mcpUrl: string }) {
   }, [showSearch])
   const confirm = useConfirmArm<string>()
   const [creating, setCreating] = useState(false)
+  useMcpDialog(creating)
   // Labels such as "Today" follow the calendar day without a reload.
   const [now, setNow] = useState(() => new Date())
   useEffect(() => watchLocalDay(setNow), [])

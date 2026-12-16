@@ -8,6 +8,7 @@ import { TooltipProvider } from './components/ui/tooltip'
 import { pastCloseTicks } from './lib/discardQuestion.setup'
 import { MOBILE_QUERY } from './lib/useMobile'
 import { type BoardArgs, boardStandIn } from './store/boardStandIn.setup'
+import { credentialListsStandIn, isCredentialListRead } from './store/credentialListsStandIn.setup'
 import { answerOverview } from './store/overviewStandIn.setup'
 import { plannerFixture, type Snapshot } from './store/plannerFixture.setup'
 import {
@@ -251,6 +252,13 @@ async function boot(address: string, phone: boolean, second = false) {
   unheld = []
   network.query.mockImplementation(async (ref, args) => {
     const name = getFunctionName(ref)
+    if (isCredentialListRead(name))
+      return credentialListsStandIn(name, args, {
+        login: 'test-account',
+        seats: [snap.profiles[0].id],
+        tokens: [],
+        connections: [],
+      })
     // a project address by number resolves through projectNav.resolve
     if (name === 'projectNav:resolve') return queryProjectNav(snap, 'projectNav:resolve', args)
     if (name !== 'search:page') return null
@@ -273,6 +281,7 @@ async function boot(address: string, phone: boolean, second = false) {
   })
   network.mutation.mockImplementation((ref, args) => {
     const name = getFunctionName(ref)
+    if (name === 'tokens:createMcpToken') return Promise.resolve({ id: args.id })
     if (name.startsWith('comments:')) return new Promise(() => {})
     if (name !== 'issues:create') return Promise.resolve(null)
     // the server stores a create and delivers it before it answers with the
@@ -443,51 +452,216 @@ describe('a task someone else removes while the Inbox shows it', { timeout: 30_0
   })
 })
 
+it('replaces an unavailable desktop page so Back returns to Account', async () => {
+  await boot('/app/~/settings/account', false)
+  await waitFor(() => document.querySelector('[data-account-name]'), 'Account')
+  await act(async () => {
+    history.pushState(null, '', '/app/~/settings/desktop')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await waitFor(() => document.querySelector('[data-appearance-settings]'), 'Preferences')
+  await act(async () => history.back())
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/account'))
+  expect(document.querySelector('[data-account-name]')).not.toBeNull()
+})
+
+it.each(['preferences', 'menu'])(
+  'keeps focus on %s when narrowing removes a focused field',
+  async (page) => {
+    const live = await boot(`/app/~/settings/${page}`, false)
+    const retention = await waitFor(
+      () => document.querySelector<HTMLSelectElement>('[data-message-retention]'),
+      'Remove read messages',
+    )
+    retention.focus()
+    expect(document.activeElement).toBe(retention)
+    await live.resize(true)
+    expect(
+      document.activeElement?.closest('[data-settings-page]')?.getAttribute('data-settings-page'),
+    ).toBe(page)
+  },
+)
+
+it('keeps the phone Back step during a connection deletion and dismisses the question after a failure', async () => {
+  await boot('/app/~/settings/account', true)
+  const mcp = await waitFor(
+    () => document.querySelector<HTMLElement>('[data-settings-account-section="mcp"]'),
+    'MCP access',
+  )
+  network.query.mockImplementation(async (ref) =>
+    getFunctionName(ref) === 'connectedApps:list'
+      ? {
+          rows: [
+            {
+              id: 'planner',
+              clientName: 'Planner',
+              profileName: 'Nora Berg',
+              orgName: 'Northstar Labs',
+              scopes: ['qivo:read'],
+              createdAt: AT,
+            },
+          ],
+          next: null,
+          stopped: false,
+        }
+      : null,
+  )
+  await act(async () => mcp.click())
+  await press('Delete')
+  let refuseDelete = () => {}
+  network.mutation.mockImplementation((ref) =>
+    getFunctionName(ref) === 'oauthConnections:revoke'
+      ? new Promise((_, reject) => {
+          refuseDelete = () => reject(new Error('Offline'))
+        })
+      : Promise.resolve(null),
+  )
+  await press('Delete connection')
+  await act(async () => history.back())
+  await settle()
+  expect(location.pathname).toBe('/app/~/settings/account-mcp')
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Deleting…')
+  await act(async () => refuseDelete())
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Try again.')
+  await act(async () => history.back())
+  await settle()
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+  expect(location.pathname).toBe('/app/~/settings/account-mcp')
+  await act(async () => history.back())
+  await waitFor(() => document.querySelector('[data-settings-account-section="mcp"]'), 'Account')
+  expect(location.pathname).toBe('/app/~/settings/account')
+})
+
+it('keeps the one-time token visible when widening MCP access and narrowing again', async () => {
+  const live = await boot('/app/~/settings/account-mcp', true)
+  await press('New token')
+  const name = await waitFor(
+    () => document.querySelector<HTMLInputElement>('[data-new-mcp-token] input[aria-label="Name"]'),
+    'Name',
+  )
+  await type(name, 'Weekly planning')
+  await press('Create token')
+  const result = () => document.querySelector('[data-new-mcp-token="created"]')
+  await waitFor(result, 'Token created')
+  await live.resize(false)
+  expect(result()?.textContent).toContain('Weekly planning')
+  await live.resize(true)
+  expect(document.querySelector('[data-new-mcp-token="created"] [data-fresh-token]')).not.toBeNull()
+  await press('Done')
+  expect(result()).toBeNull()
+  expect(document.querySelector('[data-settings-account-detail="mcp"]')).not.toBeNull()
+})
+
+it('keeps both the New token dialog and a profile draft when narrowing Account', async () => {
+  const live = await boot('/app/~/settings/account', false)
+  const profile = () => document.querySelector<HTMLInputElement>('[data-account-name]')
+  await type(await waitFor(profile, 'Your name'), 'Planner Prime')
+  await press('New token')
+  const name = () =>
+    document.querySelector<HTMLInputElement>('[data-new-mcp-token] input[aria-label="Name"]')
+  await type(await waitFor(name, 'Name'), 'Weekly planning')
+  await live.resize(true)
+  expect(name()?.value).toBe('Weekly planning')
+  await press('Cancel')
+  expect(document.querySelector('[data-settings-account-detail="profile"]')).not.toBeNull()
+  expect(profile()?.value).toBe('Planner Prime')
+  await press('Back to Account')
+  await press('Discard')
+  expect(document.querySelector('[data-settings-account-section="profile"]')).not.toBeNull()
+})
+
 it('returns from All projects to the phone Settings menu after desktop Back and Forward', async () => {
   const live = await boot('/app/~/settings/menu', true)
   await press('All projects')
   await live.resize(false)
   await act(async () => history.back())
-  await waitFor(() => document.querySelector('[data-account-name]'), 'desktop preferences')
+  await waitFor(() => document.querySelector('[data-appearance-settings]'), 'Preferences')
   await act(async () => history.forward())
   await waitFor(() => document.querySelector('[data-settings-page="projects"]'), 'All projects')
   await live.resize(true)
   await press('Back to settings')
   await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
-  expect(document.querySelector('[data-settings-item="account"]')).not.toBeNull()
+  const menu = document.querySelector('[aria-label="Settings navigation"]')
+  expect(menu?.textContent).toContain('My settings')
+  expect(menu?.querySelector('[data-settings-item="desktop"]')).toBeNull()
 })
 
-it('keeps the name draft when desktop Back reaches the Settings menu and the window narrows', async () => {
+it.each([
+  {
+    page: 'preferences',
+    title: 'Preferences',
+    sections: ['appearance', 'notifications', 'inbox'],
+    links: ['Terms of service', 'Privacy notice'],
+  },
+  { page: 'account', title: 'Account', sections: ['profile', 'mcp'], links: [] },
+])('keeps each phone section under $title through resizing and Back', async (settings) => {
+  const { page, title, sections, links } = settings
   const live = await boot('/app/~/settings/menu', true)
-  await press('Your preferences')
+  const menu = await waitFor(
+    () => document.querySelector('[data-settings-page="menu"]'),
+    'Settings',
+  )
+  const item = menu.querySelector<HTMLButtonElement>(`[data-settings-item="${page}"]`)
+  expect(item?.textContent).toBe(title)
+  await act(async () => item?.click())
+  const legalLinks = () =>
+    [...document.querySelectorAll('[data-legal-links] a')].map((link) => link.textContent)
+  const rows = () => [
+    ...document.querySelectorAll<HTMLButtonElement>('[data-settings-account-section]'),
+  ]
+  expect(rows().map((row) => row.dataset.settingsAccountSection)).toEqual(sections)
+  expect(legalLinks()).toEqual(links)
+  for (const section of sections) {
+    const row = rows().find((button) => button.dataset.settingsAccountSection === section)
+    await act(async () => row?.click())
+    const address = `/app/~/settings/account-${section}`
+    expect(location.pathname).toBe(address)
+    await live.resize(false)
+    const active = document.querySelector('[data-settings-item][aria-current="page"]')
+    expect(active?.textContent).toBe(title)
+    expect(document.querySelector('[data-settings-page] h1')?.textContent).toBe(title)
+    expect(legalLinks()).toEqual(links)
+    await live.resize(true)
+    expect(location.pathname).toBe(address)
+    const detail = document.querySelector<HTMLElement>('[data-settings-account-detail]')
+    expect(detail?.dataset.settingsAccountDetail).toBe(section)
+    await press(`Back to ${title}`)
+    await vi.waitFor(() => expect(location.pathname).toBe(`/app/~/settings/${page}`))
+  }
+})
+
+it('asks before desktop Back leaves Account for the Settings menu and keeps the draft on cancel', async () => {
+  const live = await boot('/app/~/settings/menu', true)
+  await press('Account')
   await live.resize(false)
   const name = () => document.querySelector<HTMLInputElement>('[data-account-name]')
   await type(await waitFor(name, 'Your name'), 'Planner Prime')
   await act(async () => history.back())
-  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
+  await press('Keep editing')
+  await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/account'))
   expect(document.querySelector('[data-discard-prompt]')).toBeNull()
   expect(name()?.value).toBe('Planner Prime')
   await live.resize(true)
   expect(name()?.value).toBe('Planner Prime')
-  await press('Back to preferences')
+  await press('Back to Account')
   await press('Discard')
   await waitFor(
     () => document.querySelector('[data-settings-account-section="profile"]'),
-    'the preferences menu',
+    'the Account menu',
   )
   await press('Back to settings')
   await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/menu'))
 })
 
-it('returns from Appearance to preferences after narrowing with an unsaved name', async () => {
+it('returns from MCP access to Account after narrowing with an unsaved name', async () => {
   const live = await boot('/app/~/settings/account', true)
-  const appearance = await waitFor(
-    () => document.querySelector<HTMLElement>('[data-settings-account-section="appearance"]'),
-    'Appearance',
+  const mcp = await waitFor(
+    () => document.querySelector<HTMLElement>('[data-settings-account-section="mcp"]'),
+    'MCP access',
   )
-  await act(async () => appearance.click())
+  await act(async () => mcp.click())
   await act(async () => history.back())
-  await waitFor(() => document.querySelector('[data-settings-account-section]'), 'preferences')
+  await waitFor(() => document.querySelector('[data-settings-account-section]'), 'Account')
   await live.resize(false)
   const field = await waitFor(
     () => document.querySelector<HTMLInputElement>('[data-account-name]'),
@@ -497,11 +671,8 @@ it('returns from Appearance to preferences after narrowing with an unsaved name'
   await live.resize(true)
   await act(async () => history.forward())
   await press('Discard')
-  await waitFor(
-    () => document.querySelector('[data-settings-account-detail="appearance"]'),
-    'Appearance',
-  )
-  await press('Back to preferences')
+  await waitFor(() => document.querySelector('[data-settings-account-detail="mcp"]'), 'MCP access')
+  await press('Back to Account')
   await vi.waitFor(() => expect(location.pathname).toBe('/app/~/settings/account'))
   expect(document.querySelector('[data-settings-account-section="profile"]')).not.toBeNull()
 })
@@ -538,11 +709,11 @@ it('keeps Forward to All projects when resizing opens Profile for an unsaved nam
   await act(async () => history.back())
   await waitFor(
     () => document.querySelector('[data-settings-account-section="profile"]'),
-    'the preferences menu',
+    'the Account menu',
   )
 })
 
-it('keeps an unsaved profile name through Back and Forward within desktop preferences', async () => {
+it('keeps an unsaved profile name through Back and Forward within desktop Account', async () => {
   const live = await boot('/app/~/settings/account', true)
   const profile = await waitFor(
     () => document.querySelector<HTMLElement>('[data-settings-account-section="profile"]'),
@@ -576,18 +747,18 @@ it('keeps an unsaved profile name and asks before leaving after resizing', async
     snap.profiles[0].name = 'Planner Two'
   })
   await live.resize(false)
-  await press('Your preferences')
+  await press('Account')
   await act(pastCloseTicks)
   expect(document.querySelector('[data-discard-prompt]')).toBeNull()
   expect(name()?.value).toBe('Planner Prime')
   expect(document.querySelector('[data-draft-conflict]')?.textContent).toContain('Planner Two')
   await press('Keep mine')
   await live.resize(true)
-  await press('Back to preferences')
+  await press('Back to Account')
   await press('Discard')
   await waitFor(
     () => document.querySelector('[data-settings-account-section="profile"]'),
-    'the preferences menu',
+    'the Account menu',
   )
 })
 

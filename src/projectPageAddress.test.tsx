@@ -17,7 +17,7 @@ import { isProjectSettingsRead, projectSettingsServer } from './store/projectSet
    access split. Its page reads from the server
    (projectSettings.get) and names it by its uuid under its organization,
    so a reload, Back and Forward open it again, and the server's
-   `unavailable` sends the page to Your preferences. A numbered address of
+   `unavailable` sends the page to Preferences. A numbered address of
    it opens a numbered page, which reads projectSettings.get by its
    organization and number and keeps the address it was opened by, and an
    unpinned one reads the number in the home organization only, never as
@@ -83,7 +83,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   document.body.innerHTML = ''
-  history.replaceState(null, '', '/')
+  history.pushState(null, '', '/')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -224,7 +224,7 @@ describe('the address of a project page the workspace does not hold', { timeout:
     expect(location.pathname).toBe('/app/testbed/settings/projects')
   })
 
-  it('names its organization in place once its read answers, and goes to Your preferences once the server says unavailable', async () => {
+  it('names its organization in place once its read answers, and goes to Preferences once the server says unavailable', async () => {
     await boot(`/app/~/settings/project/${AWAY}`)
     const entries = history.length
     await waitFor(() => heading().includes('Away'), 'the page')
@@ -236,7 +236,7 @@ describe('the address of a project page the workspace does not hold', { timeout:
     server.projects = server.projects.filter((p) => p.id !== AWAY)
     await act(async () => rerun())
     await settle()
-    await waitFor(() => location.pathname === '/app/~/settings/account' || null, 'the reset')
+    await waitFor(() => location.pathname === '/app/~/settings/preferences' || null, 'the reset')
   })
 
   it('keeps its uuid address while its Archive or delete window is open, and after it closes', async () => {
@@ -262,7 +262,7 @@ describe('the address of a project page the workspace does not hold', { timeout:
 
   it('never opens a uuid under an organization this login cannot resolve', async () => {
     await boot(`/app/elsewhere/settings/project/${AWAY}`)
-    await waitFor(() => location.pathname === '/app/~/settings/account' || null, 'the reset')
+    await waitFor(() => location.pathname === '/app/~/settings/preferences' || null, 'the reset')
     expect(heading()).not.toContain('Away')
   })
 })
@@ -310,7 +310,7 @@ describe('the numbered address of a project page the workspace does not hold', {
     )
   })
 
-  it('keeps the page while its Archive or delete window holds it after the project leaves, and then goes to Your preferences', async () => {
+  it('keeps the page while its Archive or delete window holds it after the project leaves, and then goes to Preferences', async () => {
     await boot('/app/testbed/settings/project/7')
     await waitFor(() => heading().includes('Away'), 'the page')
     const remove = await waitFor(
@@ -337,17 +337,20 @@ describe('the numbered address of a project page the workspace does not hold', {
     )
     await act(async () => close.click())
     await settle()
-    await waitFor(() => location.pathname === '/app/~/settings/account' || null, 'the reset')
+    await waitFor(() => location.pathname === '/app/~/settings/preferences' || null, 'the reset')
   })
 
-  it('goes to Your preferences for a number no project holds, and reads nothing for one outside the numbers a project can have', async () => {
+  it('goes to Preferences for a number no project holds, and reads nothing for one outside the numbers a project can have', async () => {
     await boot('/app/testbed/settings/project/99')
-    await waitFor(() => location.pathname === '/app/~/settings/account' || null, 'the reset')
+    await waitFor(() => location.pathname === '/app/~/settings/preferences' || null, 'the reset')
     expect(heading()).not.toContain('Away')
     expect(gets.length).toBeGreaterThan(0)
     for (const n of ['0', String(Number.MAX_SAFE_INTEGER + 1)]) {
       await boot(`/app/testbed/settings/project/${n}`)
-      await waitFor(() => location.pathname === '/app/~/settings/account' || null, `the reset ${n}`)
+      await waitFor(
+        () => location.pathname === '/app/~/settings/preferences' || null,
+        `the reset ${n}`,
+      )
       expect(gets, n).toEqual([])
     }
   })
@@ -378,7 +381,7 @@ describe('the numbered address of a project page the workspace does not hold', {
       })
       expect(P.homeOrg).toBe('')
       await knowPartner(P)
-      await waitFor(() => location.pathname === '/app/~/settings/account' || null, 'the reset')
+      await waitFor(() => location.pathname === '/app/~/settings/preferences' || null, 'the reset')
       expect(gets).toEqual([])
       expect(heading()).not.toContain('Partner')
     }

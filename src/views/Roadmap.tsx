@@ -5,7 +5,7 @@
    Which tasks it shows, their headings' Remaining, the arrows and Auto-move's
    inputs come from the server's Roadmap reads (roadmap/useRoadmapView.ts),
    less the Done tasks while the person's Hide Done in Roadmap is on
-   (Settings › Appearance, lib/roadmapVisibility.ts withoutDone), and Team
+   (Preferences › Appearance, lib/roadmapVisibility.ts withoutDone), and Team
    utilization and the
    planning panel read people's loads from the owner-load cache. Its
    milestone flags come from the server's range read for the weeks on

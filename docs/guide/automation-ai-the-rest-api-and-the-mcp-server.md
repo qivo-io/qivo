@@ -48,7 +48,7 @@ listen for [task events](#automatic-task-events).
 
 For **REST or manual MCP setup**, use an agent key.
 
-1. Open **Settings → Your preferences → MCP access → Personal agents**.
+1. Open **Settings → Account → MCP access → Personal agents**.
 2. Find your agent. If you need a new one, choose **Add agent**, enter an
    **Agent name** and choose **Add agent**.
 3. Choose **New key** on that agent, enter a **Key name** and choose
@@ -287,7 +287,7 @@ automatically, even if you leave them unused. Approve only a connection
 you started in the intended assistant. The client supplies its displayed
 app name, and Qivo shows at most its first 80 characters.
 
-In **Settings → Your preferences → MCP access → Connected apps**, check
+In **Settings → Account → MCP access → Connected apps**, check
 who each app acts as. For example, you might see **Connected as Nora Berg
 (you)** or **Connected as Atlas (personal agent)**. The connection keeps
 that identity when it renews. To switch, connect again. Creating an agent

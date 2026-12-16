@@ -686,7 +686,7 @@ describe("the account's appearance the provider reads", () => {
     await settle()
   }
 
-  it('is the one watch, and Settings › Appearance shows it without a read of its own', async () => {
+  it('is the one watch, and Preferences › Appearance shows it without a read of its own', async () => {
     await renderSettings()
     expect(store.watchers.size).toBe(1)
     expect(page()?.getAttribute('data-appearance-state')).toBe('loading')

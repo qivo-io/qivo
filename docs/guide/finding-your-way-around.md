@@ -67,15 +67,25 @@ admins, and for standard users when
 [Who can create projects](./organization-and-team-settings.md#who-can-create-projects)
 allows it.
 
-**Settings** opens **Your preferences** ([Your preferences](./working-together.md#who-a-person-is)). Its navigation also contains
-Organization settings and **Projects**, with **All projects**, **Archived
-projects**, **Archived tasks** ([Archiving](./the-task-window.md#archiving)) and
+In a wide window, **Settings** opens **Preferences**. In a narrow window,
+it opens the Settings menu. In both layouts, look under **My settings**
+for these pages.
+
+- **Preferences** for **Appearance**, **Notifications** and **Inbox**, with
+  links to the [Terms of service](/terms/) and [Privacy notice](/privacy/).
+- **Account** for your [**Profile**](./working-together.md#who-a-person-is)
+  and **MCP access**. In **Profile**, you can change your name, update
+  your picture or sign out.
+- [**Desktop app**](./qivo-in-one-minute.md#desktop-app) for startup, tray
+  and notification settings in supported Windows and Linux desktop builds.
+
+The Settings navigation also contains Organization settings and **Projects**,
+with **All projects**, **Archived projects**,
+**Archived tasks** ([Archiving](./the-task-window.md#archiving)) and
 **Deleted items** ([Deleted items](./how-work-is-organized.md#deleted-items)).
 The navigation ends, for every role, with **Documentation**, which opens this
-documentation in a new browser tab. **Your preferences** ends with links to the
-[Terms of service](/terms/) and the [Privacy notice](/privacy/). In supported Windows and Linux desktop builds, **Desktop app** appears below
-**Your preferences** for startup, tray and notification settings
-([Desktop app](./qivo-in-one-minute.md#desktop-app)).
+documentation in a new browser tab.
+
 Organization settings are **General**, **Billing**, **Users**,
 [**API access**](./administration-guard-rails-and-the-demo.md#api-access),
 **Teams** and **Labels**. They require admin access, except **Teams**, which

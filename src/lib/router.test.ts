@@ -345,6 +345,9 @@ describe('parsePath — scopes and pages', () => {
       inbox: true,
       issue: byNumber(HOME, 9),
     })
+    expect(parsePath('/app/~/settings')).toEqual({ settings: 'preferences' })
+    expect(parseHash('#/settings')).toEqual({ settings: 'preferences' })
+    expect(parsePath('/app/~/settings/preferences')).toEqual({ settings: 'preferences' })
     expect(parsePath('/app/~/settings/account')).toEqual({ settings: 'account' })
     expect(parsePath('/app/~/settings/desktop')).toEqual({ settings: 'desktop' })
     expect(parsePath('/app/home/settings/org-general')).toEqual({ settings: 'org-general' })
@@ -356,7 +359,7 @@ describe('parsePath — scopes and pages', () => {
     })
   })
 
-  it('reads a project page’s uuid without the workspace, a held number through it, and any other segment as the account page', () => {
+  it('reads a project page’s uuid without the workspace, a held number through it, and any other segment as Preferences', () => {
     const far = '7E1C2A4E-0000-4000-8000-0000000000AA'
     // the page's own read decides what a uuid shows, held or not
     expect(parsePath(`/app/home/settings/project/${far}`)).toEqual({
@@ -366,9 +369,11 @@ describe('parsePath — scopes and pages', () => {
       settings: `project:${far.toLowerCase()}`,
     })
     // under a slug this login cannot resolve, nothing past the page
-    expect(parsePath(`/app/nowhere/settings/project/${far}`)).toEqual({ settings: 'account' })
+    expect(parsePath(`/app/nowhere/settings/project/${far}`)).toEqual({ settings: 'preferences' })
     // a segment that is neither
-    expect(parsePath('/app/home/settings/project/not-a-project')).toEqual({ settings: 'account' })
+    expect(parsePath('/app/home/settings/project/not-a-project')).toEqual({
+      settings: 'preferences',
+    })
     expect(parseHash(`#/o/home/settings/project/${far}`)).toEqual({
       settings: `project:${far.toLowerCase()}`,
     })
@@ -404,16 +409,15 @@ describe('parsePath — scopes and pages', () => {
     expect(projectPageRef(`project:${HOME}/0`)).toBeNull()
     // a login without a home organization reads no number under `~`
     store.homeOrg = ''
-    expect(parsePath('/app/~/settings/project/99')).toEqual({ settings: 'account' })
+    expect(parsePath('/app/~/settings/project/99')).toEqual({ settings: 'preferences' })
     expect(parsePath('/app/acme/settings/project/7')).toEqual({
       settings: numberedProjectPage(ACME, 7),
     })
     store.homeOrg = HOME
     // a slug this login cannot resolve names nothing past the page
-    expect(parsePath('/app/nowhere/settings/project/7')).toEqual({ settings: 'account' })
-    // a number outside 1 to Number.MAX_SAFE_INTEGER is the account page
+    expect(parsePath('/app/nowhere/settings/project/7')).toEqual({ settings: 'preferences' })
     for (const n of ['0', '00', String(Number.MAX_SAFE_INTEGER + 1), '1e3', '-3', '1.5'])
-      expect(parsePath(`/app/home/settings/project/${n}`), n).toEqual({ settings: 'account' })
+      expect(parsePath(`/app/home/settings/project/${n}`), n).toEqual({ settings: 'preferences' })
     expect(parsePath(`/app/home/settings/project/${Number.MAX_SAFE_INTEGER}`)).toEqual({
       settings: numberedProjectPage(HOME, Number.MAX_SAFE_INTEGER),
     })
@@ -443,8 +447,8 @@ describe('parsePath — scopes and pages', () => {
     // a login without a home organization reads no unpinned number, though
     // Home and Acme both have a project 1
     store.homeOrg = ''
-    expect(parsePath('/app/~/settings/project/1')).toEqual({ settings: 'account' })
-    expect(parseHash('#/settings/project/1')).toEqual({ settings: 'account' })
+    expect(parsePath('/app/~/settings/project/1')).toEqual({ settings: 'preferences' })
+    expect(parseHash('#/settings/project/1')).toEqual({ settings: 'preferences' })
     expect(parsePath('/app/~/board/p/1')).toEqual({ view: 'kanban', unheld: null })
     expect(parsePath('/app/acme/settings/project/1')).toEqual({
       settings: numberedProjectPage(ACME, 1),
@@ -472,9 +476,9 @@ describe('parsePath — scopes and pages', () => {
     expect(namesProjectPage('/app/home/settings/project/7', page.settingsPage)).toBe(false)
     expect(pathMatchesState('/app/acme/settings/project/7', page)).toBe(true)
     // an organization that left can no longer be named, and `~` would read
-    // the number at home, so the address names the account page instead
+    // the number at home, so the address names Preferences instead
     store.orgs = store.orgs.filter((o) => o.id !== ACME)
-    expect(buildPath(page)).toBe('/app/~/settings/account')
+    expect(buildPath(page)).toBe('/app/~/settings/preferences')
   })
 
   it('opens Settings › Archived tasks at the old Archive address, rewritten in place', () => {
@@ -511,6 +515,7 @@ describe('buildPath', () => {
     expect(buildPath({ scope: 'mine', view: 'kanban' })).toBe('/app/~/board/mine')
     expect(buildPath({ scope: 'mine', view: 'overview' })).toBe('/app/~/overview/mine')
     expect(buildPath({ inboxOpen: true })).toBe('/app/~/inbox')
+    expect(buildPath({ settingsPage: 'preferences' })).toBe('/app/~/settings/preferences')
     expect(buildPath({ settingsPage: 'account' })).toBe('/app/~/settings/account')
     expect(buildPath({ settingsPage: 'desktop' })).toBe('/app/~/settings/desktop')
   })

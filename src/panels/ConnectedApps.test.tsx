@@ -14,8 +14,8 @@ import {
 } from '../store/credentialListsStandIn.setup'
 import { ConnectedApps } from './ConnectedApps'
 
-/* Settings › Connected apps: the list read from the server a batch at a
-   time, and the delete question as it closes. Its close clears the
+/* The Connected apps list under Account › MCP access loads a batch at a
+   time. Closing the delete question clears the
    selection it names, so the closing dialog keeps the words it showed
    open. The store's batch read and delete are answered by hand, a batch
    from the rows a case gives or through the stand-in the perf page uses
@@ -59,6 +59,11 @@ let root: Root
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }))
   playClosingAnimations()
   store.lists.length = 0
   store.revokes.length = 0

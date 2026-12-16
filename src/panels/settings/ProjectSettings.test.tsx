@@ -1422,7 +1422,7 @@ describe('Settings around a project page', () => {
     await elsewhere((snap) => {
       snap.projects[0].archived_at = NOW
     })
-    expect(resetPage).toHaveBeenCalledWith('account')
+    expect(resetPage).toHaveBeenCalledWith('preferences')
   })
 
   it('holds one watch of the settings read with the page, which Try again starts afresh', async () => {

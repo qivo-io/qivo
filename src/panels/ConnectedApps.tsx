@@ -1,5 +1,4 @@
-/* Connected apps on Settings → Your preferences → MCP access: the apps the
-   signed-in login connected over OAuth, newest approval first, 25 a batch
+/* Apps the signed-in login connected over OAuth, newest approval first, 25 a batch
    from the server (connectedApps.list) with Load more, read once a batch
    through the shared paged list's `once` source (lib/pagedList.ts) and
    never subscribed, since every call made with a connection stamps its last
@@ -36,7 +35,9 @@ import { limitSentence } from '../lib/fieldLimits'
 import { connectionScopeLabel } from '../lib/oauthConnection'
 import { type ListEnd, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { useUpdateBlocker } from '../lib/updateSafety'
+import { useMobileBackLayer } from '../lib/useMobile'
 import { type ConnectedAppBatch, P } from '../store/planner'
+import { useMcpDialog } from './settings/useMcpDialog'
 
 /** One connected app as the list shows it (connectedApps.list). */
 type Connection = ConnectedAppBatch['rows'][number]
@@ -108,9 +109,19 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set())
   const rows = deleted.size === 0 ? list.rows : list.rows.filter((c) => !deleted.has(c.id))
   const [selected, setSelected] = useState<Connection | null>(null)
+  useMcpDialog(!!selected)
   // a refused delete, shown in the dialog only and cleared when it opens
   const [deleteError, setDeleteError] = useState('')
   const [busy, setBusy] = useState(false)
+  const closeDelete = useMobileBackLayer(
+    !!selected,
+    () => {
+      if (busy) return false
+      setSelected(null)
+    },
+    undefined,
+    busy,
+  )
   // where focus goes once the dialog has closed, taken as it opens: the
   // Delete that opened it, else, once its connection is gone, the next
   // row's, else the nearest one before it, else the empty list's line,
@@ -287,7 +298,7 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
       <AlertDialog
         open={!!selected}
         onOpenChange={(open) => {
-          if (!open && !busy) setSelected(null)
+          if (!open) closeDelete()
         }}
       >
         <AlertDialogContent
