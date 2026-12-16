@@ -11,7 +11,7 @@ export const COMPRESSIBLE = ['image/png', 'image/jpeg'] as const
 
 /** WebP quality. 0.82 is where UI screenshots stop shrinking usefully and
     start showing ringing around text. */
-export const WEBP_QUALITY = 0.82
+const WEBP_QUALITY = 0.82
 
 /** Longest edge kept as-is. Beyond this a capture is a full-page or
     multi-monitor grab, where a resize wins more than it costs. */
@@ -116,7 +116,7 @@ export const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif
     28 CSS px, so 256 covers every size at 4x and leaves room to grow; the
     result is normally 10–30 KB, which matters because these are fetched on
     essentially every screen. */
-export const AVATAR_EDGE = 256
+const AVATAR_EDGE = 256
 
 /** Re-encode a profile picture: scaled to fit AVATAR_EDGE, WebP, always.
     Deliberately unlike `compressImage` on two points, both because an avatar

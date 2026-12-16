@@ -22,7 +22,7 @@ import type { Workspace } from '../../convex/lib/workspaceJoin'
 import { sameData } from './stable'
 
 /** The workspace as the root part answers it (convex/lib/workspaceJoin.ts). */
-export type Snapshot = Workspace
+type Snapshot = Workspace
 
 /** The row sections kept by key, and how each row's key reads. */
 const KEYED = {
@@ -49,15 +49,15 @@ const SAME_KEY: Record<keyof typeof KEYED | keyof typeof LISTED, (a: never, b: n
 
 export type KeyedName = keyof typeof KEYED
 export type ListedName = keyof typeof LISTED
-export type SectionName = KeyedName | ListedName
-export const KEYED_SECTIONS = Object.keys(KEYED) as KeyedName[]
+type SectionName = KeyedName | ListedName
+const KEYED_SECTIONS = Object.keys(KEYED) as KeyedName[]
 export const LISTED_SECTIONS = Object.keys(LISTED) as ListedName[]
 
 /** One row of section `S`. */
-export type RowOf<S extends SectionName> = Snapshot[S][number]
+type RowOf<S extends SectionName> = Snapshot[S][number]
 
 /** The values outside the row sections. */
-export type Scalars = Pick<Snapshot, 'auth_user_id' | 'myProfileIds' | 'create' | 'delivered_at'>
+type Scalars = Pick<Snapshot, 'auth_user_id' | 'myProfileIds' | 'create' | 'delivered_at'>
 
 /** What one apply changed: for each section, every key whose row was
     added, changed or removed, with the row it had before (undefined when

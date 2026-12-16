@@ -49,7 +49,7 @@ export type ShownPerson = PersonShown & { id: string }
 
 /** Hears the values the server accepted for a person's row, by the row's
     field names, as sent. */
-export type OnAccepted = (fields: Partial<SettingsPersonRow>) => void
+type OnAccepted = (fields: Partial<SettingsPersonRow>) => void
 
 /** `save`, which also tells `onAccepted` of `fields` once the server
     accepted it, after the save's own `accepted`. */
@@ -514,14 +514,12 @@ const HOURS = wholeNumber<number | null>(DEFAULT_PLANNABLE_HOURS)
 export function PlannableHoursInput({
   user,
   canEdit,
-  width = 48,
   waiting = false,
   onUnsaved,
   onAccepted,
 }: {
   user: ShownPerson
   canEdit: boolean
-  width?: number
   waiting?: boolean
   onUnsaved?: (id: string, unsaved: boolean) => void
   onAccepted?: OnAccepted
@@ -606,8 +604,8 @@ export function PlannableHoursInput({
               if (e.key === 'Enter') e.currentTarget.blur()
             }}
             onBlur={commit}
-            style={{ width, opacity: canEdit ? 1 : 0.55 }}
-            className="h-control-sm w-full bg-surface-1 px-1.5 text-right text-sm font-sans text-text-1"
+            style={{ opacity: canEdit ? 1 : 0.55 }}
+            className="h-control-sm w-[48px] bg-surface-1 px-1.5 text-right text-sm font-sans text-text-1"
           />
           h/wk
         </label>

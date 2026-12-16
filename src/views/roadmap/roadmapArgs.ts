@@ -22,7 +22,7 @@ import { BOARD_SEARCH_DELAY_MS } from '../board/boardArgs'
 export type RoadmapPlan = PlannedTask & { active?: PlannedTask }
 
 /** What the Roadmap asks for. */
-export type RoadmapRequest =
+type RoadmapRequest =
   /** a text filter past LIMITS.search, which the server refuses */
   | { kind: 'search_limit' }
   /** the Roadmap read's arguments as their key (JSON in a fixed key

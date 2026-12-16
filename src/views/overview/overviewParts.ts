@@ -28,7 +28,7 @@ import { overviewRequest } from './overviewArgs'
 
 /** A figure as the page shows it. `scope` is a refusal of the read's whole
     scope, which only the figure shows where the read is not the summary. */
-export type Shown<T> =
+type Shown<T> =
   | { state: 'loading' | 'error' | 'counting' }
   | { state: 'ok' | 'refreshing'; value: T }
   | { state: 'unavailable'; reason: Exclude<Missing, 'counting'> | 'scope' }

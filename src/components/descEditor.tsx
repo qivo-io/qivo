@@ -230,7 +230,7 @@ export type DescriptionHistory = {
     the save because someone changed the text first. The draft then stays,
     and the text the server keeps becomes its baseline once it shows, so a
     second Save deliberately replaces it. */
-export type DraftKeep = {
+type DraftKeep = {
   seen: string
   keepDraft: (shown: unknown) => boolean
   /** For any other refusal or failure: the draft stays unsaved against
@@ -245,7 +245,7 @@ export type DraftKeep = {
     commit (composer); `onClose` lets edit-in-place close on Esc/Discard and
     after a saved commit. `task` is the uuid of the task the comment goes
     to, where the editor names none (`issueKey` null), as the composer. */
-export type CommentMode = {
+type CommentMode = {
   onCommit: (text: string, keep: DraftKeep) => Promise<boolean>
   onClose?: () => void
   reset?: boolean

@@ -2522,7 +2522,7 @@ describe('the delay of a task the window cannot judge', { timeout: 30_000 }, () 
     // 400 hours do not fit in two weeks of Mira's time
     await answer('planning:ownerLoads', {
       hidden: 'counted',
-      owners: [{ owner_id: 'mira', state: 'ok', spans: [] }],
+      owners: [{ owner_id: 'mira', state: 'ok', spans: [], paused: [] }],
     })
     expect(delayChip()?.dataset.delayChip).toBe('late')
     await deliverAgain()
@@ -2701,25 +2701,6 @@ describe('the archived task window', { timeout: 30_000 }, () => {
     // a group has no status of its own
     expect(field('Status')).toBeNull()
   })
-
-  it('shows only the note for the archived answer of an older backend, which holds no text', async () => {
-    await load()
-    const handle = await noteTask(far())
-    await openWindow(handle)
-    const { task: page } = archivedAnswer(far())
-    await answer('taskWindow:task', { state: 'archived', task: page })
-    expect(note()?.textContent).toBe(
-      'QN-40 was archived. Restore it to bring it back to the board.',
-    )
-    expect(dialog()?.dataset.taskArchived).toBeUndefined()
-    // the place comes from the project cache, which the answer names it to
-    await act(async () =>
-      vi.waitFor(() =>
-        expect(document.querySelector('[data-task-gone-place]')?.textContent).toBe('Plan, Work'),
-      ),
-    )
-    expect(dialog()?.textContent).not.toContain('No description.')
-  })
 })
 
 describe('the task window in a session that never asked for every task', {
@@ -2750,7 +2731,6 @@ describe('the task window in a session that never asked for every task', {
     await openWindow(handle)
     await answer('taskWindow:task', okAnswer(far()))
     const org = snap.orgs[0].id
-    const { __layerProbe } = await import('../store/planner')
     for (const [label, kind, picked] of [
       ['Add subtask', 'subtask', task(PICKED_2, 45, { title: 'Wire it' })],
       ['Link task', 'link', task(PICKED_3, 46, { title: 'Test the range' })],

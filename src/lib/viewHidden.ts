@@ -30,7 +30,7 @@ export function createHiddenState() {
   }
 }
 
-export type HiddenState = ReturnType<typeof createHiddenState>
+type HiddenState = ReturnType<typeof createHiddenState>
 
 /** The hidden state of the kept view the calling component is in, if any. */
 export const HiddenViewContext = createContext<HiddenState | null>(null)

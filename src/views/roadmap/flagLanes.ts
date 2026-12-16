@@ -51,7 +51,7 @@ type Flag = {
   /** The week a drag holds it in now, if that differs. */
   live?: number
 }
-export type FlagSide = 'right' | 'left'
+type FlagSide = 'right' | 'left'
 export type FlagPlace = {
   /** Row from the bottom of the band, 0 first. */
   lane: number

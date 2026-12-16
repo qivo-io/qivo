@@ -13,7 +13,6 @@
 
 import { LIMITS } from '../../convex/lib/limits'
 
-export const WEEKS = 28 // the prototype grid's nominal span; nothing bounds a week by it
 export const TODAY_WEEK = 11
 const DAY = 86400000
 
@@ -37,7 +36,7 @@ export const WEEKDAYS = [
   'Saturday',
 ]
 export const WEEK_ONE_RULES = ['jan1', 'first4day', 'firstfull'] as const
-export type WeekOneRule = (typeof WEEK_ONE_RULES)[number]
+type WeekOneRule = (typeof WEEK_ONE_RULES)[number]
 export const DEFAULT_WEEK_START = 1 // JS Date#getDay numbering: Monday
 export const DEFAULT_WEEK_ONE_RULE: WeekOneRule = 'first4day'
 const WEEK_ONE_MIN_DAYS: Record<WeekOneRule, number> = { jan1: 1, first4day: 4, firstfull: 7 }

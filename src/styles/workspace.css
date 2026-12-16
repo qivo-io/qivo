@@ -213,10 +213,6 @@
     grid-template-rows: auto auto auto minmax(0, 1fr);
     max-width: var(--workspace-content-max);
   }
-  .workspace-shell > .planner-mobile-navigation {
-    grid-column: 1;
-    grid-row: 1;
-  }
   .workspace-header {
     grid-column: 1;
     grid-row: 2;

@@ -29,7 +29,7 @@ import { Label } from './ui/label'
 
 /** The most targets Load more gathers, past which the list asks for a
     search. */
-export const TARGETS_MOST = 500
+const TARGETS_MOST = 500
 
 /** The data attribute that marks the picker's search box. */
 const TARGET_SEARCH = 'data-target-search'

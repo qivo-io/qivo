@@ -14,7 +14,7 @@ import type { AccessLevel, NewProjectInput } from '../store/planner'
  * there is none and the creator has not touched it, 'auto' while it is the
  * untouched entry the dialog added, 'own' once the creator has added,
  * changed or removed it themselves. */
-export type SelfEntry = 'none' | 'auto' | 'own'
+type SelfEntry = 'none' | 'auto' | 'own'
 
 /** The dialog's individual grants and where the creator's own entry came from. */
 export type AccessDraft = { access: Record<string, AccessLevel>; self: SelfEntry }
@@ -22,7 +22,7 @@ export type AccessDraft = { access: Record<string, AccessLevel>; self: SelfEntry
 /** Who is creating: their profile id, and whether they are an org admin,
  * who keeps managing a project someone else leads, so their footer gives
  * no 'lead' note (creatorNote). */
-export type Creator = { id: string; admin: boolean }
+type Creator = { id: string; admin: boolean }
 
 /** The draft after the lead changes to `lead`. Whoever becomes lead loses
  * their individual entry, as before, except the creator, an organization

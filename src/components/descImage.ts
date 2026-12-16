@@ -20,7 +20,7 @@ const GATEWAY_ATT = /\/files\/([0-9a-f]{8}-[0-9a-f-]{27})\?/
 /** The source a pasted image keeps: att:<id> for a blob: URL whose
     attachment `shown` names (the loader's attachmentOf) or a gateway or
     signed URL of an attachment, else `src` as it came. */
-export function normalizeImgSrc(src: string, shown: (url: string) => string | null): string {
+function normalizeImgSrc(src: string, shown: (url: string) => string | null): string {
   const attachment = src.startsWith('blob:') ? shown(src) : null
   if (attachment) return `att:${attachment}`
   const m = SIGNED_ATT.exec(src) ?? GATEWAY_ATT.exec(src)
@@ -31,7 +31,7 @@ export function normalizeImgSrc(src: string, shown: (url: string) => string | nu
     owns it (committed text) nor uploaded it this session, or it is a
     blob: URL no attachment of this tab's loader shows, whose bytes die
     with the page that made them. */
-export function srcForeign(src: string, committed: string, session: string[]): boolean {
+function srcForeign(src: string, committed: string, session: string[]): boolean {
   if (src.startsWith('uploading:') || src.startsWith('blob:')) return true
   const attId = src.startsWith('att:') ? src.slice(4) : null
   return !!attId && !committed.includes(attId) && !session.includes(attId)

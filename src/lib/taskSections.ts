@@ -41,7 +41,7 @@ const REVERSE: Record<string, string> = {
 
 /** One row of a task's Linked tasks: the other task, the relation as seen
     from the task, and the link it comes from. */
-export type LinkView = { other: string; type: string; link: string }
+type LinkView = { other: string; type: string; link: string }
 
 /** Task `uuid`'s links as its window lists them, by created_at, then id,
     each other task once, from its first link. An outgoing link keeps its
@@ -74,7 +74,7 @@ export type TotalsRow = { done: boolean; remaining?: number | null }
 
 /** What a group's Progress says: loading; completion unknown, `partial`
     once rows were read; or a complete count. */
-export type Progress =
+type Progress =
   | { state: 'loading' }
   | { state: 'unknown'; partial: boolean }
   | { state: 'complete'; done: number; total: number; pct: number }
@@ -82,7 +82,7 @@ export type Progress =
 /** What a group's Remaining says: loading, unknown, or the open hours of
     the unfinished leaves of a complete list, undefined when none has
     hours. */
-export type Remaining =
+type Remaining =
   | { state: 'loading' }
   | { state: 'unknown' }
   | { state: 'complete'; hours: number | undefined }

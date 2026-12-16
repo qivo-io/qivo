@@ -99,19 +99,9 @@ export function WorkspaceHeader({
 }
 
 /** A single current page is a heading, with the same well as the view selector. */
-export function WorkspacePageHeader({
-  label,
-  icon,
-  left,
-  actions,
-}: {
-  label: string
-  icon: string
-  left?: ReactNode
-  actions?: ReactNode
-}) {
+export function WorkspacePageHeader({ label, icon }: { label: string; icon: string }) {
   return (
-    <WorkspaceHeader left={left} actions={actions}>
+    <WorkspaceHeader>
       <div data-view-switch data-page-header={label}>
         <div className="workspace-page-pill">
           <h1 className="workspace-page-current">

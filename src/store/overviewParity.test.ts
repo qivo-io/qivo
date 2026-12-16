@@ -42,9 +42,10 @@ import type {
   OverviewScope,
   SummaryAnswer,
 } from '../../convex/lib/overview'
-import { OVERVIEW, WEEK_STARTS } from '../../convex/lib/overview'
+import { OVERVIEW } from '../../convex/lib/overview'
 import { NEEDS, type NeedsAnswer } from '../../convex/lib/overviewNeeds'
 import { taskOwnerId } from '../../convex/lib/review'
+import { WEEK_STARTS } from '../../convex/lib/viewLoads'
 import type { ViewRow } from '../../convex/lib/viewReads'
 import { WORK_GROUPS } from '../../convex/lib/workGroups'
 import { SHAPES } from '../../convex/tests/accessShapes.setup'

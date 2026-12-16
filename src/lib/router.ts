@@ -87,7 +87,7 @@ export type Route = {
     origin. Fixed rather than per-organization on purpose: it keeps every org
     slug out of the marketing namespace, so `/docs` and `/pricing` can never be
     taken by a customer naming their company after one. */
-export const APP_PREFIX = '/app'
+const APP_PREFIX = '/app'
 
 /** The org segment for an address that is about no single organization. */
 export const ORG_NONE = '~'
@@ -222,7 +222,7 @@ export function taskFacts(open: string | null | undefined): TaskFacts | undefine
 
 /** What taskFacts knows of a task. `from` is the organization an address
     names a uuid under before a read names the task's own. */
-export type TaskFacts = {
+type TaskFacts = {
   uuid?: string
   org: string | null
   from?: string
@@ -474,13 +474,6 @@ export function parsePath(pathname: string): Route | null {
   if (!seg.length) return null // bare /app — the app's front door
   const { org, orgUnknown } = resolveOrg(seg[0])
   return parseSegments(seg.slice(1), org, orgUnknown)
-}
-
-/** The task segment the address names, decoded as the parsers read it:
-    the path's, else the legacy `hash`'s, as parsePath and parseHash take
-    them in that order. Undefined when it names no task. */
-export function taskSegmentOf(pathname: string, hash: string): string | undefined {
-  return addressSegments(pathname, hash).task
 }
 
 /** The task the address names under an organization's slug, with the ref

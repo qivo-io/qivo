@@ -47,14 +47,6 @@ html[data-appearance] :is([data-track], [data-subtrack]) {
 .planner-navigation {
   display: contents;
 }
-.planner-mobile-navigation {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  flex-shrink: 0;
-  background: var(--chrome);
-}
 
 html[data-appearance]
   :where(
@@ -71,8 +63,7 @@ html[data-appearance]
     [data-roadmap-panel],
     [data-split-strip],
     [data-inbox-list],
-    .project-chooser,
-    .planner-mobile-navigation
+    .project-chooser
   ) {
   background: var(--workspace-panel);
   border: 1px solid var(--border);
@@ -396,9 +387,6 @@ html[data-appearance] .overview-section {
   &:is(html)[data-appearance] [data-view-switch] > * {
     gap: 4px;
     padding-inline: 4px;
-  }
-  &:is(html)[data-appearance] .planner-mobile-navigation {
-    margin: 8px 12px 0;
   }
 }
 

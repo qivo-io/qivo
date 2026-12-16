@@ -146,7 +146,7 @@ export const NOTIFY_CLIENT = {
 export type Delivery = 'recent' | 'all'
 
 /** What a tab is to its profile's alerts. */
-export type LeaderRole = 'leader' | 'follower' | 'alone' | 'stopped'
+type LeaderRole = 'leader' | 'follower' | 'alone' | 'stopped'
 
 /** The drive's mirror, window.__qivoNotify: counts and the role, no answer. */
 export type NotifyMirror = {
@@ -196,7 +196,7 @@ declare global {
 }
 
 /** The leader's dependencies, injected so tests drive it with doubles. */
-export type LeaderDeps = {
+type LeaderDeps = {
   /** the Convex client itself, whose mutation the leader calls by name */
   convex: FeedConvex
   /** the feed it runs while it leads */

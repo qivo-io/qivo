@@ -34,7 +34,6 @@ import { imageRefs } from '../../convex/lib/imageRefs'
 import {
   CHOSEN_TEAM_GONE,
   COMMENTS_COUNTING,
-  DEFAULT_MESSAGE_RETENTION_DAYS,
   DEMO_FILE_BYTES,
   grouped,
   LABEL_NOT_IN_TASK_ORG,
@@ -82,7 +81,6 @@ import { convex, live } from '../lib/convex'
 import {
   clampBarDrag,
   DATE_FORMATS,
-  DEFAULT_DATE_FORMAT,
   DEFAULT_WEEK_START,
   DEFAULT_WIN,
   endpointWeek,
@@ -319,24 +317,19 @@ import { createViewRows, type ViewSlot } from './viewRows'
 import { createWorkspaceBase, deepFreeze } from './workspaceBase'
 
 export type { NamedPerson } from './profileCache'
-export type { TaskDetailState, TaskDetailVM } from './taskDetail'
+export type { TaskDetailVM } from './taskDetail'
 export type {
   ActivityVM,
-  ArchivedIssueVM,
   ArchivedListRowVM,
-  AttachmentVM,
   CommentVM,
   IssueSubscribers,
   IssueVM,
-  LabelVM,
   MilestoneVM,
-  OrgRefVM,
   OrgVM,
   PersonOk,
   PersonShown,
   PersonView,
   ProjectFacts,
-  TeamVM,
   UserVM,
 } from './viewModels'
 export { personShownOf } from './viewModels'
@@ -345,7 +338,6 @@ export { personShownOf } from './viewModels'
 export type AppearancePreferences = FunctionReturnType<typeof api.appearance.get>
 /** What archiving or deleting a project takes along, as P.projectRemovalSummary answers. */
 export type ProjectRemovalSummary = FunctionReturnType<typeof api.projects.removalSummary>
-export type { DeletedItemsOutcome } from '../lib/deletedItems'
 
 /* The workspace as the parts join into it (convex/lib/workspaceJoin.ts),
    derived from the server functions so the cache can never drift from what
@@ -427,15 +419,15 @@ let watchedComments: string | null = null
 let watchedOrg: string | null = null
 /* The task and organization of the thread the parts watch, or null. */
 let threadWatched: { task: string; org: string } | null = null
+let timelineStart = TIMELINE_START
 
-export type { InboxMark } from './viewModels'
 /** The unread summary across the login's seats, as convex/inbox.ts
     summary answers it. */
-export type InboxSummaryAnswer = FunctionReturnType<typeof api.inbox.summary>
+type InboxSummaryAnswer = FunctionReturnType<typeof api.inbox.summary>
 /** The open task's inbox item, as convex/inbox.ts item answers it. */
-export type InboxItemAnswer = FunctionReturnType<typeof api.inbox.item>
+type InboxItemAnswer = FunctionReturnType<typeof api.inbox.item>
 /** An inbox item's fields, from an answer that holds one. */
-export type InboxItemFields = NonNullable<Extract<InboxItemAnswer, { state: 'ok' }>['item']>
+type InboxItemFields = NonNullable<Extract<InboxItemAnswer, { state: 'ok' }>['item']>
 
 /** The unread summary as the store holds it (P.inboxSummary), `loading`
     until its first answer and while it runs again, `failed` after a
@@ -790,7 +782,7 @@ export type RelatedTaskVM = {
     window's Subtasks list. `row` is the short row the window's list
     shows once it is a subtask, which a pick needs; `parent` is its parent
     as the person saw it, the write's expected value. */
-export type SubtaskEnd = {
+type SubtaskEnd = {
   uuid: string
   row?: RelationCandidate
   parent: string | null
@@ -799,7 +791,7 @@ export type SubtaskEnd = {
 /** A row of Linked tasks: the other task and the relation as seen from the
     open task (blocks, blocked_by or relates). Removing a link sends the
     kind the row shows as the one expected. */
-export type LinkedTaskVM = RelatedTaskVM & { type: string }
+type LinkedTaskVM = RelatedTaskVM & { type: string }
 
 /** One of the watched task's sections, from its own answer: where its
     list stands (lib/taskSections.ts SectionState), its rows (none while
@@ -841,7 +833,7 @@ export type CommentsEarlier = 'none' | 'more' | 'loading' | 'failed'
 export type ThreadGapSide = { end: number; below: number; above: ReadonlySet<string> }
 /** The watched thread's gaps (P.threadGap): the comments' and, while the
     history is held, the changes', each null without one. */
-export type ThreadGap = { comments: ThreadGapSide | null; history: ThreadGapSide | null }
+type ThreadGap = { comments: ThreadGapSide | null; history: ThreadGapSide | null }
 
 /** Whether the watched thread's subscription failed (P.commentsFailure),
     or its history's (P.historyFailure): 'failed' until a later delivery or
@@ -3257,7 +3249,7 @@ function shownWorkspace() {
     thread: [rows.comments, rows.threadEvents],
     derived: [
       P.gridEpoch,
-      P.TIMELINE_START.getTime(),
+      timelineStart.getTime(),
       P.TODAY_POS,
       P.TODAY_ISO,
       P.users,
@@ -3865,7 +3857,7 @@ const DEPENDENCIES_QUERY: ViewQuery = { ref: api.tasks.roadmapDependencies }
     its planning panel (P.watchPlanLoad). Team utilization's people
     register under the Roadmap's own slot (P.watchRoadmapTeam). */
 export const ROADMAP_SLOT = 'roadmap'
-export const ROADMAP_DEPS_SLOT = 'roadmap:deps'
+const ROADMAP_DEPS_SLOT = 'roadmap:deps'
 const PLAN_LOADS = 'roadmap:plan'
 /** The two slots of the Roadmap's milestone reads, the shown range and a
     new window's on its way, which it alternates
@@ -8222,9 +8214,9 @@ function factsOfProject(pid: string): ProjectFacts | undefined {
 
 /** What an off control says while its project loads, has failed, or is
     gone (P.writeNote), and for a known level without Edit. */
-export const PROJECT_LOADING = 'Loading this project…'
-export const PROJECT_FAILED = "Couldn't load this project."
-export const PROJECT_GONE = "You can't open this project."
+const PROJECT_LOADING = 'Loading this project…'
+const PROJECT_FAILED = "Couldn't load this project."
+const PROJECT_GONE = "You can't open this project."
 export const NEEDS_EDIT_ACCESS = 'Needs User or Lead access to this project'
 
 /* --- derived snapshot -------------------------------------------------------- */
@@ -8319,7 +8311,7 @@ function threadGapOf(prev: ThreadGap | null): ThreadGap | null {
     `full`, a new day, a moved week grid or another identity. */
 function rebuild(now = new Date(), full = false) {
   const P = PLANNER
-  const gridBefore = P.TIMELINE_START?.getTime()
+  const gridBefore = timelineStart.getTime()
   const todayBefore = P.TODAY_ISO
   // the people the workspace holds now are read by id no more, and those
   // it stopped holding are; the project cache reads its owners' projects
@@ -8348,8 +8340,8 @@ function rebuild(now = new Date(), full = false) {
     displayOrg ? displayOrg.week_one_rule : null,
     now,
   )
-  if (!P.TIMELINE_START || P.TIMELINE_START.getTime() !== TIMELINE_START.getTime()) P.gridEpoch++
-  P.TIMELINE_START = TIMELINE_START
+  if (timelineStart.getTime() !== TIMELINE_START.getTime()) P.gridEpoch++
+  timelineStart = TIMELINE_START
   P.TODAY_POS = TODAY_POS // day-precision today marker; moves with the anchor
   P.TODAY_ISO = TODAY_ISO
 
@@ -8731,7 +8723,7 @@ export type ProjectSettingsAnswer = FunctionReturnType<typeof api.projectSetting
 export type ProjectAsk = string | { org_id: string; num: number }
 
 /** What projectNav.resolve answers (P.resolveProject). */
-export type ProjectResolved = FunctionReturnType<typeof api.projectNav.resolve>
+type ProjectResolved = FunctionReturnType<typeof api.projectNav.resolve>
 /** One page of Settings › Users as the server reads it (people.settingsPage). */
 export type PeoplePageAnswer = FunctionReturnType<typeof api.people.settingsPage>
 /** One person as Settings › Users shows them (people.get). */
@@ -8739,7 +8731,7 @@ export type PersonSettingsAnswer = FunctionReturnType<typeof api.people.get>
 /** A person row of Settings › Users (people.settingsPage and people.get). */
 export type SettingsPersonRow = Extract<PersonSettingsAnswer, { state: 'ok' }>['person']
 /** The keys of some agents of one organization (tokens.agentKeys). */
-export type AgentKeysAnswer = FunctionReturnType<typeof api.tokens.agentKeys>
+type AgentKeysAnswer = FunctionReturnType<typeof api.tokens.agentKeys>
 /** One agent's keys (tokens.agentKeys). */
 export type AgentKeysRow = AgentKeysAnswer['agents'][number]
 /** One batch of my personal tokens on MCP access (tokens.personalTokens). */
@@ -8756,9 +8748,9 @@ export type LeadChoices = FunctionReturnType<typeof api.projectSettings.leadCand
     (projectSettings.projects with sub_project_parents). */
 export type SubProjectParents = FunctionReturnType<typeof api.projectSettings.projects>
 /** One batch of Settings › Archived projects (projectSettings.archived). */
-export type ArchivedProjectEntries = FunctionReturnType<typeof api.projectSettings.archived>
+type ArchivedProjectEntries = FunctionReturnType<typeof api.projectSettings.archived>
 /** The invite form's lookup of an address (projectSettings.inviteTarget). */
-export type InviteLookup = FunctionReturnType<typeof api.projectSettings.inviteTarget>
+type InviteLookup = FunctionReturnType<typeof api.projectSettings.inviteTarget>
 /** One answer of Settings › Teams (teams.settingsPage). */
 export type TeamListAnswer = FunctionReturnType<typeof api.teams.settingsPage>
 /** A team's Settings page as the server reads it (teams.get). */
@@ -8770,7 +8762,7 @@ export type TeamChoices = FunctionReturnType<typeof api.teams.addable>
 /** One batch of the task label picker as the server answers it
     (labels.picker): its rows, `next`, `stopped`, `exact` and, in a first
     batch, `can_create`. */
-export type LabelPickerBatch = FunctionReturnType<typeof api.labels.picker>
+type LabelPickerBatch = FunctionReturnType<typeof api.labels.picker>
 /** A label the task label picker or labels.byIds answers. */
 export type LabelChoice = LabelPickerBatch['rows'][number]
 /** One answer of the task label picker's read (P.labelChoices): a batch,
@@ -8820,8 +8812,6 @@ export type FollowerChoice = IssueSubscribers['subscribers'][number]
 export type OwnerChecks =
   | FunctionReturnType<typeof api.pickers.canOwn>
   | { state: 'refused'; message: string }
-/** One person P.ownerChecks answered. */
-export type OwnerCheck = Extract<OwnerChecks, { state: 'ready' }>['rows'][number]
 
 /* One read of a picker by `read`: its answer, a `bad_request` or `rule`
    refusal as `refused` with the server's sentence, and any other failure
@@ -9100,7 +9090,7 @@ export function andList(
     first and `more` counts the rest, as the server names a few projects and
     counts the others: "A, B and 3 other projects" for three names and two
     more. */
-export function andMore(words: string[], more: number, others: (n: number) => string): string {
+function andMore(words: string[], more: number, others: (n: number) => string): string {
   if (more === 0) return andList(words, others)
   if (words.length >= 2) return `${words[0]}, ${words[1]} and ${others(words.length - 2 + more)}`
   return words.length === 1 ? `${words[0]} and ${others(more)}` : others(more)
@@ -10364,7 +10354,7 @@ type BulkSeat = { org: string; before?: number }
 /** A row the Inbox showed when a bulk action was pressed
     (P.markAllMessagesRead, P.deleteReadMessages): its organization, task
     and cutoff, and whether it was read and snoozed. */
-export type ShownInboxRow = {
+type ShownInboxRow = {
   org: string
   task: string
   through: number
@@ -10696,7 +10686,7 @@ export type SearchRow = SearchTaskRow | SearchProjectRow
 /** What P.fetchSearchPage answers: a page; a refusal with its code and
     sentence, `bad_request` for a cursor of another search and `rule` for a
     text past LIMITS.search; or a failed read. */
-export type SearchPageAnswer =
+type SearchPageAnswer =
   | {
       state: 'ok'
       rows: SearchRow[]
@@ -10817,7 +10807,7 @@ export type McpTokenChoice = {
   expiresAt?: string
 }
 /** The credential tables an admin can revoke from on API access. */
-export type ApiCredentialTable = FunctionArgs<typeof api.apiAccess.revoke>['table']
+type ApiCredentialTable = FunctionArgs<typeof api.apiAccess.revoke>['table']
 /** What one API access page asks for (P.apiAccessPage). */
 export type ApiAccessPageArgs = Omit<FunctionArgs<typeof api.apiAccess.page>, 'org_id'>
 
@@ -10962,7 +10952,6 @@ export const PLANNER = {
     emit()
   },
   /* timeline + formatting (same names as the prototype) */
-  TIMELINE_START,
   TODAY_WEEK,
   TODAY_POS,
   TODAY_ISO,
@@ -10985,21 +10974,16 @@ export const PLANNER = {
   sameWin,
   clampBarDrag,
   DATE_FORMATS,
-  DEFAULT_DATE_FORMAT,
   setDateFormat,
   fmtFull,
   fmtFullWith,
   WEEKDAYS,
-  WEEK_ONE_RULES,
   weekNumberOf,
   weekNumLabel,
   weekStartOf,
-  DELAY_COLORS,
-  DELAY_NEUTRAL,
   DELAY_LABELS,
   MILESTONE_COLOR,
   MESSAGE_RETENTION_DAYS,
-  DEFAULT_MESSAGE_RETENTION_DAYS,
 
   /* data (assigned by rebuild(); the seeds carry the view-model types so
      every read and every callback over them infers). Each list, and each
@@ -12067,7 +12051,6 @@ export const PLANNER = {
   },
   subscribe: updates.subscribe,
   updates: updates.channels,
-  emit,
 
   /** Calls `listener` with every task handle that moved, as a map from the
       old handle to the new, once per repaint (moveHandles). A caller that
@@ -12286,11 +12269,10 @@ export const PLANNER = {
       planning panel spread it (store/viewDelay.ts ownerItemsOf): the
       cache's spans and paused tasks reconciled by task with the rows this
       person holds, pending edits counted once. Null while the load is not
-      `ok`, and where an older backend sent no project or paused list, so
-      the caller shows it as unknown, never as free time. */
+      `ok`, so the caller shows it as unknown, never as free time. */
   ownerItems: (org: string, owner: string): OwnerItem[] | null => {
     const load = ownerLoads.loadOf(org, owner)
-    return load.state === 'ok' && load.team ? ownerItemsOf(org, owner, load, ownerItemsCtx) : null
+    return load.state === 'ok' ? ownerItemsOf(org, owner, load, ownerItemsCtx) : null
   },
   /** Forgets the Roadmap's reads, their rows, its milestone reads and the
       phone agenda's (AGENDA_MILESTONE_SLOTS) and their answers, and the
@@ -12576,9 +12558,6 @@ export const PLANNER = {
   /** Task `uuid` of Team sync's answer as the page shows it, the agenda's
       model shaped from the answer's row (store/viewRows.ts model). */
   syncTask: (uuid: string): IssueVM | undefined => viewRows.model(SYNC_SLOT, uuid),
-  /** Task `uuid`'s row as the page shows it, Team sync's row of it painted
-      with the person's own pending writes. */
-  syncRowOnScreen: (uuid: string) => viewRows.rowsOf(SYNC_SLOT)?.get(uuid),
   /** How the person's own pending writes move each owner's hours in week
       `week` (the app's week index), over the tasks of the answer Team sync
       shows, `saved` by uuid as it sent them (its rows, asks and Done
@@ -12594,10 +12573,11 @@ export const PLANNER = {
     const add = (hit: { owner: string; hours: number } | null, sign: number) => {
       if (hit) out.set(hit.owner, (out.get(hit.owner) ?? 0) + sign * hit.hours)
     }
+    const syncRows = viewRows.rowsOf(SYNC_SLOT)
     for (const uuid of PLANNER.ownPaintedTasks()) {
       const before = saved.get(uuid)
       if (!before) continue
-      const after = PLANNER.syncRowOnScreen(uuid)
+      const after = syncRows?.get(uuid)
       // an owner counts as one of the row's organization unless the store
       // places them in another or the server says they are gone (ownerFacts)
       const factsOf = (row: { project_id: string; org_id: string }, group: boolean) => ({
@@ -13713,15 +13693,6 @@ export const PLANNER = {
         ids: o.ids,
       }),
     ),
-
-  /** The parent of task `uuid` as the window's own answer of it shows it,
-      painted, for the Parent row of a task the workspace holds whose
-      parent it does not hold, as one the Parent picker offered. Null for
-      none or a task the window does not watch. */
-  shownParent: (uuid: string): RelatedTaskVM | null => {
-    const parent = uuid === watchedComments ? paintedAnswer()?.parent : null
-    return parent ? relatedTask(parent.id, parent) : null
-  },
 
   /** Subtask `uuid` of the watched task as the window's own answer lists
       it, painted, as a Subtasks picker's row without a parent

@@ -26,7 +26,7 @@ export const MINT_QUEUE = { batch: 100, inFlight: 2, timeout: 15_000 }
 export type MintRequest = { kind: 'attachment' | 'avatar'; id: string; org: string; key: string }
 
 /** A minted URL and its expiry in unix seconds. */
-export type MintLease = { url: string; exp: number }
+type MintLease = { url: string; exp: number }
 
 /** What a request answers: its lease, `missing` when the answer omitted
     the id (missing, foreign and invisible alike), `refused` when the call
@@ -267,5 +267,3 @@ export function createMintQueue(mint: MintCall, options: Options) {
     },
   }
 }
-
-export type MintQueue = ReturnType<typeof createMintQueue>

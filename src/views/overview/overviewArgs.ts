@@ -42,7 +42,7 @@ export function overviewClock(): OverviewClock {
 
 /** What the Overview of `info` asks for: the scope and the clock, and
     their key (store/overviewLists.ts overviewKey). */
-export type OverviewRequest = { kind: 'ask'; base: OverviewBase; key: string }
+type OverviewRequest = { kind: 'ask'; base: OverviewBase; key: string }
 
 /** The Overview's request for the scope `info`, on the clock now. */
 export function overviewRequest(

@@ -20,7 +20,7 @@ export type BulkStop = Readonly<{ org: string; done: number; reason: string; pau
 /** Why an action needs the keep-open notice: a seat has more than one
     batch to do (`many`), or more seats have work than run at once
     (`seats`). */
-export type BulkWhy = 'many' | 'seats'
+type BulkWhy = 'many' | 'seats'
 
 /** A bulk Inbox action (P.inboxBulk). It lives in the store, not in the
     Inbox, so leaving the Inbox loses nothing once the action runs. A press

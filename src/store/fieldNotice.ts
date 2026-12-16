@@ -189,7 +189,7 @@ export function refusalLine(r: Refusal, look: Lookup): string {
 }
 
 /** The most lines one notice shows before it says how many more. */
-export const NOTICE_LINES = 3
+const NOTICE_LINES = 3
 
 /** The text of a notice holding `lines`, newest last: up to NOTICE_LINES of
     them, then how many more. */

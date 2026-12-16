@@ -86,10 +86,10 @@ export function notReadyLine(
 
 /** What an answer with no rows says, and whether Retry shows beside it
     (components/pageFold.tsx HeldLine). */
-export type InboxHeldLine = { line: string; retry: boolean }
+type InboxHeldLine = { line: string; retry: boolean }
 
 /** The sentences of a page's end (components/pageFold.tsx PageWords). */
-export type InboxWords = {
+type InboxWords = {
   loading: string
   failed: string
   none: string

@@ -2,7 +2,7 @@ import type { FunctionReturnType } from 'convex/server'
 import { api } from '../../convex/_generated/api'
 import { useKeptLiveView } from './liveView'
 
-export type OrgRemovalState = FunctionReturnType<typeof api.orgRemovals.state>
+type OrgRemovalState = FunctionReturnType<typeof api.orgRemovals.state>
 
 /** The admin's view of the organization's last export and pending
  * deletion, with whether it is refreshing. Organization › General's

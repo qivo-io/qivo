@@ -19,7 +19,7 @@ export type PlannerSection = (typeof SECTIONS)[number]
 export type StoreVersion = Readonly<{ revision: number }>
 type Listener = () => void
 
-export type UpdateChannel = Readonly<{
+type UpdateChannel = Readonly<{
   subscribe: (listener: Listener) => () => void
   getSnapshot: () => StoreVersion
 }>

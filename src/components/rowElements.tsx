@@ -79,7 +79,7 @@ type AvatarRootProps = HTMLAttributes<HTMLSpanElement> & {
 
 /** The words of a portrait whose person is not named yet: loading, or
     after a failed read. */
-export const AVATAR_LOADING = 'Loading person…'
+const AVATAR_LOADING = 'Loading person…'
 
 /**
  * Avatar: the portrait of person `id` as P.person answers them. Named

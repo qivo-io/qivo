@@ -60,7 +60,7 @@ import { useViewsNews } from '../useViewsNews'
 import { syncRequest } from './syncArgs'
 
 /** Where the page stands, as its root's data-sync-state names it. */
-export type SyncState =
+type SyncState =
   /** no scope to ask for: nothing chosen, or an address the app cannot resolve */
   | 'choose'
   /** the first answer for this meeting is on its way, or a task it names
@@ -93,7 +93,7 @@ export function stoppedTitle(note: SyncMeeting['note']): string {
 }
 
 /** An ok agenda. */
-export type SyncAgenda = Extract<AgendaAnswer, { state: 'ok' }>
+type SyncAgenda = Extract<AgendaAnswer, { state: 'ok' }>
 
 /** What the page shows for its place. */
 export type SyncMeeting = {
@@ -204,10 +204,8 @@ const capacityOf = (p: Pick<SyncPerson, 'plannableHours' | 'isAgent'>) =>
   plannableHoursOf({ plannableHours: p.plannableHours, isAgent: p.isAgent })
 
 /** The figure of `hours` this week for person `p`. */
-export const figureOf = (
-  p: Pick<SyncPerson, 'plannableHours' | 'isAgent'>,
-  hours: number,
-): LoadFigure => loadFigure(hours, capacityOf(p))
+const figureOf = (p: Pick<SyncPerson, 'plannableHours' | 'isAgent'>, hours: number): LoadFigure =>
+  loadFigure(hours, capacityOf(p))
 
 /* How many mounted pages read the agenda, each one's read owner. */
 let syncReaders = 0

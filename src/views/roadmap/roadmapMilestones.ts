@@ -107,7 +107,7 @@ export function markerAsk(projects: readonly string[], w0: number, w1: number): 
 }
 
 /** The key of `ask`, its projects once each and sorted. */
-export const markerKey = (ask: MarkerAsk): string =>
+const markerKey = (ask: MarkerAsk): string =>
   JSON.stringify([[...new Set(ask.projects)].sort(), ask.from, ask.to])
 
 /**

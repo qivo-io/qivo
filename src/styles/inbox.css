@@ -233,9 +233,6 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
     gap: 8px;
     margin-bottom: 8px;
   }
-  .inbox-list-controls .inbox-notification-row {
-    display: none;
-  }
   .inbox-list-controls .inbox-mobile-filters {
     grid-column: 1;
     grid-row: 1;

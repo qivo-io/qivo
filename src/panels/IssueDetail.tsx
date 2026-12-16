@@ -2068,7 +2068,6 @@ function IssueDetail({
   const answerView =
     leaving.current !== taskKey &&
     detail?.view &&
-    !detail.textless &&
     (detail.answered === 'ok' || detail.answered === 'archived')
       ? detail.view
       : null
@@ -2187,15 +2186,13 @@ function IssueDetail({
   const projectArchived =
     !!goneAnswer && typeof goneAnswer === 'object' && !!detail?.projectArchived
   // the caller's level on a task shown from its answer, which decides the
-  // controls offered there, together with the project cache's
-  // (canComment); an archived answer of an older backend holds none, and
-  // the project cache's decides alone, as before
+  // controls offered there, together with the project cache's (canComment)
   const answerLevel = detail?.level ?? null
   const answerEditor = answerLevel === 'lead' || answerLevel === 'user'
   const canRestore =
     goneAnswer !== null &&
     typeof goneAnswer === 'object' &&
-    (answerEditor || (answerLevel === null && !!detail?.textless)) &&
+    answerEditor &&
     storeWrites(goneAnswer.project)
   /** Says that text typed for the task went with it, as its editors do,
       unless the person chose Discard for it. */

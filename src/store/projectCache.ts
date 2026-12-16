@@ -92,7 +92,7 @@ export type CachedState = 'ok' | 'loading' | 'failed' | 'unchecked' | 'gone'
     (the current one for `ok`, else the last one an answer brought, never
     for `gone`), and for `unchecked` the answer's sentence. Only `ok` gives
     the row's level. */
-export type CachedProject = {
+type CachedProject = {
   state: CachedState
   row: NavByIdRow | null
   message: string | null
@@ -103,7 +103,7 @@ export type CachedProject = {
 export type ProjectSeed = Pick<NavByIdRow, 'id' | 'org_id' | 'name' | 'num' | 'parent_id'>
 
 /** What the cache needs from the store and the transport. */
-export type ProjectCacheDeps = {
+type ProjectCacheDeps = {
   live: Pick<LiveQueries, 'watch' | 'read' | 'onTransition'>
   /** Called once after a transition or a registration that changed an
       entry or a state, so the store repaints. */
@@ -676,5 +676,3 @@ export function createProjectCache(deps: ProjectCacheDeps) {
     },
   }
 }
-
-export type ProjectCache = ReturnType<typeof createProjectCache>

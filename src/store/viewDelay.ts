@@ -254,7 +254,7 @@ export type OwnerItemsCtx = Pick<ViewDelayCtx, 'inView' | 'viewRows' | 'projectL
     (convex/lib/loadRows.ts loadRowFor) with its project, or for a paused
     leaf with dates that is not Done, in a live project, a paused item
     (convex/planning.ts OwnerPausedSpan). Each task once. */
-export function filedItems(ctx: OwnerItemsCtx): Map<string, OwnerItem[]> {
+function filedItems(ctx: OwnerItemsCtx): Map<string, OwnerItem[]> {
   const out = new Map<string, OwnerItem[]>()
   const seen = new Set<string>()
   const file = (org: string, owner: string, item: OwnerItem) => {
@@ -323,7 +323,6 @@ export function filedItems(ctx: OwnerItemsCtx): Map<string, OwnerItem[]> {
  * counts at once, and a task given to another owner leaves the first and
  * joins the second. Spans without a task stay, with no project: Team
  * leaves them out and the planning panel shows them as Other projects.
- * Empty without `team`, which the caller reads as unknown first.
  */
 export function ownerItemsOf(
   org: string,
@@ -331,8 +330,7 @@ export function ownerItemsOf(
   load: Extract<OwnerLoad, { state: 'ok' }>,
   ctx: OwnerItemsCtx,
 ): OwnerItem[] {
-  const team = load.team
-  if (!team) return []
+  const { team } = load
   const shown = (uuid: string | null) => !!uuid && ctx.inView(uuid)
   const out: OwnerItem[] = []
   load.spans.forEach((span, i) => {
@@ -392,7 +390,7 @@ export function planItemsOf(
 /** What a group's verdict knows besides the task: whether its dates are
     known, and whether subtasks may still arrive (lib/delay.ts
     delayBeforeLoads). A view's row knows both. */
-export type DelayFacts = { datesKnown: boolean; loading: boolean }
+type DelayFacts = { datesKnown: boolean; loading: boolean }
 const ROW_FACTS: DelayFacts = { datesKnown: true, loading: false }
 
 /** The delay of task `issue` of organization `org`: exact where the

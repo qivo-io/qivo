@@ -1,4 +1,4 @@
-export type RoadmapEdge = {
+type RoadmapEdge = {
   kind: 'continuation' | 'outside'
   /** Hidden bar weeks for a continuation, complete intervening weeks otherwise. */
   weeks: number

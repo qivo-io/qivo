@@ -3,7 +3,7 @@
    also pass validity.badInput to avoid turning a parse failure into a clear.
    Finite negatives reach the server's typed refusal and shared rollback. */
 
-export type RemainingPatch = { write: boolean; value: number | null }
+type RemainingPatch = { write: boolean; value: number | null }
 
 /** The hours that text `raw` names: null where it is empty, undefined where
     it is not a number. One "," reads as the decimal point, as a keypad in a
@@ -40,13 +40,6 @@ export function remainingPatchFromInput(
   current: number | null | undefined,
 ): RemainingPatch {
   return remainingPatch(el.value, current, !!el.validity?.badInput)
-}
-
-/** Same rule for the create path, which wants `undefined` (no column value)
-    rather than `null` (an explicit clear) when the box was left empty. */
-export function remainingCreate(raw: string | null | undefined): number | undefined {
-  const p = remainingPatch(raw, undefined)
-  return p.value == null ? undefined : p.value
 }
 
 /** What the input should display for a stored value: a plain empty string

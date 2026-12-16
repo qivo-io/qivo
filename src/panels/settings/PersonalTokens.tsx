@@ -491,7 +491,7 @@ function TokenRow({
     The parent mounts it only while open, so closing resets it. ModalShell
     blocks app updates for as long as it is mounted, which covers the typed
     name, the create call and the shown secret. */
-export function NewTokenDialog({
+function NewTokenDialog({
   mcpUrl,
   onCreated,
   onClose,

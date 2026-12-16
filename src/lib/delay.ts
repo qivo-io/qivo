@@ -14,7 +14,7 @@ import {
 import { TODAY_WEEK } from './dates'
 import type { LoadSpan } from './workload'
 
-export type { DelayInfo, DelayIssue, DelayStatus }
+export type { DelayInfo, DelayIssue }
 
 /** Delay status for one issue given its owner's org-wide load. */
 export const delayOf = (it: DelayIssue, load: LoadSpan[]): DelayInfo | null =>

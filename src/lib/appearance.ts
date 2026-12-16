@@ -1,6 +1,6 @@
 /** Each version is displayed only after decoding. The workspace requests the
  * original first; a newer selection or withdrawal wins over pending work. */
-export type CanvasImage = {
+type CanvasImage = {
   key: string
   url: string
   previewUrl?: string | null
@@ -203,14 +203,4 @@ export async function decodeCanvasImage(url: string) {
   image.src = url
   await image.decode()
   if (!image.naturalWidth || !image.naturalHeight) throw new Error('Empty background image')
-}
-
-/** Operator-entered credit URLs are links, never executable URL schemes. */
-export function imageCreditUrl(value: string): string | undefined {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined
-  } catch {
-    return undefined
-  }
 }

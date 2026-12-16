@@ -15,7 +15,7 @@ export type BoardCellGroup<T extends BoardCellIssue> = {
   issues: T[]
 }
 
-export type BoardAssigneeLane<T> = {
+type BoardAssigneeLane<T> = {
   key: string
   owner: string | null
   items: T[]
@@ -57,7 +57,7 @@ export function groupBoardAssignees<T extends { owner?: string | null }>(
 
 type Status = Doc<'issues'>['status']
 /** The IssuePatch keys a board drop may write. */
-export type BoardDropPatch = { status?: Status; assignee?: string | null; reviewer?: string | null }
+type BoardDropPatch = { status?: Status; assignee?: string | null; reviewer?: string | null }
 
 /** What one board drop writes, as ONE issues.update patch (the app-side
  * IssuePatch keys), or null when the drop is refused. `lane` is the target

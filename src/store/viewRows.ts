@@ -75,14 +75,14 @@ export type ViewSlot = string
 /** What a model shaped from a row knows that the view model cannot carry:
     a group's Done and whether its span is partial, from the answer's group
     facts, or a task's own status and no span. */
-export type ViewFacts = { done: boolean; partial: boolean }
+type ViewFacts = { done: boolean; partial: boolean }
 
 /** What shaping needs from the store: the handle a task opens by
     (P.handleNow), which a change of the home organization moves, a
     signature of anything else a model shows that the row does not hold,
     such as its delay, and the week grid its week indexes are on
     (P.gridEpoch). A change of any of them renews the model. */
-export type ViewShapeCtx = {
+type ViewShapeCtx = {
   handleNow: (uuid: string, orgId: string, num: number) => string
   extra?: (uuid: string) => string
   grid?: number
@@ -402,5 +402,3 @@ export function createViewRows(
     },
   }
 }
-
-export type ViewRows = ReturnType<typeof createViewRows>

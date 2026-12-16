@@ -57,8 +57,8 @@ export const OVERVIEW_WEEKS = 53
 
 /** The Needs attention list's first rows and its Load more step
     (convex/lib/overviewNeeds.ts NEEDS). */
-export const NEEDS_FIRST = 20
-export const NEEDS_STEP = 20
+const NEEDS_FIRST = 20
+const NEEDS_STEP = 20
 
 /** A group of Your work's first rows and its Load more step
     (convex/lib/overviewWork.ts WORK). */
@@ -86,10 +86,10 @@ export type HealthTable = {
 }
 
 /** One health read's table, with how many rows it asks for. */
-export type HealthAsk = HealthTable & { limit: number }
+type HealthAsk = HealthTable & { limit: number }
 
 /** How many rows of each group Your work asks for. */
-export type WorkLimits = Record<WorkGroup, number>
+type WorkLimits = Record<WorkGroup, number>
 
 /** The client's day and weeks the queries are judged by
     (convex/lib/viewLoads.ts clockOf). */
@@ -126,7 +126,7 @@ const firstWork = (): WorkLimits => ({ progress: WORK_FIRST, review: WORK_FIRST,
  * Needs attention every clock field, `needs`' kind and limit; Your work
  * every clock field and each group's limit.
  */
-export function overviewArgs(
+function overviewArgs(
   query: OverviewQuery,
   base: OverviewBase,
   table: HealthAsk | null = null,
@@ -179,7 +179,7 @@ export function baseOfKey(key: string): OverviewBase {
 
 /** What one read holds, as the store's view reads answer it
     (store/planner.ts viewRead). */
-export type HeldRead = {
+type HeldRead = {
   /** the arguments' key its result answers, null for none */
   key: string | null
   value?: unknown
@@ -779,5 +779,3 @@ export function createOverviewReads(transport: OverviewTransport) {
     clear,
   }
 }
-
-export type OverviewReads = ReturnType<typeof createOverviewReads>

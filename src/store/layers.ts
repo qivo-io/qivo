@@ -57,7 +57,7 @@ export type View = {
 }
 
 /** Which rows a paint changes. */
-export type Part = 'workspace' | 'thread' | 'view' | 'detail' | 'milestones'
+type Part = 'workspace' | 'thread' | 'view' | 'detail' | 'milestones'
 
 /** The values on screen for the fields one write changes, before its paint:
     the row's table and id, and each field's value. The store sends them as
@@ -195,5 +195,3 @@ export function createLayers() {
     },
   }
 }
-
-export type Layers = ReturnType<typeof createLayers>

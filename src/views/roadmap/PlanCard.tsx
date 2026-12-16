@@ -9,15 +9,15 @@ import { CAPACITY_UNKNOWN, capacityOf, hoursLoading } from '../capacity'
 /** What the planning panel says under auto-fit while its owner's details,
     and so their weekly hours, are still loading. The first fit waits for
     them. */
-export const OWNER_HOURS_LOADING = 'Loading the owner’s hours…'
+const OWNER_HOURS_LOADING = 'Loading the owner’s hours…'
 
 /** What the planning panel says under auto-fit when its last fit found no
     end (lib/workload.ts autoFitEndWeek) and left the end as it was. */
-export const NO_FIT_END = 'Auto-fit found no end within its limits, so the end stays as it is'
+const NO_FIT_END = 'Auto-fit found no end within its limits, so the end stays as it is'
 
 /** What the planning panel says under auto-fit for a Done task, whose
     dates auto-fit leaves alone. */
-export const DONE_NO_FIT = 'Done, so auto-fit is off'
+const DONE_NO_FIT = 'Done, so auto-fit is off'
 
 /* a small on/off switch for the PlanCard's auto-fit control; the off track
    reads the palette's --switch-off, else --surface-3 */
@@ -77,7 +77,7 @@ export type PlanSession = {
 /** The planning owner's load as the panel shows it: still loading, the
     owner's work with hours (`items`, null where it is unavailable), and
     whether it counts only the projects the reader can see. */
-export type PlanLoad = { loading: boolean; items: LoadItem[] | null; ownOnly: boolean }
+type PlanLoad = { loading: boolean; items: LoadItem[] | null; ownOnly: boolean }
 
 // Confirm keeps the planned dates; Cancel restores the captured originals.
 // Hidden-project workload remains in the anonymous Other projects bucket.

@@ -1,7 +1,7 @@
 /** The room a bar leaves before the next week's line. */
-export const BAR_GAP = 6
+const BAR_GAP = 6
 
-export type BarPart = {
+type BarPart = {
   left: number
   width: number
   /** the part goes on past the window's left or right edge */
@@ -9,7 +9,7 @@ export type BarPart = {
   cutEnd: boolean
 }
 
-export type BarShape = {
+type BarShape = {
   /** the planned weeks, which a drag moves */
   plan: BarPart | null
   /** the width of the plan's part before the today line */

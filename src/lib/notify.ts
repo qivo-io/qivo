@@ -44,7 +44,7 @@ let constructorFailed = false
     false on a phone or tablet, iOS and iPadOS read as lib/pageHistory.ts
     reads them and Android by its client hints' platform, else its user
     agent, and false once the constructor threw here. */
-export function pageAlertsWork(): boolean {
+function pageAlertsWork(): boolean {
   if (constructorFailed) return false
   try {
     const nav: HintedNavigator = navigator

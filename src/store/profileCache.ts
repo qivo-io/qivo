@@ -66,13 +66,13 @@ export type NamedPerson = { org: string; id: string }
     their face is still on its way (`reading`, false once it failed), or
     no row yet (`loading`), a read that failed (`failed`) or a current
     answer that left them out (`gone`). */
-export type CachedPerson =
+type CachedPerson =
   | { state: 'face'; org: string; face: PersonFaceRow }
   | { state: 'name'; org: string; name: PersonRow; reading: boolean }
   | { state: 'loading' | 'failed' | 'gone' }
 
 /** What the cache needs from the store and the transport. */
-export type ProfileCacheDeps = {
+type ProfileCacheDeps = {
   live: Pick<LiveQueries, 'watch' | 'read' | 'onTransition'>
   /** Whether the workspace holds person `id` of `org`, as it holds the
       signed-in person's own seats. */
@@ -449,5 +449,3 @@ export function createProfileCache(deps: ProfileCacheDeps) {
     },
   }
 }
-
-export type ProfileCache = ReturnType<typeof createProfileCache>

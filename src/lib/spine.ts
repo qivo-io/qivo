@@ -6,7 +6,7 @@ import type { ActivityVM, CommentsEarlier, CommentVM } from '../store/planner'
 /* Generic over the row shapes (defaulting to the store's view models) so the
    ordering rules stay testable with minimal fixtures — the merge itself only
    ever reads `ts` and `id`. */
-export type SpineItem<C = CommentVM, E = ActivityVM> = {
+type SpineItem<C = CommentVM, E = ActivityVM> = {
   kind: 'c' | 'e'
   ts: number
   id: string
@@ -166,7 +166,7 @@ export function itemUnreadStart(
   return { ts, change: item.unread_change }
 }
 
-export type UnreadMark = {
+type UnreadMark = {
   place: 'none' | 'mark' | 'tail'
   index: number
 }

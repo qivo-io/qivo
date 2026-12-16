@@ -214,7 +214,7 @@ export function openResolved(ask: ProjectAsk, done: (opening: NavOpening) => voi
     children row (a sub-project's `parent_id`), or a search or resolve row
     (`parent`, its top-level project). Main Search's project results name
     no organization number (`num`), and seed nothing. */
-export type NavOpenRow = Omit<NavProject, 'num'> & {
+type NavOpenRow = Omit<NavProject, 'num'> & {
   num?: number
   parent_id?: string | null
   parent?: (Omit<NavProject, 'num' | 'org_id'> & { num?: number; org_id?: string }) | null

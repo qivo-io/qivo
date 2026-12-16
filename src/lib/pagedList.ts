@@ -159,7 +159,7 @@ export type BatchSource<A> =
     }
 
 /** What a page asks of usePagedList. */
-export type PagedListOptions<A, Row> = {
+type PagedListOptions<A, Row> = {
   /** the list's identity, such as its organization and settled search; a
       new key starts the list again, and null reads nothing */
   key: string | null
@@ -179,7 +179,7 @@ export type PagedListOptions<A, Row> = {
     `partial` with no line for a stuck last batch. It shows a `failed`
     note when the batch is not the last, as listEnd answers the last
     batch's failure as `failed`. */
-export type PagedBatch<Row> = {
+type PagedBatch<Row> = {
   id: number
   rows: readonly Row[]
   note: 'failed' | 'stuck' | null
@@ -1071,7 +1071,7 @@ function useKept(
 export const PAGE_LIMITS = { starts: 1000 }
 
 /** What a page asks of usePagedPages. */
-export type PagedPagesOptions<A, Row> = {
+type PagedPagesOptions<A, Row> = {
   /** the list's identity, such as its organization and settled search; a
       new key starts at the first page, or at `starts`, and null reads
       nothing */

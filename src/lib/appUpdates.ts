@@ -17,7 +17,7 @@ type Options = {
   storage?: Pick<Storage, 'getItem' | 'setItem'>
 }
 
-export const UPDATE_QUIET_MS = 5_000
+const UPDATE_QUIET_MS = 5_000
 
 /** How old the last version check may grow while the tab is visible. Each
  * check is one Vercel request, so a tab open all working day makes about 50

@@ -8,7 +8,7 @@
 import { fmtDateYear, isoFromDate } from './dates'
 
 /** The longest countdown the list shows ("In 7 days") before it names the date. */
-export const EXPIRY_SOON_DAYS = 7
+const EXPIRY_SOON_DAYS = 7
 
 const DAY_INPUT = /^(\d{4})-(\d{2})-(\d{2})$/
 const DAY_MS = 86_400_000

@@ -85,7 +85,6 @@ import {
   sameTask,
   scopeForIssue,
   syncPlaceOf,
-  taskSegmentOf,
   type UiState,
 } from './router'
 import { refParts, taskRef } from './taskReference'
@@ -1505,8 +1504,7 @@ describe('addressedTask, the task a boot reads with the first parts', () => {
 
   it('reads encoded segments as the parsers decode them', () => {
     expect(addressedTask('/app/northstar/board/%74asks/qn-5', '')?.ref).toBe('QN-5')
-    expect(taskSegmentOf('/app/northstar/board/%74asks/qn%2D5', '')).toBe('qn-5')
-    expect(taskSegmentOf('/app', '#/inbox/tasks/QN-7')).toBe('QN-7')
+    expect(addressedTask('/app/northstar/board/%74asks/qn%2D5', '')?.ref).toBe('QN-5')
   })
 
   it('names none for a scope, a page, a path outside the app, or a ref no task can have', () => {

@@ -17,7 +17,7 @@ export type SearchCoverage =
 
 /** The lines the palette shows for a page, in order, and the label of the
     button that moves to its Search in choice, when the lines offer one. */
-export type SearchNote = { lines: string[]; offer: string | null }
+type SearchNote = { lines: string[]; offer: string | null }
 
 /** The note for a search that may have missed matches in what it
     searched. */

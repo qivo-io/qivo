@@ -72,7 +72,7 @@ import {
 } from './roadmapArgs'
 
 /** Where the Roadmap stands, as its root's data-roadmap-state names it. */
-export type RoadmapState =
+type RoadmapState =
   /** a text filter past LIMITS.search, which the Roadmap does not send */
   | 'search_limit'
   /** no answer to show for these arguments yet, or a task the answer
@@ -91,11 +91,11 @@ export type RoadmapState =
   | 'error'
 
 /** A heading's Remaining: hours, or why there is no figure. */
-export type HeadRemaining = number | 'counting' | 'unknown'
+type HeadRemaining = number | 'counting' | 'unknown'
 
 /** What the Roadmap reads of a group's family, its subtasks as the answer
     brings them. */
-export type RoadmapFamily = {
+type RoadmapFamily = {
   /** every task the shown answer brings, rows, parents and subtasks, by
       handle, as the Roadmap shows them */
   byId: Readonly<Record<string, IssueVM>>
@@ -116,10 +116,10 @@ export type RoadmapFamily = {
 }
 
 /** Where the dependency read stands, as data-roadmap-deps names it. */
-export type DepsState = 'loading' | 'ok' | 'over_budget' | 'unavailable' | 'error'
+type DepsState = 'loading' | 'ok' | 'over_budget' | 'unavailable' | 'error'
 
 /** What the Roadmap reads of its dependency answer. */
-export type RoadmapDeps = {
+type RoadmapDeps = {
   state: DepsState
   /** the arrows' pairs, by handle, while the answer is ok */
   pairs: DepPair[]

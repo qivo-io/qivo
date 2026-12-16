@@ -501,14 +501,6 @@ describe('a login with no seat', () => {
     expect(reload).toHaveBeenCalledOnce()
   })
 
-  it('keeps the form for a deletion answer without a create state, from an older backend', async () => {
-    signIn()
-    planner.seatless.mockReturnValue({ deleting: true } as Seatless)
-    await render()
-    await vi.waitFor(() => expect(field('organization-name')).not.toBeNull())
-    expect(container.textContent).toContain('You can create a new organization.')
-  })
-
   /* Outside the demo, which never shows this screen, `blocked` beside a
      deletion means another organization deactivated the login's member
      seat, so the screen says that too. */

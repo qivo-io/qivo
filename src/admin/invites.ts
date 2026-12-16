@@ -16,7 +16,7 @@ export type PersonDraft = { id: number; name: string; email: string; role: Invit
 /* A row's problem, worded for the line under it. `field` is the input to mark
    invalid. An incomplete row is reported once the operator leaves it, so a
    row being typed into stays quiet. Conflicts are reported at once. */
-export type RowIssue = { message: string; field: 'name' | 'email'; incomplete: boolean }
+type RowIssue = { message: string; field: 'name' | 'email'; incomplete: boolean }
 
 export type PeopleReview = {
   /* One entry per row. Null for a row that is fine or blank. */

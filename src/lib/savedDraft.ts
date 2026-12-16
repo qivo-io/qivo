@@ -42,7 +42,7 @@ export type DraftForm<T> = {
 
 /** A saved value that changed elsewhere while the field held a draft, and
     who wrote it when a refused save said so (null when unknown). */
-export type DraftConflict<T> = { value: T; by: Writer }
+type DraftConflict<T> = { value: T; by: Writer }
 
 /** One field's draft. */
 export type DraftState<T> = {

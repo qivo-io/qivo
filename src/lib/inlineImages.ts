@@ -83,7 +83,7 @@ type Size = { width: number; height: number }
     "Loading image…" in a box of `box`, `renewing` shows the bytes only to
     a view already showing them, `ready` shows `url` and `gone` shows
     "Image unavailable". */
-export type InlineImage = {
+type InlineImage = {
   state: 'waiting' | 'loading' | 'renewing' | 'ready' | 'gone'
   url: string | null
   box: Size | null
@@ -840,7 +840,7 @@ export function createInlineImages(
   }
 }
 
-export type InlineImages = ReturnType<typeof createInlineImages>
+type InlineImages = ReturnType<typeof createInlineImages>
 
 /** What a view of attachment `id` shows, with `element` its wrapper: the
     view pins the attachment while its wrapper is near and unpins it when

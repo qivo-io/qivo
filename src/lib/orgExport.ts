@@ -298,7 +298,7 @@ const retryAfterOf = (response: Response): number | null => {
 
 /** One save of export `exportId` of `orgId`, whose archive holds
  * `archiveBytes`. */
-export type DeliverArgs = {
+type DeliverArgs = {
   orgId: string
   exportId: string
   archiveBytes: number

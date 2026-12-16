@@ -35,7 +35,7 @@ let owners = 0
 /** The Roadmap's flags, as useRoadmapMilestones answers them: what it
     draws, Retry, and each row's stored name and day as the shown answer
     holds them when asked, for a drag that sends what it showed. */
-export type RoadmapMilestones = {
+type RoadmapMilestones = {
   view: MarkerView<MilestoneVM>
   retry: () => void
   storedOf: (id: string) => { name: string; week: string } | undefined

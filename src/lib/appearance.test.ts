@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createCanvasImageLoader, imageCreditUrl } from './appearance'
+import { createCanvasImageLoader } from './appearance'
 
 function deferred() {
   let resolve!: () => void
@@ -551,13 +551,5 @@ describe('progressive Canvas backgrounds', () => {
     await Promise.resolve()
     expect(sameUrlDecode).toHaveBeenCalledTimes(1)
     expect(receive).toHaveBeenLastCalledWith({ status: 'ready', image: first, quality: 'full' })
-  })
-})
-
-describe('background image credit links', () => {
-  it('permits web attribution links and makes unsupported schemes plain text', () => {
-    expect(imageCreditUrl('https://example.org/image')).toBe('https://example.org/image')
-    for (const value of ['javascript:alert(1)', 'data:text/html,x', '', '/relative'])
-      expect(imageCreditUrl(value)).toBeUndefined()
   })
 })

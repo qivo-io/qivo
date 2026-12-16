@@ -262,14 +262,6 @@ export const shapeTeam = (t: Row<'teams'>) => ({
 })
 export type TeamVM = ReturnType<typeof shapeTeam>
 
-export const shapeLabel = (l: Row<'labels'>) => ({
-  id: l.id,
-  name: l.name,
-  color: l.color,
-  org: l.org_id,
-})
-export type LabelVM = ReturnType<typeof shapeLabel>
-
 /** What the store knows of a project: the project cache's row
     (store/projectCache.ts, projectNav.byIds), the store's only source of
     projects. `lead` is the project's own lead and `reviewHours` the time a
@@ -597,7 +589,7 @@ export function markedRow(row: InboxRowVM, mark: InboxMark): InboxRowVM | null {
    ones get in rebuild(). The server searches the archive, so a row carries
    no description, labels or links, and it names no parent. It takes the
    page's row (ArchivedPageRow). */
-export const shapeArchivedIssue = (r: ArchivedPageRow, id: string, key: string) => ({
+const shapeArchivedIssue = (r: ArchivedPageRow, id: string, key: string) => ({
   id,
   key,
   uuid: r.id,

@@ -36,11 +36,11 @@ export type SavePause = { kind: 'offline' | 'slow'; waiting: number }
 export type OfflineWindow = { from: number; to: number | null }
 
 /** What the status reads from the Convex socket. */
-export type SocketState = { connected: boolean; everConnected: boolean }
+type SocketState = { connected: boolean; everConnected: boolean }
 
 /** A listener hears changes to the pause, its notice and its waiting count.
     When a pause ends, work resumes even if the recovery stays quiet. */
-export type SyncListener = (ended: SavePause['kind'] | null, announceRecovery: boolean) => void
+type SyncListener = (ended: SavePause['kind'] | null, announceRecovery: boolean) => void
 
 /** Creates the status. It starts as able to save, and learns about the
     connection only through setSocket, setOnline and the probe given to

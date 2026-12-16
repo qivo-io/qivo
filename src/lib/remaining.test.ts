@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  remainingCreate,
-  remainingPatch,
-  remainingPatchFromInput,
-  remainingValue,
-} from './remaining'
+import { remainingPatch, remainingPatchFromInput, remainingValue } from './remaining'
 
 describe('remainingPatch — emptiness, not falsiness', () => {
   it('writes a typed number over an unset field', () => {
@@ -93,23 +88,6 @@ describe('remainingPatchFromInput — the element knows what the value cannot sa
 
   it('survives an element without a validity object', () => {
     expect(remainingPatchFromInput({ value: '5' }, 8)).toEqual({ write: true, value: 5 })
-  })
-})
-
-describe('remainingCreate — the create path wants undefined, not null', () => {
-  it('is undefined for an empty box', () => {
-    expect(remainingCreate('')).toBeUndefined()
-    expect(remainingCreate('  ')).toBeUndefined()
-    expect(remainingCreate(undefined)).toBeUndefined()
-  })
-
-  it('keeps a typed 0 (the falsy-zero trap on the create path)', () => {
-    expect(remainingCreate('0')).toBe(0)
-  })
-
-  it('keeps a typed number', () => {
-    expect(remainingCreate('8')).toBe(8)
-    expect(remainingCreate('2.5')).toBe(2.5)
   })
 })
 

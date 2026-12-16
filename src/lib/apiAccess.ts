@@ -13,11 +13,9 @@ export type ApiAccessSummaryAnswer = FunctionReturnType<typeof api.apiAccess.sum
 export type ApiAccessFigures = Extract<ApiAccessSummaryAnswer, { state: 'ready' }>
 export type ApiUsagePeriod = ApiAccessSummaryAnswer['periods'][number]
 export type ApiAccessPageAnswer = FunctionReturnType<typeof api.apiAccess.page>
-export type ApiAccessPageRows = Extract<ApiAccessPageAnswer, { state: 'ready' }>
+type ApiAccessPageRows = Extract<ApiAccessPageAnswer, { state: 'ready' }>
 export type ApiCredentialRow = ApiAccessPageRows['rows'][number]
-export type ApiAccessPerson = NonNullable<ApiAccessPageRows['person']>
-export type ApiAccessPeopleAnswer = FunctionReturnType<typeof api.apiAccess.people>
-export type ApiCredentialKind = ApiCredentialRow['table']
+type ApiCredentialKind = ApiCredentialRow['table']
 
 /** What Billing's View credentials hands to API access: the organization,
     the account and the usage period of the report it showed. */

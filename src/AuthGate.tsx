@@ -584,7 +584,7 @@ export function AuthGate() {
         // The form names the price before it shows, so its button does not
         // change under the person. A failed read shows the form as without
         // billing.
-        if ((seatless?.create ?? 'now') === 'now') {
+        if (!seatless || seatless.create === 'now') {
           const answer = await withinRequestBudget(() =>
             convex.query(api.billing.newOrganizationPrice, {}),
           ).catch(() => null)
@@ -1356,8 +1356,7 @@ export function AuthGate() {
 
   if (phase === 'noProfile') {
     const seatless = P.seatless()
-    // an answer without `create`, from an older backend, keeps the form
-    const create = seatless?.create ?? 'now'
+    const create = seatless ? seatless.create : 'now'
     const deleting = seatless?.deleting === true
     const deactivated = seatless?.deleting === false
     return shell(

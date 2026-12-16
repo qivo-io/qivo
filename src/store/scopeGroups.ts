@@ -26,7 +26,7 @@ export type ScopeGroup = {
 }
 
 /** The scope a view groups, as P.scopeInfo answers it. */
-export type GroupedScope = { mine: boolean; id: string; isMeta: boolean }
+type GroupedScope = { mine: boolean; id: string; isMeta: boolean }
 
 /** What a view's answer names for its groups: a project selection's
     sub-projects (`projects`: the Board's and the Roadmap's `projects`, the
@@ -34,7 +34,7 @@ export type GroupedScope = { mine: boolean; id: string; isMeta: boolean }
     projects it keeps (`tops`, the Board's held_projects) and the
     sub-projects to fold under theirs (`subs`, the Roadmap's
     held_sub_projects and the projects of the rows on screen). */
-export type GroupSource = {
+type GroupSource = {
   projects?: readonly string[]
   tops?: readonly string[]
   subs?: readonly string[]

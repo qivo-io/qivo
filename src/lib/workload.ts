@@ -15,7 +15,6 @@ export {
   type LoadSpan,
   plannableHoursOf,
   spreadWindow,
-  type WeekRange,
 } from '../../convex/lib/workload'
 
 /** Is this a capacity that can be divided by and written down? Everything that
@@ -54,7 +53,7 @@ export type LoadItem = {
 /* Resource views group the same spread by project. Paused tasks consume no
    capacity; their planned weeks are marked separately. */
 
-export type PersonWeekLoad = Map<number, Map<string, number>> // week → (projectId → hours)
+type PersonWeekLoad = Map<number, Map<string, number>> // week → (projectId → hours)
 
 export type LoadIssue = {
   owner: string | null // the effective owner (IssueVM.owner)
@@ -130,7 +129,7 @@ export function pausedWeeksByPerson(
   return out
 }
 
-export type LoadBucket = { projectId: string | null; name: string; hours: number; other: boolean }
+type LoadBucket = { projectId: string | null; name: string; hours: number; other: boolean }
 
 /** The owner's committed hours over [wStart,wEnd] grouped by project, with
     every not-visible item folded into one "Other projects" bucket. Sorted

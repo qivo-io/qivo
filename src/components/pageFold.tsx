@@ -19,7 +19,7 @@ import type { MoveFocus } from './pageMoves'
     `stoppedEmpty` say that a page whose read stopped early goes on with
     Next, with rows and without; `stuck` that a read stopped without
     moving, beside Retry. */
-export type PageWords = {
+type PageWords = {
   loading: string
   failed: string
   none: string

@@ -9,7 +9,7 @@ import { useLiveView } from '../../lib/liveView'
 import { P, type PersonSettingsAnswer } from '../../store/planner'
 
 /** A person as the server answers them (people.get). */
-export type PersonOk = Extract<PersonSettingsAnswer, { state: 'ok' }>
+type PersonOk = Extract<PersonSettingsAnswer, { state: 'ok' }>
 
 /** What a `user:` page reads now (usePersonSettings):
     - `loading` before the first answer, and after a failure's Try again,

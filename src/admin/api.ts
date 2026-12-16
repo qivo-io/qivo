@@ -38,10 +38,10 @@ export type OrgDetail = FunctionReturnType<typeof api.adminPeople.orgDetail>
 export type OrgMember = OrgDetail['members'][number]
 
 /* Organization creation and invitations (convex/adminOrgs.ts). */
-export type NewOrganization = FunctionArgs<typeof api.adminOrgs.createOrganization>
+type NewOrganization = FunctionArgs<typeof api.adminOrgs.createOrganization>
 export type PersonInput = NewOrganization['people'][number]
 export type InviteRole = PersonInput['role']
-export type InviteResult = FunctionReturnType<typeof api.adminOrgs.resendInvite>
+type InviteResult = FunctionReturnType<typeof api.adminOrgs.resendInvite>
 export type PeopleCheck = FunctionReturnType<typeof api.adminOrgs.checkPeople>[number]
 export type BillingPlans = FunctionReturnType<typeof api.adminBilling.listPlans>
 
@@ -155,7 +155,7 @@ export const signupLink = (): string => `${location.origin}/app#signup`
 // re-verifies the caller as a platform operator and audits as them). A login
 // action acts on the login of the row, named by auth_user_id for a login with
 // no seat or by the seat's profile_id, rather than on the address's.
-export type LoginAction = FunctionArgs<typeof api.adminAuth.recoveryLink>
+type LoginAction = FunctionArgs<typeof api.adminAuth.recoveryLink>
 
 /* A recovery link, with whom it resets as the server found the login. */
 export type RecoveryLink = FunctionReturnType<typeof api.adminAuth.recoveryLink>

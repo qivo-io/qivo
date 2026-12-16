@@ -7,9 +7,9 @@ const MB = KB ** 2
 const GB = KB ** 3
 export const DEMO_STORAGE_STALE_MS = 2 * 60 * 60 * 1000
 
-export const utcDate = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10)
+const utcDate = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10)
 const dayTime = (date: string) => Date.parse(`${date}T00:00:00Z`)
-export const addDays = (date: string, days: number) => utcDate(dayTime(date) + days * DAY)
+const addDays = (date: string, days: number) => utcDate(dayTime(date) + days * DAY)
 const monthStart = (date: string, offset = 0) => {
   const day = new Date(dayTime(date))
   return utcDate(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + offset, 1))

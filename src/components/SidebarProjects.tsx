@@ -372,7 +372,7 @@ export function SidebarProjects({
         <div
           data-project-row={row.id}
           data-on={on ? '' : undefined}
-          className={cn(navRowDiv, 'hoverrow gap-1 font-semibold')}
+          className={cn(navRowDiv, 'gap-1 font-semibold')}
           onClick={(e) => pressRow(e, row)}
         >
           <Button

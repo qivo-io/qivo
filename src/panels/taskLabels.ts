@@ -50,14 +50,14 @@ export function keepNamed(org: string, row: LabelChoice, saved?: Promise<boolean
 /** A label of a task as the window shows it: named (`ok`), not named yet
     (`loading`), its read failed (`failed`), or deleted (`gone`), which
     only labels.byIds' answer tells. */
-export type TaskLabel =
+type TaskLabel =
   | { id: string; state: 'ok'; name: string; color: string }
   | { id: string; state: 'loading' | 'failed' | 'gone' }
 
 /** A task's labels as useTaskLabels answers them, whether a current read
     of them failed, also one whose labels show names kept from before, and
     its Try again. */
-export type TaskLabels = { labels: TaskLabel[]; failed: boolean; retry: () => void }
+type TaskLabels = { labels: TaskLabel[]; failed: boolean; retry: () => void }
 
 /** What labels.byIds answers. */
 type ByIds = { rows: LabelChoice[] }
@@ -69,7 +69,7 @@ const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
     name in lower case, then id, and after them, by id, those still loading
     or whose read failed, and those the server left out, which the window
     hides. */
-export function inNameOrder(labels: readonly TaskLabel[]): TaskLabel[] {
+function inNameOrder(labels: readonly TaskLabel[]): TaskLabel[] {
   const key = (label: TaskLabel) => (label.state === 'ok' ? `0${label.name.toLowerCase()}` : '1')
   return [...labels].sort((a, b) => order(key(a), key(b)) || order(a.id, b.id))
 }

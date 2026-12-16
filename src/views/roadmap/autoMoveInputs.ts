@@ -11,11 +11,11 @@ import type { AutoMoveInputs, DependencyRow } from '../../../convex/lib/roadmap'
 import { type AutoMove, autoMoves, type ScheduleTask } from '../../lib/schedule'
 
 /** A task of a part as the solver reads it, by uuid, with its row. */
-export type PartTask = ScheduleTask & { id: string; project: string; row: DependencyRow }
+type PartTask = ScheduleTask & { id: string; project: string; row: DependencyRow }
 
 /** The weeks and status the Roadmap or the workspace shows of a part's
     task now, painted with the person's pending writes. */
-export type ShownDates = { start: number | null; end: number | null; status: string }
+type ShownDates = { start: number | null; end: number | null; status: string }
 
 /**
  * The solver's tasks of `inputs`, weeks on the grid `toWeek` reads (the
