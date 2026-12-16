@@ -1,5 +1,6 @@
 import { CircleAlert, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type EffectCallback, type ReactNode, useLayoutEffect } from 'react'
+import { useAfterPress } from '../lib/afterPress'
 import { useHiddenNotice } from '../lib/hiddenNotice'
 import { cn } from '../lib/utils'
 import { Button } from './ui/button'
@@ -26,15 +27,7 @@ export function HideNoticeButton({
     (lib/hiddenNotice). It draws the app's alert icon itself, because the
     icon set (components/qivo) loads the planner store, which the operator
     console does not run. */
-export function NoticeCard({
-  kind,
-  title,
-  line,
-  details,
-  actions,
-  about,
-  deferred,
-}: {
+export function NoticeCard(props: {
   kind: string
   title: string
   line: string
@@ -42,9 +35,20 @@ export function NoticeCard({
   actions?: ReactNode
   about?: string
   deferred?: boolean
+  onShow?: EffectCallback
+  onHold?: EffectCallback
 }) {
+  const { deferred, onShow, onHold } = props
+  // Keep the text and the dismissal target together through a press.
+  const released = useAfterPress(deferred ? null : props, null)
+  const displayed = props.kind === 'offline' || props.kind === 'slow' ? released : props
+  const { kind, title, line, details, actions, about } = displayed ?? props
   const [hidden, hide] = useHiddenNotice(about === undefined ? [] : [about])
-  if (hidden || deferred) return null
+  const held = displayed === null || about !== props.about
+  useLayoutEffect(() => {
+    if (!hidden && !deferred) return held ? onHold?.() : onShow?.()
+  }, [deferred, held, hidden, onHold, onShow])
+  if (hidden || !displayed || (deferred && kind === 'offline')) return null
   return (
     <div
       data-snapshot-notice={kind}

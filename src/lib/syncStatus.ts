@@ -63,8 +63,12 @@ export function createSyncStatus(now = () => Date.now()) {
   let waiting = 0
   let visible = true
   let showOfflineAfter = 0
-  let offlineDeferred = false
-  let quietRecovery = false
+  let outage = 0
+  let awaitingReconnect = false
+  let checkingSocket = false
+  let visibleWarnings = 0
+  let warning: 'quiet' | 'requested' | 'ready' | 'shown' = 'quiet'
+  const offlineDeferred = () => warning === 'quiet' || warning === 'requested'
   let timer: ReturnType<typeof setTimeout> | null = null
   // `offline` holds every time the socket was down while the write waited
   const writes = new Map<symbol, { sentAt: number; counted: boolean; offline: OfflineWindow[] }>()
@@ -110,31 +114,71 @@ export function createSyncStatus(now = () => Date.now()) {
       if (at - oldest >= SLOW_SAVE_MS) kind = 'slow'
       else wake = oldest + SLOW_SAVE_MS
     } else if (fresh) kind = null
-    const wasDeferred = offlineDeferred
-    if (down && quietRecovery) showOfflineAfter = Math.max(showOfflineAfter, at + OFFLINE_DELAY_MS)
-    if (down || kind !== 'offline') quietRecovery = false
-    else if (wasDeferred && fresh) quietRecovery = true
-    const returning = !visible || at < showOfflineAfter
-    offlineDeferred = quietRecovery || ((down || kind === 'offline') && returning)
-    if (offlineDeferred && visible && !quietRecovery)
-      wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
+    const ended = before && !kind ? before : null
+    const announceRecovery = ended === 'slow' || (ended === 'offline' && warning === 'shown')
+    const wasDeferred = offlineDeferred()
+    const newOutage = down && !awaitingReconnect
+    if (newOutage) {
+      awaitingReconnect = true
+      outage++
+      if (!visibleWarnings) warning = 'quiet'
+      showOfflineAfter = Math.max(showOfflineAfter, at + OFFLINE_DELAY_MS)
+    }
+    if (!socket.connected || fresh) checkingSocket = false
+    // After a long idle outage, the first click can arrive during the check.
+    if (!down && downChanged) showOfflineAfter = Math.max(showOfflineAfter, at)
+    if (!down && (fresh || kind !== 'offline')) awaitingReconnect = false
+    // A confirmed reconnect can leave edits paused until earlier saves settle.
+    // Keep an existing warning then, but never start one.
+    if (!visible || (!down && (kind !== 'offline' || (fresh && warning !== 'shown'))))
+      warning = 'quiet'
+    if (warning === 'requested' || warning === 'ready') {
+      // Give the server time to answer from the later of the warning
+      // deadline and the reconnect, even if nobody interacted until now.
+      const deadline =
+        down && !checkingSocket ? showOfflineAfter : showOfflineAfter + OFFLINE_DELAY_MS
+      warning = at >= deadline ? 'ready' : 'requested'
+      if (warning === 'requested') wake = Math.min(wake ?? deadline, deadline)
+    }
     if (timer) clearTimeout(timer)
     timer = wake === null ? null : setTimeout(evaluate, Math.max(0, wake - at))
     const count = countWaiting()
     if (downChanged) for (const listener of downListeners) listener()
     // the count shows only during a pause
-    if (kind === before && offlineDeferred === wasDeferred && (count === waiting || !kind)) return
+    if (
+      kind === before &&
+      !(newOutage && kind === 'offline') &&
+      offlineDeferred() === wasDeferred &&
+      (count === waiting || !kind)
+    )
+      return
     waiting = count
-    const ended = before && !kind ? before : null
-    const announceRecovery = ended === 'slow' || (ended === 'offline' && !wasDeferred && visible)
     for (const listener of listeners) listener(ended, announceRecovery)
+  }
+
+  function offlineReported() {
+    if (warning === 'ready') warning = 'shown'
   }
 
   return {
     pause: (): SavePause | null => (kind ? { kind, waiting } : null),
     notice: () =>
-      kind ? { kind, waiting, deferred: kind === 'offline' && offlineDeferred } : null,
-    offlineDeferred: () => offlineDeferred,
+      kind ? { kind, waiting, deferred: kind === 'offline' && offlineDeferred() } : null,
+    offlineDeferred,
+    noticeTopic: () => (kind === 'offline' ? `offline:${outage}` : kind),
+    interact() {
+      if (!visible || !awaitingReconnect || warning !== 'quiet') return
+      warning = 'requested'
+      evaluate()
+    },
+    offlineReported,
+    offlineShown() {
+      offlineReported()
+      visibleWarnings++
+      return () => {
+        visibleWarnings--
+      }
+    },
     setVisible(next: boolean) {
       if (next === visible) return
       visible = next
@@ -150,7 +194,14 @@ export function createSyncStatus(now = () => Date.now()) {
     /** Records the socket's state. */
     setSocket(next: SocketState) {
       const connecting = next.connected && !socket.connected
-      if (connecting) connectedAt = now()
+      if (connecting) {
+        connectedAt = now()
+        // The socket can reopen before the browser reports online.
+        if (awaitingReconnect) {
+          checkingSocket = true
+          showOfflineAfter = Math.max(showOfflineAfter, connectedAt)
+        }
+      }
       if (connecting && openDown) {
         openDown.to = now()
         openDown = null
@@ -234,16 +285,33 @@ export function watchConnection(
     })
   }
   const readOnline = () => status.setOnline(win.navigator.onLine !== false)
+  const inputs = ['pointerdown', 'touchstart', 'click', 'keydown', 'wheel', 'drop'] as const
+  const onInput = (event: Event) => {
+    if (!event.isTrusted) return
+    if (event.type === 'keydown') {
+      const { key, altKey, ctrlKey, metaKey } = event as KeyboardEvent
+      if (['Alt', 'AltGraph', 'Control', 'Meta', 'Shift'].includes(key)) return
+      if (key === 'Tab' && (altKey || ctrlKey || metaKey)) return
+    }
+    status.interact()
+  }
   const stopVisibility = watchVisibility(({ visible }) => status.setVisible(visible))
   readSocket()
   readOnline()
   const stop = client.subscribeToConnectionState(readSocket)
   win.addEventListener('online', readOnline)
   win.addEventListener('offline', readOnline)
+  // The window sees a press first so afterPress can hold layout changes.
+  // Let input bubble so React reads the new value before any notice renders.
+  const page = win.document
+  page.addEventListener('input', onInput, { passive: true })
+  for (const type of inputs) page.addEventListener(type, onInput, { capture: true, passive: true })
   return () => {
     stop()
     stopVisibility()
     win.removeEventListener('online', readOnline)
     win.removeEventListener('offline', readOnline)
+    page.removeEventListener('input', onInput)
+    for (const type of inputs) page.removeEventListener(type, onInput, { capture: true })
   }
 }

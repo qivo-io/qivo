@@ -397,10 +397,13 @@ Restoring payment restores editing.
 **Qivo Admin** at `/admin` is only for Qivo IT administrators and has a
 separate session. Signing in or out there does not change your planner session.
 
-Qivo Admin pauses changes the way the app does. If the connection drops, or
-saving takes much longer than usual, the same notice appears and a change you
-try says why instead of running. **Hide notice** hides it until the pause
-changes or starts again, and changes stay paused. Changes sent just before the
+Qivo Admin pauses changes the way the app does. If the connection drops,
+**You’re offline** waits for you to use Qivo Admin and for at least two
+seconds after the drop. Each time you return, it also waits three seconds
+and needs a new interaction. If Qivo Admin refuses a change because
+of the connection, it asks you to try again, even while the warning is delayed.
+A slow save has its own notice. **Hide notice** hides
+the current warning and leaves editing paused. Changes sent just before the
 connection dropped still save once it is back, and the notice counts them. Some changes
 cannot be sent again, such as creating an organization, sending invitations,
 recovery links, bans and billing plan setup. If the connection drops while one

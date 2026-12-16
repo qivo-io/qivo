@@ -61,11 +61,12 @@ function socket(connected: boolean) {
 /** Drops the socket for long enough that saving pauses. */
 function goOffline() {
   socket(false)
+  sync.syncStatus.interact()
   vi.advanceTimersByTime(sync.OFFLINE_DELAY_MS)
   expect(sync.syncStatus.pause()?.kind).toBe('offline')
 }
 
-const OFFLINE = 'You’re offline. Editing is paused until the connection is back.'
+const RETRY = 'That action didn’t go through. Try again in a moment.'
 
 describe('console changes', () => {
   it('sends a change while Qivo can save, and counts it until it is answered', async () => {
@@ -85,10 +86,10 @@ describe('console changes', () => {
     goOffline()
     await expect(
       gate.sendMutation(api.adminOrgs.cancelInvite, { profile_id: 'p1' }),
-    ).rejects.toThrow(OFFLINE)
+    ).rejects.toThrow(RETRY)
     await expect(
       gate.runAction(api.adminAuth.banUser, { email: 'a@example.test' }),
-    ).rejects.toThrow(OFFLINE)
+    ).rejects.toThrow(RETRY)
     expect(client.mutation).not.toHaveBeenCalled()
     expect(client.action).not.toHaveBeenCalled()
     expect(sync.syncStatus.unconfirmed()).toBe(0)
@@ -96,10 +97,11 @@ describe('console changes', () => {
 
   it('sends a changing action only on a connected socket, waiting out a short drop', async () => {
     socket(false)
+    sync.syncStatus.interact()
     expect(sync.syncStatus.pause()).toBeNull()
     const refused = gate.runAction(api.adminOrgs.createOrganization, {} as never)
     vi.advanceTimersByTime(sync.OFFLINE_DELAY_MS)
-    await expect(refused).rejects.toThrow(OFFLINE)
+    await expect(refused).rejects.toThrow(RETRY)
     expect(client.action).not.toHaveBeenCalled()
     socket(true)
     socket(false)
@@ -118,16 +120,20 @@ describe('console changes', () => {
     socket(true)
     expect(() => unchanged()).toThrow(gate.DROPPED_TEXT)
     socket(false)
-    expect(() => gate.beginChange()).toThrow(OFFLINE)
+    sync.syncStatus.interact()
+    expect(() => gate.beginChange()).toThrow(RETRY)
+    vi.advanceTimersByTime(sync.OFFLINE_DELAY_MS)
+    expect(() => gate.beginChange()).toThrow(RETRY)
   })
 
   it('asks for a retry on return even before the editing pause starts', () => {
     sync.syncStatus.setVisible(false)
     sync.syncStatus.setVisible(true)
     socket(false)
-    expect(() => gate.beginChange()).toThrow('Editing is paused. Try again in a moment.')
+    sync.syncStatus.interact()
+    expect(() => gate.beginChange()).toThrow(RETRY)
     vi.advanceTimersByTime(3_000)
-    expect(() => gate.beginChange()).toThrow(OFFLINE)
+    expect(() => gate.beginChange()).toThrow(RETRY)
   })
 
   it('still runs the actions that only read while offline', async () => {

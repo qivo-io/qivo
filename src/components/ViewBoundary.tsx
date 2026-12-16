@@ -1,4 +1,5 @@
-import { Component, type ReactNode, useId, useSyncExternalStore } from 'react'
+import { Component, type ReactNode, useId, useLayoutEffect, useSyncExternalStore } from 'react'
+import { useAfterPress } from '../lib/afterPress'
 import { CodeWaitsForConnection, codeWaits, watchCodeWaits } from '../lib/lazyModule'
 import { viewOfflineWords } from '../lib/noticeText'
 import { reloadPage } from '../lib/pageHistory'
@@ -45,8 +46,12 @@ function ViewFallback({
 }) {
   const describedBy = useId()
   const deferred = useSyncExternalStore(status.subscribe, status.offlineDeferred)
-  const loading = waiting && deferred
-  const offline = waiting && !deferred ? viewOfflineWords() : null
+  const held = useAfterPress(deferred)
+  const loading = waiting && (held || deferred)
+  useLayoutEffect(() => {
+    if (waiting && !loading) return status.offlineShown()
+  }, [loading, status, waiting])
+  const offline = waiting && !loading ? viewOfflineWords() : null
   const title = loading ? 'Loading…' : (offline?.title ?? 'View unavailable')
   const content = waiting ? (
     <div role={loading ? 'status' : 'alert'} className="[padding:24px] [color:var(--text-2)]">

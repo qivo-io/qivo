@@ -75,9 +75,11 @@ export function SnapshotNotice() {
         <NoticeCard
           kind={pause ? pause.kind : 'unconfirmed'}
           deferred={pause?.deferred}
+          onShow={pause?.kind === 'offline' ? P.offlineNoticeShown : undefined}
+          onHold={P.offlineNoticeHeld}
           title={other.title}
           line={other.line}
-          about={pause ? `pause:${pause.kind}` : undefined}
+          about={pause ? `pause:${P.savePauseTopic()}` : undefined}
           actions={
             report && (
               <Button variant="outline" onClick={() => P.dismissUnconfirmedReport()}>

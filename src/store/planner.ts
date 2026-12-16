@@ -160,7 +160,7 @@ import { type LiveResult, watchLive } from '../lib/liveView'
 import { loadFailureText } from '../lib/loadFailure'
 import { watchLocalDay } from '../lib/localDay'
 import { createMintQueue, type MintOutcome } from '../lib/mintQueue'
-import { pauseSentence } from '../lib/noticeText'
+import { pauseRefusalText, pauseSentence, RETRY_ACTION } from '../lib/noticeText'
 import {
   createNotificationFeed,
   type FeedNews,
@@ -6264,11 +6264,6 @@ const isUnpausedWrite = (name: string, trouble: SnapshotTrouble) =>
 /** Why Qivo cannot save now, or null (lib/syncStatus). */
 const savePause = (): SavePause | null => syncStatus.pause()
 
-function cannotSaveText() {
-  const pause = syncStatus.notice()
-  return pause ? pauseSentence(pause.kind, pause.deferred) : null
-}
-
 /** Whether send() refuses `name` now: every write while Qivo cannot save,
     and during snapshot trouble every write that does not go on. */
 const isPausedWrite = (name: string) =>
@@ -6281,8 +6276,8 @@ function pausedText(name?: string) {
     snapshotTrouble && (name === undefined || !isUnpausedWrite(name, snapshotTrouble))
       ? snapshotTrouble
       : null
-  const refusal = cannotSaveText()
-  if (!trouble && refusal) return refusal
+  const pause = savePause()
+  if (!trouble && pause) return pauseRefusalText(pause.kind)
   return trouble?.kind === 'no_access'
     ? (trouble.reason ?? NO_ACCESS_TEXT)
     : trouble?.kind === 'signed_out'
@@ -6293,14 +6288,35 @@ function pausedText(name?: string) {
 /* One action can reach several mutators. The pause toast shows once for it. */
 const PAUSED_TOAST_GAP_MS = 1000
 let pausedToastAt = Number.NEGATIVE_INFINITY
+let offlineNoticeAt = Number.NEGATIVE_INFINITY
+let heldNotice: { refused: boolean } | null = null
+const CONNECTION_TOAST = 'connection'
+
+function clearConnectionToast() {
+  globalThis.window?.dismissToast?.(CONNECTION_TOAST)
+}
+
+function connectionToast(text: string, tone: ToastTone) {
+  if (windowHidden || !window.showToast) return
+  clearConnectionToast()
+  window.showToast(text, tone, { key: CONNECTION_TOAST })
+  if (text === OFFLINE_TEXT) syncStatus.offlineReported()
+}
 
 /** Toasts the pause, or `text` in its place, at most once per
     PAUSED_TOAST_GAP_MS. */
 function toastPaused(text = pausedText()) {
   const now = Date.now()
   if (now - pausedToastAt < PAUSED_TOAST_GAP_MS) return
+  const offline = text === RETRY_ACTION && !syncStatus.offlineDeferred()
+  if (offline && heldNotice) {
+    heldNotice.refused = true
+    return
+  }
+  if (offline && now - offlineNoticeAt < PAUSED_TOAST_GAP_MS) return
   pausedToastAt = now
-  toast(text)
+  if (offline) connectionToast(OFFLINE_TEXT, 'error')
+  else toast(text)
 }
 
 /** Toasts the pause and answers true while shared edits are paused. Every
@@ -12757,11 +12773,34 @@ export const PLANNER = {
       the `health` channel. */
   savePause,
   savePauseNotice: syncStatus.notice,
+  savePauseTopic: syncStatus.noticeTopic,
+  offlineNoticeHeld() {
+    const held = { refused: false }
+    heldNotice = held
+    return () => {
+      heldNotice = null
+      // The press may end in a refused edit. Let the card explain it
+      // once React commits, or give retry advice if the pause ended.
+      if (held.refused) queueMicrotask(() => toastPaused(RETRY_ACTION))
+    }
+  },
+  offlineNoticeShown() {
+    const hide = syncStatus.offlineShown()
+    offlineNoticeAt = Date.now()
+    clearConnectionToast()
+    return () => {
+      hide()
+      offlineNoticeAt = Number.NEGATIVE_INFINITY
+    }
+  },
   /** Whether edits pause: the snapshot is stale or Qivo cannot save. */
   editsPaused: () => snapshotTrouble !== null || savePause() !== null,
-  /** The pause's sentence while Qivo cannot save, else null, for a panel that
-      calls Convex directly and so does not pause during snapshot trouble. */
-  cannotSaveText,
+  /** Panels calling Convex directly can keep a refusal after reconnection,
+      so describe the refused action without claiming Qivo is still offline. */
+  cannotSaveText() {
+    const pause = savePause()
+    return pause ? pauseRefusalText(pause.kind) : null
+  },
   /** Whether a change waits for the server's answer. */
   hasUnconfirmed: () => syncStatus.unconfirmed() > 0,
   /** Whether closing the page now would lose work, for the close warning
@@ -17129,10 +17168,14 @@ function noteRootStale() {
   rootStaleShown = now
   emit('health')
 }
-syncStatus.subscribeDown(noteRootStale)
+syncStatus.subscribeDown(() => {
+  if (syncStatus.down()) clearConnectionToast()
+  noteRootStale()
+})
 syncStatus.subscribe((ended, announceRecovery) => {
   if (!PLANNER.loaded) return
   const kind = savePause()?.kind ?? null
+  if (savePauseKind === 'offline' && kind !== 'offline') clearConnectionToast()
   // views read P.editsPaused(), such as the read that opening a task sends
   // once the pause ends; the count alone concerns only the notice
   emit(kind === savePauseKind ? 'health' : 'workspace')
@@ -17140,7 +17183,9 @@ syncStatus.subscribe((ended, announceRecovery) => {
   if (!ended) return
   if (announceRecovery) {
     const back = ended === 'offline' ? 'Back online.' : 'Saving caught up.'
-    toast(snapshotTrouble ? back : `${back} Editing is on again.`, 'success')
+    const text = snapshotTrouble ? back : `${back} Editing is on again.`
+    if (ended === 'offline') connectionToast(text, 'success')
+    else toast(text, 'success')
   }
   reapPausedUploads()
   resumeAfterPause()
@@ -17187,6 +17232,7 @@ function watchWindowVisibility() {
 
 /* The pause of watchWindowVisibility. */
 function pauseWindow() {
+  clearConnectionToast()
   parts?.pauseViews(true)
   refreshingSides = null
   threadCurrent = false

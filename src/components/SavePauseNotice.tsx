@@ -12,7 +12,7 @@ export function SavePauseNotice({ status = syncStatus }: { status?: SyncStatus }
   // a string, so React sees the same snapshot until the pause changes
   useSyncExternalStore(status.subscribe, () => {
     const pause = status.notice()
-    return pause ? `${pause.kind}:${pause.waiting}:${pause.deferred}` : ''
+    return pause ? `${status.noticeTopic()}:${pause.waiting}:${pause.deferred}` : ''
   })
   const pause = status.notice()
   const words = pause && savePauseWords(pause)
@@ -24,9 +24,10 @@ export function SavePauseNotice({ status = syncStatus }: { status?: SyncStatus }
         <NoticeCard
           kind={pause.kind}
           deferred={pause.deferred}
+          onShow={pause.kind === 'offline' ? status.offlineShown : undefined}
           title={words.title}
           line={words.line}
-          about={`pause:${pause.kind}`}
+          about={`pause:${status.noticeTopic()}`}
         />
       )}
     </div>,

@@ -39,9 +39,10 @@ const show = (node: ReactNode) =>
 
 /** Drops the socket. With `notice`, long enough that Qivo counts as
     offline; without, the boundary sees only that the connection is down. */
-const goOffline = ({ notice = true } = {}) =>
+const goOffline = ({ notice = true, interact = true } = {}) =>
   act(async () => {
     status.setSocket({ connected: false, everConnected: true })
+    if (interact) status.interact()
     if (notice) vi.advanceTimersByTime(OFFLINE_DELAY_MS)
   })
 const reconnect = () =>
@@ -70,17 +71,49 @@ const page = (View: ReturnType<typeof flakyView>['View']) => (
 )
 
 describe('a view whose code did not load', () => {
+  it('keeps Back to workspace in place until the press that reveals the warning ends', async () => {
+    const { View } = flakyView(0)
+    await goOffline({ interact: false })
+    await show(page(View))
+    const back = container.querySelector('button')
+    if (!back) throw new Error('Missing Back to workspace')
+    const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }
+    back.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
+    await act(async () => status.interact())
+    const pressed = container.textContent
+    back.dispatchEvent(new PointerEvent('pointerup', pointer))
+    await act(async () => {
+      back.click()
+      vi.advanceTimersByTime(0)
+    })
+    expect(pressed).toBe('Loading…Back to workspace')
+    expect(container.textContent).toContain('This view opens when the connection is back.')
+  })
+
   it('waits without a download while the connection is down and opens when it is back', async () => {
     for (const notice of [true, false]) {
       const { View, importModule } = flakyView(0)
-      await goOffline({ notice })
+      const heard = vi.fn()
+      const stop = status.subscribe(heard)
+      await goOffline({ notice, interact: false })
       await show(page(View))
-      expect(container.textContent).toContain('You’re offline')
-      expect(container.textContent).toContain('This view opens when the connection is back.')
+      expect(container.querySelector('[role="status"]')?.textContent).toContain('Loading…')
+      await act(async () => status.interact())
+      if (notice) {
+        expect(container.textContent).toContain('You’re offline')
+        expect(container.textContent).toContain('This view opens when the connection is back.')
+        expect(container.querySelector('[role="alert"]')).not.toBeNull()
+      } else {
+        await act(async () => vi.advanceTimersByTime(1_999))
+        expect(container.textContent).toContain('Loading…')
+        expect(container.textContent).not.toContain('You’re offline')
+      }
       expect(container.textContent).not.toContain('Reload')
-      expect(container.querySelector('[role="alert"]')).not.toBeNull()
       expect(importModule).not.toHaveBeenCalled()
       await reconnect()
+      if (notice) expect(heard).toHaveBeenLastCalledWith('offline', true)
+      else expect(heard).not.toHaveBeenCalled()
+      stop()
       expect(container.textContent).toBe('Board')
       expect(importModule).toHaveBeenCalledTimes(1)
       await show(null)
@@ -192,7 +225,7 @@ describe('a view whose code did not load', () => {
     const { View, importModule } = flakyView(0)
     status.setVisible(false)
     status.setVisible(true)
-    await goOffline({ notice: false })
+    await goOffline({ notice: false, interact: false })
     await show(
       <ViewBoundary onBack={() => {}} overlay status={status}>
         <Suspense fallback={null}>
@@ -208,6 +241,8 @@ describe('a view whose code did not load', () => {
     expect(dialog?.getAttribute('aria-describedby')).toBeNull()
     expect(dialog?.textContent).not.toContain('You’re offline')
     await act(async () => vi.advanceTimersByTime(3_000))
+    expect(title?.textContent).toBe('Loading…')
+    await act(async () => status.interact())
     expect(title?.textContent).toBe('You’re offline')
     expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(
       'This view opens when the connection is back.',

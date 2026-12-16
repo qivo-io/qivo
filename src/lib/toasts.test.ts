@@ -55,6 +55,17 @@ describe('withToast', () => {
     expect(list.map((t) => t.id)).toEqual([1, 3, 4])
   })
 
+  it('keeps a temporary keyed error separate so it can be withdrawn on recovery', () => {
+    let list: Toast[] = [{ id: 1, text: 'Offline', tone: 'error', key: 'connection' }]
+    for (const id of [2, 3, 4]) list = withToast(list, { id, text: `error ${id}`, tone: 'error' })
+    expect(list.filter((t) => t.key !== 'connection').flatMap((t) => t.text.split('\n'))).toEqual([
+      'error 2',
+      'error 3',
+      'error 4',
+    ])
+    expect(list.find((t) => t.key === 'connection')?.text).toBe('Offline')
+  })
+
   it('moves the oldest error into the next one when only errors can give way', () => {
     const error = (id: number): Toast => ({ id, text: `error ${id}`, tone: 'error' })
     let list: Toast[] = []
