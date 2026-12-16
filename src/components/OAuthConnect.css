@@ -1,0 +1,156 @@
+.oauth-connect {
+  --field-edge: color-mix(in srgb, var(--text-2) 40%, var(--border-strong));
+  --action: color-mix(in srgb, var(--primary) 86%, var(--surface-1));
+
+  .wordmark {
+    width: 50px;
+    height: 18px;
+  }
+
+  :is(legend, h2) {
+    font-size: var(--fs-lg);
+    line-height: 24px;
+    font-weight: 650;
+    letter-spacing: -0.012em;
+  }
+
+  [data-legal-links] {
+    column-gap: 20px;
+  }
+
+  :is(.oauth-switch, [data-legal-links] a) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 38px;
+    font-size: var(--fs-base);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
+    border-radius: 4px;
+
+    &:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+
+  .oauth-option:has(input:checked) {
+    background: color-mix(in srgb, var(--primary) 11%, var(--surface-1));
+  }
+
+  input[type="radio"] {
+    appearance: none;
+    cursor: pointer;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    padding: 0;
+    background: var(--surface-1);
+    border: 1.5px solid var(--field-edge);
+
+    &:checked {
+      border: 5px solid var(--primary);
+      background: var(--primary-foreground);
+    }
+  }
+
+  [data-limited-field] input {
+    height: 38px;
+  }
+
+  [data-limited-field] input:not(:focus, [aria-invalid="true"]),
+  [data-slot="checkbox"][data-state="unchecked"] {
+    border-color: var(--field-edge);
+  }
+
+  [data-slot="checkbox"][data-state="checked"],
+  .oauth-actions [data-variant="primary"] {
+    background: var(--action);
+    border-color: var(--action);
+  }
+
+  .oauth-actions {
+    grid-column: 2;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+
+    button {
+      position: relative;
+      height: auto;
+      min-height: 38px;
+      padding-inline: 16px;
+      border: 0;
+      font-size: var(--fs-md);
+      font-weight: 600;
+    }
+
+    button::after {
+      content: "";
+      position: absolute;
+      inset: -4px 0;
+    }
+
+    [data-variant="primary"] {
+      min-width: 120px;
+    }
+  }
+
+  @media (hover: hover) {
+    .oauth-option:not(:has(input:checked, input:disabled)):hover,
+    .oauth-actions [data-variant="ghost"]:hover:enabled {
+      background: var(--lit);
+    }
+
+    .oauth-actions [data-variant="primary"]:hover:enabled {
+      background: color-mix(in srgb, var(--action) 95%, var(--primary));
+    }
+
+    label:hover input[type="radio"]:not(:checked, :disabled),
+    [data-limited-field] input:hover:not(:focus, :disabled, [aria-invalid="true"]) {
+      border-color: var(--text-2);
+    }
+  }
+
+  .oauth-actions [data-variant="primary"]:active:enabled {
+    background: color-mix(in srgb, var(--primary) 72%, var(--surface-1));
+  }
+
+  @media (width < 450px) {
+    .wordmark {
+      width: 42px;
+      height: 15px;
+    }
+
+    .oauth-actions {
+      grid-column: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(max-content, 1.6fr);
+
+      button {
+        padding-inline: 12px;
+      }
+
+      [data-variant="primary"] {
+        min-width: 0;
+      }
+    }
+  }
+
+  @media (width < 400px) {
+    .oauth-switch {
+      font-size: var(--fs-sm);
+    }
+  }
+
+  @media (width < 300px) {
+    .oauth-actions {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (forced-colors: active) {
+    input[type="radio"] {
+      appearance: auto;
+    }
+  }
+}

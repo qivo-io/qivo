@@ -157,21 +157,13 @@ function stillHereAfterLeaving() {
   })
 }
 
-function AuthShell({
-  children,
-  wide = false,
-  legal = true,
-}: {
-  children: React.ReactNode
-  wide?: boolean
-  legal?: boolean
-}) {
+function AuthShell({ children, legal = true }: { children: React.ReactNode; legal?: boolean }) {
   return (
     <div className="h-[calc(100dvh/var(--app-scale,1))] overflow-y-auto">
       <div className="min-h-full px-5 py-6 [display:grid] [place-items:center]">
         <div
           data-floating-surface
-          className={`animate-in fade-in slide-in-from-bottom-1 w-full ${wide ? 'max-w-[480px]' : 'max-w-[340px]'} p-5 [border-radius:var(--r-lg)] [background:var(--surface-1)] [border:1px_solid_var(--border)] [box-shadow:var(--qivo-shadow-pop)]`}
+          className="animate-in fade-in slide-in-from-bottom-1 w-full max-w-[340px] p-5 [border-radius:var(--r-lg)] [background:var(--surface-1)] [border:1px_solid_var(--border)] [box-shadow:var(--qivo-shadow-pop)]"
         >
           <div className="[font-size:var(--fs-xl)] [margin-bottom:24px]">
             <Wordmark />
@@ -1152,9 +1144,7 @@ export function AuthGate() {
   // route outside App, whose normal URL synchronization owns planner paths.
   if (connection && phase === 'ready')
     return (
-      <AuthShell wide>
-        <OAuthConnect oauthQuery={connection.oauthQuery} onUseAnotherAccount={signOutAndReload} />
-      </AuthShell>
+      <OAuthConnect oauthQuery={connection.oauthQuery} onUseAnotherAccount={signOutAndReload} />
     )
 
   if (appearanceAccount && (phase === 'loading' || phase === 'ready'))
