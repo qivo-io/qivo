@@ -271,17 +271,13 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }
     container.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
     await input('pointerdown')
-    const pointerEvents = () => {
-      const notice = shown()
-      return notice ? getComputedStyle(notice).pointerEvents : 'none'
-    }
-    const duringPress = pointerEvents()
+    const intercepted = shown()?.classList.contains('pointer-events-auto')
     container.dispatchEvent(new PointerEvent('pointerup', pointer))
     container.click()
     await advance(0)
-    expect(duringPress).toBe('none')
+    expect(intercepted).not.toBe(true)
     expect(shown()?.dataset.snapshotNotice).toBe('offline')
-    expect(pointerEvents()).toBe('auto')
+    expect(shown()?.classList.contains('pointer-events-auto')).toBe(true)
   })
 
   it('keeps a refused change explained after a quick recovery during the return delay', async () => {
