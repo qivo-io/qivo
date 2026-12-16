@@ -59,7 +59,7 @@ import { orgRemovalFor } from '../lib/billingAccess'
 import { byId } from '../lib/db'
 import { ORG_REMOVAL_PHASES, type OrgRemovalPhase, type RemovedAccessKind } from '../lib/enums'
 import { require, rule } from '../lib/functions'
-import { revokeConnectionTokens } from '../oauthConnectionEnd'
+import { endRemovedConnection } from '../oauthConnectionEnd'
 import { rechecksOfOrg } from './archiveRechecks'
 import { budgetSpent, REMOVAL_BUDGET, type RemovalBudget, sweep } from './cascade'
 import { clearOrgTrash } from './deletedItems'
@@ -192,7 +192,7 @@ const connectionRows = (ctx: MutationCtx, orgId: string, budget: RemovalBudget) 
           (await oauthBinding(ctx, connection))
         )
           await recordRemoved(ctx, orgId, budget, 'oauth_connections', connection.id)
-        budget.rows -= await revokeConnectionTokens(ctx, connection)
+        budget.rows -= await endRemovedConnection(ctx, connection)
       },
     },
   )

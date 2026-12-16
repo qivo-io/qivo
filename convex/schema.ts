@@ -3172,6 +3172,10 @@ export default defineSchema({
     // implicit last field (oauthRegistrations.ts sweepRequests).
     .index('by_code_used', ['code_used_at']),
 
+  oauth_cancelled_requests: defineTable({
+    authorization_hash: v.string(),
+  }).index('by_authorization', ['authorization_hash']),
+
   // Retained hash tombstones catch replay even after the provider deletes its
   // code/refresh rows. Never store a bearer credential here. A used refresh
   // token's hash is kept for 31 days after its use, and a code's for the

@@ -1701,34 +1701,126 @@ describe('OAuth personal agent approval', () => {
     expect(row.approved_at).toBeUndefined()
   })
 
-  it('keeps an older consent page from recreating a connection during deletion', async () => {
-    const f = await fixture()
-    await plantSeat(f.t, {
+  const addGuestSeat = (f: Fx) =>
+    plantSeat(f.t, {
       org_id: f.otherOrg.id,
       auth_user_id: f.userId,
       org_role: 'guest',
       email: f.profile.email,
     })
+
+  it('refuses to reopen a consent page during and after deletion of its organization', async () => {
+    const f = await fixture()
+    const guest = await addGuestSeat(f)
     const page = await open(f)
-    await beginDeletion(f)
+    const removal = await beginDeletion(f)
     await deleteGrants(f)
     expect(await f.t.run((ctx) => ctx.db.get(f.profile._id))).toMatchObject({ active: true })
+    await expectRefusal(page.context(), 'bad_request', /organization is no longer available/)
     await oauthRefusal(await consent(page.request, page.oauthQuery), ['access_denied'])
     await oauthRefusal(await page.decide({ kind: 'me' }), ['access_denied'])
     const seatRemoved = async () => (await f.t.run((ctx) => ctx.db.get(f.profile._id))) === null
     await advanceDeletion(f, seatRemoved)
     await oauthRefusal(await consent(page.request, page.oauthQuery), ['access_denied'])
+    await advanceDeletion(f, async () => (await f.t.run((ctx) => ctx.db.get(removal))) === null)
+    await expectRefusal(page.context(), 'bad_request', /organization is no longer available/)
+    await oauthRefusal(await consent(page.request, page.oauthQuery), ['access_denied'])
     expect(await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())).toEqual([])
+    const fresh = await connect(f, READ, page.request.clientId)
+    expect(await storedConnection(f, await connectionOf(f, fresh.access_token))).toMatchObject({
+      profile_id: guest.id,
+      org_id: guest.org_id,
+    })
+  })
+
+  it('refuses a newly signed page for a request that already ran out', async () => {
+    const f = await fixture()
+    const page = await open(f)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.now() + 11 * 60_000)
+      const oauth_query = await consentPage(page.request)
+      await expectRefusal(
+        f.as.mutation(api.oauthConnections.getContext, { oauth_query }),
+        'bad_request',
+        /invalid or expired/,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a later signed page cancelled through its lifetime and then forgets the request hash', async () => {
+    const f = await fixture()
+    await addGuestSeat(f)
+    vi.useFakeTimers()
+    try {
+      await connect(f)
+      vi.advanceTimersByTime(2 * 60 * 60_000)
+      const page = await open(f)
+      vi.advanceTimersByTime(9 * 60_000)
+      const oauth_query = await consentPage(page.request)
+      const context = () => f.as.mutation(api.oauthConnections.getContext, { oauth_query })
+      expect(await context()).toMatchObject({ orgId: f.org.id })
+      vi.advanceTimersByTime(2 * 60_000)
+      await beginDeletion(f)
+      await deleteGrants(f)
+      vi.advanceTimersByTime(7 * 60_000)
+      await f.t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0))
+      await expectRefusal(context(), 'bad_request', /organization is no longer available/)
+      await oauthRefusal(await consent(page.request, oauth_query), ['access_denied'])
+      const cancelled = () => f.t.run((ctx) => ctx.db.query('oauth_cancelled_requests').collect())
+      expect(await cancelled()).toEqual([
+        {
+          _id: expect.any(String),
+          _creationTime: expect.any(Number),
+          authorization_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        },
+      ])
+      vi.advanceTimersByTime(43 * 60_000)
+      await f.t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0))
+      expect(await cancelled()).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('refuses to restart a request without a prompt after profile removal, even past the client expiry', async () => {
+    const f = await fixture()
+    const guest = await addGuestSeat(f)
+    const request = await authorization(f, await register(f))
+    request.query.delete('prompt')
+    vi.useFakeTimers()
+    try {
+      request.query.set('exp', String(Math.floor(Date.now() / 1000) + 30))
+      const oauth_query = await consentPage(request)
+      const context = () => f.as.mutation(api.oauthConnections.getContext, { oauth_query })
+      expect(await context()).toMatchObject({ orgId: f.org.id })
+      vi.advanceTimersByTime(60_000)
+      await f.t
+        .withIdentity({ subject: f.admin.auth_user_id! })
+        .mutation(api.profiles.remove, { org_id: f.org.id, id: f.profile.id })
+      await f.t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0))
+      expect(await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())).toEqual([])
+      request.query.delete('exp')
+      await authorizationRefusal(await authorize(request), ['access_denied'])
+      await expectRefusal(context(), 'bad_request', /organization is no longer available/)
+      await oauthRefusal(await consent(request, oauth_query), ['access_denied'])
+      const fresh = await authorization(f, request.clientId)
+      fresh.query.delete('prompt')
+      const issued = await tokens(await exchange(fresh, await codeFor(fresh)))
+      expect(await storedConnection(f, await connectionOf(f, issued.access_token))).toMatchObject({
+        profile_id: guest.id,
+        org_id: guest.org_id,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('offers the remaining guest seat for a fresh request while the home organization is deleting', async () => {
     const f = await fixture()
-    const guest = await plantSeat(f.t, {
-      org_id: f.otherOrg.id,
-      auth_user_id: f.userId,
-      org_role: 'guest',
-      email: f.profile.email,
-    })
+    const guest = await addGuestSeat(f)
     const request = await authorization(f, await register(f))
     request.query.delete('prompt')
     await beginDeletion(f)

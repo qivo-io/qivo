@@ -234,8 +234,10 @@ its allowances and a combined limit of 300 REST and MCP requests per minute.
 All their calls count under the same metering rules.
 
 An OAuth connection keeps its identity and organization across renewals.
-Qivo shows the person's home organization during approval, or the first
-active guest organization for a guest-only login. The connection does not
+Qivo skips organizations being deleted. It shows the person's active
+home organization during approval, or the first active guest organization
+if there is no available home organization. If the membership or organization
+is removed, start a new request from the client. The connection does not
 follow later changes to the home account. To switch identity, connect
 again. Creating an agent leaves existing connections and personal tokens
 unchanged. OAuth read access permits discovery and readable MCP tools.

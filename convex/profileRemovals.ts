@@ -53,7 +53,7 @@ import { estimateDocumentBytes } from './model/demoMetrics'
 import { itemEdits, recipientItems, stateRows } from './model/inboxItems'
 import { ownerRows } from './model/overviewCounts'
 import { countingOrgOf } from './model/teamCounts'
-import { revokeConnectionTokens } from './oauthConnectionEnd'
+import { endRemovedConnection } from './oauthConnectionEnd'
 
 /** A row whose last step committed longer ago than this is restarted. */
 export const STALLED_MS = 60_000
@@ -119,7 +119,7 @@ const oauthEdge: Edge = {
         .query('oauth_credential_uses')
         .withIndex('by_connection', (q) => q.eq('connection_id', connection.id))
       if (!(await sweep(budget, uses, (use) => ctx.db.delete(use._id)))) return false
-      budget.rows -= await revokeConnectionTokens(ctx, connection)
+      budget.rows -= await endRemovedConnection(ctx, connection)
       await ctx.db.delete(connection._id)
       budget.rows -= 1
       budget.bytes -= estimateDocumentBytes(connection)

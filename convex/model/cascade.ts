@@ -16,7 +16,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { REMOVAL_PHASES } from '../lib/enums'
 import { require, rule } from '../lib/functions'
 import { LIMITS } from '../lib/limits'
-import { revokeConnectionTokens } from '../oauthConnectionEnd'
+import { endRemovedConnection } from '../oauthConnectionEnd'
 import { rechecksOfOrg } from './archiveRechecks'
 import { hasPendingCheckout } from './billing'
 import { clearOrgTrash } from './deletedItems'
@@ -769,7 +769,7 @@ export async function deleteOrgDeep(ctx: MutationCtx, org: Doc<'organizations'>)
         .withIndex('by_connection', (q) => q.eq('connection_id', connection.id))
         .collect())
         await ctx.db.delete(use._id)
-      await revokeConnectionTokens(ctx, connection)
+      await endRemovedConnection(ctx, connection)
       await ctx.db.delete(connection._id)
     }
     for (const m of await ctx.db

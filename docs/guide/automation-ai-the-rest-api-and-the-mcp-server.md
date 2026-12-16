@@ -291,8 +291,9 @@ doesn't change your existing connections or personal tokens.
 If you renamed the agent while the approval page was open, reload
 the page and check the new name before connecting. Renaming an agent
 after approval keeps the connection with that agent.
-If the organization shown is being deleted, start a new connection
-from the app and check which organization Qivo offers.
+If you lose your membership or the organization is being deleted,
+the old link stops working. Start a new connection from the app
+and check which organization Qivo offers.
 If you see **Personal agent retired**, **Personal agent unavailable** or
 **account inactive**, the app has lost access through that connection.
 An active Viewer sees **Personal agent unavailable** because Viewers

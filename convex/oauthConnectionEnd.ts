@@ -1,8 +1,9 @@
 import { makeFunctionReference } from 'convex/server'
 import { v } from 'convex/values'
 import { components } from './_generated/api'
-import type { Doc } from './_generated/dataModel'
+import type { Doc, Id } from './_generated/dataModel'
 import { internalMutation, type MutationCtx } from './_generated/server'
+import { OAUTH_REQUEST_MS } from './lib/oauth'
 
 type ConnectionKey = Pick<Doc<'oauth_connections'>, 'id' | 'client_id' | 'auth_user_id'>
 
@@ -14,12 +15,41 @@ type ConnectionKey = Pick<Doc<'oauth_connections'>, 'id' | 'client_id' | 'auth_u
  * full pages of tokens fit beside the agent's keys and subscriptions. */
 export const CONNECTION_END = { refreshTokens: 100, agentConnections: 10 }
 
-/** Past the 30 minutes a token request can run as a Convex action. */
-const ISSUANCE_SETTLE_MS = 40 * 60_000
+/** Past the 30 minutes a consent or token request can run as a Convex action. */
+const OAUTH_ACTION_SETTLE_MS = 40 * 60_000
 
 const revokeLeftRef = makeFunctionReference<'mutation', ConnectionKey, null>(
   'oauthConnectionEnd:revokeTokensLeft',
 )
+
+const forgetCancelledRef = makeFunctionReference<
+  'mutation',
+  { id: Id<'oauth_cancelled_requests'> },
+  null
+>('oauthConnectionEnd:forgetCancelledRequest')
+
+/** Run in the transaction that deletes the connection. A page opened just
+ * before getContext stops showing the saved request can carry a fresh
+ * ten-minute signature. A consent it submits can still be in flight after
+ * that. The client's exp on an authorization without a prompt can be earlier
+ * than either, so count both windows from the server's creation time. */
+export async function endRemovedConnection(ctx: MutationCtx, connection: Doc<'oauth_connections'>) {
+  const revoked = await revokeConnectionTokens(ctx, connection)
+  const forgetAt = connection._creationTime + 2 * OAUTH_REQUEST_MS + OAUTH_ACTION_SETTLE_MS
+  if (forgetAt <= Date.now()) return revoked
+  const id = await ctx.db.insert('oauth_cancelled_requests', {
+    authorization_hash: connection.authorization_hash,
+  })
+  await ctx.scheduler.runAt(forgetAt, forgetCancelledRef, { id })
+  return revoked + 1
+}
+
+export const forgetCancelledRequest = internalMutation({
+  args: { id: v.id('oauth_cancelled_requests') },
+  handler: async (ctx, { id }) => {
+    if (await ctx.db.get(id)) await ctx.db.delete(id)
+  },
+})
 
 /** Revokes the provider refresh tokens of `connection`, which has ended for
  * good, so that the nightly cleanup deletes them (authRetention.ts
@@ -60,7 +90,7 @@ export async function revokeConnectionTokensAndRecheck(
   connection: ConnectionKey,
 ): Promise<number> {
   const revoked = await revokeConnectionTokens(ctx, connection)
-  await ctx.scheduler.runAfter(ISSUANCE_SETTLE_MS, revokeLeftRef, {
+  await ctx.scheduler.runAfter(OAUTH_ACTION_SETTLE_MS, revokeLeftRef, {
     id: connection.id,
     client_id: connection.client_id,
     auth_user_id: connection.auth_user_id,

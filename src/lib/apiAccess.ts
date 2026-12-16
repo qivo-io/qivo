@@ -174,7 +174,13 @@ export function revokeSentence(row: ApiCredentialRow, me: string): string {
         : `${whose} personal token stops working right away. ${first} sees it as revoked by an admin and can create a new one.`
     case 'oauth_connections':
       return `${whose} connection to ${row.name} stops working right away. ${mine ? 'You' : first} can connect it again.`
-    default:
-      return `${whose} agent key stops working right away. Create a new key for it in Users.`
+    case 'agent_keys': {
+      if (row.agent)
+        return `${whose} agent key stops working right away. Create a new key for it in Users.`
+      const inactive = row.state === 'inactive'
+      const effect = inactive ? 'will be revoked permanently' : 'stops working right away'
+      const when = inactive ? ' after regaining access' : ''
+      return `${whose} personal agent key ${effect}. Only ${mine ? 'you' : first} can create a new key in MCP access → Personal agents${when}.`
+    }
   }
 }

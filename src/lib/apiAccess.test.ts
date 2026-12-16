@@ -153,6 +153,16 @@ describe('the count line', () => {
 })
 
 describe('the revoke window sentence', () => {
+  it('sends only the owner to Personal agents to replace a personal agent key', () => {
+    const key = row('Planning', { table: 'agent_keys' })
+    expect(revokeSentence(key, 'daniel')).toBe(
+      'Your personal agent key stops working right away. Only you can create a new key in MCP access → Personal agents.',
+    )
+    expect(revokeSentence({ ...key, state: 'inactive' }, 'admin')).toBe(
+      "Daniel Berg's personal agent key will be revoked permanently. Only Daniel can create a new key in MCP access → Personal agents after regaining access.",
+    )
+  })
+
   it('says whose access stops and what they can do next, per kind', () => {
     expect(revokeSentence(row('Cursor'), 'me')).toBe(
       "Daniel Berg's personal token stops working right away. Daniel sees it as revoked by an admin and can create a new one.",

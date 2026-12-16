@@ -332,7 +332,7 @@ describe('the Connected apps list read from the server', () => {
     const [app] = many(1)
     app.personalAgent = { state: 'inactive' }
     await fresh([app])
-    expect(container.textContent).toContain('account inactive')
+    expect(container.textContent).toContain('Access stopped · account inactive')
     expect(container.textContent).not.toContain('Connected as')
   })
 

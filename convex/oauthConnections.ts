@@ -30,6 +30,7 @@ import {
   homeProfile,
   mcpResource,
   OAUTH_REFRESH_GRACE_MS,
+  OAUTH_REQUEST_MS,
   ORGANIZATION_GONE,
   oauthRequestEnd,
   validateOAuthQuery,
@@ -46,6 +47,20 @@ import { createPersonalAgent } from './personalAgents'
 const clientNamed = (name: string | undefined) => {
   const client_name = clientDisplayName(name)
   return { client_name, name_key: nameKey(client_name) }
+}
+
+async function savedRequest(ctx: QueryCtx, hash: string, refuse: typeof badRequest) {
+  const connection = await ctx.db
+    .query('oauth_connections')
+    .withIndex('by_authorization', (q) => q.eq('authorization_hash', hash))
+    .unique()
+  if (connection) return connection
+  const cancelled = await ctx.db
+    .query('oauth_cancelled_requests')
+    .withIndex('by_authorization', (q) => q.eq('authorization_hash', hash))
+    .first()
+  if (cancelled) throw refuse(ORGANIZATION_GONE)
+  return null
 }
 
 export const getContext = authedMutation({
@@ -66,12 +81,12 @@ export const getContext = authedMutation({
     }
     const query = new URLSearchParams(oauthQuery)
     const hash = await authorizationHash(ctx.authUserId, query)
-    const connection = await ctx.db
-      .query('oauth_connections')
-      .withIndex('by_authorization', (q) => q.eq('authorization_hash', hash))
-      .unique()
+    const connection = await savedRequest(ctx, hash, badRequest)
     if (connection?.revoked_at)
       throw badRequest('This connection was disconnected. Reconnect from your app.')
+    const now = Date.now()
+    if (connection && connection._creationTime + OAUTH_REQUEST_MS <= now)
+      throw badRequest(CONNECTION_REQUEST_INVALID)
     const profile = connection
       ? ctx.myProfiles.get(connection.org_id)
       : homeProfile([...ctx.myProfiles.values()])
@@ -84,7 +99,6 @@ export const getContext = authedMutation({
       throw badRequest(ORGANIZATION_GONE)
     const org = await byId(ctx, 'organizations', profile.org_id)
     if (!org) throw badRequest('This organization is no longer available.')
-    const now = Date.now()
     if (!connection)
       await ctx.db.insert('oauth_connections', {
         id: newUuid(),
@@ -230,10 +244,7 @@ export const ensure = internalMutation({
   handler: async (ctx, args) => {
     const at = Date.now()
     const now = new Date(at).toISOString()
-    let row = await ctx.db
-      .query('oauth_connections')
-      .withIndex('by_authorization', (q) => q.eq('authorization_hash', args.authorizationHash))
-      .unique()
+    let row = await savedRequest(ctx, args.authorizationHash, forbidden)
     if (
       row &&
       (row.revoked_at ||

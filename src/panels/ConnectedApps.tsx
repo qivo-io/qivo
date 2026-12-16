@@ -70,7 +70,7 @@ function ConnectionIdentity({ connection }: { connection: Connection }) {
       )}
       {personalAgent && personalAgent.state !== 'active' && (
         <span className="block text-danger">
-          <span>{PERSONAL_AGENT_STATUS[personalAgent.state]}</span>. Access stopped.
+          Access stopped · <span>{PERSONAL_AGENT_STATUS[personalAgent.state]}</span>
         </span>
       )}
     </span>
