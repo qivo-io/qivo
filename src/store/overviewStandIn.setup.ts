@@ -75,14 +75,12 @@ export type ForcedOverview = {
   unknown?: readonly string[]
   /** Your work: past its budget, or with verdicts it could not read */
   work?: 'over_budget' | 'unknown'
-  /** the Needs attention list: past its budget, or with no owner's load
-      read, so that where a task it judges needs one its verdict counts,
-      and the Sub-projects row of that task's sub-project, read unavailable
-      for `loads` */
-  needs?: 'over_budget' | 'unknown'
+  /** A missing owner load affects both the verdict counts and the
+      corresponding Sub-projects row in Needs attention. */
+  needs?: 'unknown'
   health?: {
-    scope?: 'unavailable' | 'access_unchecked' | 'over_budget'
-    counts?: 'counting' | 'budget'
+    scope?: 'over_budget'
+    counts?: 'counting'
     delays?: 'budget' | 'loads'
     most?: number
   }
@@ -479,7 +477,7 @@ export function overviewStandIn(
     limit: number,
     most: number,
     read: Figure<{ of: Map<string, HealthDelays> }>,
-    uncounted?: 'counting' | 'budget',
+    uncounted?: 'counting',
   ): Table => {
     const delays =
       read.state === 'ok'
@@ -530,9 +528,6 @@ export function overviewStandIn(
 
   if (query === 'health') {
     const h = force.health ?? {}
-    if (h.scope === 'unavailable') return { state: 'unavailable' }
-    if (h.scope === 'access_unchecked')
-      return { state: 'unavailable', reason: 'access_unchecked', message: ACCESS_UNCHECKED_MESSAGE }
     if (h.scope === 'over_budget') return { state: 'over_budget' }
     // a lowered cap cuts the rows there, as the page's first ask of 10 rows
     // stays one the server takes
@@ -581,7 +576,6 @@ export function overviewStandIn(
   // ---- the Needs attention list (convex/lib/overviewNeeds.ts readNeeds)
   if (query === 'needs') {
     if (scope.kind !== 'project') return { state: 'unavailable' }
-    if (force.needs === 'over_budget') return { state: 'over_budget' }
     const overdue = (t: Task) => t.due_date !== undefined && t.due_date < clock.day
     const open = scoped.filter((t) => !done(t))
     // the verdicts of the open tasks in sub-projects that track delay and
@@ -916,7 +910,6 @@ export function answerOverview(
   args: unknown,
   next: (value: unknown) => void,
   fail?: (error: unknown) => void,
-  options?: { sees?: (projectId: string) => boolean; force?: ForcedOverview },
 ) {
   let answer: unknown
   try {
@@ -924,7 +917,6 @@ export function answerOverview(
       workspace,
       name.slice('overview:'.length) as OverviewQuery,
       args as OverviewArgs,
-      options,
     )
   } catch (error) {
     fail?.(error)
