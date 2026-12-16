@@ -3153,6 +3153,7 @@ export default defineSchema({
     .index('by_authorization', ['authorization_hash'])
     .index('by_auth_user', ['auth_user_id'])
     .index('by_profile', ['profile_id'])
+    .index('by_personal_agent', ['personal_agent_id'])
     // OAuth client cleanup keeps a client with an approved connection or a
     // pending authorization (oauthRegistrations.ts).
     .index('by_client', ['client_id', 'approved_at', 'authorization_expires_at'])

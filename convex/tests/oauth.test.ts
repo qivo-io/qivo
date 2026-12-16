@@ -1368,6 +1368,7 @@ describe('OAuth consent and resource binding', () => {
   it('says the deletion to a grant it deleted between the lookup and the stamp', async () => {
     const f = await fixture()
     const c = await connect(f, READ)
+    const again = await connect(f, READ)
     await beginDeletion(f)
     const handler = touchConnection as unknown as {
       _handler: (ctx: MutationCtx, args: { id: string }) => Promise<unknown>
@@ -1398,7 +1399,6 @@ describe('OAuth consent and resource binding', () => {
         403,
         { error: 'this organization is being deleted' },
       ])
-      const again = await connect(f, READ)
       record = false
       const viaRest = await http(f.t, '/v1/webhooks', {
         headers: { Authorization: `Bearer ${again.access_token}` },
@@ -1631,8 +1631,12 @@ describe('OAuth personal agent approval', () => {
       personalAgents: [{ id: own, name: 'Proofreader' }],
       canCreatePersonalAgent: true,
     })
-    for (const agentId of [retired, another, f.agent.id]) {
-      const refusal = await json(await page.decide({ kind: 'agent', agentId }))
+    for (const [agentId, name] of [
+      [retired, 'Translator'],
+      [another, 'Planner'],
+      [f.agent.id, f.agent.name],
+    ]) {
+      const refusal = await json(await page.decide({ kind: 'agent', agentId, name }))
       expect(refusal).toMatchObject({
         error: 'access_denied',
         error_description: expect.stringMatching(/choose/i),
@@ -1640,9 +1644,98 @@ describe('OAuth personal agent approval', () => {
     }
     await f.t.run((ctx) => ctx.db.patch(f.profile._id, { org_role: 'viewer' }))
     expect((await page.context()).personalAgents).toBeUndefined()
-    await oauthRefusal(await page.decide({ kind: 'agent', agentId: own }), ['access_denied'])
+    await oauthRefusal(await page.decide({ kind: 'agent', agentId: own, name: 'Proofreader' }), [
+      'access_denied',
+    ])
     await oauthRefusal(await page.decide({ kind: 'create', name: 'Reviewer' }), ['access_denied'])
     await tokens(await exchange(page.request, await page.approve({ kind: 'me' })))
+  })
+
+  it('requires the displayed agent name on approval and retries after a rename', async () => {
+    const f = await fixture()
+    const org_id = f.org.id
+    const agentId = await f.as.mutation(api.personalAgents.create, { org_id, name: 'Editor' })
+    const page = await open(f)
+    const choice = { kind: 'agent', agentId, name: 'Editor' }
+    await f.as.mutation(api.personalAgents.rename, { org_id, agent_id: agentId, name: 'EDITOR' })
+    const stale = async () => {
+      const response = await page.decide(choice)
+      expect(response.status).toBe(403)
+      expect(await json(response)).toMatchObject({
+        error: 'access_denied',
+        error_description: expect.stringMatching(/reload.*check.*name/i),
+      })
+    }
+    await stale()
+    await oauthRefusal(await page.decide({ kind: 'agent', agentId }), ['access_denied'])
+    expect((await page.context()).personalAgents).toEqual([{ id: agentId, name: 'EDITOR' }])
+    await page.approve({ ...choice, name: 'EDITOR' })
+    await stale()
+  })
+
+  it('refuses to reopen or approve a connection once organization deletion begins', async () => {
+    const f = await fixture()
+    const page = await open(f)
+    await beginDeletion(f)
+    await expectRefusal(page.context(), 'bad_request', /organization is no longer available/)
+    for (const response of [
+      await page.decide({ kind: 'me' }),
+      await consent(page.request, page.oauthQuery),
+    ]) {
+      expect(response.status).toBe(403)
+      expect(await json(response)).toMatchObject({
+        error: 'access_denied',
+        error_description: ORGANIZATION_GONE,
+      })
+    }
+    const [row] = await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())
+    expect(row.approved_at).toBeUndefined()
+  })
+
+  it('keeps an older consent page from recreating a connection during deletion', async () => {
+    const f = await fixture()
+    const page = await open(f)
+    await beginDeletion(f)
+    await deleteGrants(f)
+    expect(await f.t.run((ctx) => ctx.db.get(f.profile._id))).toMatchObject({ active: true })
+    await oauthRefusal(await consent(page.request, page.oauthQuery), ['access_denied'])
+    expect(await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())).toEqual([])
+  })
+
+  it('refuses a new authorization without a consent prompt during deletion', async () => {
+    const f = await fixture()
+    const request = await authorization(f, await register(f))
+    request.query.delete('prompt')
+    await beginDeletion(f)
+    await authorizationRefusal(await authorize(request), ['access_denied'])
+    expect(await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())).toEqual([])
+  })
+
+  it('refuses to register a code if deletion starts after approval', async () => {
+    const f = await fixture()
+    const page = await open(f)
+    await page.approve({ kind: 'me' })
+    const [row] = await f.t.run((ctx) => ctx.db.query('oauth_connections').collect())
+    await beginDeletion(f)
+    expect(
+      await f.t.mutation(internal.oauthConnections.registerCode, {
+        id: row.id,
+        credentialHash: await sha256hex(uuid()),
+      }),
+    ).toBe(false)
+  })
+
+  it('stops code exchange, renewal and renewal retries when organization deletion begins', async () => {
+    const f = await fixture()
+    const first = await connect(f, READ)
+    const clientId = first.request.clientId
+    const next = await tokens(await refresh(f, clientId, first.refresh_token))
+    const pending = await authorization(f, clientId, READ)
+    const code = await codeFor(pending)
+    await beginDeletion(f)
+    await oauthRefusal(await exchange(pending, code), ['invalid_grant'])
+    await oauthRefusal(await refresh(f, clientId, first.refresh_token), ['invalid_grant'])
+    await oauthRefusal(await refresh(f, clientId, next.refresh_token), ['invalid_grant'])
   })
 
   it('creates only on approval, without a key, and keeps one agent across retries and competing tabs', async () => {
@@ -1723,8 +1816,10 @@ describe('OAuth personal agent approval', () => {
     await add('Reviewer')
     expect((await page.context()).canCreatePersonalAgent).toBe(false)
     await refused('Planner', /3 personal agents/)
-    const code = await page.approve({ kind: 'agent', agentId })
-    await oauthRefusal(await page.decide({ kind: 'agent', agentId: otherId }), ['access_denied'])
+    const code = await page.approve({ kind: 'agent', agentId, name: 'Editor' })
+    await oauthRefusal(await page.decide({ kind: 'agent', agentId: otherId, name: 'Writer' }), [
+      'access_denied',
+    ])
     await refused('Editor', /already approved/)
     const issued = await tokens(await exchange(page.request, code))
     expect(await storedConnection(f, await connectionOf(f, issued.access_token))).toMatchObject({
@@ -1738,7 +1833,7 @@ describe('OAuth personal agent approval', () => {
     const org_id = f.org.id
     const add = () => f.as.mutation(api.personalAgents.create, { org_id, name: 'Writer' })
     const agentId = await add()
-    const choice = { kind: 'agent', agentId }
+    const choice = { kind: 'agent', agentId, name: 'Writer' }
     const first = await open(f)
     const clientId = first.request.clientId
     const issued = await tokens(await exchange(first.request, await first.approve(choice)))

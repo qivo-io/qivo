@@ -44,7 +44,7 @@ const PREFIX = { opaqueAccessToken: 'qvo_', refreshToken: 'qvr_' }
 const seat = { profileId: v.string(), orgId: v.string() }
 export const connectionChoice = v.union(
   v.object({ ...seat, kind: v.literal('me') }),
-  v.object({ ...seat, kind: v.literal('agent'), agentId: v.string() }),
+  v.object({ ...seat, kind: v.literal('agent'), agentId: v.string(), name: v.string() }),
   v.object({ ...seat, kind: v.literal('create'), name: v.string() }),
 )
 

@@ -8,11 +8,12 @@ import { refuseDemoFeature } from './lib/demo'
 import { authedMutation, forbidden, notFound, orgMutation, orgQuery, rule } from './lib/functions'
 import { DEFAULT_MESSAGE_RETENTION_DAYS, LIMITS } from './lib/limits'
 import { named, nameKey } from './lib/nameKey'
-import { isPersonalAgentOwner, personalAgentsOf } from './lib/personalAgents'
+import { isPersonalAgent, isPersonalAgentOwner, personalAgentsOf } from './lib/personalAgents'
 import { logActivity } from './model/activity'
 import { REMOVAL_BUDGET, sweep } from './model/cascade'
 import { nameInitials, newUuid } from './model/orgs'
 import { assertNameShape, cleanName } from './model/people'
+import { CONNECTION_END, revokeConnectionTokensAndRecheck } from './oauthConnectionEnd'
 import { agentKeyArgs, insertAgentKey, revokeKeyForAgent } from './tokens'
 
 type Profile = Doc<'profiles'>
@@ -197,6 +198,51 @@ export const removeRetiredSubscriptions = internalMutation({
   },
 })
 
+async function revokeAgentTokens(
+  ctx: MutationCtx,
+  agent: Profile,
+  owner: Profile,
+  cursor: string | null,
+): Promise<void> {
+  const page = await ctx.db
+    .query('oauth_connections')
+    .withIndex('by_personal_agent', (q) => q.eq('personal_agent_id', agent.id))
+    .paginate({ cursor, numItems: CONNECTION_END.agentConnections })
+  for (const row of page.page) {
+    if (
+      row.profile_id === owner.id &&
+      row.org_id === owner.org_id &&
+      row.auth_user_id === owner.auth_user_id
+    )
+      await revokeConnectionTokensAndRecheck(ctx, row)
+  }
+  if (!page.isDone) {
+    await ctx.scheduler.runAfter(0, internal.personalAgents.revokeRetiredTokens, {
+      profile: agent._id,
+      owner: owner._id,
+      cursor: page.continueCursor,
+    })
+  }
+}
+
+export const revokeRetiredTokens = internalMutation({
+  args: { profile: v.id('profiles'), owner: v.id('profiles'), cursor: v.string() },
+  handler: async (ctx, args): Promise<null> => {
+    const agent = await ctx.db.get(args.profile)
+    const owner = await ctx.db.get(args.owner)
+    if (
+      agent &&
+      !agent.active &&
+      isPersonalAgent(agent) &&
+      owner?.kind === 'person' &&
+      agent.personal_owner_id === owner.id &&
+      agent.org_id === owner.org_id
+    )
+      await revokeAgentTokens(ctx, agent, owner, args.cursor)
+    return null
+  },
+})
+
 export const retire = authedMutation({
   args: { org_id: v.string(), agent_id: v.string() },
   handler: async (ctx, { org_id, agent_id }) => {
@@ -208,6 +254,7 @@ export const retire = authedMutation({
       await ctx.db.patch(key._id, { revoked_at })
     }
     await ctx.db.patch(agent._id, { active: false })
+    await revokeAgentTokens(ctx, agent, owner, null)
     await removeSubscriptions(ctx, agent)
     await logActivity(ctx, {
       org_id,

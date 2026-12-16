@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
+import { nameSuffixes } from '../../convex/lib/nameKey'
 import { authClient } from '../lib/auth'
 import { cleanName, overLimit } from '../lib/fieldLimits'
 import { connectionScopeLabel, connectionScopes, consentFailure } from '../lib/oauthConnection'
@@ -17,15 +18,13 @@ import { LimitedInput } from './LimitedField'
 type Context = FunctionReturnType<typeof api.oauthConnections.getContext>
 type Identity = 'me' | 'create' | NonNullable<Context['personalAgents']>[number]
 
-const agentLabel = (name: string) => `${name} (personal agent)`
-
 function approvalHeader(context: Context, identity: Identity, name: string) {
   const choice =
     identity === 'me'
       ? { kind: 'me' }
       : identity === 'create'
         ? { kind: 'create', name }
-        : { kind: 'agent', agentId: identity.id }
+        : { kind: 'agent', agentId: identity.id, name: identity.name }
   return encodeURIComponent(
     JSON.stringify({ profileId: context.profileId, orgId: context.orgId, ...choice }),
   )
@@ -156,7 +155,11 @@ export function OAuthConnect({
   const scopes = connectionScopes(context.scopes, allowChanges)
   const hasAccess = scopes.includes('qivo:read') || scopes.includes('qivo:write')
   const agents = context.personalAgents ?? []
+  const suffixes = nameSuffixes(agents)
+  const agentLabel = (agent: (typeof agents)[number]) =>
+    `${agent.name}${suffixes.get(agent.id) ?? ''} (personal agent)`
   const full = agents.length >= LIMITS.personalAgents.max
+  const readOnly = context.personalAgents !== undefined && !full && !context.canCreatePersonalAgent
   const identities: Identity[] = ['me', ...agents]
   if (context.canCreatePersonalAgent && !full) identities.push('create')
   const heading = (
@@ -199,11 +202,13 @@ export function OAuthConnect({
           <>
             {organization}
             <p className="mb-3 text-sm">
-              Approved as{' '}
+              {identity === 'create' ? 'Created and connected as ' : 'Approved as '}
               <strong>
                 {identity === 'me'
                   ? context.profileName
-                  : agentLabel(identity === 'create' ? name : identity.name)}
+                  : identity === 'create'
+                    ? `${name} (personal agent)`
+                    : agentLabel(identity)}
               </strong>
             </p>
             <ul className="mb-5 list-disc space-y-2 pl-5 text-sm text-text-2">
@@ -273,7 +278,7 @@ export function OAuthConnect({
                 ? `Me (${context.profileName})`
                 : option === 'create'
                   ? 'Create personal agent'
-                  : agentLabel(option.name)}
+                  : agentLabel(option)}
             </span>
           </Label>
         ))}
@@ -281,6 +286,11 @@ export function OAuthConnect({
           <p className="mt-1 text-sm text-text-2">
             You’ve reached the limit of {LIMITS.personalAgents.max} personal agents. Choose an
             existing agent or Me.
+          </p>
+        )}
+        {readOnly && (
+          <p className="mt-1 text-sm text-text-2">
+            This organization is read-only, so you can’t create a personal agent right now.
           </p>
         )}
         {identity === 'create' && (

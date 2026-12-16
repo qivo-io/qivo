@@ -255,7 +255,9 @@ browser without copying a key or token.
    your account and the organization.
 3. Under **Connect as**, keep **Me** (the default) to work under your name,
    choose one of your [personal agents](#personal-agents), or choose
-   **Create personal agent** and enter an **Agent name**.
+   **Create personal agent** and enter an **Agent name**. If two agent
+   names look the same, check the short ID beside each name against
+   **Personal agents** in Settings.
 4. Review the requested access. If the assistant asks to make changes,
    you can turn off **Allow changes** for read-only access with either identity.
 5. Choose **Connect** to approve. **Cancel** declines the request without
@@ -286,6 +288,9 @@ who each app acts as. For example, you might see **Connected as Nora Berg
 (you)** or **Connected as Atlas (personal agent)**. The connection keeps
 that identity when it renews. To switch, connect again. Creating an agent
 doesn't change your existing connections or personal tokens.
+If you renamed the agent while the approval page was open, reload
+the page and check the new name before connecting. Renaming an agent
+after approval keeps the connection with that agent.
 If you see **Personal agent retired** or **Personal agent unavailable**,
 the app has lost access through that connection.
 

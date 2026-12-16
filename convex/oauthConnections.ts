@@ -38,7 +38,7 @@ import { authorizationHash, connectionChoice } from './lib/oauthProvider'
 import { isPersonalAgentOwner, ownedPersonalAgent, personalAgentsOf } from './lib/personalAgents'
 import { newUuid } from './model/orgs'
 import { forgetStagingRunUsage } from './model/stagingRunUsage'
-import { revokeConnectionTokens, revokeReplayedConnectionTokens } from './oauthConnectionEnd'
+import { revokeConnectionTokens, revokeConnectionTokensAndRecheck } from './oauthConnectionEnd'
 import { createPersonalAgent } from './personalAgents'
 
 /** A new connection's client name as stored, with its key (schema.ts
@@ -73,13 +73,13 @@ export const getContext = authedMutation({
     if (connection?.revoked_at)
       throw badRequest('This connection was disconnected. Reconnect from your app.')
     const profile = connection
-      ? await byId(ctx, 'profiles', connection.profile_id)
+      ? ctx.myProfiles.get(connection.org_id)
       : homeProfile([...ctx.myProfiles.values()])
     if (
       !profile?.active ||
       profile.kind !== 'person' ||
       profile.auth_user_id !== ctx.authUserId ||
-      (connection && connection.org_id !== profile.org_id)
+      (connection && connection.profile_id !== profile.id)
     )
       throw badRequest(ORGANIZATION_GONE)
     const org = await byId(ctx, 'organizations', profile.org_id)
@@ -100,10 +100,7 @@ export const getContext = authedMutation({
         created_at: new Date(now).toISOString(),
         authorization_expires_at: oauthRequestEnd(query.get('exp'), now),
       })
-    const agents =
-      isPersonalAgentOwner(profile) && ctx.myProfiles.has(profile.org_id)
-        ? await personalAgentsOf(ctx, profile)
-        : undefined
+    const agents = isPersonalAgentOwner(profile) ? await personalAgentsOf(ctx, profile) : undefined
     return {
       oauthQuery,
       clientId: query.get('client_id') || '',
@@ -143,19 +140,20 @@ export const revoke = authedMutation({
   },
 })
 
+const profilesForLogin = (ctx: QueryCtx, authUserId: string) =>
+  ctx.db
+    .query('profiles')
+    .withIndex('by_auth', (q) => q.eq('auth_user_id', authUserId))
+    .collect()
+
 /* Whether a login has a seat a new connection can act as (lib/oauth.ts
  * homeProfile). The provider sends a login without one to the connect page,
  * which says why, rather than answering its authorization with a bare
  * refusal. Consent still refuses such a login on its own. */
 export const hasHome = internalQuery({
   args: { authUserId: v.string() },
-  handler: async (ctx, args) => {
-    const profiles = await ctx.db
-      .query('profiles')
-      .withIndex('by_auth', (q) => q.eq('auth_user_id', args.authUserId))
-      .collect()
-    return findHomeProfile(profiles) !== undefined
-  },
+  handler: async (ctx, args) =>
+    findHomeProfile(await profilesForLogin(ctx, args.authUserId)) !== undefined,
 })
 
 const ACCOUNT_CHANGED =
@@ -175,16 +173,15 @@ async function approveConnection(
 ) {
   if (choice && (choice.profileId !== owner.id || choice.orgId !== row.org_id))
     throw forbidden(ACCOUNT_CHANGED)
-  if (choice && choice.kind !== 'me') {
-    if (!(await byId(ctx, 'organizations', row.org_id)) || (await deletionBegun(ctx, row.org_id)))
-      throw forbidden(ORGANIZATION_GONE)
-    if (!(await oauthClientLive(ctx, row.client_id, row.resource)))
-      throw forbidden('This app is no longer available. Reconnect from your app.')
-  }
+  if (choice && choice.kind !== 'me' && !(await oauthClientLive(ctx, row.client_id, row.resource)))
+    throw forbidden('This app is no longer available. Reconnect from your app.')
   let agentId: string | undefined
   if (choice?.kind === 'agent') {
-    if (!(await ownedPersonalAgent(ctx, owner, choice.agentId))) throw forbidden(AGENT_UNAVAILABLE)
-    agentId = choice.agentId
+    const agent = await ownedPersonalAgent(ctx, owner, choice.agentId)
+    if (!agent) throw forbidden(AGENT_UNAVAILABLE)
+    if (agent.name !== choice.name)
+      throw forbidden('This personal agent was renamed. Reload this page and check the new name.')
+    agentId = agent.id
   }
   if (row.approved_at) {
     if (choice?.kind === 'create') {
@@ -231,19 +228,35 @@ export const ensure = internalMutation({
       .query('oauth_connections')
       .withIndex('by_authorization', (q) => q.eq('authorization_hash', args.authorizationHash))
       .unique()
+    if (
+      row &&
+      (row.revoked_at ||
+        row.authorization_expires_at <= now ||
+        row.auth_user_id !== args.authUserId ||
+        row.client_id !== args.clientId ||
+        row.resource !== args.resource)
+    )
+      return null
+    if (!row && args.choice) throw forbidden(ACCOUNT_CHANGED)
+    const profile = row
+      ? await byId(ctx, 'profiles', row.profile_id)
+      : homeProfile(await profilesForLogin(ctx, args.authUserId))
+    if (
+      !profile?.active ||
+      profile.kind !== 'person' ||
+      profile.auth_user_id !== args.authUserId ||
+      (row && profile.org_id !== row.org_id) ||
+      !(await byId(ctx, 'organizations', profile.org_id)) ||
+      (await deletionBegun(ctx, profile.org_id))
+    )
+      throw forbidden(ORGANIZATION_GONE)
     if (!row) {
-      if (args.choice) throw forbidden(ACCOUNT_CHANGED)
-      const profiles = await ctx.db
-        .query('profiles')
-        .withIndex('by_auth', (q) => q.eq('auth_user_id', args.authUserId))
-        .collect()
-      const home = homeProfile(profiles)
       const id = await ctx.db.insert('oauth_connections', {
         id: newUuid(),
         authorization_hash: args.authorizationHash,
         auth_user_id: args.authUserId,
-        profile_id: home.id,
-        org_id: home.org_id,
+        profile_id: profile.id,
+        org_id: profile.org_id,
         client_id: args.clientId,
         ...clientNamed(args.clientName),
         resource: args.resource,
@@ -253,26 +266,8 @@ export const ensure = internalMutation({
         authorization_expires_at: oauthRequestEnd(args.exp, at),
       })
       row = await ctx.db.get(id)
+      if (!row || row.authorization_expires_at <= now) return null
     }
-    if (
-      !row ||
-      row.revoked_at ||
-      row.authorization_expires_at <= now ||
-      row.auth_user_id !== args.authUserId ||
-      row.client_id !== args.clientId ||
-      row.resource !== args.resource
-    )
-      return null
-    // A seat that left since the connection was stored refuses with its
-    // reason (lib/oauthProvider.ts answers it as access_denied).
-    const profile = await byId(ctx, 'profiles', row.profile_id)
-    if (
-      !profile?.active ||
-      profile.kind !== 'person' ||
-      profile.auth_user_id !== row.auth_user_id ||
-      profile.org_id !== row.org_id
-    )
-      throw forbidden(ORGANIZATION_GONE)
     if (args.approve) {
       refuseDemoFeature()
       if (
@@ -300,7 +295,7 @@ export const registerCode = internalMutation({
   args: { id: v.string(), credentialHash: v.string() },
   handler: async (ctx, args) => {
     const row = await byId(ctx, 'oauth_connections', args.id)
-    if (!row?.approved_at || row.revoked_at) return false
+    if (!row?.approved_at || row.revoked_at || (await deletionBegun(ctx, row.org_id))) return false
     const existing = await ctx.db
       .query('oauth_credential_uses')
       .withIndex('by_hash', (q) =>
@@ -320,7 +315,7 @@ export const registerCode = internalMutation({
 async function mayIssue(ctx: QueryCtx, row: Doc<'oauth_connections'>) {
   if (!row.approved_at || row.revoked_at) return false
   if (!(await oauthActor(ctx, row))) return false
-  if (row.personal_agent_id !== undefined && (await deletionBegun(ctx, row.org_id))) return false
+  if (await deletionBegun(ctx, row.org_id)) return false
   const user = await findAuthUser(ctx, row.auth_user_id)
   return user !== null && !loginBanned(user, Date.now())
 }
@@ -417,7 +412,7 @@ async function endReplayed(ctx: MutationCtx, row: Doc<'oauth_connections'>) {
     revoked_at: new Date().toISOString(),
     revocation_reason: 'credential_replay',
   })
-  await revokeReplayedConnectionTokens(ctx, row)
+  await revokeConnectionTokensAndRecheck(ctx, row)
 }
 
 export const claimIssuance = internalMutation({

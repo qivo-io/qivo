@@ -46,9 +46,9 @@ import {
   openNamedCursor,
   type ReadGuard,
 } from '../lib/namedPages'
-import { nameKey } from '../lib/nameKey'
+import { nameKey, nameSuffixes } from '../lib/nameKey'
 import { connectionCollected } from '../lib/oauth'
-import { isPersonalAgent, isPersonalAgentOwner } from '../lib/personalAgents'
+import { isPersonalAgent, isPersonalAgentOwner, personalAgentsOf } from '../lib/personalAgents'
 import { allWordsMatcher } from '../lib/search'
 
 /** What one batch of connected apps may read past what the call read
@@ -56,8 +56,9 @@ import { allWordsMatcher } from '../lib/search'
  * 4 MiB. A connection row holds a few uuids, a client name of at most 80
  * characters, its scopes and a few ISO times, under 2 KB, and each kept
  * row reads its seat, chosen agent and organization once a call, each under 1
- * KB, so a search that matches only the oldest of a few hundred
- * connections reads each of them once in one index range.
+ * KB. For matching connections to active agents, the call also reads
+ * up to LIMITS.personalAgents.max agents once per seat to distinguish
+ * names even when the other agent has no connection.
  * convex/tests/personalCredentialLists.test.ts ("reads everyday batches")
  * logs what the reader alone reads for a first batch over 26 approved
  * connections interleaved with 26 deleted ones. Past the share the batch
@@ -80,7 +81,9 @@ export const REMOVED_MEMBER = 'Removed member'
  * gone. */
 export const REMOVED_ORGANIZATION = 'Removed organization'
 
-type ConnectionAgent = { state: 'active' | 'retired'; name: string } | { state: 'unavailable' }
+type ConnectionAgent =
+  | { state: 'active' | 'retired'; name: string; suffix?: string }
+  | { state: 'unavailable' }
 
 export async function connectionAgent(
   row: Doc<'oauth_connections'>,
@@ -119,6 +122,7 @@ export type ConnectedAppRow = {
   clientName: string
   profileId: string
   profileName: string
+  profileRemoved?: true
   personalAgent?: ConnectionAgent
   orgId: string
   orgName: string
@@ -216,9 +220,9 @@ async function once<V>(seen: Map<string, V>, key: string, read: () => Promise<V>
  * A kept row names its seat when the seat still exists and belongs to the
  * login, else REMOVED_MEMBER, and its organization, else
  * REMOVED_ORGANIZATION, each id looked up once a call. A search keeps the
- * rows whose app, organization, seat or personal agent name, as the row shows
- * them, holds every whitespace-separated fragment of it, ignoring case and
- * accents. Only
+ * rows whose app, organization, seat or personal agent name, without an
+ * added ID, holds every whitespace-separated fragment of it, ignoring case
+ * and accents. Only
  * then does it ask the Better Auth component whether an unrevoked row's
  * client still exists, once a client a call, so at most LIST_BATCH asks a
  * batch, and it looks at the read guard again after each ask, since a
@@ -243,6 +247,7 @@ export async function connectedAppsOf(
   const matches = allWordsMatcher(nameKey(search))
   const profiles = new Map<string, Doc<'profiles'> | null>()
   const orgs = new Map<string, Doc<'organizations'> | null>()
+  const suffixesByOwner = new Map<string, Map<string, string>>()
   // whether Better Auth still has each client this call asked about
   const clients = new Map<string, boolean>()
   return await listBatch(
@@ -265,7 +270,8 @@ export async function connectedAppsOf(
         )
         // a seat never changes login (oauthConnections.ts ensure), so another
         // login's seat here names nothing of this login
-        const profileName = (seat?.auth_user_id === authUserId && seat.name) || REMOVED_MEMBER
+        const profileRemoved = seat?.auth_user_id !== authUserId
+        const profileName = profileRemoved ? REMOVED_MEMBER : seat.name
         const orgName = org?.name || REMOVED_ORGANIZATION
         const personalAgent = await connectionAgent(row, org ? seat : null, profile)
         const agentName = personalAgent && 'name' in personalAgent ? personalAgent.name : ''
@@ -274,6 +280,19 @@ export async function connectedAppsOf(
           !matches([row.client_name, orgName, profileName, agentName].map(nameKey).join('\n'))
         )
           return null
+        const id = row.personal_agent_id
+        if (seat && id && personalAgent && 'name' in personalAgent) {
+          const suffixes =
+            personalAgent.state === 'retired'
+              ? nameSuffixes([{ id, name: personalAgent.name, retired: true }])
+              : await once(suffixesByOwner, seat.id, async () => {
+                  const agents = await personalAgentsOf(ctx, seat)
+                  await guard.settle()
+                  return nameSuffixes(agents)
+                })
+          const suffix = suffixes.get(id)
+          if (suffix) personalAgent.suffix = suffix
+        }
         const live =
           row.revoked_at !== undefined ||
           (await once(clients, row.client_id, async () => {
@@ -287,6 +306,7 @@ export async function connectedAppsOf(
           clientName: row.client_name,
           profileId: row.profile_id,
           profileName,
+          ...(profileRemoved && { profileRemoved: true as const }),
           ...(personalAgent && { personalAgent }),
           orgId: row.org_id,
           orgName,

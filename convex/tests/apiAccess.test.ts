@@ -602,6 +602,31 @@ describe('apiAccess.page', () => {
     expect(rows(free.rows)[0]).toEqual(['Zapier', 'deleted', 2])
   })
 
+  it.each(['inactive', 'viewer'] as const)(
+    'reports an owner who becomes %s as the reason an agent connection stopped',
+    async (change) => {
+      const t = newT()
+      const f = await fixture(t)
+      const agent = await as(t, f.user).mutation(api.personalAgents.create, {
+        org_id: f.org.id,
+        name: 'Planner',
+      })
+      const id = uuid()
+      await t.run(async (ctx) => {
+        await plantConnection(ctx, id, f.user, 'Claude', { personal_agent_id: agent })
+        if (change === 'inactive') await ctx.db.patch(f.user._id, { active: false })
+        else await ctx.db.patch(f.user._id, { org_role: 'viewer' })
+      })
+      const apps = () =>
+        everyRow(t, f, { kind: 'oauth_connections', person: f.user.id, state: 'all' })
+      const stopped = await apps()
+      expect(stopped).toMatchObject([{ id, state: 'inactive' }])
+      expect(stopped[0].personal_agent_state).toBeUndefined()
+      await t.run((ctx) => ctx.db.patch(f.user._id, { active: true, org_role: 'user' }))
+      expect(await apps()).toMatchObject([{ id, state: 'active' }])
+    },
+  )
+
   it('keeps agent connections and calls under the owner when the agent retires', async () => {
     const t = newT()
     const f = await fixture(t)

@@ -27,7 +27,7 @@ import { useLatest } from '@/lib/useLatest'
 import { cn } from '@/lib/utils'
 import { usePlannerVersion } from '@/store/usePlannerVersion'
 import { LIMITS, MIB } from '../../convex/lib/limits'
-import { nameKey } from '../../convex/lib/nameKey'
+import { nameSuffixes } from '../../convex/lib/nameKey'
 import type { DescEditorHandle, DescriptionHistory } from '../components/descEditor'
 import { IssueSubscribers } from '../components/IssueSubscribers'
 import { LimitedTextarea } from '../components/LimitedField'
@@ -791,43 +791,21 @@ const spineNodeRing: React.CSSProperties = { position: 'relative', zIndex: 1 }
 
 function taskAttributions(people: PersonView[]) {
   const labels = new Map<string, string>()
-  const groups = new Map<string, string[]>()
-  const retired = new Set<string>()
+  const names = []
   for (const person of people) {
     if (person.state !== 'ok' || labels.has(person.id)) continue
     const { id, personalOwnerId } = person
     let label = ''
+    const retired = !!personalOwnerId && !person.active
     if (personalOwnerId) {
       const owner = person.personalOwnerName ?? nameOf(P.person(personalOwnerId, person.org))
       if (owner) label = ` · ${owner}’s agent`
-      if (!person.active) {
-        label += ' · Retired'
-        retired.add(id)
-      }
+      if (retired) label += ' · Retired'
     }
     labels.set(id, label)
-    const text = nameKey(
-      (person.name + label).replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, ''),
-    )
-    const group = groups.get(text)
-    if (group) group.push(id)
-    else groups.set(text, [id])
+    names.push({ id, name: person.name + label, retired })
   }
-  const used = new Set(groups.keys())
-  for (const [text, ids] of groups) {
-    if (ids.length === 1 && !retired.has(ids[0])) continue
-    for (const id of ids.sort()) {
-      let short = ''
-      for (const part of id.split('-')) {
-        short = short ? `${short}-${part}` : part
-        if (!used.has(`${text} (${short})`)) break
-      }
-      let suffix = ` (${short})`
-      for (let n = 2; used.has(text + suffix); n++) suffix = ` (${short} #${n})`
-      used.add(text + suffix)
-      labels.set(id, (labels.get(id) ?? '') + suffix)
-    }
-  }
+  for (const [id, suffix] of nameSuffixes(names)) labels.set(id, (labels.get(id) ?? '') + suffix)
   return (id: string | null | undefined) => (id && labels.get(id)) || ''
 }
 

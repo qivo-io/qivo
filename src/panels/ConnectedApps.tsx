@@ -53,10 +53,11 @@ function ConnectionIdentity({ connection }: { connection: Connection }) {
   const { personalAgent, profileName, orgName } = connection
   return (
     <span className="block [overflow-wrap:anywhere]">
-      {personalAgent?.state !== 'unavailable' && (
+      {connection.profileRemoved && !personalAgent && <span className="block">{profileName}</span>}
+      {!connection.profileRemoved && personalAgent?.state !== 'unavailable' && (
         <span className="block">
-          Connected as <bdi>{personalAgent ? personalAgent.name : profileName}</bdi>{' '}
-          {personalAgent ? '(personal agent)' : '(you)'}
+          Connected as <bdi>{personalAgent ? personalAgent.name : profileName}</bdi>
+          {personalAgent?.suffix} {personalAgent ? '(personal agent)' : '(you)'}
         </span>
       )}
       <bdi>{orgName}</bdi>

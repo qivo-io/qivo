@@ -215,10 +215,42 @@ describe('choosing who the app connects as', () => {
     await act(async () => input('Planner (personal agent)').click())
     await act(async () => checkbox.click())
     await act(async () => button('Connect').click())
-    expect(approval()).toEqual({ kind: 'agent', agentId: 'plan', profileId: 'ada', orgId: 'acme' })
+    expect(approval()).toEqual({
+      kind: 'agent',
+      agentId: 'plan',
+      name: 'Planner',
+      profileId: 'ada',
+      orgId: 'acme',
+    })
     expect(consent.mock.lastCall?.[0].scope).toBe('qivo:read')
     expect(container.textContent).toContain('Planner (personal agent)')
     expect(container.textContent).not.toContain('Reviewer')
+  })
+
+  it('distinguishes lookalike names through approval and sends the selected ID and original name', async () => {
+    const scout = { id: '607dd08d-27f3-4f3d-b8e9-6d3fcf4f64ef', name: 'Scout\u2060' }
+    request.personalAgents = [
+      scout,
+      { id: '5128ba71-32d8-427e-bb4f-925b13434bb1', name: 'Scout' },
+      { id: 'another', name: 'Scout (607dd08d)' },
+    ]
+    request.redirectUri = APP_CALLBACK
+    consent.mockResolvedValueOnce(decided(APP_CALLBACK, 'code'))
+    await render(vi.fn())
+    expect(input('Scout (5128ba71) (personal agent)').checked).toBe(false)
+    expect(input('Scout (607dd08d) (personal agent)').checked).toBe(false)
+    await act(async () => input('Scout\u2060 (607dd08d-27f3) (personal agent)').click())
+    await act(async () => button('Connect').click())
+    expect(approval()).toEqual({
+      kind: 'agent',
+      agentId: scout.id,
+      name: scout.name,
+      profileId: 'ada',
+      orgId: 'acme',
+    })
+    expect(container.textContent).toContain(
+      'Approved as Scout\u2060 (607dd08d-27f3) (personal agent)',
+    )
   })
 
   it('does not request creation when naming an agent and cancelling', async () => {
@@ -265,7 +297,9 @@ describe('choosing who the app connects as', () => {
       profileId: 'ada',
       orgId: 'acme',
     })
-    expect(container.textContent).toContain('Atlas Writer (personal agent)')
+    expect(container.textContent).toContain(
+      'Created and connected as Atlas Writer (personal agent)',
+    )
   })
 
   it('keeps an unavailable choice until the person picks a different identity', async () => {
@@ -345,3 +379,16 @@ describe('the connect page after a decision that opens an app on this device', (
     expect(button('Cancel').disabled).toBe(true)
   })
 })
+
+it.each([{ agents: [] }, { agents: [{ id: 'planner', name: 'Planner' }] }])(
+  'explains why a read-only organization cannot add an agent and keeps the available choices ($agents)',
+  async ({ agents }) => {
+    request.personalAgents = agents
+    request.canCreatePersonalAgent = false
+    await render(vi.fn())
+    expect(container.textContent).toContain('This organization is read-only')
+    expect(container.textContent).not.toContain('Create personal agent')
+    expect(input('Me (Ada)').checked).toBe(true)
+    if (agents.length) expect(input('Planner (personal agent)').disabled).toBe(false)
+  },
+)

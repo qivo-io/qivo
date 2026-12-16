@@ -47,7 +47,7 @@ export type StandInToken = PersonalTokenRow & { seat: string }
     what the server reads to answer them. */
 export type StandInConnection = Omit<
   ConnectedAppRow,
-  'profileName' | 'orgName' | 'revokedByAdmin' | 'appGone'
+  'profileName' | 'profileRemoved' | 'orgName' | 'revokedByAdmin' | 'appGone'
 > & {
   /** the login that approved it */
   login: string
@@ -224,6 +224,7 @@ export function credentialListsStandIn(
             clientName: c.clientName,
             profileId: c.profileId,
             profileName,
+            ...(c.profileName === null && { profileRemoved: true as const }),
             ...(c.personalAgent && { personalAgent: c.personalAgent }),
             orgId: c.orgId,
             orgName,

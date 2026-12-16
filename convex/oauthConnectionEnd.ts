@@ -6,19 +6,16 @@ import { internalMutation, type MutationCtx } from './_generated/server'
 
 type ConnectionKey = Pick<Doc<'oauth_connections'>, 'id' | 'client_id' | 'auth_user_id'>
 
-/** Refresh tokens one transaction revokes when a connection ends. Tests
- * lower it. A connection holds one refresh token without a revocation time,
+/** A connection holds one refresh token without a revocation time,
  * and briefly none while a refresh rotates it: the provider's rotation
  * admits each refresh token once, also when claimIssuance lets several
  * requests with it through, and revokes it before it stores the
- * successor. A page is full only if that changes. */
-export const CONNECTION_END = { refreshTokens: 100 }
+ * successor. Retirement processes ten connections at a time so even ten
+ * full pages of tokens fit beside the agent's keys and subscriptions. */
+export const CONNECTION_END = { refreshTokens: 100, agentConnections: 10 }
 
-/** How long after a replay ended a connection its refresh tokens are revoked
- * once more (revokeReplayedConnectionTokens): past the 30 minutes an action
- * in the Convex runtime may run, which the token endpoint is, so past any
- * token request that was in flight then. */
-const REPLAY_SETTLE_MS = 40 * 60_000
+/** Past the 30 minutes a token request can run as a Convex action. */
+const ISSUANCE_SETTLE_MS = 40 * 60_000
 
 const revokeLeftRef = makeFunctionReference<'mutation', ConnectionKey, null>(
   'oauthConnectionEnd:revokeTokensLeft',
@@ -55,20 +52,15 @@ export async function revokeConnectionTokens(
   return revoked
 }
 
-/** Revokes the provider refresh tokens of `connection`, which a replay has
- * just ended, as revokeConnectionTokens does, and once more REPLAY_SETTLE_MS
- * later. A replay is a second token request with one credential, and the
- * first may still be in flight: the provider stores the successor of the
- * refresh token it rotates in a later mutation than the one that admitted it
- * (oauthConnections.ts claimIssuance), so the successor can arrive after
- * this revocation. A client that is refused here may drop what it holds and
- * never present that successor, which would then stay for good. */
-export async function revokeReplayedConnectionTokens(
+/** A request admitted before replay or retirement can still store a new
+ * refresh token after revocation. The client may never present it, so
+ * revoke again once every such request has finished. */
+export async function revokeConnectionTokensAndRecheck(
   ctx: MutationCtx,
   connection: ConnectionKey,
 ): Promise<number> {
   const revoked = await revokeConnectionTokens(ctx, connection)
-  await ctx.scheduler.runAfter(REPLAY_SETTLE_MS, revokeLeftRef, {
+  await ctx.scheduler.runAfter(ISSUANCE_SETTLE_MS, revokeLeftRef, {
     id: connection.id,
     client_id: connection.client_id,
     auth_user_id: connection.auth_user_id,
@@ -76,10 +68,6 @@ export async function revokeReplayedConnectionTokens(
   return revoked
 }
 
-/** Revokes the refresh tokens an ended connection's earlier transaction
- * left (revokeConnectionTokens) or that arrived after a replay ended it
- * (revokeReplayedConnectionTokens), scheduling itself again while a page is
- * full. */
 export const revokeTokensLeft = internalMutation({
   args: { id: v.string(), client_id: v.string(), auth_user_id: v.string() },
   handler: async (ctx, args): Promise<null> => {

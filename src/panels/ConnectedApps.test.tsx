@@ -313,6 +313,31 @@ describe('the Connected apps list read from the server', () => {
       ?.getAttribute('data-connected-apps-settled-search')
   const asked = (): Asked[] => store.lists.map(({ search, cursor }) => ({ search, cursor }))
 
+  it('distinguishes a removed member from a current member with the same display name', async () => {
+    const [gone, current] = many(2)
+    gone.profileName = null
+    current.profileName = 'Removed member'
+    await fresh([gone, current])
+    const text = (id: string) =>
+      document.querySelector(`[data-oauth-connection="${id}"]`)?.textContent
+    expect(text(current.id)).toContain('Connected as Removed member (you)')
+    expect(text(gone.id)).toContain('Removed member')
+    expect(text(gone.id)).not.toContain('(you)')
+    await ask(gone.id)
+    expect(dialog()?.textContent).toContain('Removed member')
+    expect(dialog()?.textContent).not.toContain('(you)')
+  })
+
+  it('keeps the distinguishing agent ID in the list and the delete question', async () => {
+    const [app] = many(1)
+    app.personalAgent = { name: 'Scout', state: 'active', suffix: ' (5128ba71)' }
+    await fresh([app])
+    const identity = 'Connected as Scout (5128ba71) (personal agent)'
+    expect(container.textContent).toContain(identity)
+    await ask(app.id)
+    expect(dialog()?.textContent).toContain(identity)
+  })
+
   it('identifies the exact connection to delete when one app acts as two identities', async () => {
     const [human, agent] = many(2)
     agent.clientName = human.clientName

@@ -644,8 +644,9 @@ tokens continue to act as the person.
   personal agent they own in the displayed organization, or choose
   **Create personal agent** and enter an **Agent name**. Qivo creates the
   agent only on **Connect**. Cancelling leaves the slot free. If the
-  selected agent is unavailable, approval fails without switching to the
-  person. The default request includes
+  selected agent is unavailable or has been renamed since the page opened,
+  approval fails without switching to the person. Reload the page to
+  review the current choices. The default request includes
   `qivo:read`, `qivo:write` and `offline_access`. For either identity the
   person can turn off **Allow changes** to approve reading only. Every approval
   includes `offline_access`, automatic renewal, also when the client's request

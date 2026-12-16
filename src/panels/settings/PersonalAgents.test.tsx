@@ -144,6 +144,55 @@ it('adds an agent without a key, keeps a refused rename editable and confirms re
   expect(button('Add agent').disabled).toBe(false)
 })
 
+it('distinguishes agents and updates an existing connection when a lookalike is added', async () => {
+  const first = agent('Scout', '5128ba71-32d8-427e-bb4f-925b13434bb1')
+  const second = agent('Scout\u2060', '607dd08d-27f3-4f3d-b8e9-6d3fcf4f64ef')
+  agents = [first]
+  const read = network.query.getMockImplementation()
+  network.query.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) !== 'connectedApps:list') return read?.(ref, args)
+    return {
+      rows: [
+        {
+          id: 'connected',
+          clientName: 'Assistant',
+          orgName: 'Northstar Labs',
+          profileName: 'Nora Berg',
+          personalAgent: {
+            state: 'active',
+            name: first.name,
+            suffix: agents.length === 2 ? ' (5128ba71)' : undefined,
+          },
+          scopes: ['qivo:read'],
+          createdAt: '2026-10-20T12:00:00Z',
+        },
+      ],
+      next: null,
+      stopped: false,
+    }
+  })
+  await openSettings()
+  const connection = () => document.querySelector('[data-oauth-connection]')?.textContent
+  expect(connection()).toContain('Connected as Scout (personal agent)')
+  await press('Add agent')
+  await type('Agent name', second.name)
+  agents.push(second)
+  await press('Add agent')
+  expect(connection()).toContain('Connected as Scout (5128ba71) (personal agent)')
+  const rows = [...document.querySelectorAll('[data-personal-agent]')]
+  expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+    'Scout (5128ba71)',
+    'Scout\u2060 (607dd08d)',
+  ])
+  expect(rows[0].textContent).toContain('Scout (5128ba71)')
+  expect(rows[1].textContent).toContain('Scout\u2060 (607dd08d)')
+  await press('Rename')
+  expect(dialog()?.querySelector('input')?.value).toBe('Scout')
+  await press('Cancel')
+  await press('Retire')
+  expect(dialog()?.textContent).toContain('Retiring Scout (5128ba71)')
+})
+
 it('distinguishes connections to the same app and updates them on rename and retirement', async () => {
   const atlas = agent('Atlas')
   agents = [atlas]

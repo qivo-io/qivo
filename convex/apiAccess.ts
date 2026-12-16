@@ -621,6 +621,8 @@ async function liveState(
 ): Promise<ApiCredential> {
   if (!('client_id' in doc) || row.state === 'deleted' || doc.revoked_at !== undefined) return row
   if (!(await joins.clientExists(doc.client_id, guard))) return { ...row, state: 'deleted' }
+  if (doc.personal_agent_id !== undefined && !isPersonalAgentOwner(owner))
+    return { ...row, state: 'inactive' }
   const agent = await connectionAgent(doc, owner, (id) => joins.member(id, guard))
   if (agent && agent.state !== 'active')
     return { ...row, state: 'inactive', personal_agent_state: agent.state }
