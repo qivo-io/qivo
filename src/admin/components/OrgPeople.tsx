@@ -30,7 +30,8 @@ import {
   signupLink,
 } from '../api'
 import type { BeginRecoveryLink } from '../recoveryLink'
-import { Badge, ConfirmAction, StableLabel, useLinkCopy } from '../ui'
+import { Badge, ConfirmAction, StableLabel } from '../ui'
+import { useLinkCopy } from '../useLinkCopy'
 import { EditInviteDialog, InvitePeopleDialog } from './InviteDialogs'
 import { LockedRole, RoleSelect } from './RoleControls'
 

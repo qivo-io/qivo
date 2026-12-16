@@ -1,14 +1,15 @@
 /* Small shared pieces for the operator views — table, badges, headings. */
 import { Check, Copy, RefreshCw } from 'lucide-react'
-import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef } from 'react'
 import { Badge as UiBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { copyText } from '@/lib/clipboard'
+import { restoreFocus } from '@/lib/focusVisibility'
 import { useUpdateBlocker } from '@/lib/updateSafety'
 import { useConfirmArm } from '@/lib/useConfirmArm'
 import { cn } from '@/lib/utils'
 import type { RecoveryLink } from './api'
+import { useLinkCopy } from './useLinkCopy'
 
 /* `headingRef` lets a view move focus to its title when it opens in place
    of something that had focus, such as a dialog that has just closed. The
@@ -56,12 +57,22 @@ export function AdminRefresh({
   disabled?: boolean
   onClick: () => void
 }) {
+  const returnTo = useRef<HTMLButtonElement | null>(null)
+  const off = loading || disabled
+  useLayoutEffect(() => {
+    if (off || !returnTo.current) return
+    if (document.activeElement === document.body) restoreFocus(returnTo.current)
+    returnTo.current = null
+  }, [off])
   return (
     <Button
       type="button"
       className="min-w-[130px]"
-      disabled={loading || disabled}
-      onClick={onClick}
+      disabled={off}
+      onClick={(event) => {
+        if (document.activeElement === event.currentTarget) returnTo.current = event.currentTarget
+        onClick()
+      }}
     >
       <RefreshCw className="size-4" aria-hidden="true" />
       {loading ? 'Refreshing…' : 'Refresh'}
@@ -146,31 +157,6 @@ export function ErrorNote({ message }: { message: string }) {
 
 export function Loading() {
   return <div className="py-2 text-base text-text-2">Loading…</div>
-}
-
-export function useLinkCopy(link: string) {
-  const [result, setResult] = useState<'copied' | 'failed'>()
-  const attempt = useRef(0)
-  useEffect(() => {
-    setResult(undefined)
-    return () => {
-      attempt.current += 1
-    }
-  }, [link])
-  useEffect(() => {
-    if (result !== 'copied') return
-    const timer = setTimeout(() => setResult(undefined), 2000)
-    return () => clearTimeout(timer)
-  }, [result])
-  const copy = async (onFailure?: () => void) => {
-    const current = ++attempt.current
-    setResult(undefined)
-    const ok = await copyText(link)
-    if (current !== attempt.current) return
-    setResult(ok ? 'copied' : 'failed')
-    if (!ok) onFailure?.()
-  }
-  return { copy, copied: result === 'copied', failed: result === 'failed' }
 }
 
 /* One-shot reveal for a generated recovery link: shown once, copy and done.
