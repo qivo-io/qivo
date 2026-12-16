@@ -20,7 +20,7 @@ type Action =
   | { kind: 'rename' | 'retire' | 'key'; agent: Agent }
   | { kind: 'revoke'; agent: Agent; key: Agent['keys'][number] }
 
-export function PersonalAgents() {
+export function PersonalAgents({ onIdentityChange }: { onIdentityChange: () => void }) {
   const [list, setList] = useState<List | null>()
   const [access, setAccess] = useState<'loading' | 'writable' | 'readOnly' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
@@ -106,6 +106,7 @@ export function PersonalAgents() {
           action={action}
           readOnly={readOnly}
           reload={reload}
+          onIdentityChange={onIdentityChange}
           onClose={() => setAction(undefined)}
           fallback={fallback}
         />
@@ -168,7 +169,7 @@ function AgentRow({
       </div>
       {full && <p className="text-text-2">{limitSentence(LIMITS.personalAgentKeys)}</p>}
       {agent.keys.length === 0 ? (
-        <p className="text-text-2">Create a key to connect this agent with REST or MCP.</p>
+        <p className="text-text-2">Create a key for REST or manual MCP setup.</p>
       ) : (
         <ul className="max-h-64 space-y-2 overflow-y-auto">
           {agent.keys.map((key) => (
@@ -206,12 +207,14 @@ function AgentDialog({
   action,
   readOnly,
   reload,
+  onIdentityChange,
   onClose,
   fallback,
 }: {
   action: Action
   readOnly: boolean
   reload: () => Promise<void>
+  onIdentityChange: () => void
   onClose: () => void
   fallback: () => HTMLElement | null
 }) {
@@ -248,6 +251,7 @@ function AgentDialog({
           break
         case 'rename':
           await P.renamePersonalAgent(action.agent.id, name)
+          onIdentityChange()
           break
         case 'key':
           setSecret(await P.createPersonalAgentKey(action.agent.id, name))
@@ -255,6 +259,7 @@ function AgentDialog({
           return
         case 'retire':
           await P.retirePersonalAgent(action.agent.id)
+          onIdentityChange()
           break
         case 'revoke':
           await P.revokePersonalAgentKey(action.agent.id, action.key.id)
@@ -305,8 +310,8 @@ function AgentDialog({
       <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
         {kind === 'retire' ? (
           <p>
-            Retiring {action.agent.name} permanently ends its access and revokes all its keys. Its
-            task history stays visible. You can’t undo this.
+            Retiring {action.agent.name} revokes all its keys and stops all its app connections
+            immediately. Its task history stays visible. You can’t undo this.
           </p>
         ) : kind === 'revoke' ? (
           <p>

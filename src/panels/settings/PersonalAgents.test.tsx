@@ -144,6 +144,54 @@ it('adds an agent without a key, keeps a refused rename editable and confirms re
   expect(button('Add agent').disabled).toBe(false)
 })
 
+it('distinguishes connections to the same app and updates them on rename and retirement', async () => {
+  const atlas = agent('Atlas')
+  agents = [atlas]
+  const app = {
+    clientName: 'Assistant',
+    orgName: 'Northstar Labs',
+    profileName: 'Nora Berg',
+    scopes: ['qivo:read'],
+    createdAt: '2026-10-20T12:00:00Z',
+  }
+  const read = network.query.getMockImplementation()
+  network.query.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) !== 'connectedApps:list') return read?.(ref, args)
+    return {
+      rows: [
+        { ...app, id: 'human' },
+        {
+          ...app,
+          id: 'agent',
+          personalAgent: { state: agents.length ? 'active' : 'retired', name: atlas.name },
+        },
+        { ...app, id: 'missing', personalAgent: { state: 'unavailable' } },
+      ],
+      next: null,
+      stopped: false,
+    }
+  })
+  const row = (id: string) => document.querySelector(`[data-oauth-connection="${id}"]`)
+  await openSettings()
+  expect(row('human')?.textContent).toContain('Connected as Nora Berg (you)')
+  expect(row('agent')?.textContent).toContain('Connected as Atlas (personal agent)')
+  expect(row('missing')?.textContent).toContain('Personal agent unavailable')
+  expect(row('missing')?.textContent).not.toContain('Connected as Nora Berg')
+
+  await press('Rename')
+  await type('Agent name', 'Copy editor')
+  atlas.name = 'Copy editor'
+  await press('Save')
+  expect(row('agent')?.textContent).toContain('Connected as Copy editor (personal agent)')
+  await press('Retire')
+  expect(dialog()?.textContent).toContain('stops all its app connections')
+  agents = []
+  await press('Retire agent')
+  expect(row('agent')?.textContent).toContain('Personal agent retired')
+  expect(row('agent')?.querySelector('button')?.disabled).toBe(false)
+  expect(row('human')?.textContent).toContain('Connected as Nora Berg (you)')
+})
+
 it('shows a key only after a successful save, sends just its hash and prefix and confirms revocation', async () => {
   agents = [agent('Atlas')]
   await openSettings()

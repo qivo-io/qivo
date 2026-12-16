@@ -139,7 +139,7 @@ const authCors = (origin?: string) => [
 const authPreflight = (origin: string | undefined, demo = false) => ({
   status: 204,
   headers: headers(authCors(origin), [
-    `access-control-allow-headers: Content-Type, Better-Auth-Cookie, Authorization${demo ? ', X-Qivo-Demo-Visitor' : ''}`,
+    `access-control-allow-headers: Content-Type, Better-Auth-Cookie, Authorization, ${demo ? 'X-Qivo-Demo-Visitor' : 'X-Qivo-Connection'}`,
     'access-control-allow-methods: GET, POST',
     'access-control-max-age: 86400',
   ]),

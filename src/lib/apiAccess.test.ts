@@ -125,6 +125,13 @@ describe('API access labels', () => {
       'expired 9 Sep',
     )
     expect(stateTag(row('a', { state: 'inactive' }), NOW)).toBe('account inactive')
+    const stopped = row('Assistant', { table: 'oauth_connections', state: 'inactive' })
+    expect(stateTag({ ...stopped, personal_agent_state: 'retired' }, NOW)).toBe(
+      'Personal agent retired',
+    )
+    expect(stateTag({ ...stopped, personal_agent_state: 'unavailable' }, NOW)).toBe(
+      'Personal agent unavailable',
+    )
     expect(stateTag(row('a', { state: 'deleted', prefix: null }), NOW)).toBe('deleted')
     const app = row('Claude', { table: 'oauth_connections', prefix: '4f1c2b7d9e0a1c3fa90e' })
     expect(credentialPrefix(app)).toBe('client 4f1c…a90e')

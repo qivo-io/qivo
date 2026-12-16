@@ -38,6 +38,11 @@ export const KIND_ICON: Record<ApiCredentialKind, string> = {
 
 export const ACCESS_LABEL = { read: 'Read only', write: 'Can make changes' } as const
 
+export const PERSONAL_AGENT_STATUS = {
+  retired: 'Personal agent retired',
+  unavailable: 'Personal agent unavailable',
+} as const
+
 /** The page's filters as the server applies them. `person` is the chosen
     profile, with its name once known, or null for everyone; `search` is the
     text sent, trimmed. */
@@ -116,8 +121,6 @@ export function credentialPrefix(row: ApiCredentialRow): string | null {
   return row.table === 'oauth_connections' ? clientLabel(row.prefix) : row.prefix
 }
 
-/** The tag beside the prefix for a credential that does not work: "revoked
-    6 Oct", "expired 9 Sep", "account inactive" or "deleted". */
 export function stateTag(row: ApiCredentialRow, now: Date): string | null {
   const day = (iso: string) => fmtDateYear(new Date(iso), now)
   switch (row.state) {
@@ -129,7 +132,9 @@ export function stateTag(row: ApiCredentialRow, now: Date): string | null {
       return last ? `expired ${fmtDateYear(last, now)}` : 'expired'
     }
     case 'inactive':
-      return 'account inactive'
+      return row.personal_agent_state
+        ? PERSONAL_AGENT_STATUS[row.personal_agent_state]
+        : 'account inactive'
     case 'deleted':
       return 'deleted'
     default:

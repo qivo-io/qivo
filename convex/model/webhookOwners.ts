@@ -1,17 +1,15 @@
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
-import { findAuthUser, findOAuthClient, tokenExpired } from '../lib/access'
+import { findAuthUser, findOAuthClient, liveCredentialRow } from '../lib/access'
 import { byId } from '../lib/db'
+import { activeAgent } from '../lib/personalAgents'
 import { eventOwner } from './taskEvents'
 import { removeWebhookSubscription } from './webhookHealth'
 
-/* Whether the subscription's owner can never authorize it again. The profile
- * is gone or moved, the credential was deleted, replaced, revoked or, for a
- * personal token, expired, the person's login is gone from Better Auth, or,
- * for an OAuth grant, its client is. Nothing extends a token's expiry, and
- * nothing in Qivo restores a login or a client, so each is as dead as a
- * revocation. Deactivation, a ban, a disabled client and a client that lost
- * its link to the MCP resource can be undone, and keep it. */
+/* A retired personal agent, a deleted login or client and an expired or
+ * revoked credential can never authorize the subscription again. A human
+ * can be reactivated or unbanned and a client can be enabled or relinked,
+ * so a failed eventOwner check alone must never release the quota. */
 async function ownerWasRemoved(
   ctx: QueryCtx,
   subscription: Doc<'webhook_subscriptions'>,
@@ -19,31 +17,24 @@ async function ownerWasRemoved(
   const { owner } = subscription
   const profile = await byId(ctx, 'profiles', owner.profile_id)
   if (!profile || profile.org_id !== subscription.org_id) return true
-  const credential = await byId(ctx, owner.credential_table, owner.credential_id)
-  if (
-    !credential ||
-    credential._id !== owner.credential_row_id ||
-    credential.profile_id !== owner.profile_id ||
-    credential.revoked_at !== undefined ||
-    ('token_hash' in credential && tokenExpired(credential, Date.now()))
-  )
-    return true
-  if (
-    'auth_user_id' in credential &&
-    (credential.auth_user_id !== profile.auth_user_id || credential.org_id !== profile.org_id)
-  )
-    return true
-  // the Better Auth reads come last, after the app's own rows
-  if ('client_id' in credential && (await findOAuthClient(ctx, credential.client_id)) === null)
+  const credential = await liveCredentialRow(ctx, owner, Date.now())
+  if (!credential) return true
+  const agentGrant = 'client_id' in credential && credential.personal_agent_id !== undefined
+  if (agentGrant && (!activeAgent(profile) || profile.personal_owner_id !== credential.profile_id))
     return true
   let login = profile.auth_user_id
-  if (owner.credential_table === 'agent_keys') {
-    if (profile.personal_owner_id === undefined) return false
-    // An inactive owner can return. Only removal releases their quota.
+  if (profile.personal_owner_id !== undefined && (agentGrant || 'key_hash' in credential)) {
     const human = await byId(ctx, 'profiles', profile.personal_owner_id)
     if (!human || human.org_id !== subscription.org_id) return true
     login = human.auth_user_id
   }
+  if (
+    'client_id' in credential &&
+    (credential.auth_user_id !== login ||
+      credential.org_id !== profile.org_id ||
+      (await findOAuthClient(ctx, credential.client_id)) === null)
+  )
+    return true
   return login !== undefined && (await findAuthUser(ctx, login)) === null
 }
 

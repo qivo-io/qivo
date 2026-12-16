@@ -213,13 +213,20 @@ async function consentPage(request: Authorization) {
   return url.search.slice(1)
 }
 
-async function consent(request: Authorization, oauthQuery: string, accept = true, scope?: string) {
+async function consent(
+  request: Authorization,
+  oauthQuery: string,
+  accept = true,
+  scope?: string,
+  choice?: string,
+) {
   return http(request.f.t, '/api/auth/oauth2/consent', {
     ...body({ accept, oauth_query: oauthQuery, ...(scope === undefined ? {} : { scope }) }),
     headers: {
       'Content-Type': 'application/json',
       Origin: APP,
       'better-auth-cookie': request.f.cookie,
+      ...(choice === undefined ? {} : { 'X-Qivo-Connection': choice }),
     },
   })
 }
@@ -1574,6 +1581,180 @@ describe('OAuth consent and resource binding', () => {
   })
 })
 
+const storedConnection = (f: Fx, id: string) =>
+  f.t.run((ctx) =>
+    ctx.db
+      .query('oauth_connections')
+      .withIndex('by_uuid', (q) => q.eq('id', id))
+      .unique(),
+  )
+
+describe('OAuth personal agent approval', () => {
+  async function open(f: Fx, clientId?: string) {
+    const request = await authorization(f, clientId ?? (await register(f)))
+    const oauthQuery = await consentPage(request)
+    const context = () =>
+      f.as.mutation(api.oauthConnections.getContext, { oauth_query: oauthQuery })
+    const { profileId, orgId } = await context()
+    const decide = (choice: Json | string, accept = true) =>
+      consent(
+        request,
+        oauthQuery,
+        accept,
+        READ,
+        typeof choice === 'string'
+          ? choice
+          : encodeURIComponent(JSON.stringify({ profileId, orgId, ...choice })),
+      )
+    const approve = async (choice: Json) => {
+      const response = await decide(choice)
+      const result = await json(response)
+      expect(response.status, JSON.stringify(result)).toBe(200)
+      const code = new URL(result.url as string).searchParams.get('code')
+      if (!code) throw new Error('Approval returned no authorization code')
+      return code
+    }
+    return { request, oauthQuery, context, decide, approve }
+  }
+
+  it('offers only active agents of the displayed owner and rechecks eligibility at approval', async () => {
+    const f = await fixture()
+    const org_id = f.org.id
+    const own = await f.as.mutation(api.personalAgents.create, { org_id, name: 'Proofreader' })
+    const retired = await f.as.mutation(api.personalAgents.create, { org_id, name: 'Translator' })
+    await f.as.mutation(api.personalAgents.retire, { org_id, agent_id: retired })
+    const another = await f.t
+      .withIdentity({ subject: f.admin.auth_user_id! })
+      .mutation(api.personalAgents.create, { org_id, name: 'Planner' })
+    const page = await open(f)
+    expect(await page.context()).toMatchObject({
+      personalAgents: [{ id: own, name: 'Proofreader' }],
+      canCreatePersonalAgent: true,
+    })
+    for (const agentId of [retired, another, f.agent.id]) {
+      const refusal = await json(await page.decide({ kind: 'agent', agentId }))
+      expect(refusal).toMatchObject({
+        error: 'access_denied',
+        error_description: expect.stringMatching(/choose/i),
+      })
+    }
+    await f.t.run((ctx) => ctx.db.patch(f.profile._id, { org_role: 'viewer' }))
+    expect((await page.context()).personalAgents).toBeUndefined()
+    await oauthRefusal(await page.decide({ kind: 'agent', agentId: own }), ['access_denied'])
+    await oauthRefusal(await page.decide({ kind: 'create', name: 'Reviewer' }), ['access_denied'])
+    await tokens(await exchange(page.request, await page.approve({ kind: 'me' })))
+  })
+
+  it('creates only on approval, without a key, and keeps one agent across retries and competing tabs', async () => {
+    const f = await fixture()
+    const org_id = f.org.id
+    const agents = async () => (await f.as.query(api.personalAgents.list, { org_id })).agents
+    const choice = { kind: 'create', name: '  Café   editor ' }
+    const cancelled = await open(f)
+    await authorizationRefusal(await cancelled.decide(choice, false), ['access_denied'])
+    expect(await agents()).toEqual([])
+    const page = await open(f, cancelled.request.clientId)
+    await page.approve(choice)
+    const code = await page.approve(choice)
+    const created = await agents()
+    expect(created).toMatchObject([{ name: 'Café editor', keys: [] }])
+    await oauthRefusal(await page.decide({ kind: 'create', name: 'Other' }), ['access_denied'])
+    await oauthRefusal(await page.decide({ kind: 'me' }), ['access_denied'])
+    await oauthRefusal(await consent(page.request, page.oauthQuery, true, READ), ['access_denied'])
+    const issued = await tokens(await exchange(page.request, code))
+    expect(issued.scope).toBe(READ)
+    const renewed = await tokens(await refresh(f, page.request.clientId, issued.refresh_token))
+    expect(await storedConnection(f, await connectionOf(f, renewed.access_token))).toMatchObject({
+      personal_agent_id: created[0].id,
+      profile_id: f.user.id,
+      auth_user_id: f.userId,
+    })
+    expect(await agents()).toEqual(created)
+  })
+
+  it('refuses a stale account, organization or malformed choice instead of approving as the person', async () => {
+    const f = await fixture()
+    const page = await open(f)
+    for (const choice of [
+      '%',
+      { kind: 'agent' },
+      { kind: 'me', agentId: f.agent.id },
+      { kind: 'me', profileId: f.admin.id },
+      { kind: 'create', name: 'Writer', orgId: f.otherOrg.id },
+    ]) {
+      await oauthRefusal(await page.decide(choice), ['access_denied'])
+    }
+    await page.approve({ kind: 'me' })
+    await oauthRefusal(await page.decide({ kind: 'create', name: 'Writer' }), ['access_denied'])
+    expect((await f.as.query(api.personalAgents.list, { org_id: f.org.id })).agents).toEqual([])
+  })
+
+  it('uses no slot if the app loses access while its consent page is open', async () => {
+    const f = await fixture()
+    const page = await open(f)
+    await disable(f, page.request.clientId)
+    const response = await page.decide({ kind: 'create', name: 'Planner' })
+    expect((await f.as.query(api.personalAgents.list, { org_id: f.org.id })).agents).toEqual([])
+    await oauthRefusal(response, ['access_denied'])
+  })
+
+  it('explains duplicate names, read-only access and the three-agent limit without consuming approval', async () => {
+    const f = await fixture()
+    const org_id = f.org.id
+    const add = (name: string) => f.as.mutation(api.personalAgents.create, { org_id, name })
+    const agentId = await add('Editor')
+    const page = await open(f)
+    const refused = async (name: string, reason: RegExp) => {
+      const response = await page.decide({ kind: 'create', name })
+      expect(await json(response)).toMatchObject({
+        error: 'access_denied',
+        error_description: expect.stringMatching(reason),
+      })
+    }
+    await refused('EDITOR', /name/i)
+    vi.stubEnv('BILLING_ENABLED', 'true')
+    try {
+      expect((await page.context()).canCreatePersonalAgent).toBe(false)
+      await refused('Writer', /read-only/)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    const otherId = await add('Writer')
+    await add('Reviewer')
+    expect((await page.context()).canCreatePersonalAgent).toBe(false)
+    await refused('Planner', /3 personal agents/)
+    const code = await page.approve({ kind: 'agent', agentId })
+    await oauthRefusal(await page.decide({ kind: 'agent', agentId: otherId }), ['access_denied'])
+    await refused('Editor', /already approved/)
+    const issued = await tokens(await exchange(page.request, code))
+    expect(await storedConnection(f, await connectionOf(f, issued.access_token))).toMatchObject({
+      profile_id: f.user.id,
+      personal_agent_id: agentId,
+    })
+  })
+
+  it('checks the owner at code exchange and the original agent at renewal and grace retries', async () => {
+    const f = await fixture()
+    const org_id = f.org.id
+    const add = () => f.as.mutation(api.personalAgents.create, { org_id, name: 'Writer' })
+    const agentId = await add()
+    const choice = { kind: 'agent', agentId }
+    const first = await open(f)
+    const clientId = first.request.clientId
+    const issued = await tokens(await exchange(first.request, await first.approve(choice)))
+    const next = await tokens(await refresh(f, clientId, issued.refresh_token))
+    const second = await open(f, clientId)
+    const code = await second.approve(choice)
+    await f.t.run((ctx) => ctx.db.patch(f.user._id, { org_role: 'viewer' }))
+    await oauthRefusal(await exchange(second.request, code), ['invalid_grant'])
+    await f.t.run((ctx) => ctx.db.patch(f.user._id, { org_role: 'user' }))
+    await f.as.mutation(api.personalAgents.retire, { org_id, agent_id: agentId })
+    await add()
+    await oauthRefusal(await refresh(f, clientId, issued.refresh_token), ['invalid_grant'])
+    await oauthRefusal(await refresh(f, clientId, next.refresh_token), ['invalid_grant'])
+  })
+})
+
 describe('OAuth client names and request bodies', () => {
   it('cuts a long registered name to 80 characters on the consent screen and in stored connections', async () => {
     const f = await fixture()
@@ -2698,14 +2879,6 @@ describe('OAuth revocation, replay and live account checks', () => {
 })
 
 describe('a refresh token presented again within a minute of its first use', () => {
-  /** Connection `id` as stored. */
-  const storedConnection = (f: Fx, id: string) =>
-    f.t.run((ctx) =>
-      ctx.db
-        .query('oauth_connections')
-        .withIndex('by_uuid', (q) => q.eq('id', id))
-        .unique(),
-    )
   /** Sends `token` to the revocation endpoint as client `clientId`, and
    * answers the response. */
   const revokeRequest = (f: Fx, clientId: string, token: string) =>

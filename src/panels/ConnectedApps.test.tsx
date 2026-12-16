@@ -313,6 +313,21 @@ describe('the Connected apps list read from the server', () => {
       ?.getAttribute('data-connected-apps-settled-search')
   const asked = (): Asked[] => store.lists.map(({ search, cursor }) => ({ search, cursor }))
 
+  it('identifies the exact connection to delete when one app acts as two identities', async () => {
+    const [human, agent] = many(2)
+    agent.clientName = human.clientName
+    agent.clientId = human.clientId
+    agent.personalAgent = { name: 'Atlas', state: 'active' }
+    await fresh([human, agent])
+    await ask(agent.id)
+    expect(dialog()?.textContent).toContain('Connected as Atlas (personal agent)')
+    expect(dialog()?.textContent).not.toContain('Connected as Nora Berg')
+    await act(async () => button('Cancel').click())
+    await endClosing()
+    await ask(human.id)
+    expect(dialog()?.textContent).toContain('Connected as Nora Berg (you)')
+  })
+
   it('shows 25 of 30 with Load more, then 30 and the end, and no search for two', async () => {
     await fresh(many(2))
     expect(box()).toBeNull()

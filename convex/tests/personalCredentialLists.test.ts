@@ -470,6 +470,8 @@ type ConnectionSeed = {
   code_used_at?: string
   created_at?: string
   profile_id?: string
+  personal_agent_id?: string
+  created_personal_agent?: true
   org_id?: string
   auth_user_id?: string
   client_id?: string
@@ -531,6 +533,68 @@ const allApps = async (caller: Caller, search?: string) =>
 const connectionSeats = seats
 
 describe('connected apps', () => {
+  it('finds an app by its current agent and lets the owner delete it after retirement', async () => {
+    const { t, f } = await connectionSeats()
+    const org_id = f.org.id
+    const owner = as(t, f.user)
+    const agent_id = await owner.mutation(api.personalAgents.create, { org_id, name: 'Atlas' })
+    await plantClients(t, ['Assistant'])
+    const [agentApp, humanApp] = await plantConnections(t, f.user, [
+      { client: 'Assistant', approved_at: at(2), personal_agent_id: agent_id },
+      { client: 'Assistant', approved_at: at(1) },
+    ])
+    await owner.mutation(api.personalAgents.rename, { org_id, agent_id, name: 'Résumé editor' })
+    expect(await allApps(owner, 'atlas')).toEqual([])
+    expect(await allApps(owner, 'assistant resume')).toMatchObject([
+      {
+        id: agentApp.id,
+        profileId: f.user.id,
+        personalAgent: { state: 'active', name: 'Résumé editor' },
+      },
+    ])
+    await owner.mutation(api.personalAgents.retire, { org_id, agent_id })
+    await owner.mutation(api.personalAgents.create, { org_id, name: 'Résumé editor' })
+    expect(await allApps(owner)).toMatchObject([
+      { id: agentApp.id, personalAgent: { state: 'retired', name: 'Résumé editor' } },
+      { id: humanApp.id, profileId: f.user.id },
+    ])
+    await owner.mutation(api.oauthConnections.revoke, { id: agentApp.id })
+    expect((await allApps(owner)).map((row) => row.id)).toEqual([humanApp.id])
+  })
+
+  it('shows an unavailable agent without exposing names outside the approving seat', async () => {
+    const { t, f } = await connectionSeats()
+    const otherOwner = await as(t, f.admin).mutation(api.personalAgents.create, {
+      org_id: f.org.id,
+      name: 'Private assistant',
+    })
+    const otherOrg = await plantSeat(t, {
+      kind: 'agent',
+      org_id: f.otherOrg.id,
+      personal_owner_id: f.user.id,
+      name: 'Private editor',
+    })
+    const ids = [otherOwner, otherOrg.id, f.agent.id, uuid(), '']
+    await plantClients(t, ['Assistant'])
+    await plantConnections(t, f.user, [
+      { client: 'Assistant', approved_at: at(6), created_personal_agent: true },
+    ])
+    await plantConnections(
+      t,
+      f.user,
+      ids.map((personal_agent_id, n) => ({
+        client: 'Assistant',
+        approved_at: at(n),
+        personal_agent_id,
+      })),
+    )
+    const caller = as(t, f.user)
+    expect((await allApps(caller)).map((row) => row.personalAgent)).toEqual(
+      Array(ids.length + 1).fill({ state: 'unavailable' }),
+    )
+    expect(await allApps(caller, 'private')).toEqual([])
+  })
+
   it('reads approved connections only, past 20 unfinished authorizations, under a small share', async () => {
     const { t, f } = await connectionSeats()
     await plantClients(t, ['Claude', 'Cursor', 'Zed'])

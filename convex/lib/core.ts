@@ -67,6 +67,7 @@ import {
   canBeAssignedFor,
   canChangeAccess,
   canSeeProject,
+  credentialActorId,
   isAccessUnchecked,
   levelRank,
   liveCredentialRow,
@@ -2737,7 +2738,12 @@ export async function credentialVia(
   credential: EventOwner,
 ): Promise<Via> {
   const row = await byId(ctx, credential.credential_table, credential.credential_id)
-  if (row === null || row._id !== credential.credential_row_id || row.profile_id !== me.id)
+  if (
+    row === null ||
+    row._id !== credential.credential_row_id ||
+    credentialActorId(row) !== me.id ||
+    credential.profile_id !== me.id
+  )
     throw callerGone()
   return {
     table: credential.credential_table,
@@ -2762,7 +2768,7 @@ export async function meCore(
   credential: EventOwner,
 ) {
   const row = await liveCredentialRow(ctx, credential, Date.now())
-  if (row === null || row.profile_id !== me.id) throw callerGone()
+  if (row === null || credential.profile_id !== me.id) throw callerGone()
   const org = await byId(ctx, 'organizations', me.org_id)
   if (org === null) throw callerGone()
   const block = await orgWriteBlock(ctx, org.id)

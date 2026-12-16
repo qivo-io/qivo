@@ -65,10 +65,11 @@ organization, not just the page on screen.
 
 An **organization agent** has its own seat, project access and workload.
 For an assistant that uses your project access and leaves the workload
-with you, set up a [personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
-in your preferences. Personal agents do not appear in **Users**.
+with you, choose or create a [personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
+when you approve the MCP connection in your browser. Personal agents do
+not appear in **Users**.
 
-Both kinds of agent use an **API key**, without an email address or password.
+An organization agent uses an **API key**. It needs no email address or password.
 To add an organization agent, open **Settings** as an organization admin.
 In **Organization → Users**, choose **Agent**, enter a name, optionally
 choose its **Teams**, press **Add agent** and copy the key.
@@ -118,8 +119,8 @@ read, and she holds no work. The private demo signs you in as Nora and does not 
 
 **Settings → Organization → API access** lists every credential in the
 organization in one table: each member's personal tokens and connected apps
-and every agent key. Each personal agent key and its calls appear under the
-person who owns the agent. A connected app appears once the app has finished
+and every agent key. A personal agent's keys, connected apps and calls
+appear under its owner. A connected app appears once the app has finished
 connecting, as on the member's own **Connected apps** list. Each row shows
 the person, kind, whether it can make changes or only read, the expiry of a
 token that has one, its last use and its calls in the selected period.
@@ -138,7 +139,9 @@ which can never act again.
 
 From the Settings menu, the page opens on **Active** and **Everyone**. Choose
 **All** to include revoked, expired and deleted credentials and those of
-inactive accounts. Their calls still count toward the period total.
+inactive accounts. A connection marked **Personal agent retired** or
+**Personal agent unavailable** appears under its owner in **All** only.
+You can still revoke it. Calls by these credentials count toward the period total.
 When you choose an earlier period, **Active** uses each credential's
 current status. Call counts refer to the selected period.
 
@@ -334,8 +337,9 @@ still take access away while editing is paused. They can revoke any
 credential on [API access](#api-access), revoke or delete agent
 keys, make users **Inactive**, remove users, remove users from teams and
 remove a person's or team's access to a project. The last two also work
-through the REST API and MCP with an admin's own token or connection. Such a
-removal leaves open tasks with the people who hold them, because keeping
+through the REST API and MCP with an admin's personal token, or through MCP
+with a connection the admin approved as **Me**. Such a removal leaves open
+tasks with the people who hold them, because keeping
 people as Viewers or reassigning their tasks saves more than the removal. In
 the app it therefore does not ask about the tasks. A message says who can no
 longer see how many tasks, so a project lead can reassign them once editing

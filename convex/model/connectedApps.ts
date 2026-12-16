@@ -48,13 +48,14 @@ import {
 } from '../lib/namedPages'
 import { nameKey } from '../lib/nameKey'
 import { connectionCollected } from '../lib/oauth'
+import { isPersonalAgent, isPersonalAgentOwner } from '../lib/personalAgents'
 import { allWordsMatcher } from '../lib/search'
 
 /** What one batch of connected apps may read past what the call read
  * before it, NAMED_READ's share of 2,000 index ranges, 8,000 documents and
  * 4 MiB. A connection row holds a few uuids, a client name of at most 80
  * characters, its scopes and a few ISO times, under 2 KB, and each kept
- * row reads its seat and its organization once a call, each well under 1
+ * row reads its seat, chosen agent and organization once a call, each under 1
  * KB, so a search that matches only the oldest of a few hundred
  * connections reads each of them once in one index range.
  * convex/tests/personalCredentialLists.test.ts ("reads everyday batches")
@@ -79,6 +80,34 @@ export const REMOVED_MEMBER = 'Removed member'
  * gone. */
 export const REMOVED_ORGANIZATION = 'Removed organization'
 
+type ConnectionAgent = { state: 'active' | 'retired'; name: string } | { state: 'unavailable' }
+
+export async function connectionAgent(
+  row: Doc<'oauth_connections'>,
+  owner: Doc<'profiles'> | null,
+  profile: (id: string) => Promise<Doc<'profiles'> | null>,
+): Promise<ConnectionAgent | undefined> {
+  if (row.personal_agent_id === undefined)
+    return row.created_personal_agent ? { state: 'unavailable' } : undefined
+  if (
+    !owner ||
+    owner.id !== row.profile_id ||
+    owner.org_id !== row.org_id ||
+    owner.auth_user_id !== row.auth_user_id ||
+    !isPersonalAgentOwner(owner)
+  )
+    return { state: 'unavailable' }
+  const agent = await profile(row.personal_agent_id)
+  if (
+    !agent ||
+    !isPersonalAgent(agent) ||
+    agent.personal_owner_id !== owner.id ||
+    agent.org_id !== row.org_id
+  )
+    return { state: 'unavailable' }
+  return { state: agent.active ? 'active' : 'retired', name: agent.name }
+}
+
 /** One connected app as MCP access lists it, with no stored hash,
  * requested scope or name key. `appGone` marks an unrevoked connection
  * whose OAuth client Qivo no longer has, which has ended although nothing
@@ -90,6 +119,7 @@ export type ConnectedAppRow = {
   clientName: string
   profileId: string
   profileName: string
+  personalAgent?: ConnectionAgent
   orgId: string
   orgName: string
   scopes: string[]
@@ -186,7 +216,7 @@ async function once<V>(seen: Map<string, V>, key: string, read: () => Promise<V>
  * A kept row names its seat when the seat still exists and belongs to the
  * login, else REMOVED_MEMBER, and its organization, else
  * REMOVED_ORGANIZATION, each id looked up once a call. A search keeps the
- * rows whose app name, organization name or seat name, as the row shows
+ * rows whose app, organization, seat or personal agent name, as the row shows
  * them, holds every whitespace-separated fragment of it, ignoring case and
  * accents. Only
  * then does it ask the Better Auth component whether an unrevoked row's
@@ -211,7 +241,7 @@ export async function connectedAppsOf(
     after = { key: at.key, tie }
   }
   const matches = allWordsMatcher(nameKey(search))
-  const seats = new Map<string, Doc<'profiles'> | null>()
+  const profiles = new Map<string, Doc<'profiles'> | null>()
   const orgs = new Map<string, Doc<'organizations'> | null>()
   // whether Better Auth still has each client this call asked about
   const clients = new Map<string, boolean>()
@@ -227,9 +257,9 @@ export async function connectedAppsOf(
         if (!connectionCollected(row)) return null
         // deleted from the person's list; its grant and hashes stay
         if (row.revocation_reason === 'deleted') return null
-        const seat = await once(seats, row.profile_id, () =>
-          guard.lookup(() => byId(ctx, 'profiles', row.profile_id)),
-        )
+        const profile = (id: string) =>
+          once(profiles, id, () => guard.lookup(() => byId(ctx, 'profiles', id)))
+        const seat = await profile(row.profile_id)
         const org = await once(orgs, row.org_id, () =>
           guard.lookup(() => byId(ctx, 'organizations', row.org_id)),
         )
@@ -237,9 +267,11 @@ export async function connectedAppsOf(
         // login's seat here names nothing of this login
         const profileName = (seat?.auth_user_id === authUserId && seat.name) || REMOVED_MEMBER
         const orgName = org?.name || REMOVED_ORGANIZATION
+        const personalAgent = await connectionAgent(row, org ? seat : null, profile)
+        const agentName = personalAgent && 'name' in personalAgent ? personalAgent.name : ''
         if (
           search !== '' &&
-          !matches(`${nameKey(row.client_name)}\n${nameKey(orgName)}\n${nameKey(profileName)}`)
+          !matches([row.client_name, orgName, profileName, agentName].map(nameKey).join('\n'))
         )
           return null
         const live =
@@ -255,6 +287,7 @@ export async function connectedAppsOf(
           clientName: row.client_name,
           profileId: row.profile_id,
           profileName,
+          ...(personalAgent && { personalAgent }),
           orgId: row.org_id,
           orgName,
           scopes: row.scopes,

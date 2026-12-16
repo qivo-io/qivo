@@ -15,8 +15,8 @@ import { type ConnectedAppBatch, connectedAppsOf } from './model/connectedApps'
  * organization's name, or "Removed member" and "Removed organization"
  * once they are gone, its scopes, its dates, whether an admin revoked it
  * and whether its app is gone. `search` keeps the connections whose app,
- * organization or seat name holds every whitespace-separated fragment of
- * it, ignoring case and accents, over the whole list, and `cursor` is an
+ * organization, seat or personal agent name holds every whitespace-separated
+ * fragment of it, ignoring case and accents, over the whole list, and `cursor` is an
  * earlier batch's `next` for the same search. Open to any signed-in login,
  * with or without a seat; refused in the demo, as every credential door
  * is, and a search past LIMITS.search and a cursor of another list, login

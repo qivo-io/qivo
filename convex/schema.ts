@@ -3121,6 +3121,8 @@ export default defineSchema({
     authorization_hash: v.string(),
     auth_user_id: v.string(),
     profile_id: v.string(),
+    personal_agent_id: v.optional(v.string()),
+    created_personal_agent: v.optional(v.literal(true)),
     org_id: v.string(),
     client_id: v.string(),
     client_name: v.string(),

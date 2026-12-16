@@ -155,7 +155,12 @@ describe('a router whose import of auth.ts is refused', () => {
       signIn.headers.get('Access-Control-Allow-Origin'),
       signIn.headers.get('Access-Control-Allow-Credentials'),
       signIn.headers.get('Access-Control-Allow-Headers'),
-    ]).toEqual([204, APP, 'true', 'Content-Type, Better-Auth-Cookie, Authorization'])
+    ]).toEqual([
+      204,
+      APP,
+      'true',
+      'Content-Type, Better-Auth-Cookie, Authorization, X-Qivo-Connection',
+    ])
     for (const path of ['/api/auth/oauth2/token', '/.well-known/oauth-authorization-server']) {
       const preflight = await fetchOf(t, path, {
         method: 'OPTIONS',

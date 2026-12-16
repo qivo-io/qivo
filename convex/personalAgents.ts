@@ -80,51 +80,51 @@ export const list = orgQuery({
   },
 })
 
+export async function createPersonalAgent(ctx: MutationCtx, profile: Profile, name: string) {
+  const owner = requireOwner(profile)
+  const agents = await personalAgentsOf(ctx, owner)
+  if (agents.length >= LIMITS.personalAgents.max) throw rule(LIMITS.personalAgents.refusal)
+  const usedColors = new Set([owner, ...agents].map((p) => shownAvatarColor(p.color).toLowerCase()))
+  const color = AVATAR_COLORS.find((candidate) => !usedColors.has(candidate.toLowerCase()))
+  if (!color) throw new Error('No unused avatar color for a personal agent')
+  const id = newUuid()
+  const fields = agentName(name, agents)
+  const now = new Date().toISOString()
+  await insertUnique(
+    ctx,
+    'profiles',
+    'by_uuid',
+    { id },
+    {
+      id,
+      org_id: owner.org_id,
+      personal_owner_id: owner.id,
+      ...fields,
+      color,
+      active: true,
+      kind: 'agent',
+      org_role: 'user',
+      message_retention_days: DEFAULT_MESSAGE_RETENTION_DAYS,
+      created_at: now,
+    },
+    rule('could not create the personal agent. Try again.'),
+  )
+  await logActivity(ctx, {
+    org_id: owner.org_id,
+    actor_id: owner.id,
+    verb: 'added',
+    target_type: 'user',
+    target_id: id,
+    label: fields.name,
+    detail: 'as a personal agent',
+    ts: now,
+  })
+  return id
+}
+
 export const create = orgMutation({
   args: { name: v.string() },
-  handler: async (ctx, { name }) => {
-    const owner = requireOwner(ctx.me)
-    const agents = await personalAgentsOf(ctx, owner)
-    if (agents.length >= LIMITS.personalAgents.max) throw rule(LIMITS.personalAgents.refusal)
-    const usedColors = new Set(
-      [owner, ...agents].map((p) => shownAvatarColor(p.color).toLowerCase()),
-    )
-    const color = AVATAR_COLORS.find((candidate) => !usedColors.has(candidate.toLowerCase()))
-    if (!color) throw new Error('No unused avatar color for a personal agent')
-    const id = newUuid()
-    const fields = agentName(name, agents)
-    const now = new Date().toISOString()
-    await insertUnique(
-      ctx,
-      'profiles',
-      'by_uuid',
-      { id },
-      {
-        id,
-        org_id: owner.org_id,
-        personal_owner_id: owner.id,
-        ...fields,
-        color,
-        active: true,
-        kind: 'agent',
-        org_role: 'user',
-        message_retention_days: DEFAULT_MESSAGE_RETENTION_DAYS,
-        created_at: now,
-      },
-      rule('could not create the personal agent. Try again.'),
-    )
-    await logActivity(ctx, {
-      org_id: owner.org_id,
-      actor_id: owner.id,
-      verb: 'added',
-      target_type: 'user',
-      target_id: id,
-      label: fields.name,
-      detail: 'as a personal agent',
-      ts: now,
-    })
-    return id
-  },
+  handler: (ctx, { name }) => createPersonalAgent(ctx, ctx.me, name),
 })
 
 export const rename = orgMutation({

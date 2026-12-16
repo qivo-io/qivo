@@ -2787,15 +2787,19 @@ async function mcpResponse(ctx: ActionCtx, request: Request): Promise<Response> 
     if (!body.utf8) return jsonRes(400, NOT_UTF8)
     const challenge = scopeChallenge(body.text, credential.scopes)
     if (challenge) return challenge
+    const liveGrant = async () => {
+      const live = await ctx.runQuery(internal.oauthAccess.lookupAccess, { tokenHash, resource })
+      return live?.connectionRowId === credential.connectionRowId &&
+        live.profileId === credential.profileId
+        ? live
+        : null
+    }
     try {
       return await dispatchMcp({
         headers: request.headers,
         bodyText: body.text,
         runEvent: async (method, params) => {
-          const live = await ctx.runQuery(internal.oauthAccess.lookupAccess, {
-            tokenHash,
-            resource,
-          })
+          const live = await liveGrant()
           if (!live?.scopes.includes('qivo:read'))
             return {
               error: {
@@ -2818,10 +2822,7 @@ async function mcpResponse(ctx: ActionCtx, request: Request): Promise<Response> 
           // Both protocol versions enter this same gate. Recheck the live grant
           // on every tool in a batch, alongside the existing permission checks,
           // and pass its live access, so scopes narrowed mid-session apply.
-          const live = await ctx.runQuery(internal.oauthAccess.lookupAccess, {
-            tokenHash,
-            resource,
-          })
+          const live = await liveGrant()
           if (!live)
             throw forbidden(
               (await deleting())

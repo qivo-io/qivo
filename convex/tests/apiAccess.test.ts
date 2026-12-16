@@ -602,6 +602,44 @@ describe('apiAccess.page', () => {
     expect(rows(free.rows)[0]).toEqual(['Zapier', 'deleted', 2])
   })
 
+  it('keeps agent connections and calls under the owner when the agent retires', async () => {
+    const t = newT()
+    const f = await fixture(t)
+    const org_id = f.org.id
+    const owner = as(t, f.user)
+    const agent_id = await owner.mutation(api.personalAgents.create, { org_id, name: 'Atlas' })
+    const used = uuid()
+    const unused = uuid()
+    await t.run(async (ctx) => {
+      for (const id of [used, unused])
+        await plantConnection(ctx, id, f.user, 'Claude', { personal_agent_id: agent_id })
+      await plantUsage(ctx, {
+        org_id,
+        profile_id: f.user.id,
+        credential_id: `oauth_connections:${used}`,
+        name: 'Claude',
+        calls: 8,
+        period_start: PERIOD,
+      })
+    })
+    const apps = (state: 'active' | 'all') =>
+      everyRow(t, f, { kind: 'oauth_connections', person: f.user.id, state })
+    expect(await apps('active')).toMatchObject([
+      { id: used, profile_id: f.user.id, agent: false, access: 'write', calls: 8 },
+      { id: unused, profile_id: f.user.id, agent: false, access: 'write', calls: 0 },
+    ])
+    await owner.mutation(api.personalAgents.retire, { org_id, agent_id })
+    expect(await apps('active')).toEqual([])
+    expect(await apps('all')).toMatchObject([
+      { id: used, state: 'inactive', personal_agent_state: 'retired', calls: 8 },
+      { id: unused, state: 'inactive', personal_agent_state: 'retired', calls: 0 },
+    ])
+    expect(await revoke(t, f.admin, org_id, 'oauth_connections', used)).toBe(true)
+    expect((await owner.query(api.connectedApps.list, {})).rows).toContainEqual(
+      expect.objectContaining({ id: used, revokedByAdmin: true }),
+    )
+  })
+
   /* An operator who deletes a client's rows by hand runs no trigger, so its
      grants keep no revocation, but they can never act again. */
   it('shows a connected app whose OAuth client is gone as ended, to the admin and its owner', async () => {

@@ -631,17 +631,23 @@ for an hour.
 
 ## Access model: the credential is a user
 
-MCP authenticates as **one user**, with three connection options. **OAuth is
-preferred when a person connects their assistant.** Personal tokens remain
-a fallback for clients without compatible OAuth support or for explicitly
-requested manual setup; agent keys give automation its own identity.
+Each connection acts as **one user** in one organization. Prefer **OAuth**
+for an assistant that acts as a person or their personal agent. The person
+chooses the identity in the browser. Clients need no change to the OAuth
+flow. Connections approved before this choice was available and personal
+tokens continue to act as the person.
 
 - **OAuth approval.** A supported client opens Qivo's browser sign-in and
   consent screen, which shows the name the client registered, folded to one
-  line and cut to 80 characters followed by `…` when it is longer. Approval
-  binds the client to the displayed home profile and organization. The default
-  request includes `qivo:read`, `qivo:write` and `offline_access`; the person
-  can turn off **Allow changes** to approve reading only. Every approval
+  line and cut to 80 characters followed by `…` when it is longer. Under
+  **Connect as**, the person can keep **Me** (the default), select an active
+  personal agent they own in the displayed organization, or choose
+  **Create personal agent** and enter an **Agent name**. Qivo creates the
+  agent only on **Connect**. Cancelling leaves the slot free. If the
+  selected agent is unavailable, approval fails without switching to the
+  person. The default request includes
+  `qivo:read`, `qivo:write` and `offline_access`. For either identity the
+  person can turn off **Allow changes** to approve reading only. Every approval
   includes `offline_access`, automatic renewal, also when the client's request
   leaves it out. Opaque access tokens (`qvo_…`) and rotating refresh tokens
   (`qvr_…`) go directly to the client. The connection appears under
@@ -651,8 +657,10 @@ requested manual setup; agent keys give automation its own identity.
   request that the client never finishes, approved or not, appears in
   neither, and a daily cleanup deletes it, with its consent, at the earliest
   an hour after the request ran out. Delete the connection under **Connected
-  apps** to stop its access and remove it from the list. Previously revoked
-  connections can also be deleted.
+  apps** to stop its access and remove it from the list. The list shows
+  which identity each app uses. Deleting one connection leaves the agent
+  and its other connections intact. Previously revoked connections can
+  also be deleted.
 - **A person's token.** Each person mints their own under **Settings → Your
   preferences → MCP access → Personal access tokens**; the secret (`qvt_…`, shown once,
   stored as SHA-256 + display prefix, migration 0030) maps to that account,
@@ -669,26 +677,32 @@ requested manual setup; agent keys give automation its own identity.
 - **An agent's key.** A `qva_` key acts as a named agent with its own
   Inbox. It also works with the [organization REST API](rest-api.md).
   An org admin adds an **organization agent** under **Settings →
-  Organization → Users** and gives it its own project access. A
-  [personal agent](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
-  uses its owner's current project access in that organization, including
-  team shares and projects they lead. It cannot receive separate grants,
-  join teams, create or lead projects, or change sharing. It gains no
-  organization admin rights from its owner.
+  Organization → Users** and gives it its own project access.
 
 Each active Standard user or Org admin can have up to three active personal
-agents per organization. Only the owner can issue keys for them, in
-**Settings → Your preferences → MCP access → Personal agents**. The owner
-must remain eligible and able to sign in for calls and event deliveries
-to continue. Retiring an agent there permanently ends its access and
-revokes its keys. An OAuth approval or personal token always acts as the
-person.
+agents per organization. Only the owner can connect one. OAuth needs no
+agent key and doesn't count toward the limit of 50 active keys per agent.
+For manual setup the owner can issue keys under **Settings → Your
+preferences → MCP access → Personal agents**.
+
+With OAuth or a key, a
+[personal agent](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
+uses its owner's current project access, including team shares and projects
+they lead. It cannot receive separate grants, join teams, create or lead
+projects, or change sharing. It gains no organization admin rights from its
+owner. Comments and activity identify the agent and its owner. All clients
+acting as that agent share its Inbox. Qivo does not run the agent.
+
+The owner must remain eligible and able to sign in for calls and event
+deliveries to continue. Revoking a key stops just that key. Retiring the
+agent permanently ends all its connections, renewals and event deliveries
+and revokes all its keys. Reusing the name cannot restore access.
 
 Organization admins see all three kinds for every member under **Settings →
 Organization → API access**, with each credential's owner, access, last use
 and calls per usage period, and can revoke any of them there. Personal
-agent keys and their calls appear under the human owner there and in
-Billing's account totals. A connection or
+agent keys, connections and their calls appear under the human owner.
+Billing includes these calls in the owner's total. A connection or
 token revoked that way stops working at once, and its owner sees it as revoked
 by an admin under **MCP access**.
 
@@ -784,8 +798,9 @@ fenced to that profile's organization. So a token minted in your own
 organization never reaches a project someone else shared with you, and vice
 versa. The current settings UI mints for the home profile, falling back to
 the first guest profile for a guest-only login; it has no profile selector.
-OAuth displays and binds the same home profile during approval; it does not
-retarget an existing connection when that login's home profile changes.
+OAuth shows the same organization during approval. The connection keeps
+that organization and the selected identity even if the person's home
+profile changes.
 Use the browser for guest work or an admin-created agent in the target
 organization for automation there. Without
 that fence a bare `QN-482` would be ambiguous — task and project numbers are
@@ -810,9 +825,9 @@ organization admins and to the person who deleted.
 ## Request limits and billing
 
 MCP and the organization REST API share **300 authenticated HTTP requests
-per minute** across a person's personal tokens, OAuth connections and all
-their personal agents' keys. Each organization agent has its own limit
-across its keys. A deployment-wide limit of about **6,000 requests per
+per minute** across all tokens, keys and OAuth connections used by a person
+and their personal agents. Each organization agent has its own limit across
+its keys. A deployment-wide limit of about **6,000 requests per
 minute** applies before authentication. It is kept as 16 counters of 375
 requests each, and every request counts on one picked at random, so a busy
 minute can be refused a little before 6,000. Both limits use fixed minute
@@ -906,8 +921,9 @@ People can still revoke their own personal tokens, OAuth connections
 and personal agents' keys or retire their personal agents. Each of these also
 stops reads with the affected credentials.
 
-An organization admin's personal token or OAuth connection can also take
-access away while writes are paused, as in the app. `set_project_access`
+An organization admin using a personal token or an OAuth connection as
+**Me** can also take access away while writes are paused, as in the app.
+`set_project_access`
 with `level: null` removes someone from a project, and `set_team_member`
 with `member: false` removes someone from a team, when `on_held_tasks` is
 `leave`, the default. Keeping them as Viewers or reassigning their tasks
@@ -1019,11 +1035,12 @@ the range.
 ## Connecting Claude
 
 For an OAuth-capable remote MCP client, add `https://api.qivo.io/mcp` and start
-its browser authorization flow. Qivo asks the person to sign in and approve
-the named client, organization and requested access. The default request
-includes reading and changes, and every connection includes automatic
-renewal. **Allow changes** starts checked for a write request; turning it off
-narrows access to reading only.
+its browser authorization flow. Sign in as yourself and check the app and
+organization. Under **Connect as**, keep **Me**, choose your personal agent,
+or choose **Create personal agent** and enter an **Agent name**.
+**Allow changes** starts checked for a write request. Turn it off if the
+assistant should only read. Choose **Connect** to approve. Every
+connection includes automatic renewal.
 The client handles code exchange and credential storage; users do not paste
 secrets. The app name is
 client-supplied, so users should approve only a flow they initiated.
@@ -1078,8 +1095,10 @@ codex mcp add qivo --url https://api.qivo.io/mcp
 ```
 
 Codex writes the server to `~/.codex/config.toml`, finds Qivo's OAuth
-support and opens the browser for Qivo's sign-in and approval. To sign in
-again later, run `codex mcp login qivo`, or type `/mcp login qivo` in a
+support and opens the browser for Qivo's sign-in and approval. Under
+**Connect as**, choose **Me** or a personal agent as described in the
+[access model](#access-model-the-credential-is-a-user). To sign in again
+later, run `codex mcp login qivo`, or type `/mcp login qivo` in a
 thread. In a terminal without a browser, `codex mcp login qivo --no-browser`
 prints the address to open and asks for the address the browser lands on.
 
@@ -1300,9 +1319,10 @@ answer a body with the wrong form with HTTP `400` in the same shape, with
 The description names the first problem and its place in the body. Fix what
 it names and send the request again.
 
-Each approval has an immutable user, profile, organization, client and
-resource binding. Revocation, inactive or removed membership, and the
-provider token's expiry are checked when authenticating requests. Deleting a
+Each approval binds the signed-in person, the selected person or agent,
+the organization, client and resource for the life of the connection,
+including renewals. Changing identity requires a new approval. Qivo checks
+revocation, current membership and token expiry on each request. Deleting a
 connection prevents access and refresh and hides the grant from the person's
 list. Signing out of the browser session that approved a connection ends the
 access tokens issued in that session, so the client's next request gets HTTP
@@ -1752,7 +1772,8 @@ Use the same personal token, agent key or a current OAuth access token from the
 owning grant with REST `GET /v1/webhooks` to inspect health. MCP `events/list`
 lists event definitions, not subscriptions. Organization administrators can use
 REST `GET /v1/webhooks/organization` and `DELETE /v1/webhooks/organization/{id}`
-to inspect and reclaim shared quota with a personal token or OAuth connection.
+to inspect and reclaim shared quota with a personal token or an OAuth
+connection approved as **Me**. A personal agent cannot use these routes.
 That list shows `status: "unauthorized"` for a subscription whose owner can no
 longer authorize it, which holds no quota and goes at the next registration.
 It shows `status: "suspended"` for an active subscription whose owner Qivo
@@ -2121,9 +2142,10 @@ at https://qivo.io/app.
 }
 ```
 
-- `user.id` and `user.name` identify the credential's own profile. For a
+- `user.id` and `user.name` identify who the client acts as. For a
   personal agent, `user.personal_owner_id` and `user.personal_owner_name`
-  identify the human owner.
+  identify the human owner. Check these fields even with OAuth.
+  `credential.kind` is `oauth` for both choices.
 - A person with active personal agents and those agents also get a
   top-level `personal_agents` array of `{id, name}` pairs for all of that
   person's active agents. This includes the caller if it is one of them.
@@ -2672,10 +2694,10 @@ otherwise. When updating a role, send the UUID you read in `expected`.
 The human keeps the workload.
 
 On active and archived lists, `assignee_id`, `owner_id` and assignee-name
-search match those visible values. With a personal agent key,
-`owner_id: "me"` finds work handed to that agent. With the human's token
-or OAuth connection it finds the person's own work, excluding roles
-delegated to their agents.
+search match those visible values. When acting as a personal agent through
+OAuth or a key, `owner_id: "me"` finds work handed to that agent. With a
+personal token or OAuth as **Me**, it finds the person's own work,
+excluding roles delegated to their agents.
 
 ### Task results
 
