@@ -64,6 +64,7 @@ export function createSyncStatus(now = () => Date.now()) {
   let visible = true
   let showOfflineAfter = 0
   let offlineDeferred = false
+  let quietRecovery = false
   let timer: ReturnType<typeof setTimeout> | null = null
   // `offline` holds every time the socket was down while the write waited
   const writes = new Map<symbol, { sentAt: number; counted: boolean; offline: OfflineWindow[] }>()
@@ -110,10 +111,12 @@ export function createSyncStatus(now = () => Date.now()) {
       else wake = oldest + SLOW_SAVE_MS
     } else if (fresh) kind = null
     const wasDeferred = offlineDeferred
-    const waitingForSave = wasDeferred && kind === 'offline' && !down && fresh
+    if (down && quietRecovery) showOfflineAfter = Math.max(showOfflineAfter, at + OFFLINE_DELAY_MS)
+    if (down || kind !== 'offline') quietRecovery = false
+    else if (wasDeferred && fresh) quietRecovery = true
     const returning = !visible || at < showOfflineAfter
-    offlineDeferred = waitingForSave || ((down || kind === 'offline') && returning)
-    if (offlineDeferred && visible && !waitingForSave)
+    offlineDeferred = quietRecovery || ((down || kind === 'offline') && returning)
+    if (offlineDeferred && visible && !quietRecovery)
       wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
     if (timer) clearTimeout(timer)
     timer = wake === null ? null : setTimeout(evaluate, Math.max(0, wake - at))
