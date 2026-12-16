@@ -135,7 +135,7 @@ function SettingsScreen({
     shownPage.current = { page, narrow }
     const active = document.activeElement
     if (active && active !== document.body) return
-    restoreFocus(contentRef.current?.querySelector<HTMLElement>('h1'))
+    restoreFocus(contentRef.current?.querySelector<HTMLElement>('h1, [data-settings-item]'))
   }, [page, narrow])
 
   /* A project page whose Archive or delete window is open. Its project may

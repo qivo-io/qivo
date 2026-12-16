@@ -465,18 +465,71 @@ it('replaces an unavailable desktop page so Back returns to Account', async () =
   expect(document.querySelector('[data-account-name]')).not.toBeNull()
 })
 
-it('keeps focus in Preferences when narrowing removes a focused field', async () => {
-  const live = await boot('/app/~/settings/preferences', false)
-  const retention = await waitFor(
-    () => document.querySelector<HTMLSelectElement>('[data-message-retention]'),
-    'Remove read messages',
+it.each(['preferences', 'menu'])(
+  'keeps focus on %s when narrowing removes a focused field',
+  async (page) => {
+    const live = await boot(`/app/~/settings/${page}`, false)
+    const retention = await waitFor(
+      () => document.querySelector<HTMLSelectElement>('[data-message-retention]'),
+      'Remove read messages',
+    )
+    retention.focus()
+    expect(document.activeElement).toBe(retention)
+    await live.resize(true)
+    expect(
+      document.activeElement?.closest('[data-settings-page]')?.getAttribute('data-settings-page'),
+    ).toBe(page)
+  },
+)
+
+it('keeps the phone Back step during a connection deletion and dismisses the question after a failure', async () => {
+  await boot('/app/~/settings/account', true)
+  const mcp = await waitFor(
+    () => document.querySelector<HTMLElement>('[data-settings-account-section="mcp"]'),
+    'MCP access',
   )
-  retention.focus()
-  expect(document.activeElement).toBe(retention)
-  await live.resize(true)
-  expect(
-    document.activeElement?.closest('[data-settings-page]')?.getAttribute('data-settings-page'),
-  ).toBe('preferences')
+  network.query.mockImplementation(async (ref) =>
+    getFunctionName(ref) === 'connectedApps:list'
+      ? {
+          rows: [
+            {
+              id: 'planner',
+              clientName: 'Planner',
+              profileName: 'Nora Berg',
+              orgName: 'Northstar Labs',
+              scopes: ['qivo:read'],
+              createdAt: AT,
+            },
+          ],
+          next: null,
+          stopped: false,
+        }
+      : null,
+  )
+  await act(async () => mcp.click())
+  await press('Delete')
+  let refuseDelete = () => {}
+  network.mutation.mockImplementation((ref) =>
+    getFunctionName(ref) === 'oauthConnections:revoke'
+      ? new Promise((_, reject) => {
+          refuseDelete = () => reject(new Error('Offline'))
+        })
+      : Promise.resolve(null),
+  )
+  await press('Delete connection')
+  await act(async () => history.back())
+  await settle()
+  expect(location.pathname).toBe('/app/~/settings/account-mcp')
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Deleting…')
+  await act(async () => refuseDelete())
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Try again.')
+  await act(async () => history.back())
+  await settle()
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+  expect(location.pathname).toBe('/app/~/settings/account-mcp')
+  await act(async () => history.back())
+  await waitFor(() => document.querySelector('[data-settings-account-section="mcp"]'), 'Account')
+  expect(location.pathname).toBe('/app/~/settings/account')
 })
 
 it('keeps the one-time token visible when widening MCP access and narrowing again', async () => {

@@ -35,6 +35,7 @@ import { limitSentence } from '../lib/fieldLimits'
 import { connectionScopeLabel } from '../lib/oauthConnection'
 import { type ListEnd, listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { useUpdateBlocker } from '../lib/updateSafety'
+import { useMobileBackLayer } from '../lib/useMobile'
 import { type ConnectedAppBatch, P } from '../store/planner'
 import { useMcpDialog } from './settings/useMcpDialog'
 
@@ -112,6 +113,15 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
   // a refused delete, shown in the dialog only and cleared when it opens
   const [deleteError, setDeleteError] = useState('')
   const [busy, setBusy] = useState(false)
+  const closeDelete = useMobileBackLayer(
+    !!selected,
+    () => {
+      if (busy) return false
+      setSelected(null)
+    },
+    undefined,
+    busy,
+  )
   // where focus goes once the dialog has closed, taken as it opens: the
   // Delete that opened it, else, once its connection is gone, the next
   // row's, else the nearest one before it, else the empty list's line,
@@ -288,7 +298,7 @@ export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
       <AlertDialog
         open={!!selected}
         onOpenChange={(open) => {
-          if (!open && !busy) setSelected(null)
+          if (!open) closeDelete()
         }}
       >
         <AlertDialogContent
