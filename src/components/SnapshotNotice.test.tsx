@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Seatless } from '../../convex/lib/workspaceJoin'
 import { asOfText } from '../lib/noticeText'
+import { createPageDouble } from '../lib/notificationTabs.setup'
 import { SEATS_DELETING } from '../store/guard/liveDouble.setup'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
 import { TooltipProvider } from './ui/tooltip'
@@ -246,7 +247,9 @@ describe('SnapshotNotice while Qivo cannot save', () => {
       subscribeToConnectionState: vi.fn().mockReturnValue(() => {}),
       query: network.query,
     }
-    onTestFinished(watchConnection(syncStatus, client))
+    const { win } = createPageDouble()
+    const browser = Object.assign(win, { navigator })
+    onTestFinished(watchConnection(syncStatus, client, browser as unknown as Window))
     return {
       async show(state: DocumentVisibilityState) {
         visibility.mockReturnValue(state)
@@ -255,11 +258,75 @@ describe('SnapshotNotice while Qivo cannot save', () => {
       socket: (connected: boolean) =>
         act(async () => syncStatus.setSocket({ connected, everConnected: true })),
       advance: (ms: number) => act(async () => vi.advanceTimersByTime(ms)),
+      input: (type = 'click', fields?: Record<string, unknown>) =>
+        act(async () => win.fire(type, fields)),
     }
   }
 
+  it('keeps an unchanged draft safe without announcing a drop or a recovery on return', async () => {
+    const { show, socket, advance, input } = await connectedPage()
+    const { holdUnsaved } = await import('../lib/leaveGuard')
+    onTestFinished(holdUnsaved())
+    await socket(false)
+    await input()
+    await show('hidden')
+    await advance(5_000)
+    await input('keydown', { key: 'Enter' })
+    await show('visible')
+    await advance(30_000)
+    expect(store.P.hasUnsavedWork()).toBe(true)
+    expect(store.P.editsPaused()).toBe(true)
+    expect(shown()).toBeNull()
+    await socket(true)
+    expect(store.P.editsPaused()).toBe(false)
+    expect(store.P.hasUnsavedWork()).toBe(true)
+    expect(window.showToast).not.toHaveBeenCalled()
+  })
+
+  it('does not announce recovery when a workspace error covered the entire outage', async () => {
+    const { socket, advance, input } = await connectedPage()
+    await failWith(new Error('Server Error'))
+    await socket(false)
+    await input()
+    await advance(5_000)
+    expect(shown()?.dataset.snapshotNotice).toBe('failed')
+    await socket(true)
+    expect(store.P.savePause()).toBeNull()
+    expect(store.P.editsPaused()).toBe(true)
+    expect(window.showToast).not.toHaveBeenCalledWith(
+      expect.stringContaining('Back online'),
+      'success',
+    )
+  })
+
+  it('waits for deliberate input during each outage, however long the page stays open', async () => {
+    const { socket, advance, input } = await connectedPage()
+    await input()
+    await socket(false)
+    await advance(5_000)
+    await input('focus')
+    await input('pointermove', { movementX: 20 })
+    await input('scroll')
+    await input('keydown', { key: 'Control' })
+    await input('keydown', { key: 'Tab', ctrlKey: true })
+    await input('click', { isTrusted: false })
+    expect(store.P.editsPaused()).toBe(true)
+    expect(shown()).toBeNull()
+    await input('wheel', { deltaY: 10 })
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+    await advance(60_000)
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+    await socket(true)
+    expect(window.showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success')
+    await socket(false)
+    await advance(5_000)
+    expect(shown()).toBeNull()
+    await socket(true)
+    expect(window.showToast).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps a quick reconnect quiet but still refuses edits and protects a pending save', async () => {
-    const { show, socket, advance } = await connectedPage()
+    const { show, socket, advance, input } = await connectedPage()
     let saved = () => {}
     network.mutation.mockReturnValueOnce(
       new Promise<null>((resolve) => (saved = () => resolve(null))),
@@ -269,6 +336,7 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     await socket(false)
     await advance(5_000)
     await show('visible')
+    await input('pointerdown')
     await advance(2_999)
     expect(store.P.hasUnsavedWork()).toBe(true)
     expect(store.P.editsPaused()).toBe(true)
@@ -288,8 +356,8 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(window.showToast).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps a confirmed reconnect quiet when a pending save outlasts the three seconds', async () => {
-    const { show, socket, advance } = await connectedPage()
+  it.each([1_000, 5_000])('reconnects quietly after %i ms with a pending save', async (delay) => {
+    const { show, socket, advance, input } = await connectedPage()
     let saved = () => {}
     network.mutation.mockReturnValueOnce(
       new Promise<null>((resolve) => (saved = () => resolve(null))),
@@ -299,8 +367,10 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     await socket(false)
     await advance(5_000)
     await show('visible')
-    await advance(1_000)
+    await advance(delay)
+    expect(shown()).toBeNull()
     await socket(true)
+    await input()
     await advance(3_000)
     expect(store.P.hasUnsavedWork()).toBe(true)
     expect(store.P.editsPaused()).toBe(true)
@@ -313,17 +383,19 @@ describe('SnapshotNotice while Qivo cannot save', () => {
   })
 
   it('waits three seconds from the latest return even for a drop detected just after return', async () => {
-    const { show, socket, advance } = await connectedPage()
+    const { show, socket, advance, input } = await connectedPage()
     await show('hidden')
     await show('visible')
     await advance(250)
     await socket(false)
+    await input('pointerdown')
     await advance(2_000)
     expect(store.P.editsPaused()).toBe(true)
     expect(shown()).toBeNull()
     await show('hidden')
     await advance(1_000)
     await show('visible')
+    await input('keydown', { key: 'Enter' })
     await advance(2_999)
     expect(shown()).toBeNull()
     await advance(1)
@@ -336,9 +408,10 @@ describe('SnapshotNotice while Qivo cannot save', () => {
   it.each(['offline', 'failed'] as const)(
     'keeps a quick return quiet when the previous notice was %s',
     async (previous) => {
-      const { show, socket, advance } = await connectedPage()
+      const { show, socket, advance, input } = await connectedPage()
       if (previous === 'failed') await failWith(new Error('Server Error'))
       await socket(false)
+      await input('pointerdown')
       await advance(2_000)
       expect(shown()?.dataset.snapshotNotice).toBe(previous)
       await show('hidden')
@@ -357,17 +430,22 @@ describe('SnapshotNotice while Qivo cannot save', () => {
   )
 
   it('keeps a dismissed warning hidden across a return until the next outage', async () => {
-    const { show, socket, advance } = await connectedPage()
+    const { show, socket, advance, input } = await connectedPage()
     await socket(false)
+    await input('input')
     await advance(2_000)
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
     await act(async () => button('Hide notice')?.click())
     await show('hidden')
     await show('visible')
+    await input()
     await advance(3_000)
     expect(shown()).toBeNull()
     expect(store.P.editsPaused()).toBe(true)
     await socket(true)
+    expect(window.showToast).not.toHaveBeenCalled()
     await socket(false)
+    await input()
     await advance(2_000)
     expect(shown()?.dataset.snapshotNotice).toBe('offline')
   })
@@ -375,9 +453,10 @@ describe('SnapshotNotice while Qivo cannot save', () => {
   it.each(['hidden', 'visible'] as const)(
     'does not announce a background recovery after a drop while %s',
     async (whenDropped) => {
-      const { show, socket, advance } = await connectedPage()
+      const { show, socket, advance, input } = await connectedPage()
       await show(whenDropped)
       await socket(false)
+      await input()
       await advance(2_000)
       expect(store.P.editsPaused()).toBe(true)
       if (whenDropped === 'visible') expect(shown()?.dataset.snapshotNotice).toBe('offline')
@@ -396,6 +475,7 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     await act(async () => {
       syncStatus.setSocket({ connected: true, everConnected: true })
       syncStatus.setSocket({ connected: false, everConnected: true })
+      syncStatus.interact()
       vi.advanceTimersByTime(OFFLINE_DELAY_MS)
     })
     return syncStatus

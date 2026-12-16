@@ -968,6 +968,7 @@ describe('restoring', () => {
     sync.syncStatus.setSocket({ connected: true, everConnected: true })
     sync.syncStatus.setSocket({ connected: false, everConnected: true })
     await wait(sync.OFFLINE_DELAY_MS)
+    sync.syncStatus.interact()
     await click(button('Restore 31 items'))
     expect(restores()).toEqual([])
     const errors = (window.showToast as ReturnType<typeof vi.fn>).mock.calls

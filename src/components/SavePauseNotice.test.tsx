@@ -72,6 +72,9 @@ describe('the console notice', () => {
       status.setSocket({ connected: false, everConnected: true })
       vi.advanceTimersByTime(OFFLINE_DELAY_MS)
     })
+    expect(status.pause()).toEqual({ kind: 'offline', waiting: 1 })
+    expect(shown()).toBeNull()
+    await act(async () => status.interact())
     expect(shown()?.dataset.snapshotNotice).toBe('offline')
     expect(shown()?.textContent).toContain(
       '1 change made before the connection dropped will save when it is back.',
@@ -100,6 +103,7 @@ describe('the console notice', () => {
     await hide()
     await act(async () => {
       status.setSocket({ connected: false, everConnected: true })
+      status.interact()
       vi.advanceTimersByTime(OFFLINE_DELAY_MS)
     })
     expect(shown()?.dataset.snapshotNotice).toBe('offline')

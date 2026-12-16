@@ -1,5 +1,5 @@
 import { CircleAlert, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useLayoutEffect } from 'react'
 import { useHiddenNotice } from '../lib/hiddenNotice'
 import { cn } from '../lib/utils'
 import { Button } from './ui/button'
@@ -34,6 +34,7 @@ export function NoticeCard({
   actions,
   about,
   deferred,
+  onShow,
 }: {
   kind: string
   title: string
@@ -42,8 +43,12 @@ export function NoticeCard({
   actions?: ReactNode
   about?: string
   deferred?: boolean
+  onShow?: () => void
 }) {
   const [hidden, hide] = useHiddenNotice(about === undefined ? [] : [about])
+  useLayoutEffect(() => {
+    if (!hidden && !deferred) onShow?.()
+  }, [deferred, hidden, onShow])
   if (hidden || deferred) return null
   return (
     <div

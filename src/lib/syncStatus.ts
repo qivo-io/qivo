@@ -63,8 +63,8 @@ export function createSyncStatus(now = () => Date.now()) {
   let waiting = 0
   let visible = true
   let showOfflineAfter = 0
-  let offlineDeferred = false
-  let quietRecovery = false
+  let warning: 'quiet' | 'requested' | 'ready' | 'shown' = 'quiet'
+  const offlineDeferred = () => warning === 'quiet' || warning === 'requested'
   let timer: ReturnType<typeof setTimeout> | null = null
   // `offline` holds every time the socket was down while the write waited
   const writes = new Map<symbol, { sentAt: number; counted: boolean; offline: OfflineWindow[] }>()
@@ -110,31 +110,44 @@ export function createSyncStatus(now = () => Date.now()) {
       if (at - oldest >= SLOW_SAVE_MS) kind = 'slow'
       else wake = oldest + SLOW_SAVE_MS
     } else if (fresh) kind = null
-    const wasDeferred = offlineDeferred
-    if (down && quietRecovery) showOfflineAfter = Math.max(showOfflineAfter, at + OFFLINE_DELAY_MS)
-    if (down || kind !== 'offline') quietRecovery = false
-    else if (wasDeferred && fresh) quietRecovery = true
-    const returning = !visible || at < showOfflineAfter
-    offlineDeferred = quietRecovery || ((down || kind === 'offline') && returning)
-    if (offlineDeferred && visible && !quietRecovery)
-      wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
+    const ended = before && !kind ? before : null
+    const announceRecovery = ended === 'slow' || (ended === 'offline' && warning === 'shown')
+    const wasDeferred = offlineDeferred()
+    if (down && downChanged) {
+      warning = 'quiet'
+      showOfflineAfter = Math.max(showOfflineAfter, at + OFFLINE_DELAY_MS)
+    }
+    // A confirmed reconnect can leave edits paused until earlier saves settle.
+    // Keep an existing warning then, but never start one.
+    if (!visible || (!down && (kind !== 'offline' || (fresh && warning !== 'shown'))))
+      warning = 'quiet'
+    if (warning === 'requested') {
+      if (at >= showOfflineAfter) warning = 'ready'
+      else wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
+    }
     if (timer) clearTimeout(timer)
     timer = wake === null ? null : setTimeout(evaluate, Math.max(0, wake - at))
     const count = countWaiting()
     if (downChanged) for (const listener of downListeners) listener()
     // the count shows only during a pause
-    if (kind === before && offlineDeferred === wasDeferred && (count === waiting || !kind)) return
+    if (kind === before && offlineDeferred() === wasDeferred && (count === waiting || !kind)) return
     waiting = count
-    const ended = before && !kind ? before : null
-    const announceRecovery = ended === 'slow' || (ended === 'offline' && !wasDeferred && visible)
     for (const listener of listeners) listener(ended, announceRecovery)
   }
 
   return {
     pause: (): SavePause | null => (kind ? { kind, waiting } : null),
     notice: () =>
-      kind ? { kind, waiting, deferred: kind === 'offline' && offlineDeferred } : null,
-    offlineDeferred: () => offlineDeferred,
+      kind ? { kind, waiting, deferred: kind === 'offline' && offlineDeferred() } : null,
+    offlineDeferred,
+    interact() {
+      if (!visible || !isDown || warning !== 'quiet') return
+      warning = 'requested'
+      evaluate()
+    },
+    offlineShown() {
+      if (warning === 'ready') warning = 'shown'
+    },
     setVisible(next: boolean) {
       if (next === visible) return
       visible = next
@@ -234,16 +247,28 @@ export function watchConnection(
     })
   }
   const readOnline = () => status.setOnline(win.navigator.onLine !== false)
+  const inputs = ['pointerdown', 'touchstart', 'click', 'input', 'keydown', 'wheel'] as const
+  const onInput = (event: Event) => {
+    if (!event.isTrusted) return
+    if (event.type === 'keydown') {
+      const { key, altKey, ctrlKey, metaKey } = event as KeyboardEvent
+      if (['Alt', 'AltGraph', 'Control', 'Meta', 'Shift'].includes(key)) return
+      if (key === 'Tab' && (altKey || ctrlKey || metaKey)) return
+    }
+    status.interact()
+  }
   const stopVisibility = watchVisibility(({ visible }) => status.setVisible(visible))
   readSocket()
   readOnline()
   const stop = client.subscribeToConnectionState(readSocket)
   win.addEventListener('online', readOnline)
   win.addEventListener('offline', readOnline)
+  for (const type of inputs) win.addEventListener(type, onInput, { capture: true, passive: true })
   return () => {
     stop()
     stopVisibility()
     win.removeEventListener('online', readOnline)
     win.removeEventListener('offline', readOnline)
+    for (const type of inputs) win.removeEventListener(type, onInput, { capture: true })
   }
 }

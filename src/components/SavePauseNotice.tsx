@@ -24,6 +24,7 @@ export function SavePauseNotice({ status = syncStatus }: { status?: SyncStatus }
         <NoticeCard
           kind={pause.kind}
           deferred={pause.deferred}
+          onShow={pause.kind === 'offline' ? status.offlineShown : undefined}
           title={words.title}
           line={words.line}
           about={`pause:${pause.kind}`}

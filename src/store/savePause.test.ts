@@ -124,7 +124,9 @@ describe('the pause while Qivo cannot save', () => {
   }
   async function goOffline() {
     status.syncStatus.setSocket(DOWN)
+    status.syncStatus.interact()
     vi.advanceTimersByTime(status.OFFLINE_DELAY_MS)
+    status.syncStatus.offlineShown()
     await settle()
   }
 

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { floatSlot } from '../lib/floatStack'
 import { asOfText, savePauseWords } from '../lib/noticeText'
 import { reloadPage } from '../lib/pageHistory'
+import { syncStatus } from '../lib/syncStatus'
 import { ORG_DELETING_TEXT, P, type SnapshotTrouble } from '../store/planner'
 import { usePlannerVersion } from '../store/usePlannerVersion'
 import { NoticeCard } from './NoticeCard'
@@ -75,6 +76,7 @@ export function SnapshotNotice() {
         <NoticeCard
           kind={pause ? pause.kind : 'unconfirmed'}
           deferred={pause?.deferred}
+          onShow={pause?.kind === 'offline' ? syncStatus.offlineShown : undefined}
           title={other.title}
           line={other.line}
           about={pause ? `pause:${pause.kind}` : undefined}

@@ -61,6 +61,7 @@ function socket(connected: boolean) {
 /** Drops the socket for long enough that saving pauses. */
 function goOffline() {
   socket(false)
+  sync.syncStatus.interact()
   vi.advanceTimersByTime(sync.OFFLINE_DELAY_MS)
   expect(sync.syncStatus.pause()?.kind).toBe('offline')
 }
@@ -96,6 +97,7 @@ describe('console changes', () => {
 
   it('sends a changing action only on a connected socket, waiting out a short drop', async () => {
     socket(false)
+    sync.syncStatus.interact()
     expect(sync.syncStatus.pause()).toBeNull()
     const refused = gate.runAction(api.adminOrgs.createOrganization, {} as never)
     vi.advanceTimersByTime(sync.OFFLINE_DELAY_MS)
@@ -118,6 +120,9 @@ describe('console changes', () => {
     socket(true)
     expect(() => unchanged()).toThrow(gate.DROPPED_TEXT)
     socket(false)
+    sync.syncStatus.interact()
+    expect(() => gate.beginChange()).toThrow('Editing is paused. Try again in a moment.')
+    vi.advanceTimersByTime(sync.OFFLINE_DELAY_MS)
     expect(() => gate.beginChange()).toThrow(OFFLINE)
   })
 
@@ -125,6 +130,7 @@ describe('console changes', () => {
     sync.syncStatus.setVisible(false)
     sync.syncStatus.setVisible(true)
     socket(false)
+    sync.syncStatus.interact()
     expect(() => gate.beginChange()).toThrow('Editing is paused. Try again in a moment.')
     vi.advanceTimersByTime(3_000)
     expect(() => gate.beginChange()).toThrow(OFFLINE)

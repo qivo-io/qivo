@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useId, useSyncExternalStore } from 'react'
+import { Component, type ReactNode, useId, useLayoutEffect, useSyncExternalStore } from 'react'
 import { CodeWaitsForConnection, codeWaits, watchCodeWaits } from '../lib/lazyModule'
 import { viewOfflineWords } from '../lib/noticeText'
 import { reloadPage } from '../lib/pageHistory'
@@ -45,6 +45,9 @@ function ViewFallback({
 }) {
   const describedBy = useId()
   const deferred = useSyncExternalStore(status.subscribe, status.offlineDeferred)
+  useLayoutEffect(() => {
+    if (waiting && !deferred) status.offlineShown()
+  }, [deferred, status, waiting])
   const loading = waiting && deferred
   const offline = waiting && !deferred ? viewOfflineWords() : null
   const title = loading ? 'Loading…' : (offline?.title ?? 'View unavailable')
