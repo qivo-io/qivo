@@ -125,6 +125,7 @@ const EXCLUDED_TABLES = [
   'webhook_subscriptions',
   'webhook_deliveries',
   'oauth_connections',
+  'oauth_cancelled_requests',
   'oauth_credential_uses',
   // Keyed by a browser session, not by an organization, and gone within
   // hours (lib/sessionEnd.ts endSessionAccess).

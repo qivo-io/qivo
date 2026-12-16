@@ -260,6 +260,7 @@ function RetentionField({ me }: { me: Pick<UserVM, 'messageRetentionDays'> }) {
    opens, so a search or a change in one never reads the other again. */
 export function McpAccessSection() {
   const mcpUrl = `${import.meta.env.VITE_CONVEX_SITE_URL}/mcp`
+  const [agentVersion, setAgentVersion] = useState(0)
   return (
     <div>
       <SettingsGroup legend="Connect with OAuth" data-mcp-oauth="">
@@ -270,15 +271,22 @@ export function McpAccessSection() {
               <CopyValue value={mcpUrl} label="Copy address" data-mcp-server-address="" />
             </div>
           </li>
+          <li>Start the connection from your assistant and sign in to Qivo.</li>
           <li>
-            Start the connection from your AI agent. Sign in to Qivo when the sign-in window
-            appears, then approve the connection.
+            Under <strong>Connect as</strong>, keep <strong>Me</strong> to use your name. If
+            available, choose or create a personal agent to give your assistant its own name and
+            Inbox. Then select <strong>Connect</strong>.
           </li>
         </ol>
       </SettingsGroup>
-      <ConnectedApps />
+      <ConnectedApps agentVersion={agentVersion} />
       <PersonalTokens mcpUrl={mcpUrl} />
-      {P.homeOrg && <PersonalAgents key={P.CURRENT_USER} />}
+      {P.homeOrg && (
+        <PersonalAgents
+          key={P.CURRENT_USER}
+          onIdentityChange={() => setAgentVersion((n) => n + 1)}
+        />
+      )}
       <p className="mt-4 text-sm text-text-2">
         For separate project access, an admin can create an organization agent in Settings →
         Organization → Users.

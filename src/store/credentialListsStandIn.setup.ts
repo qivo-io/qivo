@@ -17,7 +17,7 @@
      at and left out; a row names its seat and
      organization, or "Removed member" and "Removed organization" when the
      world gives none; the search keeps a row when every word is in the
-     name key of its app's, organization's or seat's shown name; a gone
+     name key of its app, organization, seat or personal agent; a gone
      client marks an unrevoked row appGone;
    - at most LIST_BATCH rows a batch, `next` at the last row looked at, null
      at the end, as lib/namedPages.ts readBatch answers it.
@@ -47,7 +47,7 @@ export type StandInToken = PersonalTokenRow & { seat: string }
     what the server reads to answer them. */
 export type StandInConnection = Omit<
   ConnectedAppRow,
-  'profileName' | 'orgName' | 'revokedByAdmin' | 'appGone'
+  'profileName' | 'profileRemoved' | 'orgName' | 'revokedByAdmin' | 'appGone'
 > & {
   /** the login that approved it */
   login: string
@@ -211,9 +211,10 @@ export function credentialListsStandIn(
         if (c.codeUsedAt === null || c.revocationReason === 'deleted') return { at, row: null }
         const profileName = c.profileName || REMOVED_MEMBER
         const orgName = c.orgName || REMOVED_ORGANIZATION
+        const agentName = c.personalAgent && 'name' in c.personalAgent ? c.personalAgent.name : ''
         const kept =
           search === '' ||
-          matches(`${nameKey(c.clientName)}\n${nameKey(orgName)}\n${nameKey(profileName)}`)
+          matches([c.clientName, orgName, profileName, agentName].map(nameKey).join('\n'))
         if (!kept) return { at, row: null }
         return {
           at,
@@ -223,6 +224,8 @@ export function credentialListsStandIn(
             clientName: c.clientName,
             profileId: c.profileId,
             profileName,
+            ...(c.profileName === null && { profileRemoved: true as const }),
+            ...(c.personalAgent && { personalAgent: c.personalAgent }),
             orgId: c.orgId,
             orgName,
             scopes: c.scopes,

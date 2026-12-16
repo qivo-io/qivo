@@ -313,6 +313,54 @@ describe('the Connected apps list read from the server', () => {
       ?.getAttribute('data-connected-apps-settled-search')
   const asked = (): Asked[] => store.lists.map(({ search, cursor }) => ({ search, cursor }))
 
+  it('distinguishes a removed member from a current member with the same display name', async () => {
+    const [gone, current] = many(2)
+    gone.profileName = null
+    current.profileName = 'Removed member'
+    await fresh([gone, current])
+    const text = (id: string) =>
+      document.querySelector(`[data-oauth-connection="${id}"]`)?.textContent
+    expect(text(current.id)).toContain('Connected as Removed member (you)')
+    expect(text(gone.id)).toContain('Removed member')
+    expect(text(gone.id)).not.toContain('(you)')
+    await ask(gone.id)
+    expect(dialog()?.textContent).toContain('Removed member')
+    expect(dialog()?.textContent).not.toContain('(you)')
+  })
+
+  it('reports an inactive account without presenting a missing agent name', async () => {
+    const [app] = many(1)
+    app.personalAgent = { state: 'inactive' }
+    await fresh([app])
+    expect(container.textContent).toContain('Access stopped · account inactive')
+    expect(container.textContent).not.toContain('Connected as')
+  })
+
+  it('keeps the distinguishing agent ID in the list and the delete question', async () => {
+    const [app] = many(1)
+    app.personalAgent = { name: 'Scout', state: 'active', suffix: ' (5128ba71)' }
+    await fresh([app])
+    const identity = 'Connected as Scout (5128ba71) (personal agent)'
+    expect(container.textContent).toContain(identity)
+    await ask(app.id)
+    expect(dialog()?.textContent).toContain(identity)
+  })
+
+  it('identifies the exact connection to delete when one app acts as two identities', async () => {
+    const [human, agent] = many(2)
+    agent.clientName = human.clientName
+    agent.clientId = human.clientId
+    agent.personalAgent = { name: 'Atlas', state: 'active' }
+    await fresh([human, agent])
+    await ask(agent.id)
+    expect(dialog()?.textContent).toContain('Connected as Atlas (personal agent)')
+    expect(dialog()?.textContent).not.toContain('Connected as Nora Berg')
+    await act(async () => button('Cancel').click())
+    await endClosing()
+    await ask(human.id)
+    expect(dialog()?.textContent).toContain('Connected as Nora Berg (you)')
+  })
+
   it('shows 25 of 30 with Load more, then 30 and the end, and no search for two', async () => {
     await fresh(many(2))
     expect(box()).toBeNull()

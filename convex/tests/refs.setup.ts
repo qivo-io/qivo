@@ -142,6 +142,7 @@ export const REF_EDGES: readonly RefEdge[] = [
   { table: 'mcp_tokens', field: 'profile_id', target: 'profiles' },
   { table: 'mcp_tokens', field: 'org_id', target: 'organizations' },
   { table: 'oauth_connections', field: 'profile_id', target: 'profiles' },
+  { table: 'oauth_connections', field: 'personal_agent_id', target: 'profiles' },
   { table: 'oauth_connections', field: 'org_id', target: 'organizations' },
   { table: 'webhook_events', field: 'org_id', target: 'organizations' },
   { table: 'webhook_health', field: 'org_id', target: 'organizations' },

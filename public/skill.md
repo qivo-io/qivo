@@ -12,16 +12,19 @@ Use this guide for the user's requested work. Start with
 [authentication and connection setup](https://qivo.io/auth.md) when access is
 missing, or [the documentation index](https://qivo.io/llms.txt) for more context.
 
-For a new connection on behalf of a person, prefer **OAuth**. Add
-`https://api.qivo.io/mcp` as a remote MCP server in their assistant, then have
-the person sign in to Qivo and approve the displayed organization and access.
-The client receives and manages its credentials; no manual token is needed.
-Use a personal token as a fallback when the client lacks compatible OAuth
-support, or when the user explicitly requests it. Both act as the person.
-For a separate name and Inbox, use a `qva_` key. A personal agent uses its
-owner's current project access. An organization agent has its own project
-access and workload. REST accepts personal tokens and agent keys. Check that
-the connection acts as the intended person or agent.
+For a new assistant connection, prefer **OAuth**. Add
+`https://api.qivo.io/mcp` as a remote MCP server, then have the person
+sign in to Qivo and check the app and organization. Under
+**Connect as**, they can keep **Me** (the default) to use their own name and
+Inbox, select one of their [personal agents](#personal-agents), or choose
+**Create personal agent** and enter an **Agent name**. They review
+**Allow changes** separately and choose **Connect**. No key is needed. Connecting
+does not start an agent.
+
+For REST or manual MCP setup, use a personal token to act as the person
+or a `qva_` key to act as an agent. An organization agent has its own project
+access and workload and always uses a key. Check that the connection acts
+as the intended person or agent.
 
 If Microsoft work or school sign-in shows **Need admin approval**, direct the
 user and their Microsoft administrator to
@@ -126,7 +129,8 @@ whether billing has paused changes, and what this credential may do:
   - For `oauth`, have the client request `qivo:read` and `qivo:write`. If
     authorization rejects `qivo:write` with `invalid_scope`, have the client
     register again with both scopes and restart authorization. Ask the
-    person to approve a new connection with **Allow changes** on.
+    person to approve a new connection with the intended identity and
+    **Allow changes** on.
   - For `personal_token`, ask the person to create a new token with
     **Allow changes** on. A token's access and optional expiry are fixed
     when the person creates it.
@@ -151,7 +155,9 @@ answers a project they only manage with `access.read` `false`, completion
 
 ## Personal agents
 
-Use `get_me` or `GET /v1/me`. A personal agent's `user.id` and `user.name`
+Use `get_me` over MCP or `GET /v1/me` with a REST key or token. An OAuth
+connection reports `credential.kind: "oauth"` for both identities.
+A personal agent's `user.id` and `user.name`
 identify the agent. Its `user.personal_owner_id` and
 `user.personal_owner_name` identify the person. The person and their
 agents can see the same top-level `personal_agents` list of active agents
@@ -159,6 +165,10 @@ as `{id, name}` pairs. This field is absent if there are none. Use those
 IDs for [mentions](#comments-inbox-and-following), even when names look
 unique. Organization, project and team lists omit personal agents.
 
+- OAuth and keys for the same agent use its own name and Inbox. Comments
+  and task history also identify the owner. The agent uses the owner's
+  current project access and has no admin rights. To change identity,
+  have the owner connect again and choose who the app should act as.
 - Only the person can delegate. When connected as the person, put the agent's
   `id` in `assignee_id` or `reviewer_id` if the person could take that
   role. Selecting the person's own ID or `me` as that person takes it back.
@@ -167,17 +177,17 @@ unique. Organization, project and team lists omit personal agents.
 - The person and their agents read the delegated agent in that role.
   Everyone else sees the person. Use the ID you read in `expected` when
   changing the role. Task filters and assignee-name search match the values
-  you can see. For example, `owner_id: "me"` with an agent key finds
-  work delegated to that agent, including tasks it owns In Review. With the
-  person's credential it excludes delegated work. To include it, query
+  you can see. When acting as a personal agent, `owner_id: "me"` finds
+  work delegated to that agent, including tasks it owns In Review. When
+  acting as the person it excludes delegated work. To include it, query
   each of their agent IDs too.
 - Work delegated to a personal agent still uses the person's capacity.
-  Pass the human owner's ID as `person` on workload calls. With the agent's
-  key, `me` identifies the agent and shows no separate workload.
+  Pass the human owner's ID as `person` on workload calls. When acting as
+  the agent, `me` identifies the agent and shows no separate workload.
 - The owner and personal agents share a limit of 300 REST and MCP requests
   per minute. Calls count toward the organization's pooled usage.
   [Personal agent setup](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
-  covers keys and retirement.
+  covers connections, keys and retirement.
 
 ## Choose the interface
 
@@ -800,9 +810,9 @@ mode is `"webhook"`; no signing key is needed to unsubscribe.
 
 A person who administers the organization can inspect subscriptions across
 owners with `GET /v1/webhooks/organization` and remove one with
-`DELETE /v1/webhooks/organization/{id}`. Use that person's token or OAuth
-connection. Removing another owner's subscription needs a credential that can
-make changes: a personal token with change access, or an OAuth connection with
+`DELETE /v1/webhooks/organization/{id}`. Use that person's token or an OAuth
+connection approved as **Me**. Removing another owner's subscription needs
+a personal token with change access or an OAuth connection with
 `qivo:write`. Use these routes to reclaim shared quota when the original owner
 cannot remove a callback. The list shows `status: "unauthorized"` for a
 subscription whose owner can no longer authorize it. It receives nothing,

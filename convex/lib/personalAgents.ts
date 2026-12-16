@@ -16,7 +16,7 @@ export function isPersonalAgentOwner(p: Doc<'profiles'>): boolean {
   return p.active && hasOwnerRole(p)
 }
 
-function isPersonalAgent(
+export function isPersonalAgent(
   agent: Doc<'profiles'>,
 ): agent is Doc<'profiles'> & { personal_owner_id: string } {
   return (
@@ -32,6 +32,21 @@ export function activeAgent(
   agent: Doc<'profiles'>,
 ): agent is Doc<'profiles'> & { personal_owner_id: string } {
   return agent.active && isPersonalAgent(agent)
+}
+
+export async function ownedPersonalAgent(
+  ctx: QueryCtx,
+  owner: Doc<'profiles'>,
+  agentId: string,
+): Promise<Doc<'profiles'> | null> {
+  if (!isPersonalAgentOwner(owner)) return null
+  const agent = await byId(ctx, 'profiles', agentId)
+  return agent &&
+    agent.org_id === owner.org_id &&
+    activeAgent(agent) &&
+    agent.personal_owner_id === owner.id
+    ? agent
+    : null
 }
 
 export async function personalOwnerIncludingInactive(

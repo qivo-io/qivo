@@ -26,3 +26,34 @@ export const named = (name: string): { name: string; name_key: string } => ({
   name,
   name_key: nameKey(name),
 })
+
+export function nameSuffixes(people: readonly { id: string; name: string; retired?: boolean }[]) {
+  const groups = new Map<string, string[]>()
+  const retired = new Set<string>()
+  for (const person of people) {
+    if (person.retired) retired.add(person.id)
+    const text = nameKey(
+      person.name.replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, ''),
+    )
+    const group = groups.get(text)
+    if (group) group.push(person.id)
+    else groups.set(text, [person.id])
+  }
+  const suffixes = new Map<string, string>()
+  const used = new Set(groups.keys())
+  for (const [text, ids] of groups) {
+    if (ids.length === 1 && !retired.has(ids[0])) continue
+    for (const id of ids.sort()) {
+      let short = ''
+      for (const part of id.split('-')) {
+        short = short ? `${short}-${part}` : part
+        if (!used.has(`${text} (${short})`)) break
+      }
+      let suffix = ` (${short})`
+      for (let n = 2; used.has(text + suffix); n++) suffix = ` (${short} #${n})`
+      used.add(text + suffix)
+      suffixes.set(id, suffix)
+    }
+  }
+  return suffixes
+}

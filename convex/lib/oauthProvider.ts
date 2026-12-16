@@ -9,7 +9,8 @@ import { requireRunMutationCtx } from '@convex-dev/better-auth/utils'
 import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api'
 import { generateRandomString } from 'better-auth/crypto'
 import { type FunctionArgs, makeFunctionReference } from 'convex/server'
-import { ConvexError } from 'convex/values'
+import { ConvexError, type Infer, v } from 'convex/values'
+import { validate } from 'convex-helpers/validators'
 import type { DataModel } from '../_generated/dataModel'
 import { sha256hex } from '../machine/auth'
 import type { RefreshAgain } from '../oauthConnections'
@@ -40,6 +41,29 @@ export const authorizationHash = (authUserId: string, query: URLSearchParams) =>
 /** The prefixes of the access and refresh tokens Qivo issues. */
 const PREFIX = { opaqueAccessToken: 'qvo_', refreshToken: 'qvr_' }
 
+const seat = { profileId: v.string(), orgId: v.string() }
+export const connectionChoice = v.union(
+  v.object({ ...seat, kind: v.literal('me') }),
+  v.object({ ...seat, kind: v.literal('agent'), agentId: v.string(), name: v.string() }),
+  v.object({ ...seat, kind: v.literal('create'), name: v.string() }),
+)
+
+function approvalChoice(header: string | null) {
+  if (header === null) return undefined
+  let choice: unknown
+  try {
+    choice = JSON.parse(decodeURIComponent(header))
+  } catch {
+    choice = null
+  }
+  if (!validate(connectionChoice, choice))
+    throw new APIError('FORBIDDEN', {
+      error: 'access_denied',
+      error_description: 'Choose who to connect as and try again.',
+    })
+  return choice
+}
+
 const ensureRef = makeFunctionReference<
   'mutation',
   {
@@ -51,6 +75,7 @@ const ensureRef = makeFunctionReference<
     requestedScopes: string[]
     scopes: string[]
     approve: boolean
+    choice?: Infer<typeof connectionChoice>
     exp?: string
   },
   string | null
@@ -120,17 +145,24 @@ export async function registerOAuthCode(
 const invalid = (description = 'This connection is invalid or has been disconnected.') =>
   new APIError('BAD_REQUEST', { error: 'invalid_grant', error_description: description })
 
-/* Runs oauthConnections:ensure. A refusal it throws, such as a login in no
- * organization (lib/oauth.ts NO_ORGANIZATION), rolls its writes back and
- * answers as Better Auth's access_denied with the refusal's sentence;
- * anything else, a bare 500 otherwise, keeps failing as it is. */
+/* Translate refusals only after the mutation rolls back. An expired
+ * request is an invalid grant even when its page signature is still valid. */
 async function ensureConnection(ctx: GenericCtx<DataModel>, args: FunctionArgs<typeof ensureRef>) {
   try {
     return await requireRunMutationCtx(ctx).runMutation(ensureRef, args)
   } catch (error) {
     const data = error instanceof ConvexError ? error.data : null
+    if (data?.code === 'bad_request' && data.message === CONNECTION_REQUEST_INVALID)
+      throw invalid(CONNECTION_REQUEST_INVALID)
     if (data?.code === 'forbidden' && typeof data.message === 'string')
       throw new APIError('FORBIDDEN', { error: 'access_denied', error_description: data.message })
+    if (data?.code === 'rule' && typeof data.message === 'string') {
+      const message = data.message.charAt(0).toUpperCase() + data.message.slice(1)
+      throw new APIError('FORBIDDEN', {
+        error: 'access_denied',
+        error_description: message.endsWith('.') ? message : `${message}.`,
+      })
+    }
     throw error
   }
 }
@@ -211,6 +243,7 @@ export function qivoOAuthProvider(ctx: GenericCtx<DataModel>, siteUrl: string, s
           model: 'oauthClient',
           where: [{ field: 'clientId', value: clientId }],
         })
+        const approve = endpoint.path === '/oauth2/consent' && endpoint.body?.accept === true
         const id = await ensureConnection(ctx, {
           authorizationHash: await authorizationHash(user.id, query),
           authUserId: user.id,
@@ -219,7 +252,10 @@ export function qivoOAuthProvider(ctx: GenericCtx<DataModel>, siteUrl: string, s
           resource,
           requestedScopes: (query.get('scope') || '').split(' ').filter(Boolean),
           scopes,
-          approve: endpoint.path === '/oauth2/consent' && endpoint.body?.accept === true,
+          approve,
+          choice: approve
+            ? approvalChoice(endpoint.headers?.get('X-Qivo-Connection') ?? null)
+            : undefined,
           exp: query.get('exp') ?? undefined,
         })
         if (!id) throw invalid()

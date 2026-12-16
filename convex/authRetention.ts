@@ -27,11 +27,11 @@
  *
  * Each deleted session schedules one call that keeps its older months
  * (usage.ts keepSignIn), and a step of 1,000 token rows or hashes reads and
- * deletes or renews only those rows, with the connection of each refresh
- * token past its stored expiry. A night with nothing to delete is one call
- * for each job, reading one index range for sessions, four for tokens and
- * one for hashes. At 10,000 organizations of about ten people, assuming
- * each person leaves about one session a week to expire and one in five
+ * deletes or renews only those rows, with the connection and any personal
+ * agent of each refresh token past its stored expiry. A night with nothing
+ * to delete is one call for each job, reading one index range for sessions,
+ * four for tokens and one for hashes. At 10,000 organizations of ten
+ * people, assuming each leaves a session a week to expire and one in five
  * refreshes an MCP connection about ten times a day, a night deletes about
  * 14,000 sessions in 140 steps with 14,000 month calls, and about 400,000
  * token rows and 200,000 hashes in 600 steps, about 15,000 function calls a
@@ -41,9 +41,11 @@
 import { createFunctionHandle, makeFunctionReference } from 'convex/server'
 import { type ObjectType, v } from 'convex/values'
 import { components, internal } from './_generated/api'
+import type { Doc } from './_generated/dataModel'
 import { internalMutation, type MutationCtx } from './_generated/server'
 import { byId } from './lib/db'
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS, OAUTH_REFRESH_TOKEN_TTL_SECONDS } from './lib/oauth'
+import { isPersonalAgent } from './lib/personalAgents'
 import { audit } from './model/admin'
 
 /** Step sizes. Tests lower them. */
@@ -59,7 +61,7 @@ export const AUTH_EXPIRY = {
   sessions: 100,
   /** OAuth token rows and refresh token hashes one step deletes or renews
    * at most, far below Convex's read and write limits for one transaction
-   * also when each is a refresh token whose connection the step reads. */
+   * also when each refresh token names a connection and personal agent. */
   tokens: 1000,
 }
 
@@ -175,15 +177,22 @@ export const expireTokens = internalMutation({
   },
 })
 
-/** Settles up to `numItems` refresh tokens without a revocation time whose
- * stored expiry passed before `cutoff`, and answers how many it settled and
- * how many of those it deleted. The adapter renews a refresh token until its
- * connection ends (lib/oauthAdapter.ts), so one of a connection that exists
- * and is not revoked is kept, and its stored expiry becomes the one the
- * adapter hands the provider. One whose connection is revoked or gone, or
- * that names none, is deleted: an earlier release left such tokens without a
- * revocation time when their connection ended, and claimIssuance refuses
- * them. Each settled token leaves the range the next step reads. */
+/** Retirement is permanent even though the connection row stays in the
+ * owner's list. A suspension of the owner can end, so ignore it here. */
+async function agentRetired(ctx: MutationCtx, connection: Doc<'oauth_connections'>) {
+  if (connection.personal_agent_id === undefined) return false
+  const agent = await byId(ctx, 'profiles', connection.personal_agent_id)
+  return (
+    agent !== null &&
+    !agent.active &&
+    isPersonalAgent(agent) &&
+    agent.personal_owner_id === connection.profile_id &&
+    agent.org_id === connection.org_id
+  )
+}
+
+/** Each settled token leaves the range the next step reads. The adapter
+ * already renews live tokens until their connection ends (lib/oauthAdapter.ts). */
 async function settleExpiredRefreshTokens(ctx: MutationCtx, cutoff: number, numItems: number) {
   const tokens = await ctx.runQuery(components.betterAuth.oauth.expiredRefreshTokens, {
     expiredBefore: cutoff,
@@ -194,8 +203,9 @@ async function settleExpiredRefreshTokens(ctx: MutationCtx, cutoff: number, numI
   for (const token of tokens) {
     const connection =
       token.connectionId === null ? null : await byId(ctx, 'oauth_connections', token.connectionId)
-    if (connection && !connection.revoked_at) live.push(token.id)
-    else ended.push(token.id)
+    if (!connection || connection.revoked_at || (await agentRetired(ctx, connection)))
+      ended.push(token.id)
+    else live.push(token.id)
   }
   const deleted = await ctx.runMutation(components.betterAuth.oauth.settleExpiredRefreshTokens, {
     ended,

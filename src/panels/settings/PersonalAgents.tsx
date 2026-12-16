@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { api } from '../../../convex/_generated/api'
 import { LIMITS } from '../../../convex/lib/limits'
+import { nameSuffixes } from '../../../convex/lib/nameKey'
 import { CopyValue } from '../../components/CopyValue'
 import { LimitedInput } from '../../components/LimitedField'
 import { Icon } from '../../components/qivo'
@@ -14,13 +15,13 @@ import { P } from '../../store/planner'
 import { MField, ModalShell } from '../Modals'
 
 type List = Awaited<ReturnType<typeof P.personalAgents>>
-type Agent = List['agents'][number]
+type Agent = List['agents'][number] & { label: string }
 type Action =
   | { kind: 'add' }
   | { kind: 'rename' | 'retire' | 'key'; agent: Agent }
   | { kind: 'revoke'; agent: Agent; key: Agent['keys'][number] }
 
-export function PersonalAgents() {
+export function PersonalAgents({ onIdentityChange }: { onIdentityChange: () => void }) {
   const [list, setList] = useState<List | null>()
   const [access, setAccess] = useState<'loading' | 'writable' | 'readOnly' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
@@ -52,6 +53,7 @@ export function PersonalAgents() {
   useFocusWhenGone(list === null || access === 'failed', fallback)
   const readOnly = access !== 'writable'
   const full = list && list.agents.length >= LIMITS.personalAgents.max
+  const suffixes = nameSuffixes(list?.agents ?? [])
 
   return (
     <SettingsGroup legend="Personal agents" data-personal-agents="">
@@ -85,7 +87,12 @@ export function PersonalAgents() {
               </div>
             )}
             {list.agents.map((agent) => (
-              <AgentRow key={agent.id} agent={agent} readOnly={readOnly} open={setAction} />
+              <AgentRow
+                key={agent.id}
+                agent={{ ...agent, label: agent.name + (suffixes.get(agent.id) ?? '') }}
+                readOnly={readOnly}
+                open={setAction}
+              />
             ))}
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -106,6 +113,7 @@ export function PersonalAgents() {
           action={action}
           readOnly={readOnly}
           reload={reload}
+          onIdentityChange={onIdentityChange}
           onClose={() => setAction(undefined)}
           fallback={fallback}
         />
@@ -127,14 +135,14 @@ function AgentRow({
   return (
     <fieldset
       data-personal-agent={agent.id}
-      aria-label={agent.name}
+      aria-label={agent.label}
       className="min-w-0 space-y-2 rounded-md border border-border bg-surface-1 p-2 text-text-1"
     >
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-[1_1_160px] items-center gap-2">
           <Icon name="zap" size={16} color="var(--text-2)" />
           <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
-            {agent.name}
+            {agent.label}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1">
@@ -168,7 +176,7 @@ function AgentRow({
       </div>
       {full && <p className="text-text-2">{limitSentence(LIMITS.personalAgentKeys)}</p>}
       {agent.keys.length === 0 ? (
-        <p className="text-text-2">Create a key to connect this agent with REST or MCP.</p>
+        <p className="text-text-2">Create a key for REST or manual MCP setup.</p>
       ) : (
         <ul className="max-h-64 space-y-2 overflow-y-auto">
           {agent.keys.map((key) => (
@@ -206,12 +214,14 @@ function AgentDialog({
   action,
   readOnly,
   reload,
+  onIdentityChange,
   onClose,
   fallback,
 }: {
   action: Action
   readOnly: boolean
   reload: () => Promise<void>
+  onIdentityChange: () => void
   onClose: () => void
   fallback: () => HTMLElement | null
 }) {
@@ -245,9 +255,11 @@ function AgentDialog({
       switch (kind) {
         case 'add':
           await P.createPersonalAgent(name)
+          onIdentityChange()
           break
         case 'rename':
           await P.renamePersonalAgent(action.agent.id, name)
+          onIdentityChange()
           break
         case 'key':
           setSecret(await P.createPersonalAgentKey(action.agent.id, name))
@@ -255,6 +267,7 @@ function AgentDialog({
           return
         case 'retire':
           await P.retirePersonalAgent(action.agent.id)
+          onIdentityChange()
           break
         case 'revoke':
           await P.revokePersonalAgentKey(action.agent.id, action.key.id)
@@ -305,19 +318,20 @@ function AgentDialog({
       <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
         {kind === 'retire' ? (
           <p>
-            Retiring {action.agent.name} permanently ends its access and revokes all its keys. Its
-            task history stays visible. You can’t undo this.
+            Retiring {action.agent.label} revokes all its keys and stops all its app connections
+            immediately. Its task history stays visible. You can’t undo this.
           </p>
         ) : kind === 'revoke' ? (
           <p>
-            Any client using {action.agent.name}’s key “{action.key.name}” ({action.key.prefix})
+            Any client using {action.agent.label}’s key “{action.key.name}” ({action.key.prefix})
             will lose access immediately. You can’t undo this.
           </p>
         ) : (
           <>
             {kind === 'key' && (
-              <p>Anyone with this key can act as {action.agent.name} using your project access.</p>
+              <p>Anyone with this key can act as {action.agent.label} using your project access.</p>
             )}
+            {kind === 'rename' && action.agent.label !== original && <p>{action.agent.label}</p>}
             <MField label={label}>
               <LimitedInput
                 aria-label={label}

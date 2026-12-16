@@ -5,6 +5,7 @@ import {
   findAuthUser,
   liveCredentialRow,
   loginBanned,
+  oauthActor,
   oauthClientLive,
   personalOwnerAllowsAccess,
   profileCanSeeProject,
@@ -21,40 +22,35 @@ import { expandWebhookEventsRef } from './webhookQueue'
 
 /**
  * Bind subscriptions to the exact credential record and its live
- * authorization. Answers the owner's profile and what the credential may do
+ * authorization. Answers the acting profile and what the credential may do
  * (lib/access.ts credentialAccess), or null once the credential stops
  * authorizing anything because it was revoked, expired or replaced, its
  * account is gone or deactivated, its organization's deletion has begun,
  * its person's login is banned or no longer exists in Better Auth, or, for
- * an OAuth grant, its client was
- * disabled or lost its link to the MCP resource (lib/access.ts
- * oauthClientLive). Subscribing, delivery and every event's fan-out ask this.
+ * an OAuth grant, the selected personal agent retired or the client was
+ * disabled or lost its link to the MCP resource. Subscribing, delivery and
+ * every event's fan-out ask this.
  */
 export async function eventOwner(
   ctx: QueryCtx,
   owner: EventOwner,
 ): Promise<{ profile: Doc<'profiles'>; access: CredentialAccess } | null> {
   if (isDemoDeployment()) return null
-  const profile = await byId(ctx, 'profiles', owner.profile_id)
+  const now = Date.now()
+  const credential = await liveCredentialRow(ctx, owner, now)
+  if (!credential) return null
+  const profile =
+    'scopes' in credential
+      ? await oauthActor(ctx, credential)
+      : await byId(ctx, 'profiles', owner.profile_id)
   if (!profile?.active) return null
   // a deletion that has begun refuses every call into the organization
   // (lib/billingAccess.ts assertOrgAvailable), its webhooks too
   if (await deletionBegun(ctx, profile.org_id)) return null
-  const now = Date.now()
-  const credential = await liveCredentialRow(ctx, owner, now)
-  if (!credential) return null
-  if (owner.credential_table === 'agent_keys' && profile.kind !== 'agent') return null
-  if (
-    owner.credential_table !== 'agent_keys' &&
-    (profile.kind !== 'person' || profile.personal_owner_id !== undefined || !profile.auth_user_id)
-  )
-    return null
   if ('scopes' in credential) {
     if (
       !credential.approved_at ||
       !credential.scopes.includes('qivo:read') ||
-      credential.org_id !== profile.org_id ||
-      credential.auth_user_id !== profile.auth_user_id ||
       credential.resource !== mcpResource()
     )
       return null
@@ -68,22 +64,28 @@ export async function eventOwner(
     }
   }
   if ('token_hash' in credential) {
+    if (
+      profile.kind !== 'person' ||
+      profile.personal_owner_id !== undefined ||
+      !profile.auth_user_id
+    )
+      return null
     // A personal token acts as its person's login, so a platform ban, or a
     // login Better Auth no longer has, stops its subscriptions like a
     // deactivation, as for OAuth owners. They get no events, their queued
     // deliveries fail, and the rows stay for when the ban lifts. Each check
     // of a token owner costs one Better Auth user read, as OAuth owners
     // already do. Fan-out pays it once per credential and mutation
-    // (readableEventProject caches the owner). The checks above guarantee
-    // auth_user_id; this only narrows its type.
-    const user = profile.auth_user_id ? await findAuthUser(ctx, profile.auth_user_id) : null
+    // (readableEventProject caches the owner).
+    const user = await findAuthUser(ctx, profile.auth_user_id)
     if (user === null || loginBanned(user, now)) return null
     return {
       profile,
       access: credentialAccess({ table: 'mcp_tokens', token: credential, now }, profile),
     }
   }
-  if (!(await personalOwnerAllowsAccess(ctx, profile, now, credential))) return null
+  if (profile.kind !== 'agent' || !(await personalOwnerAllowsAccess(ctx, profile, now, credential)))
+    return null
   return { profile, access: credentialAccess({ table: 'agent_keys' }, profile) }
 }
 

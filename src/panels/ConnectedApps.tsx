@@ -3,9 +3,9 @@
    from the server (connectedApps.list) with Load more, read once a batch
    through the shared paged list's `once` source (lib/pagedList.ts) and
    never subscribed, since every call made with a connection stamps its last
-   use. Each row names the app, the organization and seat it acts in, its
+   use. Each row names the app, organization, owner and chosen identity, its
    scopes and dates, and whether an admin revoked it or its app is gone. A
-   search over the whole list, by app, organization or seat name, appears
+   search by app, organization, seat or personal agent name appears
    once a list without a search has more than one batch in this visit, or
    while it holds text. Delete asks first; a delete hides its row at once
    and reads the list again from its first batch with its search kept,
@@ -29,6 +29,7 @@ import { LIMITS } from '../../convex/lib/limits'
 import { LimitedInput } from '../components/LimitedField'
 import { Icon } from '../components/qivo'
 import { SettingsGroup } from '../components/settingsPage'
+import { PERSONAL_AGENT_STATUS } from '../lib/apiAccess'
 import { useClosingWords } from '../lib/closingWords'
 import { APP_LIST } from '../lib/credentialLists'
 import { limitSentence } from '../lib/fieldLimits'
@@ -48,12 +49,38 @@ const rowButton = (id: string) =>
     .find((row) => row.dataset.oauthConnection === id)
     ?.querySelector<HTMLElement>('button') ?? null
 
-/** The Connected apps group: the search, the list with its end line, and
-    the delete question. */
-export function ConnectedApps() {
+function ConnectionIdentity({ connection }: { connection: Connection }) {
+  const { personalAgent, profileName, orgName } = connection
+  const namedAgent = personalAgent && 'name' in personalAgent ? personalAgent : undefined
+  return (
+    <span className="block [overflow-wrap:anywhere]">
+      {connection.profileRemoved && !personalAgent && <span className="block">{profileName}</span>}
+      {!connection.profileRemoved && (!personalAgent || namedAgent) && (
+        <span className="block">
+          Connected as <bdi>{namedAgent?.name ?? profileName}</bdi>
+          {namedAgent?.suffix} {namedAgent ? '(personal agent)' : '(you)'}
+        </span>
+      )}
+      <bdi>{orgName}</bdi>
+      {personalAgent && (
+        <>
+          {' · Approved by '}
+          <bdi>{profileName}</bdi>
+        </>
+      )}
+      {personalAgent && personalAgent.state !== 'active' && (
+        <span className="block text-danger">
+          Access stopped · <span>{PERSONAL_AGENT_STATUS[personalAgent.state]}</span>
+        </span>
+      )}
+    </span>
+  )
+}
+
+export function ConnectedApps({ agentVersion = 0 }: { agentVersion?: number }) {
   const [text, setText] = useState('')
   const search = useSettledSearch(text, LIMITS.search)
-  const key = JSON.stringify([search.settled])
+  const key = JSON.stringify([search.settled, agentVersion])
   const list = usePagedList({
     key,
     source: { kind: 'once', read: (at) => P.connectedApps(search.settled, at.after) },
@@ -95,7 +122,7 @@ export function ConnectedApps() {
   const content = useRef<HTMLDivElement>(null)
   useUpdateBlocker(busy)
   // a close clears the selection, so the closing dialog keeps its words
-  const shown = useClosingWords(!!selected, { name: selected?.clientName, busy })
+  const shown = useClosingWords(!!selected, { connection: selected, busy })
   const remove = async () => {
     if (!selected || busy) return
     setBusy(true)
@@ -154,8 +181,8 @@ export function ConnectedApps() {
   return (
     <SettingsGroup legend="Connected apps" data-connected-apps="">
       <p className="mb-4 text-sm text-text-2">
-        Delete a connection to remove it from this list and stop the app’s access. You can connect
-        it again from the app.
+        Delete a connection to stop its access and remove it from this list. To switch identities,
+        connect again from the app.
       </p>
       {showSearch && (
         <LimitedInput
@@ -193,8 +220,8 @@ export function ConnectedApps() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="break-words text-sm font-semibold">{connection.clientName}</div>
-                  <div className="mt-1 break-words text-xs text-text-2">
-                    {connection.orgName}, {connection.profileName}
+                  <div className="mt-1 text-xs text-text-2">
+                    <ConnectionIdentity connection={connection} />
                   </div>
                 </div>
                 <Button
@@ -265,16 +292,20 @@ export function ConnectedApps() {
       >
         <AlertDialogContent
           ref={content}
+          className="max-h-[calc(100dvh/var(--app-scale,1)-2rem)] overflow-y-auto [overflow-wrap:anywhere]"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             restoreFocus(focusAfter.current())
           }}
         >
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {shown.name} connection?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {shown.connection?.clientName} connection?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the connection and stops the app’s access to Qivo, including automatic
-              renewal. You can connect it again from the app.
+              {shown.connection && <ConnectionIdentity connection={shown.connection} />}
+              <span className="mt-2 block">
+                This stops access and automatic renewal for this connection only. You can connect
+                again from the app.
+              </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (

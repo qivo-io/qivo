@@ -84,6 +84,7 @@ import {
   usagePeriod,
   usageRanked,
 } from './model/billingUsage'
+import { connectionAgent } from './model/connectedApps'
 import { nameKeysReady, profileIndex } from './model/nameKeys'
 import { revokeConnectionTokens } from './oauthConnectionEnd'
 
@@ -103,10 +104,11 @@ export const API_ACCESS_PAGE = 25
  * checked with the transaction's metrics before each row (lib/
  * namedPages.ts readGuard). A candidate costs up to five index ranges: its
  * usage or credential row, its owner's profile, its credential by id or the
- * usage check of a credential without calls, and the OAuth client of a
- * connected app, the last two memoized per page. 400 candidates thus read
+ * usage check of a credential without calls, the personal agent and the
+ * OAuth client of a connected app. Profiles and clients are memoized per page.
+ * 400 candidates thus read
  * at most 2,000 ranges, under half the 4,096 a query may read, and about
- * 1,600 documents of well under 2 KB each. A credential the stream of
+ * 2,000 documents of well under 2 KB each. A credential the stream of
  * credentials without calls leaves out on its own row and at most one usage
  * read, such as one already listed with its calls, is no candidate: the
  * read share alone bounds those, so an organization whose credentials all
@@ -130,8 +132,8 @@ export type ApiUsagePeriod = {
   current: boolean
 }
 
-/** How a credential stands. `inactive` means its owner's seat is inactive,
- * so it is refused until the seat is active again; `deleted` is a credential
+/** How a credential stands. `inactive` means the owner's seat or the selected
+ * personal agent cannot act. `deleted` is a credential
  * whose row is gone (or an owner-deleted connected app) that still had calls
  * in the period, or a connected app whose OAuth client Qivo no longer has,
  * which can never act again (lib/access.ts oauthClientLive). */
@@ -157,6 +159,7 @@ export type ApiCredential = {
   revoked_at: string | null
   revoked_by_admin: boolean
   state: ApiCredentialState
+  personal_agent_state?: 'retired' | 'unavailable'
   calls: number
 }
 
@@ -558,7 +561,10 @@ function credentialRow(
 ): ApiCredential {
   const by = { profile_id: owner.id, person: owner.name, agent: owner.kind === 'agent' }
   const shared = { id: doc.id, ...by, removed: false, calls }
-  if ('key_hash' in doc)
+  if ('key_hash' in doc) {
+    const personal = profile.personal_owner_id !== undefined
+    const usable = !personal || (activeAgent(profile) && isPersonalAgentOwner(owner))
+    const state = stateOf(doc, owner.active && usable)
     return {
       table: 'agent_keys',
       ...shared,
@@ -569,13 +575,10 @@ function credentialRow(
       last_used_at: doc.last_used_at ?? null,
       revoked_at: doc.revoked_at ?? null,
       revoked_by_admin: false,
-      state: stateOf(
-        doc,
-        profile.personal_owner_id === undefined
-          ? profile.active
-          : activeAgent(profile) && isPersonalAgentOwner(owner),
-      ),
+      state,
+      ...(state === 'inactive' && owner.active && { personal_agent_state: 'unavailable' as const }),
     }
+  }
   if ('token_hash' in doc)
     return {
       table: 'mcp_tokens',
@@ -605,18 +608,23 @@ function credentialRow(
   }
 }
 
-/** `row` of credential `doc` with the state its OAuth client gives it: a
+/** `row` of credential `doc` with its OAuth client and personal agent checked: a
  * connected app that is not revoked and whose client is gone has ended too,
  * although nothing revoked it, as when an operator deletes the client's rows
  * by hand. Reads the client only for such a connection. */
 async function liveState(
   row: ApiCredential,
   doc: CredentialDoc,
+  owner: Doc<'profiles'>,
   joins: PageJoins,
   guard: ReadGuard,
 ): Promise<ApiCredential> {
   if (!('client_id' in doc) || row.state === 'deleted' || doc.revoked_at !== undefined) return row
-  return (await joins.clientExists(doc.client_id, guard)) ? row : { ...row, state: 'deleted' }
+  if (!(await joins.clientExists(doc.client_id, guard))) return { ...row, state: 'deleted' }
+  const agent = await connectionAgent(doc, owner, (id) => joins.member(id, guard))
+  if (agent && agent.state !== 'active' && agent.state !== 'inactive')
+    return { ...row, state: 'inactive', personal_agent_state: agent.state }
+  return row
 }
 
 /** The row of usage row `usage` whose credential is gone, belongs to
@@ -852,7 +860,7 @@ async function usagePart(
     }
     const row = credentialRow(doc, owner, profile, usage.calls, ask.now)
     if (!passesState(ask, row) || !searched(ask, row)) return null
-    const live = await liveState(row, doc, joins, guard)
+    const live = await liveState(row, doc, owner, joins, guard)
     return passesState(ask, live) ? live : null
   }
   let at = after
@@ -1088,7 +1096,7 @@ async function zeroPart(
     if (profile === null) return null
     const row = credentialRow(doc, owner, profile, 0, ask.now)
     if (!passesState(ask, row) || !searched(ask, row)) return null
-    const live = await liveState(row, doc, joins, guard)
+    const live = await liveState(row, doc, owner, joins, guard)
     return passesState(ask, live) ? live : null
   }
   const batch = await readBatch(ctx, {

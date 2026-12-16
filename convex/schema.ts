@@ -3121,6 +3121,8 @@ export default defineSchema({
     authorization_hash: v.string(),
     auth_user_id: v.string(),
     profile_id: v.string(),
+    personal_agent_id: v.optional(v.string()),
+    created_personal_agent: v.optional(v.literal(true)),
     org_id: v.string(),
     client_id: v.string(),
     client_name: v.string(),
@@ -3151,6 +3153,7 @@ export default defineSchema({
     .index('by_authorization', ['authorization_hash'])
     .index('by_auth_user', ['auth_user_id'])
     .index('by_profile', ['profile_id'])
+    .index('by_personal_agent', ['personal_agent_id'])
     // OAuth client cleanup keeps a client with an approved connection or a
     // pending authorization (oauthRegistrations.ts).
     .index('by_client', ['client_id', 'approved_at', 'authorization_expires_at'])
@@ -3168,6 +3171,10 @@ export default defineSchema({
     // the rows without code_used_at, oldest first by _creationTime, Convex's
     // implicit last field (oauthRegistrations.ts sweepRequests).
     .index('by_code_used', ['code_used_at']),
+
+  oauth_cancelled_requests: defineTable({
+    authorization_hash: v.string(),
+  }).index('by_authorization', ['authorization_hash']),
 
   // Retained hash tombstones catch replay even after the provider deletes its
   // code/refresh rows. Never store a bearer credential here. A used refresh

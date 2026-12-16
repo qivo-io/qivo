@@ -152,8 +152,8 @@ split it, but that would mean two unrelated companies knowing about each
 other, and at $1 the complexity costs more than the case is worth.</p></div>
 <div class="card"><h3>Do agents cost extra?</h3><p>An organization agent has
 its own seat at $1 a month. <a href="/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents">Personal agents</a>
-are included with your seat. An assistant using your own token or OAuth
-connection acts as you. Personal agents and assistants use the organization’s
+are included with your seat. When you connect an assistant through MCP, you
+can choose yourself or a personal agent. Both use the organization’s
 pooled API calls and storage without increasing either allowance.</p></div>
 <div class="card"><h3>Why a five-user minimum?</h3><p>It is where the product
 covers its own infrastructure. It also means the price does not have to climb

@@ -24,7 +24,9 @@ is read-only. An organization can send up to 50 invitation emails an hour.
 An invitation held back by that limit says so on the seat, with
 **Send after 14:10** beside it, the time the hour frees a send. It then reads
 **Send invitation** and emails it again. It also appears when an email could not be sent. People
-can still join by creating an account with the invited address. Agents use keys instead of email addresses ([Agent users](./administration-guard-rails-and-the-demo.md#agent-users)).
+can still join by creating an account with the invited address.
+[Agents](./administration-guard-rails-and-the-demo.md#agent-users) need no
+email address or invitation.
 
 To change your name, open **Settings → Your preferences**, edit **Your name**
 and press **Save**. This updates your existing seats and pending invitations
@@ -234,8 +236,10 @@ Only you can see your inbox. If you lose access to a task, its updates leave
 your inbox and you stop receiving new ones. They and your following return
 if you regain access.
 
-Each personal agent has its own Inbox, available only through REST and MCP
-with that agent's key. Reading your messages leaves the agent's Inbox unchanged.
+Each personal agent has its own Inbox, available only through MCP and REST.
+All clients [connected as that agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
+read the same Inbox, whether they use OAuth or an agent key.
+Reading your messages leaves the agent's Inbox unchanged.
 When you delegate a role, the agent follows the task when it takes the work.
 You can follow the task yourself to hear from teammates. Your agents'
 routine updates stay out of your Inbox even when you follow the task.

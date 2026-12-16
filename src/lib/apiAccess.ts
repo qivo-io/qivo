@@ -38,6 +38,12 @@ export const KIND_ICON: Record<ApiCredentialKind, string> = {
 
 export const ACCESS_LABEL = { read: 'Read only', write: 'Can make changes' } as const
 
+export const PERSONAL_AGENT_STATUS = {
+  inactive: 'account inactive',
+  retired: 'Personal agent retired',
+  unavailable: 'Personal agent unavailable',
+} as const
+
 /** The page's filters as the server applies them. `person` is the chosen
     profile, with its name once known, or null for everyone; `search` is the
     text sent, trimmed. */
@@ -116,8 +122,6 @@ export function credentialPrefix(row: ApiCredentialRow): string | null {
   return row.table === 'oauth_connections' ? clientLabel(row.prefix) : row.prefix
 }
 
-/** The tag beside the prefix for a credential that does not work: "revoked
-    6 Oct", "expired 9 Sep", "account inactive" or "deleted". */
 export function stateTag(row: ApiCredentialRow, now: Date): string | null {
   const day = (iso: string) => fmtDateYear(new Date(iso), now)
   switch (row.state) {
@@ -129,7 +133,9 @@ export function stateTag(row: ApiCredentialRow, now: Date): string | null {
       return last ? `expired ${fmtDateYear(last, now)}` : 'expired'
     }
     case 'inactive':
-      return 'account inactive'
+      return row.personal_agent_state
+        ? PERSONAL_AGENT_STATUS[row.personal_agent_state]
+        : PERSONAL_AGENT_STATUS.inactive
     case 'deleted':
       return 'deleted'
     default:
@@ -168,7 +174,13 @@ export function revokeSentence(row: ApiCredentialRow, me: string): string {
         : `${whose} personal token stops working right away. ${first} sees it as revoked by an admin and can create a new one.`
     case 'oauth_connections':
       return `${whose} connection to ${row.name} stops working right away. ${mine ? 'You' : first} can connect it again.`
-    default:
-      return `${whose} agent key stops working right away. Create a new key for it in Users.`
+    case 'agent_keys': {
+      if (row.agent)
+        return `${whose} agent key stops working right away. Create a new key for it in Users.`
+      const inactive = row.state === 'inactive'
+      const effect = inactive ? 'will be revoked permanently' : 'stops working right away'
+      const when = inactive ? ' after regaining access' : ''
+      return `${whose} personal agent key ${effect}. Only ${mine ? 'you' : first} can create a new key in MCP access → Personal agents${when}.`
+    }
   }
 }

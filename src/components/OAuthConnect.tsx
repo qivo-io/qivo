@@ -3,14 +3,32 @@ import { ConvexError } from 'convex/values'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { api } from '../../convex/_generated/api'
+import { LIMITS } from '../../convex/lib/limits'
+import { nameSuffixes } from '../../convex/lib/nameKey'
 import { authClient } from '../lib/auth'
+import { cleanName, overLimit } from '../lib/fieldLimits'
 import { connectionScopeLabel, connectionScopes, consentFailure } from '../lib/oauthConnection'
 import { useUpdateBlocker } from '../lib/updateSafety'
 import { P } from '../store/planner'
+import { LimitedInput } from './LimitedField'
 
 type Context = FunctionReturnType<typeof api.oauthConnections.getContext>
+type Identity = 'me' | 'create' | NonNullable<Context['personalAgents']>[number]
+
+function approvalHeader(context: Context, identity: Identity, name: string) {
+  const choice =
+    identity === 'me'
+      ? { kind: 'me' }
+      : identity === 'create'
+        ? { kind: 'create', name }
+        : { kind: 'agent', agentId: identity.id, name: identity.name }
+  return encodeURIComponent(
+    JSON.stringify({ profileId: context.profileId, orgId: context.orgId, ...choice }),
+  )
+}
 
 export function OAuthConnect({
   oauthQuery,
@@ -21,6 +39,10 @@ export function OAuthConnect({
   onUseAnotherAccount: () => void
 }) {
   const [context, setContext] = useState<Context | null>(null)
+  const [identity, setIdentity] = useState<Identity>('me')
+  const [draft, setDraft] = useState('')
+  const name = cleanName(draft)
+  const invalidName = identity === 'create' && (!name || overLimit(LIMITS.personName, name))
   const [allowChanges, setAllowChanges] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,12 +52,13 @@ export function OAuthConnect({
   const [returning, setReturning] = useState(false)
   const [finished, setFinished] = useState<'approved' | 'declined' | 'failed' | null>(null)
   const finishedRef = useRef<HTMLDivElement>(null)
+  const errorRef = useRef<HTMLParagraphElement>(null)
   useUpdateBlocker(true)
 
-  // the decision controls leave with the finished state, so focus moves to it
   useEffect(() => {
     if (finished) finishedRef.current?.focus()
-  }, [finished])
+    else if (error) errorRef.current?.focus()
+  }, [finished, error])
 
   useEffect(() => {
     let active = true
@@ -59,7 +82,7 @@ export function OAuthConnect({
   }, [oauthQuery])
 
   const decide = async (accept: boolean) => {
-    if (!context || locked) return
+    if (!context || locked || (accept && invalidName)) return
     setBusy(true)
     setError('')
     try {
@@ -67,6 +90,9 @@ export function OAuthConnect({
         accept,
         scope: connectionScopes(context.scopes, allowChanges).join(' '),
         oauth_query: context.oauthQuery,
+        fetchOptions: accept
+          ? { headers: { 'X-Qivo-Connection': approvalHeader(context, identity, name) } }
+          : undefined,
       })
       if (result.error || !result.data?.url || !result.data.redirect) {
         setError(consentFailure(result.error))
@@ -128,30 +154,34 @@ export function OAuthConnect({
   const wantsChanges = context.scopes.includes('qivo:write')
   const scopes = connectionScopes(context.scopes, allowChanges)
   const hasAccess = scopes.includes('qivo:read') || scopes.includes('qivo:write')
+  const agents = context.personalAgents ?? []
+  const suffixes = nameSuffixes(agents)
+  const agentLabel = (agent: (typeof agents)[number]) =>
+    `${agent.name}${suffixes.get(agent.id) ?? ''} (personal agent)`
+  const full = agents.length >= LIMITS.personalAgents.max
+  const identities: Identity[] = ['me', ...agents]
+  if (context.canCreatePersonalAgent && !full) identities.push('create')
   const heading = (
-    <h1 className="mb-3 break-words text-lg font-semibold">Connect {context.clientName} to Qivo</h1>
+    <h1 className="mb-2 text-lg font-semibold">Connect {context.clientName} to Qivo</h1>
   )
   const organization = (
-    <div className="my-5 rounded-md border border-border bg-surface-2 p-3">
-      <div className="text-xs text-text-2">Organization</div>
-      <div data-oauth-organization className="mt-1 break-words text-base font-semibold">
+    <div className="mt-2 mb-4 flex flex-wrap items-baseline gap-x-3 rounded-md border border-border bg-surface-2 px-3 py-2">
+      <div className="text-sm text-text-2">Organization</div>
+      <div data-oauth-organization className="text-base font-semibold">
         {context.orgName}
       </div>
-      <p className="mt-2 text-sm text-text-2">
-        This connection uses your access in this organization.
-      </p>
     </div>
   )
   const deleteHint = (
-    <p className="mb-5 break-words text-sm text-text-2">
-      Once {context.clientName} has finished connecting, you can delete this connection in Settings
-      → Your preferences → MCP access → Connected apps.
+    <p className="mb-4 text-sm text-text-2">
+      You can delete this connection later in Settings → Your preferences → MCP access → Connected
+      apps.
     </p>
   )
 
   if (finished)
     return (
-      <div data-oauth-consent>
+      <div data-oauth-consent className="[overflow-wrap:anywhere]">
         {heading}
         <div ref={finishedRef} tabIndex={-1} data-oauth-finished className="outline-none">
           <p className="break-words text-base font-medium text-text-1">
@@ -170,6 +200,16 @@ export function OAuthConnect({
         {finished === 'approved' && (
           <>
             {organization}
+            <p className="mb-3 text-sm">
+              {identity === 'create' ? 'Created and approved as ' : 'Approved as '}
+              <strong>
+                {identity === 'me'
+                  ? context.profileName
+                  : identity === 'create'
+                    ? `${name} (personal agent)`
+                    : agentLabel(identity)}
+              </strong>
+            </p>
             <ul className="mb-5 list-disc space-y-2 pl-5 text-sm text-text-2">
               {scopes.map((scope) => (
                 <li key={scope}>{connectionScopeLabel(scope)}</li>
@@ -182,27 +222,102 @@ export function OAuthConnect({
     )
 
   return (
-    <div data-oauth-consent>
+    <div data-oauth-consent className="[overflow-wrap:anywhere]">
       {heading}
       <p className="mb-3 break-all text-xs text-text-2">Returns to {context.redirectOrigin}</p>
-      <p className="mb-4 text-sm text-text-2">
+      <p className="mb-2 text-sm text-text-2">
         Only connect an app you intended to use. App names are provided by their developers.
       </p>
-      <p className="text-sm text-text-2">
-        Signed in as <strong className="text-text-1">{context.profileName}</strong>.
-      </p>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="mt-1 -ml-2"
-        disabled={locked}
-        onClick={switchAccount}
-      >
-        {signingOut ? 'Signing out…' : 'Use another account'}
-      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <p className="text-sm text-text-2">
+          Signed in as <strong className="text-text-1">{context.profileName}</strong>
+        </p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-mx-2"
+          disabled={locked}
+          onClick={switchAccount}
+        >
+          {signingOut ? 'Signing out…' : 'Use another account'}
+        </Button>
+      </div>
       {organization}
-      <ul className="mb-5 list-disc space-y-2 pl-5 text-sm text-text-2">
+      <fieldset className="mb-4 min-w-0" aria-describedby="oauth-identity-help">
+        <legend className="text-base font-semibold">Connect as</legend>
+        <p id="oauth-identity-help" className="mt-1 mb-2 text-sm text-text-2">
+          {identities.length > 1 ? (
+            <>
+              Choose <strong className="text-text-1">Me</strong> to use your name in task history
+              and your Inbox for messages. A personal agent uses your project access but has its own
+              name and Inbox.
+            </>
+          ) : (
+            'This connection uses your project access, your name in task history and your Inbox.'
+          )}
+        </p>
+        {identities.map((option) => (
+          <Label
+            key={typeof option === 'string' ? option : option.id}
+            className="min-h-8 leading-snug"
+          >
+            <Input
+              type="radio"
+              name="oauth-identity"
+              checked={identity === option}
+              disabled={locked}
+              onChange={() => {
+                setIdentity(option)
+                setError('')
+              }}
+            />
+            <span>
+              {option === 'me'
+                ? `Me (${context.profileName})`
+                : option === 'create'
+                  ? 'Create personal agent'
+                  : agentLabel(option)}
+            </span>
+          </Label>
+        ))}
+        {full && (
+          <p className="mt-1 text-sm text-text-2">
+            You’ve reached the limit of {LIMITS.personalAgents.max} personal agents. Choose an
+            existing agent or Me.
+          </p>
+        )}
+        {context.organizationReadOnly && (
+          <p className="mt-1 text-sm text-text-2">
+            This organization is read-only, so you can’t create a personal agent right now.
+          </p>
+        )}
+        {identity === 'create' && (
+          <div className="mt-2 ml-6">
+            <Label htmlFor="oauth-agent-name" className="mb-2">
+              Agent name
+            </Label>
+            <LimitedInput
+              id="oauth-agent-name"
+              limit={LIMITS.personName}
+              clean={cleanName}
+              value={draft}
+              disabled={locked}
+              required
+              autoComplete="off"
+              aria-describedby="oauth-create-help"
+              onChange={(e) => {
+                setDraft(e.target.value)
+                setError('')
+              }}
+            />
+            <p id="oauth-create-help" className="mt-1 text-sm text-text-2">
+              Select Connect to create this agent.
+            </p>
+          </div>
+        )}
+      </fieldset>
+      <ul className="mb-4 list-disc space-y-1 pl-5 text-sm text-text-2">
         {context.scopes
           .filter((scope) => scope !== 'qivo:write')
           .map((scope) => (
@@ -210,7 +325,7 @@ export function OAuthConnect({
           ))}
       </ul>
       {wantsChanges && (
-        <div className="mb-5 flex items-start gap-3">
+        <div className="mb-4 flex items-start gap-3">
           <Checkbox
             id="oauth-allow-changes"
             checked={allowChanges}
@@ -225,7 +340,7 @@ export function OAuthConnect({
       )}
       {deleteHint}
       {error && (
-        <p role="alert" className="mb-4 text-sm text-danger">
+        <p ref={errorRef} tabIndex={-1} role="alert" className="mb-4 text-sm text-danger">
           {error}
         </p>
       )}
@@ -241,7 +356,7 @@ export function OAuthConnect({
         <Button
           type="button"
           variant="primary"
-          disabled={locked || !hasAccess}
+          disabled={locked || !hasAccess || invalidName}
           onClick={() => void decide(true)}
         >
           {busy ? 'Connecting…' : 'Connect'}

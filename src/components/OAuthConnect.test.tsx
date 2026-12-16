@@ -16,6 +16,9 @@ const request = vi.hoisted(() => ({
   redirectOrigin: 'https://app.example.com',
   // the redirect URI the app registered, as the signed request holds it
   redirectUri: 'https://app.example.com/callback',
+  personalAgents: undefined as { id: string; name: string }[] | undefined,
+  canCreatePersonalAgent: false,
+  organizationReadOnly: false,
 }))
 // a request for both scopes, so the page shows the Allow changes checkbox
 vi.mock('../store/planner', () => ({
@@ -24,8 +27,13 @@ vi.mock('../store/planner', () => ({
       oauthQuery: `redirect_uri=${encodeURIComponent(request.redirectUri)}&sig=s`,
       clientName: 'Example App',
       redirectOrigin: request.redirectOrigin,
+      profileId: 'ada',
       profileName: 'Ada',
+      orgId: 'acme',
       orgName: 'Acme',
+      personalAgents: request.personalAgents,
+      canCreatePersonalAgent: request.canCreatePersonalAgent,
+      organizationReadOnly: request.organizationReadOnly,
       scopes: ['qivo:read', 'qivo:write'],
     }),
   },
@@ -51,6 +59,9 @@ afterEach(async () => {
   consent.mockReset()
   request.redirectOrigin = 'https://app.example.com'
   request.redirectUri = WEB_CALLBACK
+  request.personalAgents = undefined
+  request.canCreatePersonalAgent = false
+  request.organizationReadOnly = false
 })
 
 /* The button that reads `label`. */
@@ -60,8 +71,6 @@ function button(label: string) {
   return found
 }
 
-/* Opens the page with the sign-out `onUseAnotherAccount` and returns its
-   switch button and every control the sign-out holds. */
 async function render(onUseAnotherAccount: () => void) {
   await act(async () =>
     root.render(
@@ -73,13 +82,27 @@ async function render(onUseAnotherAccount: () => void) {
   const pressed = await vi.waitFor(() => button('Use another account'))
   const checkbox = container.querySelector<HTMLButtonElement>('#oauth-allow-changes')
   if (!checkbox) throw new Error('no Allow changes checkbox')
-  return { pressed, controls: [pressed, button('Cancel'), button('Connect'), checkbox] }
+  return { pressed, checkbox }
 }
 
 describe('the connect page when the person uses another account', () => {
   it('holds every control from the press until the sign-out reloads the page', async () => {
+    request.personalAgents = [{ id: 'planner', name: 'Planner' }]
+    request.canCreatePersonalAgent = true
     const signOut = vi.fn()
-    const { pressed, controls } = await render(signOut)
+    const { pressed, checkbox } = await render(signOut)
+    await act(async () => input('Create personal agent').click())
+    await nameAgent('Review assistant')
+    const controls = [
+      pressed,
+      button('Cancel'),
+      button('Connect'),
+      checkbox,
+      input('Me (Ada)'),
+      input('Planner (personal agent)'),
+      input('Create personal agent'),
+      input('Agent name'),
+    ]
     await act(async () => pressed.click())
     expect(signOut).toHaveBeenCalledOnce()
     expect(container.querySelector('[role="alert"]')).toBeNull()
@@ -146,6 +169,161 @@ const FAILED = [
   'You can close this tab.',
 ]
 
+function input(label: string) {
+  const control = [...container.querySelectorAll('label')].find(
+    (element) => element.textContent?.trim() === label,
+  )?.control
+  if (!(control instanceof HTMLInputElement)) throw new Error(`Missing ${label}`)
+  return control
+}
+
+async function nameAgent(name: string) {
+  const field = input('Agent name')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, name)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+function approval() {
+  const submission = consent.mock.lastCall?.[0]
+  expect(submission.accept).toBe(true)
+  const header = submission.fetchOptions.headers['X-Qivo-Connection']
+  return JSON.parse(decodeURIComponent(header))
+}
+
+describe('choosing who the app connects as', () => {
+  it('approves as the signed-in person by default even when an agent matches the app name', async () => {
+    request.personalAgents = [{ id: 'matching', name: 'Example App' }]
+    request.canCreatePersonalAgent = true
+    consent.mockResolvedValueOnce(decided(WEB_CALLBACK, 'code'))
+    await render(vi.fn())
+    expect(input('Me (Ada)').checked).toBe(true)
+    expect(input('Example App (personal agent)').checked).toBe(false)
+    await act(async () => button('Connect').click())
+    expect(approval()).toEqual({ kind: 'me', profileId: 'ada', orgId: 'acme' })
+  })
+
+  it('at the limit can still approve a read-only connection as an existing agent', async () => {
+    request.personalAgents = [
+      { id: 'review', name: 'Reviewer' },
+      { id: 'plan', name: 'Planner' },
+      { id: 'reports', name: 'Reporter' },
+    ]
+    request.redirectUri = APP_CALLBACK
+    consent.mockResolvedValueOnce(decided(APP_CALLBACK, 'code'))
+    const { checkbox } = await render(vi.fn())
+    expect(container.textContent).toContain('3 personal agents')
+    expect(container.textContent).not.toContain('This organization is read-only')
+    expect(container.textContent).not.toContain('Create personal agent')
+    await act(async () => input('Planner (personal agent)').click())
+    await act(async () => checkbox.click())
+    await act(async () => button('Connect').click())
+    expect(approval()).toEqual({
+      kind: 'agent',
+      agentId: 'plan',
+      name: 'Planner',
+      profileId: 'ada',
+      orgId: 'acme',
+    })
+    expect(consent.mock.lastCall?.[0].scope).toBe('qivo:read')
+    expect(container.textContent).toContain('Planner (personal agent)')
+    expect(container.textContent).not.toContain('Reviewer')
+  })
+
+  it('distinguishes lookalike names through approval and sends the selected ID and original name', async () => {
+    const scout = { id: '607dd08d-27f3-4f3d-b8e9-6d3fcf4f64ef', name: 'Scout\u2060' }
+    request.personalAgents = [
+      scout,
+      { id: '5128ba71-32d8-427e-bb4f-925b13434bb1', name: 'Scout' },
+      { id: 'another', name: 'Scout (607dd08d)' },
+    ]
+    request.redirectUri = APP_CALLBACK
+    consent.mockResolvedValueOnce(decided(APP_CALLBACK, 'code'))
+    await render(vi.fn())
+    expect(input('Scout (5128ba71) (personal agent)').checked).toBe(false)
+    expect(input('Scout (607dd08d) (personal agent)').checked).toBe(false)
+    await act(async () => input('Scout\u2060 (607dd08d-27f3) (personal agent)').click())
+    await act(async () => button('Connect').click())
+    expect(approval()).toEqual({
+      kind: 'agent',
+      agentId: scout.id,
+      name: scout.name,
+      profileId: 'ada',
+      orgId: 'acme',
+    })
+    expect(container.textContent).toContain(
+      'Approved as Scout\u2060 (607dd08d-27f3) (personal agent)',
+    )
+  })
+
+  it('does not request creation when naming an agent and cancelling', async () => {
+    request.personalAgents = []
+    request.canCreatePersonalAgent = true
+    consent.mockResolvedValueOnce(decided(APP_CALLBACK, 'error=access_denied'))
+    await render(vi.fn())
+    await act(async () => input('Create personal agent').click())
+    expect(button('Connect').disabled).toBe(true)
+    await nameAgent('A'.repeat(81))
+    expect(button('Connect').disabled).toBe(true)
+    await nameAgent('Review assistant')
+    expect(button('Connect').disabled).toBe(false)
+    expect(consent).not.toHaveBeenCalled()
+    await act(async () => button('Cancel').click())
+    expect(consent).toHaveBeenCalledOnce()
+    expect(consent.mock.lastCall?.[0].accept).toBe(false)
+    expect(consent.mock.lastCall?.[0].fetchOptions?.headers?.['X-Qivo-Connection']).toBeUndefined()
+    expect(container.textContent).toContain('Connection request declined.')
+  })
+
+  it('keeps a refused agent name editable and approves only the corrected name on retry', async () => {
+    request.personalAgents = []
+    request.canCreatePersonalAgent = true
+    request.redirectUri = APP_CALLBACK
+    const message = 'You already have an agent with this name. Choose another name.'
+    consent
+      .mockResolvedValueOnce({ error: { error: 'access_denied', error_description: message } })
+      .mockResolvedValueOnce(decided(APP_CALLBACK, 'code'))
+    await render(vi.fn())
+    await act(async () => input('Create personal agent').click())
+    await nameAgent('Atlas')
+    await act(async () => button('Connect').click())
+    expect(approval()).toEqual({ kind: 'create', name: 'Atlas', profileId: 'ada', orgId: 'acme' })
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(message)
+    expect(document.activeElement).toBe(container.querySelector('[role="alert"]'))
+    expect(input('Agent name').value).toBe('Atlas')
+    await nameAgent('  Atlas   Writer  ')
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => button('Connect').click())
+    expect(approval()).toEqual({
+      kind: 'create',
+      name: 'Atlas Writer',
+      profileId: 'ada',
+      orgId: 'acme',
+    })
+    expect(container.textContent).toContain('Created and approved as Atlas Writer (personal agent)')
+    expect(container.textContent).toContain('Go back to Example App to finish connecting.')
+  })
+
+  it('keeps an unavailable choice until the person picks a different identity', async () => {
+    request.personalAgents = [{ id: 'review', name: 'Reviewer' }]
+    const message = 'This personal agent is no longer available. Choose another identity.'
+    consent
+      .mockResolvedValueOnce({ error: { error: 'access_denied', error_description: message } })
+      .mockResolvedValueOnce(decided(WEB_CALLBACK, 'code'))
+    await render(vi.fn())
+    await act(async () => input('Reviewer (personal agent)').click())
+    await act(async () => button('Connect').click())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(message)
+    expect(input('Reviewer (personal agent)').checked).toBe(true)
+    expect(consent).toHaveBeenCalledOnce()
+    await act(async () => input('Me (Ada)').click())
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => button('Connect').click())
+    expect(approval()).toEqual({ kind: 'me', profileId: 'ada', orgId: 'acme' })
+  })
+})
+
 describe('the connect page after a decision that opens an app on this device', () => {
   it.each([
     ['Connect', APP_CALLBACK, 'code', APPROVED],
@@ -204,3 +382,20 @@ describe('the connect page after a decision that opens an app on this device', (
     expect(button('Cancel').disabled).toBe(true)
   })
 })
+
+it.each([0, 1, 3])(
+  'explains the read-only restriction with %i personal agents and keeps the available choices',
+  async (count) => {
+    request.personalAgents = ['Planner', 'Writer', 'Editor']
+      .slice(0, count)
+      .map((name) => ({ id: name.toLowerCase(), name }))
+    request.canCreatePersonalAgent = false
+    request.organizationReadOnly = true
+    await render(vi.fn())
+    expect(container.textContent).toContain('This organization is read-only')
+    expect(container.textContent).not.toContain('Create personal agent')
+    expect(input('Me (Ada)').checked).toBe(true)
+    if (count) expect(input('Planner (personal agent)').disabled).toBe(false)
+    if (count === 3) expect(container.textContent).toContain('3 personal agents')
+  },
+)

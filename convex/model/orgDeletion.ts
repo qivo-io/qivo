@@ -47,13 +47,19 @@
 
 import type { Doc, Id, TableNames } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
-import { findAuthUser, loginBanned, personalOwnerAccess, tokenExpired } from '../lib/access'
+import {
+  findAuthUser,
+  loginBanned,
+  oauthBinding,
+  personalOwnerAccess,
+  tokenExpired,
+} from '../lib/access'
 import { markHomeProfileRemoved } from '../lib/billableUsers'
 import { orgRemovalFor } from '../lib/billingAccess'
 import { byId } from '../lib/db'
 import { ORG_REMOVAL_PHASES, type OrgRemovalPhase, type RemovedAccessKind } from '../lib/enums'
 import { require, rule } from '../lib/functions'
-import { revokeConnectionTokens } from '../oauthConnectionEnd'
+import { endRemovedConnection } from '../oauthConnectionEnd'
 import { rechecksOfOrg } from './archiveRechecks'
 import { budgetSpent, REMOVAL_BUDGET, type RemovalBudget, sweep } from './cascade'
 import { clearOrgTrash } from './deletedItems'
@@ -163,14 +169,43 @@ async function overviewRows(ctx: MutationCtx, orgId: string, budget: RemovalBudg
   )
 }
 
-/** The member counts, then profiles with everything that hangs off them,
- * then their pictures, then any Team sync stamp row left without its
+/** Classify grants while both the approving person and any selected
+ * personal agent still exist, regardless of which profile goes first. */
+const connectionRows = (ctx: MutationCtx, orgId: string, budget: RemovalBudget) =>
+  parents(
+    ctx,
+    budget,
+    ctx.db.query('oauth_connections').withIndex('by_org_name', (q) => q.eq('org_id', orgId)),
+    (connection) =>
+      drain(
+        ctx,
+        budget,
+        ctx.db
+          .query('oauth_credential_uses')
+          .withIndex('by_connection', (q) => q.eq('connection_id', connection.id)),
+      ),
+    {
+      before: async (connection) => {
+        if (
+          connection.approved_at &&
+          connection.revoked_at === undefined &&
+          (await oauthBinding(ctx, connection))
+        )
+          await recordRemoved(ctx, orgId, budget, 'oauth_connections', connection.id)
+        budget.rows -= await endRemovedConnection(ctx, connection)
+      },
+    },
+  )
+
+/** The member counts, then OAuth connections, then profiles with their
+ * dependent rows and pictures, then any Team sync stamp row left without its
  * profile (a rollback or a manual edit can leave one), which finish()
  * refuses to leave behind. A read-message sweep row names no organization,
  * so one left without its profile stays until it falls due and the sweep
  * deletes it (jobs.ts). */
 const profileRows = async (ctx: MutationCtx, orgId: string, budget: RemovalBudget) =>
   (await countRows(ctx, orgId, budget, 'team_counts')) &&
+  (await connectionRows(ctx, orgId, budget)) &&
   (await profilesWithRows(ctx, orgId, budget)) &&
   (await drain(
     ctx,
@@ -337,29 +372,6 @@ const profilesWithRows = async (ctx: MutationCtx, orgId: string, budget: Removal
                 budget.rows -= 1
                 restore ??= await restoreState(ctx)
                 await dropTicketFile(ctx, ticket.storage_id, restore, now)
-              },
-            },
-          ),
-        () =>
-          parents(
-            ctx,
-            budget,
-            ctx.db
-              .query('oauth_connections')
-              .withIndex('by_profile', (q) => q.eq('profile_id', profile.id)),
-            (connection) =>
-              drain(
-                ctx,
-                budget,
-                ctx.db
-                  .query('oauth_credential_uses')
-                  .withIndex('by_connection', (q) => q.eq('connection_id', connection.id)),
-              ),
-            {
-              before: async (connection) => {
-                if (connection.approved_at && !connection.revoked_at)
-                  await removed('oauth_connections', connection.id)
-                budget.rows -= await revokeConnectionTokens(ctx, connection)
               },
             },
           ),

@@ -74,11 +74,16 @@ Each active Standard user or Org admin can have up to three active
 in their organization. Only the owner can create their keys under
 **Settings → Your preferences → MCP access → Personal agents**. The same
 key works with MCP. Requests and task event deliveries require an active,
-eligible owner who can sign in. Retiring the agent permanently ends its
-access and revokes its keys.
+eligible owner who can sign in. Retiring the agent revokes all its keys
+and permanently stops its app connections, renewals and event deliveries.
 
-OAuth access tokens act as the approving person. They authenticate MCP
-and only the [webhook management routes](#generic-webhooks) on REST.
+With [MCP over OAuth](mcp.md#access-model-the-credential-is-a-user), the
+person signs in and can keep **Me** (the default), select a personal agent
+or create one. No agent key is needed. The connection keeps that identity
+through renewals. An agent has the same Inbox and restrictions whether
+connected through OAuth or a key. OAuth access tokens authenticate
+only the [webhook management routes](#generic-webhooks) on REST. For tasks,
+projects and `GET /v1/me`, continue to use an agent key or personal token.
 Background curation uses its separate `qvc_` credentials.
 
 Requests carry the credential as a bearer token or in `X-Api-Key`:
@@ -164,9 +169,9 @@ revoke the old.
 Organization admins see every credential in the organization under
 **Settings → Organization → API access**: each member's personal tokens and
 connected apps as well as agent keys, with their owner, access, last use and
-calls per usage period. Personal agent keys and their calls appear under
-the human owner's account there and in Billing's call totals. An admin can
-revoke any credential on **API access**. The token or
+calls per usage period. Personal agent keys, connections and their calls
+appear under the human owner. Billing includes those calls in the owner's
+total. An admin can revoke any credential on **API access**. The token or
 connection then answers like any revoked credential, and its owner sees it as
 revoked by an admin in their own list.
 
@@ -244,9 +249,9 @@ that project` on that project instead.
 ## Request limits and billing
 
 Organization REST requests and MCP share a limit of **300 authenticated
-requests per minute**. A person shares that limit across their personal
-tokens, OAuth connections and all their personal agents' keys. Each
-organization agent has its own limit across its keys. A deployment-wide limit of about **6,000
+requests per minute** across all tokens, keys and OAuth connections used
+by a person and their personal agents. Each organization agent has its own
+limit across its keys. A deployment-wide limit of about **6,000
 requests per minute** applies before authentication across both interfaces.
 It is kept as 16 counters of 375 requests each, and every request counts on
 one picked at random, so a busy minute can be refused a little before 6,000.
@@ -3869,8 +3874,9 @@ grant's subscriptions; disconnect the connected app or unsubscribe. A new OAuth
 connection is a new owner.
 
 The `/v1/webhooks/organization` routes require a personal token or OAuth
-connection belonging to an active person with the organization administrator
-role. Agent keys cannot use these routes. Deleting another owner's
+connection acting as an active person with the organization administrator
+role. Neither agent keys nor OAuth connections acting as personal agents
+can use these routes. Deleting another owner's
 subscription changes shared state, so it also needs a credential that can
 make changes: a personal token with change access, or an OAuth connection
 with `qivo:write`. A read-only

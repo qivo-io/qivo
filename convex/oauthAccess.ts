@@ -11,7 +11,13 @@ import { v } from 'convex/values'
 import { components } from './_generated/api'
 import type { QueryCtx } from './_generated/server'
 import { internalMutation, internalQuery } from './_generated/server'
-import { credentialAccess, findAuthUser, loginBanned, oauthClientLive } from './lib/access'
+import {
+  credentialAccess,
+  findAuthUser,
+  loginBanned,
+  oauthBinding,
+  oauthClientLive,
+} from './lib/access'
 import { deletionBegun, removedWithOrg } from './lib/billingAccess'
 import { byId } from './lib/db'
 import { isDemoDeployment } from './lib/demo'
@@ -60,7 +66,7 @@ async function grantFor(ctx: QueryCtx, tokenHash: string, resource: string) {
   }
   if (
     !row.approved_at ||
-    row.revoked_at ||
+    row.revoked_at !== undefined ||
     row.resource !== resource ||
     token.userId !== row.auth_user_id ||
     token.clientId !== row.client_id ||
@@ -69,22 +75,16 @@ async function grantFor(ctx: QueryCtx, tokenHash: string, resource: string) {
     return refused
   if (!(await oauthClientLive(ctx, row.client_id, resource))) return refused
   const user = await findAuthUser(ctx, row.auth_user_id)
-  const profile = await byId(ctx, 'profiles', row.profile_id)
-  if (
-    !user ||
-    loginBanned(user, Date.now()) ||
-    !profile ||
-    profile.kind !== 'person' ||
-    profile.auth_user_id !== row.auth_user_id ||
-    profile.org_id !== row.org_id
-  )
-    return refused
-  // an inactive member's grant, which a running deletion stops first
-  if (!profile.active) return { deleting: await deletionBegun(ctx, row.org_id) }
+  if (!user || loginBanned(user, Date.now())) return refused
+  const profile = await oauthBinding(ctx, row)
+  if (!profile) return refused
+  if (profile === 'deactivated') return { deleting: await deletionBegun(ctx, row.org_id) }
+  if (row.personal_agent_id !== undefined && (await deletionBegun(ctx, row.org_id)))
+    return { deleting: true }
   return {
     connectionId: row.id,
     connectionRowId: row._id,
-    profileId: row.profile_id,
+    profileId: profile.id,
     scopes: token.scopes,
     access: credentialAccess({ table: 'oauth_connections', scopes: token.scopes }, profile),
   }
@@ -103,7 +103,7 @@ export const lookupAccess = internalQuery({
 /** Whether an access token that lookupAccess refused, or whose grant was
  * gone by the time the call stamped it (touch), stopped only because its
  * organization's deletion has begun, which deleted its grant
- * (removed_access) or stops a member no longer active there first. MCP
+ * (removed_access) or stops its personal agent or an inactive member. MCP
  * and REST then refuse it with the deletion's sentence
  * (lib/billingAccess.ts ORG_DELETING), as every call into the
  * organization. Only a refused token pays for this check. */

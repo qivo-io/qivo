@@ -17,6 +17,7 @@ import { namedCeiling, readGuard } from './namedPages'
 import {
   activeAgent,
   isPersonalAgentOwner,
+  ownedPersonalAgent,
   personalOwner,
   personalOwnerIncludingInactive,
 } from './personalAgents'
@@ -2155,7 +2156,7 @@ export type AccessCredential =
  */
 export function credentialAccess(
   credential: AccessCredential,
-  profile: Pick<Doc<'profiles'>, 'kind' | 'org_role'>,
+  profile: Pick<Doc<'profiles'>, 'kind' | 'org_role' | 'personal_owner_id'>,
 ): CredentialAccess {
   switch (credential.table) {
     case 'mcp_tokens':
@@ -2165,7 +2166,8 @@ export function credentialAccess(
         ? 'write'
         : 'read'
     case 'oauth_connections':
-      return profile.kind === 'person' &&
+      return (profile.kind === 'person' ||
+        (profile.kind === 'agent' && !!profile.personal_owner_id && profile.org_role === 'user')) &&
         credential.scopes.includes('qivo:read') &&
         credential.scopes.includes('qivo:write')
         ? 'write'
@@ -2221,6 +2223,42 @@ export function tokenExpired(token: Pick<Doc<'mcp_tokens'>, 'expires_at'>, now: 
   return !(Date.parse(token.expires_at) > now)
 }
 
+export function credentialActorId(row: Doc<EventOwner['credential_table']>): string {
+  return 'personal_agent_id' in row && row.personal_agent_id !== undefined
+    ? row.personal_agent_id
+    : row.profile_id
+}
+
+/** A deactivated owner normally stops the grant. During organization
+ * deletion it keeps the deletion response. A retired agent never does. */
+export async function oauthBinding(
+  ctx: QueryCtx,
+  row: Doc<'oauth_connections'>,
+): Promise<Doc<'profiles'> | 'deactivated' | null> {
+  const owner = await byId(ctx, 'profiles', row.profile_id)
+  if (
+    owner?.kind !== 'person' ||
+    owner.personal_owner_id !== undefined ||
+    !owner.auth_user_id ||
+    owner.auth_user_id !== row.auth_user_id ||
+    owner.org_id !== row.org_id
+  )
+    return null
+  if (row.personal_agent_id === undefined) {
+    if (row.created_personal_agent) return null
+    return owner.active ? owner : 'deactivated'
+  }
+  if (owner.active) return await ownedPersonalAgent(ctx, owner, row.personal_agent_id)
+  const agent = await byId(ctx, 'profiles', row.personal_agent_id)
+  if (!agent?.active || agent.personal_owner_id !== owner.id) return null
+  return (await personalOwnerIncludingInactive(ctx, agent)) ? 'deactivated' : null
+}
+
+export async function oauthActor(ctx: QueryCtx, row: Doc<'oauth_connections'>) {
+  const binding = await oauthBinding(ctx, row)
+  return binding === 'deactivated' ? null : binding
+}
+
 /**
  * The credential row a machine request or webhook subscription is bound to,
  * while it still authorizes. It must be the exact record the lookup found
@@ -2243,7 +2281,7 @@ export async function liveCredentialRow(
   if (
     row === null ||
     row._id !== owner.credential_row_id ||
-    row.profile_id !== owner.profile_id ||
+    credentialActorId(row) !== owner.profile_id ||
     row.revoked_at !== undefined ||
     ('token_hash' in row && tokenExpired(row, now))
   )
@@ -2336,8 +2374,14 @@ export const VIEWER_AGENT_READS_ONLY = 'this agent is a Viewer and can only read
 export const CREDENTIAL_READS_ONLY = 'this credential can only read'
 
 /** The refusal for a write through a credential that can only read. */
-export function readOnlyRefusal(profile: Pick<Doc<'profiles'>, 'kind'>): ConvexError<Refusal> {
-  return forbidden(profile.kind === 'agent' ? VIEWER_AGENT_READS_ONLY : CREDENTIAL_READS_ONLY)
+export function readOnlyRefusal(
+  profile: Pick<Doc<'profiles'>, 'kind' | 'org_role'>,
+): ConvexError<Refusal> {
+  return forbidden(
+    profile.kind === 'agent' && profile.org_role === 'viewer'
+      ? VIEWER_AGENT_READS_ONLY
+      : CREDENTIAL_READS_ONLY,
+  )
 }
 
 const UTC_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/

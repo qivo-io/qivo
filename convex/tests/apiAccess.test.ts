@@ -602,6 +602,86 @@ describe('apiAccess.page', () => {
     expect(rows(free.rows)[0]).toEqual(['Zapier', 'deleted', 2])
   })
 
+  it.each(['inactive', 'viewer'] as const)(
+    'matches the reason for stopped agent access across both lists when the owner becomes %s',
+    async (change) => {
+      const t = newT()
+      const f = await fixture(t)
+      const agent = await as(t, f.user).mutation(api.personalAgents.create, {
+        org_id: f.org.id,
+        name: 'Planner',
+      })
+      const owner = as(t, f.user)
+      await owner.mutation(api.personalAgents.createKey, {
+        org_id: f.org.id,
+        agent_id: agent,
+        id: uuid(),
+        name: 'Planner key',
+        key_prefix: 'qva_012...abcde',
+        key_hash: await sha256hex(uuid()),
+      })
+      const id = uuid()
+      await t.run(async (ctx) => {
+        await plantConnection(ctx, id, f.user, 'Claude', { personal_agent_id: agent })
+        if (change === 'inactive') await ctx.db.patch(f.user._id, { active: false })
+        else await ctx.db.patch(f.user._id, { org_role: 'viewer' })
+      })
+      const apps = () =>
+        everyRow(t, f, { kind: 'oauth_connections', person: f.user.id, state: 'all' })
+      const stopped = await apps()
+      expect(stopped).toMatchObject([{ id, state: 'inactive' }])
+      const reason = change === 'viewer' ? 'unavailable' : undefined
+      expect(stopped[0].personal_agent_state).toBe(reason)
+      const keys = await everyRow(t, f, { kind: 'agent_keys', person: f.user.id, state: 'all' })
+      expect(keys).toMatchObject([{ state: 'inactive', name: 'Planner key' }])
+      expect(keys[0].personal_agent_state).toBe(reason)
+      const mine = await owner.query(api.connectedApps.list, {})
+      expect(mine.rows.find((row) => row.id === id)?.personalAgent).toEqual({
+        state: reason ?? 'inactive',
+      })
+      await t.run((ctx) => ctx.db.patch(f.user._id, { active: true, org_role: 'user' }))
+      expect(await apps()).toMatchObject([{ id, state: 'active' }])
+    },
+  )
+
+  it('keeps agent connections and calls under the owner when the agent retires', async () => {
+    const t = newT()
+    const f = await fixture(t)
+    const org_id = f.org.id
+    const owner = as(t, f.user)
+    const agent_id = await owner.mutation(api.personalAgents.create, { org_id, name: 'Atlas' })
+    const used = uuid()
+    const unused = uuid()
+    await t.run(async (ctx) => {
+      for (const id of [used, unused])
+        await plantConnection(ctx, id, f.user, 'Claude', { personal_agent_id: agent_id })
+      await plantUsage(ctx, {
+        org_id,
+        profile_id: f.user.id,
+        credential_id: `oauth_connections:${used}`,
+        name: 'Claude',
+        calls: 8,
+        period_start: PERIOD,
+      })
+    })
+    const apps = (state: 'active' | 'all') =>
+      everyRow(t, f, { kind: 'oauth_connections', person: f.user.id, state })
+    expect(await apps('active')).toMatchObject([
+      { id: used, profile_id: f.user.id, agent: false, access: 'write', calls: 8 },
+      { id: unused, profile_id: f.user.id, agent: false, access: 'write', calls: 0 },
+    ])
+    await owner.mutation(api.personalAgents.retire, { org_id, agent_id })
+    expect(await apps('active')).toEqual([])
+    expect(await apps('all')).toMatchObject([
+      { id: used, state: 'inactive', personal_agent_state: 'retired', calls: 8 },
+      { id: unused, state: 'inactive', personal_agent_state: 'retired', calls: 0 },
+    ])
+    expect(await revoke(t, f.admin, org_id, 'oauth_connections', used)).toBe(true)
+    expect((await owner.query(api.connectedApps.list, {})).rows).toContainEqual(
+      expect.objectContaining({ id: used, revokedByAdmin: true }),
+    )
+  })
+
   /* An operator who deletes a client's rows by hand runs no trigger, so its
      grants keep no revocation, but they can never act again. */
   it('shows a connected app whose OAuth client is gone as ended, to the admin and its owner', async () => {

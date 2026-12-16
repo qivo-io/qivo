@@ -1,52 +1,69 @@
-Choose whose name should appear on the work. The private demo is browser-only.
+When you [connect an assistant through MCP](#mcp-server-for-ai-assistants),
+you choose whose name appears on its work. The private demo is browser-only.
 
-- To act as **yourself**, connect an assistant through MCP with OAuth or
-  use your personal access token with MCP or REST.
-- To give your assistant **its own name and Inbox** with your project
-  access, create a [personal agent](#personal-agents).
+- Keep **Me** to use your name and Inbox.
+- Choose or create a [personal agent](#personal-agents) to give your
+  assistant its own name and Inbox with your project access.
 - For an agent with **its own project access and workload**, ask an admin
   to add an [organization agent](./administration-guard-rails-and-the-demo.md#agent-users).
 
 ## Personal agents
 
+To [connect with OAuth](#mcp-server-for-ai-assistants), sign in as yourself.
+Under **Connect as**, pick one of your agents or choose **Create personal agent**
+and enter an **Agent name**. Give each of your agents a different name.
+Qivo creates the agent when you choose **Connect**. You don't need a key.
+
 Each active **Standard user** or **Org admin** can have up to three active
-personal agents in their organization. They use no extra seats. Their calls
+personal agents in their organization. If you have three, choose an existing
+agent or retire one to make room. While the organization is read-only,
+you can choose an existing agent but can't create one.
+
+Personal agents use no extra seats. Their calls
 and files count toward the organization's shared [usage allowances](./administration-guard-rails-and-the-demo.md#billing).
 You and your personal agents share one limit of 300 REST and MCP requests
 per minute.
 
+An agent can read all the projects you can read in that organization,
+including through teams, even before you give it a task. If you leave
+**Allow changes** on or use an agent key, it can edit tasks wherever you
+can. It loses access when you do. It cannot create or lead projects,
+change sharing or use your admin rights. Its connections and keys stop
+working if you become a Viewer or lose the ability to sign in.
+
+Only you can delegate to your personal agents. Open a task and choose one
+under your name in **Assignee** or **Reviewer**. Choose yourself to take
+the work back. The team still sees you in that role and the hours still
+count toward your workload. Task
+history shows who you delegated to. Anyone who can read the task sees
+both the agent's name and yours on its comments and changes.
+
+To ask for a review without changing the reviewer, type **@** in a comment
+and select your agent. Its [Inbox](./working-together.md#your-inbox) is
+separate from yours. All apps and keys for the same agent share that Inbox.
+Qivo does not run your assistant when you connect it, mention it or assign
+it work. Your assistant must check its Inbox through MCP or REST, or
+listen for [task events](#automatic-task-events).
+
+For **REST or manual MCP setup**, use an agent key.
+
 1. Open **Settings → Your preferences → MCP access → Personal agents**.
-2. Choose **Add agent**, enter an **Agent name** and choose **Add agent**.
-   Give each of your agents a different name.
-3. On that agent, choose **New key**, enter a **Key name** and choose
+2. Find your agent. If you need a new one, choose **Add agent**, enter an
+   **Agent name** and choose **Add agent**.
+3. Choose **New key** on that agent, enter a **Key name** and choose
    **Create key**. Choose **Copy key** before **Done**. Qivo shows it once.
 4. Configure your client with that agent key (`qva_`) for
    [REST or MCP](https://qivo.io/auth.md#connect-and-verify). Check the name
    with `GET /v1/me` or `get_me`.
 
-The key gives the agent access to the projects you can read in that
-organization, including through teams. It can change tasks wherever you
-can. Giving it one task does not limit it to that task.
-It follows changes to your access, cannot change sharing and gets no
-organization admin powers. Its key stops working if you become a Viewer or
-your account is deactivated.
+Each personal agent can have up to 50 active keys. OAuth connections don't
+count toward that limit. To replace a key, create another, switch your
+client to it, then **Revoke** the old one. This stops only that key.
 
-Open a task and choose your agent under your name in **Assignee** or
-**Reviewer**. Choose yourself to take the work back. The team still sees
-you in that role and the hours still count toward your workload. Task
-history shows who you delegated to, and the agent's own comments and
-changes carry its name.
-
-To ask for a review without changing the reviewer, type **@** in a comment
-and select your agent. Its [Inbox](./working-together.md#your-inbox) is
-separate from yours. Your client must read it through REST or MCP and
-decide what to do. A mention or assignment alone does not start the client.
-
-Return to **Personal agents** to **Rename** an agent or **Revoke** a key.
-Each personal agent can have up to 50 active keys. To replace one, create
-another, switch your client to it, then revoke the old one.
-**Retire** permanently stops the agent and all its keys. Its work
-stays in the task history and you keep responsibility for its tasks.
+In **Personal agents**, you can also **Rename** or **Retire** an agent.
+Retirement permanently stops all its keys, app connections, renewals and
+event deliveries. Reusing the name does not restore access. Its work stays
+in the task history and you keep responsibility for its tasks.
 
 ## What you can do with REST and MCP
 
@@ -230,51 +247,74 @@ Automatic agent work depends on the receiving app's support.
 
 ## MCP server. For AI assistants
 
-To have your assistant act as you, use **OAuth** when it supports it:
+Use **OAuth** if your assistant supports it. You approve access in the
+browser without copying a key or token.
 
 1. Add `https://api.qivo.io/mcp` as a remote MCP server in the assistant.
-2. Start the connection and sign in to Qivo.
-3. Check the app, organization and requested access. Turn off **Allow changes**
-   for read-only access.
-4. Choose **Connect** to approve or **Cancel** to refuse.
+2. Start the connection and sign in to Qivo as yourself. Check the app,
+   your account and the organization.
+3. Under **Connect as**, keep **Me** (the default) to work under your name,
+   choose one of your [personal agents](#personal-agents), or choose
+   **Create personal agent** and enter an **Agent name**. If two agent
+   names look the same, check the short ID beside each name against
+   **Personal agents** in Settings.
+4. Review the requested access. If the assistant asks to make changes,
+   you can turn off **Allow changes** for read-only access with either identity.
+5. Choose **Connect** to approve. **Cancel** declines the request without
+   creating an agent.
 
 Qivo then returns you to the assistant. When the page says **Returns to an
 app on this device**, as it does for Claude's desktop app and Cursor, the
 browser opens that app and the page says you can close the tab. If the app
 did not open, start the connection again from the app.
 
-The connection request lasts 10 minutes from when the assistant opens it, and
-another 10 minutes once you have signed in. When it has run out, Qivo says
-**This connection request is invalid or expired. Reconnect from your app.**
-Start the connection again in the assistant.
+If you need to sign in, you have up to 10 minutes. Once signed in,
+you have up to 10 minutes to approve the connection. Reloading the
+approval page doesn't give you more time. If the request expires,
+Qivo says **This connection request is invalid or expired. Reconnect
+from your app.** Start a new connection in the assistant.
 
 If Microsoft sign-in asks for admin approval, send your Microsoft
 administrator the [Microsoft sign-in and administrator approval guide](./microsoft-sign-in-and-administrator-approval.md).
 After approval, restart the assistant's connection flow. Microsoft approval
 and the assistant's Qivo access approval are separate steps.
 
-The default request includes reading and changes. Every connection renews
-automatically, however long you leave it unused, until it is deleted or
-revoked. Approve only a connection you started in the intended assistant;
-the client supplies its displayed app name, and Qivo shows at most its first
-80 characters.
+The default request includes reading and changes. Connections renew
+automatically, even if you leave them unused. Approve only a connection
+you started in the intended assistant. The client supplies its displayed
+app name, and Qivo shows at most its first 80 characters.
 
-Manage connections in **Settings → Your preferences → MCP access → Connected
-apps**. A connection appears there once the assistant has finished
+In **Settings → Your preferences → MCP access → Connected apps**, check
+who each app acts as. For example, you might see **Connected as Nora Berg
+(you)** or **Connected as Atlas (personal agent)**. The connection keeps
+that identity when it renews. To switch, connect again. Creating an agent
+doesn't change your existing connections or personal tokens.
+If you renamed the agent while the approval page was open, reload
+the page and check the new name before connecting. Renaming an agent
+after approval keeps the connection with that agent.
+If you lose your membership or the organization is being deleted,
+the old link stops working. Start a new connection from the app
+and check which organization Qivo offers.
+If you see **Personal agent retired**, **Personal agent unavailable** or
+**account inactive**, the app has lost access through that connection.
+An active Viewer sees **Personal agent unavailable** because Viewers
+can’t use personal agents.
+
+A connection appears there once the assistant has finished
 connecting after you chose **Connect**. If the assistant never finishes, the
 connection does not appear and gives no access, and a daily cleanup deletes
 the unfinished request. The list shows your newest connections first, 25 at
-a time, and **Load more** shows more. Once you have more than 25, a search
-finds a connection by its app, organization or account name. **Delete** asks
-for confirmation, stops further access and renewal, and removes that
-connection.
-Reconnecting requires new approval.
+a time, and **Load more** shows more. Once you have more than 25, you can
+search by app, organization, account or personal agent name. **Delete**
+asks for confirmation, stops further access and renewal, and removes just
+that connection. Your agent and its other connections keep working.
+
 OAuth clients need authorization code with PKCE and dynamic client
 registration. Client ID Metadata Documents and device-code flows are not
 supported.
 
-For manual setup, use **Personal access tokens** on the same page. Your client
-must accept a custom Authorization header. **New token** asks for a name,
+For manual setup as yourself, use **Personal access tokens** on the same
+page. Your client must accept a custom Authorization header. **New token** asks for a name,
 whether to **Allow changes** (on by default) and when the token expires:
 **Never**, or **On** a date that is the last day it works. You cannot change
 access or expiry after you create the token; create another one instead. Copy
@@ -285,15 +325,15 @@ The list shows each token's access, expiry and last use, newest first, 25 at
 a time, and **Load more** shows more. Once you have more than 25 tokens, a
 search finds a token by its name or by the start of the token the list
 shows. After 2,000 tokens the list asks you to search. Each list is read
-when you open the page, and again after a change you make in that list:
-creating, revoking or deleting a token, or deleting a connection. A token's
+when you open the page and again after you change that list. Renaming
+or retiring a personal agent here also updates **Connected apps**. A token's
 or connection's last use shows as of the list's last read. An expired token is
 refused like a revoked one and stays in the list until you delete it. Revoke a
 token when you no longer need it. Every personal token also works with the
 REST API. Tokens created before Qivo recorded access never expire and can
 only read, so the list shows them as **Read only**. If such a client needs to
-make changes, create a new token with **Allow changes**. To act under an
-agent's name, use that agent's key.
+make changes, create a new token with **Allow changes**. A personal token
+always acts as you. For manual setup as an agent, use that agent's key.
 
 MCP tools say who the connection acts as and whether it can make changes;
 list teams, projects, users, project users and tasks; read and change tasks
@@ -312,8 +352,8 @@ someone changed one of those fields since
 `archived: true` to list archived projects. Name an archived project to list
 its tasks, and restore it before creating new ones.
 
-A personal connection acts with your permissions, restricted further by its
-approved OAuth access. A connection approved without **Allow changes** can
+An OAuth connection uses the chosen person's or agent's current permissions,
+limited to the access you approved. A connection without **Allow changes** can
 still read and manage its own task event subscriptions, but every change is
 refused. It belongs to **one organization**. Settings uses your
 home account, or your first guest account if you have no home organization.
@@ -322,11 +362,11 @@ home account changes. A home-organization connection cannot reach projects
 shared with you by another organization. Use the browser for that work, or ask
 the other organization's admin for an agent with access.
 
-With OAuth or a personal token, task changes appear under your name with
-**via MCP** attribution and comments use your name. With an agent key, both
-name the agent. Tokens and keys can be revoked individually. OAuth access tokens expire after an hour,
-and the connection renews them automatically. Deactivating the account stops
-all its credentials.
+Task changes show **via MCP**. With **Me** or a personal token, changes
+and comments use your name. With a personal agent or an organization agent,
+they name the agent. Tokens and keys can be revoked individually. OAuth
+access tokens expire after an hour, and the connection renews them
+automatically. Deactivating the account stops all its credentials.
 
 Organization admins can see every member's personal tokens, connected apps
 and personal agent keys with their calls, and revoke any of them on
