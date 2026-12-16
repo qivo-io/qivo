@@ -52,7 +52,7 @@ function OptionSwitch({
       checked={checked}
       aria-disabled={disabled || undefined}
       onClick={disabled ? undefined : () => onChange(!checked)}
-      className={cn(row, 'aria-disabled:cursor-default aria-disabled:opacity-55')}
+      className={cn(row, 'aria-disabled:opacity-55')}
     >
       <span aria-hidden className="pointer-events-none grid size-4 place-items-center text-text-2">
         {icon}

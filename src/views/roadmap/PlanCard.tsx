@@ -79,6 +79,7 @@ export function PlanCard({
   const done = P.isDone(issue)
   const canFit = !!owner && cap !== null && remaining > 0 && !done
   const autoFit = session.autoFit && canFit
+  const autoFitLabel = useId()
   const autoFitHint = useId()
   const first = owner?.state === 'ok' ? owner.name.split(' ')[0] : ''
   // As the task's hours spread (spreadWindow), weeks before the measurement
@@ -157,13 +158,15 @@ export function PlanCard({
           checked={autoFit}
           disabled={!canFit}
           onClick={onToggleAutoFit}
-          aria-label="Auto-fit"
+          aria-labelledby={autoFitLabel}
           aria-describedby={autoFitHint}
           title={autoFit ? 'Auto-fit is on' : 'Auto-fit is off'}
-          className="-mx-2 h-auto min-h-14 border-0 px-2 text-left whitespace-normal disabled:cursor-default disabled:text-text-3 disabled:opacity-100 disabled:hover:bg-transparent"
+          className="-mx-2 h-auto! min-h-16 border-0 px-2 py-1 text-left whitespace-normal disabled:text-text-3 disabled:opacity-100 disabled:hover:bg-transparent"
         >
           <span className="min-w-0 flex-1 wrap-anywhere">
-            <span className="block">Auto-fit end to workload</span>
+            <span id={autoFitLabel} className="block">
+              Auto-fit end to workload
+            </span>
             <span id={autoFitHint} className="block text-xs font-normal text-text-3">
               {done
                 ? DONE_NO_FIT

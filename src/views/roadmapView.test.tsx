@@ -2068,8 +2068,7 @@ describe('Plan on roadmap from the answer', { timeout: BOARD_TEST_TIMEOUT }, () 
     const { start: _start, end: _end, ...unscheduled } = planOne(board)
     await renderRoadmap(board, { focusPlan: unscheduled })
     await flush()
-    const autoFit = () =>
-      planCard()?.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Auto-fit"]')
+    const autoFit = () => planCard()?.querySelector<HTMLButtonElement>('[role="switch"]')
     const clickText = (text: string) =>
       act(async () => {
         const target = [...(planCard()?.querySelectorAll<HTMLElement>('*') ?? [])].find(
