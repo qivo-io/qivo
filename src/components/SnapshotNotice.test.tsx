@@ -325,6 +325,39 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(window.showToast).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['hiding the notice', 'waiting a second'])(
+    'explains a refused edit once on the first tap and again after %s',
+    async (retry) => {
+      const { show, socket, advance, input } = await connectedPage()
+      await show('hidden')
+      await socket(false)
+      await advance(5_000)
+      await show('visible')
+      await advance(4_000)
+      expect(shown()).toBeNull()
+      await input('pointerdown')
+      await advance(100)
+      await input('click')
+      expect(store.P.refusePausedEdit()).toBe(true)
+      expect(shown()?.textContent).toContain('Editing is paused until the connection is back.')
+      expect(window.showToast).not.toHaveBeenCalled()
+
+      if (retry === 'hiding the notice') {
+        await act(async () => button('Hide notice')?.click())
+        expect(shown()).toBeNull()
+      } else {
+        await advance(1_000)
+        expect(shown()?.dataset.snapshotNotice).toBe('offline')
+      }
+      await input('click')
+      expect(store.P.refusePausedEdit()).toBe(true)
+      expect(window.showToast).toHaveBeenCalledExactlyOnceWith(
+        'You’re offline. Editing is paused until the connection is back.',
+        'error',
+      )
+    },
+  )
+
   it('keeps a quick reconnect quiet but still refuses edits and protects a pending save', async () => {
     const { show, socket, advance, input } = await connectedPage()
     let saved = () => {}

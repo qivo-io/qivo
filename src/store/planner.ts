@@ -6293,12 +6293,14 @@ function pausedText(name?: string) {
 /* One action can reach several mutators. The pause toast shows once for it. */
 const PAUSED_TOAST_GAP_MS = 1000
 let pausedToastAt = Number.NEGATIVE_INFINITY
+let offlineNoticeAt = Number.NEGATIVE_INFINITY
 
 /** Toasts the pause, or `text` in its place, at most once per
     PAUSED_TOAST_GAP_MS. */
 function toastPaused(text = pausedText()) {
   const now = Date.now()
   if (now - pausedToastAt < PAUSED_TOAST_GAP_MS) return
+  if (text === OFFLINE_TEXT && now - offlineNoticeAt < PAUSED_TOAST_GAP_MS) return
   pausedToastAt = now
   toast(text)
 }
@@ -12757,6 +12759,13 @@ export const PLANNER = {
       the `health` channel. */
   savePause,
   savePauseNotice: syncStatus.notice,
+  offlineNoticeShown() {
+    syncStatus.offlineShown()
+    offlineNoticeAt = Date.now()
+    return () => {
+      offlineNoticeAt = Number.NEGATIVE_INFINITY
+    }
+  },
   /** Whether edits pause: the snapshot is stale or Qivo cannot save. */
   editsPaused: () => snapshotTrouble !== null || savePause() !== null,
   /** The pause's sentence while Qivo cannot save, else null, for a panel that
