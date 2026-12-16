@@ -50,8 +50,8 @@ export const DROPPED_TEXT =
 
 /** The refusal of every change while Qivo cannot save, or null. */
 function pauseRefusal(): Error | null {
-  const pause = syncStatus.pause()
-  return pause ? new Error(pauseSentence(pause.kind)) : null
+  const pause = syncStatus.notice()
+  return pause ? new Error(pauseSentence(pause.kind, pause.deferred)) : null
 }
 
 /** Resolves once the socket is connected again within OFFLINE_DELAY_MS, the

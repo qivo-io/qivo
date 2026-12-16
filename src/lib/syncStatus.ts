@@ -73,7 +73,6 @@ export function createSyncStatus(now = () => Date.now()) {
   let openDown: OfflineWindow | null = null
 
   const countWaiting = () => [...writes.values()].filter((write) => write.counted).length
-  const pause = (): SavePause | null => (kind ? { kind, waiting } : null)
 
   /** Sends a probe after an event that leaves the screen or the socket in
       doubt. Only the answer to the newest probe counts. */
@@ -111,7 +110,7 @@ export function createSyncStatus(now = () => Date.now()) {
       else wake = oldest + SLOW_SAVE_MS
     } else if (fresh) kind = null
     const wasShown = offlineShown
-    offlineShown = kind === 'offline' && (wasShown || (visible && at >= showOfflineAfter))
+    offlineShown = kind === 'offline' && visible && at >= showOfflineAfter
     if (kind === 'offline' && visible && !offlineShown)
       wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
     if (timer) clearTimeout(timer)
@@ -127,8 +126,8 @@ export function createSyncStatus(now = () => Date.now()) {
   }
 
   return {
-    pause,
-    notice: () => (kind === 'offline' && !offlineShown ? null : pause()),
+    pause: (): SavePause | null => (kind ? { kind, waiting } : null),
+    notice: () => (kind ? { kind, waiting, deferred: kind === 'offline' && !offlineShown } : null),
     setVisible(next: boolean) {
       if (next === visible) return
       visible = next

@@ -6178,8 +6178,6 @@ export const NO_ACCESS_TEXT = 'You no longer have access to this workspace.'
 export const ORG_DELETING_TEXT = 'This organization is being deleted.'
 /** The sentence a paused edit shows after the sign-in ended. */
 export const SIGNED_OUT_TEXT = 'You’re signed out. Reload Qivo to sign in again.'
-/** The sentence a paused edit shows while the connection is down, the
-    pause notice's own words (lib/noticeText.ts). */
 export const OFFLINE_TEXT = pauseSentence('offline')
 /** The sentence a paused edit shows while a write takes too long. */
 export const SLOW_TEXT = pauseSentence('slow')
@@ -6266,6 +6264,11 @@ const isUnpausedWrite = (name: string, trouble: SnapshotTrouble) =>
 /** Why Qivo cannot save now, or null (lib/syncStatus). */
 const savePause = (): SavePause | null => syncStatus.pause()
 
+function cannotSaveText() {
+  const pause = syncStatus.notice()
+  return pause ? pauseSentence(pause.kind, pause.deferred) : null
+}
+
 /** Whether send() refuses `name` now: every write while Qivo cannot save,
     and during snapshot trouble every write that does not go on. */
 const isPausedWrite = (name: string) =>
@@ -6278,8 +6281,8 @@ function pausedText(name?: string) {
     snapshotTrouble && (name === undefined || !isUnpausedWrite(name, snapshotTrouble))
       ? snapshotTrouble
       : null
-  const pause = savePause()
-  if (!trouble && pause) return pause.kind === 'slow' ? SLOW_TEXT : OFFLINE_TEXT
+  const refusal = cannotSaveText()
+  if (!trouble && refusal) return refusal
   return trouble?.kind === 'no_access'
     ? (trouble.reason ?? NO_ACCESS_TEXT)
     : trouble?.kind === 'signed_out'
@@ -12758,10 +12761,7 @@ export const PLANNER = {
   editsPaused: () => snapshotTrouble !== null || savePause() !== null,
   /** The pause's sentence while Qivo cannot save, else null, for a panel that
       calls Convex directly and so does not pause during snapshot trouble. */
-  cannotSaveText: (): string | null => {
-    const pause = savePause()
-    return pause ? (pause.kind === 'slow' ? SLOW_TEXT : OFFLINE_TEXT) : null
-  },
+  cannotSaveText,
   /** Whether a change waits for the server's answer. */
   hasUnconfirmed: () => syncStatus.unconfirmed() > 0,
   /** Whether closing the page now would lose work, for the close warning

@@ -74,6 +74,7 @@ export function SnapshotNotice() {
       {other && (
         <NoticeCard
           kind={pause ? pause.kind : 'unconfirmed'}
+          deferred={pause?.deferred}
           title={other.title}
           line={other.line}
           about={pause ? `pause:${pause.kind}` : undefined}

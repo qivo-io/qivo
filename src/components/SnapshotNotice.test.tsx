@@ -274,7 +274,10 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(store.P.editsPaused()).toBe(true)
     expect(shown()).toBeNull()
     expect(await store.P.addTeam('Surveyors')).toBe(false)
-    expect(window.showToast).toHaveBeenCalledWith(store.OFFLINE_TEXT, 'error')
+    expect(window.showToast).toHaveBeenCalledWith(
+      'Qivo is reconnecting. Try again in a moment.',
+      'error',
+    )
     await socket(true)
     expect(store.P.editsPaused()).toBe(true)
     await act(async () => saved())
@@ -301,12 +304,48 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(shown()).toBeNull()
     await advance(1)
     expect(shown()?.dataset.snapshotNotice).toBe('offline')
-    await show('hidden')
-    await show('visible')
-    expect(shown()?.dataset.snapshotNotice).toBe('offline')
     await socket(true)
     expect(shown()).toBeNull()
     expect(window.showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success')
+  })
+
+  it.each(['offline', 'failed'] as const)(
+    'keeps a quick return quiet when the previous notice was %s',
+    async (previous) => {
+      const { show, socket, advance } = await connectedPage()
+      if (previous === 'failed') await failWith(new Error('Server Error'))
+      await socket(false)
+      await advance(2_000)
+      expect(shown()?.dataset.snapshotNotice).toBe(previous)
+      await show('hidden')
+      await show('visible')
+      if (previous === 'failed') await act(async () => deliverLater(plannerFixture()))
+      await advance(1_000)
+      expect(store.P.editsPaused()).toBe(true)
+      expect(shown()).toBeNull()
+      await socket(true)
+      expect(store.P.editsPaused()).toBe(false)
+      expect(window.showToast).not.toHaveBeenCalledWith(
+        expect.stringContaining('Back online'),
+        'success',
+      )
+    },
+  )
+
+  it('keeps a dismissed warning hidden across a return until the next outage', async () => {
+    const { show, socket, advance } = await connectedPage()
+    await socket(false)
+    await advance(2_000)
+    await act(async () => button('Hide notice')?.click())
+    await show('hidden')
+    await show('visible')
+    await advance(3_000)
+    expect(shown()).toBeNull()
+    expect(store.P.editsPaused()).toBe(true)
+    await socket(true)
+    await socket(false)
+    await advance(2_000)
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
   })
 
   it.each(['hidden', 'visible'] as const)(
