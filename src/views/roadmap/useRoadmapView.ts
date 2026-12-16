@@ -63,7 +63,13 @@ import {
 import { type ScopeGroup, scopeGroups } from '../../store/scopeGroups'
 import { before, shownText, useStall } from '../board/useBoardView'
 import { useViewsNews } from '../useViewsNews'
-import { keepsRoadmap, type RoadmapPlan, textChanged, useRoadmapRequest } from './roadmapArgs'
+import {
+  keepsRoadmap,
+  type RoadmapPlan,
+  roadmapRequest,
+  textChanged,
+  useRoadmapRequest,
+} from './roadmapArgs'
 
 /** Where the Roadmap stands, as its root's data-roadmap-state names it. */
 export type RoadmapState =
@@ -141,9 +147,7 @@ export type RoadmapView = {
   /** a project selection's sub-projects as the answer on screen names
       them, also a refusal's; null in My view and before an answer */
   selection: readonly string[] | null
-  /** whether the tasks are the current answer's for the arguments on
-      screen, so an empty or no-match note may show */
-  current: boolean
+  canShowEmpty: boolean
   /** the answer when it is a state the Roadmap shows a note for */
   answer: RoadmapAnswer | null
   /** A heading's Remaining over the sub-projects `subIds`. */
@@ -361,7 +365,7 @@ export function useRoadmapView(
     held: null,
     groups,
     selection: selectionList,
-    current: false,
+    canShowEmpty: false,
     answer: null,
     remaining: () => null,
     family,
@@ -379,15 +383,18 @@ export function useRoadmapView(
     a.held_sub_projects ? new Set(a.held_sub_projects) : null
   if (want.kind === 'search_limit') return note('search_limit')
   if (current?.error !== undefined) return note('error')
-  if (answer === null && shownAnswer && joined)
+  if (answer === null && shownAnswer && joined) {
+    const toggled = carried && roadmapRequest(info, filters, { w0, w1 }, planned, !includeBacklog)
     return {
       ...base,
       state: 'refreshing',
       busy: true,
+      canShowEmpty: mine || (toggled?.kind === 'ask' && toggled.key === lastKey),
       tasks: joined.tasks,
       held: heldOf(shownAnswer),
       remaining,
     }
+  }
   if (answer === null) return note('loading', { busy: true })
   if (answer.state !== 'ok') return note(answer.state, { answer })
   const missing = (joined?.missing ?? 0) > 0
@@ -396,7 +403,7 @@ export function useRoadmapView(
     ...base,
     state: 'ok',
     busy: false,
-    current: true,
+    canShowEmpty: true,
     tasks: joined?.tasks ?? [],
     held: heldOf(answer),
     remaining,

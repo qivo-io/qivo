@@ -97,7 +97,7 @@ function OptionsMenu({
       ?.querySelector<HTMLButtonElement>(
         choosing ? '[aria-pressed="true"]' : '[data-filter-prio-menu]',
       )
-      ?.focus({ preventScroll: true })
+      ?.focus()
   }, [choosing])
 
   return (

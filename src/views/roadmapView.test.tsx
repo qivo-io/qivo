@@ -1164,6 +1164,59 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
 })
 
 describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
+  it('keeps the no-match panel until matching Backlog tasks arrive', async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push({ ...taskRow(snap, 'later', 'backlog', 1), priority: 'high' })
+    })
+    const filters = { ...ROW, priority: 'high' as const }
+    await renderRoadmap(board, { filters })
+    const panel = () => document.querySelector('[data-no-match]')
+    expect(panel()?.textContent).toContain('Nothing matches your filters')
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await renderRoadmap(board, { filters, hideBacklog: false })
+    expect(busy()).toBe(true)
+    expect(panel()?.textContent).toContain('Nothing matches your filters')
+    await renderRoadmap(board, { filters })
+    expect(panel()?.textContent).toContain('Nothing matches your filters')
+    await renderRoadmap(board, { filters, hideBacklog: false })
+    await board.answer()
+    expect(panel()).toBeNull()
+    expect(rows()).toEqual(['QN-1'])
+  })
+
+  it('keeps the hidden Done note while refreshing Backlog', async () => {
+    const board = await loadBoard(network, (snap) => {
+      snap.issues.push({
+        ...taskRow(snap, 'finished', 'done', 1),
+        start_week: week(0),
+        end_week: week(1),
+      })
+    })
+    await renderRoadmap(board, { hideBacklog: false })
+    expect(title()).toBe('Done tasks are hidden')
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await renderRoadmap(board)
+    expect(busy()).toBe(true)
+    expect(title()).toBe('Done tasks are hidden')
+    await board.answer()
+    expect(title()).toBe('Done tasks are hidden')
+  })
+
+  it('keeps the no-project message in My view while refreshing Backlog', async () => {
+    const board = await loadBoard(network, () => {}, { scope: 'mine' })
+    board.snapshot.projects = []
+    await board.deliver()
+    await renderRoadmap(board)
+    expect(title()).toBe('Nothing to schedule yet')
+    board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
+    await renderRoadmap(board, { hideBacklog: false })
+    expect(busy()).toBe(true)
+    expect(title()).toBe('Nothing to schedule yet')
+    expect(document.querySelector('[data-roadmap-panel]')).toBeNull()
+    await board.answer()
+    expect(title()).toBe('Nothing to schedule yet')
+  })
+
   it('keeps other rows visible while showing or hiding Backlog, respecting Show Done', async () => {
     const board = await loadBoard(
       network,

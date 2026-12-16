@@ -65,10 +65,13 @@ one of the sub-projects it offers or narrow your filters. On desktop, use
 selected, its name replaces **Priority**. Once the selection fits, the
 **Task schedule** opens with your filters in place. A shorter window rarely helps, as
 unfinished tasks show whatever their dates and only Done tasks follow the
-window ([Limits](./limits.md)). The timeline stays visible when you move the
-window, narrow the text filter or turn **Show Backlog** on or off. Backlog
-tasks disappear as soon as you hide them and appear when they finish
-loading. Changing other filters shows **Loading tasks…** until the tasks arrive.
+window ([Limits](./limits.md)).
+
+The timeline stays visible when you move the window, narrow the text filter
+or switch **Show Done** or **Show Backlog** on or off. Backlog tasks disappear
+as soon as you hide them and appear when they finish loading. Broadening the
+text filter or changing another filter shows **Loading tasks…** until the
+tasks arrive.
 
 ## A window you control
 
