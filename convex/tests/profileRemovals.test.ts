@@ -514,7 +514,7 @@ describe('background steps', () => {
       })
 
     const once = await build()
-    await once.t.finishAllScheduledFunctions(vi.runAllTimers)
+    await once.t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0))
     expect(await jobOf(once.t, once.doomed.id)).toBeNull()
 
     const twice = await build()
