@@ -20,7 +20,7 @@ export const SET_FORMAT = 'qivo-load-set/1'
 const encoder = new TextEncoder()
 
 /** The UTF-8 bytes of string `text`. */
-export const bytesOf = (text) => encoder.encode(text).length
+const bytesOf = (text) => encoder.encode(text).length
 
 /** The protocol's integer versions and ids, which Convex's JSON encodes as
     plain numbers or, for request ids, as numbers too. */
@@ -263,7 +263,7 @@ export async function allCurrent(clients, { from, timeoutMs, connects = () => 0 
 
 /** JSON text of `value` with object keys sorted, so two equal values give
     equal text whatever order their keys came in. */
-export function canonical(value) {
+function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
   if (value !== null && typeof value === 'object')
     return `{${Object.keys(value)
@@ -274,7 +274,7 @@ export function canonical(value) {
 }
 
 /** `queries` sorted by function, then by arguments. */
-export function sortQueries(queries) {
+function sortQueries(queries) {
   const key = (query) => `${query.udfPath}\u0000${canonical(query.args)}`
   return [...queries].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
 }
@@ -330,7 +330,7 @@ export function checkSet(value) {
 /** The organization arguments `args` name: the first `org_id` string at
     any depth, a query's own before its scope's (tasks:board and the
     Overview's reads carry it in `scope`), or null for none. */
-export function orgArgOf(args) {
+function orgArgOf(args) {
   const queue = [args]
   while (queue.length > 0) {
     const value = queue.shift()
@@ -411,11 +411,11 @@ export const withoutLeaderReads = (queries) =>
     shows, by function: the Inbox feed's floor, ten minutes before the
     leader's last beat (src/lib/notificationFeed.ts). A comparison checks
     only that such an argument is there. */
-export const CLOCK_ARGS = { 'inbox:feed': ['after'] }
+const CLOCK_ARGS = { 'inbox:feed': ['after'] }
 
 /** `args` of function `udfPath` with its clock-derived arguments replaced
     by a mark, so two sets compare equal whatever time each was made. */
-export function maskClock(udfPath, args) {
+function maskClock(udfPath, args) {
   const fields = CLOCK_ARGS[udfPath]
   if (!fields) return args
   return Object.fromEntries(
@@ -489,7 +489,7 @@ export function compareSets(recorded, replayed) {
 /** The bucket of subscriptionsByOrganization for a query that names no
     organization and no id of one, such as the root part or the Inbox
     summary, which read across the login's seats. */
-export const NO_ORG = 'no_org_argument'
+const NO_ORG = 'no_org_argument'
 
 /** The organizations recorded sets `sets` read, each with the functions
     its queries name and how many queries each holds, as one login's

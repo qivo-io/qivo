@@ -42,12 +42,7 @@ describe('the limits registry for Node scripts', () => {
     )
     const found = scripts.filter((file) => importsTs.test(readFileSync(file, 'utf8')))
     // each loads after limits.mjs checked the Node, for the scripts that
-    // need the app's code, the Inbox badge's rule for the staging check and
-    // the live parts
-    expect([...found].sort()).toEqual([
-      'scripts/inboxBadge.mjs',
-      'scripts/limits.mjs',
-      'scripts/liveParts.mjs',
-    ])
+    // need the app's code and the Inbox badge's rule for the staging check
+    expect([...found].sort()).toEqual(['scripts/inboxBadge.mjs', 'scripts/limits.mjs'])
   })
 })

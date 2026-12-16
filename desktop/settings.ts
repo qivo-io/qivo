@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export type DesktopSettings = {
+type DesktopSettings = {
   startAtLogin: boolean
   closeToTray: boolean
   minimizeToTray: boolean
   showNotifications: boolean
 }
 
-export type DesktopSettingsSnapshot = DesktopSettings & { startAtLoginError?: string }
+type DesktopSettingsSnapshot = DesktopSettings & { startAtLoginError?: string }
 
 const startupWarning = 'Qivo couldn’t apply logon startup. Change this setting or try again.'
 export const unsupportedStartupPathMessage =

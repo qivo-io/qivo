@@ -10,10 +10,6 @@ export const CHANGE_KINDS = ['rename', 'move', 'status', 'comment']
     (convex/lib/limits.ts LIMITS.commentRate, which the test compares). */
 export const COMMENT_RATE_MAX = 60
 
-/** The comments a run of the changes phase posts in a minute at one
-    change a second. */
-export const COMMENTS_PER_MINUTE = 60 / CHANGE_KINDS.length
-
 /** The most comments one of `targets` tasks, taking the comments in turn,
     gets in any 60 seconds, its ends included: one every
     `CHANGE_KINDS.length * targets` seconds. */

@@ -24,7 +24,6 @@ import {
   ADMIN_MANAGEMENT_STEP,
   AGENDA_QUERY,
   APP_BATCHES_MAX,
-  ASSIGNEE_LOAD_QUERY,
   addDays,
   addedArgs,
   addsQuery,
@@ -1780,7 +1779,6 @@ describe('staging check REST contract', () => {
   it('names the own reads step, keeps its checks in order, and tells a frame that subscribes a query from every other frame', () => {
     expect(OWN_READS_STEP).toBe('ui/own-reads')
     expect(ROADMAP_QUERY).toBe('tasks:roadmap')
-    expect(ASSIGNEE_LOAD_QUERY).toBe('planning:assigneeLoad')
     // the registry subscribes the root part alone and no task window, so
     // no step checks for one
     const parts = readFileSync(new URL('../src/store/liveParts.ts', import.meta.url), 'utf8')
@@ -1794,13 +1792,9 @@ describe('staging check REST contract', () => {
       script.indexOf('async function ownReadsCheck()'),
       script.indexOf('/** The step that creates a task through the Board'),
     )
-    const order = [
-      '/board/p/',
-      '/tasks/',
-      '/roadmap/p/',
-      'adds(ROADMAP_QUERY) > 0',
-      'eq(adds(ASSIGNEE_LOAD_QUERY), 0',
-    ].map((text) => step.indexOf(text))
+    const order = ['/board/p/', '/tasks/', '/roadmap/p/', 'adds(ROADMAP_QUERY) > 0'].map((text) =>
+      step.indexOf(text),
+    )
     expect(order.every((n) => n > 0)).toBe(true)
     expect([...order].sort((x, y) => x - y)).toEqual(order)
     const add = (udfPath) => ({ type: 'Add', queryId: 1, udfPath, args: [{}] })

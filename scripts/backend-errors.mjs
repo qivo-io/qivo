@@ -14,7 +14,7 @@ const RANDOM_RUN = /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{24,}(?![A-Za-z0-9_-])/g
  * Returns a function that removes secrets from a text: each of `values`,
  * and anything shaped like a secret a run of the check makes.
  */
-export function redactor(values) {
+function redactor(values) {
   const known = values
     .map((value) => value.trim())
     .filter((value) => value.length >= 8)

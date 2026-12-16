@@ -12,7 +12,6 @@ import { busyLoops } from './load/busy.mjs'
 import {
   CHANGE_KINDS,
   COMMENT_RATE_MAX,
-  COMMENTS_PER_MINUTE,
   changeWrites,
   commentTargets,
   mostInAMinute,
@@ -987,7 +986,6 @@ describe('the changes plan', () => {
   it("follows the app's comment rule and posts a comment every fourth change", () => {
     expect(COMMENT_RATE_MAX).toBe(LIMITS.commentRate.max)
     expect(CHANGE_KINDS).toEqual(['rename', 'move', 'status', 'comment'])
-    expect(COMMENTS_PER_MINUTE).toBe(15)
   })
 
   it('picks enough tasks that two runs back to back stay under the rule on every task', () => {

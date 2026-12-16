@@ -24,7 +24,7 @@ export const LEAST_SIZE = 14
     it, each take that project to the design size's 800 open tasks and no
     further, since each is deleted before the next. One task more would
     take it past. */
-export const MOST_SIZE = 958
+const MOST_SIZE = 958
 
 /** The default --sizes, the visible tasks of each case: an everyday
     project and the largest the design size allows. */

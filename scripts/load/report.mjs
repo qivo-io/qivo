@@ -222,7 +222,7 @@ export function mostAtOnce(intervals) {
     half of the 1 s Convex gives a query's or a mutation's own code. It is
     this report's signal for pacing under a combined load and no limit. The
     design specification's section 9.1 has the rule for timing one read. */
-export const JS_LINE_MS = 500
+const JS_LINE_MS = 500
 
 /** The functions of `stats` (functionStats') whose slowest JavaScript time
     reached `line`, each with that time. */
@@ -260,7 +260,7 @@ export function cpuShare(a, b) {
 
 /** The hypervisor's share of the CPU, in percent, from which a phase is
     marked noisy and is no timing. */
-export const NOISY_STEAL_PCT = 10
+const NOISY_STEAL_PCT = 10
 
 /** Whether a phase whose steal is `steal` (cpuShare's) is noisy: true at
     NOISY_STEAL_PCT or more, false below it, and null, unknown, where the
@@ -485,7 +485,7 @@ export function mergeCalls(maps) {
 
 /** The queries hosted Convex's Professional plan runs at once, which the
     pacing trigger's model holds the replay's load against. */
-export const HOSTED_QUERY_SLOTS = 256
+const HOSTED_QUERY_SLOTS = 256
 
 /**
  * The modelled hosted load of each phase of `phases`, a model and not a

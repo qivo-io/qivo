@@ -66,8 +66,6 @@ export const CSS = `
   --text-3: #526481;
   --accent: #2e54e8;
   --success: #267544;
-  --warn: #8c621c;
-  --danger: #b23540;
   --sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   /* The header's height, and where content starts below the sticky header. */
@@ -114,8 +112,6 @@ a:hover { text-decoration: underline; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { background: #2446cb; }
 .btn.lg { padding: 14px 24px; font-size: 16px; }
-/* A disabled button treatment for unavailable marketing actions. */
-.btn.disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
 .skip { position: fixed; top: -80px; left: 20px; z-index: 100; background: white; padding: 12px; }
 .skip:focus { top: 10px; }
 /* The header stays at the top of windows tall enough to spare the room (WCAG
@@ -190,7 +186,7 @@ footer.site a { color: var(--text-1); }
   .docnav { top: var(--below-header); max-height: calc(100vh - var(--below-header) - 16px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; padding: 4px; margin: -4px; scroll-padding-block: 6px; }
 }
 .docnav .lbl { color: var(--text-3); font-size: 13px; letter-spacing: .07em; font-weight: 600; margin: 0 0 10px; }
-.docnav ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+.docnav ol { list-style: none; margin: 0; padding: 0; }
 .docnav li { margin: 0 0 1px; }
 .docnav a { display: block; padding: 5px 10px; border-radius: 7px; color: var(--text-2); line-height: 1.4; }
 .docnav a:hover { background: var(--hover); color: var(--text-1); text-decoration: none; }
@@ -242,7 +238,7 @@ table.meter td { color: var(--text-2); }
 }
 
 /* Airspace homepage, adapted from the selected website mockup. */
-.airspace { --ink: var(--text-1); --muted: var(--text-2); --line: var(--border); --radius: 14px; }
+.airspace { --muted: var(--text-2); --line: var(--border); --radius: 14px; }
 .airspace h1, .airspace h2, .airspace h3, .airspace p, .airspace figure { margin: 0; }
 .airspace h1, .airspace h2 { text-wrap: balance; }
 .airspace h1 { font-size: clamp(48px, 6.7vw, 100px); line-height: 1.03; letter-spacing: -.055em; font-weight: 600; }
@@ -271,12 +267,6 @@ button { font: inherit; cursor: pointer; }
 }
 .button:hover {
   filter: brightness(0.94);
-}
-.textlink {
-  font-size: 15px;
-  font-weight: 500;
-  border-bottom: 1px solid currentColor;
-  padding-bottom: 3px;
 }
 .intro {
   max-width: 510px;
@@ -309,9 +299,6 @@ button { font: inherit; cursor: pointer; }
 .media-board {
   aspect-ratio: 1.66;
 }
-.media-board-light {
-  aspect-ratio: 1.66;
-}
 .media-roadmap {
   aspect-ratio: 1.72;
 }
@@ -336,9 +323,6 @@ button { font: inherit; cursor: pointer; }
 }
 .media-task img {
   height: auto;
-}
-.media-plain img {
-  object-fit: cover;
 }
 .media .enlarge {
   position: absolute;
@@ -524,17 +508,13 @@ button { font: inherit; cursor: pointer; }
 .airspace .closing {
   background: #e7efff;
 }
-.airspace .site-footer {
-  border-top: 0;
-}
-
 
 .airspace .closing h2 { margin-inline: auto; }
 .airspace .closing p { margin: 20px auto 25px; }
 .airspace + footer.site { margin-top: 0; border-top: 0; }
 .media .enlarge { min-height: 44px; text-decoration: none; }
-.button:hover, .textlink:hover { text-decoration: none; }
-.button:focus-visible, .textlink:focus-visible, .enlarge:focus-visible { outline-offset: 5px; }
+.button:hover { text-decoration: none; }
+.button:focus-visible, .enlarge:focus-visible { outline-offset: 5px; }
 .lightbox { overscroll-behavior: contain; }
 .lightbox-head button { min-height: 44px; }
 .lightbox-note { margin: 0; }
@@ -592,7 +572,7 @@ const esc = (s) =>
 /* The handwritten homepage repeats this shell so its complete layout remains
    reviewable in index.html. Keep its header and footer in step with these,
    and keep loading /marketing/nav.js there as page() does. */
-export function header(current) {
+function header(current) {
   const at = (href) => (href === current ? ' aria-current="page"' : '')
   return `<header class="top"><div class="wrap">
 <a class="brand" href="/" aria-label="Qivo homepage"><span>Qivo</span></a>
@@ -600,12 +580,12 @@ export function header(current) {
   <a class="features-link" href="/#features">Features</a>
   <a href="/docs/"${at('/docs/')}>Docs</a>
   <a href="/pricing/"${at('/pricing/')}>Pricing</a>
-  <a class="btn signin" href="/app">Sign in</a>
+  <a class="btn" href="/app">Sign in</a>
 </nav>
 </div></header>`
 }
 
-export function footer() {
+function footer() {
   return `<footer class="site"><div class="wrap">
 <a class="brand" href="/" aria-label="Qivo homepage"><span>Qivo</span></a>
 <p>Work orchestration for people and AI agents.</p>
@@ -624,7 +604,7 @@ export function footer() {
 /** One complete page. `path` is the URL it will be served at, and is what the
     canonical, the OG url and the sitemap are all derived from — passing it
     once is what keeps those three from disagreeing. */
-export function page({ path, title, description, body, css = '' }) {
+export function page({ path, title, description, body }) {
   const url = ORIGIN + path
   return `<!DOCTYPE html>
 <html lang="en">
@@ -643,7 +623,7 @@ ${FONT_PRELOADS}
 <meta property="og:title" content="${esc(title)}" />
 <meta property="og:description" content="${esc(description)}" />
 <meta name="twitter:card" content="summary" />
-<style>${CSS}${css ? `\n${css}` : ''}</style>
+<style>${CSS}</style>
 <script type="module" src="/marketing/nav.js"></script>
 </head>
 <body>

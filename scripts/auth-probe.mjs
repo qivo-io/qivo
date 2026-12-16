@@ -32,10 +32,10 @@ import { join } from 'node:path'
 
 /** How many times the probe sends a request that got no answer, whose
  * answer was cut off or that answered a 5xx. */
-export const PROBE_ATTEMPTS = 4
+const PROBE_ATTEMPTS = 4
 /** How long the probe waits for each whole answer, body included, in
  * milliseconds. */
-export const PROBE_TIMEOUT_MS = 15_000
+const PROBE_TIMEOUT_MS = 15_000
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
@@ -92,7 +92,7 @@ const json = (text) => {
  * answer and its whole body as text, which the probe has read, and returns
  * the reason the answer is wrong, or null. `demo` false names the routes
  * the demo does not serve. */
-export const AUTH_PROBES = [
+const AUTH_PROBES = [
   {
     route: 'GET /api/auth/get-session',
     demo: true,

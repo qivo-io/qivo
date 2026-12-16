@@ -42,11 +42,7 @@ export const PHASES = {
 }
 
 /** The browsers the record part drives, by their Playwright names. */
-export const BROWSERS = ['chromium', 'firefox', 'webkit']
-
-/** Whether a value is a loopback HTTP origin with a valid port, the only
-    kind the benchmark talks to, as the local seeds accept it. */
-export { isLoopbackOrigin }
+const BROWSERS = ['chromium', 'firefox', 'webkit']
 
 /** The environments a local benchmark refuses to run in, as the local
     seeds refuse them (scripts/marketing-demo.mjs resolveLocal). */

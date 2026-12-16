@@ -14,7 +14,7 @@ import { join, relative, sep } from 'node:path'
 const EXTENSIONS = ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts', '.jsx']
 
 /** Module paths codegen lists for a Convex directory, such as "lib/review". */
-export function sourceModules(convexDir) {
+function sourceModules(convexDir) {
   const modules = []
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -45,7 +45,7 @@ export function sourceModules(convexDir) {
 /** Module paths the committed api.d.ts names, once as an import and once as
     an entry of the fullApi type map. A module counts as listed only when it
     appears in both. */
-export function generatedModules(apiDts) {
+function generatedModules(apiDts) {
   const imports = [...apiDts.matchAll(/^import type \* as \w+ from "\.\.\/(.+)\.js";$/gm)]
   // only the fullApi block counts; codegen quotes keys that are not plain
   // identifiers ("lib/review")

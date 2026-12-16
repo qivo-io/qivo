@@ -12,8 +12,8 @@ import { grouped, LIMIT_GROUPS, LIMITS } from './limits.mjs'
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
 
-export const START = '<!-- limits:start (written by scripts/limits-docs.mjs) -->'
-export const END = '<!-- limits:end -->'
+const START = '<!-- limits:start (written by scripts/limits-docs.mjs) -->'
+const END = '<!-- limits:end -->'
 
 /** A limit's value as the tables print it: "255 characters" or "1 to 168 hours". */
 function value(limit) {
@@ -34,7 +34,7 @@ const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(
 
 /** The `limits` met on `surface` ('app', 'rest' or 'mcp'; null for any of
  * them), one table per group with a heading of `level` hashes. */
-export function limitTables(surface, level, limits = LIMITS) {
+function limitTables(surface, level, limits = LIMITS) {
   const out = []
   for (const [group, heading] of Object.entries(LIMIT_GROUPS)) {
     const rows = Object.values(limits).filter(
@@ -58,7 +58,7 @@ A character is one UTF-16 code unit, the count a browser's text field uses. Most
 A view never shows a number it could not count whole as if it were complete. Where a view cannot read everything a figure needs in one request, such as a count over a very large project, it shows that figure as unavailable or asks you to narrow the view, and the other figures stay.`
 
 /** The guide page's whole Markdown source. */
-export const guidePage = (limits = LIMITS) => `${GUIDE_INTRO}\n\n${limitTables(null, 2, limits)}\n`
+const guidePage = (limits = LIMITS) => `${GUIDE_INTRO}\n\n${limitTables(null, 2, limits)}\n`
 
 /** `doc` with the text between the markers replaced by the `surface` tables. */
 function withTables(doc, surface, file, limits) {
