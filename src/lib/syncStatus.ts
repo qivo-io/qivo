@@ -63,6 +63,9 @@ export function createSyncStatus(now = () => Date.now()) {
   let waiting = 0
   let visible = true
   let showOfflineAfter = 0
+  let outage = 0
+  let awaitingReconnect = false
+  let visibleWarnings = 0
   let warning: 'quiet' | 'requested' | 'ready' | 'shown' = 'quiet'
   const offlineDeferred = () => warning === 'quiet' || warning === 'requested'
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -113,26 +116,43 @@ export function createSyncStatus(now = () => Date.now()) {
     const ended = before && !kind ? before : null
     const announceRecovery = ended === 'slow' || (ended === 'offline' && warning === 'shown')
     const wasDeferred = offlineDeferred()
-    if (down && downChanged) {
-      warning = 'quiet'
+    const newOutage = down && !awaitingReconnect
+    if (newOutage) {
+      awaitingReconnect = true
+      outage++
+      if (!visibleWarnings) warning = 'quiet'
       showOfflineAfter = Math.max(showOfflineAfter, at + OFFLINE_DELAY_MS)
     }
+    if (!down && (fresh || kind !== 'offline')) awaitingReconnect = false
     // A confirmed reconnect can leave edits paused until earlier saves settle.
     // Keep an existing warning then, but never start one.
     if (!visible || (!down && (kind !== 'offline' || (fresh && warning !== 'shown'))))
       warning = 'quiet'
     if (warning === 'requested') {
-      if (at >= showOfflineAfter) warning = 'ready'
-      else wake = Math.min(wake ?? showOfflineAfter, showOfflineAfter)
+      // Allow the server check to finish when the socket returns just
+      // before the deadline, but never wait indefinitely for an answer.
+      const deadline = down ? showOfflineAfter : showOfflineAfter + OFFLINE_DELAY_MS
+      if (at >= deadline) warning = 'ready'
+      else wake = Math.min(wake ?? deadline, deadline)
     }
     if (timer) clearTimeout(timer)
     timer = wake === null ? null : setTimeout(evaluate, Math.max(0, wake - at))
     const count = countWaiting()
     if (downChanged) for (const listener of downListeners) listener()
     // the count shows only during a pause
-    if (kind === before && offlineDeferred() === wasDeferred && (count === waiting || !kind)) return
+    if (
+      kind === before &&
+      !(newOutage && kind === 'offline') &&
+      offlineDeferred() === wasDeferred &&
+      (count === waiting || !kind)
+    )
+      return
     waiting = count
     for (const listener of listeners) listener(ended, announceRecovery)
+  }
+
+  function offlineReported() {
+    if (warning === 'ready') warning = 'shown'
   }
 
   return {
@@ -140,13 +160,19 @@ export function createSyncStatus(now = () => Date.now()) {
     notice: () =>
       kind ? { kind, waiting, deferred: kind === 'offline' && offlineDeferred() } : null,
     offlineDeferred,
+    noticeTopic: () => (kind === 'offline' ? `offline:${outage}` : kind),
     interact() {
-      if (!visible || !isDown || warning !== 'quiet') return
+      if (!visible || !awaitingReconnect || warning !== 'quiet') return
       warning = 'requested'
       evaluate()
     },
+    offlineReported,
     offlineShown() {
-      if (warning === 'ready') warning = 'shown'
+      offlineReported()
+      visibleWarnings++
+      return () => {
+        visibleWarnings--
+      }
     },
     setVisible(next: boolean) {
       if (next === visible) return
@@ -247,7 +273,7 @@ export function watchConnection(
     })
   }
   const readOnline = () => status.setOnline(win.navigator.onLine !== false)
-  const inputs = ['pointerdown', 'touchstart', 'click', 'input', 'keydown', 'wheel'] as const
+  const inputs = ['pointerdown', 'touchstart', 'click', 'keydown', 'wheel', 'drop'] as const
   const onInput = (event: Event) => {
     if (!event.isTrusted) return
     if (event.type === 'keydown') {
@@ -263,12 +289,16 @@ export function watchConnection(
   const stop = client.subscribeToConnectionState(readSocket)
   win.addEventListener('online', readOnline)
   win.addEventListener('offline', readOnline)
+  // A capture listener could render the old value of a controlled field
+  // before React reads the text the browser just inserted.
+  win.addEventListener('input', onInput, { passive: true })
   for (const type of inputs) win.addEventListener(type, onInput, { capture: true, passive: true })
   return () => {
     stop()
     stopVisibility()
     win.removeEventListener('online', readOnline)
     win.removeEventListener('offline', readOnline)
+    win.removeEventListener('input', onInput)
     for (const type of inputs) win.removeEventListener(type, onInput, { capture: true })
   }
 }

@@ -235,7 +235,7 @@ describe('the pause while Qivo cannot save', () => {
     expect(windowTask().status).toBe('todo')
     expect(windowTask().subscribed).toBe(false)
     expect(P.inboxMarks.size).toBe(0)
-    expect(showToast).toHaveBeenCalledWith(store.OFFLINE_TEXT, 'error')
+    expect(showToast).toHaveBeenCalledWith(store.OFFLINE_TEXT, 'error', { key: 'connection' })
     expect(showToast).toHaveBeenCalledTimes(2)
     expect(notes()).toEqual([])
   })
@@ -257,7 +257,9 @@ describe('the pause while Qivo cannot save', () => {
     expect(P.savePause()).toBeNull()
     expect(P.hasUnconfirmed()).toBe(false)
     expect(windowTask().status).toBe('progress')
-    expect(showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success')
+    expect(showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success', {
+      key: 'connection',
+    })
   })
 
   it('pauses after a write waits too long on a connected socket and ends when it settles', async () => {
@@ -422,7 +424,7 @@ describe('the pause while Qivo cannot save', () => {
     await boot()
     await goOffline()
     expect(await store.P.revokeMcpToken('token-a')).toBe(false)
-    expect(showToast).toHaveBeenCalledWith(store.OFFLINE_TEXT, 'error')
+    expect(showToast).toHaveBeenCalledWith(store.OFFLINE_TEXT, 'error', { key: 'connection' })
     expect(sent).toEqual([])
   })
 
@@ -433,7 +435,7 @@ describe('the pause while Qivo cannot save', () => {
     status.syncStatus.setSocket(UP)
     await answerProbe()
     expect(store.P.savePause()).toBeNull()
-    expect(showToast).toHaveBeenCalledWith('Back online.', 'success')
+    expect(showToast).toHaveBeenCalledWith('Back online.', 'success', { key: 'connection' })
   })
 
   it('tells the next start about a change no page heard back about, once', async () => {

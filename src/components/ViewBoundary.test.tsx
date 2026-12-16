@@ -71,6 +71,25 @@ const page = (View: ReturnType<typeof flakyView>['View']) => (
 )
 
 describe('a view whose code did not load', () => {
+  it('keeps Back to workspace in place until the press that reveals the warning ends', async () => {
+    const { View } = flakyView(0)
+    await goOffline({ interact: false })
+    await show(page(View))
+    const back = container.querySelector('button')
+    if (!back) throw new Error('Missing Back to workspace')
+    const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }
+    back.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
+    await act(async () => status.interact())
+    const pressed = container.textContent
+    back.dispatchEvent(new PointerEvent('pointerup', pointer))
+    await act(async () => {
+      back.click()
+      vi.advanceTimersByTime(0)
+    })
+    expect(pressed).toBe('Loading…Back to workspace')
+    expect(container.textContent).toContain('This view opens when the connection is back.')
+  })
+
   it('waits without a download while the connection is down and opens when it is back', async () => {
     for (const notice of [true, false]) {
       const { View, importModule } = flakyView(0)

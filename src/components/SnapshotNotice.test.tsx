@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { Seatless } from '../../convex/lib/workspaceJoin'
 import { asOfText } from '../lib/noticeText'
 import { createPageDouble } from '../lib/notificationTabs.setup'
+import { type Toast, withToast } from '../lib/toasts'
 import { SEATS_DELETING } from '../store/guard/liveDouble.setup'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
 import { TooltipProvider } from './ui/tooltip'
@@ -263,6 +264,51 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     }
   }
 
+  it('counts dropping a file from outside the app as the first interaction', async () => {
+    const { socket, advance, input } = await connectedPage()
+    await socket(false)
+    await advance(4_000)
+    expect(shown()).toBeNull()
+    await input('drop')
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+  })
+
+  it('removes expired connection messages on return and recovery without hiding other errors', async () => {
+    const { show, socket, advance, input } = await connectedPage()
+    let id = 0
+    let messages: Toast[] = []
+    window.showToast = (text, tone, options) => {
+      messages = withToast(messages, { id: ++id, text, tone, ...options })
+    }
+    window.dismissToast = (key) => {
+      messages = messages.filter((message) => message.key !== key)
+    }
+    onTestFinished(() => {
+      window.dismissToast = null
+    })
+    const texts = () => messages.map((message) => message.text)
+    await socket(false)
+    await input()
+    await advance(2_000)
+    await act(async () => button('Hide notice')?.click())
+    store.P.refusePausedEdit()
+    expect(texts()).toContain(store.OFFLINE_TEXT)
+    window.showToast('File too large', 'error')
+    await show('hidden')
+    await show('visible')
+    expect(texts()).toEqual(['File too large'])
+    await advance(3_000)
+    await input()
+    expect(shown()).toBeNull()
+    store.P.refusePausedEdit()
+    expect(texts()).toContain(store.OFFLINE_TEXT)
+    await socket(true)
+    expect(texts()).toEqual(['File too large', 'Back online. Editing is on again.'])
+    await show('hidden')
+    await show('visible')
+    expect(texts()).toEqual(['File too large'])
+  })
+
   it('keeps an unchanged draft safe without announcing a drop or a recovery on return', async () => {
     const { show, socket, advance, input } = await connectedPage()
     const { holdUnsaved } = await import('../lib/leaveGuard')
@@ -293,9 +339,8 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     await socket(true)
     expect(store.P.savePause()).toBeNull()
     expect(store.P.editsPaused()).toBe(true)
-    expect(window.showToast).not.toHaveBeenCalledWith(
+    expect(vi.mocked(window.showToast)?.mock.calls.map(([text]) => text)).not.toContainEqual(
       expect.stringContaining('Back online'),
-      'success',
     )
   })
 
@@ -317,7 +362,9 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     await advance(60_000)
     expect(shown()?.dataset.snapshotNotice).toBe('offline')
     await socket(true)
-    expect(window.showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success')
+    expect(window.showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success', {
+      key: 'connection',
+    })
     await socket(false)
     await advance(5_000)
     expect(shown()).toBeNull()
@@ -354,6 +401,7 @@ describe('SnapshotNotice while Qivo cannot save', () => {
       expect(window.showToast).toHaveBeenCalledExactlyOnceWith(
         'You’re offline. Editing is paused until the connection is back.',
         'error',
+        { key: 'connection' },
       )
     },
   )
@@ -378,6 +426,7 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(window.showToast).toHaveBeenCalledWith(
       'Editing is paused. Try again in a moment.',
       'error',
+      { key: 'connection' },
     )
     await socket(true)
     expect(store.P.editsPaused()).toBe(true)
@@ -435,7 +484,9 @@ describe('SnapshotNotice while Qivo cannot save', () => {
     expect(shown()?.dataset.snapshotNotice).toBe('offline')
     await socket(true)
     expect(shown()).toBeNull()
-    expect(window.showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success')
+    expect(window.showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success', {
+      key: 'connection',
+    })
   })
 
   it.each(['offline', 'failed'] as const)(
@@ -455,9 +506,8 @@ describe('SnapshotNotice while Qivo cannot save', () => {
       expect(shown()).toBeNull()
       await socket(true)
       expect(store.P.editsPaused()).toBe(false)
-      expect(window.showToast).not.toHaveBeenCalledWith(
+      expect(vi.mocked(window.showToast)?.mock.calls.map(([text]) => text)).not.toContainEqual(
         expect.stringContaining('Back online'),
-        'success',
       )
     },
   )
@@ -540,7 +590,9 @@ describe('SnapshotNotice while Qivo cannot save', () => {
       status.setSocket({ connected: true, everConnected: true })
     })
     expect(shown()).toBeNull()
-    expect(window.showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success')
+    expect(window.showToast).toHaveBeenCalledWith('Back online. Editing is on again.', 'success', {
+      key: 'connection',
+    })
   })
 
   it('says nothing about saving without a loaded workspace, as on the demo start screen', async () => {

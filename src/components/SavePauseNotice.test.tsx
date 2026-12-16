@@ -87,13 +87,36 @@ describe('the console notice', () => {
     expect(shown()).toBeNull()
   })
 
+  it('shows a new outage after dismissal even if the earlier save is still pending', async () => {
+    const { SavePauseNotice } = await import('./SavePauseNotice')
+    const status = createSyncStatus()
+    status.setSocket({ connected: true, everConnected: true })
+    status.track(true)
+    await act(async () => root.render(<SavePauseNotice status={status} />))
+    const drop = () =>
+      act(async () => {
+        status.setSocket({ connected: false, everConnected: true })
+        status.interact()
+        vi.advanceTimersByTime(2_000)
+      })
+    await drop()
+    await hide()
+    await act(async () => status.setSocket({ connected: true, everConnected: true }))
+    expect(shown()).toBeNull()
+    expect(status.pause()?.waiting).toBe(1)
+    await drop()
+    expect(shown()?.dataset.snapshotNotice).toBe('offline')
+  })
+
   it('keeps a hidden notice hidden while the same pause lasts, in its live region', async () => {
     const { status } = await slowPause()
     await hide()
     expect(shown()).toBeNull()
     expect(document.querySelector('[data-float-slot="snapshot"] [aria-live]')).not.toBeNull()
-    status.track(true)
-    await act(async () => vi.advanceTimersByTime(SLOW_SAVE_MS))
+    await act(async () => {
+      status.track(true)
+      vi.advanceTimersByTime(SLOW_SAVE_MS)
+    })
     expect(status.pause()).toEqual({ kind: 'slow', waiting: 2 })
     expect(shown()).toBeNull()
   })

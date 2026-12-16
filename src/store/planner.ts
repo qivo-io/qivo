@@ -6294,6 +6294,18 @@ function pausedText(name?: string) {
 const PAUSED_TOAST_GAP_MS = 1000
 let pausedToastAt = Number.NEGATIVE_INFINITY
 let offlineNoticeAt = Number.NEGATIVE_INFINITY
+const CONNECTION_TOAST = 'connection'
+
+function clearConnectionToast() {
+  globalThis.window?.dismissToast?.(CONNECTION_TOAST)
+}
+
+function connectionToast(text: string, tone: ToastTone) {
+  if (windowHidden || !window.showToast) return
+  clearConnectionToast()
+  window.showToast(text, tone, { key: CONNECTION_TOAST })
+  if (text === OFFLINE_TEXT) syncStatus.offlineReported()
+}
 
 /** Toasts the pause, or `text` in its place, at most once per
     PAUSED_TOAST_GAP_MS. */
@@ -6302,7 +6314,9 @@ function toastPaused(text = pausedText()) {
   if (now - pausedToastAt < PAUSED_TOAST_GAP_MS) return
   if (text === OFFLINE_TEXT && now - offlineNoticeAt < PAUSED_TOAST_GAP_MS) return
   pausedToastAt = now
-  toast(text)
+  if (text === OFFLINE_TEXT || text === pauseSentence('offline', true))
+    connectionToast(text, 'error')
+  else toast(text)
 }
 
 /** Toasts the pause and answers true while shared edits are paused. Every
@@ -12759,10 +12773,13 @@ export const PLANNER = {
       the `health` channel. */
   savePause,
   savePauseNotice: syncStatus.notice,
+  savePauseTopic: syncStatus.noticeTopic,
   offlineNoticeShown() {
-    syncStatus.offlineShown()
+    const hide = syncStatus.offlineShown()
     offlineNoticeAt = Date.now()
+    clearConnectionToast()
     return () => {
+      hide()
       offlineNoticeAt = Number.NEGATIVE_INFINITY
     }
   },
@@ -17138,10 +17155,14 @@ function noteRootStale() {
   rootStaleShown = now
   emit('health')
 }
-syncStatus.subscribeDown(noteRootStale)
+syncStatus.subscribeDown(() => {
+  if (syncStatus.down()) clearConnectionToast()
+  noteRootStale()
+})
 syncStatus.subscribe((ended, announceRecovery) => {
   if (!PLANNER.loaded) return
   const kind = savePause()?.kind ?? null
+  if (savePauseKind === 'offline' && kind !== 'offline') clearConnectionToast()
   // views read P.editsPaused(), such as the read that opening a task sends
   // once the pause ends; the count alone concerns only the notice
   emit(kind === savePauseKind ? 'health' : 'workspace')
@@ -17149,7 +17170,9 @@ syncStatus.subscribe((ended, announceRecovery) => {
   if (!ended) return
   if (announceRecovery) {
     const back = ended === 'offline' ? 'Back online.' : 'Saving caught up.'
-    toast(snapshotTrouble ? back : `${back} Editing is on again.`, 'success')
+    const text = snapshotTrouble ? back : `${back} Editing is on again.`
+    if (ended === 'offline') connectionToast(text, 'success')
+    else toast(text, 'success')
   }
   reapPausedUploads()
   resumeAfterPause()
@@ -17196,6 +17219,7 @@ function watchWindowVisibility() {
 
 /* The pause of watchWindowVisibility. */
 function pauseWindow() {
+  clearConnectionToast()
   parts?.pauseViews(true)
   refreshingSides = null
   threadCurrent = false

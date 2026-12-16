@@ -55,26 +55,23 @@ function mergeErrors(a: Toast, b: Toast): Toast {
   return { ...b, text: [...head, ...shown].join('\n'), earlier: earlier || undefined }
 }
 
-/** How many toasts show at once, sticky ones aside once they fill it. */
+const separate = (t: Toast) => t.sticky || (t.key !== undefined && t.tone === 'error')
+
+/** How many toasts show at once, space for separate errors permitting. */
 export const TOASTS_SHOWN = 3
 
-/** The toasts after `toast` arrives. One with the `key` of a toast on
-    screen replaces that toast's text in place. Otherwise it goes last, and
-    older toasts that are not sticky make room so at most TOASTS_SHOWN show,
-    or only the sticky ones and the new one when they are more. Successes
-    and notices give way first, oldest first. An error, a refusal or failure
-    the person must read, never just disappears: when only errors are left
-    to give way, the oldest one's text moves into the next error, or into
-    the new toast when that is an error (mergeErrors), and otherwise it
-    stays. */
+/** A matching key replaces the text in place. Otherwise the new toast
+    goes last. Sticky toasts and keyed errors stay separate so withdrawing
+    one never takes another error with it. To make room, drop successes
+    and notices first, then combine errors, oldest first. */
 export function withToast(list: readonly Toast[], toast: Toast): Toast[] {
   const at = toast.key === undefined ? -1 : list.findIndex((t) => t.key === toast.key)
   if (at >= 0)
     return list.map((t, i) =>
       i === at ? { ...t, text: toast.text, tone: toast.tone, onDismiss: toast.onDismiss } : t,
     )
-  const stuck = list.filter((t) => t.sticky)
-  const passing = list.filter((t) => !t.sticky)
+  const stuck = list.filter(separate)
+  const passing = list.filter((t) => !separate(t))
   const room = Math.max(0, TOASTS_SHOWN - 1 - stuck.length)
   let last = toast
   while (passing.length > room) {
@@ -85,14 +82,14 @@ export function withToast(list: readonly Toast[], toast: Toast): Toast[] {
     }
     const [oldest, next] = passing
     if (next !== undefined) passing.splice(0, 2, mergeErrors(oldest, next))
-    else if (last.tone === 'error') {
+    else if (last.tone === 'error' && last.key === undefined) {
       passing.shift()
       last = mergeErrors(oldest, last)
     } else break
   }
   const kept = new Map(passing.map((t) => [t.id, t]))
   const shown = list.flatMap((t) => {
-    const now = t.sticky ? t : kept.get(t.id)
+    const now = separate(t) ? t : kept.get(t.id)
     return now ? [now] : []
   })
   return [...shown, last]

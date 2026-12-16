@@ -78,7 +78,7 @@ export function SnapshotNotice() {
           onShow={pause?.kind === 'offline' ? P.offlineNoticeShown : undefined}
           title={other.title}
           line={other.line}
-          about={pause ? `pause:${pause.kind}` : undefined}
+          about={pause ? `pause:${P.savePauseTopic()}` : undefined}
           actions={
             report && (
               <Button variant="outline" onClick={() => P.dismissUnconfirmedReport()}>
