@@ -18,15 +18,14 @@ export function RoadmapUndo({
   const { count, busy, disabled } = P.roadmapUndo
   const toolbar = ground === 'well'
   const steps = toolbar && count > 0 ? `${count} ${count === 1 ? 'step' : 'steps'}` : null
-  const action = 'Undo the last roadmap change'
   const unavailable = disabled || busy || count === 0
-  const reason = disabled
+  const title = disabled
     ? 'History cleared. Leave Roadmap and return to start a new undo history.'
     : busy
       ? 'Waiting for changes to save'
       : count === 0
         ? 'No roadmap changes to undo this visit'
-        : undefined
+        : 'Undo the last roadmap change'
   return (
     <Button
       type="button"
@@ -35,7 +34,7 @@ export function RoadmapUndo({
       data-roadmap-undo
       disabled={unavailable}
       aria-label={steps ? `Undo, ${steps}` : undefined}
-      title={reason ?? (steps ? `${action}. ${steps} available.` : action)}
+      title={steps ? `${title}. ${steps} ${busy ? 'saved' : 'available'}.` : title}
       onClick={onUndo}
     >
       <Icon name="rotateCcw" size={16} />
