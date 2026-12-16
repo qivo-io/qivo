@@ -242,6 +242,11 @@ window. My view with no project shows only its note.
 same Roadmap visit. Changes save immediately, including restored values.
 One Auto-move action counts as one undo step for all the tasks it moves.
 
+On the timeline toolbar, **Undo** shows how many steps you can undo and
+**Auto-move** shows how many tasks it would move. **9+** means 10 or more.
+Hover over either button to see the exact count. On a phone, the agenda
+shows the exact counts on the buttons.
+
 History includes task dates and milestone additions, edits and deletions.
 Display preferences, filters and the visible date window are unaffected.
 

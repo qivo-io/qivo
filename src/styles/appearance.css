@@ -727,9 +727,6 @@ html[data-appearance="light"]
   .menu-label::before {
   font-weight: 650;
 }
-[data-roadmap-undo] .menu-label-text {
-  justify-content: start;
-}
 :is([data-filter-assignee-menu][data-on], [data-sync-scope-name]) .menu-label-text {
   display: block;
   overflow: hidden;
