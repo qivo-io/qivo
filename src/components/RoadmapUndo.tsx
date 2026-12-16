@@ -3,6 +3,7 @@ import { P } from '../store/planner'
 import { menuControl } from './ground'
 import { MenuLabel } from './MenuLabel'
 import { Icon } from './qivo'
+import { RoadmapActionLabel } from './RoadmapActionLabel'
 
 /* `ground` follows ViewFilters (deviation #232): inside the roadmap
    toolbar's well the button is quiet, with the well's tighter radius; on the
@@ -15,28 +16,33 @@ export function RoadmapUndo({
   ground?: 'well' | 'page'
 }) {
   const { count, busy, disabled } = P.roadmapUndo
+  const toolbar = ground === 'well'
+  const steps = toolbar && count > 0 ? `${count} ${count === 1 ? 'step' : 'steps'}` : null
   const unavailable = disabled || busy || count === 0
-  const reason = disabled
+  const title = disabled
     ? 'History cleared. Leave Roadmap and return to start a new undo history.'
     : busy
       ? 'Waiting for changes to save'
       : count === 0
         ? 'No roadmap changes to undo this visit'
-        : undefined
+        : 'Undo the last roadmap change'
   return (
     <Button
       type="button"
-      variant={ground === 'well' ? 'quiet' : 'default'}
-      className={ground === 'well' ? menuControl(ground) : undefined}
+      variant={toolbar ? 'quiet' : 'default'}
+      className={toolbar ? menuControl(ground) : undefined}
       data-roadmap-undo
       disabled={unavailable}
-      title={reason ?? 'Undo the last roadmap change'}
+      aria-label={steps ? `Undo, ${steps}` : undefined}
+      title={steps ? `${title}. ${steps} ${busy ? 'saved' : 'available'}.` : title}
       onClick={onUndo}
     >
       <Icon name="rotateCcw" size={16} />
-      <MenuLabel reserve={ground === 'well' ? 'Undo (1000)' : undefined}>
-        {count > 0 ? `Undo (${count})` : 'Undo'}
-      </MenuLabel>
+      {toolbar ? (
+        <RoadmapActionLabel count={count}>Undo</RoadmapActionLabel>
+      ) : (
+        <MenuLabel>{count > 0 ? `Undo (${count})` : 'Undo'}</MenuLabel>
+      )}
     </Button>
   )
 }

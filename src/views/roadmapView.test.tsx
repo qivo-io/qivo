@@ -797,6 +797,34 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(headings().join(' ')).toContain('3h')
   })
 
+  it('shows 9 then 9+ on Undo and keeps the exact count on hover while saving', async () => {
+    const board = await loadBoard(network, plan, { scope: 'plan' })
+    board.P.roadmapContext(true, false)
+    await renderRoadmap(board)
+    const undo = () => document.querySelector('[data-roadmap-undo]')
+    expect(undo()?.textContent).toBe('Undo')
+    network.mutation.mockResolvedValueOnce({ count: 9 })
+    await dragBar('QN-1', 1)
+    expect(undo()?.textContent).toMatch(/^Undo\s*9$/)
+    network.mutation.mockResolvedValueOnce({ count: 10 })
+    await dragBar('QN-2', 1)
+    expect(undo()?.textContent).toMatch(/^Undo\s*9\+$/)
+    expect(undo()?.getAttribute('aria-label')).toBe('Undo, 10 steps')
+
+    network.mutation.mockReturnValueOnce(new Promise(() => {}))
+    await dragBar('QN-1', -1)
+    expect(undo()?.matches(':disabled')).toBe(true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await act(async () => {
+      undo()?.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }),
+      )
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    const hint = document.getElementById(undo()?.getAttribute('aria-describedby') ?? '')
+    expect(hint?.textContent).toBe('Waiting for changes to save. 10 steps saved.')
+  })
+
   it('draws an arrow only from the answer’s pairs and says why none shows while the links are not there', async () => {
     const board = await loadBoard(
       network,

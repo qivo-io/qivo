@@ -818,7 +818,8 @@ describe('the Roadmap at the design size', () => {
     await board.answer()
     expect(button()?.disabled).toBe(false)
     expect(button()?.dataset.autoMove).toBeUndefined()
-    expect(button()?.textContent).toContain('29')
+    expect(button()?.textContent).toContain('9+')
+    expect(button()?.getAttribute('aria-label')).toBe('Auto-move 29 blocked tasks')
   })
 })
 

@@ -48,6 +48,7 @@ import { menuControl } from '../components/ground'
 import { MenuLabel } from '../components/MenuLabel'
 import { NoProjects } from '../components/NoProjects'
 import { EmptyState, Icon } from '../components/qivo'
+import { RoadmapActionLabel } from '../components/RoadmapActionLabel'
 import { RoadmapUndo } from '../components/RoadmapUndo'
 import { useHolds } from '../components/useHolds'
 import { sortName, usePeople } from '../components/usePeople'
@@ -1907,19 +1908,17 @@ function Roadmap({
             }
             onClick={() => autoArrange()}
             disabled={moves.length === 0}
+            aria-label={
+              moves.length > 0
+                ? `Auto-move ${moves.length} blocked ${moves.length === 1 ? 'task' : 'tasks'}`
+                : undefined
+            }
             title={
               moves.length === 0 && autoMoveBlock ? autoMoveBlock : autoMoveTitle(moves.length)
             }
           >
             <Icon name="arrowRightFromLine" size={16} />
-            <MenuLabel>Auto-move</MenuLabel>
-            <span className="flex w-[calc(4ch+12px)] !font-mono font-medium text-xs">
-              {moves.length > 0 && (
-                <span className="rounded-lg bg-primary-soft px-1.5 py-px text-text-1">
-                  {moves.length}
-                </span>
-              )}
-            </span>
+            <RoadmapActionLabel count={moves.length}>Auto-move</RoadmapActionLabel>
           </Button>
           <RoadmapUndo ground="well" onUndo={undoPlanning} />
         </div>
