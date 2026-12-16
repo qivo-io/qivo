@@ -80,7 +80,7 @@ export const orgTotalsRow = (ctx: QueryCtx, orgId: string) =>
 
 /** The totals row of task `issueId` numbered `num` of organization
  * `orgId`, or null when it has none. */
-export const taskTotalsRow = (ctx: QueryCtx, orgId: string, issueId: string, num: number) =>
+const taskTotalsRow = (ctx: QueryCtx, orgId: string, issueId: string, num: number) =>
   ctx.db
     .query('storage_task_totals')
     .withIndex('by_org_issue', (q) => q.eq('org_id', orgId).eq('issue_id', issueId).eq('num', num))
@@ -88,7 +88,7 @@ export const taskTotalsRow = (ctx: QueryCtx, orgId: string, issueId: string, num
 
 /** The totals row of project `projectId` numbered `num` of organization
  * `orgId`, or null when it has none. */
-export const projectTotalsRow = (
+const projectTotalsRow = (
   ctx: QueryCtx,
   orgId: string,
   projectId: string,

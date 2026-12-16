@@ -96,7 +96,7 @@ export function dayArg(value: string, name: string): number {
 }
 
 /** How many local weeks `week_starts` holds: this one and the 52 before. */
-const WEEK_STARTS = 53
+export const WEEK_STARTS = 53
 
 /* How far a local week may be from 7 days long: a daylight-saving change
  * moves a week's start by an hour in most zones and by two in a few, such
