@@ -1164,7 +1164,7 @@ describe('the Roadmap from its answer', { timeout: BOARD_TEST_TIMEOUT }, () => {
 })
 
 describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
-  it('reloads the rows in both directions without changing which Done tasks show', async () => {
+  it('keeps other rows visible while showing or hiding Backlog, respecting Show Done', async () => {
     const board = await loadBoard(
       network,
       (snap) => {
@@ -1180,10 +1180,12 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     expect(roadmapAsks(board).at(-1)).not.toHaveProperty('include_backlog')
     board.server.roadmap.hold = (name) => name === 'tasks:roadmap'
     await renderRoadmap(board, { hideBacklog: false })
-    expect(state()).toBe('loading')
-    expect(rows()).toEqual([])
+    expect(rows()).toEqual(['QN-3'])
+    expect(state()).toBe('refreshing')
+    expect(busy()).toBe(true)
     expect(roadmapAsks(board).at(-1)).toMatchObject({ include_backlog: true })
     await board.answer()
+    expect(state()).toBe('ok')
     expect(rows().sort()).toEqual(['QN-1', 'QN-3'])
     expect(document.querySelector('[data-bar="QN-1"]')?.getAttribute('aria-label')).toContain(
       ', Backlog',
@@ -1191,9 +1193,12 @@ describe('Hide Backlog in Roadmap', { timeout: BOARD_TEST_TIMEOUT }, () => {
     await renderRoadmap(board, { hideBacklog: false, hideDone: false })
     expect(rows().sort()).toEqual(['QN-1', 'QN-2', 'QN-3'])
     await renderRoadmap(board, { hideDone: false })
-    expect(state()).toBe('loading')
-    expect(rows()).toEqual([])
+    expect(rows().sort()).toEqual(['QN-2', 'QN-3'])
+    expect(state()).toBe('refreshing')
+    expect(busy()).toBe(true)
+    expect(roadmapAsks(board).at(-1)).not.toHaveProperty('include_backlog')
     await board.answer()
+    expect(state()).toBe('ok')
     expect(rows().sort()).toEqual(['QN-2', 'QN-3'])
   })
 

@@ -31,10 +31,10 @@
      server (`planned`). A task the person's own pending writes changed shows as
      the rows on screen say, both ways (P.ownPaintedTasks).
    - An answer counts only for the arguments it was sent with. While the
-     answer for a new window or planned task is on its way, the Roadmap
-     keeps the last answer for the same scope, Backlog setting and filter row on screen,
-     marked refreshing, and so it does while typing only narrows the text
-     filter, narrowed by its own text check (roadmapArgs.ts keepsRoadmap).
+     answer for a new window, planned task or Backlog setting is on its
+     way, the Roadmap keeps the last answer for the same scope and filter
+     row on screen, marked refreshing. When typing narrows the text filter,
+     it checks the last answer itself (roadmapArgs.ts keepsRoadmap).
      A page shown again keeps the rows its read kept, marked refreshing.
      Any other change shows the loading note. No state shows part of a
      selection as the selection. A row with no model to show keeps the
@@ -73,8 +73,8 @@ export type RoadmapState =
       names has no model to show yet */
   | 'loading'
   /** the last answer for the same scope, shown while the answer for a new
-      window, planned task or narrower text, or for a page shown again, is
-      on its way */
+      window, planned task, Backlog setting or narrower text, or for a
+      page shown again, is on its way */
   | 'refreshing'
   | 'ok'
   /** a task the answer names still had no model to show STALL.ms later */

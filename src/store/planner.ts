@@ -12161,11 +12161,9 @@ export const PLANNER = {
   /** Registers the Roadmap's read of tasks.roadmap for the arguments `key`,
       JSON in views/roadmap/roadmapArgs.ts's fixed order, or none with null
       while its page or the tab is hidden, by P.watchBoard's rules for
-      `attempt` and `owner`. Arguments that `keep` the held answer
-      (roadmapArgs.ts keepsRoadmap: the same scope with another window or
-      planned task, or typing that only narrows the text filter) keep that
-      answer and its rows, which the Roadmap shows as refreshing, until the
-      answer for `key` replaces them; any other change drops them. Its
+      `attempt` and `owner`. When `keep` is set (roadmapArgs.ts keepsRoadmap),
+      the Roadmap shows the held answer and its rows as refreshing until
+      the answer for `key` replaces them. Other changes drop them. Its
       rows' owners register with the owner-load cache for their bars'
       delays, with Team utilization's people (P.watchRoadmapTeam). */
   watchRoadmap: (key: string | null, attempt = 0, owner = 0, keep = false) =>

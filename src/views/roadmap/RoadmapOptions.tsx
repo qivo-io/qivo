@@ -205,7 +205,7 @@ export function RoadmapOptions(props: OptionsProps) {
   const selected = props.priority ? P.PRIORITIES[props.priority] : null
   return (
     <Popover
-      width={226}
+      width={260}
       align="right"
       label="Roadmap options"
       button={(toggle, open) => (
