@@ -77,7 +77,7 @@
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { isAccessUnchecked } from '../lib/access'
-import { actorLabel, actorNames } from '../lib/actors'
+import { actorLabel, actorNames, inboxSender } from '../lib/actors'
 import type { ReadCeiling } from '../lib/archivedTasks'
 import { byId } from '../lib/db'
 import type { MessageKind } from '../lib/enums'
@@ -256,8 +256,7 @@ export type InboxGroup = {
   parent: Doc<'projects'> | null
   /** the newest message by (created_at, id), the item's latest_id */
   latest: Doc<'messages'>
-  /** The newest sender's display name, null for a missing profile. */
-  actor_name: string | null
+  sender: ReturnType<typeof inboxSender>
   /** the item's newest message's _creationTime, the cutoff readItem and
    * removeItem take (model/messages.ts itemMessages) */
   through: number
@@ -491,7 +490,7 @@ async function nameGroup(
     project,
     parent,
     latest,
-    actor_name: actorLabel(await sight.actorOf(latest.actor_id)),
+    sender: inboxSender(await sight.actorOf(latest.actor_id)),
     through: newest._creationTime,
     actorOf: sight.actorOf,
   }
@@ -509,7 +508,7 @@ async function matches(
   const fields = {
     title: group.task.title,
     key: issueKey(group.task.num),
-    line: messageLine(group.latest, group.actor_name),
+    line: messageLine({ ...group.latest, ...group.sender }, group.sender.actor_name),
     places: [group.parent?.name, group.project.name],
   }
   if (matcher(inboxSearchText({ ...fields, messages: [] }))) return true
@@ -561,6 +560,7 @@ export type InboxRow = {
     /** null where Qivo cannot name the actor, which the line writes as
      * "Someone" */
     actor_name: string | null
+    personal_agent?: true
   }
   unread_count: number
   /** the earlier unread updates the item cap deleted */
@@ -641,7 +641,7 @@ async function inboxRow(ctx: QueryCtx, group: InboxGroup, guard: ReadGuard): Pro
       detail: latest.detail,
       dropped: latest.dropped ?? 0,
       actor_id: latest.actor_id ?? null,
-      actor_name: group.actor_name,
+      ...group.sender,
     },
     unread_count: item.unread_count,
     dropped: item.dropped,

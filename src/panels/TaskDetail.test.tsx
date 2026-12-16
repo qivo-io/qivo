@@ -2921,6 +2921,48 @@ describe('the task window’s Assignee and Reviewer', { timeout: 30_000 }, () =>
     expect(current).not.toContain('Retired')
   })
 
+  it('distinguishes agents whose names and owners’ names match across comments and history', async () => {
+    await load()
+    const row = far()
+    const first = { ...scout, id: '535e421f-a215-4e56-993d-ae835533e562' }
+    const second = {
+      ...scout,
+      id: 'b6f530c0-d6de-4e17-85e9-a0ec842daa5c',
+      personal_owner_id: 'mira2',
+    }
+    await openWindow(await noteTask(row))
+    await answer('taskWindow:task', okAnswer(row))
+    await answer('snapshot:threadComments', {
+      comments: [comment('c-1', FAR, first.id, 'Ready for review.')],
+      earlier: false,
+    })
+    await click(buttonNamed('All'))
+    await answer('snapshot:threadHistory', {
+      events: [
+        {
+          id: 'ev-1',
+          org_id: snap.orgs[0].id,
+          ts: AT,
+          actor_id: second.id,
+          verb: 'created',
+          target_type: 'issue',
+          target_id: FAR,
+          label: 'QN-40',
+        },
+      ],
+      earlier: false,
+      next: null,
+    })
+    for (const read of byIds()) await act(async () => read.deliver({ rows: [first, second] }))
+    await repaint()
+    expect(document.querySelector('[data-comment="c-1"]')?.textContent).toContain(
+      'Scout · Mira Holm’s agent (535e421f)',
+    )
+    expect(document.querySelector('[data-event="ev-1"]')?.textContent).toContain(
+      'Scout · Mira Holm’s agent (b6f530c0)',
+    )
+  })
+
   it('names another person’s agent on comments and activity while showing the human assignee', async () => {
     await load()
     const row = far({ assignee_id: 'leo' })

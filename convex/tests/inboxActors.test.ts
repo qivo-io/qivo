@@ -52,6 +52,31 @@ it('names the latest sender’s owner and finds an older message by its retired 
   expect((await page('Kit Claude')).rows.map((r) => r.issue_id)).toEqual([task.id])
 })
 
+it('names personal senders on Inbox comments and changes and keeps ordinary previews short', async () => {
+  const { t, guest, task, second, admin } = await setup()
+  const line = async () => {
+    const { rows } = await as(t, guest).query(api.inbox.page, {
+      order: 'newest',
+      unread_only: false,
+      include_snoozed: false,
+      kinds: [],
+    })
+    const { latest } = rows[0]
+    return messageLine(latest, latest.actor_name)
+  }
+  await deliver(t, guest, task, { minute: 4, actor: second.id, kind: 'comment' })
+  expect(await line()).toBe('Claude (Kit’s agent) · New comment')
+  await deliver(t, guest, task, {
+    minute: 5,
+    actor: second.id,
+    kind: 'change',
+    body: 'Assigned to you',
+  })
+  expect(await line()).toBe('Claude (Kit’s agent) · Assigned to you')
+  await deliver(t, guest, task, { minute: 6, actor: admin.id, kind: 'comment' })
+  expect(await line()).toBe('New comment')
+})
+
 it('distinguishes same-named senders on alerts including a message just before the feed floor', async () => {
   const { t, guest } = await setup()
   const after = Date.parse(at(2)) + 1

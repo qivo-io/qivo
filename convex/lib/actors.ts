@@ -29,3 +29,10 @@ export function actorNames(orgId: string, read: (id: string) => Promise<Profile 
 export function actorLabel({ name, owner }: Actor) {
   return owner && name !== null ? `${name} (${owner.name}’s agent)` : name
 }
+
+export function inboxSender(actor: Actor) {
+  return {
+    actor_name: actorLabel(actor),
+    ...(actor.owner && { personal_agent: true as const }),
+  }
+}

@@ -362,7 +362,12 @@ function MessageRow({
               <Kind size={13} className="inbox-row-kind" aria-hidden />
             </div>
           )}
-          <div className="inbox-message-preview">{row.line}</div>
+          <div
+            className="inbox-message-preview"
+            data-personal-sender={row.latest.personal_agent ? '' : undefined}
+          >
+            {row.line}
+          </div>
           {/* an item keeps at most 50 unread updates (convex/model/messages.ts
             ITEM_UNREAD_CAP); say how many older ones it no longer lists */}
           {reminderAt === undefined && row.dropped > 0 && (

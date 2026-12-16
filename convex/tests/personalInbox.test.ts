@@ -57,6 +57,32 @@ async function setup() {
 }
 
 describe('personal agent Inboxes', () => {
+  it('resubscribes a human who holds both roles on review entry and completion', async () => {
+    const { t, owner, builder, task, target, notices } = await setup()
+    const human = as(t, owner)
+    await human.mutation(api.issues.update, {
+      org_id: owner.org_id,
+      id: task.id,
+      patch: { assignee_id: owner.id, reviewer_id: owner.id },
+    })
+    for (const status of ['review', 'done'] as const) {
+      await human.mutation(api.issues.unsubscribe, target)
+      expect((await human.query(api.issues.subscribers, target)).subscribers).toEqual([])
+      await t.mutation(internal.machine.mcp.updateIssue, {
+        ...caller(builder),
+        ref: task.id,
+        status,
+      })
+      expect((await human.query(api.issues.subscribers, target)).subscribers).toMatchObject([
+        { id: owner.id },
+      ])
+    }
+    expect(await notices(owner)).toMatchObject([
+      { actor_id: builder.id, detail: expect.stringMatching(/^Ready for your review/) },
+      { actor_id: builder.id, detail: expect.stringMatching(/In Review → Done/) },
+    ])
+  })
+
   it('tells the owner once when their agent creates a task for them to do or review', async () => {
     const { t, owner, builder, checker, project } = await setup()
     const create = (agent: Participant, assignee_id?: string, description?: string) =>

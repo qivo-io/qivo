@@ -71,8 +71,9 @@ changes include short excerpts. Departed members appear as **Someone**.
 Automated task changes identify **via MCP** or **via the REST API**. REST
 changes made with an agent key include the key name in parentheses. Comments carry the author or agent's
 name without a separate API label. Everyone who can see the task can see
-which personal agent worked on it and who owns the agent. **Retired** and
-a short ID distinguish a former agent from a replacement with the same name.
+which personal agent worked on it and who owns the agent. If two agents
+and their owners share the same names in the thread, Qivo adds a short ID
+to tell them apart. Former agents show **Retired** and a short ID.
 
 ## When someone else changed it first
 
@@ -235,7 +236,8 @@ When you delegate a role, the agent follows the task when it takes the work.
 You can follow the task yourself to hear from teammates. Your agents'
 routine updates stay out of your Inbox even when you follow the task.
 You'll hear from your agents when they mention you, assign work to you
-or hand the task to you for review or further work.
+or hand you a task for review. As assignee, you also hear when the task
+leaves **In Review**, including when your reviewer marks it **Done**.
 Only you and your personal agents can mention those agents. Other people
 can mention you.
 
@@ -298,13 +300,16 @@ a deleted task, reach every follower a few seconds after the save.
 
 A hand-off happens when a task enters **In Review** with you as reviewer, you
 become the reviewer during review, or work returns to you as assignee when it
-leaves review or loses its reviewer. Hand-offs make you follow again even after
-you stop following. Reviewers receive **Ready for your review**. Setting a
-reviewer before review does not make them follow yet. Tasks with subtasks stay
+leaves review or loses its reviewer. If you stopped following, a hand-off
+makes you follow again, even if you hold both roles. Reviewers receive
+**Ready for your review**. Setting a reviewer before review does not make
+them follow yet. Tasks with subtasks stay
 with their assignee and do not hand over ([Task ownership](./how-work-is-organized.md#the-task)).
 
 **Reading messages.** Each task has one row showing its current title, its
-age, and its project and sub-project. The Inbox shows up to 50 tasks a page,
+age, and its project and sub-project. If a personal agent sent the latest
+message, the row also names the agent and its owner. The Inbox shows up
+to 50 tasks a page,
 with **Previous** and **Next** at the list's end. Sorting, filters and search
 apply across all pages of the main list. New updates move a task to the
 start of **Newest first**, or to the end of **Oldest first**, where it can

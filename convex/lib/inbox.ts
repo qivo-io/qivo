@@ -55,19 +55,15 @@ export const kindsMatch = (counts: KindCounts, kinds: readonly MessageKind[]): b
 export const messageDetail = (detail: string): string =>
   detail.replace('an issue in another project', 'a task in another project')
 
-/** The second line of an Inbox row, from its newest message, which the
- * page's search reads on the server (model/inboxPage.ts) and in its
- * stand-in (src/store/inboxStandIn.setup.ts), and the app's row shows
- * (src/store/viewModels.ts shapeInboxRow): "from @Name" for a mention, with
- * "Someone" where Qivo cannot name the actor (a machine caller or a
- * removed profile), "New comment" for a comment, and a change's detail. */
+/** Inbox search must match the preview the app shows for the newest message,
+ * including the owner's name when a personal agent sent it. */
 export function messageLine(
-  message: { kind: MessageKind; detail: string },
+  message: { kind: MessageKind; detail: string; personal_agent?: true },
   actorName: string | null,
 ): string {
   if (message.kind === 'mention') return `from @${actorName ?? 'Someone'}`
-  if (message.kind === 'comment') return 'New comment'
-  return messageDetail(message.detail)
+  const detail = message.kind === 'comment' ? 'New comment' : messageDetail(message.detail)
+  return message.personal_agent && actorName ? `${actorName} · ${detail}` : detail
 }
 
 /** What an Inbox search reads of one row. */

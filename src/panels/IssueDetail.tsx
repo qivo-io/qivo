@@ -788,15 +788,32 @@ function evIcon(verb: string) {
    here without touching them. */
 const spineNodeRing: React.CSSProperties = { position: 'relative', zIndex: 1 }
 
-function agentAttribution(person: PersonView | null) {
-  if (person?.state !== 'ok' || !person.personalOwnerId) return ''
-  const owner = person.personalOwnerName ?? nameOf(P.person(person.personalOwnerId, person.org))
-  const retired = person.active ? '' : ` · Retired (${person.id.slice(0, 8)})`
-  return owner ? ` · ${owner}’s agent${retired}` : retired
+function agentAttributions(people: PersonView[]) {
+  const labels = new Map<string, string>()
+  const first = new Map<string, string>()
+  for (const person of people) {
+    if (person.state !== 'ok' || !person.personalOwnerId || labels.has(person.id)) continue
+    const owner = person.personalOwnerName ?? nameOf(P.person(person.personalOwnerId, person.org))
+    const label = owner ? ` · ${owner}’s agent` : ''
+    const id = person.id
+    if (!person.active) {
+      labels.set(id, `${label} · Retired (${id.slice(0, 8)})`)
+      continue
+    }
+    const name = person.name + label
+    const other = first.get(name)
+    if (other) {
+      labels.set(other, `${label} (${other.slice(0, 8)})`)
+      labels.set(id, `${label} (${id.slice(0, 8)})`)
+    } else {
+      first.set(name, id)
+      labels.set(id, label)
+    }
+  }
+  return (id: string | null | undefined) => (id && labels.get(id)) || ''
 }
 
-function ActorName({ person }: { person: PersonView | null }) {
-  const attribution = agentAttribution(person)
+function ActorName({ person, attribution }: { person: PersonView | null; attribution: string }) {
   return (
     <>
       {personLabel(person, 'Someone')}
@@ -805,7 +822,7 @@ function ActorName({ person }: { person: PersonView | null }) {
   )
 }
 
-function EventRow({ e, org }: { e: ActivityVM; org: string }) {
+function EventRow({ e, org, attribution }: { e: ActivityVM; org: string; attribution: string }) {
   const actor = P.person(e.actor, org)
   const personal = actor?.state === 'ok' && actor.personalOwnerId
   return (
@@ -827,7 +844,7 @@ function EventRow({ e, org }: { e: ActivityVM; org: string }) {
       )}
       <span className="[font-size:var(--fs-sm)] [color:var(--text-3)] [min-width:0] [overflow-wrap:anywhere]">
         <b className="[color:var(--text-1)] [font-weight:500]">
-          <ActorName person={actor} />
+          <ActorName person={actor} attribution={attribution} />
         </b>{' '}
         {personal && <Icon name={evIcon(e.verb)} size={11} className="inline-block align-middle" />}{' '}
         {e.verb} this task
@@ -845,10 +862,10 @@ function EventRow({ e, org }: { e: ActivityVM; org: string }) {
    author. It names no role: the store holds no one else's level, and
    comments an organization admin edited before admins lost project access
    keep an editor who was no lead. */
-function EditedGlyph({ c }: { c: CommentVM }) {
+function EditedGlyph({ c, attribution }: { c: CommentVM; attribution: string }) {
   const foreign = !!c.editedBy && c.editedBy !== c.author
   const person = P.person(c.editedBy)
-  const editor = personLabel(person, 'someone') + agentAttribution(person)
+  const editor = personLabel(person, 'someone') + attribution
   const tip = `Edited ${new Date(c.editedTs).toLocaleString()}${foreign ? ` by ${editor}` : ''}`
   return (
     <Button
@@ -1483,13 +1500,15 @@ function restoreEditButton(button: React.RefObject<HTMLButtonElement | null>) {
     newer brought, or an edit of another comment leaves the other rows
     alone. Its props are its comment object, which the store keeps while
     the comment is unchanged (store/stable.ts keepItems), the task's
-    organization, the rights and the edit in place it shows, the store's
+    organization, the author and editor labels, the rights and the edit in place, the store's
     context (P.contextVersion, for the author's name and picture and the
     signed-in person's own profiles) and its age as the row shows it
     (P.fmtAgo), which the window tells on each of its renders, so a row
     renders again exactly when its own age's label changes. */
 const CommentRow = memo(function CommentRow({
   c,
+  authorLabel,
+  editorLabel,
   org,
   task,
   canLead,
@@ -1501,6 +1520,8 @@ const CommentRow = memo(function CommentRow({
   age,
 }: {
   c: CommentVM
+  authorLabel: string
+  editorLabel: string
   org: string
   /** the comment's task, by uuid, whose project's people its editor's @
       offers */
@@ -1545,14 +1566,14 @@ const CommentRow = memo(function CommentRow({
       <div className="[flex:1] [min-width:0]">
         <div className="[display:flex] [align-items:center] [gap:8px] [min-height:32px]">
           <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
-            <ActorName person={author} />
+            <ActorName person={author} attribution={authorLabel} />
           </span>
           <HoverTooltip content={new Date(c.ts).toLocaleString()}>
             <span className="[font-size:var(--fs-xs)] [color:var(--text-3)] [flex-shrink:0]">
               {age}
             </span>
           </HoverTooltip>
-          {c.editedTs != null && <EditedGlyph c={c} />}
+          {c.editedTs != null && <EditedGlyph c={c} attribution={editorLabel} />}
           {canEdit && !editing && (
             <div
               style={{ opacity: hover ? 1 : 0 }}
@@ -2986,7 +3007,7 @@ function IssueDetail({
   // and reporter, the loaded comments' authors and editors, the loaded
   // history's actors, the listed files' uploaders and the owners of the
   // Parent row and of the listed subtasks and linked tasks
-  usePeople(
+  const people = usePeople(
     it
       ? [
           ...[it.assignee, it.reviewer, it.reporter, delegate].map((id) => ({
@@ -3006,6 +3027,7 @@ function IssueDetail({
         ]
       : [],
   )
+  const attribution = agentAttributions(people)
   const all = actFilter === 'all'
   // whether everything the filter shows has arrived, and whether the thread
   // says it is loading: under All also while the history is on its way,
@@ -3410,6 +3432,8 @@ function IssueDetail({
                 <CommentRow
                   key={s.id}
                   c={s.c}
+                  authorLabel={attribution(s.c.author)}
+                  editorLabel={attribution(s.c.editedBy)}
                   org={it.org}
                   task={it.uuid}
                   canLead={canLead}
@@ -3422,7 +3446,7 @@ function IssueDetail({
                   age={P.fmtAgo(s.c.ts)}
                 />
               ) : (
-                <EventRow key={s.id} e={s.e} org={it.org} />
+                <EventRow key={s.id} e={s.e} org={it.org} attribution={attribution(s.e.actor)} />
               )
             // one index, so the mark can only ever be drawn once
             const rows =

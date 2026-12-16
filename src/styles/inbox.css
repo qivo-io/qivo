@@ -33,9 +33,21 @@
   flex-shrink: 0;
 }
 .inbox-row-kind,
-.inbox-message-actions,
+.inbox-message-actions {
+  display: none;
+}
 .inbox-message-preview {
   display: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.inbox-message-preview[data-personal-sender] {
+  display: -webkit-box;
 }
 .inbox-detail-frame {
   display: flex;
@@ -288,13 +300,6 @@ html[data-appearance] .inbox-detail-frame [data-issue-layout="embedded"] {
   }
   .inbox-message-preview {
     display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-    overflow-wrap: anywhere;
-    margin-top: 4px;
-    color: var(--text-2);
-    font-size: var(--fs-sm);
   }
   .inbox-message-actions {
     display: inline-flex;

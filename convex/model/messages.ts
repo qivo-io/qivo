@@ -48,7 +48,7 @@ import { LIMITS } from '../lib/limits'
 import { mentionIds } from '../lib/mentions'
 import { MENTION_DETAILS } from '../lib/messageDetails'
 import { activeAgent, isPersonalAgentOwner } from '../lib/personalAgents'
-import { reviewerOwns, taskOwnerId } from '../lib/review'
+import { reviewerOwns } from '../lib/review'
 import { effectiveRoleId, type TaskRole } from '../lib/taskDelegation'
 import { issueKey, PRIORITY_NAMES, STATUS_NAMES } from '../lib/taskRefs'
 import { scheduleArchiveMarks } from './archiveMarks'
@@ -2215,8 +2215,8 @@ export async function notifyIssueInsert(
  * fan-out, so it cannot multiply per subscriber. The nightly archive sweep
  * (jobs.ts archiveProject) does not call this and posts no message.
  *
- * Ownership (#314): when the task passes to someone else (lib/review.ts's
- * taskOwnerId), the new owner starts following it. A reviewer handed the
+ * A review handoff restores following even when one person holds both
+ * roles and has stopped following the task. A reviewer handed the
  * task reads 'Ready for your review' after any assignment line and before
  * the change parts; both lines are said from the reader's side.
  *
@@ -2311,11 +2311,12 @@ export async function notifyIssueUpdate(
     to[field] = await effectiveRoleId(ctx, after, role)
     from[field] = changed ? await effectiveRoleId(ctx, before, role) : to[field]
   }
+  const handedToReviewer =
+    reviewerOwns(to, isGroup) && (handoff || from.reviewer_id !== to.reviewer_id)
+  const handedToAssignee = to.assignee_id !== from.assignee_id || (handoff && !handedToReviewer)
   const follow = new Set<string>()
-  if (to.assignee_id !== undefined && to.assignee_id !== from.assignee_id)
-    follow.add(to.assignee_id)
-  const ownerAfter = taskOwnerId(to, isGroup)
-  if (ownerAfter !== undefined && ownerAfter !== taskOwnerId(from, isGroup)) follow.add(ownerAfter)
+  if (handedToAssignee && to.assignee_id !== undefined) follow.add(to.assignee_id)
+  if (handedToReviewer && to.reviewer_id !== undefined) follow.add(to.reviewer_id)
   for (const id of follow) {
     const profile = await profileOf(id)
     if (profile === undefined) continue
@@ -2329,9 +2330,6 @@ export async function notifyIssueUpdate(
       visibility,
     })
   }
-  const handedToReviewer =
-    reviewerOwns(to, isGroup) && (handoff || from.reviewer_id !== to.reviewer_id)
-  const handedToAssignee = to.assignee_id !== from.assignee_id || (handoff && !handedToReviewer)
 
   // the cheap exit: with nobody following, there is nothing to narrate for.
   // A bulk save tells no follower itself, so one row tells whether any does.
