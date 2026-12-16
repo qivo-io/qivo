@@ -83,7 +83,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   document.body.innerHTML = ''
-  history.replaceState(null, '', '/')
+  history.pushState(null, '', '/')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
