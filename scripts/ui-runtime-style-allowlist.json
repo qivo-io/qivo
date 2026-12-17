@@ -51,6 +51,10 @@
     "count": 2,
     "reason": "dialog width and the armed milestone delete color; field layout uses classes"
   },
+  "src/panels/SearchLabelPicker.tsx": {
+    "count": 1,
+    "reason": "the organization's saved label color for the dot in the list and on the trigger"
+  },
   "src/panels/settings/LabelsSettings.tsx": {
     "count": 2,
     "reason": "persisted label colors"
