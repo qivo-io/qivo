@@ -10,7 +10,7 @@
       "slug": "qivo-in-one-minute",
       "title": "Qivo in one minute",
       "order": 1,
-      "description": "Your organization contains projects, each with sub-projects where tasks live. Select a project in the sidebar, or My view for your own tasks; the sidebar's Projects title…"
+      "description": "On desktop, Qivo reopens your last project or sub-project. On your first visit, or if that project is unavailable, Qivo opens the first project in the sidebar."
     },
     {
       "file": "microsoft-sign-in-and-administrator-approval.md",

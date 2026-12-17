@@ -13,18 +13,13 @@ export type UIPrefs = Partial<{
   /** whether the Roadmap draws Behind plan and Late tasks' projected
       finish as stripes; absent means it does */
   roadmapProjection: boolean
-  /** the last specific project or sub-project the person was in, which
-      startup opens once projectNav.resolve says they may (App.tsx). Only
-      App's save effect writes it, for a project scope the workspace holds
-      while the Overview, the Board or the Roadmap shows it, so My view,
-      All projects, the directory, the Inbox, Team sync, Settings and a
-      scope a task's address chose never do, and a loss never clears it.
-      `org_id` is the project's organization, which startup does not
-      read, as resolve takes the id alone. `top_id` is its top-level
-      project, itself for a top-level project, which the sidebar expands
-      on My view while the project cache has no facts of the project
-      (components/SidebarProjects.tsx); one an earlier app saved lacks it
-      until the save effect writes the project again. */
+  /** The last project or sub-project shown in Overview, Board or Roadmap
+      and confirmed by the project cache. A scope a task link chose does
+      not count. A loss never clears it, but a project opened in its
+      place at startup becomes the new remembered project. `top_id` is its
+      top-level project, itself for a top-level project, which the sidebar
+      expands on My view while the project cache has no facts of the
+      project. An earlier app may have saved it without `top_id`. */
   lastProject: { org_id: string; project_id: string; top_id?: string }
   /** the Team sync scope the person last picked; only a pick writes it */
   teamSyncScope: string

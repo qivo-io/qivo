@@ -183,6 +183,25 @@ export async function signInDemo(page, demo, key = 'nora') {
   if (slug !== demo.orgSlug) throw new Error('Browser did not sign in to Northstar Labs.')
 }
 
+export async function waitForFirstProjectBoard(page, timeout) {
+  await page.waitForFunction(
+    () => {
+      const first = document.querySelector('aside [data-project-row]')
+      if (!first?.hasAttribute('data-on')) return false
+      const project = window.PLANNER.project(first.getAttribute('data-project-row'))
+      return (
+        project &&
+        window.PLANNER.loadUI().lastProject?.project_id === project.id &&
+        location.pathname.endsWith(`/board/p/${project.num}`) &&
+        document.querySelector('[data-scope-crumb] h1')?.textContent === project.name &&
+        !!document.querySelector('[data-workspace-view="kanban"] [data-board-state="ok"]')
+      )
+    },
+    undefined,
+    { timeout },
+  )
+}
+
 export async function openSyncParticipant(page, id) {
   const jump = `[data-sync-jump="${id}"]`
   const portrait = page.locator(`[data-sync-rail] ${jump}`)

@@ -144,17 +144,11 @@
 //                        or an unstar (projectNav:setFavorite) changes the
 //                        starred set by the server's rule and sends the
 //                        reads again
-//   startup              what the person opened last, which prefs:get
-//                        answers as UIPrefs.lastProject: by default the
-//                        first program, which the app opens once
-//                        projectNav.resolve says it may; none (nothing, so
-//                        the app opens on the project chooser) or lost (a
-//                        project no one has, which resolve answers
-//                        unavailable, so the chooser says the project is
-//                        no longer available). With projectnav=unchecked or
-//                        error the check shows its sentence with Retry, and
-//                        startup=none&projectnav=empty the chooser's empty
-//                        state
+//   startup              prefs:get remembers the first program by default.
+//                        Both none (no saved project) and lost (a saved
+//                        project that no longer exists) open the first
+//                        sidebar project on desktop. Use
+//                        startup=none&projectnav=empty for the empty state.
 //   view                 overview: prefs:get answers the Overview as the
 //                        view the person used last (UIPrefs.view), which
 //                        the benchmark and board-large-smoke start on, to
@@ -2436,9 +2430,6 @@ const read = (name, args = {}) => {
       snapshot.delivered_at = new Date().toISOString()
       return wireSnapshot()
     case 'prefs:get': {
-      // the first program as the project the person opened last, which
-      // the app opens once projectNav.resolve says it may; startup=none
-      // remembers nothing and startup=lost a project no one has
       const program = snapshot.projects.find((p) => p.type === 'meta')
       const startup = parameters.get('startup')
       const prefs = {}

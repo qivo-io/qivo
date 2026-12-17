@@ -1,9 +1,14 @@
 Your organization contains projects, each with sub-projects where tasks live.
-Select a project in the sidebar, or **My view** for your own tasks ([My view](./finding-your-way-around.md#my-view)); the sidebar's **Projects** title opens
-**All projects**, which lists the projects you take part in through your own
-access, your favorites first ([All projects](./finding-your-way-around.md#all-projects)). Each project and My view has three views, and
-a project opens on the one you used last, the **Board** at first
-([The three views](./finding-your-way-around.md#the-three-views)):
+On desktop, `qivo.io/app` reopens your last project or sub-project. On your
+first visit, or if that project is no longer available, Qivo opens the
+first project in the sidebar.
+
+Select another project in the sidebar or [**My view**](./finding-your-way-around.md#my-view)
+for your own tasks. The **Projects** title opens
+[**All projects**](./finding-your-way-around.md#all-projects), which lists the
+projects you take part in, your favorites first. Projects and My view
+offer [three views](./finding-your-way-around.md#the-three-views). A project
+opens in the view you used last, starting with the **Board**.
 
 - **Overview** shows overdue, late, blocked and paused tasks, each person's
   load and the milestones. On desktop, check **Tasks left** and **Hours left**

@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { ConvexHttpClient } from 'convex/browser'
 import { makeFunctionReference } from 'convex/server'
 import { chromium } from 'playwright'
+import { waitForFirstProjectBoard } from './browser-demo.mjs'
 
 /** Validate isolated demo origins and derive the matching Convex HTTP origin. */
 export function demoSmokeConfiguration(env) {
@@ -538,30 +539,9 @@ async function runDemoSmoke(env = process.env) {
     )
     await pageB.screenshot({ path: `${shots}/demo-smoke-phone.png` })
 
-    // a new demo person remembers no project, so the demo opens on the
-    // project chooser, which lists Northstar's projects and opens none
-    await pageA
-      .locator('[data-project-chooser][data-project-chooser-state="choose"]')
-      .waitFor({ timeout: 30_000 })
-    await pageA
-      .locator('[data-project-chooser] [data-project-pick]')
-      .filter({ hasText: 'Luma Sensor' })
-      .first()
-      .waitFor({ timeout: 30_000 })
-    assert.equal(
-      await pageA.locator('[data-workspace-view]').count(),
-      0,
-      'The private demo must open no project by itself',
-    )
-    mark('The private demo opens on the project chooser with Northstar’s projects')
+    await waitForFirstProjectBoard(pageA, 30_000)
+    mark('The private demo opens the Board of the first project in the sidebar')
     await pageA.locator('aside').getByText('Luma Sensor', { exact: true }).click()
-    // the project opens on the view shown, the Board for a person with no
-    // saved view
-    await pageA
-      .locator('[data-view-switch]')
-      .getByRole('radio', { name: 'Board', exact: true })
-      .click()
-    await pageA.locator('[data-workspace-view="kanban"]').waitFor({ timeout: 30_000 })
     // Luma Sensor holds several sub-projects, so the status column + of its
     // sub-project Electronics, which every layout shows, opens New task
     await pageA.locator('aside').getByText('Electronics', { exact: true }).click()

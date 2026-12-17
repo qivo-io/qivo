@@ -336,8 +336,8 @@ const hiddenPages = () =>
 
 describe('the main pages kept while the person uses the app', { timeout: 30_000 }, () => {
   it('keeps each page opened, unloads Settings, and releases the hidden pages after 30 idle minutes', async () => {
+    history.replaceState(null, '', '/app/~/board/mine')
     const org = await boot()
-    await go(`/app/${org}/board/mine`)
     const board = await shownPage('kanban')
     await go(`/app/${org}/overview/mine`)
     const overview = await shownPage('overview')
@@ -801,16 +801,16 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
     expect(inbox.querySelector('[data-unread-divider]')).toBeNull()
   })
 
-  it('opens an address that once named all projects on the project chooser at once', async () => {
+  it('opens an address that once named all projects on the project selected at startup', async () => {
     const org = await boot((snap) => {
       underProgram(snap)
-      // at the front door, with no scope chosen
       history.replaceState(null, '', '/app/testbed')
     })
-    await waitFor(() => document.querySelector('[data-project-chooser]'), 'the chooser')
+    await shownPage('kanban')
+    expect(location.pathname).toBe('/app/testbed/board/p/99')
     await go(`/app/${org}/roadmap/all`)
-    await waitFor(() => document.querySelector('[data-project-chooser]'), 'the chooser')
-    expect(document.querySelector('[data-workspace-view="roadmap"]')).toBeNull()
+    await shownPage('roadmap')
+    expect(location.pathname).toBe('/app/testbed/roadmap/p/99')
     expect(document.body.textContent).not.toContain('opens once every task has loaded')
   })
 
@@ -1049,6 +1049,7 @@ describe('the main pages kept while the person uses the app', { timeout: 30_000 
   }
 
   it('keeps focus on the Board when opening the project fails and when Retry succeeds', async () => {
+    history.replaceState(null, '', '/app/testbed/overview/p/1')
     await boot(withParent)
     const retry = await failedProjectJump()
     expect(document.activeElement?.textContent?.trim()).toBe('Board')

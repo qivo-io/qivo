@@ -16,9 +16,8 @@
      inbox[/tasks/<ref>]       inbox, optionally with a task open
      sync[/all|/p/<n>|/team/<uuid>][/people/<uuid>|/agents][/tasks/<ref>]
 
-   Team sync uses the home organization. Bare /app or /app/<org> returns null
-   so App opens the remembered project, which the project cache checks,
-   else the project chooser, instead of persisting a default view. The
+   Team sync uses the home organization. Bare /app or /app/<org> returns
+   null so App decides which project or page to open at startup. The
    store holds no project, so a project segment by uuid names the scope at
    once, which App opens and the project cache checks, and one by number
    names no scope but the project the address names (Route.unheld), which

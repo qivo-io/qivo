@@ -417,7 +417,30 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-describe('opening the remembered project', { timeout: 60_000 }, () => {
+describe('opening the remembered project or the first in the sidebar', { timeout: 60_000 }, () => {
+  it('opens the first favorite across organizations on first use and waits for access before saving it', async () => {
+    const snap = world()
+    force = { favorites: [PORTAL] }
+    holdAtBoot = true
+    const entries = history.length
+    await app(snap, '/app')
+    await until(() => shown() === 'kanban', "Partner portal's Board")
+    expect(q('aside [data-project-row]')?.dataset.projectRow).toBe(PORTAL)
+    expect(q('[data-scope-crumb] h1')?.textContent).toBe('Partner portal')
+    expect(location.pathname).toBe('/app/partner/board/p/13')
+    expect(history.length).toBe(entries)
+    expect(store.P.canWrite(PORTAL)).toBe(false)
+    expect(sentProjects()).toEqual([])
+    await act(async () => cache(null))
+    await until(() => lastSent() === PORTAL, 'Partner portal remembered')
+    expect(sentProjects()).toEqual([PORTAL])
+    expect(saves.at(-1)?.lastProject).toEqual({
+      org_id: PARTNER,
+      project_id: PORTAL,
+      top_id: PORTAL,
+    })
+  })
+
   it('opens a remembered project of either seat, and a sub-project, at once, and mounts no view before the project cache answers it', async () => {
     const snap = world()
     for (const [id, org, top] of [
@@ -452,49 +475,38 @@ describe('opening the remembered project', { timeout: 60_000 }, () => {
     }
   })
 
-  it('shows the chooser when the remembered project is no longer available, and never another project', async () => {
+  it('opens and remembers the first project when the last was archived, removed or unshared', async () => {
     const snap = world()
     const archived = meta(snap, 'Old programme')
     const project = snap.projects.find((p) => p.id === archived)
     if (project) project.archived_at = NOW
     const lost = meta(snap, 'Taken away', ORG, false)
     for (const id of [archived, crypto.randomUUID(), lost]) {
-      await app(structuredClone(snap), '/app/testbed', remembering(id))
-      await chooser('lost')
-      expect(note()).toBe('The project you opened last is no longer available to you.')
-      await until(() => picks().length === 2, 'the two seats’ projects')
-      expect(shown()).toBeUndefined()
-      expect(viewReads()).toEqual([])
-      expect(location.pathname).toBe('/app/testbed')
-      // a loss leaves what is remembered
-      expect(sentProjects()).toEqual([])
-      expect(store.P.loadUI().lastProject?.project_id).toBe(id)
+      await app(structuredClone(snap), '/app/testbed', { ...remembering(id), view: 'roadmap' })
+      await until(() => shown() === 'roadmap', "Luma Sensor's Roadmap")
+      expect(location.pathname).toBe('/app/testbed/roadmap/p/10')
+      expect(chooserState()).toBeUndefined()
+      await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+      expect(sentProjects()).toEqual([LUMA])
+      expect(store.P.loadUI().lastProject?.project_id).toBe(LUMA)
       await leave()
     }
   })
 
-  /* An organization admin is judged by ordinary access, by resolve and by
-     the store alike (the admin access split), so a remembered project of
-     their organization that they manage but no longer take part in shows
-     the chooser with its note, also while the workspace still holds it.
-     This catches startup opening such a project without the check, or an
-     unavailable answer giving way to the admin's management. */
-  it('shows an admin the chooser for a remembered project they no longer take part in, and opens one they do', async () => {
+  it('skips projects an admin only manages and opens the first they take part in', async () => {
     const snap = world({ role: 'admin' })
-    const managed = meta(snap, 'Managed only', ORG, false)
+    const managed = meta(snap, 'Administration', ORG, false)
     await app(structuredClone(snap), '/app/testbed', remembering(managed))
-    await chooser('lost')
-    expect(note()).toBe('The project you opened last is no longer available to you.')
-    // the project cache read it by ordinary access, never by management
+    await until(() => shown() === 'kanban', "Luma Sensor's Board")
     expect(cacheReads().flat()).toContain(managed)
     expect(asks).toEqual([])
     expect(store.P.canSee(managed)).toBe(false)
-    await until(() => picks().length === 2, 'the two seats’ projects')
-    expect(picks()).toEqual([LUMA, PORTAL])
-    expect(shown()).toBeUndefined()
-    expect(viewReads()).toEqual([])
-    expect(location.pathname).toBe('/app/testbed')
-    expect(store.P.loadUI().lastProject?.project_id).toBe(managed)
+    expect(q('aside [data-project-row]')?.dataset.projectRow).toBe(LUMA)
+    expect(location.pathname).toBe('/app/testbed/board/p/10')
+    await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+    expect(sentProjects()).toEqual([LUMA])
+    await until(() => viewReads().length > 0, "the Board's reads")
+    for (const read of viewReads()) expect(read.args).toMatchObject({ scope: { project_id: LUMA } })
     await leave()
     await app(structuredClone(snap), '/app/testbed', remembering(LUMA))
     await until(() => shown() === 'kanban', 'the Board')
@@ -550,9 +562,9 @@ describe('opening the remembered project', { timeout: 60_000 }, () => {
     const snap = world()
     for (const scope of ['all', 'mine']) {
       await app(structuredClone(snap), '/app/testbed', { scope, view: 'kanban' })
-      await chooser('choose')
+      await until(() => shown() === 'kanban', "Luma Sensor's Board")
       expect(asks).toEqual([])
-      expect(location.pathname).toBe('/app/testbed')
+      expect(location.pathname).toBe('/app/testbed/board/p/10')
       await leave()
     }
     await app(structuredClone(snap), '/app/testbed/board/mine', remembering(LUMA))
@@ -579,8 +591,8 @@ describe('opening the remembered project', { timeout: 60_000 }, () => {
 describe('the chooser', { timeout: 60_000 }, () => {
   it('lists both seats’ projects with no fixed row, and a pick opens on the view shown, remembered, in place', async () => {
     const snap = world()
-    await app(snap, '/app/testbed', { view: 'kanban' })
-    await chooser('choose')
+    await app(snap, '/app/globex/board/p/3')
+    await chooser('lost')
     await until(() => picks().length === 2, 'the rows')
     expect(picks()).toEqual([LUMA, PORTAL])
     expect(q('[data-project-chooser] [data-project-pick-org]')?.textContent).toBe('Partner Co')
@@ -610,12 +622,8 @@ describe('the chooser', { timeout: 60_000 }, () => {
   })
 
   it('shows the chooser again when Forward returns to its entry, which Back left for the Inbox', async () => {
-    const snap = world()
-    await app(snap, '/app/testbed', { view: 'kanban' })
-    await chooser('choose')
-    // the Inbox takes the chooser's entry in place
-    await click(q('[data-view-switch] [aria-label^="Inbox"]'))
-    await until(() => location.pathname === '/app/~/inbox', 'the Inbox')
+    await app(world(), '/app/~/inbox')
+    await until(() => shown() === 'inbox', 'the Inbox')
     expect(q('[data-project-chooser]')).toBeNull()
     // a view pill leaves the Inbox for the chooser, in an entry of its own
     await click(
@@ -672,7 +680,7 @@ describe('the chooser', { timeout: 60_000 }, () => {
     )
   })
 
-  it('on the phone, opens the Inbox at a bare address with no check, and shows the chooser elsewhere without a keyboard', async () => {
+  it('on the phone, keeps the Inbox at a bare address and opens the first project at a view address', async () => {
     phone = true
     const snap = world()
     await app(structuredClone(snap), '/app/testbed', remembering(LUMA))
@@ -686,24 +694,26 @@ describe('the chooser', { timeout: 60_000 }, () => {
     expect(q('[data-project-chooser]')).toBeNull()
     await leave()
     await app(structuredClone(snap), '/app/testbed/board')
-    await chooser('choose')
+    await until(() => location.pathname === '/app/testbed/board/p/10', "Luma Sensor's task list")
+    await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+    expect(sentProjects()).toEqual([LUMA])
+    await leave()
+    await app(structuredClone(snap), '/app/testbed/roadmap/p/99')
+    await chooser('lost')
     await until(() => q('[data-project-picker-search]'), 'the field')
     expect(document.activeElement).not.toBe(q('[data-project-picker-search]'))
     expect(q('[data-project-chooser]')?.textContent).toContain(
       'The project you choose opens in its task list.',
     )
     // a pick opens the project's task list, whatever view the address named
-    await leave()
-    await app(structuredClone(snap), '/app/testbed/roadmap')
-    await chooser('choose')
     await until(() => picks().includes(LUMA), 'Luma Sensor')
     await click(q(`[data-project-pick="${LUMA}"]`))
     await until(() => location.pathname === '/app/testbed/board/p/10', "Luma Sensor's task list")
   })
 
   it('takes focus in its field on a desktop where focus is nowhere', async () => {
-    await app(world(), '/app/testbed')
-    await chooser('choose')
+    await app(world(), '/app/testbed/board/p/99')
+    await chooser('lost')
     await until(() => q('[data-project-picker-search]'), 'the field')
     expect(document.activeElement).toBe(q('[data-project-picker-search]'))
   })
@@ -821,10 +831,10 @@ describe('at the design size', { timeout: 60_000 }, () => {
 
   it('lists 25 at first, 50 with Load more, and then asks for a search at a lowered bound', async () => {
     const { next } = manyProjects()
-    await app(next, '/app/testbed', {}, () => {
+    await app(next, '/app/testbed/board/p/999', {}, () => {
       Object.assign(pickLib.PROJECT_PICKER_MOST, { list: 50 })
     })
-    await chooser('choose')
+    await chooser('lost')
     await until(() => picks().length === 25, 'the first batch')
     await click(q('[data-project-chooser] [data-project-picker-more]'))
     await until(() => picks().length === 50, 'the second batch')
@@ -868,14 +878,33 @@ describe('the empty end', { timeout: 60_000 }, () => {
       'You take part in no active projects. Settings › Projects › All projects lists every project of your organization.',
     )
     expect(q('[data-project-chooser]')?.textContent).not.toContain(member)
-    // a list held back or failing never shows it
-    for (const held of [{ notReady: true }, { fail: true }] as ForcedProjectNav[]) {
-      await leave()
+  })
+
+  it('waits for the project list without asking for a pick and opens the first project on Retry', async () => {
+    for (const [held, message] of [
+      [{ notReady: true }, 'Qivo is still preparing your project list.'],
+      [{ unchecked: NAV_UNCHECKED }, NAV_UNCHECKED],
+      [{ fail: true }, "Couldn't load your projects."],
+    ] as const) {
       force = held
-      await app(world({ projects: false }), '/app/testbed')
-      await chooser('choose')
-      await until(() => q('[data-project-picker-note]'), 'the note')
+      await app(world())
+      await until(() => line() === message, message)
+      expect(chooserState()).toBe(force.notReady ? 'checking' : 'retry')
+      expect(q('[data-project-chooser-title]')).toBeNull()
+      expect(q('[data-project-picker-search]')).toBeNull()
       expect(q('[data-empty-state]')).toBeNull()
+      expect(sentProjects()).toEqual([])
+      expect(viewReads()).toEqual([])
+      if (!force.notReady) {
+        const reads = () => log.filter((s) => s.name === 'projectNav:page').length
+        const before = reads()
+        force = {}
+        await click(q('[data-project-chooser-retry]'))
+        await until(() => shown() === 'kanban', "Luma Sensor's Board")
+        expect(reads()).toBeGreaterThan(before)
+        expect(location.pathname).toBe('/app/testbed/board/p/10')
+      }
+      await leave()
     }
   })
 })

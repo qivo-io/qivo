@@ -36,11 +36,10 @@ open last time, and while it asks you to choose a project, no project is
 expanded. When you open a project from
 elsewhere, such as **All projects**, Search or a link, the tree loads on
 until it shows that project and brings its row into view. A project opens
-at once. Where Qivo has not yet checked a project you open from a link or
-the one you had open last time, the page says it is opening the project, with its name
-where Qivo knows it, until it has checked it. It then says so if you can no
-longer open it, or that Qivo couldn't open it, with **Retry**. The tree
-loads no tasks.
+at once. While Qivo checks a project you open from a link or the one you had
+open last time, the page says it is opening the project, with its name
+when Qivo knows it. If Qivo can't finish the check, it offers **Retry**.
+The tree loads no tasks.
 
 The tree says so when its list is not ready yet, when Qivo could not finish
 checking which projects you can see, with **Retry**, and when it checked
@@ -179,10 +178,10 @@ My view ([Which tasks a Board shows](./the-board.md#which-tasks-a-board-shows),
 [The Overview](./the-overview-project-health-at-a-glance.md),
 [The Roadmap](./the-roadmap.md)). **My view** shows your own tasks across
 every project on all three views. An address that once named all projects,
-such as `…/board/all`, opens like the view's own address: the project you
-opened last once Qivo has checked you can still open it, else the project
-list, and a task after it opens nothing. The sidebar's **Projects** title
-lights only for this directory. A person's **Board** or **Roadmap** button
+such as `…/board/all`, opens that view on [the project Qivo opens at
+startup](#the-three-views). A task after that address opens nothing.
+The sidebar's **Projects** title lights only for this directory.
+A person's **Board** or **Roadmap** button
 on Team sync across all projects or a team opens the project list with that
 person's filter kept and a line saying whose tasks a pick will show; the
 project you choose opens filtered to them
@@ -195,12 +194,12 @@ To create a task, open its sub-project. On its project's Board, the
 sub-project headings that **Swimlanes by project** and **Side-by-side
 boards** show also have a **+** ([The Board](./the-board.md)).
 
-When you can see no active project, Qivo opens on the project list. It says
+If you have no active projects, Qivo opens the project list on desktop. It says
 that you have no active projects and that an organization admin or a
 project lead can give you access, as the directory does. **New project**
 appears there if you can create projects ([Who can create projects](./organization-and-team-settings.md#who-can-create-projects)).
-A project shared with you shows in the list as soon as it is, and opens
-when you choose it; Qivo never opens it by itself. Team sync and the Inbox
+If someone shares a project with you while you're on this page, it appears
+in the list. Select it to open it. Team sync and the Inbox
 say that no active projects are shared with you, and that an organization
 admin or a project lead can give you access. An organization admin sees,
 like anyone, only the projects they take part in, so for an admin the
@@ -246,23 +245,24 @@ a task link or `qivo.io/app`, the project shows the view you used last, and
 the **Board** until you have used one. On a phone, a project you choose in
 **Projects** or in the project list opens in its task list.
 
-Opening Qivo without a page in its address, such as `qivo.io/app`, opens
-that project if you can still open it, after a quick check with the server,
-and shows nothing of it before that check. Otherwise Qivo asks you to choose
-a project from a list of your projects, your favorites first, and when you
-can no longer open the project you opened last, it says that the project
-is no longer available to you. It never opens another project, **My view**
-or all projects by itself. If you switch views before the check answers,
-the project opens on the view you chose; if you open another project or My
-view, that one opens instead. Opening **My
-view**, **All projects** or Team sync does not change the project Qivo
-remembers, and neither does reading a task in the Inbox or opening one by
-its link. A jump from Team sync or the Inbox to a project's Board or
-Roadmap, such as **Open task on Board**, remembers that project, as opening
-it yourself does. If Qivo could not finish the check, it says so with
-**Retry**, which checks again. The top bar stays meanwhile, so the Inbox
-and the view you will open are one click away. On a phone, Qivo opens the
-Inbox.
+On desktop, opening `qivo.io/app` takes you back to your last project or
+sub-project once Qivo confirms you still have access. The first time you
+open Qivo, or if that project is no longer available, Qivo opens the first
+project under **Projects** in the [sidebar](#sidebar). Your favorites come
+first, then the rest, each group in alphabetical order. If you have no
+active projects, Qivo [shows how to get access](#all-projects). On a phone,
+Qivo opens the **Inbox**.
+
+The top bar stays available while Qivo checks your access. If you switch
+views, the project opens in the view you chose. If you open another
+project or **My view**, that one opens instead. If Qivo can't finish the
+check, select **Retry** to try again.
+
+Opening **My view**, **All projects** or Team sync does not change the
+project Qivo remembers, and neither does reading a task in the Inbox or
+opening one by its link. A jump from Team sync or the Inbox to a project's
+Board or Roadmap, such as **Open task on Board**, remembers that project,
+as opening it yourself does.
 
 ## Pages stay as you left them
 

@@ -209,11 +209,10 @@
  * It makes a project of its own with a sub-project, opens the sub-project
  * by its address, which the app remembers, opens My view and All projects,
  * clears the browser's copy of the preferences and opens the bare address,
- * which must open the sub-project after the deployment's check
- * (projectNav.resolve) with no project chooser meanwhile; then it archives
- * the project, opens the bare address again, which must show the chooser
- * saying the project is no longer available, and opens the run's main
- * project from it (ui/startup-selection).
+ * which must reopen the sub-project without asking for a choice. After
+ * the project is archived, the bare address must open the first project
+ * in the sidebar. The sub-project's own address must explain why it can't
+ * open and let Nora choose the run's main project (ui/startup-selection).
  * It opens /board/all, an address that once named all projects, which
  * must give way to the startup rule's page with the sidebar's Projects
  * title unlit, makes a project of its own that Nora only manages and opens its
@@ -393,7 +392,12 @@ import { createServer } from 'node:http'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { probeAuthRoutes } from './auth-probe.mjs'
-import { openSyncParticipant, showAllInboxMessages, signInBrowser } from './browser-demo.mjs'
+import {
+  openSyncParticipant,
+  showAllInboxMessages,
+  signInBrowser,
+  waitForFirstProjectBoard,
+} from './browser-demo.mjs'
 import { inboxBadge } from './inboxBadge.mjs'
 import { DEFAULT_PAGE_SIZE, LIMITS, MCP_TASK_PAGE_SIZE, MIB } from './limits.mjs'
 import { fixtureDirectory, loadCredentials, resolveTarget } from './marketing-demo.mjs'
@@ -13161,24 +13165,17 @@ export const OLD_PATHS_STEP = 'ui/old-paths'
 /** The step's own cleanup, reported apart from the step. */
 export const OLD_PATHS_CLEANUP = 'cleanup/old-paths'
 
-/** The marks the step waits for: the sidebar's Projects title, which opens
- *  All projects, and its lit mark (src/components/SidebarProjects.tsx), the
- *  project chooser, a project page's state
- *  (src/panels/settings/ProjectSettings.tsx) and a Settings page
- *  (src/panels/Settings.tsx). */
 export const OLD_PATHS_MARKS = {
   allNav: 'data-all-nav',
   lit: 'data-on',
-  chooser: 'data-project-chooser',
   projectPage: 'data-project-settings-state',
   settingsPage: 'data-settings-page',
 }
 
 /** The old addresses and a numbered project page on the deployment's
  *  answers. In the app as Nora it opens `/board/all`, an address that once
- *  named all projects, which must give way to the startup rule's page, a
- *  project's view or the project chooser, with the sidebar's Projects
- *  title, which opens All projects, unlit.
+ *  named all projects, which must open a project's Board with the
+ *  sidebar's Projects title unlit.
  *  Over REST with Nora's write token it makes `<tag> Old paths` led by the
  *  Standard agent and removes Nora's automatic User grant (DELETE with
  *  on_held_tasks leave), so she only manages it, then opens its numbered
@@ -13207,8 +13204,7 @@ async function oldPathsCheck() {
       await until(
         async () =>
           !path().endsWith('/all') &&
-          ((await app.locator(`[${m.chooser}]`).count()) > 0 ||
-            (await app.locator('[data-workspace-view] [data-board-root]').count()) > 0),
+          (await app.locator('[data-workspace-view] [data-board-root]').count()) > 0,
         60_000,
       ),
       `the old address did not give way to the startup rule, at ${path()}`,
@@ -13273,27 +13269,12 @@ export const STARTUP_SELECTION_MARKS = {
   pick: 'data-project-pick',
 }
 
-/** What the chooser says when the project the person opened last is no
- *  longer available to them. */
-export const STARTUP_LOST_NOTE = 'The project you opened last is no longer available to you.'
+export const STARTUP_LINK_NOTE = 'That project is not available to you.'
 
-/** Startup selection on the deployment's projectNav.resolve and the shared
- *  picker's reads (projectNav.page and search). Over REST the run makes
- *  `<tag> Startup` with a sub-project `<tag> Startup sub` (S and S1), so
- *  Nora leads them. In the app as Nora it opens S1's Board by its address,
- *  waits for its answer and until the app remembers S1
- *  (PLANNER.loadUI().lastProject), which it sends to the server at once.
- *  It opens My view and All projects in the same page, which must leave
- *  that as it is, clears the browser's copy of the preferences, so the
- *  next page reads the server's, and opens the bare address, which must
- *  show S1's view and address with no project chooser meanwhile but its
- *  checking state. Over REST it archives S, opens the bare address again,
- *  waits for the chooser's lost state and its note, searches the run's tag
- *  in the chooser and presses M, which must open M's view and address. It
- *  writes only the run's own projects and Nora's preferences, which name M
- *  at its end; S goes in the cleanup, and the tag sweep finds it archived.
- *  It reads none of Nora's favorites and must run before the run archives
- *  M. It needs a backend from v0.1.126 on. */
+/** The first project in the sidebar can belong to someone else. The
+ *  check only reads it and writes the run's own projects and Nora's
+ *  preferences. It leaves M selected, so it must run before M is
+ *  archived. The cleanup removes S even if the check fails. */
 async function startupSelectionCheck() {
   const w = run.creds.writeToken
   const m = STARTUP_SELECTION_MARKS
@@ -13356,13 +13337,16 @@ async function startupSelectionCheck() {
       states.every((state) => state === 'checking'),
       `the bare address showed the chooser as ${states.join(', ')} before S1`,
     )
-    // 3. S archived, the bare address shows the chooser with its note
     await restOk(w, 'PATCH', `/projects/${S.id}`, { archived: true })
     await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}`, { waitUntil: 'domcontentloaded' })
+    await waitForFirstProjectBoard(app, 60_000)
+    await app.goto(`${cfg.appOrigin}/app/${ORG_SLUG}/board/p/${S1.num}`, {
+      waitUntil: 'domcontentloaded',
+    })
     await app.locator(`[${m.chooser}][${m.state}="lost"]`).waitFor({ timeout: 60_000 })
     eq(
       (await app.locator(`[${m.chooser}] [${m.note}]`).textContent())?.trim(),
-      STARTUP_LOST_NOTE,
+      STARTUP_LINK_NOTE,
       "the chooser's note",
     )
     const holds = await typeSearch(
@@ -13381,7 +13365,7 @@ async function startupSelectionCheck() {
       await until(async () => (await remembered()) === M.id, 30_000),
       'the app does not remember M after the pick',
     )
-    return `opened ${S1.name} by its address, again from the bare address after one check with the server's copy, and the chooser with its note once ${S.name} was archived, where ${M.name} opened`
+    return `reopened ${S1.name} from the server's saved choice, opened the first sidebar project after archiving ${S.name} and chose ${M.name} from the unavailable link`
   })
 }
 
