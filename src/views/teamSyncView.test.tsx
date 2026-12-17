@@ -1184,6 +1184,16 @@ describe("a person's page and the agents'", () => {
     expect(bar()?.querySelector('[data-sync-progress]')?.textContent).toBe('0 tasks reviewed')
   })
 
+  it('moves focus to the team opening when Previous becomes disabled on desktop', async () => {
+    await desktopMeeting(['Ada'], [], 'Ada')
+    const previous = bar()?.querySelector<HTMLButtonElement>('[data-sync-prev]')
+    await act(async () => previous?.focus())
+    expect(document.activeElement).toBe(previous)
+    await click(previous)
+    expect(previous?.disabled).toBe(true)
+    expect(document.activeElement).toBe(portrait('team'))
+  })
+
   it('keeps a person or agent picked from the desktop menu visible and the displaced person reachable', async () => {
     await desktopMeeting(['Ada', 'Ben', 'Cam', 'Dan', 'Eve', 'Fin'], ['Atlas', 'Nova'])
     const menu = () => document.querySelector('[role="dialog"][aria-label="More participants"]')

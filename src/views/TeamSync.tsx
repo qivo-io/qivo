@@ -506,7 +506,8 @@ export function TeamSync({
     if (
       control &&
       (!control.isConnected ||
-        (scroller.current?.contains(control) && control.matches(':disabled')))
+        (control.matches(':disabled') &&
+          control.closest('[data-sync-page], [data-workspace-bar="sync"]')))
     ) {
       focused.current = null
       focusNext()
