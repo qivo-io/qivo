@@ -196,7 +196,7 @@ async function app(snap: Snapshot, path = '/app/testbed') {
 const shows = (text: string) =>
   vi.waitFor(() => expect(document.body.textContent).toContain(text), { timeout: 10_000 })
 const button = (label: string) =>
-  [...document.querySelectorAll('main button')].find(
+  [...document.querySelectorAll<HTMLButtonElement>('main button')].find(
     (button) => button.textContent?.trim() === label,
   )
 const newProject = () => button('New project')
@@ -253,6 +253,22 @@ describe('a person who can see no project', () => {
         'No active projects.',
       ),
     )
+  })
+
+  it('keeps focus on New project when the browser tab hides and the empty list refreshes', async () => {
+    await app(noProjects('user'))
+    await chooser('empty')
+    const create = newProject()
+    create?.focus()
+    expect(document.activeElement).toBe(create)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    for (const state of ['hidden', 'visible'] as const) {
+      visibility.mockReturnValue(state)
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      expect(document.activeElement).toBe(create)
+    }
+    await chooser('empty')
+    expect(newProject()).toBe(create)
   })
 
   it('offers a project shared after an empty start without opening it', async () => {
@@ -404,10 +420,10 @@ describe('Team sync, which covers the home organization', () => {
     )
   })
 
-  it('leaves the other pages to the projects of every organization', async () => {
-    // the chooser at the front door lists them
+  it('opens the guest project when no project in the home organization is shared', async () => {
     await app(guestElsewhere('user'), '/app/testbed')
     await shows('Away')
+    await vi.waitFor(() => expect(location.pathname).toBe('/app/other/board/p/1'))
     expect(document.body.textContent).not.toContain('Team sync covers')
     expect(document.body.textContent).not.toContain(MEMBER)
   })

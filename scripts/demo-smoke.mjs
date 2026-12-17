@@ -540,6 +540,7 @@ async function runDemoSmoke(env = process.env) {
     await pageB.screenshot({ path: `${shots}/demo-smoke-phone.png` })
 
     await waitForFirstProjectBoard(pageA, 30_000)
+    await pageA.locator('[data-workspace-view="kanban"] [data-board-state="ok"]').waitFor()
     mark('The private demo opens the Board of the first project in the sidebar')
     await pageA.locator('aside').getByText('Luma Sensor', { exact: true }).click()
     // Luma Sensor holds several sub-projects, so the status column + of its

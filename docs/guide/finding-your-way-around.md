@@ -249,9 +249,15 @@ On desktop, opening `qivo.io/app` takes you back to your last project or
 sub-project once Qivo confirms you still have access. The first time you
 open Qivo, or if that project is no longer available, Qivo opens the first
 project under **Projects** in the [sidebar](#sidebar). Your favorites come
-first, then the rest, each group in alphabetical order. If you have no
-active projects, Qivo [shows how to get access](#all-projects). On a phone,
-Qivo opens the **Inbox**.
+first, then the rest, each group in alphabetical order. If you start on
+another page, such as the **Inbox**, the same rule applies when you first
+open **Overview**, **Board** or **Roadmap** without choosing a project.
+If you have no active projects, Qivo [shows how to get access](#all-projects).
+On a phone, Qivo opens the **Inbox**.
+
+If Qivo can't read your saved preferences, it tries once more. If that
+fails, select **Try again** to load your workspace. Your saved choices
+stay intact.
 
 The top bar stays available while Qivo checks your access. If you switch
 views, the project opens in the view you chose. If you open another

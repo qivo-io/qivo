@@ -13,7 +13,7 @@
    (store/viewRows.ts, the task window's reads).
    The open task's thread rides along with the parts; Team sync has its own
    subscriptions and update channel.
-   Preferences load once and save through their own debounced lifecycle.
+   Preferences load at startup and save through their own debounced lifecycle.
    Uploads remain awaited; signed file URLs are minted with one-shot queries. */
 
 import {
@@ -8120,7 +8120,7 @@ const agentKeyOrg = new Map<string, string>()
 
 const preferences = createPreferences({
   profileId: () => CURRENT_USER,
-  read: () => convex.query(api.prefs.get, {}),
+  read: (profileId) => convex.query(api.prefs.get, profileId ? { profile_id: profileId } : {}),
   write: (profileId, prefs) =>
     sendAwaited(api.prefs.save, { profile_id: profileId, prefs }, 'none'),
   storage: () => localStorage,
@@ -17810,7 +17810,6 @@ export async function initStore(
   // rides along again too, and starts at the first boot with a seat
   subscribeWaitingThread()
   watchFeed()
-  startAlerts()
   const bootNews = [...bootSideNews]
   bootSideNews.clear()
   together(() => {
@@ -17827,9 +17826,23 @@ export async function initStore(
   const restoreAvatars = avatarSources.restore().catch((error) => {
     console.warn('[qivo] avatar cache load failed:', error)
   })
-  const savedPrefs = await bootPreferences
+  let savedPrefs = await bootPreferences
   if (!stillCurrent()) return null
+  if ('error' in savedPrefs) {
+    // Naming the now-known profile gives Convex a fresh query key. The
+    // original query can still have its error cached in this transition.
+    savedPrefs = await preferences.beginBoot(savedPrefs)
+    if (!stillCurrent()) return null
+    if ('error' in savedPrefs) {
+      if (parts === bootParts) {
+        stopParts()
+        resetSnapshotTrouble()
+      }
+      throw savedPrefs.error
+    }
+  }
   preferences.adopt(savedPrefs)
+  startAlerts()
   rebuild()
   PLANNER.loaded = true
   // The store outlives view switches. Stop its clock on disposal or reinitialization.

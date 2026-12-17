@@ -36,7 +36,7 @@ import { api } from '../../convex/_generated/api'
 import type { NavPage } from '../../convex/model/projectNavReads'
 import { announce } from '../lib/announce'
 import { useFocusWhenGone } from '../lib/focusWhenGone'
-import { useLiveView } from '../lib/liveView'
+import { useKeptLiveView } from '../lib/liveView'
 import { cn } from '../lib/utils'
 import { useViewVisibility } from '../lib/viewVisibility'
 import { NoProjects } from './NoProjects'
@@ -60,7 +60,7 @@ const VIEW_NAMES: Record<string, string> = {
   roadmap: 'Roadmap',
 }
 
-function firstProjectStatus(page: NavPage | undefined, error: unknown): ChooserShows {
+function firstProjectStatus(page: NavPage | null, error: unknown): ChooserShows {
   if (error !== undefined) return { kind: 'retry', line: "Couldn't load your projects." }
   if (page?.state === 'unavailable') return { kind: 'retry', line: heldText(page, 'page') }
   return {
@@ -88,8 +88,8 @@ function Shown({ onShown, children }: { onShown: (shown: boolean) => void; child
 /**
  * The chooser in the state `shows`, on the rules in the module header.
  * `view` is the view a pick opens on, `onOpen` opens a project the
- * workspace holds (App's navScope, or on a phone actions.openProject,
- * which opens its task list), `onRetry` checks again and `onNewProject`
+ * workspace holds (App's navScope, or for a manual pick on a phone
+ * actions.openProject), `onRetry` checks again and `onNewProject`
  * opens New project. `purpose`, when given, says why the chooser shows.
  */
 export function ProjectChooser({
@@ -115,14 +115,14 @@ export function ProjectChooser({
   const [pickerEmpty, setEmpty] = useState(false)
   // The sidebar shares this subscription. Retry must refresh it for both
   // readers or the new subscription would receive the same failed result.
-  const first = useLiveView<NavPage>(api.projectNav.page, autoOpenFirst ? '{}' : null)
+  const first = useKeptLiveView<NavPage>(api.projectNav.page, autoOpenFirst ? '{}' : null)
   const { visible } = useViewVisibility()
-  const page = autoOpenFirst && visible ? first.value : undefined
+  const page = first.state === 'failed' ? null : first.value
   const firstEmpty =
     page?.state === 'ok' && !page.rows.length && !page.stopped && page.next === null
   const wasEmpty = useRef(false)
   useLayoutEffect(() => {
-    if (!autoOpenFirst || page?.state !== 'ok') return
+    if (!autoOpenFirst || !visible || first.state !== 'ok' || page?.state !== 'ok') return
     if (firstEmpty) {
       wasEmpty.current = true
       return

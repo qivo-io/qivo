@@ -874,6 +874,9 @@ function App() {
   // named all projects and Team sync's, the remembered project, if any
   const bootScope = liveScope(r0Scope) ? r0Scope : r0Waits ? undefined : rememberedScope()
   const [scope, setScope] = useState<string | undefined>(bootScope)
+  // Pages over the views leave the first project choice pending. Once a
+  // remembered project checks out, losing it is a live access change.
+  const [starting, setStarting] = useState(() => !r0Scope && r0?.unheld === undefined)
   /* How the scope's project was opened (ScopeOpened), for the chooser's
      line while the project cache checks it and its note once it answers
      the project gone. A task address that keeps the remembered project
@@ -1093,6 +1096,7 @@ function App() {
      own notes; only the cache's gone moves the scope to the chooser's lost
      note (the access guard). */
   const scopeInfo = scope ? P.scopeInfo(scope) : null
+  if (starting && scopeInfo?.state === 'ok') setStarting(false)
   const everOk = useRef<string | null>(null)
   if (scopeInfo && !scopeInfo.mine && scopeInfo.state === 'ok') everOk.current = scopeInfo.id
   const scopeShows =
@@ -1243,8 +1247,8 @@ function App() {
     closeOrAsk(closingScopes(hereRef.current, to), () => {
       // a scope the person moves to is theirs to remember, also the one a
       // task's address chose, which the save effect would not see change
+      if ('scope' in next) setStarting(false)
       if (next.scope !== undefined) {
-        setStarting(false)
         taskScope.current = null
         setPicks((n) => n + 1)
       }
@@ -1443,12 +1447,6 @@ function App() {
      and a scope a task's address chose (taskScope). A loss never clears
      it. */
   const viewShown = !!shownPage && showsScope(shownPage)
-  // Only a boot into an unscoped view may pick the first project. Once a
-  // remembered scope checked out, losing it is a live access change.
-  const [starting, setStarting] = useState(
-    () => viewShown && !r0?.scope && !r0?.issue && r0?.unheld === undefined && !r0?.sync,
-  )
-  if (starting && (!viewShown || openIssue || scopeInfo?.state === 'ok')) setStarting(false)
   // the views' place shows the project chooser while no scope is chosen,
   // and while a project scope waits for the project cache (scopeShows)
   const chooserShown = viewShown && !viewInfo
@@ -1641,6 +1639,7 @@ function App() {
     replaceNextHistory.current = true
     if (liveScope(sc) && sc !== scope) {
       if (hidesUnsaved(sc)) return
+      setStarting(false)
       if (!pending.scope) taskScope.current = sc
       // the remembered project a boot's task kept with no scope on screen
       // (bootHold) opens as the remembered one, for the chooser's line and
@@ -1837,14 +1836,13 @@ function App() {
          on its page and the address it checks, as a phone layer's Back
          does, moves nothing. */
       const target = unheld ? JSON.stringify(r.unheld ?? null) : null
+      if (jump || sc || r.unheld !== undefined) setStarting(false)
       if (
         pageKey(next) !== page ||
         next.openIssue !== was.openIssue ||
         target !== checkedOn(openingRef.current, page)
-      ) {
-        setStarting(false)
+      )
         navMoved()
-      }
       /* An address that is not the page's own, such as one to a project
          that is gone, gives way to the page's in place, as on a boot: the
          url-sync effect would leave it when the page stays the same. A task
@@ -3253,7 +3251,7 @@ function App() {
                 view={view}
                 mobile={mobile}
                 purpose={jumpLine}
-                onOpen={mobile ? actions.openProject : navScope}
+                onOpen={mobile && !starting ? actions.openProject : navScope}
                 onRetry={() => {
                   if (opening.kind === 'retry')
                     showOpening((n) => ({ kind: 'checking', n, check: opening.check }))

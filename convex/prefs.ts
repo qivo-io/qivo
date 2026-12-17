@@ -3,8 +3,9 @@
  * Strictly self-service, and deliberately OUTSIDE the snapshot: prefs are
  * written on every roadmap pan, and echoing those self-writes back through
  * a reactive query would be pure churn for data nobody else can see. The
- * client boots with ONE `get`, never subscribes, and keeps its 600 ms
- * debounce + flush + warn-only failure handling.
+ * client retries a failed boot read with the workspace's profile id. It
+ * must read the row before choosing a project because each save replaces
+ * the entire blob. Save failures only warn.
  *
  * The blob is NOT validated beyond being a Convex value — the server never
  * reads prefs (0036's rule); `save` stamps updated_at. */

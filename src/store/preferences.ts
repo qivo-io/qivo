@@ -33,14 +33,15 @@ export type PreferencesRow = {
 
 type Dependencies = {
   profileId: () => string
-  read: () => Promise<PreferencesRow | null>
+  read: (profileId?: string) => Promise<PreferencesRow | null>
   write: (profileId: string, preferences: UIPrefs) => Promise<unknown>
   storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   beginUpdate: () => () => void
 }
-type BootRead = { epoch: number; row: PreferencesRow | null }
+type FailedRead = { epoch: number; error: unknown }
+type BootRead = { epoch: number; row: PreferencesRow | null } | FailedRead
 
-/** Local storage warms startup; a guarded one-shot server read wins on boot.
+/** The server copy wins over local storage unless a newer edit overtook it.
  * Gesture writes debounce for 600ms. Decisions flush before navigation, and
  * both pending and active writes hold the app's update/reload blocker. A
  * save that failed, such as one refused while Qivo could not save, is sent
@@ -131,17 +132,17 @@ export function createPreferences(deps: Dependencies) {
       dirty = true
       flush()
     },
-    async beginBoot(): Promise<BootRead> {
-      const atBoot = epoch
+    async beginBoot(retry?: FailedRead): Promise<BootRead> {
+      const atBoot = retry?.epoch ?? epoch
       try {
-        return { epoch: atBoot, row: await deps.read() }
+        return { epoch: atBoot, row: await deps.read(retry ? deps.profileId() : undefined) }
       } catch (error) {
         console.warn('[qivo] prefs load failed:', error)
-        return { epoch: atBoot, row: null }
+        return { epoch: atBoot, error }
       }
     },
     adopt(read: BootRead) {
-      if (read.epoch === epoch && !dirty)
+      if ('row' in read && read.epoch === epoch && !dirty)
         row = read.row?.profile_id === deps.profileId() ? read.row : null
     },
     dispose(forgetProfiles: Iterable<string> = []) {

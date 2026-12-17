@@ -194,7 +194,7 @@ export async function waitForFirstProjectBoard(page, timeout) {
         window.PLANNER.loadUI().lastProject?.project_id === project.id &&
         location.pathname.endsWith(`/board/p/${project.num}`) &&
         document.querySelector('[data-scope-crumb] h1')?.textContent === project.name &&
-        !!document.querySelector('[data-workspace-view="kanban"] [data-board-state="ok"]')
+        !!document.querySelector('[data-workspace-view="kanban"] [data-board-root]')
       )
     },
     undefined,

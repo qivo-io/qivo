@@ -667,13 +667,10 @@ try {
   // project cache checks (projectNav.byIds), asking projectNav.resolve
   // nothing and showing no project chooser but its Opening line
   {
-    // the first of Northstar's top-level projects in the sidebar's list
-    // (projectNav.page), as the store holds no project list
-    const [first] = await navRows(pageA, 'projectNav:page', {
+    const [, target] = await navRows(pageA, 'projectNav:page', {
       org_id: await pageA.evaluate(() => window.PLANNER.org.id),
     })
-    const target = first ? { id: first.id, name: first.name, num: first.num } : null
-    if (!target) await fail('Northstar has no visible project for the startup check')
+    if (!target) await fail('The startup check needs two visible Northstar projects')
     await pageA.goto(`${BASE}/app/${demo.orgSlug}/board/p/${target.num}`, {
       waitUntil: 'domcontentloaded',
     })
