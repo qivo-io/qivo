@@ -13,9 +13,8 @@
  *      error result. A time out that persists answers the same way with its
  *      own sentence. A conflict before dispatch answers 503 on both, and
  *      any other failure there answers MCP's JSON 500 with CORS.
- *   4. attach_text_file, the one write tool that runs an action, retries
- *      its attach the same way and deletes the stored text when the
- *      conflict outlasts the retries.
+ *   4. attach_text_file retries its attach the same way and deletes
+ *      the stored text when the conflict outlasts the retries.
  *   5. The answer's sentence and wait are pinned, and the public docs quote
  *      them.
  *   6. The attachment upload URL, whose POSTs all write one ticket, retries

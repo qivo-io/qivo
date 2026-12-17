@@ -363,6 +363,11 @@ describe('organization export job', () => {
     })
     expect(archive.manifest).not.toHaveProperty('files')
     expect(archive.manifest.exclusions.join(' ')).toMatch(/Attachment file contents/)
+    for (const text of [archive.readme, archive.manifest.exclusions.join(' ')]) {
+      expect(text).toContain('avatar_storage_id')
+      expect(text).toContain('agent_portrait')
+      expect(text).toMatch(/default\s+robot/)
+    }
     expect(archive.readme).toContain(LIVE_READ_WARNING)
     expect(archive.readme).toMatch(/no import or restore/)
     expect(archive.readme).toMatch(/^Qivo organization export, format version 4/)

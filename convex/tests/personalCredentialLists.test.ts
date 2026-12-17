@@ -17,6 +17,7 @@
  * 20 unfinished authorizations, and reaches every stop by lowering a read
  * share, put back after each case. */
 
+import type { FunctionArgs } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../_generated/api'
@@ -522,7 +523,7 @@ const plantClients = (t: T, names: readonly string[]) =>
       await ctx.db.insert('oauthClient', { clientId: `client-${name}`, redirectUris: [] })
   })
 
-const apps = (caller: Caller, a: { search?: string; cursor?: string } = {}) =>
+const apps = (caller: Caller, a: FunctionArgs<typeof api.connectedApps.list> = {}) =>
   caller.query(api.connectedApps.list, a)
 
 /** Every connection the caller's list holds for `search`, batch after batch. */
@@ -533,6 +534,117 @@ const allApps = async (caller: Caller, search?: string) =>
 const connectionSeats = seats
 
 describe('connected apps', () => {
+  it('groups by active agent id even for matching names and keeps the full list without filters', async () => {
+    const { t, f } = await connectionSeats()
+    const owner = as(t, f.user)
+    const scout = { kind: 'agent' as const, org_id: f.org.id, personal_owner_id: f.user.id }
+    const first = await plantSeat(t, { ...scout, ...named('Scout') })
+    const second = await plantSeat(t, { ...scout, ...named('Scout\u2060') })
+    await plantClients(t, ['Assistant'])
+    const [mine, editor, writer, revoked] = await plantConnections(t, f.user, [
+      { client: 'Assistant', approved_at: at(1) },
+      { client: 'Assistant', approved_at: at(2), personal_agent_id: first.id },
+      { client: 'Assistant', approved_at: at(3), personal_agent_id: second.id },
+      {
+        client: 'Assistant',
+        approved_at: at(4),
+        personal_agent_id: first.id,
+        revoked_at: at(5),
+        revocation_reason: 'admin',
+      },
+    ])
+    const ids = async (filters: FunctionArgs<typeof api.connectedApps.list>) =>
+      (await apps(owner, filters)).rows.map((row) => row.id)
+    expect(await ids({ agentId: first.id })).toEqual([revoked.id, editor.id])
+    expect(await ids({ agentId: second.id })).toEqual([writer.id])
+    expect(await ids({ excludeAgentIds: [first.id, second.id] })).toEqual([mine.id])
+    expect(await ids({ excludeAgentIds: [first.id] })).toEqual([writer.id, mine.id])
+    expect(await ids({})).toEqual([revoked.id, writer.id, editor.id, mine.id])
+  })
+
+  it('keeps connections in the general list when the agent or its owner cannot be verified', async () => {
+    const { t, f, guestSeat } = await connectionSeats()
+    const owner = as(t, f.user)
+    const agentId = await owner.mutation(api.personalAgents.create, {
+      org_id: f.org.id,
+      name: 'Atlas',
+    })
+    await plantClients(t, ['Assistant'])
+    const connection = { client: 'Assistant', personal_agent_id: agentId }
+    const missingId = uuid()
+    const [home, otherOwner, otherOrg, missing] = await plantConnections(t, f.user, [
+      { ...connection, approved_at: at(4) },
+      { ...connection, approved_at: at(3), profile_id: f.admin.id },
+      { ...connection, approved_at: at(2), profile_id: guestSeat.id, org_id: f.otherOrg.id },
+      { ...connection, approved_at: at(1), personal_agent_id: missingId },
+    ])
+    const general = async () => (await apps(owner, { excludeAgentIds: [agentId, missingId] })).rows
+    const grouped = async () => (await apps(owner, { agentId })).rows
+    expect(await grouped()).toMatchObject([{ id: home.id }])
+    expect((await general()).map((row) => row.id)).toEqual([otherOwner.id, otherOrg.id, missing.id])
+    await t.run((ctx) => ctx.db.patch(f.user._id, { active: false }))
+    expect(await grouped()).toEqual([])
+    expect((await general())[0]).toMatchObject({
+      id: home.id,
+      personalAgent: { state: 'inactive' },
+    })
+    await t.run((ctx) => ctx.db.patch(f.user._id, { active: true }))
+    await owner.mutation(api.personalAgents.retire, { org_id: f.org.id, agent_id: agentId })
+    expect(await grouped()).toEqual([])
+    expect((await general())[0]).toMatchObject({ id: home.id, personalAgent: { state: 'retired' } })
+  })
+
+  it('resumes filtered searches after an empty stopped batch only with the same agent filter', async () => {
+    const { t, f } = await connectionSeats()
+    const owner = as(t, f.user)
+    const agentId = await owner.mutation(api.personalAgents.create, {
+      org_id: f.org.id,
+      name: 'Atlas',
+    })
+    await plantClients(t, ['Assistant', 'Editor'])
+    const [oldest, , newest] = await plantConnections(t, f.user, [
+      { client: 'Assistant', approved_at: at(1), personal_agent_id: agentId },
+      { client: 'Editor', approved_at: at(2), personal_agent_id: agentId },
+      { client: 'Assistant', approved_at: at(3) },
+    ])
+    CONNECTED_APPS.reads = { ...NAMED_READ, documents: 1 }
+    const search = 'assistant'
+    const pages = await walk((cursor) => apps(owner, { search, cursor, agentId }))
+    expect(pages[0]).toMatchObject({ rows: [], stopped: true, next: expect.any(String) })
+    expect(pages.flatMap((page) => page.rows.map((row) => row.id))).toEqual([oldest.id])
+    const general = await walk((cursor) =>
+      apps(owner, { search, cursor, excludeAgentIds: [agentId] }),
+    )
+    expect(general.flatMap((page) => page.rows.map((row) => row.id))).toEqual([newest.id])
+    for (const { cursor, opposite } of [
+      { cursor: pages[0].next, opposite: { excludeAgentIds: [agentId] } },
+      { cursor: general[0].next, opposite: { agentId } },
+    ]) {
+      if (cursor === null) throw new Error('the filtered list should go on')
+      for (const filter of [{}, opposite, { agentId: uuid() }, { excludeAgentIds: [uuid()] }]) {
+        expect(await refusal(apps(owner, { cursor, search, ...filter }))).toMatchObject({
+          code: 'bad_request',
+        })
+      }
+    }
+  })
+
+  it('refuses conflicting and oversized agent filters before reading connections', async () => {
+    const { t, f } = await connectionSeats()
+    const login = f.user.auth_user_id as string
+    const tooLong = `${uuid()}a`
+    for (const filters of [
+      { agentId: uuid(), excludeAgentIds: [uuid()] },
+      { excludeAgentIds: Array.from({ length: LIMITS.personalAgents.max + 1 }, () => uuid()) },
+      { agentId: tooLong },
+      { excludeAgentIds: [tooLong] },
+    ])
+      expect(await refusedRead(t, (ctx) => connectedAppsOf(ctx, login, filters))).toMatchObject({
+        data: { code: 'bad_request' },
+        ranges: 0,
+      })
+  })
+
   it('distinguishes matching agents even when only one has a connection, is loaded or matches a search', async () => {
     const { t, f } = await connectionSeats()
     const owner = as(t, f.user)

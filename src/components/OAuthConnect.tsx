@@ -204,10 +204,14 @@ export function OAuthConnect({
   if (context.canCreatePersonalAgent && !full) identities.push('create')
   const deleteHint = (
     <p className="text-base leading-5 text-pretty text-text-2">
-      You can delete this connection later in Settings →{' '}
+      To delete this connection later, open Settings →{' '}
       <span className="whitespace-nowrap">Account</span> →{' '}
-      <span className="whitespace-nowrap">MCP access</span> →{' '}
-      <span className="whitespace-nowrap">Connected apps.</span>
+      <span className="whitespace-nowrap">MCP access</span>
+      {identity === 'me' ? (
+        <span className="whitespace-nowrap"> → Connected apps.</span>
+      ) : (
+        '. Under Personal agents, select the agent’s name, then choose Delete next to the app in Connected apps.'
+      )}
     </p>
   )
 

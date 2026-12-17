@@ -14,7 +14,7 @@
  * the app does, or until the nightly cleanup deletes the request
  * (oauthRegistrations.ts sweepRequests). ensure (oauthConnections.ts) sets
  * approved_at once, so a connection never moves in the list. A cursor is
- * sealed to the list, the login and the search's name key, and a batch
+ * sealed to the list, login, search's name key and agent filter. A batch
  * reads under a read share of its own (CONNECTED_APPS) and answers
  * `stopped` where the share ended it.
  *
@@ -67,9 +67,9 @@ export const CONNECTED_APPS: { reads: ReadCeiling } = { reads: { ...NAMED_READ }
 export const CONNECTED_APPS_LIST = 'connectedApps.list'
 
 /** The refusal of a cursor that is not one of this list for the same login
- * and search. */
+ * and filters. */
 export const NOT_APPS_CURSOR =
-  'cursor must come from an earlier answer of your connected apps, with the same search; start the list again'
+  'cursor must come from an earlier answer of your connected apps, with the same search and agent filter; start the list again'
 
 /** The seat's name a connected app shows once its seat is gone or no
  * longer the login's. */
@@ -209,7 +209,7 @@ async function once<V>(seen: Map<string, V>, key: string, read: () => Promise<V>
  * One batch of login `authUserId`'s connected apps, after `a.cursor` or
  * from the start, matching `a.search` when given (connectedApps.list).
  * Refused in the demo, and a search past LIMITS.search and a cursor of
- * another list, login or search are refused, each before any connection
+ * another list, login, search or agent filter are refused before any connection
  * is read.
  *
  * It reads the login's approved connections only, newest approval first,
@@ -231,11 +231,18 @@ async function once<V>(seen: Map<string, V>, key: string, read: () => Promise<V>
 export async function connectedAppsOf(
   ctx: QueryCtx,
   authUserId: string,
-  a: { search?: string; cursor?: string },
+  a: { search?: string; cursor?: string; agentId?: string; excludeAgentIds?: string[] },
 ): Promise<ConnectedAppBatch> {
   refuseDemoFeature()
   const search = limitedText(LIMITS.search, a.search ?? '')
+  const excluded = a.excludeAgentIds ?? []
+  if (excluded.length > LIMITS.personalAgents.max || (a.agentId !== undefined && excluded.length))
+    throw badRequest(`select one agent or exclude up to ${LIMITS.personalAgents.max} agents`)
+  const ids = a.agentId === undefined ? excluded : [a.agentId]
+  if (ids.some((id) => id.length > 36)) throw badRequest('an agent id cannot be longer than a UUID')
   const scope = [authUserId, nameKey(search)]
+  if (a.agentId !== undefined) scope.push('agent', a.agentId)
+  else if (excluded.length) scope.push('exclude', ...[...new Set(excluded)].sort())
   let after: NamedAt<AppTie> | null = null
   if (a.cursor !== undefined) {
     const at = await openNamedCursor(a.cursor, CONNECTED_APPS_LIST, scope)
@@ -261,6 +268,8 @@ export async function connectedAppsOf(
         if (!connectionCollected(row)) return null
         // deleted from the person's list; its grant and hashes stay
         if (row.revocation_reason === 'deleted') return null
+        const id = row.personal_agent_id
+        if (a.agentId !== undefined && id !== a.agentId) return null
         const profile = (id: string) =>
           once(profiles, id, () => guard.lookup(() => byId(ctx, 'profiles', id)))
         const seat = await profile(row.profile_id)
@@ -273,13 +282,15 @@ export async function connectedAppsOf(
         const profileName = profileRemoved ? REMOVED_MEMBER : seat.name
         const orgName = org?.name || REMOVED_ORGANIZATION
         const personalAgent = await connectionAgent(row, org ? seat : null, profile)
+        if (a.agentId !== undefined && personalAgent?.state !== 'active') return null
+        if (personalAgent?.state === 'active' && id !== undefined && excluded.includes(id))
+          return null
         const agentName = personalAgent && 'name' in personalAgent ? personalAgent.name : ''
         if (
           search !== '' &&
           !matches([row.client_name, orgName, profileName, agentName].map(nameKey).join('\n'))
         )
           return null
-        const id = row.personal_agent_id
         if (seat && id && personalAgent && 'name' in personalAgent) {
           const suffixes =
             personalAgent.state === 'retired'

@@ -52,7 +52,7 @@ export function RowAvatar({
           onError={(event) => {
             event.currentTarget.style.display = 'none'
           }}
-          className="[position:absolute] [inset:0] [width:100%] [height:100%] [object-fit:cover] [display:block] [border-radius:inherit]"
+          className="bg-surface-2 [position:absolute] [inset:0] [width:100%] [height:100%] [object-fit:cover] [display:block] [border-radius:inherit]"
         />
       )}
     </span>

@@ -1,4 +1,4 @@
-import { LIMITS } from '../../convex/lib/limits'
+import { LIMITS, PROFILE_PICTURE_EDGE, PROFILE_PICTURE_KIB } from '../../convex/lib/limits'
 
 /* Re-encode large PNG/JPEG uploads to WebP only when the result is smaller.
    APNG, GIF and SVG pass through to preserve animation/vector content; other
@@ -64,44 +64,42 @@ export function fitWithin(
   return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) }
 }
 
-/** Re-extension for the WebP that comes out. Keeps the stem (the description
-    editor already gave clipboard images a readable name) and never doubles up
-    a suffix. Shortens the stem when the new suffix would take the name past
-    LIMITS.attachmentName (255 UTF-16 code units, never splitting a character),
-    so a file the user could attach as chosen still attaches once compressed.
-    Pure. */
-export function webpName(name: string): string {
+function encodedName(name: string, suffix: '.webp' | '.png' | '.jpg'): string {
   const stem = (name || 'image').replace(/\.[A-Za-z0-9]{1,5}$/, '') || 'image'
-  const room = LIMITS.attachmentName.max - '.webp'.length
+  const room = LIMITS.attachmentName.max - suffix.length
   let kept = ''
   for (const char of stem) {
     if (kept.length + char.length > room) break
     kept += char
   }
-  return `${kept}.webp`
+  return `${kept}${suffix}`
 }
 
-/** Encode a bitmap to a WebP blob, preferring OffscreenCanvas and falling
-    back to a detached <canvas>. Resolves null if the browser will not emit
-    WebP (the caller then keeps the original). */
-async function encodeWebp(bitmap: ImageBitmap, w: number, h: number): Promise<Blob | null> {
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const off = new OffscreenCanvas(w, h)
-    const ctx = off.getContext('2d')
-    if (!ctx) return null
-    ctx.drawImage(bitmap, 0, 0, w, h)
-    const blob = await off.convertToBlob({ type: 'image/webp', quality: WEBP_QUALITY })
-    return blob && blob.type === 'image/webp' ? blob : null
+export function webpName(name: string): string {
+  return encodedName(name, '.webp')
+}
+
+function drawCanvas(bitmap: CanvasImageSource, w: number, h: number) {
+  let canvas: OffscreenCanvas | HTMLCanvasElement
+  if (typeof OffscreenCanvas !== 'undefined') canvas = new OffscreenCanvas(w, h)
+  else {
+    if (typeof document === 'undefined') return null
+    canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
   }
-  if (typeof document === 'undefined') return null
-  const cv = document.createElement('canvas')
-  cv.width = w
-  cv.height = h
-  const ctx = cv.getContext('2d')
+  const ctx = canvas.getContext('2d')
   if (!ctx) return null
   ctx.drawImage(bitmap, 0, 0, w, h)
-  return await new Promise<Blob | null>((resolve) => {
-    cv.toBlob((b) => resolve(b && b.type === 'image/webp' ? b : null), 'image/webp', WEBP_QUALITY)
+  return { canvas, ctx }
+}
+
+type Format = 'image/webp' | 'image/png' | 'image/jpeg'
+
+async function encodeCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, type: Format) {
+  if ('convertToBlob' in canvas) return canvas.convertToBlob({ type, quality: WEBP_QUALITY })
+  return new Promise<Blob | null>((resolve) => {
+    canvas.toBlob(resolve, type, WEBP_QUALITY)
   })
 }
 
@@ -112,50 +110,98 @@ async function encodeWebp(bitmap: ImageBitmap, w: number, h: number): Promise<Bl
     already-WebP still gets scaled down. */
 export const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
 
-/** Longest edge kept for a profile picture. Avatars are drawn between 17 and
-    28 CSS px, so 256 covers every size at 4x and leaves room to grow; the
-    result is normally 10–30 KB, which matters because these are fetched on
-    essentially every screen. */
-const AVATAR_EDGE = 256
+export const AVATAR_EDGE = PROFILE_PICTURE_EDGE
+export const AVATAR_BYTES = PROFILE_PICTURE_KIB * 1024
 
-/** Re-encode a profile picture: scaled to fit AVATAR_EDGE, WebP, always.
-    Deliberately unlike `compressImage` on two points, both because an avatar
-    is a 22-pixel circle rather than something someone attached on purpose:
+function opaque(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  w: number,
+  h: number,
+) {
+  try {
+    const { data } = ctx.getImageData(0, 0, w, h)
+    for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return false
+    return true
+  } catch {
+    return false
+  }
+}
 
-      · no MIN_BYTES floor — the point is the pixel size, not the byte size, so
-        even a small file gets scaled down to the avatar bound.
-      · GIF goes in. `compressImage` excludes it to protect its animation;
-        here a still first frame IS the desired output, and passing a 2 MB
-        animated GIF through to be drawn on every card is the worse outcome.
+async function fitAvatar(
+  file: File,
+  image: ImageBitmap | HTMLImageElement,
+  stripMetadata: boolean,
+): Promise<File | null> {
+  const width = 'naturalWidth' in image ? image.naturalWidth : image.width
+  const height = 'naturalHeight' in image ? image.naturalHeight : image.height
+  const { w, h } = fitWithin(width, height, AVATAR_EDGE)
+  if (!w || !h) return null
+  const original =
+    !stripMetadata && w === width && h === height && file.size <= AVATAR_BYTES ? file : null
+  let drawn: ReturnType<typeof drawCanvas>
+  try {
+    drawn = drawCanvas(image, w, h)
+  } catch {
+    return original
+  }
+  if (!drawn) return original
+  let oversizedPng = false
+  const encode = async (type: Format, canvas = drawn.canvas) => {
+    const blob = await encodeCanvas(canvas, type).catch(() => null)
+    if (!blob?.size) return null
+    if (blob.size > AVATAR_BYTES) {
+      if (blob.type === 'image/png') oversizedPng = true
+      return null
+    }
+    return blob.type === type || blob.type === 'image/png' ? blob : null
+  }
+  let blob = await encode('image/webp')
+  if (blob?.type !== 'image/webp' && opaque(drawn.ctx, w, h)) {
+    const jpeg = await encode('image/jpeg')
+    if (jpeg && (!blob || jpeg.size < blob.size)) blob = jpeg
+  }
+  if (!blob && !original && !oversizedPng) blob = await encode('image/png')
+  if (!blob && !original && oversizedPng) {
+    const smaller = fitWithin(w, h, Math.floor(AVATAR_EDGE * 0.95))
+    if (smaller.w !== w || smaller.h !== h) {
+      const reduced = drawCanvas(image, smaller.w, smaller.h)
+      if (reduced) blob = await encode('image/png', reduced.canvas)
+    }
+  }
+  if (!blob || (original && blob.size >= original.size)) return original
+  const suffix = blob.type === 'image/png' ? '.png' : blob.type === 'image/jpeg' ? '.jpg' : '.webp'
+  return new File([blob], encodedName(file.name, suffix), {
+    type: blob.type,
+    lastModified: file.lastModified,
+  })
+}
 
-    Keeps the module's other rule: never hand back something bigger than what
-    arrived, and never throw — any failure resolves to the original file, which
-    the caller uploads as-is (Storage caps the bucket at 2 MB regardless). */
-export async function avatarImage(file: File): Promise<File> {
+export async function avatarImage(
+  file: File,
+  { stripMetadata = false } = {},
+): Promise<File | null> {
   if (!file) return file
   const type = (file.type || '').toLowerCase().split(';')[0].trim()
-  if (!(AVATAR_TYPES as readonly string[]).includes(type)) return file
-  if (typeof createImageBitmap !== 'function') return file
+  if (!(AVATAR_TYPES as readonly string[]).includes(type)) return stripMetadata ? null : file
   let bitmap: ImageBitmap | null = null
+  let url: string | undefined
   try {
-    // from-image so a phone JPEG's EXIF rotation is baked in rather than lost
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-    const { w, h } = fitWithin(bitmap.width, bitmap.height, AVATAR_EDGE)
-    if (!w || !h) return file
-    const blob = await encodeWebp(bitmap, w, h)
-    if (!blob) return file
-    // a scale-down is worth keeping even when the bytes went up (a tiny
-    // lossless icon can); an unscaled re-encode is not
-    const resized = w !== bitmap.width || h !== bitmap.height
-    if (!resized && blob.size >= file.size) return file
-    return new File([blob], webpName(file.name), {
-      type: 'image/webp',
-      lastModified: file.lastModified,
-    })
+    if (typeof createImageBitmap === 'function') {
+      bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+      return await fitAvatar(file, bitmap, stripMetadata)
+    }
+    if (typeof CanvasRenderingContext2D === 'undefined')
+      return !stripMetadata && file.size <= AVATAR_BYTES ? file : null
+    const image = new Image()
+    url = URL.createObjectURL(file)
+    image.src = url
+    await image.decode()
+    return await fitAvatar(file, image, stripMetadata)
   } catch {
-    return file
+    return null
   } finally {
     if (bitmap && typeof bitmap.close === 'function') bitmap.close()
+    if (url) URL.revokeObjectURL(url)
   }
 }
 
@@ -182,9 +228,11 @@ export async function compressImage(file: File): Promise<File> {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
     const { w, h } = fitWithin(bitmap.width, bitmap.height)
     if (!w || !h) return file
-    const blob = await encodeWebp(bitmap, w, h)
+    const drawn = drawCanvas(bitmap, w, h)
+    if (!drawn) return file
+    const blob = await encodeCanvas(drawn.canvas, 'image/webp')
     // never hand back something bigger than what arrived
-    if (!blob || blob.size >= file.size) return file
+    if (blob?.type !== 'image/webp' || blob.size >= file.size) return file
     return new File([blob], webpName(file.name), {
       type: 'image/webp',
       lastModified: file.lastModified,

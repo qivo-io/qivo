@@ -144,12 +144,16 @@ export const JOB_ORDER: readonly JobSection[] = [
   }),
 ]
 
+const PICTURE_FIELDS = `In data/profiles/, avatar_storage_id identifies an uploaded picture.
+For a personal agent, agent_portrait is the number of the chosen robot
+(1 to 20). A personal agent with neither field uses its default robot.`
+
 /** What a format 4 archive leaves out. */
 const JOB_EXCLUSIONS = [
   ...COMMON_EXCLUSIONS,
   'Attachment file contents (attachment metadata is included in task_attachments)',
   'Images uploaded into descriptions and comments (their att: references are included)',
-  'Profile picture images (each profile keeps its picture id, avatar_storage_id)',
+  `Profile picture images. ${PICTURE_FIELDS.replaceAll('\n', ' ')}`,
   'External images linked in descriptions',
   "Deleted items' bookkeeping and search copies (deleted_item_jobs, deleted_item_parents, deleted_tasks) and who follows their tasks",
 ]
@@ -163,11 +167,12 @@ export const LIVE_READ_WARNING =
 export const JOB_README = `Qivo organization export, format version 4
 
 This archive is data only. It holds no attachment contents, no images
-uploaded into task descriptions or comments and no profile pictures. Their
-metadata stays: each attachment's name, size, type, id and task
-(task_attachments), the att:<attachment UUID> references in descriptions and
-comments, and each profile's picture id (avatar_storage_id). The files
-themselves are not in this archive, and it cannot recover them.
+uploaded into task descriptions or comments and no profile pictures.
+The task_attachments records keep each attachment's name, size, type,
+id and task. Descriptions and comments keep the att:<attachment UUID>
+references. The archive cannot recover the files themselves.
+
+${PICTURE_FIELDS}
 
 ${LIVE_READ_WARNING}
 manifest.json records when collection started and when it completed.

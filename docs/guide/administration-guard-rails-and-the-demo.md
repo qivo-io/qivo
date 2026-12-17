@@ -120,8 +120,8 @@ read, and she holds no work. The private demo signs you in as Nora and does not 
 **Settings → Organization → API access** lists every credential in the
 organization in one table: each member's personal tokens and connected apps
 and every agent key. A personal agent's keys, connected apps and calls
-appear under its owner. A connected app appears once the app has finished
-connecting, as on the member's own **Connected apps** list. Each row shows
+appear under its owner. As in the member's **MCP access** settings, an app
+appears only once it finishes connecting. Each row shows
 the person, kind, whether it can make changes or only read, the expiry of a
 token that has one, its last use and its calls in the selected period.
 Credentials with calls come first, most
@@ -171,8 +171,9 @@ page says so and **Show the current period** changes it.
 its task event subscriptions. The person sees a token or connected app
 revoked this way as revoked by an admin and can create a new token or connect
 the app again. Admins create replacement keys for organization agents in
-**Users**. Only a personal agent's owner can create a replacement key, in
-**Settings → Account → MCP access → Personal agents**. A revocation is kept in
+**Users**. Only a personal agent's owner can create a replacement key.
+In **Settings → Account → MCP access → Personal agents**, select the agent's name and choose
+**New key** under **Manual keys**. A revocation is kept in
 the organization's change history, which organization admins read in the
 [organization export](./organization-and-team-settings.md#export-data). The demo does not offer API
 access.

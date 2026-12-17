@@ -17,15 +17,16 @@
      at and left out; a row names its seat and
      organization, or "Removed member" and "Removed organization" when the
      world gives none; the search keeps a row when every word is in the
-     name key of its app, organization, seat or personal agent; a gone
-     client marks an unrevoked row appGone;
+     name key of its app, organization, seat or personal agent; only an
+     active personal agent matches either agent filter; a gone client
+     marks an unrevoked row appGone;
    - at most LIST_BATCH rows a batch, `next` at the last row looked at, null
      at the end, as lib/namedPages.ts readBatch answers it.
 
-   Its cursors are plain JSON of the list, the scope (the login and the
-   search's name key) and the position, so equal positions give equal text,
-   as the server's sealed cursors do, and a cursor of another list, login
-   or search is refused with bad_request in the server's words. A search
+   Its cursors are plain JSON of the list, the scope (login, search's
+   name key and any agent filter) and the position. Equal positions give
+   equal text, as the server's sealed cursors do, and a cursor of another
+   list, login or filter is refused with bad_request in the server's words. A search
    past LIMITS.search is refused with the limit's sentence. It reads no
    read budget, so a stopped batch, a failure and a smaller batch answer
    only when `force` asks for them. src/store/credentialListsParity.test.ts
@@ -51,6 +52,7 @@ export type StandInConnection = Omit<
 > & {
   /** the login that approved it */
   login: string
+  personalAgentId?: string
   /** when it was approved, or null for an unfinished authorization */
   approvedAt: string | null
   /** when its app collected its access by exchanging its code, or null
@@ -104,7 +106,7 @@ const APPS_LIST = 'connectedApps.list'
 const NOT_TOKENS_CURSOR =
   'cursor must come from an earlier answer of your personal tokens, with the same search; start the list again'
 const NOT_APPS_CURSOR =
-  'cursor must come from an earlier answer of your connected apps, with the same search; start the list again'
+  'cursor must come from an earlier answer of your connected apps, with the same search and agent filter; start the list again'
 const REMOVED_MEMBER = 'Removed member'
 const REMOVED_ORGANIZATION = 'Removed organization'
 
@@ -203,12 +205,30 @@ export function credentialListsStandIn(
     return batchOf(items, TOKENS_LIST, scope, args.cursor, NOT_TOKENS_CURSOR, 1, force)
   }
 
+  const agentId = typeof args.agentId === 'string' ? args.agentId : undefined
+  const excluded = Array.isArray(args.excludeAgentIds) ? args.excludeAgentIds.map(String) : []
+  if (excluded.length > LIMITS.personalAgents.max || (agentId !== undefined && excluded.length))
+    throw new ConvexError({
+      code: 'bad_request',
+      message: `select one agent or exclude up to ${LIMITS.personalAgents.max} agents`,
+    })
+  const ids = agentId === undefined ? excluded : [agentId]
+  if (ids.some((id) => id.length > 36))
+    throw new ConvexError({
+      code: 'bad_request',
+      message: 'an agent id cannot be longer than a UUID',
+    })
+  if (agentId !== undefined) scope.push('agent', agentId)
+  else if (excluded.length) scope.push('exclude', ...[...new Set(excluded)].sort())
   const items = sorted(
     world.connections
       .filter((c) => c.login === world.login && c.approvedAt !== null && c.approvedAt !== '')
       .map((c): Item<ConnectedAppRow> => {
         const at = { key: c.approvedAt as string, tie: [c.created, c.docId] }
         if (c.codeUsedAt === null || c.revocationReason === 'deleted') return { at, row: null }
+        const activeId = c.personalAgent?.state === 'active' ? c.personalAgentId : undefined
+        if (agentId !== undefined && activeId !== agentId) return { at, row: null }
+        if (activeId !== undefined && excluded.includes(activeId)) return { at, row: null }
         const profileName = c.profileName || REMOVED_MEMBER
         const orgName = c.orgName || REMOVED_ORGANIZATION
         const agentName = c.personalAgent && 'name' in c.personalAgent ? c.personalAgent.name : ''

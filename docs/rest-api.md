@@ -71,10 +71,13 @@ Every route under [Endpoints](#endpoints) takes either credential:
 
 Each active Standard user or Org admin can have up to three active
 [personal agents](https://qivo.io/docs/automation-ai-the-rest-api-and-the-mcp-server/#personal-agents)
-in their organization. Only the owner can create their keys under
-**Settings → Account → MCP access → Personal agents**. The same
-key works with MCP. Requests and task event deliveries require an active,
-eligible owner who can sign in. Retiring the agent revokes all its keys
+in their organization. Only the owner can create a personal agent's keys.
+Under **Settings → Account → MCP access → Personal agents**,
+select the agent's name and choose **New key** under **Manual keys**.
+Each agent can have up to 50 active keys. The same key works with MCP.
+Adding or revoking a key leaves other keys and OAuth connections intact.
+Requests and task event deliveries require an active, eligible owner
+who can sign in. Retiring the agent revokes all its keys
 and permanently stops its app connections, renewals and event deliveries.
 
 With [MCP over OAuth](mcp.md#access-model-the-credential-is-a-user), the
@@ -281,8 +284,9 @@ checks the size after authentication, before routing, and answers a longer
 body with `413` `{"error": "a request body must be at most 1 MiB. Send less
 in one request."}`. Such a request
 still counts as a call. A declared `Content-Length` over the limit is refused
-without keeping the body. Files never travel in these bodies; see
-[Attachments](#attachments).
+without keeping the body. [Task attachments](#attachments) use a separate
+upload. A [personal agent picture](#personal-agent-picture) fits in the
+JSON request as base64.
 
 Qivo answers a request only after its whole body has arrived, even when the
 answer does not depend on it, such as a `401`, a `429` or this `413`. Once
@@ -392,6 +396,8 @@ into the range.
 | Attachment file name | 255 characters | a file name must be at most 255 characters. Rename the file and attach it again. |
 | Attachment media type | 255 characters | a file's media type must be at most 255 characters. Send a media type such as application/pdf. |
 | Attachment size | 20 MiB per file | a file must be at most 20 MiB, this organization's attachment limit. Attach a smaller file. |
+| Personal agent picture via REST or MCP | 256 KiB before base64 encoding | a personal agent picture must be at most 256 KiB. Choose a smaller image. |
+| Personal agent picture dimensions via REST or MCP | 256 pixels per side | a personal agent picture must be at most 256 pixels per side. Resize the image. |
 | Uploads in progress | 20 uploads in progress per person in an organization | you already have 20 uploads in progress, the most one person can have at once. Try again once one has finished. An upload that is never finished stops counting an hour after it started. |
 
 ### Tasks and organizations
@@ -496,7 +502,8 @@ refused. Your own tasks and workload need no call first, because
 - `user.id` and `user.name` identify the caller. The fields match the
   user lookup plus `email`, which is `null` for an agent. For a personal
   agent, `user.personal_owner_id` and `user.personal_owner_name` identify
-  the person who owns it.
+  the person who owns it. Only a personal agent also gets
+  [`user.picture`](#personal-agent-picture).
 - If the caller is a person with active personal agents or one of those
   agents, the response also includes a top-level `personal_agents` array
   of `{id, name}` pairs for all those agents. Otherwise this field is
@@ -540,7 +547,49 @@ refused. Your own tasks and workload need no call first, because
   working, or `null`. It is `null` for an agent key, which never expires, and
   for a token created to never expire.
 
-The response never contains a secret, a hash or a display identifier.
+The response omits credential secrets, their hashes and display identifiers.
+
+### Personal agent picture
+
+Use the personal agent's key with `GET /v1/me`. Read `user.picture.version`
+and copy it unchanged into `expected_version`. To choose Orbit, for example,
+send this JSON to `PUT /v1/me/picture`, replacing the placeholder.
+
+```json
+{"expected_version":"<current version>","portrait":3}
+```
+
+Only a personal agent with write access can change its own picture. The
+route takes no target ID. A personal token or organization agent key
+cannot make this change (`403`). The organization must allow changes.
+
+Send exactly one choice alongside `expected_version`.
+
+- Set `portrait` to an integer from 1 to 20 to choose a robot.
+- Set `portrait` to `null` to restore the agent's default robot.
+- For an upload, omit `portrait` and supply `image_base64` and `content_type`
+  (`image/png`, `image/jpeg` or `image/webp`). Use standard base64 with padding
+  when needed, all on one line with no spaces, line breaks or data URL prefix.
+  Use a still image up to 256 pixels on each side and 256 KiB before encoding.
+  Qivo removes embedded metadata such as camera location before saving.
+  Invalid requests return `400`.
+
+The robots in order are 1 Gizmo, 2 Blossom, 3 Orbit, 4 Chomp, 5 Disco,
+6 Dial, 7 Ollie, 8 Ace, 9 Dive, 10 Sundae, 11 Pixel, 12 Pinch, 13 Nimbus,
+14 Buzz, 15 Snap, 16 Fin, 17 Punk, 18 Fennec, 19 Frost and 20 Baron.
+
+A successful request returns the saved picture, for example
+`{"picture":{"kind":"portrait","portrait":3,"version":"<new version>"}}`.
+The same object appears as `user.picture` on your next read. Its `kind`
+is `default`, `portrait` or `upload`. Only a chosen robot has a numeric
+`portrait`. The other choices have `portrait: null`. A version is opaque.
+The response includes no file address or storage ID.
+
+Each change gets a new version, even when restoring a previous choice.
+If the requested picture is already current, repeating the request succeeds.
+If the picture has changed to something else, Qivo returns `409` and keeps
+that picture. Read it again and decide whether to replace it before
+sending another request with the current version.
 
 ### Projects
 
@@ -3190,7 +3239,8 @@ at https://qivo.io/app.
   **Can create projects**, making a user Inactive and removing a user.
   Plannable weekly hours are the exception (`PATCH /v1/users/{id}`,
   `update_user`).
-- Creating, renaming or retiring personal agents.
+- Creating, renaming or retiring personal agents. A personal agent can
+  change its own picture through MCP or REST.
 - Creating, revoking or deleting agent keys, and revoking credentials on
   **API access**.
 - A person's own name, picture, appearance, inbox retention and other

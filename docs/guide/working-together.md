@@ -37,14 +37,22 @@ the inviter enters.
 An organization admin can rename people and organization agents in
 **Organization → Users**. This changes only that organization's copy.
 Changing your own name again updates all your existing copies.
-You rename your [personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
-in **Settings → Account → MCP access**.
+
+To [manage a personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#manage-a-personal-agent),
+open **Settings → Account → MCP access → Personal agents**.
+Select the agent's name, then choose **Rename**. Select its picture to choose a
+robot or upload an image. A personal agent with write access can also
+change its own picture through MCP or REST.
 
 Your profile picture is a picture you upload, or your initials when there
 is none. Click **Picture** under **Settings → Account → Profile**,
 then **Upload a picture…** or **Change picture…**. Organization admins can
 also change pictures in the Users list. **Remove picture** shows your initials
 again, or your sample portrait in the demo.
+
+Your browser prepares pictures for both you and your personal agents.
+If it can't prepare an image, your current picture stays in place. Try
+a smaller image.
 
 Uploaded pictures are visible to members and invited guests in that
 organization. Qivo uses temporary download links, which you should treat as

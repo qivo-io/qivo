@@ -116,6 +116,7 @@ async function plantTokens(
 
 type ConnectionSeed = {
   client: string
+  personal_agent_id?: string
   /** its public id, a fresh uuid when left out */
   id?: string
   approved_at?: string
@@ -142,6 +143,7 @@ async function plantConnections(
         authorization_hash: uuid(),
         auth_user_id: login,
         profile_id: owner.id,
+        personal_agent_id: s.personal_agent_id,
         org_id: owner.org_id,
         client_id: `client-${s.client}`,
         client_name: s.client,
@@ -284,6 +286,38 @@ async function serverRefusal(promise: Promise<unknown>) {
 }
 
 describe("MCP access's stand-in", () => {
+  it('separates active agent connections from the general list as the server does', async () => {
+    const { t, f, login, seats } = await caller()
+    const agent = await plantSeat(t, {
+      kind: 'agent',
+      org_id: f.org.id,
+      personal_owner_id: f.user.id,
+      name: 'Atlas',
+    })
+    const id = uuid()
+    await plantConnections(t, login, f.user, [
+      { id, client: 'Editor', approved_at: at(1), personal_agent_id: agent.id },
+      { client: 'Editor', approved_at: at(2) },
+    ])
+    const world = await worldOf(t, login, seats)
+    const connections = world.connections.map((row) =>
+      row.id === id
+        ? {
+            ...row,
+            personalAgentId: agent.id,
+            personalAgent: { state: 'active' as const, name: agent.name },
+          }
+        : row,
+    )
+    const name = 'connectedApps:list'
+    for (const filters of [{ agentId: agent.id }, { excludeAgentIds: [agent.id] }]) {
+      const actual = credentialListsStandIn(name, filters, { ...world, connections })
+      expect(actual).toEqual(
+        await as(t, f.user).query(makeFunctionReference<'query'>(name), filters),
+      )
+    }
+  })
+
   it('answers three tokens and three connections, in everyday use, as the server does', async () => {
     const { t, login, seats } = await caller()
     await plantTokens(

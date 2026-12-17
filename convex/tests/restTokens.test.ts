@@ -240,6 +240,10 @@ const REQUESTS: Record<
   ) => { path: string; body?: unknown } | Promise<{ path: string; body?: unknown }>
 > = {
   'GET me': () => ({ path: '/v1/me' }),
+  'PUT me/picture': () => ({
+    path: '/v1/me/picture',
+    body: { expected_version: 'previous', portrait: 1 },
+  }),
   'GET projects': () => ({ path: '/v1/projects' }),
   'GET projects/:ref': () => ({ path: '/v1/projects/FW' }),
   'GET projects/:ref/users': () => ({ path: '/v1/projects/FW/users' }),
@@ -382,6 +386,11 @@ const label = (route: { method: string; path: string }) => `${route.method} ${ro
 /* What a write route answers a credential. */
 type Outcome = 'ok' | { status: number; error: string }
 
+const PERSONAL_AGENT_ONLY = {
+  status: 403,
+  error: 'Only a personal agent can change its own picture.',
+}
+
 /* A Viewer person may not write any project; a Standard user agent may, but
  * neither may set someone's plannable hours or edit a label (organization
  * admins only), and a Viewer person may not add a label either. Neither
@@ -397,6 +406,7 @@ const refusedWrite = (
   route: { method: string; path: string },
   kind: 'viewer' | 'agent',
 ): Outcome => {
+  if (route.path === 'me/picture') return PERSONAL_AGENT_ONLY
   if (route.path === 'comments/:ref') {
     const verb = route.method === 'PATCH' ? 'edit' : 'delete'
     return { status: 403, error: `only the author or a project lead can ${verb} this comment` }
@@ -436,6 +446,16 @@ const refusedWrite = (
 }
 
 describe('every organization route with a personal token', () => {
+  it('refuses a read-only credential before parsing a malformed picture request', async () => {
+    const { t, reader, writer } = await fixture()
+    const send = (token: string) => call(t, token, 'PUT', '/v1/me/picture', '{broken')
+    expect(await send(reader)).toEqual({ status: 403, body: { error: READS_ONLY } })
+    expect(await send(writer)).toEqual({
+      status: 400,
+      body: { error: 'request body must be JSON' },
+    })
+  })
+
   it('has a request here for every route', () => {
     expect(Object.keys(REQUESTS).sort()).toEqual(ROUTES.map(label).sort())
   })
@@ -448,7 +468,12 @@ describe('every organization route with a personal token', () => {
       Doc<'profiles'>,
       (route: (typeof ROUTES)[number]) => Outcome,
     ][] = [
-      ['write token', fx.writer, fx.f.admin, () => 'ok'],
+      [
+        'write token',
+        fx.writer,
+        fx.f.admin,
+        (route) => (route.path === 'me/picture' ? PERSONAL_AGENT_ONLY : 'ok'),
+      ],
       ['read-only token', fx.reader, fx.f.admin, () => ({ status: 403, error: READS_ONLY })],
       ['Viewer person', fx.viewer, fx.f.viewer, (route) => refusedWrite(route, 'viewer')],
       ['Standard user agent', fx.agentKey, fx.f.agent, (route) => refusedWrite(route, 'agent')],

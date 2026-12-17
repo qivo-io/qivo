@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { useOrgPeople } from '@/components/usePeople'
 import { api } from '../../../convex/_generated/api'
 import { LIMITS } from '../../../convex/lib/limits'
 import { nameSuffixes } from '../../../convex/lib/nameKey'
@@ -12,7 +13,9 @@ import { cleanName, limitSentence, overLimit } from '../../lib/fieldLimits'
 import { useFocusWhenGone } from '../../lib/focusWhenGone'
 import { useViewVisibility } from '../../lib/viewVisibility'
 import { P } from '../../store/planner'
+import { ConnectedApps } from '../ConnectedApps'
 import { MField, ModalShell } from '../Modals'
+import { AgentPicture } from './AgentPicture'
 import { useMcpDialog } from './useMcpDialog'
 
 type List = Awaited<ReturnType<typeof P.personalAgents>>
@@ -22,12 +25,14 @@ type Action =
   | { kind: 'rename' | 'retire' | 'key'; agent: Agent }
   | { kind: 'revoke'; agent: Agent; key: Agent['keys'][number] }
 
-export function PersonalAgents({ onIdentityChange }: { onIdentityChange: () => void }) {
+export function PersonalAgents() {
   const [list, setList] = useState<List | null>()
   const [access, setAccess] = useState<'loading' | 'writable' | 'readOnly' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
   const [action, setAction] = useState<Action>()
   useMcpDialog(!!action)
+  const agentIds = list?.eligible ? list.agents.map((agent) => agent.id) : []
+  useOrgPeople(P.homeOrg, agentIds)
   const group = useRef<HTMLDivElement>(null)
   const request = useRef(0)
   const { visible } = useViewVisibility()
@@ -51,13 +56,15 @@ export function PersonalAgents({ onIdentityChange }: { onIdentityChange: () => v
     }
   }, [visible, reload, attempt])
   const fallback = () =>
-    group.current?.querySelector<HTMLButtonElement>('button:enabled') ?? group.current
+    group.current?.querySelector<HTMLButtonElement>('[data-agent-toggle]') ??
+    group.current?.querySelector<HTMLButtonElement>('button:enabled') ??
+    group.current
   useFocusWhenGone(list === null || access === 'failed', fallback)
   const readOnly = access !== 'writable'
   const full = list && list.agents.length >= LIMITS.personalAgents.max
   const suffixes = nameSuffixes(list?.agents ?? [])
 
-  return (
+  const personalAgents = (
     <SettingsGroup legend="Personal agents" data-personal-agents="">
       <div ref={group} tabIndex={-1} className="space-y-3 text-sm text-text-2">
         {list === undefined ? (
@@ -77,6 +84,12 @@ export function PersonalAgents({ onIdentityChange }: { onIdentityChange: () => v
               Your plan includes {LIMITS.personalAgents.max} personal agents with no extra seats.
               They use your project access and appear under their own names in task history.
             </p>
+            {list.agents.length > 0 && (
+              <p>
+                Select a name to manage apps and keys.
+                {!readOnly && ' Select a picture to change it.'}
+              </p>
+            )}
             {access === 'readOnly' && (
               <p>This organization is read-only. You can still revoke keys and retire agents.</p>
             )}
@@ -94,6 +107,8 @@ export function PersonalAgents({ onIdentityChange }: { onIdentityChange: () => v
                 agent={{ ...agent, label: agent.name + (suffixes.get(agent.id) ?? '') }}
                 readOnly={readOnly}
                 open={setAction}
+                reload={reload}
+                fallback={fallback}
               />
             ))}
             <div className="flex flex-wrap items-center gap-2">
@@ -115,12 +130,17 @@ export function PersonalAgents({ onIdentityChange }: { onIdentityChange: () => v
           action={action}
           readOnly={readOnly}
           reload={reload}
-          onIdentityChange={onIdentityChange}
           onClose={() => setAction(undefined)}
           fallback={fallback}
         />
       )}
     </SettingsGroup>
+  )
+  return (
+    <>
+      {personalAgents}
+      {list !== undefined && <ConnectedApps excludeAgentIds={agentIds} />}
+    </>
   )
 }
 
@@ -128,77 +148,111 @@ function AgentRow({
   agent,
   readOnly,
   open,
+  reload,
+  fallback,
 }: {
   agent: Agent
   readOnly: boolean
   open: (action: Action) => void
+  reload: () => Promise<void>
+  fallback: () => HTMLElement | null
 }) {
+  const [expanded, setExpanded] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
   const full = agent.keys.length >= LIMITS.personalAgentKeys.max
   return (
     <fieldset
       data-personal-agent={agent.id}
       aria-label={agent.label}
-      className="min-w-0 space-y-2 rounded-md border border-border bg-surface-1 p-2 text-text-1"
+      className="min-w-0 rounded-md border border-border bg-surface-1 p-2 text-text-1"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex min-w-0 flex-[1_1_160px] items-center gap-2">
-          <Icon name="zap" size={16} color="var(--text-2)" />
-          <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
-            {agent.label}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <Button
-            type="button"
-            size="sm"
-            disabled={readOnly || full}
-            onClick={() => open({ kind: 'key', agent })}
-          >
-            New key
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={readOnly}
-            onClick={() => open({ kind: 'rename', agent })}
-          >
-            Rename
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-danger"
-            onClick={() => open({ kind: 'retire', agent })}
-          >
-            Retire
-          </Button>
-        </div>
+      <div className="flex items-center gap-1">
+        <AgentPicture
+          agent={agent}
+          readOnly={readOnly}
+          reload={reload}
+          fallback={() => toggle.current ?? fallback()}
+        />
+        <Button
+          ref={toggle}
+          type="button"
+          variant="ghost"
+          data-agent-toggle=""
+          aria-expanded={expanded}
+          className="h-auto! min-h-9 min-w-0 flex-1 justify-between whitespace-normal py-1 text-left text-base font-semibold has-[>svg]:px-1 [[data-phone]_&]:min-h-11"
+          onClick={() => setExpanded(!expanded)}
+        >
+          <span className="min-w-0 [overflow-wrap:anywhere]">{agent.label}</span>
+          <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={16} color="var(--text-2)" />
+        </Button>
       </div>
-      {full && <p className="text-text-2">{limitSentence(LIMITS.personalAgentKeys)}</p>}
-      {agent.keys.length === 0 ? (
-        <p className="text-text-2">Create a key for REST or manual MCP setup.</p>
-      ) : (
-        <ul className="max-h-64 space-y-2 overflow-y-auto">
-          {agent.keys.map((key) => (
-            <li key={key.id} className="flex items-center gap-2">
-              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                <div>{key.name}</div>
-                <div className="font-mono text-xs text-text-2">{key.prefix}</div>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="text-danger"
-                onClick={() => open({ kind: 'revoke', agent, key })}
-              >
-                Revoke
-              </Button>
-            </li>
-          ))}
-        </ul>
+      {expanded && (
+        <div className="pt-2">
+          <div className="mb-2 flex flex-wrap items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={readOnly}
+              onClick={() => open({ kind: 'rename', agent })}
+            >
+              Rename
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-danger"
+              onClick={() => open({ kind: 'retire', agent })}
+            >
+              Retire
+            </Button>
+          </div>
+          <ConnectedApps agent={agent} />
+          <SettingsGroup
+            legend={
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                Manual keys
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={readOnly || full}
+                  onClick={() => open({ kind: 'key', agent })}
+                >
+                  New key
+                </Button>
+              </span>
+            }
+            className="mt-4"
+          >
+            <p className="text-text-2">
+              Use a key for REST or manual MCP setup. Apps you connected in the browser don’t need a
+              key. Adding or revoking a key won’t affect them.
+            </p>
+            {full && <p className="mt-2 text-text-2">{limitSentence(LIMITS.personalAgentKeys)}</p>}
+            {agent.keys.length > 0 && (
+              <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+                {agent.keys.map((key) => (
+                  <li key={key.id} className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      <div>{key.name}</div>
+                      <div className="font-mono text-xs text-text-2">{key.prefix}</div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger"
+                      onClick={() => open({ kind: 'revoke', agent, key })}
+                    >
+                      Revoke
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SettingsGroup>
+        </div>
       )}
     </fieldset>
   )
@@ -216,14 +270,12 @@ function AgentDialog({
   action,
   readOnly,
   reload,
-  onIdentityChange,
   onClose,
   fallback,
 }: {
   action: Action
   readOnly: boolean
   reload: () => Promise<void>
-  onIdentityChange: () => void
   onClose: () => void
   fallback: () => HTMLElement | null
 }) {
@@ -257,11 +309,9 @@ function AgentDialog({
       switch (kind) {
         case 'add':
           await P.createPersonalAgent(name)
-          onIdentityChange()
           break
         case 'rename':
           await P.renamePersonalAgent(action.agent.id, name)
-          onIdentityChange()
           break
         case 'key':
           setSecret(await P.createPersonalAgentKey(action.agent.id, name))
@@ -269,7 +319,6 @@ function AgentDialog({
           return
         case 'retire':
           await P.retirePersonalAgent(action.agent.id)
-          onIdentityChange()
           break
         case 'revoke':
           await P.revokePersonalAgentKey(action.agent.id, action.key.id)

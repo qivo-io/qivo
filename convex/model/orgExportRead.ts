@@ -299,6 +299,7 @@ export function exportRow(
   delete row.message_retention_days
   delete row.assignee_agent_id
   delete row.reviewer_agent_id
+  delete row.agent_picture_version
   // the retired Gravatar setting (schema.ts)
   delete row.gravatar_avatars
   // a task's archive-mark flag is the archive steps' bookkeeping

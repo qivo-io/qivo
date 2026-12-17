@@ -65,6 +65,7 @@ import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
 import { WORK_GROUPS, type WorkGroup } from '../../convex/lib/workGroups'
 import type { NavByIdRow, NavByIds } from '../../convex/model/projectNavReads'
 import type { PersonRow } from '../../convex/model/projectSettings'
+import { agentPortraitUrl } from '../lib/agentPortraits'
 import {
   AUTH_STORAGE_PREFIX,
   armConvexAuth,
@@ -7406,6 +7407,44 @@ async function postUpload(url: string, file: Blob, signal?: AbortSignal): Promis
   if (!signal?.aborted) console.error('[qivo] upload failed:', res.status)
   const why = await receiverRefusal(res)
   return why === null ? { unanswered: true } : { refused: why }
+}
+
+type AgentPicture = {
+  id: string
+  avatar: string | null
+  portrait: number | null
+  picture_version: string
+}
+
+async function uploadAvatar(
+  profileId: string,
+  input: File | { prepared: File; agentOrgId: string },
+) {
+  const file = 'prepared' in input ? input.prepared : input
+  const type = (file.type || '').toLowerCase().split(';')[0].trim()
+  if (!(AVATAR_TYPES as readonly string[]).includes(type)) {
+    return { error: 'A picture has to be a PNG, JPEG, WebP or GIF' }
+  }
+  const small = 'prepared' in input ? input.prepared : await avatarImage(file)
+  if ((small ?? file).size > LIMITS.avatarSize.max * MIB)
+    return { error: limitSentence(LIMITS.avatarSize) }
+  if (!small) return { error: "Couldn't prepare that picture. Try a smaller image." }
+  const url = await sendAwaited(
+    api.files.avatarUploadUrl,
+    {
+      profile_id: profileId,
+      size: small.size,
+      ...('prepared' in input && { agent_org_id: input.agentOrgId }),
+    },
+    'none',
+  )
+  const posted = await postUpload(url, small)
+  if ('refused' in posted) return { error: asSentence(posted.refused) }
+  if ('unanswered' in posted) {
+    cancelDemoReservation(url)
+    return { error: UPLOAD_NOT_FINISHED }
+  }
+  return { stored: posted.storageId as Id<'_storage'> }
 }
 
 /* The avatar mutators return an error SENTENCE (Settings toasts it verbatim).
@@ -15716,9 +15755,11 @@ const PLANNER = {
   connectedApps: async (
     search: string,
     cursor: string | null,
+    scope?: Pick<FunctionArgs<typeof api.connectedApps.list>, 'agentId' | 'excludeAgentIds'>,
   ): Promise<ConnectedAppBatch | null> => {
     try {
       return await convex.query(api.connectedApps.list, {
+        ...scope,
         ...(search === '' ? {} : { search }),
         ...(cursor === null ? {} : { cursor }),
       })
@@ -15742,6 +15783,44 @@ const PLANNER = {
   },
 
   personalAgents: () => convex.query(api.personalAgents.list, { org_id: HOME_ORG }),
+  agentPicture: (saved: AgentPicture): AgentPicture => {
+    const known = profileCache.look(saved.id, HOME_ORG)
+    if (known.state !== 'face' || !known.face.picture_version) return saved
+    const { id, avatar, portrait, picture_version } = known.face
+    return { id, avatar, portrait: portrait ?? null, picture_version }
+  },
+  agentPictureUrl: ({ id, avatar, portrait }: AgentPicture) =>
+    avatar ? avatarSources.url(`avatar:${id}:${avatar}`) : agentPortraitUrl(id, portrait),
+  setAgentPicture: withUpdateBlock(
+    async (
+      agent: AgentPicture,
+      next: { prepared: File } | number | null,
+    ): Promise<string | null> => {
+      const org_id = HOME_ORG
+      const expected_version = agent.picture_version
+      try {
+        let picture: Id<'_storage'> | number | null
+        if (next === null) picture = null
+        else if (typeof next === 'number') picture = next
+        else {
+          const result = await uploadAvatar(agent.id, {
+            prepared: next.prepared,
+            agentOrgId: org_id,
+          })
+          if (result.error !== undefined) return result.error
+          picture = result.stored
+        }
+        await sendAwaited(
+          api.files.setAgentPicture,
+          { org_id, agent_id: agent.id, expected_version, picture },
+          'none',
+        )
+        return null
+      } catch (e) {
+        return avatarErrorText(e, "Couldn't set that picture")
+      }
+    },
+  ),
   createPersonalAgent: (name: string) =>
     sendAwaited(api.personalAgents.create, { org_id: HOME_ORG, name }, 'none'),
   renamePersonalAgent: (agent_id: string, name: string) =>
@@ -16609,29 +16688,10 @@ const PLANNER = {
   setAvatar: withUpdateBlock(async (profileId: string, file: File, shownAvatar: string | null) => {
     // the picture on screen when the person picked the file
     const expected = { avatar_storage_id: shownAvatar as Id<'_storage'> | null }
-    const type = (file.type || '').toLowerCase().split(';')[0].trim()
-    if (!(AVATAR_TYPES as readonly string[]).includes(type)) {
-      return 'A picture has to be a PNG, JPEG, WebP or GIF'
-    }
-    // scaled to 256px and re-encoded to WebP before it leaves the browser:
-    // an avatar is fetched on nearly every screen, so the bytes matter more
-    // here than anywhere else in the app
-    const small = await avatarImage(file)
-    if (small.size > LIMITS.avatarSize.max * MIB) return limitSentence(LIMITS.avatarSize)
     try {
-      const url = await sendAwaited(
-        api.files.avatarUploadUrl,
-        { profile_id: profileId, size: small.size },
-        'none',
-      )
-      // the POST's Content-Type is also what the server's allowlist checks
-      const posted = await postUpload(url, small)
-      if ('refused' in posted) return asSentence(posted.refused)
-      if ('unanswered' in posted) {
-        cancelDemoReservation(url)
-        return UPLOAD_NOT_FINISHED
-      }
-      const stored = posted.storageId as Id<'_storage'>
+      const result = await uploadAvatar(profileId, file)
+      if (result.error !== undefined) return result.error
+      const { stored } = result
       // the accepted portrait paints until a delivery holds it; a rebuild
       // prunes and revokes the replaced portrait source
       await sendAwaited(

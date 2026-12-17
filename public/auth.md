@@ -103,11 +103,13 @@ Sign in at [Qivo](https://qivo.io/app) and choose the intended identity.
    **Never** or pick the last day the token works. Neither choice can be
    changed later. Copy the token, which is shown only once. The same token
    works with MCP and the REST API.
-- **Personal agent key.** The owner opens **Settings → Account → MCP access →
-   Personal agents**, adds a named agent if needed, then
-   chooses **New key** on that agent. Enter a key name, choose **Create key**
-   and **Copy key**. Only the owner can issue these keys. Each agent can
-   have up to 50 active keys. OAuth connections don't count toward that limit.
+- **Personal agent key.** Open **Settings → Account → MCP access →
+  Personal agents**. Add an agent if needed, then select its name. Under
+  **Manual keys**, choose **New key**, enter a key name, choose **Create key**
+  and **Copy key**. Only the owner can issue these keys. Each agent can
+  have up to 50 active keys. OAuth connections don't count toward that limit.
+  **New key** adds a way to connect as the same agent without replacing
+  any existing connection or key.
 - **Organization agent key.** An organization admin opens **Settings → Organization →
    Users**, creates an **Agent**, and copies its key. Existing agents can
    receive another key from their row. Grant the agent the necessary project
@@ -233,6 +235,11 @@ is blocked from signing in. The owner and personal agents share one seat,
 its allowances and a combined limit of 300 REST and MCP requests per minute.
 All their calls count under the same metering rules.
 
+A personal agent with write access can change only its own picture. Use
+`get_me` and `set_my_picture` over MCP with the agent's OAuth connection
+or key. For REST, use the agent's key with `GET /v1/me` and
+`PUT /v1/me/picture`. See [Personal agents](https://qivo.io/skill.md#personal-agents).
+
 An OAuth connection keeps its identity and organization across renewals.
 Qivo skips organizations being deleted. It shows the person's active
 home organization during approval, or the first active guest organization
@@ -268,16 +275,21 @@ agent cannot grant access, even to itself, with either OAuth or a key.
 
 ## Revocation and connection failures
 
-A connection appears under **Settings → Account → MCP access →
-Connected apps**, and for organization admins under **API access**, once the
-client has finished connecting by exchanging its authorization code for
-tokens. A connection request that the client never finishes, approved or
-not, appears in neither, and a daily cleanup deletes it, with its consent,
-at the earliest an hour after the request ran out.
+Once the client exchanges its authorization code for tokens, the person
+sees the connection in **Settings → Account → MCP access** and
+organization admins see it in **API access**. Unfinished requests stay out
+of both lists, even after approval. A daily cleanup deletes them and any
+associated consent at least an hour after the request expires.
 
-**Connected apps** shows who each app acts as. **Delete** removes that
-connection and prevents subsequent access and refresh requests. This leaves
-the agent and its other connections intact. Previously revoked connections
+Each connection appears in one **Connected apps** list under **MCP access**.
+Select the agent's name under **Personal agents** to see its connections.
+The list below **Personal agents** shows connections approved as **Me**
+and any whose agent isn't listed, including retired agents and agents in
+other organizations.
+
+Each entry shows who the app acts as. **Delete** removes that connection
+and prevents subsequent access and refresh requests. This leaves the agent,
+its other connections and its keys intact. Previously revoked connections
 can also be deleted. Connecting again requires fresh approval in the assistant. OAuth
 access tokens expire after an hour; clients renew them with the rotating
 refresh token every connection gets. A connection keeps renewing, also after
@@ -327,9 +339,10 @@ too, so a corrected request needs a new approval. Once the nightly cleanup
 has removed a consumed refresh token's record, reusing it is refused without
 revoking the connection.
 
-Revoke personal tokens on **MCP access** and personal agent keys under
-**Personal agents** there. Revoking a key stops only that key. Retiring a
-personal agent revokes all its keys and permanently stops its connections,
+Revoke personal tokens under **Personal access tokens** in **MCP access**.
+For a personal agent, select its name and use **Revoke** under
+**Manual keys**. Only that key stops working. Retiring a personal
+agent revokes all its keys and permanently stops its connections,
 renewals and event deliveries. Giving a new agent the same name cannot
 restore access. Admins revoke organization agent keys from
 the agent's **Users** row. Organization admins can also revoke any member's

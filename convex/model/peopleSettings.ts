@@ -34,6 +34,7 @@
 
 import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
+import { agentPictureVersion } from '../lib/agentPicture'
 import { byId } from '../lib/db'
 import type { GrantLevel } from '../lib/enums'
 import { badRequest, forbidden, notFound, require } from '../lib/functions'
@@ -138,14 +139,16 @@ export type PersonSettingsAnswer =
 /** A person row with the face the workspace paints for every seat today,
  * the avatar color (gray for an older non-hex value, model/people.ts
  * shownAvatarColor), the stored initials, the uploaded picture's storage id
- * (`avatar`, null for none), which is the picture's version the app mints,
- * keys and keeps it by, the demo's sample portrait (`sample_avatar`, null
+ * (`avatar`, null for none), which keys the app's image cache, the personal
+ * agent's picture version for its owner, the demo's sample portrait (`sample_avatar`, null
  * for none), and the plannable hours as stored (null for an agent and for a
  * seat that stores none, which plans the organization's default), the
  * fields the workspace's people part sent every seat before it was removed
  * (people.byIds). */
 export type PersonFaceRow = PersonRow & {
   personal_owner_name?: string
+  portrait?: number | null
+  picture_version?: string
   color: string
   initials: string
   avatar: string | null
@@ -360,7 +363,12 @@ export async function peopleByIdsOf(
       return {
         ...personRow(p),
         ...(owner?.kind === 'person' && owner.org_id === me.org_id
-          ? { personal_owner_id: owner.id, personal_owner_name: owner.name }
+          ? {
+              personal_owner_id: owner.id,
+              personal_owner_name: owner.name,
+              portrait: p.agent_portrait ?? null,
+              ...(owner.id === me.id && { picture_version: agentPictureVersion(p) }),
+            }
           : {}),
         color: shownAvatarColor(p.color),
         initials: p.initials,

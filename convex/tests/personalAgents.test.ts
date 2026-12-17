@@ -354,6 +354,7 @@ it('allows owners only to revoke and retire during a billing pause', async () =>
 it('refuses personal agent settings and credentials in a ready demo', async () => {
   const { t, f, org_id, owner, create, list, key } = await fixture()
   const agent_id = await create('Editor')
+  const { picture_version } = (await list()).agents[0]
   const auth_user_id = f.user.auth_user_id
   if (!auth_user_id) throw new Error('The owner needs a login')
   await t.run((ctx) =>
@@ -371,6 +372,25 @@ it('refuses personal agent settings and credentials in a ready demo', async () =
   vi.stubEnv('SITE_URL', 'https://demo.example.com')
   await expectRefusal(list(), 'forbidden', /regular workspace/)
   await expectRefusal(create('Reviewer'), 'forbidden', /regular workspace/)
+  await expectRefusal(
+    owner.mutation(api.files.avatarUploadUrl, {
+      profile_id: agent_id,
+      agent_org_id: org_id,
+      size: 128,
+    }),
+    'forbidden',
+    /regular workspace/,
+  )
+  await expectRefusal(
+    owner.mutation(api.files.setAgentPicture, {
+      org_id,
+      agent_id,
+      picture: 1,
+      expected_version: picture_version,
+    }),
+    'forbidden',
+    /regular workspace/,
+  )
   await expectRefusal(
     owner.mutation(api.personalAgents.createKey, key(agent_id)),
     'forbidden',

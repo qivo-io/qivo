@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  avatarImage,
   COMPRESSIBLE,
   fitWithin,
   hasApngMarker,
@@ -21,6 +22,117 @@ const png = (...chunks: string[]): Uint8Array => {
 }
 
 const BIG = MIN_BYTES + 1
+
+describe('avatarImage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const photo = (size: number) =>
+    new File([new Uint8Array(size)], 'portrait.jpg', { type: 'image/jpeg' })
+
+  function canvas(output: Blob | null) {
+    const drawImage = vi.fn()
+    const element = {
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage }),
+      toBlob: (receive: BlobCallback) => receive(output),
+    }
+    vi.stubGlobal('document', { createElement: () => element })
+    return { element, drawImage }
+  }
+
+  it('uses the PNG a browser supplies in place of WebP even when resizing adds bytes', async () => {
+    const bitmap = { width: 512, height: 320 }
+    vi.stubGlobal('createImageBitmap', async () => bitmap)
+    const { element, drawImage } = canvas(new Blob([new Uint8Array(24000)], { type: 'image/png' }))
+    const picture = await avatarImage(photo(16000))
+    expect(picture).toMatchObject({ name: 'portrait.png', type: 'image/png', size: 24000 })
+    expect([element.width, element.height]).toEqual([256, 160])
+    expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 256, 160)
+  })
+
+  it('uses a smaller JPEG only for opaque pictures when the browser substitutes PNG for WebP', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512 }))
+    const alpha = new Uint8ClampedArray(256 * 256 * 4).fill(255)
+    const element = {
+      getContext: () => ({ drawImage: vi.fn(), getImageData: () => ({ data: alpha }) }),
+      toBlob: (receive: BlobCallback, type: string) => {
+        const jpeg = type === 'image/jpeg'
+        receive(
+          new Blob([new Uint8Array(jpeg ? 12000 : 120000)], { type: jpeg ? type : 'image/png' }),
+        )
+      },
+    }
+    vi.stubGlobal('document', { createElement: () => element })
+    const file = new File([new Uint8Array(90000)], 'portrait.png', { type: 'image/png' })
+    expect(await avatarImage(file)).toMatchObject({
+      name: 'portrait.jpg',
+      type: 'image/jpeg',
+      size: 12000,
+    })
+    alpha[alpha.length - 1] = 128
+    expect(await avatarImage(file)).toMatchObject({
+      name: 'portrait.png',
+      type: 'image/png',
+      size: 120000,
+    })
+  })
+
+  it('keeps only originals within both display limits when encoding fails', async () => {
+    const bitmap = { width: 256, height: 256 }
+    vi.stubGlobal('createImageBitmap', async () => bitmap)
+    canvas(null)
+    const original = photo(256 * 1024)
+    expect(await avatarImage(original)).toBe(original)
+    expect(await avatarImage(photo(256 * 1024 + 1))).toBeNull()
+    bitmap.height = 257
+    expect(await avatarImage(photo(16000))).toBeNull()
+  })
+
+  it('only uses freshly encoded pixels for an agent, even for small files with metadata', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 96, height: 80 }))
+    const original = photo(1000)
+    canvas(new Blob([new Uint8Array(1200)], { type: 'image/webp' }))
+    expect(await avatarImage(original, { stripMetadata: true })).toMatchObject({
+      type: 'image/webp',
+      size: 1200,
+    })
+    canvas(null)
+    expect(await avatarImage(original, { stripMetadata: true })).toBeNull()
+  })
+
+  it('fits a transparent agent picture when the browser’s full-size PNG exceeds 256 KiB', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 256, height: 256 }))
+    const element = {
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        drawImage: vi.fn(),
+        getImageData: () => ({ data: new Uint8ClampedArray([10, 30, 60, 128]) }),
+      }),
+      toBlob: (receive: BlobCallback, type: string) => {
+        const bytes = 4 * element.width * element.height + 512
+        receive(
+          new Blob([new Uint8Array(bytes)], { type: type === 'image/jpeg' ? type : 'image/png' }),
+        )
+      },
+    }
+    vi.stubGlobal('document', { createElement: () => element })
+    const original = new File([new Uint8Array(245000)], 'icon.png', { type: 'image/png' })
+    const picture = await avatarImage(original, { stripMetadata: true })
+    expect(picture?.type).toBe('image/png')
+    expect(picture).not.toBe(original)
+    expect(picture?.size).toBeLessThanOrEqual(256 * 1024)
+  })
+
+  it('refuses a resized picture that still exceeds the byte limit', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512 }))
+    canvas(new Blob([new Uint8Array(256 * 1024 + 1)], { type: 'image/png' }))
+    expect(await avatarImage(photo(16000))).toBeNull()
+  })
+})
 
 describe('shouldCompress', () => {
   it('takes the two lossy-worthwhile raster types', () => {

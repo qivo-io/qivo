@@ -50,10 +50,19 @@ import type { Doc, Id } from './_generated/dataModel'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { internalMutation, internalQuery } from './_generated/server'
 import { canSeeProject, hasProjectLevel } from './lib/access'
+import {
+  type AgentPicture,
+  type AgentPictureJson,
+  agentPictureJson,
+  agentPictureVersion,
+  currentAgentPicture,
+  isAgentPortrait,
+  vAgentPicture,
+} from './lib/agentPicture'
 import { assertOrgWritable } from './lib/billingAccess'
 import { seesProject } from './lib/core'
 import { byId } from './lib/db'
-import { isDemoDeployment } from './lib/demo'
+import { isDemoDeployment, refuseDemoFeature } from './lib/demo'
 import {
   attachmentFileUrl,
   avatarFileUrl,
@@ -63,6 +72,7 @@ import {
 import {
   authedMutation,
   badRequest,
+  conflict,
   forbidden,
   notFound,
   orgMutation,
@@ -70,6 +80,7 @@ import {
   rule,
 } from './lib/functions'
 import { BY_IDS_MAX, LIMITS, MIB } from './lib/limits'
+import { ownedPersonalAgent } from './lib/personalAgents'
 import { audit } from './model/admin'
 import { clearAccountAppearance } from './model/appearance'
 import {
@@ -104,6 +115,7 @@ import {
   restoreHoldEnd,
   restoreState,
 } from './model/fileHolds'
+import { newUuid } from './model/orgs'
 import { assertProfileExpected, organizationSeat } from './model/people'
 
 /* The byte-reference fence lives in model/attachments.ts; other modules still
@@ -205,12 +217,21 @@ async function avatarTarget(ctx: AuthedCtx, profileId: string): Promise<Doc<'pro
   return target
 }
 
+async function agentPictureTarget(ctx: QueryCtx, owner: Doc<'profiles'> | undefined, id: string) {
+  refuseDemoFeature()
+  const agent = owner && (await ownedPersonalAgent(ctx, owner, id))
+  if (!agent) throw notFound('personal agent not found')
+  return agent
+}
+
 export const avatarUploadUrl = authedMutation({
-  // the picture's size in bytes. Outside the demo files.setAvatar checks
-  // the stored size.
-  args: { profile_id: v.string(), size: v.number() },
-  handler: async (ctx, { profile_id, size }) => {
-    await avatarTarget(ctx, profile_id)
+  args: { profile_id: v.string(), size: v.number(), agent_org_id: v.optional(v.string()) },
+  handler: async (ctx, { profile_id, size, agent_org_id }) => {
+    if (agent_org_id === undefined) await avatarTarget(ctx, profile_id)
+    else {
+      await agentPictureTarget(ctx, ctx.myProfiles.get(agent_org_id), profile_id)
+      await assertOrgWritable(ctx, agent_org_id)
+    }
     uploadSize(size)
     if (isDemoDeployment()) return demoUploadUrl(ctx, ctx.authUserId, 'avatar', profile_id, size)
     return await ctx.storage.generateUploadUrl()
@@ -312,6 +333,65 @@ export const reapDroppedImage = internalMutation({
 const AVATAR_TYPES = ['image/webp', 'image/png', 'image/jpeg', 'image/gif']
 const AVATAR_MAX_BYTES = LIMITS.avatarSize.max * MIB
 
+async function checkAvatarFile(ctx: QueryCtx, id: Id<'_storage'>) {
+  const meta = await ctx.db.system.get(id)
+  if (meta === null) throw badRequest('avatar bytes not found in storage')
+  if (!meta.contentType || !AVATAR_TYPES.includes(meta.contentType)) {
+    throw rule('a profile picture must be a PNG, JPEG, WebP, or GIF image')
+  }
+  if (meta.size > AVATAR_MAX_BYTES) throw rule(LIMITS.avatarSize.refusal)
+  if (await storageIdInUse(ctx, id)) throw badRequest('this file is already in use')
+  return meta
+}
+
+export async function changeAgentPicture(
+  ctx: MutationCtx,
+  agent: Doc<'profiles'>,
+  picture: AgentPicture,
+  expectedVersion: string,
+  caller: 'owner' | 'agent',
+): Promise<AgentPictureJson> {
+  if (typeof picture === 'number' && !isAgentPortrait(picture))
+    throw rule('choose a picture from the available portraits')
+  const current = currentAgentPicture(agent)
+  if (picture === current) return agentPictureJson(agent)
+  const stale = expectedVersion !== agentPictureVersion(agent)
+  if (typeof picture === 'string' && (!stale || caller === 'agent')) {
+    const file = await checkAvatarFile(ctx, picture)
+    if (caller === 'agent' && typeof current === 'string') {
+      const previous = await ctx.db.system.get(current)
+      if (previous?.sha256 === file.sha256 && previous.contentType === file.contentType) {
+        await eraseFile(ctx, picture)
+        return agentPictureJson(agent)
+      }
+    }
+  }
+  if (stale)
+    throw conflict(
+      caller === 'owner'
+        ? 'This agent’s picture changed. Reload the page and try again.'
+        : 'This agent’s picture changed. Read the current picture and try again with its version.',
+      'agent_picture_changed',
+    )
+  const update = {
+    avatar_storage_id: typeof picture === 'string' ? picture : undefined,
+    agent_portrait: typeof picture === 'number' ? picture : undefined,
+    agent_picture_version: newUuid(),
+  }
+  await ctx.db.patch(agent._id, update)
+  await releaseFile(ctx, agent.avatar_storage_id)
+  return agentPictureJson({ ...agent, ...update })
+}
+
+export const setAgentPicture = orgMutation({
+  args: { agent_id: v.string(), picture: vAgentPicture, expected_version: v.string() },
+  handler: async (ctx, { agent_id, picture, expected_version }) => {
+    const agent = await agentPictureTarget(ctx, ctx.me, agent_id)
+    await changeAgentPicture(ctx, agent, picture, expected_version, 'owner')
+    return null
+  },
+})
+
 /* The app's `expected` for a profile picture change: the picture it
  * showed when the person picked the file, null for none. */
 const vAvatarExpected = v.object({ avatar_storage_id: v.union(v.string(), v.null()) })
@@ -332,14 +412,7 @@ export const setAvatar = authedMutation({
     })
     await assertDemoFileOwnership(ctx, ctx.authUserId, storage_id, 'avatar', profile_id)
     if (target.avatar_storage_id === storage_id) return null
-    const meta = await ctx.db.system.get(storage_id)
-    if (meta === null) throw badRequest('avatar bytes not found in storage')
-    const mime = meta.contentType ?? undefined
-    if (mime === undefined || !AVATAR_TYPES.includes(mime)) {
-      throw rule('a profile picture must be a PNG, JPEG, WebP, or GIF image')
-    }
-    if (meta.size > AVATAR_MAX_BYTES) throw rule(LIMITS.avatarSize.refusal)
-    if (await storageIdInUse(ctx, storage_id)) throw badRequest('this file is already in use')
+    await checkAvatarFile(ctx, storage_id)
     const prev = target.avatar_storage_id
     await ctx.db.patch(target._id, { avatar_storage_id: storage_id })
     // row-swap and the old picture's release commit atomically — the old

@@ -230,6 +230,55 @@ describe('uploaded profile pictures through the planner store', () => {
     vi.unstubAllGlobals()
   })
 
+  it('shares an agent’s picture between Settings and history outside the workspace', async () => {
+    const org = snap.orgs[0].id
+    const id = '7301c508-52e6-40eb-be5a-5528ffc02316'
+    const personal: PersonFaceRow = {
+      id,
+      kind: 'agent',
+      org_role: 'user',
+      personal_owner_id: snap.myProfileIds[0],
+      name: 'Proofreader',
+      initials: 'P',
+      active: true,
+      pending: false,
+      avatar: null,
+      sample_avatar: null,
+      plannable_hours: null,
+      color: '#335577',
+    }
+    const organization = { ...personal, id: 'relay', personal_owner_id: undefined }
+    faces = [personal, organization]
+    await store.initStore()
+    store.P.namePeople(
+      'settings',
+      faces.map((face) => ({ org, id: face.id })),
+    )
+    await vi.advanceTimersByTimeAsync(20)
+    const picture = () => pictureOf(store.P.person(id, org))
+    const original = picture()
+    expect(original).toMatch(/^\/agent-portraits\/(0[1-9]|1\d|20)\.webp$/)
+    expect(pictureOf(store.P.person(organization.id, org))).toBeNull()
+    const saved = { id, avatar: null, portrait: null, picture_version: 'original' }
+    faces = [{ ...personal, portrait: 3, picture_version: 'chosen' }, organization]
+    deliverChange()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(picture()).toBe('/agent-portraits/03.webp')
+    const opened = store.P.agentPicture(saved)
+    expect(opened).toEqual({ id, avatar: null, portrait: 3, picture_version: 'chosen' })
+    expect(mint).not.toHaveBeenCalled()
+    faces = [{ ...personal, avatar: 'picture-version', picture_version: 'upload' }, organization]
+    deliverChange()
+    await vi.waitFor(() => expect(picture()).toMatch(/^blob:/))
+    expect(store.P.agentPictureUrl(store.P.agentPicture(saved))).toBe(picture())
+    expect(store.P.agentPictureUrl(opened)).toBe('/agent-portraits/03.webp')
+    faces = [{ ...personal, name: 'Editor', picture_version: 'reset' }, organization]
+    deliverChange()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(picture()).toBe(original)
+    expect(store.P.agentPicture(saved)).toEqual({ ...saved, picture_version: 'reset' })
+  })
+
   it('publishes ready portraits without waiting for another portrait to decode', async () => {
     const slow = deferred<void>()
     decode.mockReturnValueOnce(slow.promise)

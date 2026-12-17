@@ -35,6 +35,8 @@ A view never shows a number it could not count whole as if it were complete. Whe
 | Background image file name | 255 characters | An image file name must be at most 255 characters. Rename the file and upload it again. |
 | Attachment size | 20 MiB per file | A file must be at most 20 MiB, this organization's attachment limit. Attach a smaller file. |
 | Profile picture size | 2 MiB | A profile picture must be at most 2 MiB. Choose a smaller image. |
+| Personal agent picture via REST or MCP | 256 KiB before base64 encoding | a personal agent picture must be at most 256 KiB. Choose a smaller image. |
+| Personal agent picture dimensions via REST or MCP | 256 pixels per side | a personal agent picture must be at most 256 pixels per side. Resize the image. |
 | Background image size | 8 MiB | A background image must be at most 8 MiB. Choose a smaller image. |
 | Text file from attach_text_file | 256 KiB as UTF-8 | text must be at most 256 KiB (262,144 bytes) as UTF-8. Split it into several files. |
 | Uploads in progress | 20 uploads in progress per person in an organization | You already have 20 uploads in progress, the most one person can have at once. Try again once one has finished. An upload that is never finished stops counting an hour after it started. |

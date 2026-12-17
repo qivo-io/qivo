@@ -132,7 +132,92 @@ async function setup() {
   return { t, owner, agent, key, connect, org, sub, user, otherOrg }
 }
 
+async function pictureRequest(t: T, key: string, input?: Record<string, unknown>) {
+  const res = await t.fetch(input ? '/v1/me/picture' : '/v1/me', {
+    method: input ? 'PUT' : 'GET',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: input ? JSON.stringify(input) : undefined,
+  })
+  return { status: res.status, body: JSON.parse(await res.text()) }
+}
+
 describe('MCP connections approved as a personal agent', () => {
+  it('shares one picture and version across the agent’s MCP connection and REST key', async () => {
+    const { t, agent, connect, key } = await setup()
+    const { secret } = await connect(agent.id)
+    const initial = await pictureRequest(t, key)
+    expect(initial.status).toBe(200)
+    expect(initial.body.user.picture).toEqual({
+      kind: 'default',
+      portrait: null,
+      version: expect.any(String),
+    })
+    const choice = { expected_version: initial.body.user.picture.version, portrait: 20 }
+    const selected = await call(t, secret, 'set_my_picture', choice)
+    expect(selected).toEqual({
+      picture: { kind: 'portrait', portrait: 20, version: expect.any(String) },
+    })
+    expect(selected.picture.version).not.toBe(choice.expected_version)
+    expect((await pictureRequest(t, key)).body.user.picture).toEqual(selected.picture)
+    expect(await pictureRequest(t, key, choice)).toEqual({ status: 200, body: selected })
+    expect(await pictureRequest(t, key, { ...choice, portrait: null })).toEqual({
+      status: 409,
+      body: {
+        error:
+          'This agent’s picture changed. Read the current picture and try again with its version.',
+      },
+    })
+    const { user } = await call(t, secret, 'get_me')
+    expect(user.picture).toEqual(selected.picture)
+    const reset = await pictureRequest(t, key, {
+      expected_version: user.picture.version,
+      portrait: null,
+    })
+    expect(reset).toEqual({
+      status: 200,
+      body: { picture: { kind: 'default', portrait: null, version: expect.any(String) } },
+    })
+    expect((await call(t, secret, 'get_me')).user.picture).toEqual(reset.body.picture)
+  })
+
+  it('refuses a picture target on both transports without changing the agent’s picture', async () => {
+    const { t, agent, owner, connect, key } = await setup()
+    const { secret } = await connect(agent.id)
+    const { user } = await call(t, secret, 'get_me')
+    expect(user.picture).toMatchObject({ kind: 'default', version: expect.any(String) })
+    const choice = { expected_version: user.picture.version, portrait: 1, agent_id: owner.id }
+    expect(await call(t, secret, 'set_my_picture', choice)).toEqual({
+      error:
+        'Input validation error: Invalid arguments for tool set_my_picture: Unrecognized key: "agent_id"',
+    })
+    expect(await pictureRequest(t, key, choice)).toEqual({
+      status: 400,
+      body: {
+        error:
+          'unknown field "agent_id"; this request takes expected_version, portrait, image_base64, content_type',
+      },
+    })
+    expect((await pictureRequest(t, key)).body.user.picture).toEqual(user.picture)
+  })
+
+  it('passes an upload to the same image checks on both transports', async () => {
+    const { t, agent, connect, key } = await setup()
+    const { secret } = await connect(agent.id)
+    const { user } = await call(t, secret, 'get_me')
+    expect(user.picture).toMatchObject({ kind: 'default', version: expect.any(String) })
+    const upload = {
+      expected_version: user.picture.version,
+      image_base64: 'data:image/png;base64,AA==',
+      content_type: 'image/png',
+    }
+    const refusal = await call(t, secret, 'set_my_picture', upload)
+    expect(refusal).toEqual({
+      error: 'image_base64 must contain a picture encoded as standard base64',
+    })
+    expect(await pictureRequest(t, key, upload)).toEqual({ status: 400, body: refusal })
+    expect((await pictureRequest(t, key)).body.user.picture).toEqual(user.picture)
+  })
+
   it('reports the approved agent and token scope even when the caller names the owner', async () => {
     const { t, connect, agent, owner, sub } = await setup()
     const { secret } = await connect(agent.id, ['qivo:read'])

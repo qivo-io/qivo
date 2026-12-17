@@ -5,6 +5,10 @@ import { ConvexError } from 'convex/values'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import {
+  credentialListsStandIn,
+  type StandInConnection,
+} from '../../store/credentialListsStandIn.setup'
 import { plannerFixture } from '../../store/plannerFixture.setup'
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
@@ -23,9 +27,39 @@ const agent = (name: string, id = 'atlas') => ({
   name,
   color: '#335577',
   initials: name.slice(0, 2),
+  avatar: null,
+  portrait: null,
+  picture_version: `saved-${id}`,
   keys: [] as { id: string; name: string; prefix: string }[],
 })
 let agents: ReturnType<typeof agent>[]
+let connections: StandInConnection[]
+const connection = (id: string, owner?: ReturnType<typeof agent>): StandInConnection => ({
+  id,
+  clientId: 'assistant',
+  clientName: 'Assistant',
+  profileId: 'seat',
+  orgId: org,
+  scopes: ['qivo:read'],
+  createdAt: '2026-10-20T12:00:00Z',
+  lastUsedAt: null,
+  revokedAt: null,
+  login: 'test-account',
+  approvedAt: '2026-10-20T12:00:00Z',
+  codeUsedAt: '2026-10-20T12:01:00Z',
+  revocationReason: null,
+  created: 1,
+  docId: id,
+  profileName: 'Nora Berg',
+  orgName: 'Northstar Labs',
+  clientGone: false,
+  ...(owner && { personalAgentId: owner.id, personalAgent: { state: 'active', name: owner.name } }),
+})
+const row = (id: string) => document.querySelector<HTMLElement>(`[data-oauth-connection="${id}"]`)
+const appReads = () =>
+  network.query.mock.calls
+    .filter(([ref]) => getFunctionName(ref) === 'connectedApps:list')
+    .map(([, args]) => args)
 let root: Root
 let org: string
 let writable: boolean
@@ -43,17 +77,25 @@ beforeEach(() => {
   snap.profiles[0].org_role = 'user'
   org = snap.orgs[0].id
   agents = []
+  connections = []
   eligible = true
   writable = true
   network.onUpdate.mockImplementation((ref, _args, next) => {
     next(getFunctionName(ref) === 'billing:status' ? { writable } : structuredClone(snap))
     return () => {}
   })
-  network.query.mockImplementation(async (ref) =>
-    getFunctionName(ref) === 'personalAgents:list'
-      ? structuredClone({ eligible, agents })
-      : { rows: [], next: null, stopped: false },
-  )
+  network.query.mockImplementation(async (ref, args) => {
+    const name = getFunctionName(ref)
+    if (name === 'personalAgents:list') return structuredClone({ eligible, agents })
+    if (name === 'connectedApps:list')
+      return credentialListsStandIn(name, args, {
+        login: 'test-account',
+        connections,
+        seats: [],
+        tokens: [],
+      })
+    return { rows: [], next: null, stopped: false }
+  })
   network.mutation.mockResolvedValue(null)
   const container = document.createElement('div')
   document.body.append(container)
@@ -116,7 +158,8 @@ it('adds an agent without a key, keeps a refused rename editable and confirms re
   network.mutation.mockResolvedValueOnce('atlas')
   await press('Add agent')
   expect(writes()).toEqual([['personalAgents:create', { org_id: org, name: 'Atlas Writer' }]])
-  expect(document.body.textContent).toContain('Atlas Writer')
+  expect(button('Atlas Writer').getAttribute('aria-expanded')).toBe('false')
+  await press('Atlas Writer')
   await press('Rename')
   const input = await type('Agent name', 'Atlas')
   network.mutation.mockRejectedValueOnce(
@@ -148,37 +191,16 @@ it('distinguishes agents and updates an existing connection when a lookalike is 
   const first = agent('Scout', '5128ba71-32d8-427e-bb4f-925b13434bb1')
   const second = agent('Scout\u2060', '607dd08d-27f3-4f3d-b8e9-6d3fcf4f64ef')
   agents = [first]
-  const read = network.query.getMockImplementation()
-  network.query.mockImplementation(async (ref, args) => {
-    if (getFunctionName(ref) !== 'connectedApps:list') return read?.(ref, args)
-    return {
-      rows: [
-        {
-          id: 'connected',
-          clientName: 'Assistant',
-          orgName: 'Northstar Labs',
-          profileName: 'Nora Berg',
-          personalAgent: {
-            state: 'active',
-            name: first.name,
-            suffix: agents.length === 2 ? ' (5128ba71)' : undefined,
-          },
-          scopes: ['qivo:read'],
-          createdAt: '2026-10-20T12:00:00Z',
-        },
-      ],
-      next: null,
-      stopped: false,
-    }
-  })
+  connections = [connection('connected', first)]
   await openSettings()
-  const connection = () => document.querySelector('[data-oauth-connection]')?.textContent
-  expect(connection()).toContain('Connected as Scout (personal agent)')
+  await press('Scout')
+  expect(row('connected')?.textContent).toContain('Connected as Scout (personal agent)')
   await press('Add agent')
   await type('Agent name', second.name)
   agents.push(second)
+  connections[0].personalAgent = { state: 'active', name: first.name, suffix: ' (5128ba71)' }
   await press('Add agent')
-  expect(connection()).toContain('Connected as Scout (5128ba71) (personal agent)')
+  expect(row('connected')?.textContent).toContain('Connected as Scout (5128ba71) (personal agent)')
   const rows = [...document.querySelectorAll('[data-personal-agent]')]
   expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
     'Scout (5128ba71)',
@@ -196,54 +218,135 @@ it('distinguishes agents and updates an existing connection when a lookalike is 
 it('distinguishes connections to the same app and updates them on rename and retirement', async () => {
   const atlas = agent('Atlas')
   agents = [atlas]
-  const app = {
-    clientName: 'Assistant',
-    orgName: 'Northstar Labs',
-    profileName: 'Nora Berg',
-    scopes: ['qivo:read'],
-    createdAt: '2026-10-20T12:00:00Z',
-  }
-  const read = network.query.getMockImplementation()
-  network.query.mockImplementation(async (ref, args) => {
-    if (getFunctionName(ref) !== 'connectedApps:list') return read?.(ref, args)
-    return {
-      rows: [
-        { ...app, id: 'human' },
-        {
-          ...app,
-          id: 'agent',
-          personalAgent: { state: agents.length ? 'active' : 'retired', name: atlas.name },
-        },
-        { ...app, id: 'missing', personalAgent: { state: 'unavailable' } },
-      ],
-      next: null,
-      stopped: false,
-    }
-  })
-  const row = (id: string) => document.querySelector(`[data-oauth-connection="${id}"]`)
+  connections = [
+    connection('human'),
+    connection('agent', atlas),
+    { ...connection('missing'), personalAgent: { state: 'unavailable' } },
+    { ...connection('other', agent('Atlas', 'other-atlas')), orgId: 'other', orgName: 'Harbor' },
+  ]
   await openSettings()
   expect(row('human')?.textContent).toContain('Connected as Nora Berg (you)')
+  expect(row('other')?.textContent).toContain('Harbor')
+  expect(row('agent')).toBeNull()
+  expect(appReads()).toEqual([{ excludeAgentIds: ['atlas'] }])
+  await press('Atlas')
+  expect(row('agent')?.closest('[data-personal-agent]')?.getAttribute('aria-label')).toBe('Atlas')
   expect(row('agent')?.textContent).toContain('Connected as Atlas (personal agent)')
+  expect(document.querySelectorAll('[data-oauth-connection]')).toHaveLength(4)
   expect(row('missing')?.textContent).toContain('Personal agent unavailable')
   expect(row('missing')?.textContent).not.toContain('Connected as Nora Berg')
 
   await press('Rename')
   await type('Agent name', 'Copy editor')
   atlas.name = 'Copy editor'
+  connections[1].personalAgent = { state: 'active', name: atlas.name }
   await press('Save')
   expect(row('agent')?.textContent).toContain('Connected as Copy editor (personal agent)')
   await press('Retire')
   expect(dialog()?.textContent).toContain('stops all its app connections')
   agents = []
+  connections[1].personalAgent = { state: 'retired', name: atlas.name }
   await press('Retire agent')
   expect(row('agent')?.textContent).toContain('Personal agent retired')
   expect(row('agent')?.querySelector('button')?.disabled).toBe(false)
   expect(row('human')?.textContent).toContain('Connected as Nora Berg (you)')
 })
 
+it('keeps the picture separate and drops an older app list after the agent closes and reopens', async () => {
+  const atlas = agent('Atlas')
+  agents = [atlas]
+  const read = network.query.getMockImplementation()
+  let release!: () => void
+  network.query.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) === 'connectedApps:list' && args.agentId && !release) {
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      return { rows: [connection('older', atlas)], next: null, stopped: false }
+    }
+    return read?.(ref, args)
+  })
+  await openSettings()
+  const toggle = button('Atlas')
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(
+    document.querySelector('[data-connected-apps=""] [data-connected-apps-note]')?.textContent,
+  ).toBe('No other connected apps.')
+  const picture = document.querySelector<HTMLButtonElement>('[aria-label="Change Atlas’s picture"]')
+  await act(async () => picture?.click())
+  expect(dialog()?.textContent).toContain('Agent picture')
+  await press('Cancel')
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(appReads()).toHaveLength(1)
+  await press('Atlas')
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(document.body.textContent).toContain('Adding or revoking a key')
+  await press('Atlas')
+  connections = [connection('recent', atlas)]
+  await press('Atlas')
+  await act(async () => release())
+  expect(row('older')).toBeNull()
+  expect(row('recent')?.textContent).toContain('Connected as Atlas')
+})
+
+it('keeps app deletion and focus inside the selected agent while another agent uses the same app', async () => {
+  const atlas = agent('Atlas')
+  const scout = agent('Scout', 'scout')
+  agents = [atlas, scout]
+  connections = [connection('a', atlas), connection('s', scout), connection('me')]
+  await openSettings()
+  await press('Atlas')
+  await press('Scout')
+  expect(row('s')?.closest('[data-personal-agent]')?.getAttribute('aria-label')).toBe('Scout')
+  const owner = row('a')?.closest('[data-personal-agent]')
+  expect(owner?.getAttribute('aria-label')).toBe('Atlas')
+  await act(async () => row('a')?.querySelector('button')?.click())
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+    'Connected as Atlas',
+  )
+  connections.shift()
+  await press('Delete connection')
+  expect(
+    network.mutation.mock.calls.map(([ref, args]) => [getFunctionName(ref), args]),
+  ).toContainEqual(['oauthConnections:revoke', { id: 'a' }])
+  expect(row('a')).toBeNull()
+  expect(row('s')?.textContent).toContain('Connected as Scout')
+  expect(row('me')?.textContent).toContain('Connected as Nora Berg (you)')
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('No connected apps.'))
+  expect(owner?.contains(document.activeElement)).toBe(true)
+})
+
+it('shows all connections after a failed agent read and regroups them on retry', async () => {
+  const atlas = agent('Atlas')
+  agents = [atlas]
+  connections = [connection('a', atlas), connection('me')]
+  const read = network.query.getMockImplementation()
+  let reject!: () => void
+  network.query.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) === 'personalAgents:list' && !reject) {
+      return new Promise((_, fail) => {
+        reject = () => fail(new Error('Offline'))
+      })
+    }
+    return read?.(ref, args)
+  })
+  await openSettings()
+  expect(document.body.textContent).toContain('Loading personal agents')
+  expect(appReads()).toEqual([])
+  await act(async () => reject())
+  expect(row('a')?.textContent).toContain('Connected as Atlas')
+  expect(row('a')?.querySelector('button')?.disabled).toBe(false)
+  await press('Retry')
+  expect(row('a')).toBeNull()
+  expect(row('me')?.textContent).toContain('Connected as Nora Berg (you)')
+  await press('Atlas')
+  expect(row('a')?.closest('[data-personal-agent]')?.getAttribute('aria-label')).toBe('Atlas')
+})
+
 it('shows a key only after a successful save, sends just its hash and prefix and confirms revocation', async () => {
   agents = [agent('Atlas')]
   await openSettings()
+  await press('Atlas')
   await press('New key')
   const input = await type('Key name', 'Laptop')
   network.mutation.mockRejectedValueOnce(
@@ -303,6 +406,7 @@ it('keeps removal available when all three agents and one agent’s 50 keys are 
   }))
   await openSettings()
   expect(button('Add agent').disabled).toBe(true)
+  await press('Atlas')
   expect(button('New key').disabled).toBe(true)
   expect(button('Revoke').disabled).toBe(false)
   expect(button('Retire').disabled).toBe(false)
@@ -314,10 +418,31 @@ it('allows only revocation and retirement in a read-only organization', async ()
   agents[0].keys = [{ id: 'key-1', name: 'Laptop', prefix: 'qva_123...45678' }]
   await openSettings()
   expect(button('Add agent').disabled).toBe(true)
+  await press('Atlas')
   expect(button('New key').disabled).toBe(true)
   expect(button('Rename').disabled).toBe(true)
   expect(button('Revoke').disabled).toBe(false)
   expect(button('Retire').disabled).toBe(false)
+})
+
+it('keeps focus on the same agent when its focused picture becomes read-only', async () => {
+  agents = [agent('Atlas'), agent('Scout', 'scout')]
+  await openSettings()
+  const billing = network.onUpdate.mock.calls.find(
+    ([ref]) => getFunctionName(ref) === 'billing:status',
+  )
+  const update = (writable: boolean) => act(async () => billing?.[2]({ writable }))
+  const picture = () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Change Scout’s picture"]')
+  await act(async () => picture()?.focus())
+  expect(document.activeElement).toBe(picture())
+  await update(false)
+  expect(picture()).toBeNull()
+  expect(document.activeElement).toBe(button('Scout'))
+  await update(true)
+  await act(async () => button('Atlas').focus())
+  await update(false)
+  expect(document.activeElement).toBe(button('Atlas'))
 })
 
 it('keeps new keys disabled if the organization’s write status fails to load, then retries', async () => {
@@ -333,6 +458,7 @@ it('keeps new keys disabled if the organization’s write status fails to load, 
   })
   agents = [agent('Atlas')]
   await openSettings()
+  await press('Atlas')
   expect(button('New key').disabled).toBe(true)
   expect(button('Retire').disabled).toBe(false)
   await press('Retry')
