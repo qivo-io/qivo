@@ -2163,25 +2163,32 @@ describe('task notification preferences', () => {
     expect(text).not.toContain('mentioned')
   })
 
-  it('keeps an email-only review request after reading the assignment on a new task', async () => {
+  it('reading an assignment cancels a review email only if the message includes the request', async () => {
     const { t, f, actor, guest, set, finish, sent } = await setup()
-    await set('inbox', 'review', false)
     await set('email', 'review', true)
-    const id = uuid()
-    await actor.mutation(api.issues.create, {
-      org_id: f.org.id,
-      id,
-      project_id: f.sub.id,
-      title: 'Review the print layout',
-      status: 'review',
-      assignee_id: f.guest.id,
-      reviewer_id: f.guest.id,
-    })
-    expect(await messagesFor(t, f.guest.id, id)).toMatchObject([{ detail: 'Assigned to you' }])
-    await guest.mutation(api.messages.readItem, { org_id: f.org.id, issue_id: id })
+    const assignAndRead = async (title: string) => {
+      const id = uuid()
+      await actor.mutation(api.issues.create, {
+        org_id: f.org.id,
+        id,
+        project_id: f.sub.id,
+        title,
+        status: 'review',
+        assignee_id: f.guest.id,
+        reviewer_id: f.guest.id,
+      })
+      await guest.mutation(api.messages.readItem, { org_id: f.org.id, issue_id: id })
+      return messagesFor(t, f.guest.id, id)
+    }
+    const both = await assignAndRead('Review the cover')
+    await set('inbox', 'review', false)
+    const assignment = await assignAndRead('Review the print layout')
     await finish()
     expect(sent).toHaveBeenCalledTimes(1)
+    expect(both).toMatchObject([{ detail: 'Assigned to you. Ready for your review' }])
+    expect(assignment).toMatchObject([{ detail: 'Assigned to you' }])
     const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('Review the print layout')
     expect(text).toContain('user asked you to review the task')
     expect(text).not.toContain('updated your assignment')
   })
@@ -2376,6 +2383,31 @@ describe('task notification preferences', () => {
     expect(text).toContain('changed the due date')
     expect(text).toContain('resumed the task')
     expect(text).not.toContain('paused the task')
+  })
+
+  it('keeps the latest pause state in a busy Inbox and its grouped email', async () => {
+    const { f, issue, actor, set, advance, comment, inbox, finish, sent } = await setup()
+    await set('inbox', 'other', true)
+    await set('email', 'other', true)
+    await set('email', 'comment', true)
+    const task = { org_id: f.org.id, id: issue.id }
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
+    await advance(1)
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: false } })
+    await advance(1)
+    await actor.mutation(api.issues.update, { ...task, patch: { priority: 'high' } })
+    await advance(1)
+    for (let i = 0; i < ITEM_UNREAD_CAP - 2; i++) await comment(`Feedback on page ${i + 1}`)
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { text } = JSON.parse(sent.mock.calls[0][1].body)
+    expect(text).toContain('resumed the task')
+    expect(text).not.toContain('paused the task')
+    expect(text).toContain('changed the priority')
+    expect(text).toContain('commented on the task')
+    const messages = await inbox()
+    expect(messages).toHaveLength(ITEM_UNREAD_CAP)
+    expect(messages.map((row) => row.detail)).toEqual(expect.arrayContaining(['Paused', 'Resumed']))
   })
 
   it('keeps the newest actor for each field when an older change reaches a follower late', async () => {

@@ -253,7 +253,9 @@ If someone mentions you in a comment on a task you already follow,
 either the mention or the comment choice can notify you. Even with both
 on, you get the update only once in each place. If one edit mentions you
 and assigns the task to you or asks for a review, your Inbox shows the
-updates you chose together in one message.
+updates you chose together in one message. If someone creates a task
+**In Review** with you as both assignee and reviewer, one message can
+show both **Assigned to you** and **Ready for your review**.
 
 Qivo groups updates about the same task into one email and waits five
 minutes after the latest eligible update. The email says who made the
@@ -384,7 +386,9 @@ the task is snoozed, opening the row or the task marks its messages read and
 leaves only the latest message in the Inbox. Further updates start the unread
 counter again on the same row. A row keeps at most 50 unread updates. Beyond that, Qivo
 drops the oldest ones but keeps the first unread update and the newest
-mention, comment and change. On a task with many followers it does so
+mention, comment and change. For updates you chose to receive in both
+places, it also keeps the latest message for each kind of activity and
+each changed field. On a task with many followers it does so
 moments after the update arrives. The row says how many it dropped, such as
 **12 earlier updates on this task are not listed**, and the task's comments
 and history still show what those updates were about.

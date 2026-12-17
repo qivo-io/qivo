@@ -692,7 +692,7 @@ describe('reviewer notifications', () => {
     expect(await allMessages(t)).toHaveLength(1)
   })
 
-  it('a task created with the assignee as its own reviewer sends one line: Assigned to you', async () => {
+  it('a new task assigned to its reviewer includes both handoffs in one message', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const id = uuid()
@@ -706,7 +706,7 @@ describe('reviewer notifications', () => {
     })
 
     expect(await followers(t, id)).toEqual([f.guest.id])
-    expect(await details(t, f.guest, id)).toEqual(['Assigned to you'])
+    expect(await details(t, f.guest, id)).toEqual(['Assigned to you. Ready for your review'])
     expect(await allMessages(t)).toHaveLength(1)
   })
 

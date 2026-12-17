@@ -49,7 +49,7 @@ async function stillUnread(
   if (!event.message_id) return false
   const message = await ctx.db.get(event.message_id)
   return (
-    message?.email_eligible === true &&
+    message?.email_eligible !== undefined &&
     message.org_id === issue.org_id &&
     message.recipient_id === recipient.id &&
     message.issue_id === issue.id &&
@@ -58,7 +58,7 @@ async function stillUnread(
   )
 }
 
-function activityKey({ category, change }: Event['reasons'][number]) {
+export function activityKey({ category, change }: Event['reasons'][number]) {
   if (change === 'resumed') return 'paused'
   if (change === 'detached') return 'attached'
   if (change === 'restored') return 'archived'

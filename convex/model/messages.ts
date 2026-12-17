@@ -59,7 +59,7 @@ import { issueKey, PRIORITY_NAMES, STATUS_NAMES } from '../lib/taskRefs'
 import { scheduleArchiveMarks } from './archiveMarks'
 import { textsOf } from './descriptions'
 import { type ItemEdits, itemEdits, type Written } from './inboxItems'
-import { enqueueNotificationEmail } from './notificationEmail'
+import { activityKey, enqueueNotificationEmail } from './notificationEmail'
 import { accountRow } from './notificationSessions'
 import { newUuid } from './orgs'
 import { messageRetentionDays } from './people'
@@ -330,7 +330,9 @@ const itemStart = (ctx: MutationCtx, a: { recipient_id: string; issue_id: string
  * the item's oldest unread row, which marks where the unread run starts
  * (inbox.item answers it as first_unread_at, where src/lib/spine.ts
  * itemUnreadStart puts the New divider), nor the newest unread row of each
- * kind, so the Inbox kind filter still finds the item. A kind whose newest
+ * kind, so the Inbox kind filter still finds the item. Keep the latest
+ * linked row for each email activity too. Deleting it would cancel that
+ * change and could leave an older one in the email. A kind whose newest
  * row lies past the first TRIM_READ keeps one more row than it needs to.
  * It never deletes `arrival` either, the row the caller just posted, which
  * woke the item from any snooze.
@@ -346,7 +348,7 @@ const itemStart = (ctx: MutationCtx, a: { recipient_id: string; issue_id: string
 async function trimRows(
   ctx: MutationCtx,
   edits: ItemEdits,
-  unread: readonly Written[],
+  unread: readonly (Written & Pick<Doc<'messages'>, 'email_eligible'>)[],
   pair: { recipient_id: string; issue_id: string },
   holder: Written,
   arrival?: Id<'messages'>,
@@ -367,8 +369,15 @@ async function trimRows(
   const outside = prior?.dropped && !unread.some((r) => r._id === prior._id) ? prior : undefined
   const first = unread[0]
   const newestOfKind = new Map<MessageKind, Written>()
-  for (const r of unread) newestOfKind.set(r.kind, r)
-  const kept = new Set([first._id, holder._id, ...[...newestOfKind.values()].map((r) => r._id)])
+  const newestForEmail = new Map<NotificationCategory | NotificationChange, Id<'messages'>>()
+  for (const r of unread) {
+    newestOfKind.set(r.kind, r)
+    if (Array.isArray(r.email_eligible)) {
+      for (const key of r.email_eligible) newestForEmail.set(key, r._id)
+    }
+  }
+  const kept = new Set([first._id, holder._id, ...newestForEmail.values()])
+  for (const r of newestOfKind.values()) kept.add(r._id)
   if (arrival !== undefined) kept.add(arrival)
   let total = unread.some((r) => r._id === holder._id) ? 0 : (holder.dropped ?? 0)
   for (const r of unread) total += r.dropped ?? 0
@@ -611,7 +620,7 @@ type NoticePart = {
   line: string
   change?: NotificationChange
   also?: NotificationCategory
-  redundantWith?: 'assignment' | 'mention'
+  coveredByMention?: boolean
 }
 
 type RecipientNotice = { event_id: string; parts: NoticePart[]; newFollower?: boolean }
@@ -670,7 +679,8 @@ async function selectNotices(
       }
       if (preferences?.canEmail(reason, occurred_at)) email.push({ part, category: reason })
     }
-    if (include && !inbox.some((other) => other.category === part.redundantWith)) inbox.push(part)
+    if (include && !(part.coveredByMention && inbox.some((other) => other.category === 'mention')))
+      inbox.push(part)
   }
   if (notice.newFollower) {
     if (!inboxHandoff) inbox.length = 0
@@ -688,8 +698,8 @@ async function selectNotices(
     linked: inbox.some(
       (shown) =>
         shown === part ||
-        (shown.category === 'mention' && part.redundantWith === 'mention') ||
-        (part.category === 'mention' && shown.redundantWith === 'mention'),
+        (shown.category === 'mention' && part.coveredByMention) ||
+        (part.category === 'mention' && shown.coveredByMention),
     ),
   }))
   return { message, reasons, occurred_at }
@@ -751,7 +761,7 @@ export async function postMessage(
     return true
   }
   const { message, reasons, occurred_at } = await selectNotices(ctx, recipient, actor, m)
-  const linked = reasons.some((reason) => reason.linked)
+  const linked = reasons.filter((reason) => reason.linked).map(activityKey)
   const message_id =
     message === undefined
       ? undefined
@@ -762,7 +772,7 @@ export async function postMessage(
       issue,
       actor_id: actor?._id,
       reasons,
-      message_id: linked ? message_id : undefined,
+      message_id: linked.length ? message_id : undefined,
       event_id: m.event_id,
       occurred_at,
     })
@@ -777,7 +787,7 @@ async function insertMessage(
   issue: Doc<'issues'>,
   archived: boolean,
   recipient: Doc<'profiles'>,
-  email = false,
+  email: ReturnType<typeof activityKey>[] = [],
 ): Promise<Id<'messages'>> {
   const pair = { recipient_id: m.recipient_id, issue_id: m.issue_id }
   // One read of the item. A trim in this transaction reads its start: the
@@ -814,7 +824,7 @@ async function insertMessage(
     detail: message.body,
     created_at: m.now,
     read_at: archived ? m.now : undefined,
-    email_eligible: email && !archived ? (true as const) : undefined,
+    email_eligible: email.length && !archived ? email : undefined,
   }
   // the item's row (model/inboxItems.ts), and the recipient's build state
   // read before the insert, which adds a built one to an empty inbox. A
@@ -1848,14 +1858,14 @@ function followerParts(
   const profileId = profile.id
   if (note.kind === 'comment')
     return following && !alreadyMentioned
-      ? [{ category: 'comment', line: 'New comment', redundantWith: 'mention' }]
+      ? [{ category: 'comment', line: 'New comment', coveredByMention: true }]
       : []
   const mine: NoticePart[] = []
   const assignee = note.assignee_id === profileId
   const reviewer = note.reviewer_id === profileId
   if (note.kind === 'created') {
     if (assignee) mine.push({ category: 'assignment', line: 'Assigned to you' })
-    if (reviewer) mine.push({ category: 'review', line: REVIEW_READY, redundantWith: 'assignment' })
+    if (reviewer) mine.push({ category: 'review', line: REVIEW_READY })
     return mine
   }
   const owner = profile.personal_owner_id ?? profileId
@@ -1900,7 +1910,7 @@ function followerParts(
         category: 'other',
         line,
         change,
-        redundantWith: description ? 'mention' : undefined,
+        coveredByMention: description,
       })
       continue
     }

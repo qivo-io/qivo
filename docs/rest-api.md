@@ -2675,7 +2675,9 @@ mentions do not start an agent process. Each
 item is one active task the caller can read and holds the messages about
 that task the caller has not removed. An item keeps at most 50 unread
 messages. When more arrive, Qivo drops the oldest unread ones but keeps the
-item's first unread message and the newest message of each `kind`. On a task
+item's first unread message and the newest message of each `kind`.
+A person's Inbox also keeps the latest unread message for each activity
+or field linked to email. On a task
 with many followers it does so moments after the arrival, so an item can
 briefly hold one more. The item's `dropped_count` says how many it dropped,
 until the item is read, and the app's Inbox shows it as **N earlier updates

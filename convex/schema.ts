@@ -2817,7 +2817,12 @@ export default defineSchema({
     // write that leaves a row read and not snoozed keeps message_sweeps in
     // step (model/messages.ts noteSweepable).
     read_at: v.optional(v.string()),
-    email_eligible: v.optional(v.literal(true)),
+    email_eligible: v.optional(
+      v.union(
+        v.literal(true),
+        v.array(v.union(notificationCategoryValidator, notificationChangeValidator)),
+      ),
+    ),
     // Snooze: the item is hidden on every client until this ISO instant, when
     // the scheduled messages.wake clears it (or an arrival does — news wakes
     // the row). Every row of one (recipient, issue) item carries the SAME

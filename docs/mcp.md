@@ -3629,7 +3629,9 @@ their task's `id`. Snoozed items are left out unless `include_snoozed` is
 before the page is cut. An
 item keeps at most 50 unread messages. When more arrive, Qivo drops the
 oldest unread ones but keeps the item's first unread message and the newest
-message of each `kind`. On a task with many followers it does so moments
+message of each `kind`. A person's Inbox also keeps the latest unread
+message for each activity or field linked to email. On a task with
+many followers it does so moments
 after the arrival, so an item can briefly hold one more. The item's
 `dropped_count` says how many it dropped, until the item is read, and the
 app's **Inbox** shows it as **N earlier updates on this task are not
