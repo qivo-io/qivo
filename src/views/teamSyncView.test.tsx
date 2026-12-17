@@ -831,6 +831,168 @@ describe('a card only the agenda brings', () => {
   )
 })
 
+describe('when a task leaves Team sync', () => {
+  const myPage = (snap: Snapshot) => ({ scope: `project:${meta(snap)}`, step: me(snap) })
+  const draft = () => page()?.querySelector<HTMLElement>('[data-sync-draft]')
+  const delegate = async (
+    board: Awaited<ReturnType<typeof loadBoard>>,
+    task: string,
+    role: 'assignee' | 'reviewer' = 'assignee',
+  ) => {
+    const row = board.snapshot.issues.find((issue) => issue.id === task)
+    if (!row) throw new Error('Missing task')
+    const id = `editor-${task}`
+    board.snapshot.profiles.push({
+      ...board.snapshot.profiles[0],
+      id,
+      name: 'Release editor',
+      kind: 'agent',
+      org_role: 'user',
+      personal_owner_id: row[`${role}_id`],
+      auth_user_id: undefined,
+    })
+    row[`${role}_agent_id`] = id
+    await board.answer()
+    await settle()
+  }
+
+  it('keeps only the unsent note to copy when the last task leaves, until Discard', async () => {
+    const { P, board } = await open(people({}), myPage, { desktop: true })
+    const { hasUnsaved } = await import('../lib/leaveGuard')
+    const { isUpdateBlocked } = await import('../lib/updateSafety')
+    const handle = P.syncTask('t1')?.id ?? ''
+    const text = 'Check the totals\nbefore Monday.'
+    const note = await mention(handle, text)
+    await click(document.querySelector(`[data-sync-mention-person="${AISHA}"]`))
+    await act(async () => note.focus())
+    const from = network.mutation.mock.calls.length
+    await delegate(board, 't1')
+    expect(card(handle)).toBeNull()
+    expect(document.querySelector('[data-sync-person]')).toBeNull()
+    expect(document.querySelector('[data-sync-progress]')?.textContent).toContain(
+      '0 tasks reviewed',
+    )
+    expect(draft()?.textContent).toContain(text)
+    expect(draft()?.textContent).not.toMatch(/Aisha|Task t1|QN-1/)
+    expect(hasUnsaved()).toBe(true)
+    expect(isUpdateBlocked()).toBe(true)
+    const copy = draft()?.querySelector('button')
+    expect(document.activeElement).toBe(copy)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    await click(copy)
+    expect(writeText).toHaveBeenCalledWith(text)
+    expect(network.mutation.mock.calls.slice(from)).toEqual([])
+    const discard = [...(draft()?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent === 'Discard',
+    )
+    await act(async () => discard?.focus())
+    await click(discard)
+    expect(draft()).toBeNull()
+    expect(hasUnsaved()).toBe(false)
+    expect(isUpdateBlocked()).toBe(false)
+    expect(document.activeElement).toBe(document.querySelector('[data-sync-jump="team"]'))
+  })
+
+  it('keeps a Waiting on review note in the scope change warning', async () => {
+    const { board, calls, P } = await open(
+      people({ status: 'review', reviewer_id: AISHA }, {}),
+      myPage,
+      { leave: () => false },
+    )
+    const handle = P.syncTask('t1')?.id ?? ''
+    expect(document.querySelector(`[data-sync-waiting="${handle}"]`)).not.toBeNull()
+    await mention(handle, 'Can you review the report?')
+    await delegate(board, 't1', 'reviewer')
+    expect(page()?.querySelector('[data-sync-waiting]')).toBeNull()
+    expect(draft()?.textContent).toContain('Can you review the report?')
+    await click(document.querySelector('[data-sync-scope-trigger]'))
+    await settle()
+    await click(document.querySelector('[data-sync-scope-choice="all"]'))
+    const scopes = calls.places.at(-1)?.closes
+    expect(scopes?.flatMap((scope) => scope.held())).toEqual(['note'])
+    await act(async () => {
+      for (const scope of scopes ?? []) scope.discard()
+    })
+    expect(draft()).toBeNull()
+  })
+
+  it('lets a pending note go once saved, without bringing back a cancelled note', async () => {
+    const { board, P } = await open(people({}, {}), myPage)
+    const { hasUnsaved } = await import('../lib/leaveGuard')
+    await mention(P.syncTask('t1')?.id ?? '', 'Never mind')
+    await click(
+      [...document.querySelectorAll('[data-sync-mention-window] button')].find(
+        (button) => button.textContent === 'Cancel',
+      ),
+    )
+    await delegate(board, 't1')
+    expect(draft()).toBeNull()
+    expect(hasUnsaved()).toBe(false)
+    await mention(P.syncTask('t2')?.id ?? '', 'Please check the total.')
+    await click(document.querySelector(`[data-sync-mention-person="${AISHA}"]`))
+    let saved!: (value: null) => void
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise<null>((resolve) => {
+          saved = resolve
+        }),
+    )
+    await click(document.querySelector('[data-sync-mention-send]'))
+    await settle()
+    expect(getFunctionName(network.mutation.mock.calls.at(-1)?.[0])).toBe('comments:create')
+    await delegate(board, 't2')
+    expect(draft()?.textContent).toContain('Sending your note')
+    expect(hasUnsaved()).toBe(true)
+    await act(async () => saved(null))
+    await settle()
+    expect(draft()).toBeNull()
+    expect(hasUnsaved()).toBe(false)
+    expect(document.activeElement).toBe(document.querySelector('[data-sync-jump="team"]'))
+  })
+
+  it('keeps uncommitted Remaining hours without writing them or recovering a committed edit', async () => {
+    const { board, P } = await open(people({ remaining_hours: 5 }, {}), myPage)
+    const { hasUnsaved } = await import('../lib/leaveGuard')
+    const { isUpdateBlocked } = await import('../lib/updateSafety')
+    const box = (uuid: string) =>
+      card(P.syncTask(uuid)?.id ?? '')?.querySelector<HTMLInputElement>('[data-sync-input]')
+    const from = network.mutation.mock.calls.length
+    await typeInto(box('t1'), '0')
+    await delegate(board, 't1')
+    expect(draft()?.textContent).toContain('0')
+    expect(hasUnsaved()).toBe(true)
+    expect(isUpdateBlocked()).toBe(true)
+    expect(sentRemaining(0, from)).toBe(false)
+    await typeInto(box('t2'), '12')
+    await act(async () => box('t2')?.blur())
+    await delegate(board, 't2')
+    expect(sentRemaining(12, from)).toBe(true)
+    expect(page()?.querySelectorAll('[data-sync-draft]')).toHaveLength(1)
+    expect(draft()?.textContent).not.toContain('12')
+  })
+
+  it('moves focus from Owner to a surviving task and leaves focus elsewhere alone', async () => {
+    const { board, P } = await open(people({}, {}, {}), myPage, { desktop: true })
+    const handle = P.syncTask('t1')?.id ?? ''
+    const owner = card(handle)?.querySelector<HTMLButtonElement>('[data-assignee-edit]')
+    await act(async () => owner?.focus())
+    await click(owner)
+    await settle()
+    const search = document.querySelector<HTMLInputElement>('[data-owner-search]')
+    expect(document.activeElement).toBe(search)
+    await delegate(board, 't1')
+    expect(document.activeElement).toBe(
+      card(P.syncTask('t2')?.id ?? '')?.querySelector('[data-sync-open]'),
+    )
+    const scope = document.querySelector<HTMLElement>('[data-sync-scope-trigger]')
+    await act(async () => scope?.focus())
+    await delegate(board, 't2')
+    expect(document.activeElement).toBe(scope)
+    expect(draft()).toBeNull()
+  })
+})
+
 describe("a person's page and the agents'", () => {
   const desktopMeeting = (
     humans: string[],

@@ -1,7 +1,3 @@
-/* A task's status control on a row, as Team sync's cards and My view's
-   Overview show it: the five statuses and Pause or Resume, each written
-   through the store (P.updateIssue), which paints the change at once,
-   refuses what the person may not do and says why. */
 import { cn } from '@/lib/utils'
 import { type IssueVM, P } from '@/store/planner'
 import { FieldSelect, Icon, StatusDot } from './qivo'

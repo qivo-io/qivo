@@ -94,6 +94,17 @@ const seatOf = (t: T, f: OrgFixture, role: 'user' | 'viewer' | 'guest' | 'admin'
     name: `Seat ${role}`,
   })
 
+const personalAgent = (t: T, owner: Doc<'profiles'>, name: string, active = true) =>
+  plantSeat(t, {
+    org_id: owner.org_id,
+    kind: 'agent',
+    personal_owner_id: owner.id,
+    plannable_hours: undefined,
+    name,
+    name_key: nameKey(name),
+    active,
+  })
+
 /** A grant of `level` on `project` for `me`. */
 const grant = (t: T, project: Doc<'projects'>, me: Doc<'profiles'>, level = 'user' as const) =>
   t.run((ctx) =>
@@ -417,12 +428,7 @@ describe('rows', () => {
     const t = newT({ transactionLimits: true })
     const f = await withReadingAdmin(t)
     const team = await plantTeam(t, f.org.id, 'Platform', [f.user, f.admin, f.agent], [f.meta])
-    const agent = await plantSeat(t, {
-      org_id: f.org.id,
-      kind: 'agent',
-      personal_owner_id: f.user.id,
-      plannable_hours: undefined,
-    })
+    const agent = await personalAgent(t, f.user, 'Editor')
     const assigned = { assignee_id: f.user.id, assignee_agent_id: agent.id }
     const reviewed = {
       assignee_id: f.admin.id,
@@ -472,6 +478,10 @@ describe('rows', () => {
       expect(ok.people.map((p) => p.id)).toEqual(sorted([f.admin.id, f.agent.id]))
       expect(JSON.stringify(ok)).not.toContain(agent.id)
     }
+
+    // A full batch of retired agents sorts before the active one.
+    for (let i = 0; i < 8; i++) await personalAgent(t, f.user, `Assistant ${i}`, false)
+    expect((await agendaFor(t, f.admin, ALL)).state).toBe('ok')
 
     AGENDA.ceiling = DEFAULT_AGENDA.ceiling
     await task(t, f.sub, { title: 'Human draft', assignee_id: f.user.id })
@@ -1013,6 +1023,10 @@ describe('the ceiling', () => {
     console.log('agenda figures, the counts bound:', JSON.stringify(bound.read))
     expect(bound.answer).toEqual({ state: 'over_ceiling', ceiling: 10 })
     expect(bound.ranges).toBe(0)
+    await personalAgent(t, f.user, 'Editor', false)
+    AGENDA.reads.ranges = bound.read.ranges
+    expect((await agendaRead(t, f.user, scope)).answer).toEqual(bound.answer)
+    AGENDA.reads.ranges = DEFAULT_AGENDA.reads.ranges
     // a project scope reads no count row, and the read decides
     const project = await tableRanges(t, f.user, projectScope(f.meta), 'overview_counts')
     expect(project.answer.state).toBe('over_ceiling')
@@ -1106,6 +1120,25 @@ const shape = (answer: AgendaAnswer) => {
 }
 
 describe('hidden data', () => {
+  it('stops at the same budget after a personal agent and its owner change names', async () => {
+    const t = newT({ transactionLimits: true })
+    const f = await withReadingAdmin(t)
+    const team = await plantTeam(t, f.org.id, 'Platform', [f.user], [f.meta, f.hidden])
+    const agent = await personalAgent(t, f.user, 'Editor')
+    await task(t, f.sub, { assignee_id: f.user.id, assignee_agent_id: agent.id })
+    await task(t, f.sub, { title: 'Human draft', assignee_id: f.admin.id })
+    const read = () => agendaFor(t, f.viewer, { kind: 'team', team_id: team })
+    expect(titles(okOf(await read()).rows)).toEqual(['Human draft'])
+    const least = await leastBytes(read)
+    await t.run(async (ctx) => {
+      const rename = (p: Doc<'profiles'>, name: string) =>
+        ctx.db.patch(p._id, { name, name_key: nameKey(name) })
+      await rename(agent, 'Release notes editor')
+      await rename(f.user, 'Sofia Larsson')
+    })
+    expect(await leastBytes(read)).toBe(least)
+  })
+
   it("answers the same, and stops at the same budget, whatever the hidden rows' sizes and titles", async () => {
     const narrow = await hiddenOrg(false)
     const wide = await hiddenOrg(true)

@@ -11,8 +11,9 @@
    and never as another scope; the rows (open tasks without subtasks), the
    Backlog tasks Needs an owner lists (convex/lib/teamSync.ts needsAnOwner)
    and the Done tasks each walker's Done since can show from their reading
-   floor (readingBounds, doneSinceKind); the walkers, the rows' owners and in
-   a team only its members; the ceiling, over_ceiling from the rows, asks
+   floor (readingBounds, doneSinceKind), omitting rows and Done tasks the
+   current owner delegated to an active personal agent; the rows' owners,
+   in a team only its members; the ceiling, over_ceiling from the rows, asks
    and the Done tasks certain from a walker's latest reading point, else
    over_budget where the Done tasks read from the floors pass it; the shown
    parents; each row's open blockers in link creation order; the verdicts
@@ -35,7 +36,7 @@
 import { type DelayIssue, delayOf } from '../../convex/lib/delay'
 import { TEAM_SYNC_TASKS } from '../../convex/lib/limits'
 import { roundTenths } from '../../convex/lib/numbers'
-import { taskOwnerId } from '../../convex/lib/review'
+import { reviewerOwns, taskOwnerId } from '../../convex/lib/review'
 import { issueKey } from '../../convex/lib/taskRefs'
 import {
   askHorizon,
@@ -249,9 +250,36 @@ export function teamSyncStandIn(
   const clock = clockOf(args)
   const horizon = askHorizon(args.day)
 
+  const profileById = new Map(workspace.profiles.map((p) => [p.id, p]))
+  const delegated = (t: Task) => {
+    const agentId = reviewerOwns(t) ? t.reviewer_agent_id : t.assignee_agent_id
+    if (agentId === undefined) return false
+    const agent = profileById.get(agentId)
+    if (
+      !agent?.active ||
+      agent.kind !== 'agent' ||
+      agent.org_id !== org ||
+      agent.org_role !== 'user' ||
+      agent.auth_user_id !== undefined ||
+      agent.email !== undefined ||
+      !agent.personal_owner_id ||
+      agent.personal_owner_id !== taskOwnerId(t)
+    )
+      return false
+    const owner = profileById.get(agent.personal_owner_id)
+    return (
+      owner?.active === true &&
+      owner.org_id === org &&
+      owner.kind === 'person' &&
+      owner.personal_owner_id === undefined &&
+      !!owner.auth_user_id &&
+      (owner.org_role === 'admin' || owner.org_role === 'user')
+    )
+  }
+
   // the rows and the asks
   const leaves = workspace.issues.filter((t) => t.org_id === org && inScope(t) && !isGroup(t))
-  const rows = leaves.filter((t) => OPEN.has(t.status))
+  const rows = leaves.filter((t) => OPEN.has(t.status) && !delegated(t))
   const asks = leaves.filter(
     (t) =>
       t.status === 'backlog' &&
@@ -271,7 +299,6 @@ export function teamSyncStandIn(
 
   // the walk's people: the rows' owners of the organization, in a team its
   // members, in id order
-  const profileById = new Map(workspace.profiles.map((p) => [p.id, p]))
   const members =
     scope.kind === 'team'
       ? new Set(
@@ -315,7 +342,7 @@ export function teamSyncStandIn(
     }
     return false
   }
-  const doneTasks = leaves.filter((t) => t.status === 'done' && shows(t, 'floor'))
+  const doneTasks = leaves.filter((t) => t.status === 'done' && shows(t, 'floor') && !delegated(t))
   const certain = doneTasks.filter((t) => shows(t, 'top')).length
   const fixed = rows.length + asks.length
   if (fixed + certain > ceiling) return { state: 'over_ceiling', ceiling }
@@ -425,7 +452,14 @@ export function teamSyncStandIn(
   // the rows as the agenda sends them
   const shown = new Set([...inAgenda, ...parents.keys()])
   const out = (t: Task): ViewRow => {
-    const { description: _text, parent_id: parent, has_subtasks: _flag, ...rest } = t
+    const {
+      description: _text,
+      parent_id: parent,
+      has_subtasks: _flag,
+      assignee_agent_id: _assigneeAgent,
+      reviewer_agent_id: _reviewerAgent,
+      ...rest
+    } = t
     const row = {
       ...rest,
       ...(parent !== undefined && shown.has(parent) ? { parent_id: parent } : {}),

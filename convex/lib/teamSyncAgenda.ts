@@ -26,6 +26,7 @@
  * how many live top-level projects the reader cannot see in All projects,
  * and the sub-projects the access reads by id for one the reader sees only
  * to navigate to some of its sub-projects, which their own reach rows name;
+ * how many personal agents and owners are checked for delegation;
  * how many links a row has to tasks the reader is not shown, archived ones
  * and those of another organization included; each owner's work in
  * projects the reader cannot see, which staff's loads count (the owner
@@ -49,6 +50,7 @@ import {
   TEAM_SYNC_TASKS,
 } from './limits'
 import { weeklyHours } from './ownerLoads'
+import { activeAgent } from './personalAgents'
 import { reviewerOwns, taskOwnerId } from './review'
 import { LINK_ROW_BYTES } from './roadmap'
 import { taskDelegate } from './taskDelegation'
@@ -253,6 +255,10 @@ const PROJECT_ROW: Reads = { bytes: PROJECT_ROW_MAX_BYTES, documents: 1, ranges:
 /** One link row read in a task's range. */
 const LINK_ROW: Reads = { bytes: LINK_ROW_BYTES, documents: 1, ranges: 0 }
 
+// Includes the expanded name key, email and login id. One BY_ID byte
+// reservation covers a small batch when probing for personal agents.
+const PROFILE_ROW: Reads = { bytes: 8 * 1024, documents: 1, ranges: 0 }
+
 /** How many tasks one step of the agenda's group checks takes. */
 const CHECK_STEP = 64
 
@@ -392,19 +398,19 @@ async function agendaOf(
 // --- the scope's tasks ------------------------------------------------------------------
 
 export function syncDelegations(ctx: QueryCtx, guard: ViewBudget) {
-  const active = new Map<string, boolean>()
+  const profiles = new Map<string, Doc<'profiles'> | null>()
+  const profile = async (id: string) => {
+    const known = profiles.get(id)
+    if (known !== undefined) return known
+    await guard.take(BY_ID)
+    const found = await byId(ctx, 'profiles', id)
+    if (found !== null) guard.charge(found, PROFILE_ROW.bytes)
+    profiles.set(id, found)
+    return found
+  }
   return async (task: Doc<'issues'>) => {
     const role = reviewerOwns(task) ? 'reviewer' : 'assignee'
-    const agent = task[`${role}_agent_id`]
-    const owner = task[`${role}_id`]
-    if (agent === undefined || owner === undefined) return false
-    const key = `${owner}:${agent}`
-    const known = active.get(key)
-    if (known !== undefined) return known
-    await guard.take(BY_ID, 2)
-    const delegated = (await taskDelegate(ctx, task, role)) !== null
-    active.set(key, delegated)
-    return delegated
+    return (await taskDelegate(ctx, task, role, profile)) !== null
   }
 }
 
@@ -427,9 +433,9 @@ type ScopeRead = ReturnType<typeof scopeRead>
  *
  * With `bound`, for a team and All projects, each batch's count rows are
  * read first (model/overviewCounts.ts). The counts include delegated work,
- * so a sum past the ceiling establishes it only in an organization without
- * personal agents. Otherwise, or while the counts are incomplete, the task
- * read decides. A project scope reads no count row.
+ * so a sum past the ceiling establishes it only when a bounded read rules
+ * out active personal agents. Otherwise, or while the counts are incomplete,
+ * the task read decides. A project scope reads no count row.
  */
 function scopeRead(
   ctx: QueryCtx,
@@ -506,13 +512,14 @@ function scopeRead(
       open += c.leaves.todo + c.leaves.progress + c.leaves.review
     }
     if (open <= AGENDA.ceiling) return
-    await guard.take(BY_ID)
-    const agent = await ctx.db
+    const batchSize = Math.floor(BY_ID.bytes / PROFILE_ROW.bytes)
+    const n = await guard.upTo(PROFILE_ROW, batchSize, 1, RANGE)
+    const agents = await ctx.db
       .query('profiles')
       .withIndex('by_org_public_name', (q) => q.eq('org_id', orgId).gte('personal_owner_id', ''))
-      .first()
-    if (agent === null) throw new OverCeiling()
-    guard.charge(agent, BY_ID.bytes)
+      .take(n)
+    for (const agent of agents) guard.charge(agent, PROFILE_ROW.bytes)
+    if (agents.length < n && !agents.some(activeAgent)) throw new OverCeiling()
     counting = false
   }
 

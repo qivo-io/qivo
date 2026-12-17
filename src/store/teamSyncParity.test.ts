@@ -499,6 +499,78 @@ describe('access shapes', () => {
 // ------------------------------------------------- the rules that must hold
 
 describe('the rules that must hold', () => {
+  it('keeps human reviews and normal week hours while hiding current personal agent work and private assignments', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const org_id = f.org.id
+    const assistant = await plantSeat(t, {
+      org_id,
+      name: 'Release editor',
+      kind: 'agent',
+      personal_owner_id: f.user.id,
+      plannable_hours: undefined,
+    })
+    const assigned = { assignee_id: f.user.id, assignee_agent_id: assistant.id }
+    const reviewing = {
+      assignee_id: f.admin.id,
+      reviewer_id: f.user.id,
+      reviewer_agent_id: assistant.id,
+    }
+    const review = { status: 'review', review_at: '2026-01-01T12:00:00.000Z' } as const
+    const done = { ...review, status: 'done', done_at: '2026-01-01T13:00:00.000Z' } as const
+    const week = { start_week: '2025-12-29', end_week: '2025-12-29' }
+    const stored = new Map<string, Doc<'issues'>>()
+    const add = async (title: string, fields: Partial<Doc<'issues'>>) => {
+      const task = await plantIssue(t, { org_id, project_id: f.sub.id, title, ...fields })
+      stored.set(task.id, task)
+      return task
+    }
+    const draft = await add('Draft release notes', { ...assigned, ...week, remaining_hours: 6 })
+    await add('Check references', { ...assigned, ...review })
+    await add('Check formatting', { ...reviewing, ...review, ...week, remaining_hours: 2 })
+    await add('Prepare checklist', { ...reviewing, status: 'progress' })
+    const signoff = await add('Approve changes', {
+      ...assigned,
+      ...review,
+      reviewer_id: f.admin.id,
+    })
+    await add('Verify links', { assignee_id: f.agent.id })
+    await add('Confirm date', { assignee_id: f.user.id, ...week, remaining_hours: 1 })
+    await add('Edit summary', { ...assigned, ...done, reviewer_id: f.admin.id })
+    await add('Publish fixes', { ...reviewing, ...done })
+    await plantBlocks(t, [[draft, signoff]])
+    const compare = async () => {
+      const P = await storeOf(t, f.admin, Date.parse('2026-01-01T17:00:00.000Z'))
+      // wholeOf strips private assignments before the stand-in can check them.
+      for (const row of P.snap.issues) {
+        const task = stored.get(row.id)
+        if (task?.assignee_agent_id) row.assignee_agent_id = task.assignee_agent_id
+        if (task?.reviewer_agent_id) row.reviewer_agent_id = task.reviewer_agent_id
+      }
+      const scope = { kind: 'project', project_id: f.sub.id } as const
+      const answer = await agendaOf(t, P, f.admin, scope)
+      if (answer.state !== 'ok') throw new Error(answer.state)
+      expect(standInOf(P, f.admin, scope)).toEqual(answer)
+      expect(JSON.stringify(answer)).not.toContain(assistant.id)
+      return answer
+    }
+    const active = await compare()
+    expect(active.rows.map((r) => r.title)).toEqual([
+      'Prepare checklist',
+      'Approve changes',
+      'Verify links',
+      'Confirm date',
+    ])
+    expect(active.rows.find((r) => r.id === signoff.id)?.blocked_by).toEqual([`QN-${draft.num}`])
+    expect(active.done.map((r) => r.title)).toEqual(['Publish fixes'])
+    expect(active.people.find((p) => p.id === f.user.id)?.week).toEqual({ state: 'ok', hours: 9 })
+
+    await t.run((ctx) => ctx.db.patch(assistant._id, { active: false }))
+    const retired = await compare()
+    expect(retired.rows).toHaveLength(7)
+    expect(retired.done.map((r) => r.title)).toEqual(['Edit summary', 'Publish fixes'])
+  })
+
   it('differs from a Backlog task or a group taken as a row, from a review without its hand-off, from a fallback to All projects and from a blocker past sight', async () => {
     const { t, f, P, subject, now, blocked } = await compareShape(null, 'admin')
     const answer = await agendaOf(t, P, subject, { kind: 'project', project_id: f.meta.id })

@@ -174,6 +174,7 @@ export function RemainingInput({
   it,
   title,
   onCommit,
+  onDraft,
   disabled,
   readOnly = false,
   className,
@@ -181,6 +182,7 @@ export function RemainingInput({
   it: IssueVM
   title: string
   onCommit?: (it: IssueVM) => void
+  onDraft?: (text: string) => void
   disabled?: boolean
   readOnly?: boolean
   className?: string
@@ -198,6 +200,7 @@ export function RemainingInput({
     if (readOnly) return
     const p = remainingPatchFromInput(el, it.remaining)
     if (!p.write) return
+    if (!P.editsPaused()) onDraft?.('')
     void P.updateIssue(it.id, { remaining: p.value }).then((saved) => {
       if (saved) onCommit?.(it)
     })
@@ -219,6 +222,11 @@ export function RemainingInput({
         if (e.key === 'Enter') e.currentTarget.blur()
       }}
       {...unsaved}
+      onInput={(e) => {
+        unsaved.onInput(e)
+        const el = e.currentTarget
+        onDraft?.(remainingPatchFromInput(el, it.remaining).write ? el.value : '')
+      }}
       onBlur={(e) => commit(e.target)}
       className={cn('h-control w-15 shrink-0 bg-surface-1 px-2 py-0 text-sm !font-mono', className)}
     />

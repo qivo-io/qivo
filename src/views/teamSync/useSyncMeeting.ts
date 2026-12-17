@@ -11,7 +11,8 @@
      and its Done tasks, each once, as the model the store shaped from the
      answer's row (P.syncTask). Either is painted with the person's pending
      writes, so the page's rules (lib/teamSync.ts) move a task between its
-     sections at once, while nothing the answer does not name appears. A
+     sections at once except on hand-offs that can remove a task from
+     the meeting. Those wait for the next agenda (P.updateIssue). A
      live meeting follows access through the agenda, which reruns on access
      changes; a stale one, which shows its last fitted answer, drops a task
      whose project the project cache answers gone (the store names the

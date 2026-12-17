@@ -429,6 +429,8 @@ describe('memoized task rows', () => {
         onOpenTask: noop,
         onShowTask: noop,
         cards: new Map(),
+        recover: noop,
+        focusNext: noop,
         frozen: page.frozen,
         editable: () => true,
       }

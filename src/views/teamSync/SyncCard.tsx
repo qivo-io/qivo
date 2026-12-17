@@ -64,6 +64,8 @@ import {
 import type { StoreVersion } from '@/store/updates'
 import { LIMITS } from '../../../convex/lib/limits'
 import { DelayBanner } from '../kanbanCards'
+import { useHeldFocus } from '../overview/overviewFacts'
+import type { Draft } from './SyncDrafts'
 
 /** What every card on one page shares: whose page it is, their reading
     point, and the page's callbacks. */
@@ -90,6 +92,8 @@ export type PageCtx = {
   /** each mounted card's scope of unsent text, with its task and section's
       person, which a scope switch asks about */
   cards: Map<UnsentScope, SyncCardPlace>
+  recover: (kind: Draft['kind'], text: string, sending?: Promise<boolean>) => void
+  focusNext: () => void
   /** while the meeting stopped updating (state stale), the title of the
       task controls it turns off (stoppedTitle), else null: the cards'
       typed text stays and the Mention window still lists its people and
@@ -107,14 +111,34 @@ export type PageCtx = {
     in `ctx.cards` while the card is mounted. */
 function useCardScope(ctx: PageCtx, uuid: string) {
   const scope = useUnsentScope()
+  const focus = useHeldFocus()
+  const hours = useRef('')
+  const note = useRef<{ text: string; sending?: Promise<boolean> } | null>(null)
   const { cards, owner } = ctx
+  const removed = useLatest(() => {
+    const unsent = scope.held()
+    if (unsent.includes('note') && note.current)
+      ctx.recover('note', note.current.text, note.current.sending)
+    if (unsent.includes('remaining hours')) ctx.recover('remaining hours', hours.current)
+    if (focus.held()) ctx.focusNext()
+  })
   useLayoutEffect(() => {
     cards.set(scope, { task: uuid, owner })
     return () => {
       cards.delete(scope)
+      removed()
     }
-  }, [cards, scope, uuid, owner])
-  return scope
+  }, [cards, scope, uuid, owner, removed])
+  return {
+    scope,
+    focus: focus.props,
+    onNote: (text: string, sending?: Promise<boolean>) => {
+      note.current = { text, sending }
+    },
+    onHours: (text: string) => {
+      hours.current = text
+    },
+  }
 }
 
 const firstName = (name: string) => name.split(' ')[0]
@@ -503,11 +527,13 @@ export function MentionCtl({
   it,
   initial,
   onSent,
+  onNote,
   editable,
 }: {
   it: IssueVM
   initial: string | null
   onSent: () => void
+  onNote?: (text: string, sending?: Promise<boolean>) => void
   /** whether the person may edit the task, from the agenda's `editable`
       (PageCtx editable) */
   editable: boolean
@@ -579,7 +605,7 @@ export function MentionCtl({
     setSending(true)
     setLine(null)
     const body = mentionBody(person, text)
-    return P.ownerChecks({
+    const pending = P.ownerChecks({
       task: { uuid: it.uuid, org: it.org },
       field: 'recipient',
       ids: [person.id],
@@ -606,6 +632,8 @@ export function MentionCtl({
         return true
       })
     })
+    onNote?.(text, pending)
+    return pending
   }
   // the question's Send, which both leases carry, so it sends once. Only
   // the open window shows why a send was refused.
@@ -707,7 +735,10 @@ export function MentionCtl({
           placeholder="A short note…"
           readOnly={locked}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            onNote?.(e.target.value)
+          }}
           wrapperClassName="mb-2"
           className="max-h-[min(48dvh/var(--app-scale,1),260px)] min-h-0 resize-none overflow-y-auto bg-surface-1 text-sm"
         />
@@ -886,10 +917,11 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
       onToggle={() => ctx.reviewed.toggle(it.uuid)}
     />
   )
-  const scope = useCardScope(ctx, it.uuid)
+  const card = useCardScope(ctx, it.uuid)
   return (
-    <UnsentScopeContext.Provider value={scope}>
+    <UnsentScopeContext.Provider value={card.scope}>
       <div
+        {...card.focus}
         data-sync-card={it.id}
         className={cn(
           'board-card overflow-hidden rounded-md border border-border bg-surface-1 shadow-card',
@@ -977,6 +1009,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
                 }
                 disabled={!canWrite}
                 readOnly={ctx.frozen !== null}
+                onDraft={card.onHours}
                 onCommit={ctx.touched}
                 className={cn(ctx.mobile && 'w-12', it.remaining == null && 'border-warning')}
               />
@@ -1002,6 +1035,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
               <MentionCtl
                 it={it}
                 initial={marks.reviewFor}
+                onNote={card.onNote}
                 onSent={() => ctx.touched(it)}
                 editable={canWrite}
               />
@@ -1112,10 +1146,14 @@ function WaitingItemView({
   context: StoreVersion
   ctx: PageCtx
 }) {
-  const scope = useCardScope(ctx, it.uuid)
+  const card = useCardScope(ctx, it.uuid)
   return (
-    <UnsentScopeContext.Provider value={scope}>
-      <div data-sync-waiting={it.id} className="flex min-w-0 items-center gap-2 px-1 text-sm">
+    <UnsentScopeContext.Provider value={card.scope}>
+      <div
+        {...card.focus}
+        data-sync-waiting={it.id}
+        className="flex min-w-0 items-center gap-2 px-1 text-sm"
+      >
         <span className="inline-flex shrink-0">
           <IssueKey id={it.key} dim />
         </span>
@@ -1129,6 +1167,7 @@ function WaitingItemView({
         <MentionCtl
           it={it}
           initial={reviewer}
+          onNote={card.onNote}
           onSent={ctx.stamp}
           editable={ctx.editable(it.project)}
         />

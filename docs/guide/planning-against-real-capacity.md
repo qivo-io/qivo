@@ -192,8 +192,9 @@ Rows update live as participants make changes. Qivo reads each meeting
 from the server, so the page opens without loading every task. While its
 browser tab or desktop window is hidden or minimized it stops updating, and
 when you return it asks again, showing the meeting it had meanwhile. On a
-phone, **Sync** or a plain `…/sync` link opens your own page if you own work
-in scope, once you have chosen a scope. A link naming a step opens that step;
+phone, once you have chosen a scope, **Sync** or a plain `…/sync` link opens
+your page if you own open work in the meeting. Otherwise it opens the team
+summary. A link naming a step opens that step, and
 a scoped link without a step opens the team summary.
 
 **Scope.** The scope you pick is saved with your account:
@@ -227,7 +228,8 @@ Team sync skips the task if its current owner has delegated that role to
 an active [personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents).
 If you choose a personal agent to review your work, the task leaves the
 meeting when review starts. If you review a task assigned to a personal
-agent, it appears on your page during review.
+agent, it appears on your page during review. Organization agents take
+part in the meeting on the **Agents** page.
 
 Tasks skipped this way don't count toward the team summary's task totals
 or the meeting limit. Their hours still count toward the owner's workload
@@ -266,9 +268,10 @@ The **Projected to miss** and **Behind plan** counts include only projects
 with delay tracking. Where Qivo could not read
 someone's other work, they read **unknown**, never 0, and the sentence above
 them says Qivo could not work out every projected delay. It also lists
-people at **90% or more** capacity this week, and says for how many people
-the load is unknown where Qivo could not read it, and milestones for this
-week and next.
+people in the meeting at **90% or more** capacity this week, how many have
+an unknown load and milestones for this week and next. If you delegate all
+your open work in scope to personal agents, you have no page in the meeting
+and don't appear in its capacity list.
 
 The summary reads the next milestone and the milestones of this week and
 next from the server, for the top-level projects of the scope, and shows
@@ -289,20 +292,26 @@ Two lists help complete assignments:
   including Backlog but excluding Done. Tasks with subtasks are excluded.
   Use **Assign** to choose an eligible owner from a list of the people who
   can take the task, 25 at a time with a search and **Load more**.
-- **Needs a reviewer** includes In Review tasks without a reviewer, longest
-  waiting first. Use **Reviewer** to assign one.
+- **Needs a reviewer** lists In Review tasks without a reviewer, longest
+  waiting first. If the assignee has delegated the work to a personal
+  agent, the task stays out of this list too. Use **Reviewer** to assign
+  a reviewer.
 
 In a very long list, rows below the first screen appear in the first moments
 after the opening shows, in shaded space; searching the page or printing
 loads them all first.
 
-Assigning someone removes the task from the list and places open work on the
-new owner's page. Task titles open the task window.
+Assigning someone removes the task from that list. Open work appears on
+the new owner's page if they are in the meeting. Choosing your personal
+agent for the current role removes the task from the meeting. Task titles
+open the task window.
 
 **A person's page** shows this week's load across the organization, regardless
 of sync scope. For organization admins and users, this includes hidden-project
-hours and can exceed the Team strip's visible-project total, and changes you
-make on the page count at once. Organization viewers see the load of the
+hours and can exceed the Team strip's visible-project total. Changes you
+make count at once, except when switching between assignee and reviewer
+or delegating the current role. Then the meeting waits for Qivo to confirm
+which tasks to show. Organization viewers see the load of the
 person on screen from the projects they can see, which shows **…** while it
 loads and **unknown** where Qivo cannot read it. For them the team summary's
 capacity list says the load is unknown, and its **Projected to miss** and
@@ -311,9 +320,12 @@ capacity list says the load is unknown, and its **Projected to miss** and
 The page has three columns, which stack on phones:
 
 - **Done since** lists tasks without subtasks completed since the person's last
-  sync, or moved to another sub-project while Done since then, newest first. It includes their own tasks and tasks they reviewed
-  from In Review to Done, marked **reviewed**. Being named reviewer without
-  that status transition does not give review credit.
+  sync, or moved to another sub-project while Done since then, newest first.
+  If the assignee delegated the task to a personal agent, it stays out of
+  everyone's list, even after a human review. Otherwise the task appears
+  for the assignee. When it went from In Review to Done, it also appears
+  as **reviewed** for a different named reviewer, even if they delegated
+  the review to a personal agent.
 - **On it** lists In Progress, then In Review. Reviews appear under the
   reviewer, marked with the assignee's name. Tasks awaiting an unnamed
   reviewer stay with the assignee and show **no reviewer**. **Waiting on
@@ -375,8 +387,10 @@ Use the row controls to change tasks without opening them:
   one. Its list shows the people who can take the task, 25 at a time with a
   search and **Load more**, after **Unassigned** or **No reviewer** and the
   current owner, as the task window's **Assignee** does
-  ([The details column](./the-task-window.md#the-details-column)). The
-  task moves to their page and workload figures update.
+  ([The details column](./the-task-window.md#the-details-column)). Choosing
+  your personal agent takes the task out of the meeting and keeps its
+  hours in your workload. Choosing another participant moves the task to
+  their page and updates workload figures.
 - **@** posts a comment mentioning an active person who can see the task.
   Its window lists the people who can see the task, 25 at a time with a
   search and **Load more**. Pick someone, write a note and press **Send**.
@@ -409,6 +423,11 @@ open the project list with that person's filter kept and a line saying
 whose tasks a pick will show, and the project you choose opens on the Board
 or the Roadmap filtered to them, on a phone in its task list. Other filters
 clear so tasks remain visible; Focus stays unchanged.
+
+If a task leaves your page while you're editing it, you can copy your
+unsent note or the number you typed in **Remaining** from a notice above
+the meeting. Choose **Discard** when you no longer need it. Qivo sends
+nothing automatically.
 
 Projects where you have Viewer access disable edits and mentions. On phones,
 Back closes an open menu or picker before leaving Team sync.

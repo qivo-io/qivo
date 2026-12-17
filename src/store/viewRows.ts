@@ -11,7 +11,8 @@
    - Each view keeps its own rows, by uuid, as its last answer brought them
      (the anchor), and the store paints every live layer's `view` part over
      copies of them on each repaint (store/layers.ts), as it paints the
-     workspace's rows. A paint changes every copy of a task, in every view.
+     workspace's rows. Team sync waits for its own answer on hand-offs
+     that can take a task out of the meeting (store/planner.ts taskPaint).
    - A view whose read stopped keeps its rows, as a kept page hidden behind
      another view, but they never stand in for a live view's: the live
      views' copies come first wherever one copy of a task is read (peek,

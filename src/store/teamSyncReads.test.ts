@@ -777,6 +777,29 @@ describe("the view write path's Remaining and Pause", () => {
     expect(probe().layerCount()).toBe(0)
   })
 
+  it('waits for the agenda at review hand-offs even when one person holds both roles', async () => {
+    const assigned = row('report', 9, { status: 'progress', reviewer_id: me() })
+    const reviewing = { ...assigned, status: 'review' as const, review_at: AT }
+    answer = ok([assigned])
+    await watch(await keyOf({ kind: 'all' }))
+    const id = store.P.syncTask('report')?.id ?? ''
+    const handoff = store.P.updateIssue(id, { status: 'review' })
+    expect(writes[0]?.args).toMatchObject({ id: 'report', patch: { status: 'review' } })
+    expect(store.P.syncTask('report')?.status).toBe('progress')
+    await serve(ok([reviewing]))
+    writes[0].resolve(null)
+    await handoff
+    expect(store.P.syncTask('report')?.status).toBe('review')
+
+    const finish = store.P.updateIssue(id, { status: 'done' })
+    expect(writes[1]?.args).toMatchObject({ id: 'report', patch: { status: 'done' } })
+    expect(store.P.syncTask('report')?.status).toBe('review')
+    await serve(ok([]))
+    writes[1].resolve(null)
+    await finish
+    expect(store.P.syncTask('report')).toBeUndefined()
+  })
+
   it("drops a Remaining on a group, and still refuses a field the views don't write", async () => {
     answer = ok([], 0, {
       parents: [

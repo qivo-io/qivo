@@ -58,7 +58,7 @@ import {
   projectRightAfterUpdate,
 } from '../../convex/lib/projectCreators'
 import { creatorGrant } from '../../convex/lib/projectGrants'
-import { reviewStamp, taskOwnerId } from '../../convex/lib/review'
+import { reviewerOwns, reviewStamp, taskOwnerId } from '../../convex/lib/review'
 import type { DependencyAnswer, DependencyRow, RoadmapAnswer } from '../../convex/lib/roadmap'
 import { firstSittingDay, SYNC_OWNERS_MAX } from '../../convex/lib/teamSync'
 import type { AgendaAnswer } from '../../convex/lib/teamSyncAgenda'
@@ -9222,7 +9222,21 @@ function taskPaint(org: string, wire: IssueWirePatch, group: boolean) {
   }
   const detail = { ...fields, ...delegates }
   delete fields.description
-  return { detail, view: fields }
+  function paintView(row: ViewRow, at: string, hours: ReviewHours) {
+    // The agenda omits private delegations. Only its next answer can say
+    // whether the task belongs in the meeting after a hand-off.
+    if (viewRows.rowsOf(SYNC_SLOT)?.get(row.id) === row) {
+      const after = {
+        status: fields.status ?? row.status,
+        reviewer_id: 'reviewer_id' in fields ? (fields.reviewer_id ?? undefined) : row.reviewer_id,
+      }
+      const review = reviewerOwns(after, group)
+      if (review !== reviewerOwns(row, group)) return
+      if (review ? delegates.reviewer_agent_id : delegates.assignee_agent_id) return
+    }
+    stampTaskPatch(row, fields, at, hours)
+  }
+  return { detail, paintView }
 }
 
 /* `patch` as the wire patch, or null when its `parent` names a task that
@@ -9396,7 +9410,7 @@ function updateViewTask(id: string, patch: IssuePatch, opts: UpdateOptions): Pro
   const hours = reviewHoursOfWrite()
   const view: View = {
     view: viewPaint([uuid], () => {
-      for (const copy of viewRows.edit(uuid)) stampTaskPatch(copy, paint.view, at, hours)
+      for (const copy of viewRows.edit(uuid)) paint.paintView(copy, at, hours)
     }),
     // the window's own answer of the task, while a window shows it
     detail: {
@@ -9981,7 +9995,7 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
     if (same) delete wire[key]
   }
   if (!Object.keys(wire).length) return Promise.resolve(true)
-  const { detail: paintDb, view: viewDb } = taskPaint(a.org, wire, group)
+  const { detail: paintDb, paintView } = taskPaint(a.org, wire, group)
   const parentChange = 'parent_id' in paintDb
   const newParent = paintDb.parent_id ?? null
   const at = new Date().toISOString()
@@ -9989,7 +10003,7 @@ function updateAnswerTask(a: AnswerTask, patch: IssuePatch, opts: UpdateOptions)
   const parentShort = newParent && parentRow ? parentShortOf(parentRow, at) : null
   const hours = reviewHoursOfWrite()
   const viewPart = viewPaint([uuid], () => {
-    for (const copy of viewCopiesIn(uuid, a.org)) stampTaskPatch(copy, viewDb, at, hours)
+    for (const copy of viewCopiesIn(uuid, a.org)) paintView(copy, at, hours)
   })
   if ('description' in paintDb) unsentText.set(viewPart, uuid)
   const view: View = {
@@ -13084,7 +13098,8 @@ const PLANNER = {
   },
 
   /* Sends the change and paints it at once, or on acceptance for draft
-     images. Resolves true when the server accepts it or nothing needed
+     images. Team sync waits for the agenda when a hand-off or delegation
+     can remove a task. Resolves true when the server accepts it or nothing needed
      sending, false when it is refused here or
      by the server (both toast the reason). Callers that only paint can
      ignore it; removeAccess waits on it before taking a grant away. Only

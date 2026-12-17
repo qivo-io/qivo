@@ -52,18 +52,20 @@ export async function ownedPersonalAgent(
 export async function personalOwnerIncludingInactive(
   ctx: QueryCtx,
   agent: Doc<'profiles'>,
+  profile = (id: string) => byId(ctx, 'profiles', id),
 ): Promise<Doc<'profiles'> | null> {
   if (!isPersonalAgent(agent)) return null
-  const owner = await byId(ctx, 'profiles', agent.personal_owner_id)
+  const owner = await profile(agent.personal_owner_id)
   return owner && owner.org_id === agent.org_id && hasOwnerRole(owner) ? owner : null
 }
 
 export async function personalOwner(
   ctx: QueryCtx,
   agent: Doc<'profiles'>,
+  profile?: (id: string) => Promise<Doc<'profiles'> | null>,
 ): Promise<Doc<'profiles'> | null> {
   if (!agent.active) return null
-  const owner = await personalOwnerIncludingInactive(ctx, agent)
+  const owner = await personalOwnerIncludingInactive(ctx, agent, profile)
   return owner?.active ? owner : null
 }
 
