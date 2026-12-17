@@ -125,7 +125,7 @@ export function LeadFact({ info, bar }: { info: ScopeInfo; bar: boolean }) {
   const name = <span className="pov-lead-name">{personLabel(u, 'No lead')}</span>
   return (
     <>
-      {bar && <span className="workspace-bar-divider" />}
+      {bar && <span aria-hidden="true" className="workspace-bar-divider" />}
       <div className="pov-fact pov-lead" data-ov-lead={u.id}>
         {bar && label}
         <Avatar id={u.id} size={28} />

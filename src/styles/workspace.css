@@ -98,6 +98,9 @@
   font-size: var(--fs-sm);
   font-weight: 600;
 }
+:where(:root[data-phone], .mobile-roadmap-landscape) .workspace-bar-divider {
+  display: none;
+}
 :where(:root:not([data-phone])) {
   .planner-shell > .workspace-toolbar {
     --toolbar-height: calc(12px + 44px + var(--panel-gap));
@@ -144,10 +147,17 @@
   }
   .workspace-bar-divider {
     flex: none;
+    align-self: center;
     width: 1px;
     height: 20px;
     margin-inline: 6px;
     background: var(--border);
+  }
+  [data-view-switch] .workspace-bar-divider {
+    margin-inline: 0;
+  }
+  .rs-actions .workspace-bar-divider {
+    margin-inline: 2px;
   }
   /* Match the scrollbar space the populated Board reserves on its header and lanes. */
   .planner-shell

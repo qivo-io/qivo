@@ -207,17 +207,20 @@ function ResourceStrip({
         </div>
         <div className="rs-actions">
           {!info.mine && (
-            <div data-strip-scope={viewMode}>
-              <Seg
-                menu
-                value={viewMode}
-                onChange={setViewMode}
-                options={[
-                  { value: 'all', label: 'All projects' },
-                  { value: 'scope', label: 'This project' },
-                ]}
-              />
-            </div>
+            <>
+              <div data-strip-scope={viewMode}>
+                <Seg
+                  menu
+                  value={viewMode}
+                  onChange={setViewMode}
+                  options={[
+                    { value: 'all', label: 'All projects' },
+                    { value: 'scope', label: 'This project' },
+                  ]}
+                />
+              </div>
+              <span aria-hidden="true" className="workspace-bar-divider" />
+            </>
           )}
           <Button
             type="button"

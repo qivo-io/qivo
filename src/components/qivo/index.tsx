@@ -1013,9 +1013,7 @@ function Seg<T extends string>({
               {menu && typeof o.label === 'string' ? <MenuLabel>{o.label}</MenuLabel> : o.label}
             </ToggleGroupItem>
           </HoverTooltip>
-          {o.divider && (
-            <span aria-hidden="true" className="h-5 w-px shrink-0 self-center bg-border-strong" />
-          )}
+          {o.divider && <span aria-hidden="true" className="workspace-bar-divider" />}
         </Fragment>
       ))}
     </ToggleGroup>

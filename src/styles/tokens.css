@@ -1404,6 +1404,25 @@ textarea {
   align-items: center;
   gap: 1px;
 }
+:where(:root:not([data-phone])) {
+  .mdtoolbar {
+    /* Keep room for focus rings but clip the divider when its group starts a row. */
+    overflow-x: clip;
+    overflow-clip-margin: 3px;
+  }
+  .mdgroup-divided {
+    position: relative;
+  }
+  .mdgroup-divided::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -4px;
+    width: 1px;
+    height: 20px;
+    background: var(--border);
+    pointer-events: none;
+  }
+}
 /* link popover: portaled to <body> and placed in viewport coordinates by its
    opener, because .descfield's overflow-y:auto forces overflow-x:auto too and
    clips on both axes, and the task window's card transform would capture a

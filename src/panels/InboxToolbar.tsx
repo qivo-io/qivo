@@ -92,7 +92,6 @@ export function InboxToolbar({
           </>
         )}
       </Popover>
-      <span className="workspace-bar-divider" />
       {toggles.map(([key, label]) => (
         <Toggle
           key={key}
@@ -107,7 +106,7 @@ export function InboxToolbar({
           <MenuLabel>{label}</MenuLabel>
         </Toggle>
       ))}
-      <span className="workspace-bar-divider" />
+      <span aria-hidden="true" className="workspace-bar-divider" />
       <Popover
         width={242}
         align="right"
