@@ -236,14 +236,13 @@ describe('the All projects entry', () => {
     expect(remembered(snap)).toBeUndefined()
     await act(async () => root.unmount())
     root = createRoot(container)
-    // an address that once named all projects names no scope: the startup
-    // rule shows the chooser, and the title stays unlit
     await app(snap, '/app/~/overview/all')
-    await element('[data-project-chooser]')
+    await element('[data-workspace-view="overview"]')
+    expect(lit('[data-project-row="plan"]')).toBe(true)
     expect(lit('[data-all-nav]')).toBe(false)
     expect(lit('[data-mine-nav]')).toBe(false)
     expect(document.querySelector('[data-project-directory]')).toBeNull()
-    expect(location.pathname).toBe('/app/testbed')
+    expect(location.pathname).toBe('/app/testbed/overview/p/2')
   })
 
   it("opens the same directory from the phone's Projects tab", async () => {

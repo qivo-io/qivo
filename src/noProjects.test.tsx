@@ -24,9 +24,8 @@ import { Appearance } from './views/appearanceStandIn.setup'
    empty state says they have no active projects and who can give access,
    and every other page says why it is empty without a
    word about projects they cannot see. New project shows only to a person
-   who may create one. A person with a project and nothing remembered lands
-   on the chooser too, never on their first project, and one who loses the
-   project they are in sees the chooser with a note, and nothing opens by
+   who may create one. A person who loses the project they are in sees
+   the chooser with a note, and nothing opens by
    itself once a project is shared again. Startup's own cases are in
    startupSelection.test.tsx. Team sync, which covers the home organization
    only, asks about that organization's projects. The phone's Roadmap gives the desktop's note for
@@ -35,7 +34,7 @@ import { Appearance } from './views/appearanceStandIn.setup'
    timeline with the milestones of its window behind the note, and the
    phone's agenda lists the scope's milestones under it, as the Overview
    does under its own note; My view's flags sit on its rows, so it shows
-   none, and an address that once named all projects opens the chooser.
+   none.
    The Roadmap's flags and
    the Milestones window a flag opens read the milestone stand-in
    (store/milestoneStandIn.setup.ts). */
@@ -197,7 +196,7 @@ async function app(snap: Snapshot, path = '/app/testbed') {
 const shows = (text: string) =>
   vi.waitFor(() => expect(document.body.textContent).toContain(text), { timeout: 10_000 })
 const button = (label: string) =>
-  [...document.querySelectorAll('main button')].find(
+  [...document.querySelectorAll<HTMLButtonElement>('main button')].find(
     (button) => button.textContent?.trim() === label,
   )
 const newProject = () => button('New project')
@@ -256,6 +255,34 @@ describe('a person who can see no project', () => {
     )
   })
 
+  it('keeps focus on New project when the browser tab hides and the empty list refreshes', async () => {
+    await app(noProjects('user'))
+    await chooser('empty')
+    const create = newProject()
+    create?.focus()
+    expect(document.activeElement).toBe(create)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    for (const state of ['hidden', 'visible'] as const) {
+      visibility.mockReturnValue(state)
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      expect(document.activeElement).toBe(create)
+    }
+    await chooser('empty')
+    expect(newProject()).toBe(create)
+  })
+
+  it('offers a project shared after an empty start without opening it', async () => {
+    const snap = member()
+    const publish = await app({ ...snap, projects: [], access: [] })
+    await chooser('empty')
+    await publish({ ...snap, delivered_at: '2026-09-15T09:00:00.000Z' })
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-project-pick="plan"]')?.textContent).toBe('Plan'),
+    )
+    expect(location.pathname).toBe('/app/testbed')
+    expect(remembered(snap)).toBeUndefined()
+  })
+
   it('offers no New project to a person who may not create one', async () => {
     const snap = noProjects('user')
     snap.orgs[0].project_creators = 'admins'
@@ -306,16 +333,13 @@ describe('a person who can see no project', () => {
 })
 
 describe('a person with a project', () => {
-  it('lands on the chooser with nothing remembered, never on the first project', async () => {
-    await app(member())
-    await chooser('choose')
-    await vi.waitFor(() =>
-      expect(
-        document.querySelector('[data-project-chooser] [data-project-pick]')?.textContent,
-      ).toBe('Plan'),
-    )
-    expect(location.pathname).toBe('/app/testbed')
-    expect(document.querySelector('[data-workspace-view]')).toBeNull()
+  it('opens the only shared project when nothing is remembered', async () => {
+    const snap = member()
+    await app(snap)
+    await vi.waitFor(() => expect(remembered(snap)).toBe('plan'))
+    expect(location.pathname).toBe('/app/testbed/board/p/2')
+    expect(document.querySelector('[data-workspace-view="kanban"]')).not.toBeNull()
+    expect(document.querySelector('[data-project-chooser]')).toBeNull()
     expect(document.body.textContent).not.toContain(MEMBER)
   })
 
@@ -357,17 +381,12 @@ describe('a person with a project', () => {
     expect(remembered(snap)).toBeUndefined()
   })
 
-  it('opens an address that once named all projects as the startup rule does, on the chooser', async () => {
+  it('opens the first project on the view named by an old All projects address', async () => {
     const snap = member()
     await app(snap, '/app/~/roadmap/all')
-    await chooser('choose')
-    // the front door, in place, with no view and nothing remembered
-    expect(location.pathname).toBe('/app/testbed')
-    expect(document.querySelector('[data-workspace-view]')).toBeNull()
-    expect(document.querySelector('[data-project-chooser]')?.textContent).toContain(
-      'The project you choose opens on the Roadmap.',
-    )
-    expect(remembered(snap)).toBeUndefined()
+    await vi.waitFor(() => expect(remembered(snap)).toBe('plan'))
+    expect(location.pathname).toBe('/app/testbed/roadmap/p/2')
+    expect(document.querySelector('[data-workspace-view="roadmap"]')).not.toBeNull()
   })
 })
 
@@ -401,10 +420,10 @@ describe('Team sync, which covers the home organization', () => {
     )
   })
 
-  it('leaves the other pages to the projects of every organization', async () => {
-    // the chooser at the front door lists them
+  it('opens the guest project when no project in the home organization is shared', async () => {
     await app(guestElsewhere('user'), '/app/testbed')
     await shows('Away')
+    await vi.waitFor(() => expect(location.pathname).toBe('/app/other/board/p/1'))
     expect(document.body.textContent).not.toContain('Team sync covers')
     expect(document.body.textContent).not.toContain(MEMBER)
   })
@@ -505,14 +524,12 @@ describe('the Roadmap of a scope with nothing to schedule', () => {
     expect(header()).not.toBeNull()
     expect(document.querySelector('[data-msflag]')).toBeNull()
     expect(milestoneReads).not.toContain('milestones:between')
-    // an address that once named all projects, when no project the person
-    // sees has a sub-project: the chooser, with no frame, flag or read
     await reload()
     milestoneReads = []
     const only = withMilestone(bare(), 'bare', 'Bare launch')
     only.access = only.access.filter((grant) => grant.project_id === 'bare')
-    await app(only, '/app/~/roadmap/all')
-    await chooser('choose')
+    await app(only, '/app/testbed/roadmap/p/99')
+    await chooser('lost')
     expect(header()).toBeNull()
     expect(document.querySelector('[data-msflag]')).toBeNull()
     expect(milestoneReads).not.toContain('milestones:between')
@@ -585,23 +602,20 @@ describe('the Overview of a scope with nothing to summarize', () => {
     await shows('Nothing assigned to you')
     expect(milestoneRows()).toHaveLength(0)
     expect(document.querySelector('[data-overview-milestones]')).toBeNull()
-    // an address that once named all projects opens the chooser, which
-    // lists no milestone
     await reload()
-    await app(plan, '/app/~/overview/all')
-    await chooser('choose')
+    await app(plan, '/app/testbed/overview/p/99')
+    await chooser('lost')
     expect(milestoneRows()).toHaveLength(0)
     await reload()
     await app(plan, '/app/testbed/overview/p/2')
     await shows('No tasks yet')
     expect(button('New task')).toBeDefined()
     expect(milestoneRows()).toHaveLength(1)
-    // and so does it when no project the person sees has a sub-project
     await reload()
     const only = withMilestone(bare(), 'bare', 'Bare launch')
     only.access = only.access.filter((grant) => grant.project_id === 'bare')
-    await app(only, '/app/~/overview/all')
-    await chooser('choose')
+    await app(only, '/app/testbed/overview/p/99')
+    await chooser('lost')
     expect(milestoneRows()).toHaveLength(0)
   })
 

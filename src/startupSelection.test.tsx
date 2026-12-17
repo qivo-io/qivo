@@ -316,6 +316,10 @@ const chooser = (state: string) => until(() => chooserState() === state, `the ${
 const line = () => q('[data-project-chooser-line]')?.textContent
 const note = () => q('[data-project-chooser-note]')?.textContent
 const shown = () => q('[data-workspace-view]')?.getAttribute('data-workspace-view')
+const viewPill = (name: string) =>
+  [...document.querySelectorAll('[data-view-switch] button')].find(
+    (b) => b.textContent?.trim() === name,
+  )
 const picks = () =>
   [...document.querySelectorAll<HTMLElement>('[data-project-chooser] [data-project-pick]')].map(
     (b) => b.dataset.projectPick,
@@ -417,7 +421,30 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-describe('opening the remembered project', { timeout: 60_000 }, () => {
+describe('opening the remembered project or the first in the sidebar', { timeout: 60_000 }, () => {
+  it('opens the first favorite across organizations on first use and waits for access before saving it', async () => {
+    const snap = world()
+    force = { favorites: [PORTAL] }
+    holdAtBoot = true
+    const entries = history.length
+    await app(snap, '/app')
+    await until(() => shown() === 'kanban', "Partner portal's Board")
+    expect(q('aside [data-project-row]')?.dataset.projectRow).toBe(PORTAL)
+    expect(q('[data-scope-crumb] h1')?.textContent).toBe('Partner portal')
+    expect(location.pathname).toBe('/app/partner/board/p/13')
+    expect(history.length).toBe(entries)
+    expect(store.P.canWrite(PORTAL)).toBe(false)
+    expect(sentProjects()).toEqual([])
+    await act(async () => cache(null))
+    await until(() => lastSent() === PORTAL, 'Partner portal remembered')
+    expect(sentProjects()).toEqual([PORTAL])
+    expect(saves.at(-1)?.lastProject).toEqual({
+      org_id: PARTNER,
+      project_id: PORTAL,
+      top_id: PORTAL,
+    })
+  })
+
   it('opens a remembered project of either seat, and a sub-project, at once, and mounts no view before the project cache answers it', async () => {
     const snap = world()
     for (const [id, org, top] of [
@@ -452,49 +479,38 @@ describe('opening the remembered project', { timeout: 60_000 }, () => {
     }
   })
 
-  it('shows the chooser when the remembered project is no longer available, and never another project', async () => {
+  it('opens and remembers the first project when the last was archived, removed or unshared', async () => {
     const snap = world()
     const archived = meta(snap, 'Old programme')
     const project = snap.projects.find((p) => p.id === archived)
     if (project) project.archived_at = NOW
     const lost = meta(snap, 'Taken away', ORG, false)
     for (const id of [archived, crypto.randomUUID(), lost]) {
-      await app(structuredClone(snap), '/app/testbed', remembering(id))
-      await chooser('lost')
-      expect(note()).toBe('The project you opened last is no longer available to you.')
-      await until(() => picks().length === 2, 'the two seats’ projects')
-      expect(shown()).toBeUndefined()
-      expect(viewReads()).toEqual([])
-      expect(location.pathname).toBe('/app/testbed')
-      // a loss leaves what is remembered
-      expect(sentProjects()).toEqual([])
-      expect(store.P.loadUI().lastProject?.project_id).toBe(id)
+      await app(structuredClone(snap), '/app/testbed', { ...remembering(id), view: 'roadmap' })
+      await until(() => shown() === 'roadmap', "Luma Sensor's Roadmap")
+      expect(location.pathname).toBe('/app/testbed/roadmap/p/10')
+      expect(chooserState()).toBeUndefined()
+      await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+      expect(sentProjects()).toEqual([LUMA])
+      expect(store.P.loadUI().lastProject?.project_id).toBe(LUMA)
       await leave()
     }
   })
 
-  /* An organization admin is judged by ordinary access, by resolve and by
-     the store alike (the admin access split), so a remembered project of
-     their organization that they manage but no longer take part in shows
-     the chooser with its note, also while the workspace still holds it.
-     This catches startup opening such a project without the check, or an
-     unavailable answer giving way to the admin's management. */
-  it('shows an admin the chooser for a remembered project they no longer take part in, and opens one they do', async () => {
+  it('skips projects an admin only manages and opens the first they take part in', async () => {
     const snap = world({ role: 'admin' })
-    const managed = meta(snap, 'Managed only', ORG, false)
+    const managed = meta(snap, 'Administration', ORG, false)
     await app(structuredClone(snap), '/app/testbed', remembering(managed))
-    await chooser('lost')
-    expect(note()).toBe('The project you opened last is no longer available to you.')
-    // the project cache read it by ordinary access, never by management
+    await until(() => shown() === 'kanban', "Luma Sensor's Board")
     expect(cacheReads().flat()).toContain(managed)
     expect(asks).toEqual([])
     expect(store.P.canSee(managed)).toBe(false)
-    await until(() => picks().length === 2, 'the two seats’ projects')
-    expect(picks()).toEqual([LUMA, PORTAL])
-    expect(shown()).toBeUndefined()
-    expect(viewReads()).toEqual([])
-    expect(location.pathname).toBe('/app/testbed')
-    expect(store.P.loadUI().lastProject?.project_id).toBe(managed)
+    expect(q('aside [data-project-row]')?.dataset.projectRow).toBe(LUMA)
+    expect(location.pathname).toBe('/app/testbed/board/p/10')
+    await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+    expect(sentProjects()).toEqual([LUMA])
+    await until(() => viewReads().length > 0, "the Board's reads")
+    for (const read of viewReads()) expect(read.args).toMatchObject({ scope: { project_id: LUMA } })
     await leave()
     await app(structuredClone(snap), '/app/testbed', remembering(LUMA))
     await until(() => shown() === 'kanban', 'the Board')
@@ -550,9 +566,9 @@ describe('opening the remembered project', { timeout: 60_000 }, () => {
     const snap = world()
     for (const scope of ['all', 'mine']) {
       await app(structuredClone(snap), '/app/testbed', { scope, view: 'kanban' })
-      await chooser('choose')
+      await until(() => shown() === 'kanban', "Luma Sensor's Board")
       expect(asks).toEqual([])
-      expect(location.pathname).toBe('/app/testbed')
+      expect(location.pathname).toBe('/app/testbed/board/p/10')
       await leave()
     }
     await app(structuredClone(snap), '/app/testbed/board/mine', remembering(LUMA))
@@ -579,8 +595,8 @@ describe('opening the remembered project', { timeout: 60_000 }, () => {
 describe('the chooser', { timeout: 60_000 }, () => {
   it('lists both seats’ projects with no fixed row, and a pick opens on the view shown, remembered, in place', async () => {
     const snap = world()
-    await app(snap, '/app/testbed', { view: 'kanban' })
-    await chooser('choose')
+    await app(snap, '/app/globex/board/p/3')
+    await chooser('lost')
     await until(() => picks().length === 2, 'the rows')
     expect(picks()).toEqual([LUMA, PORTAL])
     expect(q('[data-project-chooser] [data-project-pick-org]')?.textContent).toBe('Partner Co')
@@ -609,38 +625,72 @@ describe('the chooser', { timeout: 60_000 }, () => {
     })
   })
 
-  it('shows the chooser again when Forward returns to its entry, which Back left for the Inbox', async () => {
-    const snap = world()
-    await app(snap, '/app/testbed', { view: 'kanban' })
-    await chooser('choose')
-    // the Inbox takes the chooser's entry in place
-    await click(q('[data-view-switch] [aria-label^="Inbox"]'))
-    await until(() => location.pathname === '/app/~/inbox', 'the Inbox')
+  it('opens the first project on leaving the Inbox for Roadmap and returns to it on Forward', async () => {
+    await app(world(), '/app/~/inbox')
+    await until(() => shown() === 'inbox', 'the Inbox')
     expect(q('[data-project-chooser]')).toBeNull()
-    // a view pill leaves the Inbox for the chooser, in an entry of its own
-    await click(
-      [...document.querySelectorAll('[data-view-switch] button')].find(
-        (b) => b.textContent?.trim() === 'Roadmap',
-      ),
-    )
-    await chooser('choose')
-    expect(location.pathname).toBe('/app/testbed')
+    expect(viewReads()).toEqual([])
+    expect(sentProjects()).toEqual([])
+    await click(viewPill('Roadmap'))
+    await until(() => shown() === 'roadmap', "Luma Sensor's Roadmap")
+    expect(location.pathname).toBe('/app/testbed/roadmap/p/10')
+    await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
     const entries = history.length
     await act(async () => history.back())
     await settle()
     await until(() => location.pathname === '/app/~/inbox', 'the Inbox again')
-    expect(q('[data-project-chooser]')).toBeNull()
-    // Forward shows the chooser on the view it showed, at its own address
+    expect(shown()).toBe('inbox')
     await act(async () => history.forward())
     await settle()
-    await chooser('choose')
-    expect(location.pathname).toBe('/app/testbed')
-    expect(q('[data-project-chooser]')?.textContent).toContain(
-      'The project you choose opens on the Roadmap.',
-    )
+    await until(() => shown() === 'roadmap', "Luma Sensor's Roadmap again")
+    expect(location.pathname).toBe('/app/testbed/roadmap/p/10')
     expect(history.length).toBe(entries)
     expect(asks).toEqual([])
+    expect(sentProjects()).toEqual([LUMA])
+  })
+
+  it('waits until Settings closes to replace a remembered project that is already gone', async () => {
+    const snap = world()
+    const lost = meta(snap, 'Taken away', ORG, false)
+    await app(snap, '/app/~/settings/preferences', remembering(lost))
+    await until(() => q('[data-exit]'), 'Settings')
+    await painted()
+    expect(location.pathname).toBe('/app/~/settings/preferences')
+    expect(cacheReads().flat()).toContain(lost)
     expect(viewReads()).toEqual([])
+    expect(sentProjects()).toEqual([])
+    await click(q('[data-exit]'))
+    await until(() => shown() === 'kanban', "Luma Sensor's Board")
+    expect(location.pathname).toBe('/app/testbed/board/p/10')
+    await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+  })
+
+  it('waits through All projects and a history move to Team sync for the first project view', async () => {
+    await app(world(), '/app/~/projects')
+    await until(() => q('[data-directory-row]'), 'the directory')
+    await go('/app/testbed/sync')
+    await until(() => shown() === 'sync', 'Team sync')
+    expect(viewReads()).toEqual([])
+    expect(sentProjects()).toEqual([])
+    await click(viewPill('Overview'))
+    await until(() => shown() === 'overview', "Luma Sensor's Overview")
+    expect(location.pathname).toBe('/app/testbed/overview/p/10')
+    await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+  })
+
+  it('keeps the first project pending through a visit to the Inbox while the list needs Retry', async () => {
+    force = { fail: true }
+    await app(world())
+    await chooser('retry')
+    await click(q('[data-view-switch] [aria-label^="Inbox"]'))
+    await until(() => shown() === 'inbox', 'the Inbox')
+    await click(viewPill('Roadmap'))
+    await chooser('retry')
+    expect(sentProjects()).toEqual([])
+    force = {}
+    await click(q('[data-project-chooser-retry]'))
+    await until(() => shown() === 'roadmap', "Luma Sensor's Roadmap")
+    expect(location.pathname).toBe('/app/testbed/roadmap/p/10')
   })
 
   it('keeps the filters through a loss and the pick that follows', async () => {
@@ -672,7 +722,7 @@ describe('the chooser', { timeout: 60_000 }, () => {
     )
   })
 
-  it('on the phone, opens the Inbox at a bare address with no check, and shows the chooser elsewhere without a keyboard', async () => {
+  it('on the phone, keeps the Inbox at a bare address and opens the first project at a view address', async () => {
     phone = true
     const snap = world()
     await app(structuredClone(snap), '/app/testbed', remembering(LUMA))
@@ -686,27 +736,40 @@ describe('the chooser', { timeout: 60_000 }, () => {
     expect(q('[data-project-chooser]')).toBeNull()
     await leave()
     await app(structuredClone(snap), '/app/testbed/board')
-    await chooser('choose')
+    await until(() => location.pathname === '/app/testbed/board/p/10', "Luma Sensor's task list")
+    await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+    expect(sentProjects()).toEqual([LUMA])
+    await leave()
+    await app(structuredClone(snap), '/app/testbed/roadmap/p/99')
+    await chooser('lost')
     await until(() => q('[data-project-picker-search]'), 'the field')
     expect(document.activeElement).not.toBe(q('[data-project-picker-search]'))
     expect(q('[data-project-chooser]')?.textContent).toContain(
       'The project you choose opens in its task list.',
     )
     // a pick opens the project's task list, whatever view the address named
-    await leave()
-    await app(structuredClone(snap), '/app/testbed/roadmap')
-    await chooser('choose')
     await until(() => picks().includes(LUMA), 'Luma Sensor')
     await click(q(`[data-project-pick="${LUMA}"]`))
     await until(() => location.pathname === '/app/testbed/board/p/10', "Luma Sensor's task list")
   })
 
   it('takes focus in its field on a desktop where focus is nowhere', async () => {
-    await app(world(), '/app/testbed')
-    await chooser('choose')
+    await app(world(), '/app/testbed/board/p/99')
+    await chooser('lost')
     await until(() => q('[data-project-picker-search]'), 'the field')
     expect(document.activeElement).toBe(q('[data-project-picker-search]'))
   })
+
+  it.each(['roadmap', 'overview'])(
+    'on the phone, keeps the %s link when opening the first project',
+    async (view) => {
+      phone = true
+      await app(world(), `/app/~/${view}/all`)
+      await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+      expect(shown()).toBe(view)
+      expect(location.pathname).toBe(`/app/testbed/${view}/p/10`)
+    },
+  )
 })
 
 describe('what is remembered', { timeout: 60_000 }, () => {
@@ -821,10 +884,10 @@ describe('at the design size', { timeout: 60_000 }, () => {
 
   it('lists 25 at first, 50 with Load more, and then asks for a search at a lowered bound', async () => {
     const { next } = manyProjects()
-    await app(next, '/app/testbed', {}, () => {
+    await app(next, '/app/testbed/board/p/999', {}, () => {
       Object.assign(pickLib.PROJECT_PICKER_MOST, { list: 50 })
     })
-    await chooser('choose')
+    await chooser('lost')
     await until(() => picks().length === 25, 'the first batch')
     await click(q('[data-project-chooser] [data-project-picker-more]'))
     await until(() => picks().length === 50, 'the second batch')
@@ -868,14 +931,60 @@ describe('the empty end', { timeout: 60_000 }, () => {
       'You take part in no active projects. Settings › Projects › All projects lists every project of your organization.',
     )
     expect(q('[data-project-chooser]')?.textContent).not.toContain(member)
-    // a list held back or failing never shows it
-    for (const held of [{ notReady: true }, { fail: true }] as ForcedProjectNav[]) {
-      await leave()
+  })
+
+  it.each([{ fail: true }, { unchecked: NAV_UNCHECKED }])(
+    'moves focus from New project to Retry when a tab refresh cannot list projects (%o)',
+    async (failure) => {
+      await app(world({ projects: false }))
+      await chooser('empty')
+      const create = q('[data-project-chooser] [data-empty-state] button')
+      expect(create?.textContent).toBe('New project')
+      create?.focus()
+      expect(document.activeElement).toBe(create)
+      const visibility = vi.spyOn(document, 'visibilityState', 'get')
+      visibility.mockReturnValue('hidden')
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      force = failure
+      visibility.mockReturnValue('visible')
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      await chooser('retry')
+      const retry = q('[data-project-chooser-retry]')
+      expect(document.activeElement).toBe(retry)
+      force = {}
+      await click(retry)
+      await chooser('empty')
+      expect([viewPill('Board'), q('[data-project-chooser] button')]).toContain(
+        document.activeElement,
+      )
+    },
+  )
+
+  it('waits for the project list without asking for a pick and opens the first project on Retry', async () => {
+    for (const [held, message] of [
+      [{ notReady: true }, 'Qivo is still preparing your project list.'],
+      [{ unchecked: NAV_UNCHECKED }, NAV_UNCHECKED],
+      [{ fail: true }, "Couldn't load your projects."],
+    ] as const) {
       force = held
-      await app(world({ projects: false }), '/app/testbed')
-      await chooser('choose')
-      await until(() => q('[data-project-picker-note]'), 'the note')
+      await app(world())
+      await until(() => line() === message, message)
+      expect(chooserState()).toBe(force.notReady ? 'checking' : 'retry')
+      expect(q('[data-project-chooser-title]')).toBeNull()
+      expect(q('[data-project-picker-search]')).toBeNull()
       expect(q('[data-empty-state]')).toBeNull()
+      expect(sentProjects()).toEqual([])
+      expect(viewReads()).toEqual([])
+      if (!force.notReady) {
+        const reads = () => log.filter((s) => s.name === 'projectNav:page').length
+        const before = reads()
+        force = {}
+        await click(q('[data-project-chooser-retry]'))
+        await until(() => shown() === 'kanban', "Luma Sensor's Board")
+        expect(reads()).toBeGreaterThan(before)
+        expect(location.pathname).toBe('/app/testbed/board/p/10')
+      }
+      await leave()
     }
   })
 })
@@ -1373,6 +1482,78 @@ describe('a task address the workspace does not hold', { timeout: 60_000 }, () =
     expect(asks).toEqual([])
   })
 
+  it('opens the first project behind an unavailable task when nothing is remembered', async () => {
+    await app(world(), '/app/testbed/board/tasks/qn-7')
+    await until(() => windowReads.length > 0, "the window's read")
+    expect(viewReads()).toEqual([])
+    expect(sentProjects()).toEqual([])
+    await act(async () => {
+      for (const read of windowReads) read(taskAnswer('unavailable'))
+    })
+    await until(() => shown() === 'kanban', "Luma Sensor's Board")
+    expect(q('[data-scope-crumb] h1')?.textContent).toBe('Luma Sensor')
+    expect(location.pathname).toBe('/app/testbed/board/tasks/qn-7')
+    await until(() => lastSent() === LUMA, 'Luma Sensor remembered')
+  })
+
+  it.each(['none', 'available', 'gone'])(
+    'shows the linked task’s sub-project when the task becomes available (remembered project: %s)',
+    async (last) => {
+      const snap = world()
+      if (last !== 'available') force = { favorites: [PORTAL] }
+      const row =
+        last === 'available'
+          ? remembering(PORTAL, PARTNER, PORTAL)
+          : last === 'gone'
+            ? remembering(crypto.randomUUID())
+            : {}
+      await app(snap, '/app/testbed/board/tasks/qn-7', row)
+      await until(() => windowReads.length > 0, "the window's read")
+      await act(async () => {
+        for (const read of windowReads) read(taskAnswer('unavailable'))
+      })
+      await until(() => shown() === 'kanban', "Partner portal's Board")
+      expect(q('[data-scope-crumb] h1')?.textContent).toBe('Partner portal')
+      await act(async () => {
+        for (const read of windowReads) read(taskAnswer())
+      })
+      await until(() => q('[data-task-title]')?.textContent === 'Flash the bootloader', 'the task')
+      await painted()
+      expect(q('[data-scope-crumb] h1')?.textContent).toBe('Firmware')
+      expect(location.pathname).toBe('/app/testbed/board/tasks/qn-7')
+      await click(q('[data-task-close]'))
+      await until(() => !q('[data-task-close]'), 'the task window closed')
+      expect(location.pathname).toBe('/app/testbed/board/p/11')
+      expect(sentProjects()).toEqual(last === 'available' ? [] : [PORTAL])
+    },
+  )
+
+  it('follows a recovered task when the same update confirms the saved project is gone', async () => {
+    const snap = world()
+    const lost = meta(snap, 'Former project', ORG, false)
+    force = { favorites: [PORTAL] }
+    holdAtBoot = true
+    await app(snap, '/app/testbed/board/tasks/qn-7', remembering(lost))
+    await until(() => windowReads.length > 0, "the window's read")
+    await act(async () => {
+      for (const read of windowReads) read(taskAnswer('unavailable'))
+    })
+    await until(() => cacheReads().flat().includes(lost), 'the saved project check')
+    expect(viewReads()).toEqual([])
+    await act(async () => {
+      cache(null)
+      for (const read of windowReads) read(taskAnswer())
+    })
+    await until(() => shown() === 'kanban', 'the Board beneath the task')
+    await painted()
+    expect(q('[data-scope-crumb] h1')?.textContent).toBe('Firmware')
+    expect(location.pathname).toBe('/app/testbed/board/tasks/qn-7')
+    await click(q('[data-task-close]'))
+    await until(() => !q('[data-task-close]'), 'the task window closed')
+    expect(location.pathname).toBe('/app/testbed/board/p/11')
+    expect(sentProjects()).toEqual([])
+  })
+
   it('keeps the remembered scope while Back or Forward reaches such a task, and moves to the task’s own project once its answer names it', async () => {
     await app(world(), '/app/testbed', remembering(PORTAL, PARTNER, PORTAL), () =>
       cache({ byIdsLoading: true }),
@@ -1437,10 +1618,6 @@ describe('a task address the workspace does not hold', { timeout: 60_000 }, () =
 })
 
 describe('a check that waits, and the person’s next move', { timeout: 60_000 }, () => {
-  const viewPill = (name: string) =>
-    [...document.querySelectorAll('[data-view-switch] button')].find(
-      (b) => b.textContent?.trim() === name,
-    )
   const crumb = () => q('[data-scope-crumb] h1')?.textContent
 
   it('drops an address’s check once Back or Forward reaches the front door, where the startup rule decides', async () => {

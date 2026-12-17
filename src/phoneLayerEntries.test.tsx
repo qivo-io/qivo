@@ -412,11 +412,9 @@ describe('a phone layer that closes with the move it started', { timeout: 30_000
 
 describe('a phone layer over the project chooser', { timeout: 30_000 }, () => {
   it('closes with Back and leaves the chooser at its front door, not the Inbox a boot there opens', async () => {
-    // nothing remembered, so a phone's Board address shows the chooser,
-    // whose entry takes the front door in place
-    await boot('/app/testbed/board', true)
+    await boot('/app/testbed/board/p/99', true)
     await waitFor(
-      () => document.querySelector('[data-project-chooser][data-project-chooser-state="choose"]'),
+      () => document.querySelector('[data-project-chooser][data-project-chooser-state="lost"]'),
       'the project chooser',
     )
     await settle()
@@ -432,7 +430,7 @@ describe('a phone layer over the project chooser', { timeout: 30_000 }, () => {
     expect(location.pathname).toBe('/app/testbed')
     expect(
       document.querySelector('[data-project-chooser]')?.getAttribute('data-project-chooser-state'),
-    ).toBe('choose')
+    ).toBe('lost')
     expect(document.querySelector('.mobile-page-title')?.textContent).toBe('Projects')
   })
 })

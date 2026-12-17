@@ -156,8 +156,6 @@ export function DemoGate() {
         // lifecycle refusal must never preserve editable workspace data.
         if (!cancelled) end('lost', demoEnding(error)?.detail)
       })
-      // the demo's own front door, where startup opens the project the
-      // visitor opened last, else the project chooser
       const openingPath = ['/', '/app', '/app/'].includes(location.pathname)
         ? `/app/${result.orgSlug}`
         : location.pathname

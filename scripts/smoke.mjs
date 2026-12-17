@@ -2,11 +2,10 @@
    Usage: node scripts/smoke.mjs [baseURL]     (default http://localhost:5199)
    Assumes `npm run dev` (convex dev + vite 5199) is already up — does NOT
    start vite. Two contexts: A (Nora, Northstar admin) signs in, opens a
-   project by its address and the bare address, which must open it again
-   after one projectNav.resolve with no project chooser but its checking
-   line, creates an
-   issue through the real New-task dialog, uploads an attachment through the
-   Attachments drawer, and proves the minted /files/ URL serves the exact
+   project by its address and checks that the bare address reopens it
+   without asking for a choice, creates a task through the New task dialog,
+   uploads an attachment through the Attachments drawer, and proves the
+   minted /files/ URL serves the exact
    bytes; B (Leo, project lead) watches the issue arrive and leave WITHOUT
    reloading (realtime + fire-and-forget delete ordering). Cleanup deletes the
    smoke issue. A Team sync leg then edits the Remaining of a second
@@ -668,13 +667,10 @@ try {
   // project cache checks (projectNav.byIds), asking projectNav.resolve
   // nothing and showing no project chooser but its Opening line
   {
-    // the first of Northstar's top-level projects in the sidebar's list
-    // (projectNav.page), as the store holds no project list
-    const [first] = await navRows(pageA, 'projectNav:page', {
+    const [, target] = await navRows(pageA, 'projectNav:page', {
       org_id: await pageA.evaluate(() => window.PLANNER.org.id),
     })
-    const target = first ? { id: first.id, name: first.name, num: first.num } : null
-    if (!target) await fail('Northstar has no visible project for the startup check')
+    if (!target) await fail('The startup check needs two visible Northstar projects')
     await pageA.goto(`${BASE}/app/${demo.orgSlug}/board/p/${target.num}`, {
       waitUntil: 'domcontentloaded',
     })

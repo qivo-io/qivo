@@ -911,9 +911,12 @@ describe('the line about the flags', { timeout: 30_000 }, () => {
 })
 
 describe('where the Roadmap reads no flags', { timeout: 30_000 }, () => {
-  it('reads none at an address that once named all projects, where the startup rule shows the chooser', async () => {
-    await app(world(), '/app/~/roadmap/all')
-    await waitFor(() => document.querySelector('[data-project-chooser]'), 'the chooser')
+  it('reads none at the address of an unavailable project', async () => {
+    await app(world(), '/app/testbed/roadmap/p/99')
+    await waitFor(
+      () => document.querySelector('[data-project-chooser-state="lost"]'),
+      'the chooser',
+    )
     await settle()
     expect(ranges()).toHaveLength(0)
     expect(document.querySelector('[data-workspace-view] [data-roadmap-header]')).toBeNull()

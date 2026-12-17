@@ -4,10 +4,9 @@
    keeps the desktop's top bar up over it, so the Inbox tab and the view
    pills stay in reach; a view pill changes the view a pick opens.
 
-   - `checking`: one projectNav.resolve read checks the project App opens,
-     the remembered one or the one an address names, and the chooser says
-     "Opening <name>…". No view mounts, and no list reads, until it
-     answered.
+   - `checking`: the project cache checks a remembered project or a link
+     by id, projectNav.resolve checks a link by number, or startup waits
+     for the first project in the sidebar's order.
    - `retry`: the check could not finish, its refusal's sentence or a
      failed read's, with Retry, which checks again. It never shows the
      list or another project.
@@ -17,8 +16,8 @@
      row, under a heading and a line that says where the pick opens; `lost`
      adds App's note of why no project opened. A press opens the row at
      once by the lists' open rule (components/projectNavRows.tsx
-     useNavOpen). The panel's list is live, so a project shared meanwhile
-     moves in, and nothing opens by itself.
+     useNavOpen). Once the list answers empty, a project shared later
+     appears in the live list for the person to choose.
    - `empty`: once the browse list ended confirmed empty, the panel gives
      way to the empty state, which says the person has no active projects
      and who can give access, with New project where they may create one.
@@ -32,12 +31,17 @@
    desktop where focus is nowhere as it mounts, never on a phone, where the
    keyboard would open over the page. */
 
-import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { api } from '../../convex/_generated/api'
+import type { NavPage } from '../../convex/model/projectNavReads'
 import { announce } from '../lib/announce'
+import { useFocusWhenGone } from '../lib/focusWhenGone'
+import { useKeptLiveView } from '../lib/liveView'
 import { cn } from '../lib/utils'
+import { useViewVisibility } from '../lib/viewVisibility'
 import { NoProjects } from './NoProjects'
 import { ProjectPickerPanel } from './ProjectPicker'
-import { noNavProjectsHint, useNavOpen } from './projectNavRows'
+import { heldText, noNavProjectsHint, useNavOpen } from './projectNavRows'
 import { Icon } from './qivo'
 import { Button } from './ui/button'
 
@@ -54,6 +58,15 @@ const VIEW_NAMES: Record<string, string> = {
   overview: 'Overview',
   kanban: 'Board',
   roadmap: 'Roadmap',
+}
+
+function firstProjectStatus(page: NavPage | null, error: unknown): ChooserShows {
+  if (error !== undefined) return { kind: 'retry', line: "Couldn't load your projects." }
+  if (page?.state === 'unavailable') return { kind: 'retry', line: heldText(page, 'page') }
+  return {
+    kind: 'checking',
+    line: page?.state === 'not_ready' ? heldText(page, 'page') : 'Loading projects…',
+  }
 }
 
 /* Whether focus is nowhere: on the page itself, or on an element that has
@@ -75,15 +88,15 @@ function Shown({ onShown, children }: { onShown: (shown: boolean) => void; child
 /**
  * The chooser in the state `shows`, on the rules in the module header.
  * `view` is the view a pick opens on, `onOpen` opens a project the
- * workspace holds (App's navScope, or on a phone actions.openProject,
- * which opens its task list), `onRetry` checks again and `onNewProject`
+ * workspace holds, `onRetry` checks again and `onNewProject`
  * opens New project. `purpose`, when given, says why the chooser shows.
  */
 export function ProjectChooser({
-  shows,
+  shows: requested,
   view,
   mobile,
   onOpen,
+  autoOpenFirst,
   onRetry,
   onNewProject,
   purpose = null,
@@ -92,12 +105,41 @@ export function ProjectChooser({
   view: string
   mobile: boolean
   onOpen: (id: string) => void
+  autoOpenFirst?: { onManual: () => void }
   onRetry: () => void
   onNewProject: () => void
   purpose?: string | null
 }) {
   const open = useNavOpen(onOpen)
-  const [empty, setEmpty] = useState(false)
+  const [pickerEmpty, setEmpty] = useState(false)
+  // The sidebar shares this subscription. Retry must refresh it for both
+  // readers or the new subscription would receive the same failed result.
+  const first = useKeptLiveView<NavPage>(api.projectNav.page, autoOpenFirst ? '{}' : null)
+  const { visible } = useViewVisibility()
+  const page = first.state === 'failed' ? null : first.value
+  const firstEmpty =
+    page?.state === 'ok' && !page.rows.length && !page.stopped && page.next === null
+  const wasEmpty = useRef(false)
+  useLayoutEffect(() => {
+    if (!autoOpenFirst || !visible || first.state !== 'ok' || page?.state !== 'ok') return
+    if (firstEmpty) {
+      wasEmpty.current = true
+      return
+    }
+    const row = page.rows[0]
+    if (row && !wasEmpty.current) open(row)
+    else autoOpenFirst.onManual()
+  })
+  const shows = autoOpenFirst && !firstEmpty ? firstProjectStatus(page, first.error) : requested
+  const focusView = () =>
+    document.querySelector<HTMLElement>(
+      '[data-view-switch] button[aria-checked="true"], [data-projects-nav]',
+    )
+  useFocusWhenGone(
+    firstEmpty,
+    () => document.querySelector<HTMLElement>('[data-project-chooser-retry]') ?? focusView(),
+  )
+  useFocusWhenGone(!!autoOpenFirst && shows.kind === 'retry', focusView)
   // the field takes focus only where nothing else holds it, on a desktop
   const [focusField] = useState(() => !mobile && focusIsNowhere())
   // the purpose is said once as it comes, through the page's announcer
@@ -138,7 +180,11 @@ export function ProjectChooser({
         <p role="status" data-project-chooser-line="" className="text-base text-text-2">
           {shows.line}
         </p>
-        <Button type="button" data-project-chooser-retry="" onClick={onRetry}>
+        <Button
+          type="button"
+          data-project-chooser-retry=""
+          onClick={autoOpenFirst ? first.retry : onRetry}
+        >
           <Icon name="rotateCcw" size={16} />
           Retry
         </Button>
@@ -147,6 +193,15 @@ export function ProjectChooser({
   const where = mobile
     ? 'The project you choose opens in its task list.'
     : `The project you choose opens on the ${VIEW_NAMES[view] ?? 'Board'}.`
+  const empty = firstEmpty || pickerEmpty
+  const noProjects = (
+    <NoProjects
+      icon="layers"
+      title="Nothing to show yet"
+      hint={noNavProjectsHint()}
+      onNewProject={onNewProject}
+    />
+  )
   return frame(
     empty ? 'empty' : shows.note === null ? 'choose' : 'lost',
     <>
@@ -173,27 +228,22 @@ export function ProjectChooser({
           {shows.note}
         </p>
       </div>
-      <ProjectPickerPanel
-        pick={null}
-        onPick={(pick) => {
-          const row = pick?.kind === 'projects' ? pick.projects[0] : undefined
-          if (row) open(row)
-        }}
-        rules={{ many: false, oneOrg: false, all: 'none' }}
-        label="Search your projects"
-        autoFocus={focusField}
-        fill
-        whenEmpty={
-          <Shown onShown={setEmpty}>
-            <NoProjects
-              icon="layers"
-              title="Nothing to show yet"
-              hint={noNavProjectsHint()}
-              onNewProject={onNewProject}
-            />
-          </Shown>
-        }
-      />
+      {firstEmpty ? (
+        noProjects
+      ) : (
+        <ProjectPickerPanel
+          pick={null}
+          onPick={(pick) => {
+            const row = pick?.kind === 'projects' ? pick.projects[0] : undefined
+            if (row) open(row)
+          }}
+          rules={{ many: false, oneOrg: false, all: 'none' }}
+          label="Search your projects"
+          autoFocus={focusField}
+          fill
+          whenEmpty={<Shown onShown={setEmpty}>{noProjects}</Shown>}
+        />
+      )}
     </>,
   )
 }

@@ -540,6 +540,49 @@ describe('snapshot trouble', () => {
     expect(showToast).toHaveBeenCalledWith('Qivo is up to date again.', 'success')
   })
 
+  it('recovers the saved project and view from a fresh read when preferences fail at boot', async () => {
+    const prefs = {
+      lastProject: { org_id: snapshot.orgs[0].id, project_id: snapshot.projects[0].id },
+      view: 'roadmap',
+    }
+    network.query.mockImplementation(async (ref, args) => {
+      if (getFunctionName(ref) !== 'prefs:get') return null
+      if (!args.profile_id) throw new Error('Preferences unavailable')
+      return { profile_id: args.profile_id, prefs, updated_at: snapshot.delivered_at }
+    })
+    store = await import('./planner')
+    await store.initStore()
+    expect(store.P.loadUI()).toEqual(prefs)
+  })
+
+  it('leaves boot retryable when preferences still fail after the workspace arrives', async () => {
+    const failure = new Error('Preferences unavailable')
+    let refuse!: (error: Error) => void
+    const pending = new Promise<never>((_, reject) => {
+      refuse = reject
+    })
+    network.query.mockImplementation((ref) =>
+      getFunctionName(ref) === 'prefs:get' ? pending : Promise.resolve(null),
+    )
+    store = await import('./planner')
+    const booting = store.initStore()
+    await vi.advanceTimersByTimeAsync(0)
+    live().fail(new Error(QUERY_FAILURE))
+    refuse(failure)
+    await expect(booting).rejects.toBe(failure)
+    expect(store.P.loaded).toBe(false)
+    expect(live().unsubscribe).toHaveBeenCalledTimes(1)
+    expect(sentNames()).toEqual([])
+    network.query.mockResolvedValue(null)
+    const retry = store.initStore()
+    await settle()
+    live().deliver(structuredClone(snapshot))
+    await expect(retry).resolves.toEqual({
+      profileId: snapshot.myProfileIds[0],
+      homeOrg: snapshot.orgs[0].id,
+    })
+  })
+
   it('leaves the boot failure to the sign-in gate, which can boot again', async () => {
     firstDelivery = 'fail'
     store = await import('./planner')

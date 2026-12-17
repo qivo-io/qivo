@@ -199,7 +199,7 @@ import {
   SHARED,
   SIDEBAR_PROJECTS_MARKS,
   SIDEBAR_PROJECTS_STEP,
-  STARTUP_LOST_NOTE,
+  STARTUP_LINK_NOTE,
   STARTUP_SELECTION_MARKS,
   STARTUP_SELECTION_STEP,
   searchOf,
@@ -1033,7 +1033,6 @@ describe('staging check REST contract', () => {
   it('checks the old All projects address and a numbered project page on their own marks, before the archive', () => {
     const sources = [
       '../src/App.tsx',
-      '../src/components/ProjectChooser.tsx',
       '../src/components/SidebarProjects.tsx',
       '../src/panels/settings/ProjectSettings.tsx',
       '../src/panels/Settings.tsx',
@@ -1074,7 +1073,7 @@ describe('staging check REST contract', () => {
     expect(check).toContain(`app.goto(\`\${cfg.appOrigin}/app/~/projects\``)
   })
 
-  it('checks startup selection on its own marks and note, before the archive', () => {
+  it('checks startup after archiving the saved project and keeps the chooser for its link', () => {
     const chooser = readFileSync(
       new URL('../src/components/ProjectChooser.tsx', import.meta.url),
       'utf8',
@@ -1087,7 +1086,7 @@ describe('staging check REST contract', () => {
     for (const mark of Object.values(STARTUP_SELECTION_MARKS))
       expect(chooser + picker).toContain(mark)
     const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-    expect(app).toContain(`'${STARTUP_LOST_NOTE}'`)
+    expect(app).toContain(`'${STARTUP_LINK_NOTE}'`)
     const check = readFileSync(new URL('./staging-check.mjs', import.meta.url), 'utf8')
     expect(beforeArchive(STARTUP_SELECTION_STEP)).toBe(true)
     // its own project goes in the cleanup
@@ -1108,10 +1107,15 @@ describe('staging check REST contract', () => {
     expect(cleared).toBeGreaterThan(step.indexOf("app.locator('aside [data-all-nav]').click()"))
     expect(bare).toBeGreaterThan(cleared)
     expect(step).toContain("states.every((state) => state === 'checking')")
-    // archived over REST, then the lost chooser, a search and M
     const archived = step.indexOf(`\`/projects/\${S.id}\`, { archived: true }`)
+    const reopened = step.lastIndexOf(`\`\${cfg.appOrigin}/app/\${ORG_SLUG}\``)
+    const first = step.indexOf('await waitForFirstProjectBoard(app,')
+    const link = step.lastIndexOf(`/board/p/\${S1.num}`)
     expect(archived).toBeGreaterThan(bare)
-    expect(step.indexOf(`[\${m.state}="lost"]`)).toBeGreaterThan(archived)
+    expect(reopened).toBeGreaterThan(archived)
+    expect(first).toBeGreaterThan(reopened)
+    expect(link).toBeGreaterThan(first)
+    expect(step.indexOf(`[\${m.state}="lost"]`)).toBeGreaterThan(link)
     expect(step).toMatch(/\[\$\{m\.chooser\}\] \[\$\{m\.search\}\]`\),\s*run\.tag,/)
     expect(step).toContain('await opens(M)')
   })

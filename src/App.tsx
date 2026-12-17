@@ -373,13 +373,13 @@ const VIEWS = [
    then the Board's filter row. It stays up while the inbox is open, with the
    Inbox tab lit, so every view is one click from the inbox and back, and
    while the project chooser shows (components/ProjectChooser.tsx), so the
-   Inbox tab and the view pills stay in reach; `info` is null then, and the
-   bar's heading reads "Choose a project". `setView` must leave the inbox,
+   Inbox tab and the view pills stay in reach. `setView` must leave the inbox,
    so App hands it `navView`. Over Team sync the bar stays up the same way
    with nothing lit: the page is not a view of the scope, and a view tab
    leaves it for that view. */
 function TopBar({
   info,
+  starting,
   view,
   inboxOpen,
   syncOpen,
@@ -412,7 +412,11 @@ function TopBar({
       <WorkspaceHeader
         left={
           <h1 className="sr-only">
-            {inboxOpen ? 'Inbox' : syncOpen ? 'Team sync' : (info?.name ?? 'Choose a project')}
+            {inboxOpen
+              ? 'Inbox'
+              : syncOpen
+                ? 'Team sync'
+                : (info?.name ?? (starting ? 'Projects' : 'Choose a project'))}
           </h1>
         }
       >
@@ -838,9 +842,7 @@ function App() {
      HASH link (#/board/p/12), which is every link shared before the move.
      The url-sync effect below then rewrites the address to the path form on
      the first commit, so a legacy link is translated exactly once and never
-     again. Both return null for "named nothing", the front door, which
-     opens the remembered project once the server checked it, else the
-     project chooser (opening). */
+     again. Both return null for "named nothing", the front door. */
   const r0 = parsePath(location.pathname) || parseHash(location.hash)
   // a scope is either a project's id or My view's sentinel; a project scope
   // opens at once and the project cache checks it (scopeShows)
@@ -869,11 +871,12 @@ function App() {
     !!r0 && !r0.sync && ((!!r0.issue && !task0) || (!r0.issue && r0.unheld !== undefined))
   // the address's scope, else for any other address that names no scope,
   // as the front door, a view's or a page's address, an address that once
-  // named all projects and Team sync's, the remembered project (the startup
-  // rule), or none: the boot never falls back to the first project or My
-  // view (opening below)
+  // named all projects and Team sync's, the remembered project, if any
   const bootScope = liveScope(r0Scope) ? r0Scope : r0Waits ? undefined : rememberedScope()
   const [scope, setScope] = useState<string | undefined>(bootScope)
+  // Pages over the views leave the first project choice pending. Once a
+  // remembered project checks out, losing it is a live access change.
+  const [starting, setStarting] = useState(() => !r0Scope && r0?.unheld === undefined)
   /* How the scope's project was opened (ScopeOpened), for the chooser's
      line while the project cache checks it and its note once it answers
      the project gone. A task address that keeps the remembered project
@@ -1047,8 +1050,8 @@ function App() {
      read can ask about, under a slug this login cannot resolve, shows the
      chooser with a note. A task address the workspace does not hold waits
      for the task's answer. Any other address that names no scope takes the
-     startup rule: the remembered project as the scope at once (bootScope),
-     which the project cache checks, else the chooser. */
+     remembered project as the scope at once (bootScope), which the
+     project cache checks. */
   const openingN = useRef(0)
   const [opening, setOpening] = useState<Opening>(() => {
     if (r0 && !r0.sync && r0.issue && !task0) return { kind: 'task', n: 0 }
@@ -1070,16 +1073,6 @@ function App() {
     openingN.current += 1
     setOpening(next(openingN.current))
   }
-  /** The startup rule where nothing names a scope: the remembered project
-      as the scope at once, which the project cache checks, else the
-      chooser. */
-  const openStartup = () => {
-    const id = rememberedScope()
-    showOpening((n) => ({ kind: 'choose', n, note: null, lost: null }))
-    if (!id) return
-    scopeOpened.current = { id, of: 'remembered' }
-    setScope(id)
-  }
   // the opening on screen, for the popstate handler and startup's check
   const openingRef = useRef(opening)
   openingRef.current = opening
@@ -1095,6 +1088,7 @@ function App() {
      own notes; only the cache's gone moves the scope to the chooser's lost
      note (the access guard). */
   const scopeInfo = scope ? P.scopeInfo(scope) : null
+  if (starting && scopeInfo?.state === 'ok') setStarting(false)
   const everOk = useRef<string | null>(null)
   if (scopeInfo && !scopeInfo.mine && scopeInfo.state === 'ok') everOk.current = scopeInfo.id
   const scopeShows =
@@ -1245,6 +1239,7 @@ function App() {
     closeOrAsk(closingScopes(hereRef.current, to), () => {
       // a scope the person moves to is theirs to remember, also the one a
       // task's address chose, which the save effect would not see change
+      if ('scope' in next) setStarting(false)
       if (next.scope !== undefined) {
         taskScope.current = null
         setPicks((n) => n + 1)
@@ -1291,8 +1286,8 @@ function App() {
      was while the page does (`page`), until the answer names the task's
      project. The scope then moves to the one Back or Forward would have
      chosen for the task (`scope`, `preferred`), in place, unless the page
-     moved meanwhile. An unavailable or failed answer moves nothing, and
-     the window and the address stay until the window closes. */
+     moved meanwhile. Startup may fill in the page behind a failed read
+     without giving up the task's address or its chance to retry. */
   const [bootHold] = useState(() =>
     r0?.issue && !scopeTaskOf(r0.issue)
       ? {
@@ -1313,6 +1308,28 @@ function App() {
     scope?: string
     preferred: string | null
   } | null>(bootHold)
+  const setStartupScope = (id: string | undefined) => {
+    const pending = pendingTask.current
+    if (pending && pending.page === pageKey(here) && sameTask(openIssue, pending.ref))
+      pendingTask.current = {
+        ...pending,
+        page: pageKey({ ...here, scope: id }),
+        preferred: id === undefined ? null : pending.preferred,
+      }
+    setScope(id)
+  }
+  const openStartup = () => {
+    const id = rememberedScope()
+    showOpening((n) => ({ kind: 'choose', n, note: null, lost: null }))
+    if (!id) return
+    scopeOpened.current = { id, of: 'remembered' }
+    setStartupScope(id)
+  }
+  const openFirstProject = (id: string) => {
+    if (pendingTask.current && scopeTaskOf(openIssue)) return
+    setStarting(false)
+    setStartupScope(id)
+  }
   /* The boot reads the task its address names with the first parts
      (AuthGate, store/liveParts.ts `address`), and the window that opens it
      takes that read over. An address the router reads as no task, such as
@@ -1617,15 +1634,14 @@ function App() {
       if (waiting && ended && sameTask(read.ref, pending.ref)) openStartup()
       return
     }
-    pendingTask.current = null
     const here = { scope, view, settingsPage, inboxOpen, projectsOpen, sync }
-    // a project scope the project cache answers gone has left the page,
-    // also before App renders that news (store/planner.ts repaintFrame
-    // repaints a frame later), which can then land with the task's answer.
-    // The access guard drops it after this effect, so the answer moves
-    // nothing, as when the guard ran first
     const lost = !!scope && !P.isMineScope(scope) && P.scopeInfo(scope).state === 'gone'
-    if (pending.page !== pageKey(here) || sync || lost) {
+    const moved = pending.page !== pageKey(here) || sync
+    // The access guard runs later in this commit. Let it clear a missing
+    // startup project before following a task that arrived in the same update.
+    if (starting && lost && !moved) return
+    pendingTask.current = null
+    if (moved || lost) {
       if (waiting) openStartup()
       return
     }
@@ -1636,6 +1652,7 @@ function App() {
     replaceNextHistory.current = true
     if (liveScope(sc) && sc !== scope) {
       if (hidesUnsaved(sc)) return
+      setStarting(false)
       if (!pending.scope) taskScope.current = sc
       // the remembered project a boot's task kept with no scope on screen
       // (bootHold) opens as the remembered one, for the chooser's line and
@@ -1707,8 +1724,8 @@ function App() {
       const was = { ...shown, settingsPage: shown.settingsAddress }
       const page = pageKey(was)
       /* The front door names no page. A move onto it from another page
-         shows no scope and the startup rule, as a boot there does, with the
-         Inbox on a phone, so the chooser's entry that Back left for the
+         restores the remembered scope or the chooser, with the Inbox on
+         a phone, so the chooser's entry that Back left for the
          Inbox shows the chooser again on Forward. A page whose opening
          checks a project address the workspace does not hold, or offers
          Retry for it, shows no scope either, but it is that address's page,
@@ -1832,6 +1849,7 @@ function App() {
          on its page and the address it checks, as a phone layer's Back
          does, moves nothing. */
       const target = unheld ? JSON.stringify(r.unheld ?? null) : null
+      if (jump || sc || r.unheld !== undefined) setStarting(false)
       if (
         pageKey(next) !== page ||
         next.openIssue !== was.openIssue ||
@@ -1923,9 +1941,9 @@ function App() {
      current answer that leaves one of them out (P.scopeInfo `gone`) loses
      it, so a sub-project lost under a parent the person still sees goes
      too and loading never reads as lost. A lost one leaves no scope and the
-     chooser with "<name> is no longer available to you." (lostNote), never
-     another project or My view: someone else's change must not choose for
-     the person. Its address gives way to the front door in place. A task
+     chooser with "<name> is no longer available to you." (lostNote).
+     Only startup can then pick the first project. The lost scope's address
+     gives way to the front door in place. A task
      address's scope that kept the preferred project only while the cache
      had not named the task's project (scopeToSettle) is the exception. It
      waits while the cache reads the task's project, then moves to the
@@ -1966,7 +1984,8 @@ function App() {
       if (mobile)
         focusAfterMove.current = () => document.querySelector<HTMLElement>('[data-projects-nav]')
     }
-    setScope(undefined)
+    if (starting) setStartupScope(undefined)
+    else setScope(undefined)
     showOpening((n) => ({
       kind: 'choose',
       n,
@@ -3145,6 +3164,7 @@ function App() {
           ) : (
             <TopBar
               info={viewInfo}
+              starting={starting}
               view={view}
               inboxOpen={inboxOpen}
               syncOpen={!!sync}
@@ -3241,10 +3261,11 @@ function App() {
               <ProjectChooser
                 key={opening.n}
                 shows={chooserShows(opening)}
+                autoOpenFirst={starting ? { onManual: () => setStarting(false) } : undefined}
                 view={view}
                 mobile={mobile}
                 purpose={jumpLine}
-                onOpen={mobile ? actions.openProject : navScope}
+                onOpen={starting ? openFirstProject : mobile ? actions.openProject : navScope}
                 onRetry={() => {
                   if (opening.kind === 'retry')
                     showOpening((n) => ({ kind: 'checking', n, check: opening.check }))
