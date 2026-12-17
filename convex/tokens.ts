@@ -303,6 +303,7 @@ export async function revokeKeyForAgent(
   agent: Doc<'profiles'>,
   key: Doc<'agent_keys'>,
 ) {
+  if (key.revoked_at !== undefined) return true
   const now = new Date().toISOString()
   await ctx.db.patch(key._id, { revoked_at: now })
   await logActivity(ctx, {
@@ -530,12 +531,12 @@ export const createMcpToken = authedMutation({
 export const revokeMcpToken = authedMutation({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
-    const now = new Date().toISOString()
     const token = await byId(ctx, 'mcp_tokens', id)
     if (token === null || !isMine(ctx.myProfiles, token.profile_id)) {
       throw notFound('token not found')
     }
-    await ctx.db.patch(token._id, { revoked_at: now })
+    if (token.revoked_at !== undefined) return true
+    await ctx.db.patch(token._id, { revoked_at: new Date().toISOString() })
     return true
   },
 })

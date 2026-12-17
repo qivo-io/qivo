@@ -386,6 +386,7 @@ it('shows a key only after a successful save, sends just its hash and prefix and
   await press('Done')
   expect(document.body.textContent).not.toContain(secret)
   expect(document.body.textContent).toContain(agents[0].keys[0].prefix)
+  expect(button('Revoke').getAttribute('aria-label')).toBe('Revoke Laptop')
   await press('Revoke')
   expect(dialog()?.textContent).toContain('Laptop')
   expect(dialog()?.textContent).toContain('Any linked task event subscriptions will also end.')

@@ -9,12 +9,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
-import { as, newT, type OrgFixture, plantSeat, type T, uuid, withOrg } from './helpers.setup'
+import {
+  activityFor,
+  as,
+  newT,
+  type OrgFixture,
+  plantSeat,
+  type T,
+  uuid,
+  withOrg,
+} from './helpers.setup'
 
 beforeEach(() => {
   vi.stubEnv('APP_MODE', '')
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllEnvs()
 })
 
@@ -116,6 +126,30 @@ describe('credential keys', () => {
     // a refused create writes nothing
     await expect(createKey(t, f, '   ', keyId)).rejects.toThrow()
     expect((await t.run((ctx) => ctx.db.query('agent_keys').collect())).length).toBe(3)
+  })
+
+  it('keeps the first revocation time and history when a stale confirmation arrives', async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    const { id: key } = await createKey(t, f, 'Release bot')
+    const { id: token } = await createToken(t, f.user, 'Weekly reports')
+    const org_id = f.org.id
+    const admin = as(t, f.admin)
+    await admin.mutation(api.apiAccess.revoke, { org_id, table: 'agent_keys', id: key })
+    await admin.mutation(api.apiAccess.revoke, { org_id, table: 'mcp_tokens', id: token })
+    const times = () =>
+      t.run(async (ctx) => [
+        (await ctx.db.query('agent_keys').unique())?.revoked_at,
+        (await ctx.db.query('mcp_tokens').unique())?.revoked_at,
+      ])
+    const original = await times()
+    const events = await activityFor(t, org_id)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.advanceTimersByTime(60_000)
+    await admin.mutation(api.tokens.revokeAgentKey, { org_id, id: key })
+    await as(t, f.user).mutation(api.tokens.revokeMcpToken, { id: token })
+    expect(await times()).toEqual(original)
+    expect(await activityFor(t, org_id)).toEqual(events)
   })
 
   it('keeps the keys through every revoke, and a delete leaves the name index', async () => {

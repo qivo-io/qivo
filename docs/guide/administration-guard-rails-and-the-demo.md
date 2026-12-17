@@ -82,7 +82,11 @@ personal token names, allow up to 80 characters.
 
 An agent's row shows its newest active key's fingerprint, read when the page
 opens, and its keys load when you open them. Both are read again when you
-return to the tab. While a read is on its way, the row says **Checking
+return to the tab. If another admin has already revoked the key, the
+confirmation closes when the list refreshes. If two admins confirm at the
+same time, Qivo records only the first revocation.
+
+While a read is on its way, the row says **Checking
 keys…** rather than an earlier answer. If Qivo cannot check them, the row
 says so rather than claiming the agent has no key. A key panel lists the
 newest 50 keys, and **Organization → API access** lists every key.

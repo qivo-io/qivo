@@ -174,7 +174,6 @@ export const revokeKey = authedMutation({
     if (!key || key.profile_id !== agent.id || key.org_id !== org_id) {
       throw notFound('key not found')
     }
-    if (key.revoked_at !== undefined) return true
     return revokeKeyForAgent(ctx, owner, agent, key)
   },
 })

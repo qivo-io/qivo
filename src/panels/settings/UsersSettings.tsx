@@ -203,10 +203,14 @@ function AgentKeyPanel({
     setRead({ state: 'loading' })
     void P.agentKeys(P.homeOrg, [agent.id]).then((answer) => {
       if (!live) return
-      setRead(
-        answer === null
-          ? { state: 'failed' }
-          : { state: 'ok', row: answer.agents.find((a) => a.agent_id === agent.id) ?? null },
+      if (!answer) {
+        setRead({ state: 'failed' })
+        return
+      }
+      const row = answer.agents.find((a) => a.agent_id === agent.id) ?? null
+      setRead({ state: 'ok', row })
+      setRevoking((current) =>
+        current && row?.keys.some((k) => k.id === current.key.id && !k.revokedAt) ? current : null,
       )
     })
     return () => {
@@ -311,6 +315,7 @@ function AgentKeyPanel({
                 </div>
               </div>
               <Button
+                key={k.revokedAt ? 'delete' : 'revoke'}
                 type="button"
                 variant="ghost"
                 size={k.revokedAt ? (arm ? 'sm' : 'icon-sm') : 'default'}
@@ -319,6 +324,7 @@ function AgentKeyPanel({
                 title={k.revokedAt ? action : undefined}
                 onClick={(event) => {
                   if (!k.revokedAt) {
+                    confirm.disarm()
                     setRevoking({ key: k, opener: event.currentTarget })
                     return
                   }
@@ -375,8 +381,11 @@ function AgentKeyPanel({
             revoking.opener.isConnected ? revoking.opener : nameField.current
           }
           onClose={(attempted) => {
-            setRevoking(null)
-            if (attempted) reload()
+            setRevoking((current) => (current === revoking ? null : current))
+            if (attempted) {
+              setRead({ state: 'loading' })
+              reload()
+            }
           }}
         />
       )}

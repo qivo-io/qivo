@@ -241,9 +241,9 @@ function AgentRow({
                     </div>
                     <Button
                       type="button"
-                      size="sm"
                       variant="ghost"
-                      className="text-danger"
+                      className="shrink-0"
+                      aria-label={`Revoke ${key.name}`}
                       onClick={() => open({ kind: 'revoke', agent, key })}
                     >
                       Revoke

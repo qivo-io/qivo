@@ -1047,6 +1047,28 @@ describe('key lines and the key panel', () => {
     expect(sentNames().filter((name) => name === 'tokens:revokeAgentKey')).toHaveLength(1)
     expect(find('[data-agent-keys="atlas"]').textContent).toContain('Key 1revoked')
     expect(keyLine('atlas')).toBe('qva_002...abcd2')
+    expect(document.activeElement).toBe(nameField())
+  })
+
+  it('disarms deletion when opening Revoke and drops a confirmation another admin settled', async () => {
+    await load()
+    extra.keys.push(keyOf('atlas', 1, { revokedAt: '2026-10-09T08:00:00.000Z' }), keyOf('atlas', 2))
+    await openKeys()
+    await click(find('[aria-label="Delete this revoked key"]'))
+    expect(has('[aria-label="Confirm key deletion"]')).toBe(true)
+    await click(find('[aria-label="Revoke Key 2"]'))
+    expect(find('[data-modal-shell]', document).textContent).toContain('Revoke Key 2?')
+    expect(has('[aria-label="Delete this revoked key"]')).toBe(true)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    extra.keys[1].revokedAt = '2026-10-09T10:00:00.000Z'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    await settle()
+    expect(find('[data-agent-keys="atlas"]').textContent).toContain('Key 2revoked')
+    expect(document.querySelector('[data-modal-shell]')).toBeNull()
+    expect(document.activeElement).toBe(nameField())
+    expect(sentNames()).not.toContain('tokens:revokeAgentKey')
   })
 
   it('reads the lines once for the agents on screen, again after a page move and a key write, never subscribed', async () => {
