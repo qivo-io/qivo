@@ -405,8 +405,9 @@ With **All projects**, the list groups labels by organization. Choosing a
 project or organization under **Search in** keeps only that organization's
 labels selected. Browse 25 at a time with **Load more**. After 200, use
 **Next** to continue and **Back to start** to return to the beginning.
-Use **Search labels** in the list to find a label by name. The main
-search box ignores label names.
+Use **Search labels** in the list to find a label by name. The open list
+updates as people add, rename or delete labels. The main search box
+ignores label names.
 
 Search finds a task by its ID (`QN-12` or `12`), the words of its title and
 the text its description shows, not link addresses or the hidden part of a

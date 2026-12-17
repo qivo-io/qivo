@@ -61,6 +61,8 @@ let root: Root
 let snap: Snapshot
 let publish: (snapshot: Snapshot) => void
 const labelReads = new Set<(failed: boolean) => void>()
+const pickerReads = new Set<() => void>()
+let pinnedFault: 'failed' | 'stuck' | null
 let calls: Call[]
 let ctx: {
   setScope: ReturnType<typeof vi.fn<(scopeId: string) => void>>
@@ -173,9 +175,26 @@ async function open({
   vi.resetModules()
   snap = fixture(partner)
   calls = []
+  pinnedFault = null
   resolving = {}
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
+    if (name === 'labels:picker') {
+      const read = () => {
+        try {
+          const batch = labelPickerStandIn(snap, args)
+          if (args.after && args.through && pinnedFault) {
+            if (pinnedFault === 'failed') throw new Error('Label batch failed')
+            next({ ...batch, rows: [], stopped: true, next: args.after })
+          } else next(batch)
+        } catch (error) {
+          fail(error)
+        }
+      }
+      pickerReads.add(read)
+      read()
+      return () => pickerReads.delete(read)
+    }
     if (name === 'labels:byIds') {
       const read = (failed: boolean) => {
         try {
@@ -196,7 +215,6 @@ async function open({
   })
   network.query.mockImplementation(async (ref, args) => {
     const name = getFunctionName(ref)
-    if (name === 'labels:picker') return labelPickerStandIn(snap, args)
     if (name === 'projectNav:resolve') {
       await resolving.hold
       return resolving.answer ? resolving.answer() : queryProjectNav(snap, name, args)
@@ -363,6 +381,7 @@ const labelRef = (id: string, org_id = ORG) => ({ org_id, id })
 async function publishLabels(failed = false) {
   await act(async () => {
     for (const read of labelReads) read(failed)
+    for (const read of pickerReads) read()
   })
   await settle()
 }
@@ -636,6 +655,84 @@ describe('the Search palette', { timeout: 20_000 }, () => {
       expect(labelOption('bug').getAttribute('aria-pressed')).toBe('false')
     },
   )
+
+  it('keeps only the current exact match across Load more and live changes', async () => {
+    await open()
+    addLabel('old', 'Fix')
+    for (let i = 1; i <= 26; i++) addLabel(`lot-${i}`, `Apply fix ${i}`)
+    await click(labels())
+    await key('fix', labelSearch())
+    await wait(300)
+    expect(labelOption('old').textContent).toBe('Fix')
+    snap.labels[0] = { ...snap.labels[0], name: 'Repair', name_lower: 'repair' }
+    await click(find('[data-picker-more]'))
+    expect(document.querySelector('[data-label-option="old"]')).toBeNull()
+    addLabel('new', 'Fix')
+    await publishLabels()
+    expect(labelOption('new').textContent).toBe('Fix')
+    expect(document.querySelectorAll('[data-label-option]')).toHaveLength(27)
+    snap.labels.pop()
+    await publishLabels()
+    expect(document.querySelector('[data-label-option="new"]')).toBeNull()
+    expect(document.querySelectorAll('[data-label-option]')).toHaveLength(26)
+  })
+
+  it('watches only the visible label list and stops it when the picker closes', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    expect(pickerReads.size).toBe(0)
+    await click(labels())
+    expect(pickerReads.size).toBe(1)
+    await key('bug', labelSearch())
+    expect(pickerReads.size).toBe(0)
+    await wait(300)
+    expect(pickerReads.size).toBe(1)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    for (const state of ['hidden', 'visible'] as const) {
+      visibility.mockReturnValue(state)
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      await settle()
+      expect(pickerReads.size).toBe(state === 'hidden' ? 0 : 1)
+    }
+    await press(labelSearch(), 'Escape')
+    await click(labelOption('bug'))
+    await press(labelSearch(), 'Escape')
+    expect(pickerReads.size).toBe(0)
+    expect(labelReads.size).toBe(1)
+    expect(calls).toHaveLength(0)
+  })
+
+  it.each(['failed', 'stuck'] as const)(
+    'offers Retry for a %s batch above the last one',
+    async (fault) => {
+      await open()
+      for (let i = 1; i <= 51; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+      await click(labels())
+      await click(find('[data-picker-more]'))
+      pinnedFault = fault
+      await click(find('[data-picker-more]'))
+      const retry = find(`[data-labels-batch-note="${fault}"] button`)
+      expect(retry.textContent).toBe('Retry')
+      expect(document.querySelector('[data-picker-empty]')).toBeNull()
+      pinnedFault = null
+      await click(retry)
+      expect(document.querySelector('[data-labels-batch-note]')).toBeNull()
+      expect(document.querySelectorAll('[data-label-option]')).toHaveLength(51)
+    },
+  )
+
+  it('withdraws a guest list that the server no longer allows', async () => {
+    await open({ partner: true })
+    addLabel('partner', 'Supplier', PARTNER)
+    await click(labels())
+    expect(labelOption('partner').textContent).toBe('Supplier')
+    leavePartner()
+    await publishLabels()
+    expect(document.querySelector('[data-label-option="partner"]')).toBeNull()
+    expect(find('[data-palette-label-picker] [role="alert"]').textContent).toContain(
+      "Couldn't load labels.",
+    )
+  })
 
   it('hides a renamed match and its old name without changing the selection', async () => {
     await open()

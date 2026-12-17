@@ -1,4 +1,7 @@
+import type { FunctionReturnType } from 'convex/server'
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { api } from '../../convex/_generated/api'
 import { LIMITS } from '../../convex/lib/limits'
 import { nameKey } from '../../convex/lib/nameKey'
 import { allWordsMatcher } from '../../convex/lib/search'
@@ -14,7 +17,9 @@ import { useLoadMore } from '../lib/loadMore'
 import { listEnd, usePagedList, useSettledSearch } from '../lib/pagedList'
 import { PICKER_CAPS } from '../lib/pickerCaps'
 import { useMobile } from '../lib/useMobile'
-import { type LabelChoice, type LabelChoices, P } from '../store/planner'
+import { type LabelChoice, P } from '../store/planner'
+
+type LabelBatch = FunctionReturnType<typeof api.labels.picker>
 
 export type SearchLabel = LabelChoice & { org_id: string; unavailable?: 'deleted' | 'access' }
 
@@ -31,52 +36,54 @@ function OrganizationLabels({
   org,
   search,
   field,
+  restoreLostFocus,
   selected,
   onChange,
-}: Selection & { org: string; search: string; field: RefObject<HTMLInputElement | null> }) {
+}: Selection & {
+  org: string
+  search: string
+  field: RefObject<HTMLInputElement | null>
+  restoreLostFocus: () => void
+}) {
   const [start, setStart] = useState<string | null>(null)
-  const list = usePagedList<LabelChoices, LabelChoice>({
+  const list = usePagedList<LabelBatch, LabelChoice>({
     key: start ?? org,
     source: {
-      kind: 'once',
-      read: ({ after }) => P.labelChoices({ org, search, cursor: after ?? start }),
+      kind: 'live',
+      query: api.labels.picker,
+      args: ({ after, through }) => {
+        const cursor = after ?? start
+        return {
+          org_id: org,
+          ...(search ? { search } : {}),
+          ...(cursor ? { after: cursor } : {}),
+          ...(through ? { through } : {}),
+        }
+      },
     },
-    batch: (answer) => (answer.state === 'ready' ? answer : null),
+    batch: (answer) => answer,
     id: (row) => row.id,
     most: PICKER_CAPS.labels,
   })
   const current = selected.filter((label) => label.org_id === org)
-  const checked = new Set(current.map((label) => label.id))
-  const loaded = new Map<string, LabelChoice>()
-  for (const answer of list.answers) {
-    if (answer.state !== 'ready') continue
-    if (answer.exact) loaded.set(answer.exact.id, answer.exact)
-    for (const row of answer.rows) loaded.set(row.id, row)
-  }
-  const previous = useRef(new Map<string, { label: SearchLabel; row?: LabelChoice }>())
-  const known = new Map(previous.current)
-  for (const [id, { label, row }] of known)
-    if (!label.unavailable && row !== loaded.get(id)) known.delete(id)
-  for (const label of current) known.set(label.id, { label, row: loaded.get(label.id) })
-  useLayoutEffect(() => {
-    previous.current = known
-  })
-  const extra = [...known.values()].filter(({ row }) => !row).map(({ label }) => label)
+  const checked = new Map(current.map((label) => [label.id, label]))
+  const loaded = list.batches.flatMap((batch) => (batch.note === 'failed' ? [] : batch.rows))
+  const listed = new Set(loaded.map((label) => label.id))
+  const last = list.answers.at(-1)
+  const exact = last?.exact
+  const extra = exact && !checked.has(exact.id) ? [...current, exact] : current
   const matches = allWordsMatcher(nameKey(search))
   const rows: SearchLabel[] = []
-  for (const row of [...extra, ...loaded.values()]) {
-    const label = known.get(row.id)?.label ?? { ...row, org_id: org }
-    if (label.unavailable && !checked.has(label.id)) continue
+  for (const row of [...extra.filter((label) => !listed.has(label.id)), ...loaded]) {
+    const label = checked.get(row.id) ?? { ...row, org_id: org }
     if (matches(nameKey(label.name))) rows.push(label)
   }
   const end = listEnd({ ...list, rows }, search !== '' && !start)
-  const last = list.answers.at(-1)
-  const next = end === 'full' && last?.state === 'ready' ? last.next : null
+  const next = end === 'full' ? last?.next : null
   const group = useRef<HTMLDivElement>(null)
   const move = (cursor: string | null) => {
     field.current?.focus({ preventScroll: true })
     group.current?.scrollIntoView({ block: 'start' })
-    previous.current.clear()
     setStart(cursor)
   }
   const focusSearch = () => field.current
@@ -91,6 +98,7 @@ function OrganizationLabels({
   )
   useFocusWhenGone(end === 'failed', focusSearch)
   const focusAfter = useFocusAfterRender()
+  useLayoutEffect(restoreLostFocus)
 
   return (
     <div ref={group}>
@@ -128,6 +136,31 @@ function OrganizationLabels({
           </MenuItem>
         )
       })}
+      {list.batches.map((batch, index) => {
+        if (!batch.note || (batch.note === 'failed' && index === list.batches.length - 1))
+          return null
+        return (
+          <div
+            key={batch.id}
+            role="alert"
+            data-labels-batch-note={batch.note}
+            className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm text-text-2"
+          >
+            {batch.note === 'failed'
+              ? "Couldn't load these labels."
+              : 'Qivo could not check part of the list.'}
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-control-sm text-sm"
+              aria-disabled={batch.retrying || undefined}
+              onClick={() => !batch.retrying && list.retry(batch.id)}
+            >
+              {batch.retrying ? 'Loading…' : 'Retry'}
+            </Button>
+          </div>
+        )
+      })}
       {next ? (
         <MenuItem data-palette-label-next onClick={() => move(next)}>
           Next
@@ -135,7 +168,7 @@ function OrganizationLabels({
       ) : (
         <ChoiceEnd
           end={end}
-          list={list}
+          list={{ ...list, answers: [], failure: null }}
           tooLong={false}
           words={start ? { ...LABEL_WORDS, empty: 'No more labels.' } : LABEL_WORDS}
           menu={false}
@@ -152,10 +185,11 @@ function LabelMenu({ org, selected, onChange }: Selection & { org?: string }) {
   const { typed, settled, tooLong } = useSettledSearch(text, LIMITS.search)
   const field = useRef<HTMLInputElement>(null)
   const focused = useRef<HTMLElement | null>(null)
-  useLayoutEffect(() => {
+  const restoreLostFocus = () => {
     if (focused.current && !focused.current.isConnected && document.activeElement === document.body)
       restoreFocus(field.current)
-  })
+  }
+  useLayoutEffect(restoreLostFocus)
   const lost = selected.filter((label) => label.unavailable === 'access')
   const denied = new Set(lost.map((label) => label.org_id))
   const orgs = P.orgs.filter((o) => (!org || o.id === org) && !denied.has(o.id))
@@ -228,6 +262,7 @@ function LabelMenu({ org, selected, onChange }: Selection & { org?: string }) {
                 org={o.id}
                 search={settled}
                 field={field}
+                restoreLostFocus={restoreLostFocus}
                 selected={selected}
                 onChange={onChange}
               />

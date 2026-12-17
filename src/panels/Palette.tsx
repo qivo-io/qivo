@@ -19,7 +19,8 @@
    cover everything (lib/searchNote.ts), which it never calls no results.
    Search restarts at the first page when the organizations it covers
    change. The selected labels are watched while the palette is visible,
-   even with no text. A task result opens by its handle or by a reference
+   even with no text, and the label list while it is open. A task result
+   opens by its handle or by a reference
    the task window reads from the server (openTaskResult). A project result
    opens at once by the open rule of the lists on the navigation reads
    (components/projectNavRows.tsx useNavOpen), and the palette closes as
