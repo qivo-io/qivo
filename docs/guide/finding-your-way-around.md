@@ -386,6 +386,30 @@ team share on, and **All projects** searches those projects, as anyone's.
 **Search this sub-project** on a sub-project they cannot open opens Search
 on **All projects**.
 
+Open **All labels** to choose one or more labels, even before typing.
+Search shows only tasks that match your text and have at least one
+selected label. Clearing the text hides the results and keeps your
+selection. Choose **All labels** again to clear the filter.
+
+If you join or leave an organization covered by your search, the results
+refresh from the first page. If **Search in** was set to an organization
+you left or one of its projects, it shows **Unavailable organization**.
+The search stays limited to that choice until you choose another scope.
+
+If someone deletes a selected label or you lose access to its organization,
+the label shows as **Unavailable**. Qivo hides its name if you lose access.
+Search keeps matching any other selected labels. If none are available,
+the results stay empty. Select an unavailable label to remove it.
+
+With **All projects**, the list groups labels by organization. Choosing a
+project or organization under **Search in** keeps only that organization's
+labels selected. Browse 25 at a time with **Load more**. After 200, use
+**Next** to continue and **Back to start** to return to the beginning.
+Use **Search labels** in the list to find a label by name. The open list
+updates as people add, rename or delete labels. The main search box
+ignores label names. If Qivo can't refresh a selected label's name, the
+filter stays on. Open the list and choose **Retry** to refresh the names.
+
 Search finds a task by its ID (`QN-12` or `12`), the words of its title and
 the text its description shows, not link addresses or the hidden part of a
 mention. It finds a project by its own name. A project's name does not find

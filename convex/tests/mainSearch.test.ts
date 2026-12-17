@@ -74,7 +74,13 @@ afterEach(() => {
   Object.assign(ARCHIVED_FILTER, DEFAULT_FILTER)
 })
 
-type Args = { text: string; include_archived?: boolean; scope?: SearchScope; cursor?: string }
+type Args = {
+  text: string
+  labels?: { org_id: string; id: string }[]
+  include_archived?: boolean
+  scope?: SearchScope
+  cursor?: string
+}
 
 /** One page of main Search as `who` asks for it through the public query. */
 const search = (t: T, who: Doc<'profiles'>, a: Args): Promise<MainSearchPage> =>
@@ -414,6 +420,167 @@ describe('what main Search matches', () => {
       expect(ids(on).sort()).toEqual([active.id, archived.id].sort())
       expect(on.rows.find((row) => row.id === archived.id)).toMatchObject({ archived: true })
     }
+  })
+})
+
+async function labelTasks(t: T, name: string, ...tasks: Doc<'issues'>[]) {
+  const id = uuid()
+  const org_id = tasks[0].org_id
+  await t.run(async (ctx) => {
+    await ctx.db.insert('labels', {
+      id,
+      org_id,
+      name,
+      name_lower: name.toLowerCase(),
+      color: '#4C9AFF',
+      created_at: NOW,
+    })
+    for (const task of tasks)
+      await ctx.db.insert('issue_labels', { org_id, issue_id: task.id, label_id: id })
+  })
+  return { org_id, id }
+}
+
+describe('the label filter in main Search', () => {
+  it('reserves the search budget for organizations with selected labels', async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    const { sub } = await secondSeat(t, f)
+    const away = await plantIssue(t, {
+      org_id: f.otherOrg.id,
+      project_id: sub.id,
+      title: 'Review the supplier quote',
+    })
+    const label = await labelTasks(t, 'Procurement', away)
+    const ask = { text: 'review', labels: [label] }
+    MAIN_SEARCH.seats = 1
+    const page = await search(t, f.user, ask)
+    expect(ids(page)).toEqual([away.id])
+    expect(page.coverage).toEqual(COMPLETE)
+    expect(await search(t, f.user, { ...ask, scope: { org_id: f.org.id } })).toEqual(EMPTY)
+    expect(await search(t, f.viewer, ask)).toEqual(EMPTY)
+  })
+
+  it('finds a sparse label before paging and reports when the search cannot cover every match', async () => {
+    const t = newT({ transactionLimits: true })
+    const f = await withOrg(t)
+    const scope = { org_id: f.org.id, project_id: f.sub.id }
+    const earlier = await task(t, f, f.sub, 'Review the complete supplier checklist')
+    await plantMany(t, 299, () => ({ ...scope, title: 'Review' }))
+    const label = await labelTasks(t, 'Procurement', earlier)
+    const ask = { scope, text: 'review', labels: [label] }
+    const page = await search(t, f.user, ask)
+    expect(ids(page)).toEqual([earlier.id])
+    expect(page.next_cursor).toBeNull()
+    expect(page.coverage).toEqual(COMPLETE)
+    MAIN_SEARCH.ranges = 64
+    expect((await search(t, f.user, ask)).coverage).toEqual(stopped('reads'))
+  })
+
+  it('respects project access, scope and the archive toggle when filtering by label', async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    const sibling = await plantHiddenSibling(t, f, f.guest)
+    const first = await task(t, f, f.sub, 'Firmware review')
+    const other = await task(t, f, f.sub2, 'Board layout review')
+    const archived = await task(t, f, f.sub, 'Prototype review', { archived_at: NOW })
+    const hidden = await task(t, f, sibling, 'Next generation review')
+    const shelf = await subOf(t, f, f.meta, { archived_at: NOW })
+    const old = await task(t, f, shelf, 'Pilot run review')
+    await task(t, f, f.sub, 'Design review')
+    const bug = await labelTasks(t, 'Bug', first, other, archived, hidden, old)
+    const ask = { text: 'review', labels: [bug], include_archived: true }
+    const scope = { org_id: f.org.id, project_id: f.sub.id }
+    expect(ids(await search(t, f.guest, ask)).sort()).toEqual(
+      [first.id, other.id, archived.id].sort(),
+    )
+    expect(ids(await search(t, f.guest, { ...ask, scope })).sort()).toEqual(
+      [first.id, archived.id].sort(),
+    )
+    expect(ids(await search(t, f.guest, { ...ask, scope, include_archived: false }))).toEqual([
+      first.id,
+    ])
+    for (const text of ['', '  ', '...'])
+      expect(await search(t, f.guest, { ...ask, text })).toEqual(EMPTY)
+  })
+
+  it('keeps task text matches with any selected label once and never searches label names', async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    const first = await task(t, f, f.sub, 'Firmware')
+    const both = await task(t, f, f.sub, 'Firmware release')
+    const last = await task(t, f, f.sub2, 'Fix reset', { description: 'Firmware fails to boot' })
+    const other = await task(t, f, f.sub, 'Firmware tests')
+    const unrelated = await task(t, f, f.sub, 'Reset the board')
+    const bug = await labelTasks(t, 'Bug', first, both)
+    const urgent = await labelTasks(t, 'Urgent', both, last, unrelated)
+    const ask = { text: 'firmware', labels: [bug, urgent] }
+    expect(ids(await search(t, f.user, ask))).toEqual([first.id, both.id, last.id])
+    expect(ids(await search(t, f.user, { ...ask, labels: [bug] }))).toEqual([first.id, both.id])
+    expect(ids(await search(t, f.user, { ...ask, labels: [urgent] }))).toEqual([both.id, last.id])
+    expect(ids(await search(t, f.user, { ...ask, text: `QN-${other.num}` }))).toEqual([])
+    expect(ids(await search(t, f.user, { ...ask, text: `QN-${first.num}` }))).toEqual([first.id])
+    for (const text of ['urgent', 'firmware bug'])
+      expect(await search(t, f.user, { ...ask, text })).toEqual(EMPTY)
+    expect(await search(t, f.user, { ...ask, labels: [] })).toEqual(
+      await search(t, f.user, { text: ask.text }),
+    )
+  })
+
+  it('does not match assignments left by a deleted label or the same label name in another organization', async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    const { sub } = await secondSeat(t, f)
+    const home = await task(t, f, f.sub, 'Rebuild gearbox')
+    const away = await plantIssue(t, {
+      org_id: f.otherOrg.id,
+      project_id: sub.id,
+      title: 'Rebuild gearbox',
+    })
+    const bug = await labelTasks(t, 'Bug', home)
+    const other = await labelTasks(t, 'Bug', away)
+    const swapped = [
+      { org_id: bug.org_id, id: other.id },
+      { org_id: other.org_id, id: bug.id },
+    ]
+    expect(await search(t, f.user, { text: 'gearbox', labels: swapped })).toEqual(EMPTY)
+    const both = await search(t, f.user, { text: 'gearbox', labels: [bug, other] })
+    expect(ids(both)).toEqual([home.id, away.id])
+    MAIN_SEARCH.projects = 1
+    const ask = { text: 'gearbox', labels: [bug] }
+    expect(ids(await search(t, f.user, ask))).toEqual([home.id])
+    await t.run(async (ctx) => {
+      const label = await ctx.db
+        .query('labels')
+        .withIndex('by_uuid', (q) => q.eq('id', bug.id))
+        .unique()
+      if (label !== null) await ctx.db.delete(label._id)
+    })
+    expect(ids(await search(t, f.user, ask))).toEqual([])
+    expect(ids(await search(t, f.user, { ...ask, labels: [bug, other] }))).toEqual([away.id])
+  })
+
+  it('accepts a reordered selection on the next page and refuses a different set of labels', async () => {
+    const t = newT()
+    const f = await withOrg(t)
+    const first = await task(t, f, f.sub, 'Gearbox')
+    const next = await task(t, f, f.sub, 'Gearbox rebuild')
+    const bug = await labelTasks(t, 'Bug', first)
+    const urgent = await labelTasks(t, 'Urgent', first, next)
+    MAIN_SEARCH.rows = 1
+    const text = 'gearbox'
+    const page = await search(t, f.user, { text, labels: [bug, urgent] })
+    expect(ids(page)).toEqual([first.id])
+    const cursor = page.next_cursor ?? ''
+    const second = await search(t, f.user, { text, cursor, labels: [urgent, bug, bug] })
+    expect(ids(second)).toEqual([next.id])
+    expect(second.next_cursor).toBeNull()
+    await expectRefusal(search(t, f.user, { text, cursor, labels: [urgent] }), 'bad_request')
+    const changed = { id: bug.id, org_id: f.otherOrg.id }
+    await expectRefusal(
+      search(t, f.user, { text, cursor, labels: [urgent, changed] }),
+      'bad_request',
+    )
   })
 })
 

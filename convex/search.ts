@@ -14,7 +14,10 @@
  *   seat, or the narrower scope given (one organization, and in it one
  *   project). Archived tasks come in only with `include_archived`; projects
  *   are live ones only, whatever the toggle. A task matches its number,
- *   title or description, and a project its own name only. It reads the
+ *   title or description, and a project its own name only. Selecting labels
+ *   narrows the search to their organizations and keeps only tasks carrying
+ *   any selected label (issue_labels by_issue_label and labels by_uuid),
+ *   without searching label names. It reads the
  *   caller's profiles, the tasks a text's task numbers name (issues
  *   by_org_num), title and description matches from two Convex search
  *   indexes (issues search_title, issue_descriptions search_description),
@@ -44,6 +47,7 @@ import { mainSearchPage } from './lib/mainSearch'
 export const page = authedQuery({
   args: {
     text: v.string(),
+    labels: v.optional(v.array(v.object({ org_id: v.string(), id: v.string() }))),
     include_archived: v.boolean(),
     scope: v.optional(v.object({ org_id: v.string(), project_id: v.optional(v.string()) })),
     cursor: v.optional(v.string()),

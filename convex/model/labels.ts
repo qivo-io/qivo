@@ -349,6 +349,7 @@ export type SettingsLabelRow = LabelRow & { active_tasks: number | null }
 
 /** What a label list is asked for (labels.settingsPage and labels.picker). */
 export type LabelListArgs = { search?: string; after?: string; through?: string }
+export type LabelPickerArgs = LabelListArgs & { read_only?: true }
 
 /** labels.settingsPage for `me`: one batch for Settings > Labels, each row
  * with its usage (model/labelCounts.ts shownCount), read with one read of
@@ -375,17 +376,16 @@ export async function settingsLabels(
   return { ...batch, counting }
 }
 
-/** labels.picker for `me`: one batch for the task label picker, and in a
- * first batch (no `after`) `can_create` from lib/access.ts
- * canWriteOrgLabels, which runs under its own ceiling before the walk runs
- * under one counted from after it (lib/access.ts LABEL_WRITE_READ). */
+/** When the picker needs creation rights, check them before measuring the
+ * label batch's read budget. The check has its own budget (LABEL_WRITE_READ). */
 export async function pickerLabels(
   ctx: QueryCtx,
   me: Doc<'profiles'>,
-  a: LabelListArgs,
+  a: LabelPickerArgs,
 ): Promise<LabelBatch<LabelRow> & { can_create?: boolean | null }> {
   const ask = await labelListAsk('labels.picker', me.org_id, a)
-  const can_create = ask.after === null ? await canWriteOrgLabels(ctx, me) : undefined
+  const can_create =
+    ask.after === null && !a.read_only ? await canWriteOrgLabels(ctx, me) : undefined
   const batch = await labelBatch(ctx, ask, {
     ceiling: await namedCeiling(ctx),
     row: async (label) => labelJson(label),

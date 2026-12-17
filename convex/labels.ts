@@ -71,20 +71,14 @@ export const settingsPage = orgQuery({
     settingsLabels(ctx, ctx.me, a),
 })
 
-/* ------------------------------------------------------------------ picker
- * The task label picker, for every seat. */
-
-/** One batch of the organization's labels for the task label picker, for
- * any active seat in the organization, guests and viewers included, as
- * every member reads the label list. The batch, its search, `next`,
- * `stopped` and `exact` are model/labels.ts labelBatch's. A first batch (no
- * `after`) also answers `can_create`, whether the caller may create a label
- * in this organization (lib/access.ts canWriteOrgLabels), or null when the
- * check could not finish in this request; later batches leave it out. The
- * picker offers creating a label only in the caller's home organization,
- * which the app decides, not this query (model/labels.ts pickerLabels). */
+/** Any active seat, guests and viewers included, can read the organization's
+ * labels. Only the first batch without `read_only` includes `can_create`,
+ * which is null if the check could not finish. Search requests `read_only`
+ * so its live list need not subscribe to changes in project access. The
+ * task picker also checks that this is the caller's home organization
+ * before offering to create a label. */
 export const picker = orgQuery({
-  args: vListArgs,
+  args: { ...vListArgs, read_only: v.optional(v.literal(true)) },
   handler: (ctx, a): Promise<LabelBatch<LabelRow> & { can_create?: boolean | null }> =>
     pickerLabels(ctx, ctx.me, a),
 })

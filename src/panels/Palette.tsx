@@ -17,13 +17,16 @@
    request's answer shows. One list in the server's order, 25 rows a page
    at most, with Previous and Next, and a note when the search could not
    cover everything (lib/searchNote.ts), which it never calls no results.
-   An empty search reads nothing, and nothing subscribes, so a hidden tab
-   reads nothing. A task result opens by its handle or by a reference the
-   task window reads from the server (openTaskResult). A project result
+   Search restarts at the first page when the organizations it covers
+   change. The selected labels are watched while the palette is visible,
+   even with no text, and the label list while it is open. A task result
+   opens by its handle or by a reference
+   the task window reads from the server (openTaskResult). A project result
    opens at once by the open rule of the lists on the navigation reads
    (components/projectNavRows.tsx useNavOpen), and the palette closes as
    it opens; App shows "Opening <name>…" until the project opens, or why
    it cannot (openProjectResult). */
+import { compareValues } from 'convex/values'
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -36,36 +39,91 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { CommandDialog, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Label } from '@/components/ui/label'
-import { LIMITS } from '../../convex/lib/limits'
+import { api } from '../../convex/_generated/api'
+import { BY_IDS_MAX, LIMITS } from '../../convex/lib/limits'
 import { searchTerms } from '../../convex/lib/searchTerms'
 import { ProjectPicker } from '../components/ProjectPicker'
 import { useNavOpen } from '../components/projectNavRows'
 import { Icon, IssueKey, ProjectName, StatusDot } from '../components/qivo'
 import { limitSentence, overLimit } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
+import { useFocusWhenGone } from '../lib/focusWhenGone'
+import { endsAccess, useLiveViews } from '../lib/liveView'
 import { withStart } from '../lib/pageStarts'
 import { type PickRules, type ProjectPick, searchScopeOf } from '../lib/projectPick'
 import { type SearchCoverage, searchNote } from '../lib/searchNote'
 import { useMobile, useMobileBackLayer } from '../lib/useMobile'
 import {
+  type LabelChoice,
   P,
+  type SearchLabels,
   type SearchProjectRow,
   type SearchRow,
   type SearchScope,
   type SearchTaskRow,
 } from '../store/planner'
+import { type SearchLabel, SearchLabelPicker } from './SearchLabelPicker'
 
 /** How long typing rests before a search goes to the server. */
 const SEARCH_DELAY_MS = 250
 
-/** The key of a search: the terms of its text (convex/lib/searchTerms.ts),
-    the toggle and the scope, as the server's searchKey reads them, so
-    "firmware" and "firmware " are one search. Null for a text without
-    terms, which is no search. */
+type Filters = {
+  includeArchived: boolean
+  scope: SearchScope | null
+  labels: SearchLabels
+  orgs: string[]
+}
+
+function useSearchLabels() {
+  const [picked, setPicked] = useState<SearchLabel[]>([])
+  const orgs = P.orgs
+  const selected = [...picked].sort((a, b) => compareValues([a.org_id, a.id], [b.org_id, b.id]))
+  const batches: { org_id: string; ids: string[] }[] = []
+  for (const { org_id, id } of selected) {
+    if (!orgs.some((org) => org.id === org_id)) continue
+    const last = batches.at(-1)
+    if (last?.org_id === org_id && last.ids.length < BY_IDS_MAX) last.ids.push(id)
+    else batches.push({ org_id, ids: [id] })
+  }
+  const keys = batches.map((batch) => JSON.stringify(batch))
+  const { held, retry } = useLiveViews<{ rows: LabelChoice[] }>(api.labels.byIds, keys)
+  useLayoutEffect(() => {
+    const allowed = new Set(orgs.map((org) => org.id))
+    const updates = new Map<string, LabelChoice | null | 'failed'>()
+    batches.forEach(({ org_id, ids }, index) => {
+      const answer = held.get(keys[index])
+      if (!answer) return
+      if ('error' in answer) {
+        if (endsAccess(answer.error)) allowed.delete(org_id)
+        else for (const id of ids) updates.set(id, 'failed')
+        return
+      }
+      const byId = new Map(answer.value.rows.map((row) => [row.id, row]))
+      for (const id of ids) updates.set(id, byId.get(id) ?? null)
+    })
+    if (updates.size === 0 && selected.every((label) => allowed.has(label.org_id))) return
+    setPicked((current) =>
+      current.map((label) => {
+        if (!allowed.has(label.org_id))
+          return { id: label.id, org_id: label.org_id, name: '', color: '', unavailable: 'access' }
+        const row = updates.get(label.id)
+        if (row === undefined) return label
+        if (row === 'failed') return label.unavailable ? label : { ...label, stale: true }
+        if (row === null) return { ...label, stale: false, unavailable: 'deleted' }
+        return { ...row, org_id: label.org_id }
+      }),
+    )
+  }, [held, orgs])
+  const failed = keys.some((key) => {
+    const answer = held.get(key)
+    return answer && 'error' in answer && !endsAccess(answer.error)
+  })
+  return [selected, setPicked, failed ? retry : null] as const
+}
+
 function searchKeyOf(
   text: string,
-  includeArchived: boolean,
-  scope: SearchScope | null,
+  { includeArchived, scope, labels, orgs }: Filters,
 ): string | null {
   const terms = searchTerms(text)
   if (terms.length === 0) return null
@@ -74,11 +132,12 @@ function searchKeyOf(
     includeArchived,
     scope?.org_id ?? null,
     scope?.project_id ?? null,
+    labels,
+    orgs,
   ])
 }
 
-/** One search: its key, its text as typed, the toggle and the scope. */
-type Ask = { key: string; text: string; includeArchived: boolean; scope: SearchScope | null }
+type Ask = Filters & { key: string; text: string }
 
 /** A move to a page: the first of a search, or the next or previous one. */
 type Move = 'first' | 'next' | 'previous'
@@ -171,6 +230,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   // when a control changes or the text holds no term
   const [settled, setSettled] = useState('')
   const [includeArchived, setIncludeArchived] = useState(false)
+  const [labels, setLabels, retryLabels] = useSearchLabels()
   // the Search in pick, and whether the project Search opened for still
   // waits for the server to resolve it, while nothing is searched
   const [pick, setPick] = useState<ProjectPick>(EVERY)
@@ -252,20 +312,36 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   // hidden later answers on the server as any project the person cannot
   // see, so the pick stays until the person changes it
   const scope = searchScopeOf(pick) ?? null
+  const members = new Set(P.orgs.map((org) => org.id))
+  const available = labels.filter((label) => !label.unavailable && members.has(label.org_id))
+  const unavailable = labels.length > 0 && available.length === 0
+  const filters = {
+    includeArchived,
+    scope,
+    labels: available.map(({ org_id, id }) => ({ org_id, id })),
+    orgs: labels.length
+      ? [...new Set(available.map((label) => label.org_id))]
+      : [...members].filter((id) => !scope || scope.org_id === id).sort(),
+  }
+  useLayoutEffect(() => {
+    if (shown?.ask.orgs.some((id) => !members.has(id))) setShown(null)
+  }, [P.orgs])
 
   const tooLong = overLimit(LIMITS.search, text)
   // the search the input and the controls describe now, and the one the
   // palette asks for, which waits for typing to rest and, for the project
   // Search opened for, for the server to resolve it
-  const typed = tooLong ? TOO_LONG : searchKeyOf(text, includeArchived, scope)
+  const typed = tooLong ? TOO_LONG : unavailable ? null : searchKeyOf(text, filters)
   const wanted = resolving
     ? WAITING
-    : overLimit(LIMITS.search, settled)
-      ? TOO_LONG
-      : searchKeyOf(settled, includeArchived, scope)
+    : unavailable
+      ? null
+      : overLimit(LIMITS.search, settled)
+        ? TOO_LONG
+        : searchKeyOf(settled, filters)
   useEffect(() => {
     if (text === settled) return
-    if (searchKeyOf(text, false, null) === null) {
+    if (searchTerms(text).length === 0) {
       setSettled(text)
       return
     }
@@ -287,6 +363,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
     void P.fetchSearchPage(search.text, {
       includeArchived: search.includeArchived,
       scope: search.scope,
+      labels: search.labels,
       cursor,
     }).then((answer) => {
       if (seqRef.current !== seq) return
@@ -320,6 +397,10 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
      a key that returns to the screen's drops the request on its way. */
   useLayoutEffect(() => {
     if (wanted === WAITING) return
+    if (typed !== wanted && text !== settled) {
+      setSettled(text)
+      return
+    }
     if (wanted === null || wanted === TOO_LONG) {
       seqRef.current++
       setRunning(null)
@@ -335,7 +416,8 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
       setFailed(null)
       return
     }
-    ask({ key: wanted, text: settled, includeArchived, scope }, [null], 'first')
+    if (available.length < labels.length) setShown(null)
+    ask({ key: wanted, text: settled, ...filters }, [null], 'first')
   }, [wanted])
 
   /* Moves to the next or the previous page of the search on screen. */
@@ -347,7 +429,6 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
     } else if (shown.starts.length > 1) ask(shown.ask, shown.starts.slice(0, -1), 'previous')
   }
 
-  // the rows on screen answer an older text, scope or toggle
   const stale = typed !== (shown?.ask.key ?? null)
   // a request runs, or the pause before one: what is typed waits to be
   // asked and is not the search on screen. A failed or refused search, a
@@ -364,6 +445,7 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   let status: ReactNode = null
   let action: ReactNode = null
   if (tooLong) status = limitSentence(LIMITS.search)
+  else if (unavailable && searchTerms(text).length > 0) status = 'No selected labels are available.'
   else if (typed === null) status = text.trim() ? noTerms(text) : null
   else if (refusal && refusal.key === typed) status = refusal.message
   else if (failed && failed.ask.key === typed) {
@@ -424,6 +506,9 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   const paged = !!shown && !tooLong && typed !== null
   const later = paged && shown.starts.length > 1
   const more = paged && shown.nextCursor !== null
+  useFocusWhenGone(later, () => inputRef.current)
+  useFocusWhenGone(more, () => inputRef.current)
+  useFocusWhenGone(action !== null, () => inputRef.current)
 
   return (
     <CommandDialog
@@ -488,7 +573,8 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
             trigger={{ id: 'palette-scope', 'data-palette-scope': '' }}
             name="Search in"
             busyLabel={resolving ? 'Loading…' : null}
-            pick={pick}
+            pick={scope && !members.has(scope.org_id) ? null : pick}
+            none="Unavailable organization"
             rules={SCOPE_RULES}
             label="Search projects to search in"
             // a pick asks at once, with the text as typed, also while the
@@ -498,6 +584,8 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
               chose.current = true
               setResolving(false)
               setPick(next)
+              if (next.kind !== 'every')
+                setLabels((current) => current.filter((label) => label.org_id === next.org_id))
               setSettled(text)
             }}
             // the palette is a modal dialog, which keeps scrolling to its own
@@ -506,6 +594,16 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
             className="h-control-sm"
           />
         </div>
+        <SearchLabelPicker
+          org={scope?.org_id}
+          disabled={resolving}
+          selected={labels}
+          retry={retryLabels}
+          onChange={(next) => {
+            setLabels(next)
+            setSettled(text)
+          }}
+        />
         <div className="flex items-center gap-2">
           <Checkbox
             id="palette-archived"

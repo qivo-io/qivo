@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { taskRef } from '../lib/taskReference'
+import { labelPickerStandIn, labelsByIdsStandIn } from '../store/labelPagesStandIn.setup'
 import { plannerFixture, type Snapshot } from '../store/plannerFixture.setup'
 import {
   answerProjectNav,
@@ -40,6 +41,7 @@ vi.mock('../lib/auth', () => ({
 type Args = {
   text: string
   include_archived: boolean
+  labels?: { org_id: string; id: string }[]
   scope?: { org_id: string; project_id?: string }
   cursor?: string
 }
@@ -58,6 +60,11 @@ let container: HTMLDivElement
 let root: Root
 let snap: Snapshot
 let publish: (snapshot: Snapshot) => void
+const labelReads = new Set<(failed: boolean) => void>()
+let failSelectedLabels: boolean
+const pickerReads = new Set<() => void>()
+let pinnedFault: 'failed' | 'stuck' | null
+let nextFault: 'refused' | 'stuck' | null
 let calls: Call[]
 let ctx: {
   setScope: ReturnType<typeof vi.fn<(scopeId: string) => void>>
@@ -170,9 +177,42 @@ async function open({
   vi.resetModules()
   snap = fixture(partner)
   calls = []
+  failSelectedLabels = false
+  pinnedFault = null
+  nextFault = null
   resolving = {}
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
+    if (name === 'labels:picker') {
+      const read = () => {
+        try {
+          const batch = labelPickerStandIn(snap, args)
+          const fault = args.through ? pinnedFault : nextFault
+          if (args.after && fault) {
+            if (fault === 'refused') throw new ConvexError({ code: 'bad_request' })
+            if (fault === 'failed') throw new Error('Label batch failed')
+            next({ ...batch, rows: [], stopped: true, next: args.after })
+          } else next(batch)
+        } catch (error) {
+          fail(error)
+        }
+      }
+      pickerReads.add(read)
+      read()
+      return () => pickerReads.delete(read)
+    }
+    if (name === 'labels:byIds') {
+      const read = (failed: boolean) => {
+        try {
+          next(labelsByIdsStandIn(snap, args, { force: { fail: failed } }))
+        } catch (error) {
+          fail(error)
+        }
+      }
+      labelReads.add(read)
+      read(failSelectedLabels)
+      return () => labelReads.delete(read)
+    }
     if (isProjectNavRead(name)) answerProjectNav(snap, name, args, next, fail)
     if (name === 'workspace:whole') {
       publish = next
@@ -286,9 +326,7 @@ const refTo = (org: string, num: number, uuid = `task-${num}`) => taskRef({ org,
 const pageButton = (to: 'previous' | 'next') =>
   document.querySelector<HTMLButtonElement>(`[data-palette-page="${to}"]`)
 
-/** Types `value` into the search without waiting. */
-async function key(value: string) {
-  const field = input()
+async function key(value: string, field = input()) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
     field.dispatchEvent(new Event('input', { bubbles: true }))
@@ -331,6 +369,46 @@ async function choose(value: string) {
 /** What Search in's trigger says. */
 const scopeLabel = () => find('[data-palette-scope]').textContent
 const toggle = () => click(find('[data-palette-archived]'))
+
+function addLabel(id: string, name: string, org = ORG) {
+  snap.labels.push({
+    id,
+    name,
+    name_lower: name.toLowerCase(),
+    org_id: org,
+    color: '#4C9AFF',
+    created_at: '2026-03-10T12:00:00Z',
+  })
+}
+const labels = () => find('[data-palette-labels]')
+const labelOption = (id: string) => find(`[data-label-option="${id}"]`)
+const labelSearch = () => find<HTMLInputElement>('input[aria-label="Search labels"]')
+const labelRef = (id: string, org_id = ORG) => ({ org_id, id })
+
+async function publishLabels(failed = false) {
+  await act(async () => {
+    for (const read of labelReads) read(failed)
+    for (const read of pickerReads) read()
+  })
+  await settle()
+}
+
+function leavePartner() {
+  snap.orgs = snap.orgs.filter((o) => o.id !== PARTNER)
+  snap.profiles = snap.profiles.filter((p) => p.org_id !== PARTNER)
+  snap.myProfileIds = snap.myProfileIds.filter((id) => snap.profiles.some((p) => p.id === id))
+  snap.projects = snap.projects.filter((p) => p.org_id !== PARTNER)
+  snap.access = snap.access.filter((a) => a.project_id !== PORTAL)
+  snap.labels = snap.labels.filter((l) => l.org_id !== PARTNER)
+}
+
+async function publishDeparture() {
+  leavePartner()
+  await act(async () =>
+    publish({ ...structuredClone(snap), delivered_at: '2026-09-15T09:00:00.000Z' }),
+  )
+  await settle()
+}
 
 describe('the Search palette', { timeout: 20_000 }, () => {
   it('reads nothing for no text, blanks, punctuation or a text past 200 characters', async () => {
@@ -402,6 +480,675 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     expect(last().args).toEqual({ text: 'firm', include_archived: true })
     expect(calls).toHaveLength(6)
   })
+
+  it('keeps label search separate and filters every page and retry until cleared', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    addLabel('review', 'Needs review')
+    await type('firm')
+    await last().answer([task(14)])
+    await click(labels())
+    await key('review', labelSearch())
+    await wait(300)
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+    expect(calls).toHaveLength(1)
+    await click(labelOption('review'))
+    const first = last()
+    expect(first.args).toEqual({
+      text: 'firm',
+      include_archived: false,
+      labels: [labelRef('review')],
+    })
+    await press(labelSearch(), 'Escape')
+    await click(labelOption('bug'))
+    expect(labelOption('review').getAttribute('aria-pressed')).toBe('true')
+    expect(labels().textContent).toBe('2 labels')
+    const both = {
+      text: 'firm',
+      include_archived: false,
+      labels: [labelRef('bug'), labelRef('review')],
+    }
+    expect(last().args).toEqual(both)
+    await last().answer([task(8)], 'next')
+    await first.answer([task(12)])
+    expect(values()).toEqual(['issue-QN-8'])
+    await press(labelSearch(), 'Escape')
+    await click(pageButton('next'))
+    expect(last().args).toEqual({ ...both, cursor: 'next' })
+    await last().fail()
+    await click(find('[data-palette-retry]'))
+    expect(last().args).toEqual({ ...both, cursor: 'next' })
+    await last().answer([task(6)])
+    await click(labels())
+    await click(labelOption('bug'))
+    expect(last().args).toEqual(first.args)
+    await click(find('[data-palette-all-labels]'))
+    expect(last().args).toEqual({ text: 'firm', include_archived: false })
+    expect(labels().textContent).toBe('All labels')
+  })
+
+  it('distinguishes equal label names and keeps only labels in the new scope', async () => {
+    await open({ partner: true })
+    addLabel('home', 'Urgent')
+    addLabel('partner', 'Urgent', PARTNER)
+    await type('firm')
+    await click(labels())
+    const picker = find('[data-palette-label-picker]')
+    expect(picker.textContent).toContain('Testbed Labs')
+    expect(picker.textContent).toContain('Partner Co')
+    await click(labelOption('home'))
+    await click(labelOption('partner'))
+    expect(last().args.labels).toHaveLength(2)
+    expect(last().args.labels).toContainEqual(labelRef('home'))
+    expect(last().args.labels).toContainEqual(labelRef('partner', PARTNER))
+    await press(labelSearch(), 'Escape')
+    await choose(FW)
+    expect(last().args).toEqual({
+      text: 'firm',
+      include_archived: false,
+      scope: { org_id: ORG, project_id: FW },
+      labels: [labelRef('home')],
+    })
+    await click(labels())
+    expect(labelOption('home').getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector('[data-label-option="partner"]')).toBeNull()
+    await press(labelSearch(), 'Escape')
+    await choose('')
+    expect(last().args.labels).toEqual([labelRef('home')])
+    await choose(`org:${PARTNER}`)
+    expect(last().args).toEqual({
+      text: 'firm',
+      include_archived: false,
+      scope: { org_id: PARTNER },
+    })
+  })
+
+  it('keeps a label from a later batch but shows nothing until there is text', async () => {
+    await open()
+    for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+    addLabel('rework', 'Rework')
+    await click(labels())
+    await click(find('[data-picker-more]'))
+    await click(labelOption('rework'))
+    await press(labelSearch(), 'Escape')
+    expect(labels().textContent).toBe('Rework')
+    expect(calls).toHaveLength(0)
+    await type('?!')
+    expect(status()).toBe('Type a word or a task ID to search.')
+    expect(calls).toHaveLength(0)
+    await type('firm')
+    const search = { text: 'firm', include_archived: false, labels: [labelRef('rework')] }
+    expect(last().args).toEqual(search)
+    await toggle()
+    expect(last().args).toEqual({ ...search, include_archived: true })
+    await last().answer([task(5, { archived: true })])
+    expect(values()).toEqual(['issue-QN-5'])
+    await type('  ')
+    expect(values()).toEqual([])
+    expect(status()).toBe('')
+    expect(calls).toHaveLength(2)
+    await click(labels())
+    expect(labelOption('rework').getAttribute('aria-pressed')).toBe('true')
+    await click(labelOption('rework'))
+    expect(labels().textContent).toBe('All labels')
+    expect(calls).toHaveLength(2)
+  })
+
+  it('keeps the selected label current across organizations without searching again', async () => {
+    await open({ partner: true })
+    addLabel('home', 'Bug')
+    addLabel('partner', 'Bug', PARTNER)
+    await type('firm')
+    await click(labels())
+    await click(labelOption('partner'))
+    await last().answer([task(5)])
+    snap.labels[1] = { ...snap.labels[1], name: 'Defect', name_lower: 'defect', color: '#112233' }
+    await publishLabels(true)
+    expect(labelOption('partner').textContent).toBe('Defect')
+    expect(labelOption('partner').getAttribute('aria-pressed')).toBe('true')
+    expect(labels().textContent).toBe('1 label')
+    expect(labels().querySelector('[style*="background"]')).toBeNull()
+    expect(labelOption('home').textContent).toBe('Bug')
+    await publishLabels()
+    expect(labels().textContent).toBe('Defect')
+    expect(labelOption('partner').textContent).toBe('Defect')
+    expect(labelOption('home').textContent).toBe('Bug')
+    for (const element of [labels(), labelOption('partner')])
+      expect(element.querySelector<HTMLElement>('[style]')?.style.backgroundColor).toBe(
+        'rgb(17, 34, 51)',
+      )
+    await press(labelSearch(), 'Escape')
+    await click(labels())
+    expect(labelOption('partner').textContent).toBe('Defect')
+    expect(calls).toHaveLength(2)
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('finds the new exact name and retries selected labels without changing the search', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    await type('firm')
+    await click(labels())
+    await click(labelOption('bug'))
+    expect(last().args.labels).toEqual([labelRef('bug')])
+    await last().answer([task(5)])
+    snap.labels[0] = { ...snap.labels[0], name: 'Defect', name_lower: 'defect', color: '#112233' }
+    for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Check defect ${i}`)
+    addLabel('replacement', 'Bug')
+    await publishLabels(true)
+    expect(labelOption('bug').textContent).toContain('Last known name')
+    expect(labelOption('replacement').textContent).toBe('Bug')
+    expect(labelOption('replacement').getAttribute('aria-pressed')).toBe('false')
+    await key('bug', labelSearch())
+    await wait(300)
+    expect(labelOption('replacement').textContent).toBe('Bug')
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+    await key('defect', labelSearch())
+    await wait(300)
+    expect(document.querySelectorAll('[data-label-option]')).toHaveLength(26)
+    expect(labelOption('bug').textContent).toBe('Defect')
+    expect(labelOption('bug').getAttribute('aria-pressed')).toBe('true')
+    expect(labelOption('bug').querySelector<HTMLElement>('[style]')?.style.backgroundColor).toBe(
+      'rgb(17, 34, 51)',
+    )
+    expect(values()).toEqual(['issue-QN-5'])
+    const alert = find('[data-palette-label-picker] [role="alert"]')
+    expect(alert.textContent).toContain("Couldn't refresh selected labels.")
+    const retry = alert.querySelector('button')
+    retry?.focus()
+    await click(retry)
+    expect(document.activeElement).toBe(labelSearch())
+    expect(labels().textContent).toBe('Defect')
+    expect(document.querySelector('[data-palette-label-picker] [role="alert"]')).toBeNull()
+    expect(calls).toHaveLength(2)
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('uses the newer name and color when Load more reaches an unchecked choice', async () => {
+    await open()
+    addLabel('rework', 'Rework')
+    for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+    await click(labels())
+    await key('rework', labelSearch())
+    await wait(300)
+    await click(labelOption('rework'))
+    await press(labelSearch(), 'Escape')
+    await click(labelOption('rework'))
+    snap.labels[0] = {
+      ...snap.labels[0],
+      name: 'Repair',
+      name_lower: 'repair',
+      color: '#112233',
+    }
+    await click(find('[data-picker-more]'))
+    expect(labelOption('rework').textContent).toBe('Repair')
+    await click(labelOption('rework'))
+    expect(labels().querySelector<HTMLElement>('[style]')?.style.backgroundColor).toBe(
+      'rgb(17, 34, 51)',
+    )
+  })
+
+  it.each(['Fix Zulu', 'Fix'])(
+    'shows the new match %s from Load more after clearing all selections',
+    async (name) => {
+      await open()
+      addLabel('bug', 'Bug')
+      for (let i = 1; i <= 26; i++) addLabel(`fix-${i}`, `Fix ${i}`)
+      await click(labels())
+      await click(labelOption('bug'))
+      await key('fix', labelSearch())
+      await wait(300)
+      expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+      await click(find('[data-palette-all-labels]'))
+      snap.labels[0] = { ...snap.labels[0], name, name_lower: name.toLowerCase() }
+      await click(find('[data-picker-more]'))
+      expect(labelOption('bug').textContent).toBe(name)
+      expect(labelOption('bug').getAttribute('aria-pressed')).toBe('false')
+    },
+  )
+
+  it('keeps only the current exact match across Load more and live changes', async () => {
+    await open()
+    addLabel('old', 'Fix')
+    for (let i = 1; i <= 26; i++) addLabel(`lot-${i}`, `Apply fix ${i}`)
+    await click(labels())
+    await key('fix', labelSearch())
+    await wait(300)
+    expect(labelOption('old').textContent).toBe('Fix')
+    snap.labels[0] = { ...snap.labels[0], name: 'Repair', name_lower: 'repair' }
+    await click(find('[data-picker-more]'))
+    expect(document.querySelector('[data-label-option="old"]')).toBeNull()
+    addLabel('new', 'Fix')
+    await publishLabels()
+    expect(labelOption('new').textContent).toBe('Fix')
+    expect(document.querySelectorAll('[data-label-option]')).toHaveLength(27)
+    snap.labels.pop()
+    await publishLabels()
+    expect(document.querySelector('[data-label-option="new"]')).toBeNull()
+    expect(document.querySelectorAll('[data-label-option]')).toHaveLength(26)
+  })
+
+  it('watches only the visible label list and stops it when the picker closes', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    expect(pickerReads.size).toBe(0)
+    await click(labels())
+    expect(pickerReads.size).toBe(1)
+    await key('bug', labelSearch())
+    expect(pickerReads.size).toBe(0)
+    await wait(300)
+    expect(pickerReads.size).toBe(1)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    for (const state of ['hidden', 'visible'] as const) {
+      visibility.mockReturnValue(state)
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+      await settle()
+      expect(pickerReads.size).toBe(state === 'hidden' ? 0 : 1)
+    }
+    await press(labelSearch(), 'Escape')
+    await click(labelOption('bug'))
+    await press(labelSearch(), 'Escape')
+    expect(pickerReads.size).toBe(0)
+    expect(labelReads.size).toBe(1)
+    expect(calls).toHaveLength(0)
+  })
+
+  it.each(['failed', 'stuck'] as const)(
+    'keeps a moved label below the %s batch and restores the missing rows on Retry',
+    async (fault) => {
+      await open()
+      for (let i = 1; i <= 51; i++) addLabel(`lot-${i}`, `Lot ${String(i).padStart(2, '0')}`)
+      await click(labels())
+      await click(find('[data-picker-more]'))
+      expect(document.querySelectorAll('[data-label-option]')).toHaveLength(50)
+      expect(labelOption('lot-26').textContent).toBe('Lot 26')
+      snap.labels[25] = { ...snap.labels[25], name: 'Rework', name_lower: 'rework' }
+      pinnedFault = fault
+      await click(find('[data-picker-more]'))
+      expect(labelOption('lot-26').textContent).toBe('Rework')
+      expect(document.querySelectorAll('[data-label-option]')).toHaveLength(27)
+      const note = find(`[data-labels-batch-note="${fault}"]`)
+      expect(note.previousElementSibling).toBe(labelOption('lot-25'))
+      expect(note.nextElementSibling).toBe(labelOption('lot-51'))
+      expect(document.querySelector('[data-picker-more], [data-palette-label-next]')).toBeNull()
+      pinnedFault = null
+      const retry = note.querySelector('button')
+      expect(retry?.textContent).toBe('Retry')
+      retry?.focus()
+      await click(retry)
+      expect(document.activeElement).toBe(labelSearch())
+      expect(document.querySelector('[data-labels-batch-note]')).toBeNull()
+      expect(document.querySelectorAll('[data-label-option]')).toHaveLength(51)
+      expect(labelOption('lot-27').textContent).toBe('Lot 27')
+      expect(labelOption('lot-26').textContent).toBe('Rework')
+      expect(document.querySelector('[data-picker-more], [data-palette-label-next]')).toBeNull()
+    },
+  )
+
+  it('withdraws a guest list that the server no longer allows', async () => {
+    await open({ partner: true })
+    addLabel('partner', 'Supplier', PARTNER)
+    await click(labels())
+    expect(labelOption('partner').textContent).toBe('Supplier')
+    leavePartner()
+    await publishLabels()
+    expect(document.querySelector('[data-label-option="partner"]')).toBeNull()
+    expect(find('[data-palette-label-picker] [role="alert"]').textContent).toContain(
+      "Couldn't load labels.",
+    )
+  })
+
+  it('hides a renamed match and its old name without changing the selection', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    await click(labels())
+    await key('bug', labelSearch())
+    await wait(300)
+    await click(labelOption('bug'))
+    labelOption('bug').focus()
+    snap.labels[0] = { ...snap.labels[0], name: 'Defect', name_lower: 'defect' }
+    await publishLabels()
+    expect(labels().textContent).toBe('Defect')
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+    expect(find('[data-palette-label-picker]').textContent).toContain('No matching labels.')
+    expect(document.activeElement).toBe(labelSearch())
+    await click(find('[data-palette-all-labels]'))
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+    expect(calls).toHaveLength(0)
+  })
+
+  it('shows a selection newly matching every word in the label search', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    await click(labels())
+    await click(labelOption('bug'))
+    await key('def fix', labelSearch())
+    await wait(300)
+    const picker = find('[data-palette-label-picker]')
+    expect(picker.textContent).toContain('No matching labels.')
+    snap.labels[0] = { ...snap.labels[0], name: 'Fix défaut', name_lower: 'fix défaut' }
+    await publishLabels()
+    expect(labelOption('bug').textContent).toBe('Fix défaut')
+    expect(labelOption('bug').getAttribute('aria-pressed')).toBe('true')
+    expect(picker.textContent).not.toContain('No matching labels.')
+    await click(labelOption('bug'))
+    expect(labels().textContent).toBe('All labels')
+    expect(picker.textContent).not.toContain('Bug')
+    expect(labelOption('bug').getAttribute('aria-pressed')).toBe('false')
+    await click(labelOption('bug'))
+    expect(labels().textContent).toBe('Fix défaut')
+    await click(find('[data-palette-all-labels]'))
+    expect(labelOption('bug').textContent).toBe('Fix défaut')
+    await click(labelOption('bug'))
+    snap.labels = []
+    await publishLabels()
+    await click(labelOption('bug'))
+    expect(picker.textContent).toContain('No matching labels.')
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+  })
+
+  it('drops guest rows and a pending page when a seat leaves All projects', async () => {
+    await open({ partner: true })
+    await toggle()
+    await type('firm')
+    const guest = { ...project(PORTAL, 'Partner portal', null), org_id: PARTNER }
+    await last().answer([guest, task(5)], 'more')
+    expect(values()).toEqual([`project-${PORTAL}`, 'issue-QN-5'])
+    pageButton('next')?.focus()
+    await click(pageButton('next'))
+    const older = last()
+    await publishDeparture()
+    expect(values()).toEqual([])
+    expect(pageButton('next')).toBeNull()
+    expect(document.activeElement).toBe(input())
+    expect(calls).toHaveLength(3)
+    expect(last().args).toEqual({ text: 'firm', include_archived: true })
+    await older.answer([guest])
+    expect(values()).toEqual([])
+    await last().answer([task(5)])
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('discards an old retry and keeps the selected organization when a seat ends', async () => {
+    await open({ partner: true })
+    await choose(`org:${PARTNER}`)
+    await type('firm')
+    await last().fail()
+    find('[data-palette-retry]').focus()
+    await publishDeparture()
+    expect(document.querySelector('[data-palette-retry]')).toBeNull()
+    expect(document.activeElement).toBe(input())
+    expect(scopeLabel()).toBe('Unavailable organization')
+    expect(calls).toHaveLength(2)
+    expect(last().args).toEqual({
+      text: 'firm',
+      include_archived: false,
+      scope: { org_id: PARTNER },
+    })
+    await choose('')
+    expect(scopeLabel()).toBe('All projects')
+    expect(last().args.scope).toBeUndefined()
+  })
+
+  it('hides a guest project name until the person rejoins its organization', async () => {
+    await open({ partner: true })
+    const both = structuredClone(snap)
+    await choose(PORTAL)
+    await type('firm')
+    await publishDeparture()
+    expect(scopeLabel()).toBe('Unavailable organization')
+    expect(last().args.scope).toEqual({ org_id: PARTNER, project_id: PORTAL })
+    await act(async () => publish({ ...both, delivered_at: '2026-09-15T09:30:00.000Z' }))
+    await settle()
+    expect(scopeLabel()).toBe('Partner portal')
+    expect(last().args.scope).toEqual({ org_id: PARTNER, project_id: PORTAL })
+  })
+
+  it('only reruns the current text after a seat changes while typing', async () => {
+    await open({ partner: true })
+    await type('firm')
+    const older = last()
+    await key('firmware')
+    await publishDeparture()
+    await wait(300)
+    expect(calls.map((call) => call.args.text)).toEqual(['firm', 'firmware'])
+    await last().answer([task(5)])
+    await older.answer([task(7, { org_id: PARTNER })])
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('keeps a page for another organization when a guest seat ends', async () => {
+    await open({ partner: true })
+    await choose(FW)
+    await type('firm')
+    await last().answer([task(5)])
+    await publishDeparture()
+    expect(calls).toHaveLength(1)
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('returns focus from Previous when joining refreshes the search back to page one', async () => {
+    await open({ partner: true })
+    const both = structuredClone(snap)
+    await publishDeparture()
+    expect(calls).toHaveLength(0)
+    await type('firm')
+    await last().answer([task(5)], 'more')
+    await click(pageButton('next'))
+    await last().answer([task(4)], 'later')
+    pageButton('previous')?.focus()
+    await act(async () => publish({ ...both, delivered_at: '2026-09-15T09:30:00.000Z' }))
+    await settle()
+    expect(calls).toHaveLength(3)
+    expect(last().args).toEqual({ text: 'firm', include_archived: false })
+    await last().answer([task(5)], 'new')
+    expect(pageButton('previous')).toBeNull()
+    expect(pageButton('next')).not.toBeNull()
+    expect(document.activeElement).toBe(input())
+  })
+
+  it('keeps individual removal controls when a guest organization leaves the workspace', async () => {
+    await open({ partner: true })
+    addLabel('home', 'Bug')
+    addLabel('partner', 'Supplier', PARTNER)
+    addLabel('partner-2', 'Invoices', PARTNER)
+    await click(labels())
+    for (const id of ['home', 'partner', 'partner-2']) await click(labelOption(id))
+    await publishLabels()
+    await press(labelSearch(), 'Escape')
+    await type('firm')
+    await last().answer([task(5)])
+    await click(labels())
+    labelOption('partner').focus()
+    await publishDeparture()
+    expect(values()).toEqual([])
+    expect(last().args.labels).toEqual([labelRef('home')])
+    expect(document.activeElement).toBe(labelSearch())
+    expect(labels().textContent).toBe('3 labels, 2 unavailable')
+    expect(find('[data-palette-label-picker]').textContent).not.toMatch(
+      /Partner Co|Supplier|Invoices/,
+    )
+    for (const id of ['partner', 'partner-2']) {
+      expect(labelOption(id).getAttribute('aria-label')).toMatch(/^Remove unavailable label/)
+      await click(labelOption(id))
+      expect(document.querySelector(`[data-label-option="${id}"]`)).toBeNull()
+    }
+    expect(labels().textContent).toBe('Bug')
+    expect(calls).toHaveLength(2)
+  })
+
+  it('hides a denied organization before the workspace changes and never broadens the search', async () => {
+    await open({ partner: true })
+    addLabel('partner', 'Supplier', PARTNER)
+    addLabel('other', 'Invoices', PARTNER)
+    await click(labels())
+    await click(labelOption('partner'))
+    await publishLabels()
+    await press(labelSearch(), 'Escape')
+    await type('firm')
+    await last().answer([task(5)])
+    await click(labels())
+    leavePartner()
+    await publishLabels()
+    expect(values()).toEqual([])
+    expect(status()).toBe('No selected labels are available.')
+    expect(labels().textContent).toBe('Unavailable label')
+    expect(labelOption('partner').textContent).toContain('Unavailable')
+    expect(find('[data-palette-label-picker]').textContent).not.toMatch(
+      /Partner Co|Supplier|Invoices/,
+    )
+    expect(labelOption('partner').getAttribute('aria-label')).not.toContain('Supplier')
+    expect(labelOption('partner').querySelector('[style*="background"]')).toBeNull()
+    expect(calls).toHaveLength(1)
+    await click(labelOption('partner'))
+    expect(document.querySelector('[data-label-option="partner"]')).toBeNull()
+    expect(last().args).toEqual({ text: 'firm', include_archived: false })
+  })
+
+  it('offers Retry when a selected label cannot be confirmed after rejoining', async () => {
+    await open({ partner: true })
+    addLabel('partner', 'Supplier', PARTNER)
+    const both = structuredClone(snap)
+    await click(labels())
+    await click(labelOption('partner'))
+    await press(labelSearch(), 'Escape')
+    await type('firm')
+    await last().answer([task(5, { org_id: PARTNER })])
+    expect(values()).toEqual(['issue-task-5'])
+    await publishDeparture()
+    expect(labels().textContent).toBe('Unavailable label')
+    expect(values()).toEqual([])
+
+    snap = both
+    failSelectedLabels = true
+    await act(async () => publish({ ...both, delivered_at: '2026-09-15T09:30:00.000Z' }))
+    await settle()
+    await click(labels())
+    const picker = find('[data-palette-label-picker]')
+    expect(picker.textContent).not.toContain('Supplier')
+    expect(labelOption('partner').getAttribute('aria-pressed')).toBe('true')
+    expect(values()).toEqual([])
+    expect(calls).toHaveLength(1)
+    const retry = find('[data-palette-label-picker] [role="alert"] button')
+    expect(retry.textContent).toBe('Retry')
+    failSelectedLabels = false
+    await click(retry)
+    expect(picker.querySelector('[role="alert"]')).toBeNull()
+    expect(labels().textContent).toBe('Supplier')
+    expect(last().args.labels).toEqual([labelRef('partner', PARTNER)])
+    expect(calls).toHaveLength(2)
+    await last().answer([task(5, { org_id: PARTNER })])
+    expect(values()).toEqual(['issue-task-5'])
+  })
+
+  it('invalidates results for a deleted label and keeps it restrictive until removed', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    await click(labels())
+    await click(labelOption('bug'))
+    await publishLabels()
+    await press(labelSearch(), 'Escape')
+    await type('firm')
+    await last().answer([task(5)], 'more')
+    await click(pageButton('next'))
+    const older = last()
+    await click(labels())
+    snap.labels = []
+    await publishLabels()
+    expect(labels().textContent).toBe('Unavailable label')
+    expect(values()).toEqual([])
+    expect(status()).toBe('No selected labels are available.')
+    expect(last()).toBe(older)
+    await older.answer([task(4)])
+    expect(values()).toEqual([])
+    expect(labelOption('bug').getAttribute('aria-label')).toBe('Remove unavailable label Bug')
+    await click(labelOption('bug'))
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+    expect(last().args).toEqual({ text: 'firm', include_archived: false })
+  })
+
+  it('leaves other labels active when a selection disappears before typing', async () => {
+    await open({ partner: true })
+    addLabel('home', 'Bug')
+    addLabel('partner', 'Feedback', PARTNER)
+    await click(labels())
+    await click(labelOption('home'))
+    await click(labelOption('partner'))
+    snap.labels.pop()
+    await publishLabels()
+    expect(labelOption('partner').textContent).toContain('Unavailable')
+    expect(labelOption('home').textContent).toBe('Bug')
+    expect(calls).toHaveLength(0)
+    await press(labelSearch(), 'Escape')
+    await type('firm')
+    expect(last().args.labels).toEqual([labelRef('home')])
+    await last().answer([task(5)])
+    await click(labels())
+    await click(labelOption('partner'))
+    expect(document.querySelector('[data-label-option="partner"]')).toBeNull()
+    expect(labels().textContent).toBe('Bug')
+    expect(calls).toHaveLength(1)
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('can browse past the label list limit and remove picks from either side of it', async () => {
+    await open()
+    for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+    addLabel('rework', 'Rework')
+    const { PICKER_CAPS } = await import('../lib/pickerCaps')
+    const previous = PICKER_CAPS.labels
+    PICKER_CAPS.labels = 25
+    try {
+      await click(labels())
+      await click(labelOption('lot-1'))
+      await click(find('[data-palette-label-next]'))
+      expect(document.querySelector('[data-label-option="lot-2"]')).toBeNull()
+      await click(labelOption('rework'))
+      expect(labels().textContent).toBe('2 labels')
+      await click(labelOption('lot-1'))
+      await click(find('[data-palette-label-first]'))
+      expect(labelOption('lot-1').getAttribute('aria-pressed')).toBe('false')
+      expect(labelOption('rework').getAttribute('aria-pressed')).toBe('true')
+      await click(labelOption('rework'))
+      expect(labels().textContent).toBe('All labels')
+    } finally {
+      PICKER_CAPS.labels = previous
+    }
+  })
+
+  it.each(['refused', 'stuck'] as const)(
+    'recovers from a %s Next at the label list limit',
+    async (fault) => {
+      await open()
+      for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+      addLabel('rework', 'Rework')
+      const { PICKER_CAPS } = await import('../lib/pickerCaps')
+      const previous = PICKER_CAPS.labels
+      PICKER_CAPS.labels = 25
+      try {
+        await click(labels())
+        nextFault = fault
+        await click(find('[data-palette-label-next]'))
+        nextFault = null
+        if (fault === 'refused') {
+          expect(document.querySelectorAll('[data-label-option]')).toHaveLength(25)
+          expect(document.querySelector('[data-palette-label-first]')).toBeNull()
+          await click(find('[data-palette-label-next]'))
+        } else {
+          expect(document.querySelector('[data-palette-label-next]')).toBeNull()
+          const retry = find('[data-labels-batch-note="stuck"] button')
+          retry.focus()
+          await click(retry)
+          expect(document.activeElement).toBe(labelSearch())
+        }
+        expect(document.querySelector('[data-palette-label-picker] [role="alert"]')).toBeNull()
+        expect(document.querySelectorAll('[data-label-option]')).toHaveLength(1)
+        expect(labelOption('rework').textContent).toBe('Rework')
+      } finally {
+        PICKER_CAPS.labels = previous
+      }
+    },
+  )
 
   it('starts Search in on the sub-project it opened for, once the server resolves it', async () => {
     let release = () => {}

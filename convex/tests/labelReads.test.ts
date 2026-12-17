@@ -797,6 +797,7 @@ describe('refusals', () => {
     const calls = (who: Doc<'profiles'>) => [
       settings(t, who, f.org.id),
       picker(t, who, f.org.id),
+      as(t, who).query(api.labels.picker, { org_id: f.org.id, read_only: true }),
       as(t, who).query(api.labels.byIds, { org_id: f.org.id, ids: [] }),
     ]
     for (const call of calls(f.otherAdmin)) {
@@ -1032,6 +1033,16 @@ describe('real limits', () => {
     expect(first.out.rows).toHaveLength(LIST_BATCH)
     expect(none.out).toMatchObject({ can_create: false, rows: [], stopped: false, next: null })
     expect((await picker(t, me, f.org.id, { search: 'nomatch' })).can_create).toBe(false)
+
+    const readOnly = await as(t, me).query(api.labels.picker, { org_id: f.org.id, read_only: true })
+    expect(readOnly.rows).toEqual(first.out.rows)
+    expect(readOnly).not.toHaveProperty('can_create')
+    const live = await measured(t, (ctx) =>
+      pickerLabels(ctx, me, { read_only: true, through: readOnly.next ?? '' }),
+    )
+    console.log('labels.picker read-only first batch over 5 teams of 200 viewer shares', live.read)
+    expect(live.out).toEqual(readOnly)
+    expect(live.read.documents).toBeLessThan(100)
   })
 
   it('finds User through Design after an All staff team shared on 200 sub-projects, live and archived', async () => {

@@ -21,10 +21,10 @@
      tasks, which leave out tasks in archived projects that the server's
      counts hold (convex/model/labelCounts.ts), so a test that compares
      counts keeps its labelled tasks in live projects.
-   - labelPickerStandIn answers any active seat, with `can_create` in a
-     first batch: true for an admin, false for a guest or a viewer, and for
-     a user what `force` says, true by default, so no copy of the server's
-     rights rule (convex/lib/access.ts canWriteOrgLabels) lives here.
+   - labelPickerStandIn answers any active seat. Unless the caller asks for
+     `read_only`, the first batch includes `can_create`. It defaults to true
+     for admins and users and false for guests and viewers. Tests can set
+     it with `force` without copying the server's project access rules.
    - labelsByIdsStandIn answers the organization's labels among up to
      BY_IDS_MAX ids, each once, in the order asked.
 
@@ -47,7 +47,13 @@ import { ConvexError, compareValues } from 'convex/values'
 import { BY_IDS_MAX, LIMITS, LIST_BATCH, overText } from '../../convex/lib/limits'
 import { nameKey } from '../../convex/lib/nameKey'
 import { allWordsMatcher } from '../../convex/lib/search'
-import type { LabelBatch, LabelRow, SettingsLabelRow } from '../../convex/model/labels'
+import type {
+  LabelBatch,
+  LabelListArgs,
+  LabelPickerArgs,
+  LabelRow,
+  SettingsLabelRow,
+} from '../../convex/model/labels'
 import type { Whole } from './guard/liveDouble.setup'
 
 /** What labels.settingsPage answers. */
@@ -56,13 +62,7 @@ export type LabelPageAnswer = LabelBatch<SettingsLabelRow> & { counting: boolean
 /** What labels.picker answers. */
 export type LabelPickerAnswer = LabelBatch<LabelRow> & { can_create?: boolean | null }
 
-/** What labels.settingsPage and labels.picker are asked. */
-export type LabelPageArgs = {
-  org_id: string
-  search?: string
-  after?: string
-  through?: string
-}
+export type LabelPageArgs = LabelListArgs & { org_id: string }
 
 /** What labels.byIds is asked. */
 export type LabelsByIdsArgs = { org_id: string; ids: readonly string[] }
@@ -251,23 +251,17 @@ export function labelSettingsStandIn(
   return { ...batch, counting }
 }
 
-/**
- * What labels.picker answers for `args` while the server holds
- * `workspace`, read by the caller the workspace belongs to: any active
- * seat of the organization, guests and viewers included, with
- * `can_create` in a first batch (no `after`). Throws as the server
- * refuses a login without a seat, a search past LIMITS.search and a cursor
- * this list did not give for the organization and search.
- */
+/** Refuses a login without a seat, a search past LIMITS.search and a cursor
+ * this list did not give for the organization and search. */
 export function labelPickerStandIn(
   workspace: LabelWorkspace,
-  args: LabelPageArgs,
+  args: LabelPickerArgs & { org_id: string },
   options: { force?: ForcedLabelPage } = {},
 ): LabelPickerAnswer {
   const force = options.force ?? {}
   const me = seatIn(workspace, args.org_id)
   const batch = labelListStandIn(workspace, args, { list: 'labels.picker', row: labelRow, force })
-  if (args.after !== undefined) return batch
+  if (args.read_only || args.after !== undefined) return batch
   const can_create =
     force.canCreate !== undefined
       ? force.canCreate
