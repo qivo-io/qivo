@@ -376,6 +376,14 @@ function leavePartner() {
   snap.labels = snap.labels.filter((l) => l.org_id !== PARTNER)
 }
 
+async function publishDeparture() {
+  leavePartner()
+  await act(async () =>
+    publish({ ...structuredClone(snap), delivered_at: '2026-09-15T09:00:00.000Z' }),
+  )
+  await settle()
+}
+
 describe('the Search palette', { timeout: 20_000 }, () => {
   it('reads nothing for no text, blanks, punctuation or a text past 200 characters', async () => {
     await open()
@@ -622,6 +630,92 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     await click(labelOption('bug'))
     expect(labels().textContent).toBe('All labels')
     expect(picker.textContent).not.toContain('Bug')
+    expect(labelOption('bug').getAttribute('aria-pressed')).toBe('false')
+    await click(labelOption('bug'))
+    expect(labels().textContent).toBe('Fix défaut')
+    await click(find('[data-palette-all-labels]'))
+    expect(labelOption('bug').textContent).toBe('Fix défaut')
+    await click(labelOption('bug'))
+    snap.labels = []
+    await publishLabels()
+    await click(labelOption('bug'))
+    expect(picker.textContent).toContain('No matching labels.')
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+  })
+
+  it('drops guest rows and a pending page when a seat leaves All projects', async () => {
+    await open({ partner: true })
+    await toggle()
+    await type('firm')
+    const guest = { ...project(PORTAL, 'Partner portal', null), org_id: PARTNER }
+    await last().answer([guest, task(5)], 'more')
+    expect(values()).toEqual([`project-${PORTAL}`, 'issue-QN-5'])
+    pageButton('next')?.focus()
+    await click(pageButton('next'))
+    const older = last()
+    await publishDeparture()
+    expect(values()).toEqual([])
+    expect(pageButton('next')).toBeNull()
+    expect(document.activeElement).toBe(input())
+    expect(calls).toHaveLength(3)
+    expect(last().args).toEqual({ text: 'firm', include_archived: true })
+    await older.answer([guest])
+    expect(values()).toEqual([])
+    await last().answer([task(5)])
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('discards an old retry and keeps the selected organization when a seat ends', async () => {
+    await open({ partner: true })
+    await choose(`org:${PARTNER}`)
+    await type('firm')
+    await last().fail()
+    find('[data-palette-retry]').focus()
+    await publishDeparture()
+    expect(document.querySelector('[data-palette-retry]')).toBeNull()
+    expect(document.activeElement).toBe(input())
+    expect(calls).toHaveLength(2)
+    expect(last().args).toEqual({
+      text: 'firm',
+      include_archived: false,
+      scope: { org_id: PARTNER },
+    })
+  })
+
+  it('only reruns the current text after a seat changes while typing', async () => {
+    await open({ partner: true })
+    await type('firm')
+    const older = last()
+    await key('firmware')
+    await publishDeparture()
+    await wait(300)
+    expect(calls.map((call) => call.args.text)).toEqual(['firm', 'firmware'])
+    await last().answer([task(5)])
+    await older.answer([task(7, { org_id: PARTNER })])
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('keeps a page for another organization when a guest seat ends', async () => {
+    await open({ partner: true })
+    await choose(FW)
+    await type('firm')
+    await last().answer([task(5)])
+    await publishDeparture()
+    expect(calls).toHaveLength(1)
+    expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('only refreshes for membership changes with searchable text', async () => {
+    await open({ partner: true })
+    const both = structuredClone(snap)
+    await publishDeparture()
+    expect(calls).toHaveLength(0)
+    await type('firm')
+    await last().answer([])
+    await act(async () => publish({ ...both, delivered_at: '2026-09-15T09:30:00.000Z' }))
+    await settle()
+    expect(calls).toHaveLength(2)
+    expect(last().args).toEqual({ text: 'firm', include_archived: false })
   })
 
   it('keeps individual removal controls when a guest organization leaves the workspace', async () => {
@@ -637,11 +731,7 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     await last().answer([task(5)])
     await click(labels())
     labelOption('partner').focus()
-    leavePartner()
-    await act(async () =>
-      publish({ ...structuredClone(snap), delivered_at: '2026-09-15T09:00:00.000Z' }),
-    )
-    await settle()
+    await publishDeparture()
     expect(values()).toEqual([])
     expect(last().args.labels).toEqual([labelRef('home')])
     expect(document.activeElement).toBe(labelSearch())

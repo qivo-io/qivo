@@ -391,6 +391,9 @@ Search shows only tasks that match your text and have at least one
 selected label. Clearing the text hides the results and keeps your
 selection. Choose **All labels** again to clear the filter.
 
+If you join or leave an organization covered by your search, Search
+refreshes the results from the first page.
+
 If someone deletes a selected label or you lose access to its organization,
 the label shows as **Unavailable**. Qivo hides its name if you lose access.
 Search keeps matching any other selected labels. If none are available,

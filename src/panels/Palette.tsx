@@ -17,10 +17,10 @@
    request's answer shows. One list in the server's order, 25 rows a page
    at most, with Previous and Next, and a note when the search could not
    cover everything (lib/searchNote.ts), which it never calls no results.
-   Search results are read once. Only the selected labels are watched
-   while the palette is visible, even with no text. A task result opens
-   by its handle or by a reference the task window reads from the server
-   (openTaskResult). A project result
+   Search restarts at the first page when the organizations it covers
+   change. The selected labels are watched while the palette is visible,
+   even with no text. A task result opens by its handle or by a reference
+   the task window reads from the server (openTaskResult). A project result
    opens at once by the open rule of the lists on the navigation reads
    (components/projectNavRows.tsx useNavOpen), and the palette closes as
    it opens; App shows "Opening <name>…" until the project opens, or why
@@ -46,6 +46,7 @@ import { useNavOpen } from '../components/projectNavRows'
 import { Icon, IssueKey, ProjectName, StatusDot } from '../components/qivo'
 import { limitSentence, overLimit } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
+import { useFocusWhenGone } from '../lib/focusWhenGone'
 import { endsAccess, useLiveViews } from '../lib/liveView'
 import { withStart } from '../lib/pageStarts'
 import { type PickRules, type ProjectPick, searchScopeOf } from '../lib/projectPick'
@@ -65,7 +66,12 @@ import { type SearchLabel, SearchLabelPicker } from './SearchLabelPicker'
 /** How long typing rests before a search goes to the server. */
 const SEARCH_DELAY_MS = 250
 
-type Filters = { includeArchived: boolean; scope: SearchScope | null; labels: SearchLabels }
+type Filters = {
+  includeArchived: boolean
+  scope: SearchScope | null
+  labels: SearchLabels
+  orgs: string[]
+}
 
 function useSearchLabels() {
   const [picked, setPicked] = useState<SearchLabel[]>([])
@@ -108,7 +114,10 @@ function useSearchLabels() {
   return [selected, setPicked] as const
 }
 
-function searchKeyOf(text: string, { includeArchived, scope, labels }: Filters): string | null {
+function searchKeyOf(
+  text: string,
+  { includeArchived, scope, labels, orgs }: Filters,
+): string | null {
   const terms = searchTerms(text)
   if (terms.length === 0) return null
   return JSON.stringify([
@@ -117,6 +126,7 @@ function searchKeyOf(text: string, { includeArchived, scope, labels }: Filters):
     scope?.org_id ?? null,
     scope?.project_id ?? null,
     labels,
+    orgs,
   ])
 }
 
@@ -295,13 +305,20 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   // hidden later answers on the server as any project the person cannot
   // see, so the pick stays until the person changes it
   const scope = searchScopeOf(pick) ?? null
-  const available = labels.filter((label) => !label.unavailable)
+  const members = new Set(P.orgs.map((org) => org.id))
+  const available = labels.filter((label) => !label.unavailable && members.has(label.org_id))
   const unavailable = labels.length > 0 && available.length === 0
   const filters = {
     includeArchived,
     scope,
     labels: available.map(({ org_id, id }) => ({ org_id, id })),
+    orgs: labels.length
+      ? [...new Set(available.map((label) => label.org_id))]
+      : [...members].filter((id) => !scope || scope.org_id === id).sort(),
   }
+  useLayoutEffect(() => {
+    if (shown?.ask.orgs.some((id) => !members.has(id))) setShown(null)
+  }, [P.orgs])
 
   const tooLong = overLimit(LIMITS.search, text)
   // the search the input and the controls describe now, and the one the
@@ -373,6 +390,10 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
      a key that returns to the screen's drops the request on its way. */
   useLayoutEffect(() => {
     if (wanted === WAITING) return
+    if (typed !== wanted && text !== settled) {
+      setSettled(text)
+      return
+    }
     if (wanted === null || wanted === TOO_LONG) {
       seqRef.current++
       setRunning(null)
@@ -478,6 +499,8 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   const paged = !!shown && !tooLong && typed !== null
   const later = paged && shown.starts.length > 1
   const more = paged && shown.nextCursor !== null
+  useFocusWhenGone(later || more, () => inputRef.current)
+  useFocusWhenGone(action !== null, () => inputRef.current)
 
   return (
     <CommandDialog
