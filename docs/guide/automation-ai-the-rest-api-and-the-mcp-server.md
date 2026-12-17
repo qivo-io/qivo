@@ -299,10 +299,10 @@ browser without copying a key or token.
    choose **Create and connect**. **Cancel** declines the request without
    creating an agent.
 
-Qivo then returns you to the assistant. When the page says **Returns to an
-app on this device**, as it does for Claude's desktop app and Cursor, the
-browser opens that app and the page says you can close the tab. If the app
-did not open, start the connection again from the app.
+Qivo then returns you to the assistant. If **Returns to** shows a web
+address, the browser goes there. If it says **Returns to an app on this
+device**, the browser opens that app and the page says you can close the
+tab. If the app did not open, start the connection again from the app.
 
 If you need to sign in, you have up to 10 minutes. Once signed in,
 you have up to 10 minutes to approve the connection. Reloading the
