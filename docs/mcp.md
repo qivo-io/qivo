@@ -1073,7 +1073,12 @@ that carries any other error says to try again from the app. Each says they
 can close the tab. The page does not offer the redirect again, because a
 second use of the authorization code revokes the connection.
 
-Clients with custom-header support can keep using the following manual setup.
+For manual setup as yourself, use a client that accepts custom headers and
+create a token in **Settings → Account → MCP access → Personal access tokens**.
+Copy the token before closing **Token created**. Under **Setup instructions**,
+**Claude Code** is selected by default. Its command and the **Other MCP
+clients (JSON)** configuration both include the token. The
+[Codex command](#connecting-codex) uses an environment variable.
 
 Claude Code:
 
@@ -1082,8 +1087,6 @@ claude mcp add --transport http qivo \
   "https://api.qivo.io/mcp" \
   --header "Authorization: Bearer qvt_…"
 ```
-
-(The settings page offers this command pre-filled with your fresh token.)
 
 Claude Desktop and other clients that take a JSON config with headers:
 
@@ -1121,10 +1124,10 @@ later, run `codex mcp login qivo`, or type `/mcp login qivo` in a
 thread. In a terminal without a browser, `codex mcp login qivo --no-browser`
 prints the address to open and asks for the address the browser lands on.
 
-With a personal token or an agent key instead, keep the secret in an
-environment variable and give Codex its name. Codex then sends it as
-`Authorization: Bearer` from the environment it starts in, and starts no
-OAuth sign-in:
+With a personal token or an agent key, set the `QIVO_TOKEN` environment
+variable to the secret before starting Codex. Codex sends it as
+`Authorization: Bearer` and skips OAuth sign-in. When you create a personal
+token, choose **Codex** under **Setup instructions** to copy this command.
 
 ```sh
 codex mcp add qivo --url https://api.qivo.io/mcp --bearer-token-env-var QIVO_TOKEN

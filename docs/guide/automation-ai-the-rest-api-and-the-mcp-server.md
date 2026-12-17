@@ -363,12 +363,20 @@ registration. Client ID Metadata Documents and device-code flows are not
 supported.
 
 For manual setup as yourself, use **Personal access tokens** on the same
-page. Your client must accept a custom Authorization header. **New token** asks for a name,
-whether to **Allow changes** (on by default) and when the token expires:
-**Never**, or **On** a date that is the last day it works. You cannot change
-access or expiry after you create the token; create another one instead. Copy
-the token when it is created; it cannot be shown again. Qivo also supplies a
-`claude mcp add …` command.
+page. Your client must accept a custom Authorization header. **New token**
+asks for a name, whether to **Allow changes** (on by default) and when the
+token expires. Choose **Never** or select **On** and enter the last day the
+token should work. To change access or expiry later, create another token.
+
+Copy the token before you close **Token created**. Qivo shows it only once.
+Under **Setup instructions**, choose your client and copy the command or
+configuration.
+
+- **Claude Code** is selected by default. Its command includes your token.
+- **Codex** reads your token from the `QIVO_TOKEN` environment variable.
+  Set it to your token before starting Codex.
+- **Other MCP clients (JSON)** gives you a configuration that includes your
+  token. Use it if your client accepts `mcpServers` and custom headers.
 
 The list shows each token's access, expiry and last use, newest first, 25 at
 a time, and **Load more** shows more. Once you have more than 25 tokens, a
