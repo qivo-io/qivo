@@ -34,12 +34,14 @@ Tasks have these fields:
 - **Reviewer**. An optional person or agent who meets the Assignee rules and
   may also be the assignee. While a task is **In Review** with a reviewer,
   that reviewer owns its work for My view, filters, assignee lanes, workload,
-  planning, delay projections and **Team sync**. Task portraits show
+  planning and delay projections. Task portraits show
   the reviewer, who also starts following the task ([Your inbox](./working-together.md#your-inbox)). Otherwise, the
   assignee owns it. Grouping parents have no reviewer of their own; set
   reviewers on their subtasks. You can delegate either role to a
   [personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents).
   You keep the workload and the agent gets the hand-off in its own Inbox.
+  [Team sync](./planning-against-real-capacity.md#team-sync) skips the task
+  while the current owner's role is delegated.
 - **Reporter**. The person or organization agent credited with reporting
   the task. The app sets this to the signed-in user. A task created by a
   personal agent defaults to its owner as reporter. REST and MCP can name another

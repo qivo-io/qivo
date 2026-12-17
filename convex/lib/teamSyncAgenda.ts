@@ -49,8 +49,9 @@ import {
   TEAM_SYNC_TASKS,
 } from './limits'
 import { weeklyHours } from './ownerLoads'
-import { taskOwnerId } from './review'
+import { reviewerOwns, taskOwnerId } from './review'
 import { LINK_ROW_BYTES } from './roadmap'
+import { taskDelegate } from './taskDelegation'
 import { issueKey } from './taskRefs'
 import {
   askHorizon,
@@ -213,14 +214,15 @@ export type AgendaAnswer =
       /** the sub-projects of the scope the reader may edit (Edit, lead or
        * user level), by id */
       editable: string[]
-      /** every open task without subtasks in the scope, whoever owns it */
+      /** open tasks without subtasks in scope whose current owner has not
+       * delegated the work to a personal agent */
       rows: AgendaRow[]
       /** the Backlog tasks Needs an owner lists (lib/teamSync.ts
        * needsAnOwner); the open ones it lists are rows */
       asks: ViewRow[]
-      /** the Done tasks each walker's Done since can show, read from their
-       * reading floor (lib/teamSync.ts readingBounds); the page keeps those
-       * at or after its exact reading point (doneSinceKind) */
+      /** the Done tasks each walker's Done since can show, excluding work
+       * delegated by the assignee, from the walker's reading floor
+       * (lib/teamSync.ts readingBounds) */
       done: ViewRow[]
       /** the shown parents of rows, asks and Done tasks that are none of
        * them */
@@ -389,6 +391,23 @@ async function agendaOf(
 
 // --- the scope's tasks ------------------------------------------------------------------
 
+export function syncDelegations(ctx: QueryCtx, guard: ViewBudget) {
+  const active = new Map<string, boolean>()
+  return async (task: Doc<'issues'>) => {
+    const role = reviewerOwns(task) ? 'reviewer' : 'assignee'
+    const agent = task[`${role}_agent_id`]
+    const owner = task[`${role}_id`]
+    if (agent === undefined || owner === undefined) return false
+    const key = `${owner}:${agent}`
+    const known = active.get(key)
+    if (known !== undefined) return known
+    await guard.take(BY_ID, 2)
+    const delegated = (await taskDelegate(ctx, task, role)) !== null
+    active.set(key, delegated)
+    return delegated
+  }
+}
+
 /** What scopeRead answers. */
 type ScopeRead = ReturnType<typeof scopeRead>
 
@@ -398,20 +417,19 @@ type ScopeRead = ReturnType<typeof scopeRead>
  * the counts bound and the AGENDA.ceiling + 1th task stop the enumeration
  * where they establish the ceiling. A batch's active tasks in the rows'
  * three statuses and Backlog are read (selectionTasks), every one in the
- * reader's working set; the parent of each is a group. Open tasks, and
- * Backlog tasks Needs an owner lists, wait for their group checks
- * (firstSubtaskCheck) until more than a ceiling's worth wait, so parents in
+ * reader's working set; the parent of each is a group. Open tasks the
+ * current owner has not delegated, and Backlog tasks Needs an owner lists,
+ * wait for their group checks (firstSubtaskCheck) until more than a
+ * ceiling's worth wait, so parents in
  * the scope are known as groups without a range, as lib/viewFilters.ts
  * filterRead waits. Each without subtasks is a row or an ask and counts
  * toward AGENDA.ceiling.
  *
  * With `bound`, for a team and All projects, each batch's count rows are
- * read first (model/overviewCounts.ts, the organization's readiness once):
- * every counted To do, In progress and In review leaf of a sub-project is a
- * row, so their sum past the ceiling establishes it with none of the
- * batch's tasks read. Counts that are not whole turn the bound off, and the
- * read decides. A project scope reads no count row, as inside the design
- * size a project's open tasks never pass the ceiling.
+ * read first (model/overviewCounts.ts). The counts include delegated work,
+ * so a sum past the ceiling establishes it only in an organization without
+ * personal agents. Otherwise, or while the counts are incomplete, the task
+ * read decides. A project scope reads no count row.
  */
 function scopeRead(
   ctx: QueryCtx,
@@ -421,6 +439,7 @@ function scopeRead(
   bound: boolean,
 ) {
   const known = noSubtasks()
+  const delegated = syncDelegations(ctx, guard)
   // the tasks read, all in the reader's working set
   const tasks = new Map<string, Doc<'issues'>>()
   const subProjects: Doc<'projects'>[] = []
@@ -486,11 +505,20 @@ function scopeRead(
       }
       open += c.leaves.todo + c.leaves.progress + c.leaves.review
     }
-    if (open > AGENDA.ceiling) throw new OverCeiling()
+    if (open <= AGENDA.ceiling) return
+    await guard.take(BY_ID)
+    const agent = await ctx.db
+      .query('profiles')
+      .withIndex('by_org_public_name', (q) => q.eq('org_id', orgId).gte('personal_owner_id', ''))
+      .first()
+    if (agent === null) throw new OverCeiling()
+    guard.charge(agent, BY_ID.bytes)
+    counting = false
   }
 
   return {
     known,
+    delegated,
     tasks,
     subProjects,
     rows,
@@ -512,7 +540,7 @@ function scopeRead(
           // the reader is shown it
           known.shown.set(t.id, true)
           if (t.parent_id !== undefined) known.parents.add(t.parent_id)
-          if (t.status !== 'backlog' || asked(t)) pending.push(t)
+          if (t.status === 'backlog' ? asked(t) : !(await delegated(t))) pending.push(t)
         }
         if (pending.length > AGENDA.ceiling) await decide()
       }
@@ -667,13 +695,14 @@ const doneFacts = (t: Doc<'issues'>): DoneFacts => ({
  * The Done tasks of the scope's sub-projects that some walker's Done since
  * can show on the client's day, read from each walker's reading floor
  * (lib/teamSync.ts readingBounds, with the organization's week start), one
- * range a sub-project from the earliest floor, a task kept where its
- * assignee is a walker and it reached Done at or after that walker's floor,
+ * range a sub-project from the earliest floor, excluding tasks delegated
+ * by the assignee. A task is kept where its assignee is a walker and
+ * it reached Done at or after that walker's floor,
  * or its reviewer is another walker, with a review hand-off, and it reached
  * Done at or after the reviewer's floor (doneSinceKind), before its group
  * check, and kept where it has no subtasks. A task on two pages is one.
  *
- * The answer holds every task some floor reaches, so the page can apply
+ * The answer holds every eligible task some floor reaches, so the page can apply
  * its exact reading point. A task is certain only from its walker's latest
  * reading point (`top`). Rows, asks and certain Done tasks past
  * AGENDA.ceiling throw OverCeiling; otherwise those with the other Done
@@ -740,7 +769,7 @@ async function doneOf(
       read.tasks.set(t.id, t)
       read.known.shown.set(t.id, true)
       if (t.parent_id !== undefined) read.known.parents.add(t.parent_id)
-      if (shows(t, 'floor')) (shows(t, 'top') ? sure : loaded).push(t)
+      if (shows(t, 'floor') && !(await read.delegated(t))) (shows(t, 'top') ? sure : loaded).push(t)
     }
     if (fixed + certain + sure.length > AGENDA.ceiling) await decide(sure.splice(0))
   }

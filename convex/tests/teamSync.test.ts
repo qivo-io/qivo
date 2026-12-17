@@ -421,6 +421,38 @@ describe('teamSync.lastComments', () => {
     expect(await ids(f.user.id)).toEqual([unreviewed.id, planned.id, self.id].sort())
   })
 
+  it('leaves work delegated by the current owner out of the latest comments and their limit', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const agent = await plantSeat(t, {
+      org_id: f.org.id,
+      kind: 'agent',
+      personal_owner_id: f.user.id,
+      plannable_hours: undefined,
+    })
+    const base = { org_id: f.org.id, project_id: f.sub.id }
+    const assigned = { ...base, assignee_id: f.user.id, assignee_agent_id: agent.id }
+    await plantIssue(t, assigned)
+    await plantIssue(t, {
+      ...base,
+      status: 'review',
+      assignee_id: f.admin.id,
+      reviewer_id: f.user.id,
+      reviewer_agent_id: agent.id,
+    })
+    const handedOff = await plantIssue(t, {
+      ...assigned,
+      status: 'review',
+      reviewer_id: f.admin.id,
+    })
+    await comment(t, handedOff, f.admin.id, NOW)
+    LAST_COMMENTS.tasks = 1
+    expect(await lastComments(t, f.viewer, f.org.id, [f.user.id, f.admin.id])).toEqual({
+      rows: [{ issue_id: handedOff.id, at: NOW }],
+      complete: true,
+    })
+  })
+
   it('answers at most LAST_COMMENTS.tasks tasks and says the answer is cut short', async () => {
     LAST_COMMENTS.tasks = 2
     const t = newT()

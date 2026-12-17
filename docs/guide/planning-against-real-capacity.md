@@ -221,6 +221,18 @@ When you can see no project of your organization, the page says so and who can
 give you access. If you also belong to another organization, it names the
 organization the page covers.
 
+While a task is **In Review** with a named **Reviewer**, the reviewer owns
+it. Otherwise the **Assignee** owns it, including for **Done since**.
+Team sync skips the task if its current owner has delegated that role to
+an active [personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents).
+If you choose a personal agent to review your work, the task leaves the
+meeting when review starts. If you review a task assigned to a personal
+agent, it appears on your page during review.
+
+Tasks skipped this way don't count toward the team summary's task totals
+or the meeting limit. Their hours still count toward the owner's workload
+and plan.
+
 **Limits.** A meeting holds at most 1,000 tasks, counting each once among
 its open tasks, the Backlog tasks Needs an owner lists and the tasks people
 finished since their last sync ([Limits](./limits.md)). Past it the page says
@@ -236,11 +248,10 @@ pages and in the team summary, are off until the meeting fits again, an
 owner list, status menu or reviewer picker that was open closes, and **@**
 mentions still send.
 
-The people list starts with the team summary, then people by name, then organization agents.
-It includes owners of To Do, In Progress or In Review tasks without subtasks.
-The owner is the assignee, or the reviewer for In Review tasks with one.
-Inactive people remain listed while they own open work. Backlog tasks are
-excluded from people's pages.
+The people list starts with the team summary, then people by name, then
+organization agents. Only owners of To Do, In Progress or In Review tasks
+without subtasks in the meeting appear here, including inactive people.
+Backlog tasks are excluded from people's pages.
 
 On wide screens, the bar above the meeting shows the scope, today's date
 and up to five portraits. Choose the **+** count beside the portraits to
@@ -355,7 +366,8 @@ Use the row controls to change tasks without opening them:
   changing steps or leaving the page then asks first
   ([App updates](./qivo-in-one-minute.md#app-updates)).
 - **Status** includes all five statuses and **Pause / Resume**. Done moves
-  the task to Done since; Backlog removes it from the review. Entering In
+  the task to Done since unless the assignee has delegated it to an active
+  personal agent. Backlog removes it from the review. Entering In
   Review applies review time ([Review time](./will-it-be-ready-in-time-the-delay-status.md#review-time)) and transfers ownership to a named reviewer.
   If none is assigned, the reviewer picker opens; you can dismiss it without
   choosing. Leaving In Review returns ownership to the assignee.
