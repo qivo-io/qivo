@@ -105,6 +105,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   document.body.innerHTML = ''
+  Reflect.deleteProperty(document, 'visibilityState')
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.resetAllMocks()
@@ -453,6 +454,47 @@ it('keeps focus on the same agent when its focused picture becomes read-only', a
   await act(async () => button('Atlas').focus())
   await update(false)
   expect(document.activeElement).toBe(button('Atlas'))
+})
+
+it('waits for a fresh billing check on return and retries it inside the personal picture picker', async () => {
+  agents = [agent('Atlas')]
+  await openSettings()
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Change Atlas’s picture"]')?.click(),
+  )
+  const choice = dialog()!.querySelector<HTMLButtonElement>('[aria-label="Choose Orbit"]')!
+  await act(async () => {
+    choice.focus()
+    choice.click()
+  })
+  expect(button('Save').disabled).toBe(false)
+  const subscribe = network.onUpdate.getMockImplementation()
+  network.onUpdate.mockImplementation((ref, ...args) =>
+    getFunctionName(ref) === 'billing:status' ? () => {} : subscribe?.(ref, ...args),
+  )
+  for (const value of ['hidden', 'visible']) {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+  }
+  const status = () =>
+    network.onUpdate.mock.calls.filter(([ref]) => getFunctionName(ref) === 'billing:status').at(-1)!
+  expect(button('Save').disabled).toBe(true)
+  expect(document.activeElement).toBe(choice)
+  await act(async () => status()[3](new Error('Offline')))
+  expect(dialog()?.textContent).not.toContain('paused')
+  expect(document.activeElement).toBe(choice)
+  await act(async () => button('Retry').focus())
+  await press('Retry')
+  expect(button('Save').disabled).toBe(true)
+  expect(dialog()?.contains(document.activeElement)).toBe(true)
+  await act(async () => status()[2]({ writable: true }))
+  expect(choice.getAttribute('aria-pressed')).toBe('true')
+  await press('Save')
+  const calls = network.mutation.mock.calls.map(([ref, args]) => [getFunctionName(ref), args])
+  expect(calls).toContainEqual([
+    'files:setAgentPicture',
+    { org_id: org, agent_id: 'atlas', expected_version: 'saved-atlas', picture: 3 },
+  ])
 })
 
 it('keeps new keys disabled if the organization’s write status fails to load, then retries', async () => {

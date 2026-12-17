@@ -1642,13 +1642,20 @@ describe('the picture editor', () => {
   const trigger = '[aria-label="Change Atlas’s picture"]'
   const picture = () => find(`${trigger} img`).getAttribute('src')
   const preview = () => find('[role="dialog"] img', document).getAttribute('src')
-  const press = async (label: string) => {
+  const pictureButton = (label: string) => {
     const buttons = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
     const button = [...buttons].find(
       (b) => (b.getAttribute('aria-label') ?? b.textContent) === label,
     )
     if (!button) throw new Error(`Missing ${label}`)
-    await click(button)
+    return button
+  }
+  const press = (label: string) => click(pictureButton(label))
+  const failBilling = async () => {
+    const billing = network.onUpdate.mock.calls.find(
+      ([ref]) => getFunctionName(ref) === 'billing:status',
+    )
+    await act(async () => billing![3](new Error('Offline')))
   }
 
   it('keeps an unsaved robot when the desktop row becomes a phone link and returns focus to the link', async () => {
@@ -1661,6 +1668,114 @@ describe('the picture editor', () => {
     expect(preview()).toBe('/agent-portraits/20.webp')
     await press('Cancel')
     expect(document.activeElement).toBe(link)
+  })
+
+  it('previews a file returned by the phone chooser while refreshing and waits to save it', async () => {
+    await load()
+    narrowScreen(true)
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 96, height: 96 }))
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return { drawImage: vi.fn() }
+        }
+        async convertToBlob() {
+          return new Blob(['fresh pixels'], { type: 'image/webp' })
+        }
+      },
+    )
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = () => 'blob:atlas'
+        static override revokeObjectURL = vi.fn()
+      },
+    )
+    await render(() => <Screen initial="user:atlas" />)
+    await click(find(trigger))
+    await press('Upload image')
+    const upload = pictureButton('Upload image')
+    const input = find<HTMLInputElement>('[role="dialog"] input[type="file"]', document)
+    server.hold(true)
+    for (const value of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    }
+    expect(find('[data-settings-user-detail]').dataset.personState).toBe('refreshing')
+    Object.defineProperty(input, 'files', {
+      value: [new File(['photo'], 'atlas.jpg', { type: 'image/jpeg' })],
+    })
+    await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+    expect(preview()).toBe('blob:atlas')
+    expect(input.disabled).toBe(false)
+    expect(document.activeElement).toBe(upload)
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull()
+    await act(async () => find('[role="dialog"] img', document).dispatchEvent(new Event('load')))
+    await press('Save')
+    expect(sentNames()).not.toContain('files:avatarUploadUrl')
+    server.hold(false)
+    await act(async () => server.rerun())
+    expect(preview()).toBe('blob:atlas')
+    expect(pictureButton('Save').disabled).toBe(false)
+    await press('Save')
+    const uploadRequest = pending.at(-1)!
+    expect(uploadRequest).toMatchObject({
+      name: 'files:avatarUploadUrl',
+      args: { agent_org_id: me.org_id, profile_id: 'atlas' },
+    })
+    await act(async () => uploadRequest.reject(new Error('Offline')))
+    expect(preview()).toBe('blob:atlas')
+  })
+
+  it('retries failed person and billing reads in the phone picker without losing the choice or focus', async () => {
+    await load()
+    narrowScreen(true)
+    await render(() => <Screen initial="user:atlas" />)
+    await click(find(trigger))
+    await press('Choose Baron')
+    const chosen = pictureButton('Choose Baron')
+    force = { fail: ['get'] }
+    await act(async () => server.rerun())
+    const modal = find('[role="dialog"]', document)
+    expect(find('[role="alert"]', modal).textContent).toContain('Retry')
+    expect(modal.textContent).not.toContain('paused')
+    expect(document.activeElement).toBe(chosen)
+    await failBilling()
+    await press('Save')
+    expect(sentNames()).not.toContain('files:setAgentPicture')
+    force = {}
+    server.hold(true)
+    await press('Retry')
+    expect(modal.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement?.matches(':disabled')).toBe(false)
+    expect(modal.querySelector('[role="alert"]')).toBeNull()
+    await press('Save')
+    expect(sentNames()).not.toContain('files:setAgentPicture')
+    server.hold(false)
+    await act(async () => server.rerun())
+    expect(preview()).toBe('/agent-portraits/20.webp')
+    await press('Save')
+    expect(pending.at(-1)).toMatchObject({
+      name: 'files:setAgentPicture',
+      args: { agent_id: 'atlas', picture: 20 },
+    })
+    await act(async () => pending.at(-1)?.resolve(null))
+  })
+
+  it('keeps focus in the picker when an access failure disables the focused Save button', async () => {
+    await load()
+    await show()
+    await click(find(trigger))
+    await press('Choose Baron')
+    await act(async () => pictureButton('Save').focus())
+    await failBilling()
+    expect(pictureButton('Save').disabled).toBe(true)
+    expect(find('[role="dialog"]', document).contains(document.activeElement)).toBe(true)
+    expect(document.activeElement?.matches(':disabled')).toBe(false)
+    await press('Retry')
+    expect(pictureButton('Save').disabled).toBe(false)
+    expect(preview()).toBe('/agent-portraits/20.webp')
   })
 
   it('keeps the opening version during a concurrent picture change and restores the sample on reset', async () => {

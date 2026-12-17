@@ -16,7 +16,7 @@ import { ConnectedApps } from '../ConnectedApps'
 import { MField, ModalShell } from '../Modals'
 import { AgentPicture } from './AgentPicture'
 import { RevokeWindow } from './RevokeWindow'
-import { useAgentAccess } from './useAgentAccess'
+import { type AgentAccess, useAgentAccess } from './useAgentAccess'
 import { useMcpDialog } from './useMcpDialog'
 
 type List = Awaited<ReturnType<typeof P.personalAgents>>
@@ -28,7 +28,7 @@ type Action =
 
 export function PersonalAgents() {
   const [list, setList] = useState<List | null>()
-  const { access, retry } = useAgentAccess(P.homeOrg)
+  const access = useAgentAccess(P.homeOrg)
   const [action, setAction] = useState<Action>()
   useMcpDialog(!!action)
   const agentIds = list?.eligible ? list.agents.map((agent) => agent.id) : []
@@ -52,8 +52,8 @@ export function PersonalAgents() {
     group.current?.querySelector<HTMLButtonElement>('[data-agent-toggle]') ??
     group.current?.querySelector<HTMLButtonElement>('button:enabled') ??
     group.current
-  useFocusWhenGone(list === null || access === 'failed', fallback)
-  const readOnly = access !== 'writable'
+  useFocusWhenGone(list === null || access.state === 'failed', fallback)
+  const readOnly = access.state !== 'writable'
   const full = list && list.agents.length >= LIMITS.personalAgents.max
   const suffixes = nameSuffixes(list?.agents ?? [])
 
@@ -83,13 +83,13 @@ export function PersonalAgents() {
                 {!readOnly && ' Select a picture to change it.'}
               </p>
             )}
-            {access === 'readOnly' && (
+            {access.state === 'readOnly' && (
               <p>This organization is read-only. You can still revoke keys and retire agents.</p>
             )}
-            {access === 'failed' && (
+            {access.state === 'failed' && (
               <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
                 Couldn't check whether you can make changes.
-                <Button type="button" size="sm" onClick={retry}>
+                <Button type="button" size="sm" onClick={access.retry}>
                   Retry
                 </Button>
               </div>
@@ -98,7 +98,7 @@ export function PersonalAgents() {
               <AgentRow
                 key={agent.id}
                 agent={{ ...agent, label: agent.name + (suffixes.get(agent.id) ?? '') }}
-                readOnly={readOnly}
+                access={access}
                 open={setAction}
                 reload={reload}
                 fallback={fallback}
@@ -121,7 +121,7 @@ export function PersonalAgents() {
       {action && (
         <AgentDialog
           action={action}
-          readOnly={readOnly}
+          access={access}
           reload={reload}
           onClose={() => setAction(undefined)}
           fallback={fallback}
@@ -139,19 +139,20 @@ export function PersonalAgents() {
 
 function AgentRow({
   agent,
-  readOnly,
+  access,
   open,
   reload,
   fallback,
 }: {
   agent: Agent
-  readOnly: boolean
+  access: AgentAccess
   open: (action: Action) => void
   reload: () => Promise<void>
   fallback: () => HTMLElement | null
 }) {
   const [expanded, setExpanded] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
+  const readOnly = access.state !== 'writable'
   const full = agent.keys.length >= LIMITS.personalAgentKeys.max
   return (
     <fieldset
@@ -162,7 +163,7 @@ function AgentRow({
       <div className="flex items-center gap-1">
         <AgentPicture
           agent={{ ...agent, ...P.agentPicture(agent.id) }}
-          readOnly={readOnly}
+          access={access}
           reload={reload}
           fallback={() => toggle.current ?? fallback()}
         />
@@ -260,18 +261,19 @@ const dialogs = {
 
 function AgentDialog({
   action,
-  readOnly,
+  access,
   reload,
   onClose,
   fallback,
 }: {
   action: Action
-  readOnly: boolean
+  access: AgentAccess
   reload: () => Promise<void>
   onClose: () => void
   fallback: () => HTMLElement | null
 }) {
   const { kind } = action
+  const readOnly = access.state !== 'writable'
   const original = kind === 'rename' ? action.agent.name : ''
   const [draft, setDraft] = useState(original)
   const [secret, setSecret] = useState('')
@@ -403,7 +405,7 @@ function AgentDialog({
                 className="h-control w-full bg-surface-1 font-sans text-base"
               />
             </MField>
-            {readOnly && <p>Editing is paused in this organization.</p>}
+            {access.state === 'readOnly' && <p>Editing is paused in this organization.</p>}
           </>
         )}
         {error && (

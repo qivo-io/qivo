@@ -61,7 +61,12 @@ async function show(readOnly = false, picture = agent, fallback?: () => HTMLElem
   await act(async () => {
     root.render(
       <TooltipProvider>
-        <AgentPicture agent={picture} readOnly={readOnly} reload={reload} fallback={fallback} />
+        <AgentPicture
+          agent={picture}
+          access={{ state: readOnly ? 'readOnly' : 'writable' }}
+          reload={reload}
+          fallback={fallback}
+        />
       </TooltipProvider>,
     )
   })

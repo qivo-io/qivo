@@ -81,7 +81,7 @@ import {
   UserRoleSelect,
   WAITING,
 } from './UserControls'
-import { useAgentAccess } from './useAgentAccess'
+import { type AgentAccess, useAgentAccess } from './useAgentAccess'
 import type { PersonSettingsRead } from './usePersonSettings'
 
 /* How long typing pauses before the Add row says why an address is refused. */
@@ -122,6 +122,20 @@ const shownOf = (answer: SettingsPersonRow): ShownPerson => ({
 const rowShown = (id: string, answer: SettingsPersonRow | null): ShownPerson | null => {
   const vm = held(id)
   return vm ? { id, ...personShownOf(vm) } : answer ? shownOf(answer) : null
+}
+
+function pictureAccess(billing: AgentAccess, person: PersonSettingsRead | null): AgentAccess {
+  if (!person || person.state === 'ok' || billing.state === 'readOnly') return billing
+  if (person.state === 'failed') {
+    return {
+      state: 'failed',
+      retry: () => {
+        person.retry()
+        if (billing.state === 'failed') billing.retry()
+      },
+    }
+  }
+  return billing.state === 'failed' ? billing : { state: 'loading' }
 }
 
 /** A row's face, P.person's, with the picture editor for an admin. In a
@@ -1058,8 +1072,8 @@ export function OrgUsersPage({
       if (pendingOf(id) && labelled(id)) pendingIds.push(id)
   const inviteRows = useInviteDeliveries(org, pendingIds)
 
-  const { access, retry } = useAgentAccess(admin && (shownAgents.size || picture) ? org : null)
-  const pictureReadOnly = access !== 'writable' || (personPage && person?.state !== 'ok')
+  const billing = useAgentAccess(admin && (shownAgents.size || picture) ? org : null)
+  const access = pictureAccess(billing, personPage ? person : null)
   const pictureFocus = (id: string) =>
     focusAround(
       'data-user-row',
@@ -1070,32 +1084,28 @@ export function OrgUsersPage({
           : row.querySelector<HTMLElement>('[data-avatar-pick], input:enabled, button:enabled'),
       () => searchBox.current ?? document.querySelector<HTMLElement>('[data-person-retry]'),
     )()
-  useFocusWhenGone(access === 'failed', () => pictureFocus(pagePerson?.id ?? ''))
-  const pictureEditor = (
-    <>
-      {picture && (
-        <AgentPictureDialog
-          {...picture}
-          readOnly={pictureReadOnly || !P.agentPicture(picture.agent.id)}
-          onClose={() => setPicture(undefined)}
-        />
-      )}
-      {access === 'failed' && (
-        <p role="alert" className="flex items-center gap-2 text-sm text-danger">
-          Couldn’t check whether you can change agent pictures.
-          <Button type="button" size="sm" onClick={retry}>
-            Retry
-          </Button>
-        </p>
-      )}
-    </>
+  useFocusWhenGone(billing.state === 'failed', () => pictureFocus(pagePerson?.id ?? ''))
+  const pictureEditor = picture && (
+    <AgentPictureDialog
+      {...picture}
+      access={admin && P.agentPicture(picture.agent.id) ? access : { state: 'unavailable' }}
+      onClose={() => setPicture(undefined)}
+    />
+  )
+  const pictureNotice = billing.state === 'failed' && (
+    <p role="alert" className="flex items-center gap-2 text-sm text-danger">
+      Couldn’t check whether you can change agent pictures.
+      <Button type="button" size="sm" onClick={billing.retry}>
+        Retry
+      </Button>
+    </p>
   )
 
   const ctx: RowContext = {
     pictures: {
       open: picture?.agent.id,
       edit: setPicture,
-      readOnly: pictureReadOnly,
+      readOnly: access.state !== 'writable',
       focus: pictureFocus,
     },
     admins,
@@ -1279,6 +1289,7 @@ export function OrgUsersPage({
         <div data-settings-user-detail={id ?? ''} data-person-state={person.state}>
           <BackLink to="Users" onClick={() => onBackPage('org-users')} />
           <PageTitle>{name ?? 'User'}</PageTitle>
+          {pictureNotice}
           {answer === null && person.state !== 'failed' && (
             <p className="text-sm text-text-2" role="status" data-person-loading>
               Loading this person…
@@ -1403,6 +1414,7 @@ export function OrgUsersPage({
       {pictureEditor}
       <div>
         <PageTitle>Users</PageTitle>
+        {pictureNotice}
 
         {freshAgent && (
           <div

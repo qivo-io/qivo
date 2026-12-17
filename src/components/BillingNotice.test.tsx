@@ -14,15 +14,15 @@ const network = vi.hoisted(() => ({
   // the open status subscription's way to answer
   answer: null as ((status: object) => void) | null,
 }))
-vi.mock('@/lib/convex', () => ({
-  convex: {
-    onUpdate: (_ref: unknown, _args: unknown, onResult: (status: object) => void) => {
+vi.mock('@/lib/convex', async () => ({
+  live: (await import('../store/guard/liveDouble.setup')).liveOver({
+    onUpdate: (_ref, _args, onResult) => {
       network.answer = onResult
       return () => {
         network.answer = null
       }
     },
-  },
+  }),
 }))
 vi.mock('@/lib/demoMode', () => ({ DEMO_MODE: false }))
 

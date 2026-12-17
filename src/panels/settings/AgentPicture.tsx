@@ -1,4 +1,12 @@
-import { type ChangeEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  type ChangeEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Icon } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,6 +17,7 @@ import { portraitNames } from '@/lib/portraitNames'
 import { cn } from '@/lib/utils'
 import { P, type AgentPicture as SavedAgentPicture } from '@/store/planner'
 import { ModalShell } from '../Modals'
+import type { AgentAccess } from './useAgentAccess'
 import { useMcpDialog } from './useMcpDialog'
 
 type Props = {
@@ -16,12 +25,15 @@ type Props = {
     label: string
     initials: string
   }
-  readOnly: boolean
-  reload?: () => Promise<void>
   fallback?: () => HTMLElement | null
 }
 
 export type PictureEdit = { agent: Props['agent']; focusAfterClose: () => HTMLElement | null }
+
+type EditorProps = {
+  access: AgentAccess | { state: 'unavailable' }
+  reload?: () => Promise<void>
+}
 
 function SavedPicture({ agent, alt }: { agent: Props['agent']; alt: string }) {
   const src = P.agentPictureUrl(agent)
@@ -49,14 +61,14 @@ function Picture({ src, initials, alt }: { src: string | null; initials: string;
   )
 }
 
-export function AgentPicture({ agent, readOnly, reload, fallback }: Props) {
+export function AgentPicture({ agent, access, reload, fallback }: Props & EditorProps) {
   const [editing, setEditing] = useState<PictureEdit>()
   useMcpDialog(!!editing)
   return (
     <>
       <AgentPictureButton
         agent={agent}
-        readOnly={readOnly}
+        readOnly={access.state !== 'writable'}
         fallback={fallback}
         open={!!editing}
         onOpen={setEditing}
@@ -64,7 +76,7 @@ export function AgentPicture({ agent, readOnly, reload, fallback }: Props) {
       {editing && (
         <AgentPictureDialog
           {...editing}
-          readOnly={readOnly}
+          access={access}
           reload={reload}
           onClose={() => setEditing(undefined)}
         />
@@ -80,7 +92,12 @@ export function AgentPictureButton({
   open,
   onOpen,
   children,
-}: Props & { open: boolean; onOpen: (edit: PictureEdit) => void; children?: ReactNode }) {
+}: Props & {
+  readOnly: boolean
+  open: boolean
+  onOpen: (edit: PictureEdit) => void
+  children?: ReactNode
+}) {
   const trigger = useRef<HTMLButtonElement>(null)
   const heldFocus = useRef(false)
   const setTrigger = useCallback((button: HTMLButtonElement | null) => {
@@ -126,12 +143,14 @@ type Upload = { prepared: File; url: string }
 
 export function AgentPictureDialog({
   agent,
-  readOnly,
+  access,
   reload,
   onClose,
   focusAfterClose,
-}: PictureEdit & { readOnly: boolean; reload?: () => Promise<void>; onClose: () => void }) {
+}: PictureEdit & EditorProps & { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
+  const uploadButton = useRef<HTMLButtonElement>(null)
+  const retryButton = useRef<HTMLButtonElement>(null)
   const notice = useRef<HTMLParagraphElement>(null)
   const original = agent.avatar ? undefined : (agent.portrait ?? null)
   const [choice, setChoice] = useState<number | null | File | undefined>(original)
@@ -145,10 +164,22 @@ export function AgentPictureDialog({
   const preview =
     upload?.url ?? (selected ? portraitUrl(selected) : choice === null ? agent.sampleUrl : null)
   const previewLabel = upload ? 'Upload preview' : 'Default picture'
-  const disabled = readOnly || busy
-  const canSave = !disabled && choice !== original && (!file || (!!upload && loaded))
-  const problem = readOnly ? 'Editing is paused in this organization.' : error
+  const disabled = busy || access.state === 'readOnly' || access.state === 'unavailable'
+  const canSave =
+    !busy && access.state === 'writable' && choice !== original && (!file || (!!upload && loaded))
+  const problem =
+    access.state === 'readOnly'
+      ? 'Editing is paused in this organization.'
+      : access.state === 'unavailable'
+        ? 'You can no longer change this picture.'
+        : error
 
+  useLayoutEffect(() => {
+    if (disabled) return
+    const active = document.activeElement
+    if (!active || active === document.body || active.matches(':disabled'))
+      (retryButton.current ?? uploadButton.current)?.focus()
+  }, [access.state, disabled])
   useEffect(() => {
     if (!file) return
     let cancelled = false
@@ -224,10 +255,12 @@ export function AgentPictureDialog({
       canSubmit={canSave}
       submitLabel="Save"
       footerLeft={
-        busy && (
+        busy ? (
           <p ref={notice} tabIndex={-1} className="text-sm text-text-2">
             Saving…
           </p>
+        ) : (
+          access.state === 'loading' && <p className="text-sm text-text-2">Checking access…</p>
         )
       }
     >
@@ -264,6 +297,7 @@ export function AgentPictureDialog({
                 onChange={pickFile}
               />
               <Button
+                ref={uploadButton}
                 type="button"
                 data-autofocus
                 disabled={disabled}
@@ -285,6 +319,14 @@ export function AgentPictureDialog({
           </div>
         </div>
         {file && !upload && !problem && <p role="status">Preparing picture…</p>}
+        {!busy && access.state === 'failed' && (
+          <p role="alert" className="flex items-center gap-2 text-danger">
+            Couldn’t check whether you can change this picture.
+            <Button ref={retryButton} type="button" size="sm" onClick={access.retry}>
+              Retry
+            </Button>
+          </p>
+        )}
         {!busy && problem && (
           <p
             ref={notice}
