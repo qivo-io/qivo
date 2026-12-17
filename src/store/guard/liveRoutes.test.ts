@@ -18,7 +18,6 @@ import { type AstNode, textOf, walk } from './sourceScan.setup'
 /** The queries convex.onUpdate may hold, each with its reader. */
 const ON_UPDATE = new Map([
   ['appearance:dailyImage', "the week's image, the appearance provider's"],
-  ['billing:status', 'the read-only banner over every main page'],
   ['demo:current', "the demo's lifecycle"],
   ['teamSync:lastComments', "Team sync's last comments, the store's"],
   ['panoramaImages:library', 'the admin console'],
@@ -112,13 +111,13 @@ describe('one path per query', () => {
       'planted.tsx:2 holds billing:details through convex.onUpdate',
     ])
     const listed = `
-      convex.onUpdate(api.billing.status, { org_id }, take)
-      watchLive(api.billing.status, { org_id }, take)
-      parts.watchSide('summary', api.billing.status, {})
-      void convex.query(api.billing.status, { org_id })`
+      convex.onUpdate(api.demo.current, {}, take)
+      watchLive(api.demo.current, {}, take)
+      parts.watchSide('summary', api.demo.current, {})
+      void convex.query(api.demo.current, {})`
     expect(routeProblems('listed.tsx', listed)).toEqual([
-      'listed.tsx:3 reads billing:status, which convex.onUpdate holds, another way',
-      'listed.tsx:4 reads billing:status, which convex.onUpdate holds, another way',
+      'listed.tsx:3 reads demo:current, which convex.onUpdate holds, another way',
+      'listed.tsx:4 reads demo:current, which convex.onUpdate holds, another way',
     ])
   })
 

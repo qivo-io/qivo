@@ -2520,7 +2520,7 @@ describe('board-scale-seed --images and --pictures', () => {
     )
   })
 
-  it('makes the task, uploads its images inline and saves the description, then gives every person and agent without a picture one', async () => {
+  it('saves the task with inline images, then adds pictures only to eligible people and untouched organization agents', async () => {
     const posted = []
     vi.stubGlobal('fetch', async (url, init) => {
       posted.push({ url, type: init.headers['Content-Type'], size: init.body.length })
@@ -2528,9 +2528,14 @@ describe('board-scale-seed --images and --pictures', () => {
         status: 200,
       })
     })
+    const agent = { org_id: 'org', kind: 'agent', active: true }
     fake.people = [
       { id: 'aisha', org_id: 'org', kind: 'person', active: true, name: 'Aisha', email: 'a@x' },
-      { id: 'atlas', org_id: 'org', kind: 'agent', active: true, name: 'Atlas' },
+      { ...agent, id: 'atlas', name: 'Atlas' },
+      { ...agent, id: 'robot', name: 'Reviewer', agent_portrait: 3 },
+      { ...agent, id: 'reset', name: 'Planner', agent_picture_version: 'after-reset' },
+      { ...agent, id: 'sample', name: 'Guide', sample_avatar: 'atlas' },
+      { ...agent, id: 'personal', name: 'Assistant', personal_owner_id: 'aisha' },
       {
         id: 'leo',
         org_id: 'org',
@@ -2571,8 +2576,6 @@ describe('board-scale-seed --images and --pictures', () => {
       id: imageSeedId('task'),
       patch: { description: imagesDescription(3) },
     })
-    // Nora, Aisha and Atlas, each as Nora; Leo has one and the rest are
-    // inactive or elsewhere
     const pictured = fake.calls.filter(([name]) => name === 'files:setAvatar')
     expect(pictured.map(([, f]) => f.profile_id)).toEqual(['nora', 'aisha', 'atlas'])
     expect(pictured.every(([, , login]) => login === 'nora-login')).toBe(true)

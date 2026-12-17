@@ -12,20 +12,25 @@ beforeEach(() => {
 
 type Picture = Id<'_storage'> | number | null
 
-async function fixture() {
+async function fixture(kind: 'personal' | 'organization' = 'personal') {
   const t = newT({ transactionLimits: true })
   const f = await withOrg(t)
   const org_id = f.org.id
   const owner = as(t, f.user)
   const admin = as(t, f.admin)
-  const agent_id = await owner.mutation(api.personalAgents.create, { org_id, name: 'Proofreader' })
+  const agent_id =
+    kind === 'personal'
+      ? await owner.mutation(api.personalAgents.create, { org_id, name: 'Proofreader' })
+      : f.agent.id
+  const editor = kind === 'personal' ? owner : admin
   const upload = { profile_id: agent_id, agent_org_id: org_id, size: 128 }
   const set = (expected_version: string, picture: Picture) =>
-    owner.mutation(api.files.setAgentPicture, { org_id, agent_id, expected_version, picture })
+    editor.mutation(api.files.setAgentPicture, { org_id, agent_id, expected_version, picture })
   const listed = async () => (await owner.query(api.personalAgents.list, { org_id })).agents[0]
-  const version = async () => (await listed()).picture_version
   const face = async (viewer = admin) =>
     (await viewer.query(api.people.byIds, { org_id, ids: [agent_id] })).rows[0]
+  const version = async () =>
+    kind === 'personal' ? (await listed()).picture_version : (await face()).picture_version!
   const file = (contentType = 'image/webp', size = 128) =>
     t.run(async (ctx) => {
       const id = await ctx.storage.store(new Blob([new Uint8Array(size)]))
@@ -34,6 +39,103 @@ async function fixture() {
     })
   return { t, f, org_id, owner, admin, agent_id, upload, set, listed, version, face, file }
 }
+
+it('lets admins choose, upload and reset an organization agent’s picture even after deactivation', async () => {
+  const { t, f, admin, owner, org_id, agent_id, face, version, set, upload, file } =
+    await fixture('organization')
+  expect(await face()).toMatchObject({
+    avatar: null,
+    portrait: null,
+    picture_version: expect.any(String),
+  })
+  const initial = await version()
+  await set(initial, 7)
+  const memberView = await face(owner)
+  expect(memberView).toMatchObject({ portrait: 7, avatar: null })
+  expect(memberView).not.toHaveProperty('picture_version')
+  const chosen = await version()
+  await admin.mutation(api.profiles.deactivate, { org_id, id: agent_id })
+  expect(await admin.mutation(api.files.avatarUploadUrl, upload)).toMatch(/^https?:/)
+  const id = await file()
+  await set(chosen, id)
+  await expectRefusal(set(chosen, 8), 'conflict')
+  expect(await face()).toMatchObject({ active: false, portrait: null, avatar: id })
+  expect(
+    await t.query(internal.files.gatewayAvatar, { minter: f.user.auth_user_id!, id: agent_id }),
+  ).toMatchObject({ storage_id: id })
+  await set(await version(), null)
+  await expectRefusal(set(initial, 8), 'conflict')
+  expect(await face(owner)).toMatchObject({ avatar: null, portrait: null })
+  expect(await fileState(t, id)).toBe('held')
+})
+
+it('restricts organization agent pictures to admins of that writable organization and excludes people', async () => {
+  const { t, f, org_id, admin, owner, agent_id, upload, version, set } =
+    await fixture('organization')
+  const expected_version = await version()
+  const change = { org_id, agent_id, expected_version, picture: 6 }
+  for (const [caller, org, target] of [
+    [owner, org_id, agent_id],
+    [as(t, f.otherAdmin), f.otherOrg.id, agent_id],
+    [admin, org_id, f.user.id],
+    [admin, org_id, f.admin.id],
+  ] as const) {
+    await expectRefusal(
+      caller.mutation(api.files.setAgentPicture, { ...change, org_id: org, agent_id: target }),
+      'not_found',
+    )
+    await expectRefusal(
+      caller.mutation(api.files.avatarUploadUrl, {
+        ...upload,
+        agent_org_id: org,
+        profile_id: target,
+      }),
+      'not_found',
+    )
+  }
+  vi.stubEnv('BILLING_ENABLED', 'true')
+  await expectRefusal(admin.mutation(api.files.avatarUploadUrl, upload), 'forbidden', /read-only/)
+  await expectRefusal(set(expected_version, 6), 'forbidden', /read-only/)
+  vi.stubEnv('BILLING_ENABLED', 'false')
+  await set(expected_version, 6)
+  await t.run((ctx) => ctx.db.patch(f.admin._id, { active: false }))
+  await expectRefusal(admin.mutation(api.files.avatarUploadUrl, upload), 'not_found')
+  await expectRefusal(set(expected_version, 7), 'forbidden')
+})
+
+it('detects conflicting picture changes between older tabs and the agent picker', async () => {
+  const { t, admin, agent_id, version, file, set, face } = await fixture('organization')
+  const profile_id = agent_id
+  const expected = { avatar_storage_id: null }
+  const original = await version()
+  const first = await file()
+  await admin.mutation(api.files.setAvatar, { profile_id, storage_id: first, expected })
+  const uploaded = await version()
+  await expectRefusal(set(original, 4), 'conflict')
+  await expectRefusal(admin.mutation(api.files.clearAvatar, { profile_id }), 'conflict')
+  await admin.mutation(api.files.clearAvatar, {
+    profile_id,
+    expected: { avatar_storage_id: first },
+  })
+  await expectRefusal(set(uploaded, 4), 'conflict')
+  expect(await fileState(t, first)).toBe('held')
+  await set(await version(), 12)
+  const storage_id = await file()
+  await expectRefusal(
+    admin.mutation(api.files.setAvatar, { profile_id, storage_id, expected }),
+    'conflict',
+  )
+  await expectRefusal(
+    admin.mutation(api.files.clearAvatar, { profile_id, expected: { avatar_storage_id: first } }),
+    'conflict',
+  )
+  expect(await face()).toMatchObject({ portrait: 12, avatar: null })
+  await set(await version(), null)
+  await expectRefusal(
+    admin.mutation(api.files.setAvatar, { profile_id, storage_id, expected }),
+    'conflict',
+  )
+})
 
 it('keeps Settings and history on the same personal agent through preset, upload and reset', async () => {
   const { t, f, owner, agent_id, upload, set, listed, version, face, file } = await fixture()

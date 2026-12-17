@@ -634,7 +634,6 @@ describe('byIds', () => {
       { name: 'Sam Sample', sample_avatar: 'nora', plannable_hours: 0 },
     ])
     const asked = [pictured.id, plain.id, sampled.id, fx.agent.id]
-    // a guest and a Viewer read the same fields an admin reads
     for (const who of [fx.guest, fx.viewer, fx.admin]) {
       const { rows } = await read.byIds(fx.t, who, asked)
       const row = (id: string) => rows.find((r) => r.id === id)

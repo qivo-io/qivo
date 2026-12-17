@@ -1,4 +1,12 @@
-import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  type ChangeEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Icon } from '@/components/qivo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -6,23 +14,20 @@ import { defaultPortrait, portraitUrl } from '@/lib/agentPortraits'
 import { useFocusWhenGone } from '@/lib/focusWhenGone'
 import { AVATAR_TYPES, avatarImage } from '@/lib/images'
 import { portraitNames } from '@/lib/portraitNames'
-import { P } from '@/store/planner'
+import { cn } from '@/lib/utils'
+import { P, type AgentPicture as SavedAgentPicture } from '@/store/planner'
 import { ModalShell } from '../Modals'
-import { useMcpDialog } from './useMcpDialog'
+import type { AgentAccess } from './useAgentAccess'
 
 type Props = {
-  agent: {
-    id: string
+  agent: SavedAgentPicture & {
     label: string
     initials: string
-    avatar: string | null
-    portrait: number | null
-    picture_version: string
   }
-  readOnly: boolean
-  reload: () => Promise<void>
   fallback?: () => HTMLElement | null
 }
+
+export type PictureEdit = { agent: Props['agent']; focusAfterClose: () => HTMLElement | null }
 
 function SavedPicture({ agent, alt }: { agent: Props['agent']; alt: string }) {
   const src = P.agentPictureUrl(agent)
@@ -50,10 +55,19 @@ function Picture({ src, initials, alt }: { src: string | null; initials: string;
   )
 }
 
-export function AgentPicture({ agent: saved, readOnly, reload, fallback }: Props) {
-  const agent = { ...saved, ...P.agentPicture(saved) }
-  const [editing, setEditing] = useState<Props['agent']>()
-  useMcpDialog(!!editing)
+export function AgentPictureButton({
+  agent,
+  readOnly,
+  fallback,
+  open,
+  onOpen,
+  children,
+}: Props & {
+  readOnly: boolean
+  open: boolean
+  onOpen: (edit: PictureEdit) => void
+  children?: ReactNode
+}) {
   const trigger = useRef<HTMLButtonElement>(null)
   const heldFocus = useRef(false)
   const setTrigger = useCallback((button: HTMLButtonElement | null) => {
@@ -62,56 +76,51 @@ export function AgentPicture({ agent: saved, readOnly, reload, fallback }: Props
   }, [])
   useFocusWhenGone(!readOnly, () => (heldFocus.current ? (fallback?.() ?? null) : null))
   const label = `Change ${agent.label}’s picture`
-  return (
-    <>
-      {readOnly ? (
+  const focusAfterClose = () => {
+    const button = trigger.current
+    return button?.isConnected && !button.disabled ? button : (fallback?.() ?? null)
+  }
+  if (readOnly)
+    return (
+      children ?? (
         <span className="size-9 shrink-0 rounded-[5px] [[data-phone]_&]:size-11">
           <SavedPicture agent={agent} alt={agent.label} />
         </span>
-      ) : (
-        <Button
-          ref={setTrigger}
-          type="button"
-          variant="unstyled"
-          className="avatarpick size-9 shrink-0 [[data-phone]_&]:size-11"
-          aria-label={label}
-          title={label}
-          aria-haspopup="dialog"
-          aria-expanded={!!editing}
-          onClick={() => setEditing(agent)}
-        >
-          <SavedPicture agent={agent} alt="" />
-          <span className="avatarveil">
-            <Icon name="camera" size={16} />
-          </span>
-        </Button>
-      )}
-      {editing && (
-        <PictureDialog
-          agent={editing}
-          readOnly={readOnly}
-          reload={reload}
-          onClose={() => setEditing(undefined)}
-          focusAfterClose={() => {
-            const button = trigger.current
-            return button?.isConnected && !button.disabled ? button : (fallback?.() ?? null)
-          }}
-        />
-      )}
-    </>
+      )
+    )
+  return (
+    <Button
+      ref={setTrigger}
+      type="button"
+      variant="unstyled"
+      className={cn('avatarpick shrink-0', !children && 'size-9 [[data-phone]_&]:size-11')}
+      data-avatar-pick={agent.id}
+      aria-label={label}
+      title={label}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={() => onOpen({ agent, focusAfterClose })}
+    >
+      {children ?? <SavedPicture agent={agent} alt="" />}
+      <span className="avatarveil">
+        <Icon name="camera" size={16} />
+      </span>
+    </Button>
   )
 }
 
 type Upload = { prepared: File; url: string }
 
-function PictureDialog({
+export function AgentPictureDialog({
   agent,
-  readOnly,
+  access,
   reload,
   onClose,
   focusAfterClose,
-}: Props & { onClose: () => void; focusAfterClose: () => HTMLElement | null }) {
+}: PictureEdit & { access: AgentAccess; reload?: () => Promise<void>; onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
+  const uploadButton = useRef<HTMLButtonElement>(null)
+  const retryButton = useRef<HTMLButtonElement>(null)
   const notice = useRef<HTMLParagraphElement>(null)
   const original = agent.avatar ? undefined : (agent.portrait ?? null)
   const [choice, setChoice] = useState<number | null | File | undefined>(original)
@@ -119,14 +128,28 @@ function PictureDialog({
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const fallback = defaultPortrait(agent.id)
+  const fallback = agent.sampleUrl ? undefined : defaultPortrait(agent.id)
   const selected = choice === null ? fallback : typeof choice === 'number' ? choice : undefined
   const file = choice instanceof File ? choice : undefined
-  const preview = upload?.url ?? (selected ? portraitUrl(selected) : null)
-  const disabled = readOnly || busy
-  const canSave = !disabled && choice !== original && (!file || (!!upload && loaded))
-  const problem = readOnly ? 'Editing is paused in this organization.' : error
+  const preview =
+    upload?.url ?? (selected ? portraitUrl(selected) : choice === null ? agent.sampleUrl : null)
+  const previewLabel = upload ? 'Upload preview' : 'Default picture'
+  const disabled = busy || access.state === 'readOnly' || access.state === 'unavailable'
+  const canSave =
+    !busy && access.state === 'writable' && choice !== original && (!file || (!!upload && loaded))
+  const problem =
+    access.state === 'readOnly'
+      ? 'Editing is paused in this organization.'
+      : access.state === 'unavailable'
+        ? 'You can no longer change this picture.'
+        : error
 
+  useLayoutEffect(() => {
+    if (disabled) return
+    const active = document.activeElement
+    if (!active || active === document.body || active.matches(':disabled'))
+      (retryButton.current ?? uploadButton.current)?.focus()
+  }, [access.state, disabled])
   useEffect(() => {
     if (!file) return
     let cancelled = false
@@ -181,7 +204,7 @@ function PictureDialog({
         setError(message)
         return
       }
-      await reload()
+      await reload?.()
       onClose()
     } catch (e) {
       setError(P.refusalSentence(e))
@@ -202,10 +225,12 @@ function PictureDialog({
       canSubmit={canSave}
       submitLabel="Save"
       footerLeft={
-        busy && (
+        busy ? (
           <p ref={notice} tabIndex={-1} className="text-sm text-text-2">
             Saving…
           </p>
+        ) : (
+          access.state === 'loading' && <p className="text-sm text-text-2">Checking access…</p>
         )
       }
     >
@@ -216,7 +241,7 @@ function PictureDialog({
               <img
                 key={preview}
                 src={preview}
-                alt={selected ? portraitNames[selected - 1] : 'Upload preview'}
+                alt={selected ? portraitNames[selected - 1] : previewLabel}
                 className="size-full rounded-[inherit] object-cover"
                 onLoad={() => upload && setLoaded(true)}
                 onError={() => {
@@ -242,6 +267,7 @@ function PictureDialog({
                 onChange={pickFile}
               />
               <Button
+                ref={uploadButton}
                 type="button"
                 data-autofocus
                 disabled={disabled}
@@ -263,6 +289,14 @@ function PictureDialog({
           </div>
         </div>
         {file && !upload && !problem && <p role="status">Preparing picture…</p>}
+        {!busy && access.state === 'failed' && (
+          <p role="alert" className="flex items-center gap-2 text-danger">
+            Couldn’t check whether you can change this picture.
+            <Button ref={retryButton} type="button" size="sm" onClick={access.retry}>
+              Retry
+            </Button>
+          </p>
+        )}
         {!busy && problem && (
           <p
             ref={notice}

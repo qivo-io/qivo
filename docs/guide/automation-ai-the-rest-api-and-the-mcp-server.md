@@ -55,7 +55,8 @@ listen for [task events](#automatic-task-events).
 
 Open **Settings → Account → MCP access → Personal agents**.
 To create an agent here, choose **Add agent**, enter an **Agent name**
-and choose **Add agent**.
+and choose **Add agent**. Qivo picks a robot at random for each new
+personal agent.
 
 - Select the agent's **name** to see its **Connected apps** and
   **Manual keys**. To stop one connection, choose **Delete** beside it.

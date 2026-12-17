@@ -6,8 +6,8 @@ import {
   returnedFromCheckout,
   useWaitingForPayment,
 } from '@/lib/checkoutLanding'
-import { convex } from '@/lib/convex'
 import { DEMO_MODE } from '@/lib/demoMode'
+import { watchLive } from '@/lib/liveView'
 import { api } from '../../convex/_generated/api'
 
 type BillingStatus = {
@@ -47,7 +47,13 @@ export function BillingNotice({
   const [refresh, setRefresh] = useState(0)
   useEffect(() => {
     if (DEMO_MODE || !orgId) return
-    return convex.onUpdate(api.billing.status, { org_id: orgId }, setStatus, () => setStatus(null))
+    return watchLive<BillingStatus>(
+      api.billing.status,
+      { org_id: orgId },
+      (result) => setStatus('value' in result ? result.value : null),
+      undefined,
+      { fresh: refresh > 0 },
+    )
   }, [orgId, refresh])
 
   // the subscription status the banner last heard while billing was on

@@ -55,7 +55,7 @@ import {
   type AgentPictureJson,
   agentPictureJson,
   agentPictureVersion,
-  currentAgentPicture,
+  currentProfilePicture,
   isAgentPortrait,
   vAgentPicture,
 } from './lib/agentPicture'
@@ -217,10 +217,14 @@ async function avatarTarget(ctx: AuthedCtx, profileId: string): Promise<Doc<'pro
   return target
 }
 
-async function agentPictureTarget(ctx: QueryCtx, owner: Doc<'profiles'> | undefined, id: string) {
+async function agentPictureTarget(ctx: QueryCtx, me: Doc<'profiles'> | undefined, id: string) {
+  if (me?.org_role === 'admin') {
+    const seat = await organizationSeat(ctx, id)
+    if (seat?.kind === 'agent' && seat.org_id === me.org_id) return seat
+  }
   refuseDemoFeature()
-  const agent = owner && (await ownedPersonalAgent(ctx, owner, id))
-  if (!agent) throw notFound('personal agent not found')
+  const agent = me && (await ownedPersonalAgent(ctx, me, id))
+  if (!agent) throw notFound('agent not found')
   return agent
 }
 
@@ -344,16 +348,42 @@ async function checkAvatarFile(ctx: QueryCtx, id: Id<'_storage'>) {
   return meta
 }
 
+async function saveProfilePicture(
+  ctx: MutationCtx,
+  profile: Doc<'profiles'>,
+  picture: AgentPicture,
+) {
+  const update = {
+    avatar_storage_id: typeof picture === 'string' ? picture : undefined,
+    ...(profile.kind === 'agent' && {
+      agent_portrait: typeof picture === 'number' ? picture : undefined,
+      agent_picture_version: newUuid(),
+    }),
+  }
+  await ctx.db.patch(profile._id, update)
+  await releaseFile(ctx, profile.avatar_storage_id)
+  return { ...profile, ...update }
+}
+
+function agentPictureConflict(caller: 'settings' | 'agent') {
+  return conflict(
+    caller === 'settings'
+      ? 'This agent’s picture changed. Reload the page and try again.'
+      : 'This agent’s picture changed. Read the current picture and try again with its version.',
+    'agent_picture_changed',
+  )
+}
+
 export async function changeAgentPicture(
   ctx: MutationCtx,
   agent: Doc<'profiles'>,
   picture: AgentPicture,
   expectedVersion: string,
-  caller: 'owner' | 'agent',
+  caller: 'settings' | 'agent',
 ): Promise<AgentPictureJson> {
   if (typeof picture === 'number' && !isAgentPortrait(picture))
     throw rule('choose a picture from the available portraits')
-  const current = currentAgentPicture(agent)
+  const current = currentProfilePicture(agent)
   if (picture === current) return agentPictureJson(agent)
   const stale = expectedVersion !== agentPictureVersion(agent)
   if (typeof picture === 'string' && (!stale || caller === 'agent')) {
@@ -366,35 +396,47 @@ export async function changeAgentPicture(
       }
     }
   }
-  if (stale)
-    throw conflict(
-      caller === 'owner'
-        ? 'This agent’s picture changed. Reload the page and try again.'
-        : 'This agent’s picture changed. Read the current picture and try again with its version.',
-      'agent_picture_changed',
-    )
-  const update = {
-    avatar_storage_id: typeof picture === 'string' ? picture : undefined,
-    agent_portrait: typeof picture === 'number' ? picture : undefined,
-    agent_picture_version: newUuid(),
-  }
-  await ctx.db.patch(agent._id, update)
-  await releaseFile(ctx, agent.avatar_storage_id)
-  return agentPictureJson({ ...agent, ...update })
+  if (stale) throw agentPictureConflict(caller)
+  return agentPictureJson(await saveProfilePicture(ctx, agent, picture))
 }
 
 export const setAgentPicture = orgMutation({
   args: { agent_id: v.string(), picture: vAgentPicture, expected_version: v.string() },
   handler: async (ctx, { agent_id, picture, expected_version }) => {
     const agent = await agentPictureTarget(ctx, ctx.me, agent_id)
-    await changeAgentPicture(ctx, agent, picture, expected_version, 'owner')
+    if (typeof picture === 'string')
+      await assertDemoFileOwnership(ctx, ctx.authUserId, picture, 'avatar', agent.id)
+    await changeAgentPicture(ctx, agent, picture, expected_version, 'settings')
     return null
   },
 })
 
-/* The app's `expected` for a profile picture change: the picture it
- * showed when the person picked the file, null for none. */
 const vAvatarExpected = v.object({ avatar_storage_id: v.union(v.string(), v.null()) })
+
+async function changeAvatar(
+  ctx: AuthedCtx,
+  profileId: string,
+  picture: Id<'_storage'> | null,
+  expected: Infer<typeof vAvatarExpected> | undefined,
+) {
+  const target = await avatarTarget(ctx, profileId)
+  await assertProfileExpected(ctx, {
+    me: ctx.myProfiles.get(target.org_id) ?? target,
+    seat: target,
+    expected,
+    next: { avatar_storage_id: picture },
+  })
+  if (picture !== null)
+    await assertDemoFileOwnership(ctx, ctx.authUserId, picture, 'avatar', profileId)
+  if (currentProfilePicture(target) === picture) return null
+  // An older tab can identify an upload, but sends null for both a chosen
+  // portrait and the default. It cannot tell when another admin reset either.
+  if (target.agent_picture_version !== undefined && (!expected || !target.avatar_storage_id))
+    throw agentPictureConflict('settings')
+  if (picture !== null) await checkAvatarFile(ctx, picture)
+  await saveProfilePicture(ctx, target, picture)
+  return null
+}
 
 export const setAvatar = authedMutation({
   args: {
@@ -402,42 +444,13 @@ export const setAvatar = authedMutation({
     storage_id: v.id('_storage'),
     expected: v.optional(vAvatarExpected),
   },
-  handler: async (ctx, { profile_id, storage_id, expected }) => {
-    const target = await avatarTarget(ctx, profile_id)
-    await assertProfileExpected(ctx, {
-      me: ctx.myProfiles.get(target.org_id) ?? target,
-      seat: target,
-      expected,
-      next: { avatar_storage_id: storage_id },
-    })
-    await assertDemoFileOwnership(ctx, ctx.authUserId, storage_id, 'avatar', profile_id)
-    if (target.avatar_storage_id === storage_id) return null
-    await checkAvatarFile(ctx, storage_id)
-    const prev = target.avatar_storage_id
-    await ctx.db.patch(target._id, { avatar_storage_id: storage_id })
-    // row-swap and the old picture's release commit atomically — the old
-    // bytes-first/rows-first ceremony (bc022c2 planner:3402-3440) collapses here
-    await releaseFile(ctx, prev)
-    return null
-  },
+  handler: (ctx, { profile_id, storage_id, expected }) =>
+    changeAvatar(ctx, profile_id, storage_id, expected),
 })
 
 export const clearAvatar = authedMutation({
   args: { profile_id: v.string(), expected: v.optional(vAvatarExpected) },
-  handler: async (ctx, { profile_id, expected }) => {
-    const target = await avatarTarget(ctx, profile_id)
-    await assertProfileExpected(ctx, {
-      me: ctx.myProfiles.get(target.org_id) ?? target,
-      seat: target,
-      expected,
-      next: { avatar_storage_id: null },
-    })
-    const prev = target.avatar_storage_id
-    if (prev === undefined) return null
-    await ctx.db.patch(target._id, { avatar_storage_id: undefined })
-    await releaseFile(ctx, prev)
-    return null
-  },
+  handler: (ctx, { profile_id, expected }) => changeAvatar(ctx, profile_id, null, expected),
 })
 
 /* --------------------------------------------------------------- mintUrls

@@ -4,7 +4,7 @@
  * tests exercise its actual adapter without paying for scrypt hashing. */
 import { makeFunctionReference } from 'convex/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { components, internal } from '../_generated/api'
+import { api, components, internal } from '../_generated/api'
 import type { Doc, Id, TableNames } from '../_generated/dataModel'
 import authSchema from '../betterAuth/schema'
 import { RESERVED_PARTS } from '../internal/marketingDemo'
@@ -32,6 +32,7 @@ import { navReady } from '../model/projectNav'
 import { navPageOf } from '../model/projectNavReads'
 import schema from '../schema'
 import {
+  as,
   countersFor,
   expectDescriptions,
   expectLiveCounts,
@@ -2359,6 +2360,38 @@ describe('marketing demo newcomers', () => {
 })
 
 describe('marketing demo avatar ownership', () => {
+  it('versions the first Atlas upload and preserves admin choices during later seeds', async () => {
+    const t = newAuthT()
+    const { org_id } = await provision(t)
+    const admin = as(t, (await profiles(t, org_id)).find((p) => p.org_role === 'admin')!)
+    const agent_id = await demoId('person:atlas')
+    const face = async () =>
+      (await admin.query(api.people.byIds, { org_id, ids: [agent_id] })).rows[0]
+    const set = (expected_version: string, picture: number | null) =>
+      admin.mutation(api.files.setAgentPicture, { org_id, agent_id, expected_version, picture })
+    const adopt = (storage_id: Id<'_storage'>) =>
+      t.mutation(avatarRef, { ...TARGET, person: 'atlas', storage_id })
+    const original = await face()
+    const first = await storeImage(t)
+    await adopt(first)
+    await expectRefusal(set(original.picture_version!, 2), 'conflict')
+    const uploaded = await face()
+    expect(uploaded).toMatchObject({ avatar: first, portrait: null })
+    const late = await storeImage(t)
+    await adopt(late)
+    expect(await face()).toEqual(uploaded)
+    for (const picture of [3, null]) {
+      await set((await face()).picture_version!, picture)
+      const selected = await face()
+      expect(selected).toMatchObject({ avatar: null, portrait: picture })
+      const inspection = await t.query(inspectRef, TARGET)
+      expect(inspection.people.find((p) => p.key === 'atlas')).toMatchObject({ has_avatar: true })
+      expect(inspection.counts.avatars).toBe(1)
+      await adopt(late)
+      expect(await face()).toEqual(selected)
+    }
+  })
+
   it('adopts fresh bytes idempotently and refuses bytes belonging to another profile or an attachment', async () => {
     const t = newAuthT()
     const result = await seeded(t)

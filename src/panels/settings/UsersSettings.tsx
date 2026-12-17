@@ -19,7 +19,7 @@
    the tab shows again, never as a subscription, and a key line says
    Checking keys… while its read waits. A row whose name, address or hours
    are being typed or wait for the server's answer to their save, an agent
-   whose key panel is open and a person added on this visit stay on screen
+   whose key panel or picture picker is open and a person added on this visit stay on screen
    through a search or a page move. Such a kept row shows the row it last
    showed with, a page's answer or what the add sent, with the values the
    server accepted for it since laid over, as no paint or read brings them,
@@ -48,6 +48,7 @@ import { organizationKeyRevoke } from '../../lib/apiAccess'
 import { type Contact, pasteIntoEmail, pasteIntoName } from '../../lib/contactPaste'
 import { DEMO_MODE } from '../../lib/demoMode'
 import { cleanName, limitSentence, overLimit, sentence, wholeIn } from '../../lib/fieldLimits'
+import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
 import { type InviteReads, InviteRows, useInviteDeliveries } from '../../lib/inviteDeliveries'
 import { useUnsaved } from '../../lib/leaveGuard'
 import { pageEnd, usePagedPages, useSettledSearch } from '../../lib/pagedList'
@@ -63,6 +64,7 @@ import type {
   UserVM,
 } from '../../store/planner'
 import { P, personShownOf } from '../../store/planner'
+import { AgentPictureButton, AgentPictureDialog, type PictureEdit } from './AgentPicture'
 import { BackLink, DemoCapabilityNotice } from './controls'
 import { AvatarPicker } from './ProfileControls'
 import { RevokeWindow } from './RevokeWindow'
@@ -79,6 +81,7 @@ import {
   UserRoleSelect,
   WAITING,
 } from './UserControls'
+import { agentEditAccess, useAgentAccess } from './useAgentAccess'
 import type { PersonSettingsRead } from './usePersonSettings'
 
 /* How long typing pauses before the Add row says why an address is refused. */
@@ -124,10 +127,27 @@ const rowShown = (id: string, answer: SettingsPersonRow | null): ShownPerson | n
 /** A row's face, P.person's, with the picture editor for an admin. In a
     div, so the row's name block stays its second div, as the phone layout
     reads it. */
-function RowFace({ id }: { id: string }) {
+function RowFace({ id, pictures }: { id: string; pictures?: RowContext['pictures'] }) {
+  const person = P.person(id, P.homeOrg) ?? { state: 'loading', id }
+  const agent =
+    person.state === 'ok' && person.kind === 'agent' && !person.personalOwnerId
+      ? P.agentPicture(id)
+      : undefined
   return (
     <div className="flex shrink-0">
-      <AvatarPicker person={P.person(id, P.homeOrg) ?? { state: 'loading', id }} />
+      {pictures && agent && person.state === 'ok' ? (
+        <AgentPictureButton
+          agent={{ ...agent, label: person.name, initials: person.initials }}
+          readOnly={pictures.readOnly}
+          open={pictures.open === id}
+          onOpen={pictures.edit}
+          fallback={() => pictures.focus(id)}
+        >
+          <Avatar id={id} size={28} />
+        </AgentPictureButton>
+      ) : (
+        <AvatarPicker person={person} />
+      )}
     </div>
   )
 }
@@ -394,6 +414,12 @@ function AgentKeyPanel({
 
 /** What the page tells a row, and what a row tells the page. */
 type RowContext = {
+  pictures: {
+    open?: string
+    edit: (edit: PictureEdit) => void
+    readOnly: boolean
+    focus: (id: string) => HTMLElement | null
+  }
   /** the organization's active admins as the server counted them, or
       null while no current answer holds the count, which locks */
   admins: number | null
@@ -458,7 +484,7 @@ function UserRow({
         style={{ opacity: u.active ? 1 : 0.62 }}
         className="[display:flex] [align-items:center] [gap:8px] [padding:8px] [border-radius:var(--r-md)] [border:1px_solid_var(--border)] [background:var(--surface-1)]"
       >
-        <RowFace id={id} />
+        <RowFace id={id} pictures={ctx.pictures} />
         <div className="[flex:1] [min-width:0]">
           <UserName
             user={u}
@@ -798,6 +824,7 @@ export function OrgUsersPage({
   const [addTeams, setAddTeams] = useStateS<readonly ChosenTeam[]>([])
   const confirm = useConfirmArm<string>()
   const [openKeys, setOpenKeys] = useStateS<string | null>(null)
+  const [picture, setPicture] = useStateS<PictureEdit>()
   const [freshAgent, setFreshAgent] = useStateS<{ name: string; secret: string } | null>(null)
   useUpdateBlocker(
     !!addName ||
@@ -929,6 +956,7 @@ export function OrgUsersPage({
     for (const id of drafts.keys()) keep(id, 'Not on this page')
     if (focused !== null && known.current.has(focused)) keep(focused, 'Not on this page')
     if (openKeys !== null) keep(openKeys, 'Not on this page')
+    if (picture && known.current.has(picture.agent.id)) keep(picture.agent.id, 'Not on this page')
   }
   // forget the answers of rows neither the page nor a kept row shows
   for (const id of known.current.keys())
@@ -943,16 +971,13 @@ export function OrgUsersPage({
         return next
       })
   })
-  // the people the page shows, named while it shows: the kept rows, then
-  // the page's rows, or the phone page's one person
-  usePeople(
-    (personPage
-      ? person?.answer
-        ? [person.answer.person.id]
-        : []
-      : [...keptIds.map((k) => k.id), ...pageRows.map((r) => r.id)]
-    ).map((id) => ({ org: P.homeOrg, id })),
-  )
+  const named = personPage
+    ? person?.answer
+      ? [person.answer.person.id]
+      : []
+    : [...keptIds.map((k) => k.id), ...pageRows.map((r) => r.id)]
+  if (picture && !named.includes(picture.agent.id)) named.push(picture.agent.id)
+  usePeople(named.map((id) => ({ org: P.homeOrg, id })))
 
   /* ---- the key lines ---- */
   const { visible, shownAt } = useViewVisibility()
@@ -1033,7 +1058,42 @@ export function OrgUsersPage({
       if (pendingOf(id) && labelled(id)) pendingIds.push(id)
   const inviteRows = useInviteDeliveries(org, pendingIds)
 
+  const billing = useAgentAccess(admin && (shownAgents.size || picture) ? org : null)
+  const access = agentEditAccess(billing, personPage ? person : null)
+  const pictureFocus = (id: string) =>
+    focusAround(
+      'data-user-row',
+      id,
+      (row) =>
+        row.matches('button')
+          ? row
+          : row.querySelector<HTMLElement>('[data-avatar-pick], input:enabled, button:enabled'),
+      () => searchBox.current ?? document.querySelector<HTMLElement>('[data-person-retry]'),
+    )()
+  useFocusWhenGone(billing.state === 'failed', () => pictureFocus(pagePerson?.id ?? ''))
+  const pictureEditor = picture && (
+    <AgentPictureDialog
+      {...picture}
+      access={admin && P.agentPicture(picture.agent.id) ? access : { state: 'unavailable' }}
+      onClose={() => setPicture(undefined)}
+    />
+  )
+  const pictureNotice = billing.state === 'failed' && (
+    <p role="alert" className="flex items-center gap-2 text-sm text-danger">
+      Couldn’t check whether you can change agent pictures.
+      <Button type="button" size="sm" onClick={billing.retry}>
+        Retry
+      </Button>
+    </p>
+  )
+
   const ctx: RowContext = {
+    pictures: {
+      open: picture?.agent.id,
+      edit: setPicture,
+      readOnly: access.state !== 'writable',
+      focus: pictureFocus,
+    },
     admins,
     rightColumn,
     confirm,
@@ -1211,9 +1271,11 @@ export function OrgUsersPage({
     const id = answer?.person.id ?? null
     return (
       <InviteRows.Provider value={inviteRows}>
+        {pictureEditor}
         <div data-settings-user-detail={id ?? ''} data-person-state={person.state}>
           <BackLink to="Users" onClick={() => onBackPage('org-users')} />
           <PageTitle>{name ?? 'User'}</PageTitle>
+          {pictureNotice}
           {answer === null && person.state !== 'failed' && (
             <p className="text-sm text-text-2" role="status" data-person-loading>
               Loading this person…
@@ -1335,8 +1397,10 @@ export function OrgUsersPage({
 
   return (
     <InviteRows.Provider value={inviteRows}>
+      {pictureEditor}
       <div>
         <PageTitle>Users</PageTitle>
+        {pictureNotice}
 
         {freshAgent && (
           <div

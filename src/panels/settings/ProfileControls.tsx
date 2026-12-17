@@ -55,7 +55,12 @@ function useAvatarUpload(user: PersonOk) {
     by a picker's name, which does not say what picture they have, so the
     menu could not offer the right actions or send it as `expected`. */
 export function AvatarPicker({ person, size = 28 }: { person: PersonView; size?: AvatarSize }) {
-  if (person.state !== 'ok' || person.nameOnly || !P.canSetAvatar(person.id, person.org))
+  if (
+    person.state !== 'ok' ||
+    person.nameOnly ||
+    person.kind === 'agent' ||
+    !P.canSetAvatar(person.id, person.org)
+  )
     return <Avatar id={person.id} size={size} />
   return <AvatarMenu user={person} size={size} />
 }

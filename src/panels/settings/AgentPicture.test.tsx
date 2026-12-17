@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
-import { act } from 'react'
+import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { plannerFixture } from '../../store/plannerFixture.setup'
+import type { PictureEdit } from './AgentPicture'
 
 const network = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), onUpdate: vi.fn() }))
 vi.mock('../../lib/convex', async () => ({
@@ -29,6 +30,7 @@ const agent = {
 const reload = vi.fn(async () => {})
 let root: Root
 let org: string
+let pictures: typeof import('./AgentPicture')
 
 beforeEach(async () => {
   vi.resetModules()
@@ -46,6 +48,7 @@ beforeEach(async () => {
   })
   network.mutation.mockResolvedValue(null)
   await (await import('../../store/planner')).initStore()
+  pictures = await import('./AgentPicture')
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
 
@@ -56,12 +59,42 @@ afterEach(async () => {
   vi.resetAllMocks()
 })
 
+function Picker({
+  readOnly,
+  picture,
+  fallback,
+}: {
+  readOnly: boolean
+  picture: PictureEdit['agent']
+  fallback?: () => HTMLElement | null
+}) {
+  const [edit, setEdit] = useState<PictureEdit>()
+  return (
+    <>
+      <pictures.AgentPictureButton
+        agent={picture}
+        readOnly={readOnly}
+        fallback={fallback}
+        open={!!edit}
+        onOpen={setEdit}
+      />
+      {edit && (
+        <pictures.AgentPictureDialog
+          {...edit}
+          access={{ state: readOnly ? 'readOnly' : 'writable' }}
+          reload={reload}
+          onClose={() => setEdit(undefined)}
+        />
+      )}
+    </>
+  )
+}
+
 async function show(readOnly = false, picture = agent, fallback?: () => HTMLElement | null) {
-  const { AgentPicture } = await import('./AgentPicture')
   await act(async () => {
     root.render(
       <TooltipProvider>
-        <AgentPicture agent={picture} readOnly={readOnly} reload={reload} fallback={fallback} />
+        <Picker picture={picture} readOnly={readOnly} fallback={fallback} />
       </TooltipProvider>,
     )
   })

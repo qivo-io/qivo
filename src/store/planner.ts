@@ -143,6 +143,7 @@ import {
   stopText,
   targetName,
 } from '../lib/deletedItems'
+import { sampleAvatarUrl } from '../lib/demoAvatars'
 import { attachmentTooLarge, DEMO_MODE, notifyDemoEnded } from '../lib/demoMode'
 import { DemoSessionEnded } from '../lib/demoSession'
 import { sentence as asSentence, cleanName, limitSentence } from '../lib/fieldLimits'
@@ -7409,11 +7410,12 @@ async function postUpload(url: string, file: Blob, signal?: AbortSignal): Promis
   return why === null ? { unanswered: true } : { refused: why }
 }
 
-type AgentPicture = {
+export type AgentPicture = {
   id: string
   avatar: string | null
   portrait: number | null
   picture_version: string
+  sampleUrl?: string | null
 }
 
 async function uploadAvatar(
@@ -15783,14 +15785,22 @@ const PLANNER = {
   },
 
   personalAgents: () => convex.query(api.personalAgents.list, { org_id: HOME_ORG }),
-  agentPicture: (saved: AgentPicture): AgentPicture => {
-    const known = profileCache.look(saved.id, HOME_ORG)
-    if (known.state !== 'face' || !known.face.picture_version) return saved
-    const { id, avatar, portrait, picture_version } = known.face
-    return { id, avatar, portrait: portrait ?? null, picture_version }
+  agentPicture: (id: string): AgentPicture | undefined => {
+    const known = profileCache.look(id, HOME_ORG)
+    if (known.state !== 'face' || !known.face.picture_version) return
+    const { avatar, portrait, picture_version, sample_avatar } = known.face
+    return {
+      id,
+      avatar,
+      portrait: portrait ?? null,
+      picture_version,
+      ...(sample_avatar && { sampleUrl: sampleAvatarUrl(sample_avatar) }),
+    }
   },
-  agentPictureUrl: ({ id, avatar, portrait }: AgentPicture) =>
-    avatar ? avatarSources.url(`avatar:${id}:${avatar}`) : agentPortraitUrl(id, portrait),
+  agentPictureUrl: ({ id, avatar, portrait, sampleUrl }: AgentPicture) =>
+    avatar
+      ? avatarSources.url(`avatar:${id}:${avatar}`)
+      : agentPortraitUrl(id, portrait, sampleUrl),
   setAgentPicture: withUpdateBlock(
     async (
       agent: AgentPicture,

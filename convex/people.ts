@@ -77,7 +77,9 @@ export const get = orgQuery({
  * id and a profile of another organization are left out, a definite answer,
  * since each was looked up. More than BY_IDS_MAX (100) ids are refused
  * (model/peopleSettings.ts peopleByIdsOf). Any active seat of the
- * organization reads it. A personal agent also names its owner in this
+ * organization reads it. Agents carry their chosen `portrait` or null.
+ * Only the organization agent's admins or the personal agent's owner see
+ * `picture_version`. A personal agent also names its owner in this
  * organization, including after retirement. A report in qivo-internal
  * (evaluations/limits/closing-review-2026-11-09/closing-report.md, "View
  * visibility") holds its timed figures. */

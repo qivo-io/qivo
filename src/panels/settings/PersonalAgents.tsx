@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useOrgPeople } from '@/components/usePeople'
-import { api } from '../../../convex/_generated/api'
 import { LIMITS } from '../../../convex/lib/limits'
 import { nameSuffixes } from '../../../convex/lib/nameKey'
 import { CopyValue } from '../../components/CopyValue'
@@ -9,15 +8,16 @@ import { LimitedInput } from '../../components/LimitedField'
 import { Icon } from '../../components/qivo'
 import { SettingsGroup } from '../../components/settingsPage'
 import { SUBSCRIPTION_WARNING } from '../../lib/apiAccess'
-import { convex } from '../../lib/convex'
 import { cleanName, limitSentence, overLimit } from '../../lib/fieldLimits'
-import { useFocusWhenGone } from '../../lib/focusWhenGone'
+import { restoreFocus } from '../../lib/focusVisibility'
+import { focusAround, useFocusWhenGone } from '../../lib/focusWhenGone'
 import { useViewVisibility } from '../../lib/viewVisibility'
 import { P } from '../../store/planner'
 import { ConnectedApps } from '../ConnectedApps'
 import { MField, ModalShell } from '../Modals'
-import { AgentPicture } from './AgentPicture'
+import { AgentPictureButton, AgentPictureDialog, type PictureEdit } from './AgentPicture'
 import { RevokeWindow } from './RevokeWindow'
+import { type AgentAccess, agentEditAccess, useAgentAccess } from './useAgentAccess'
 import { useMcpDialog } from './useMcpDialog'
 
 type List = Awaited<ReturnType<typeof P.personalAgents>>
@@ -26,43 +26,59 @@ type Action =
   | { kind: 'add' }
   | { kind: 'rename' | 'retire' | 'key'; agent: Agent }
   | { kind: 'revoke'; agent: Agent; key: Agent['keys'][number] }
+  | ({ kind: 'picture' } & PictureEdit)
 
 export function PersonalAgents() {
   const [list, setList] = useState<List | null>()
-  const [access, setAccess] = useState<'loading' | 'writable' | 'readOnly' | 'failed'>('loading')
-  const [attempt, setAttempt] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const billing = useAgentAccess(P.homeOrg)
   const [action, setAction] = useState<Action>()
   useMcpDialog(!!action)
   const agentIds = list?.eligible ? list.agents.map((agent) => agent.id) : []
   useOrgPeople(P.homeOrg, agentIds)
   const group = useRef<HTMLDivElement>(null)
+  const focusBeforeUpdate = useRef<Element | null>(null)
   const request = useRef(0)
   const { visible } = useViewVisibility()
   const reload = useCallback(async () => {
     const mine = ++request.current
+    setRefreshing(true)
     const answer = await P.personalAgents().catch(() => null)
-    if (request.current === mine) setList(answer)
+    if (request.current !== mine) return
+    const active = document.activeElement
+    const section = active?.closest('[data-personal-agents], [data-connected-apps]')
+    focusBeforeUpdate.current = section ? active : null
+    setList(answer)
+    setRefreshing(false)
   }, [])
   useEffect(() => {
     if (!visible) return
     void reload()
-    const stop = convex.onUpdate(
-      api.billing.status,
-      { org_id: P.homeOrg },
-      (status) => setAccess(status.writable ? 'writable' : 'readOnly'),
-      () => setAccess('failed'),
-    )
     return () => {
       request.current++
-      stop()
     }
-  }, [visible, reload, attempt])
+  }, [visible, reload])
   const fallback = () =>
     group.current?.querySelector<HTMLButtonElement>('[data-agent-toggle]') ??
     group.current?.querySelector<HTMLButtonElement>('button:enabled') ??
     group.current
-  useFocusWhenGone(list === null || access === 'failed', fallback)
-  const readOnly = access !== 'writable'
+  const access = agentEditAccess(billing, {
+    state: refreshing || list === undefined ? 'loading' : list === null ? 'failed' : 'ok',
+    retry: reload,
+  })
+  const missingAgent = action && 'agent' in action && !agentIds.includes(action.agent.id)
+  const editAccess: AgentAccess =
+    list && (!list.eligible || missingAgent) ? { state: 'unavailable' } : access
+  const editor = { access: editAccess, reload, onClose: () => setAction(undefined) }
+  useFocusWhenGone(list === null || access.state === 'failed', fallback)
+  useLayoutEffect(() => {
+    const before = focusBeforeUpdate.current
+    focusBeforeUpdate.current = null
+    if (!before || (before.isConnected && !before.matches(':disabled'))) return
+    const active = document.activeElement
+    if (active === document.body || active === before) restoreFocus(fallback())
+  }, [list])
+  const readOnly = access.state !== 'writable'
   const full = list && list.agents.length >= LIMITS.personalAgents.max
   const suffixes = nameSuffixes(list?.agents ?? [])
 
@@ -92,32 +108,27 @@ export function PersonalAgents() {
                 {!readOnly && ' Select a picture to change it.'}
               </p>
             )}
-            {access === 'readOnly' && (
+            {access.state === 'readOnly' && (
               <p>This organization is read-only. You can still revoke keys and retire agents.</p>
             )}
-            {access === 'failed' && (
-              <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
-                Couldn't check whether you can make changes.
-                <Button type="button" size="sm" onClick={() => setAttempt((n) => n + 1)}>
-                  Retry
-                </Button>
-              </div>
-            )}
+            <AccessNotice access={access} />
             {list.agents.map((agent) => (
               <AgentRow
                 key={agent.id}
                 agent={{ ...agent, label: agent.name + (suffixes.get(agent.id) ?? '') }}
                 readOnly={readOnly}
                 open={setAction}
-                reload={reload}
+                pictureOpen={action?.kind === 'picture' && action.agent.id === agent.id}
                 fallback={fallback}
               />
             ))}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
-                disabled={readOnly || !!full}
-                onClick={() => setAction({ kind: 'add' })}
+                disabled={!!full}
+                aria-disabled={readOnly || undefined}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
+                onClick={() => !readOnly && setAction({ kind: 'add' })}
               >
                 <Icon name="plus" size={16} />
                 Add agent
@@ -127,15 +138,12 @@ export function PersonalAgents() {
           </>
         )}
       </div>
-      {action && (
-        <AgentDialog
-          action={action}
-          readOnly={readOnly}
-          reload={reload}
-          onClose={() => setAction(undefined)}
-          fallback={fallback}
-        />
-      )}
+      {action &&
+        (action.kind === 'picture' ? (
+          <AgentPictureDialog {...action} {...editor} />
+        ) : (
+          <AgentDialog action={action} {...editor} fallback={fallback} />
+        ))}
     </SettingsGroup>
   )
   return (
@@ -146,21 +154,33 @@ export function PersonalAgents() {
   )
 }
 
+function AccessNotice({ access }: { access: AgentAccess }) {
+  if (access.state === 'loading') return <p role="status">Checking access…</p>
+  if (access.state !== 'failed') return null
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
+      Couldn't check whether you can make changes.
+      <Button type="button" size="sm" onClick={access.retry}>
+        Retry
+      </Button>
+    </div>
+  )
+}
+
 function AgentRow({
   agent,
   readOnly,
   open,
-  reload,
+  pictureOpen,
   fallback,
 }: {
   agent: Agent
   readOnly: boolean
   open: (action: Action) => void
-  reload: () => Promise<void>
+  pictureOpen: boolean
   fallback: () => HTMLElement | null
 }) {
   const [expanded, setExpanded] = useState(false)
-  const toggle = useRef<HTMLButtonElement>(null)
   const full = agent.keys.length >= LIMITS.personalAgentKeys.max
   return (
     <fieldset
@@ -169,14 +189,21 @@ function AgentRow({
       className="min-w-0 rounded-md border border-border bg-surface-1 p-2 text-text-1"
     >
       <div className="flex items-center gap-1">
-        <AgentPicture
-          agent={agent}
+        <AgentPictureButton
+          agent={{ ...agent, ...P.agentPicture(agent.id) }}
           readOnly={readOnly}
-          reload={reload}
-          fallback={() => toggle.current ?? fallback()}
+          open={pictureOpen}
+          onOpen={(edit) => open({ kind: 'picture', ...edit })}
+          fallback={() =>
+            focusAround(
+              'data-personal-agent',
+              agent.id,
+              (row) => row.querySelector<HTMLElement>('[data-avatar-pick], [data-agent-toggle]'),
+              fallback,
+            )()
+          }
         />
         <Button
-          ref={toggle}
           type="button"
           variant="ghost"
           data-agent-toggle=""
@@ -195,8 +222,9 @@ function AgentRow({
               type="button"
               variant="ghost"
               size="sm"
-              disabled={readOnly}
-              onClick={() => open({ kind: 'rename', agent })}
+              aria-disabled={readOnly || undefined}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
+              onClick={() => !readOnly && open({ kind: 'rename', agent })}
             >
               Rename
             </Button>
@@ -218,8 +246,10 @@ function AgentRow({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={readOnly || full}
-                  onClick={() => open({ kind: 'key', agent })}
+                  disabled={full}
+                  aria-disabled={readOnly || undefined}
+                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
+                  onClick={() => !readOnly && open({ kind: 'key', agent })}
                 >
                   New key
                 </Button>
@@ -269,18 +299,19 @@ const dialogs = {
 
 function AgentDialog({
   action,
-  readOnly,
+  access,
   reload,
   onClose,
   fallback,
 }: {
-  action: Action
-  readOnly: boolean
+  action: Exclude<Action, { kind: 'picture' }>
+  access: AgentAccess
   reload: () => Promise<void>
   onClose: () => void
   fallback: () => HTMLElement | null
 }) {
   const { kind } = action
+  const readOnly = access.state !== 'writable'
   const original = kind === 'rename' ? action.agent.name : ''
   const [draft, setDraft] = useState(original)
   const [secret, setSecret] = useState('')
@@ -292,6 +323,11 @@ function AgentDialog({
       ? opener
       : fallback()
   const fresh = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (!active || active === document.body || active.matches(':disabled')) input.current?.focus()
+  }, [access.state, busy])
   useEffect(() => {
     if (secret) fresh.current?.querySelector('button')?.focus()
   }, [secret])
@@ -395,6 +431,7 @@ function AgentDialog({
             {kind === 'rename' && action.agent.label !== original && <p>{action.agent.label}</p>}
             <MField label={label}>
               <LimitedInput
+                ref={input}
                 aria-label={label}
                 value={draft}
                 limit={limit}
@@ -412,7 +449,11 @@ function AgentDialog({
                 className="h-control w-full bg-surface-1 font-sans text-base"
               />
             </MField>
-            {readOnly && <p>Editing is paused in this organization.</p>}
+            {access.state === 'readOnly' && <p>Editing is paused in this organization.</p>}
+            {access.state === 'unavailable' && (
+              <p role="alert">You can no longer make this change.</p>
+            )}
+            {!busy && <AccessNotice access={access} />}
           </>
         )}
         {error && (

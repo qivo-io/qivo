@@ -581,6 +581,10 @@ function assertCredentialSet(credentials, state) {
   }
 }
 
+function hasAvatar(person) {
+  return person?.has_avatar ?? !!person?.avatar_storage_id
+}
+
 function readAvatars(cwd, people) {
   return people.map((person) => {
     if (!KNOWN_PEOPLE.includes(person.key))
@@ -755,7 +759,7 @@ Reset is a wipe followed by a seed; if the seed fails, re-run the same reset.`)
     const missingPeople =
       state.state === 'absent'
         ? KNOWN_PEOPLE.map((key) => ({ key }))
-        : state.people.filter((person) => !person.avatar_storage_id)
+        : state.people.filter((person) => !hasAvatar(person))
     const avatars = readAvatars(cwd, missingPeople)
     credentials = loadCredentials(credentialsDirectory, target, {
       create: state.state === 'absent',
@@ -789,7 +793,7 @@ Reset is a wipe followed by a seed; if the seed fails, re-run the same reset.`)
       assertCredentialSet(credentials, state)
     }
     for (const avatar of avatars) {
-      if (state.people.find((person) => person.key === avatar.person)?.avatar_storage_id) continue
+      if (hasAvatar(state.people.find((person) => person.key === avatar.person))) continue
       const url = await remote('portrait upload preparation', () =>
         client.mutation(references.avatarUpload, { ...guard, person: avatar.person }),
       )
