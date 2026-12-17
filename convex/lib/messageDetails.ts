@@ -9,3 +9,6 @@ export const MENTION_DETAILS = {
   description: 'Mentioned you in the description',
   comment: 'Mentioned you in a comment',
 } as const
+
+export const ASSIGNED_TO_YOU = 'Assigned to you'
+export const REVIEW_READY = 'Ready for your review'

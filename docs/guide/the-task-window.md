@@ -177,8 +177,9 @@ organization the list can say **Showing the people found so far.**, and
 **Load more** goes on from there. After 64 people it asks you to keep
 typing. You can also search for your [personal agents](./automation-ai-the-rest-api-and-the-mcp-server.md#personal-agents)
 or choose one under your name. Only you and your own agents can mention
-them. Select a name from the list to send the mention to that
-[Inbox](./working-together.md#your-inbox). Typing a name alone sends no mention.
+them. Select a name from the list to mention someone. Their
+[notification preferences](./working-together.md#your-inbox) control how
+they hear about it. Typing a name alone sends no mention.
 
 Paste or drag images into descriptions. While the images upload, the
 description blurs and shows **Uploading file**. Editing and **Save**
@@ -664,8 +665,9 @@ in the window leaves the list.
 needed. The task leaves the list at once, and the page asks for its tasks
 again, so the next archived task moves up into it. A task someone else
 restores leaves the list when the page asks for its tasks again. A subtask whose parent already has 100 active subtasks comes back as
-a top-level task, and Qivo says so. Its followers are told it left its
-parent, and you can give it a parent again once there is room, as a restore
+a top-level task, and Qivo says so. Followers who receive **Other changes on
+tasks you follow** hear that it left its parent. You can give it a parent
+again once there is room, as a restore
 from Deleted items does.
 Parents restored this way send no **Restored** update. Restoring a Done task
 restarts its auto-archive clock. Archived tasks appear only in **Archived
@@ -715,8 +717,8 @@ share the task's sub-project. Archived subtasks are not deleted. Clear the
 box to delete only the task. A subtask whose parent is deleted, and
 that is not deleted itself, stays in its project and becomes a top-level
 task; archived subtasks follow a moment after the delete. Restoring the
-parent does not bring it back under it. People following it are told
-moments later that its parent was removed.
+parent does not bring it back under it. Followers who enabled **Other
+changes on tasks you follow** get an update about the removed parent.
 
 If the subtasks change while the window is open, it shows the new list and
 asks again. The window stays open until Qivo has saved the archive or delete,

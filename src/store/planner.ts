@@ -6224,6 +6224,7 @@ function endHeldRecovery() {
    Every other mutation pauses, including ones added later. */
 const UNPAUSED_WRITES = new Set([
   'prefs:save',
+  'notifications:setPreference',
   'issues:subscribe',
   'issues:unsubscribe',
   'issues:setSubscriber',
@@ -15506,6 +15507,8 @@ const PLANNER = {
       to word in one. */
   setNotificationDelivery: (delivery: Delivery) =>
     sendAwaited(api.notifications.setDelivery, { delivery }, 'none'),
+  setNotificationPreference: (change: FunctionArgs<typeof api.notifications.setPreference>) =>
+    send(api.notifications.setPreference, change, 'none'),
   removeAppearanceImage: () =>
     sendAwaited(api.appearance.removeCustom, {}, 'none', {
       onError: (e) => toastWriteError(e, false),

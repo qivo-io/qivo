@@ -23,6 +23,7 @@ import {
 import {
   activityFor,
   as,
+  enableAllInbox,
   expectRefusal,
   messagesFor,
   newT,
@@ -230,6 +231,7 @@ describe('moving a task with subtasks', () => {
   it('carries its subtasks to a sibling sub-project, archived ones included, in one message and one activity row', async () => {
     const t = newT()
     const { f } = await scene(t)
+    await enableAllInbox(t, f.user)
     await subscribeToUpdates(t, f)
     const base = { org_id: f.org.id, project_id: f.sub.id }
     const root = await plantIssue(t, { ...base, title: 'Release' })

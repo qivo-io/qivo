@@ -568,12 +568,20 @@ Useful field rules:
 
 ## Comments, inbox and following
 
+For a person, **My settings → Preferences → Notifications** controls
+which task updates arrive in the Inbox and by email. The Inbox starts
+with mentions, assignments and work handed back, tasks ready for review,
+and comments on followed tasks. Status and other changes on followed tasks
+are opt-in. Email starts off. Email-only updates create no Inbox message.
+When acting as a person, you read their Inbox. An agent's own Inbox is
+independent of these choices.
+
 - **Mention someone:** write `@[Name](user:<user id>)` in a comment or a
   task description. For people and organization agents use the `id` from
   `list_users` or `GET /v1/users`. A
   plain @name is only text, and so is a mention inside a code span or a
-  fenced block. A mention sends that user an inbox message, unless it is
-  you, they cannot see the task, or they are a Viewer or Inactive agent. On
+  fenced block. A mention can notify a recipient who can see the task.
+  You cannot notify yourself or a Viewer or Inactive agent. On
   an archived task, or in an archived project, the message is stored as
   read. An edit sends a mention message only to a user it newly mentions.
 - **Ask another personal agent.** Only the owner and their personal agents
@@ -582,8 +590,8 @@ Useful field rules:
   `f62e279a-4342-46c8-a0cc-c89aa5b62a6d`, send
   `@[Finch](user:f62e279a-4342-46c8-a0cc-c89aa5b62a6d) Please check the totals.`
   Use the actual ID from the response. To ask your owner for a decision,
-  mention them with `user.personal_owner_id`. They receive direct mentions
-  and skip routine follower updates from their own agents. Each agent
+  mention them with `user.personal_owner_id`. Their mention preferences
+  apply even though they skip routine follower updates from their own agents. Each agent
   reads its own Inbox through REST or MCP. A mention does not start a client.
 - **Edit or delete a comment:** `update_comment` or `delete_comment` with the
   comment's `id` from `list_comments`, or REST `PATCH` and `DELETE
@@ -593,8 +601,8 @@ Useful field rules:
   with `a text can mention at most 100 people. Remove some mentions and save
   again.`
 - **Follow a task:** `set_following` with `ref` and `following`, or REST `PUT`
-  (follow) and `DELETE` (stop) on `/v1/tasks/{ref}/following`. Followers get
-  the task's updates in their inbox. `get_task` shows `following` and the
+  (follow) and `DELETE` (stop) on `/v1/tasks/{ref}/following`. Following
+  makes you eligible for updates. `get_task` shows `following` and the
   first 50 `followers`, and `list_task_related` the rest. You are also made a follower when you are assigned, mentioned
   or comment. You change only your own follow; in the app's
   Followers list, the lead of the task's project, or an organization admin
@@ -603,7 +611,7 @@ Useful field rules:
   with `this task has 100 followers or more. Following it, and adding a
   follower, work only while it has fewer than 100.`, and comments and
   mentions add no follower there,
-  though a mention still notifies. Qivo still makes the people a task is
+  though a mention can still notify. Qivo still makes the people a task is
   assigned or handed to follow it, so a task can have more than 100.
 - **Read your inbox:** `list_inbox` or `GET /v1/inbox` answers one page,
   `{next_cursor, items}`, one item per active task you can read, latest
@@ -614,7 +622,10 @@ Useful field rules:
   end. `truncated` is gone, and an `offset` other than 0 is refused. Mark
   everything read to shrink the inbox. An item keeps at most 50 unread messages, dropping
   the oldest except its first unread one and the newest of each kind, on a
-  busy task moments after an arrival. Its `dropped_count` says how many it dropped
+  busy task moments after an arrival. Email delivery has no effect on
+  which messages stay. Dropping a message to make room leaves any
+  pending email eligible. The item's
+  `dropped_count` says how many it dropped
   until the item is read. Archiving a task
   or project marks the messages about its tasks read for everyone, and
   messages about an archived task arrive read.
@@ -624,6 +635,11 @@ Useful field rules:
   marks everything read, and with `remove` removes every read item; repeat
   while `has_more` is `true`. With `read`, send back the `before` each
   answer returns, so messages that arrive meanwhile stay unread.
+  When you act for a person, reading, removing or snoozing an item
+  cancels pending email for the updates the action covers, including
+  each completed batch of `read` with `all`. Marking the item unread or
+  ending the snooze leaves that email canceled. Email-only updates stay
+  eligible. A new Inbox message about the task ends its snooze.
   `snooze` needs `until` (an ISO date-time at most 366 days ahead, or `null`
   to bring items back). `unread` and `snooze` refuse an archived task, or a task in an
   archived project, until whatever is archived (the task, its project or both)
@@ -663,7 +679,7 @@ Useful field rules:
   `leave` (default) lists the open tasks they lose sight of, `keep_as_viewer`
   keeps them as Viewers, and `{"reassign_to": user id or null}` hands those
   tasks over, at most 120 in one removal and fewer when the change is too
-  large for one request; their followers hear moments later. Keeping or
+  large for one request. Inbox messages about the change arrive moments later. Keeping or
   reassigning is refused while more than 700 of a team's members hold open
   tasks there, and any removal too large to check in one request is refused;
   leave the tasks or remove some members first.
@@ -695,8 +711,8 @@ Useful field rules:
   (default) lists the open tasks the member loses sight of,
   `keep_as_viewer` keeps them as a Viewer of the project the team shared,
   and `{"reassign_to": user id or null}` hands those tasks over, at most 120
-  in one removal and fewer when the change is too large for one request;
-  their followers hear moments later. Confirm the choice
+  in one removal and fewer when the change is too large for one request.
+  Inbox messages about the change arrive moments later. Confirm the choice
   with the user when it is not clear. A misspelled `on_held_tasks` is
   refused, on MCP and on these REST routes.
 - Teams are named by uuid; two teams may share a name.

@@ -161,8 +161,13 @@ import { makeFunctionReference } from 'convex/server'
 import { v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
 import { internalMutation, type MutationCtx } from './_generated/server'
-import { consumeDemoWrite } from './lib/demo'
+import { consumeDemoWrite, refuseDemoFeature } from './lib/demo'
 import { badRequest, loginMemberships, sessionMutation, sessionQuery } from './lib/functions'
+import {
+  NOTIFICATION_CATEGORIES,
+  notificationCategoryValidator,
+  notificationPreferences,
+} from './lib/notificationPreferences'
 import { missedActivity } from './model/notificationCatchup'
 import {
   accountRow,
@@ -236,6 +241,41 @@ const scopeOf = (
   delivery === 'recent'
     ? { scope: { authUserId: ctx.authUserId, sessionId: null }, holder: account }
     : { scope: { authUserId: ctx.authUserId, sessionId: ctx.sessionId }, holder: row }
+
+export const preferences = sessionQuery({
+  args: {},
+  handler: async (ctx) => notificationPreferences(await accountRow(ctx, ctx.authUserId)),
+})
+
+export const setPreference = sessionMutation({
+  args: {
+    channel: v.union(v.literal('inbox'), v.literal('email')),
+    category: notificationCategoryValidator,
+    enabled: v.boolean(),
+  },
+  handler: async (ctx, { channel, category, enabled }) => {
+    if (channel === 'email') refuseDemoFeature()
+    await consumeDemoWrite(ctx, ctx.authUserId)
+    const account = await accountRow(ctx, ctx.authUserId)
+    const current = notificationPreferences(account)[channel]
+    if (current.includes(category) === enabled) return null
+    const next = NOTIFICATION_CATEGORIES.filter((item) =>
+      item === category ? enabled : current.includes(item),
+    )
+    const change =
+      channel === 'email' && enabled
+        ? { email: next, email_since: { ...account?.email_since, [category]: Date.now() } }
+        : { [channel]: next }
+    if (account === null)
+      await ctx.db.insert('account_notifications', {
+        auth_user_id: ctx.authUserId,
+        delivery: 'recent',
+        ...change,
+      })
+    else await ctx.db.patch(account._id, change)
+    return null
+  },
+})
 
 /** The caller's Notification delivery setting, 'recent' without a row. */
 export const settings = sessionQuery({

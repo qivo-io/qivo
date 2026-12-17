@@ -64,6 +64,10 @@ import {
   vUsedIdTable,
 } from './lib/enums'
 import { vInboxFilters } from './lib/inboxFilters'
+import {
+  notificationCategoryValidator,
+  notificationChangeValidator,
+} from './lib/notificationPreferences'
 import { vExportProgress, vExportStep } from './lib/orgExport'
 import { vPanoramaStatus } from './lib/panorama'
 import { vEventFilters, vEventName, vEventOwner } from './lib/taskEvents'
@@ -711,6 +715,9 @@ export default defineSchema({
   account_notifications: defineTable({
     auth_user_id: v.string(),
     delivery: v.union(v.literal('recent'), v.literal('all')),
+    inbox: v.optional(v.array(notificationCategoryValidator)),
+    email: v.optional(v.array(notificationCategoryValidator)),
+    email_since: v.optional(v.record(v.string(), v.number())),
     // the last change of `delivery`; no live alert for an event at or before
     // NOTIFY.lag_ms before it
     changed_at: v.optional(v.number()),
@@ -737,6 +744,54 @@ export default defineSchema({
     claim_window_at: v.optional(v.number()),
     claim_window_count: v.optional(v.number()),
   }).index('by_auth_user', ['auth_user_id']),
+
+  // A read can cover linked changes that the Inbox has already trimmed.
+  // A full item acknowledgment deletes this row. Later arrivals then get a
+  // different receipt, even if an earlier batch is still retrying.
+  notification_email_receipts: defineTable({
+    recipient_id: v.string(),
+    issue_id: v.string(),
+    latest: v.number(),
+    through: v.optional(v.number()),
+    batches: v.number(),
+  }).index('by_recipient_issue', ['recipient_id', 'issue_id']),
+
+  notification_emails: defineTable({
+    auth_user_id: v.string(),
+    recipient_id: v.id('profiles'),
+    issue_id: v.id('issues'),
+    org_id: v.string(),
+    due_at: v.number(),
+    receipt_id: v.optional(v.id('notification_email_receipts')),
+    attempt: v.optional(v.number()),
+    retry_at: v.optional(v.number()),
+    letter: v.optional(
+      v.object({
+        from: v.string(),
+        to: v.string(),
+        subject: v.string(),
+        text: v.string(),
+        html: v.string(),
+        reasons: v.string(),
+        url: v.string(),
+      }),
+    ),
+    events: v.array(
+      v.object({
+        event_id: v.string(),
+        occurred_at: v.number(),
+        actor_id: v.optional(v.id('profiles')),
+        arrived_at: v.optional(v.number()),
+        reasons: v.array(
+          v.object({
+            category: notificationCategoryValidator,
+            change: v.optional(notificationChangeValidator),
+            linked: v.boolean(),
+          }),
+        ),
+      }),
+    ),
+  }).index('by_recipient_issue_attempt', ['recipient_id', 'issue_id', 'auth_user_id', 'attempt']),
 
   // One row a Better Auth session that beat, so one a signed-in browser
   // profile or desktop app (notifications.ts beat). Deleted with its session
@@ -1119,7 +1174,7 @@ export default defineSchema({
   usage_months: defineTable({
     org_id: v.string(),
     month: v.string(), // YYYY-MM
-    counts: vUsageCounts,
+    counts: v.object({ ...vUsageCounts.fields, mail_notifications: v.optional(v.number()) }),
     // Part of api_calls was split by time from a paid billing period that
     // crosses the month's start or end (usage.ts apiBuckets).
     api_estimated: v.boolean(),
@@ -2972,6 +3027,7 @@ export default defineSchema({
     profile_id: v.string(),
     built: v.boolean(),
     built_through: v.optional(v.string()), // an issue_id, while built is false
+    bulk_read_through: v.optional(v.number()),
   }).index('by_profile', ['profile_id']),
 
   user_prefs: defineTable({

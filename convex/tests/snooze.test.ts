@@ -14,6 +14,7 @@ import { markAllMessagesRead, removeReadMessages, wakeSnoozedItem } from '../mod
 import {
   as,
   chargeFilteredReads,
+  enableAllInbox,
   expectRefusal,
   messagesFor,
   newT,
@@ -177,6 +178,7 @@ describe('messages.snooze — the item, stamped alike, unread, woken by the serv
   it('news wakes a snoozed item: the arrival drops the stamp, and the scheduled wake then has nothing to do', async () => {
     const t = newT()
     const f = await withOrg(t)
+    await enableAllInbox(t, f.guest)
     const issue = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, issue.id)
     await update(t, f.user, issue.id, { status: 'progress' })

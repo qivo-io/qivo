@@ -9,6 +9,7 @@ import type { Doc } from '../_generated/dataModel'
 import { ATTACH_SLOT, FOLLOWER_FANOUT, postMessage } from '../model/messages'
 import {
   as,
+  enableAllInbox,
   messagesFor,
   NOW,
   newT,
@@ -34,13 +35,14 @@ afterEach(() => {
 })
 
 /* `n` people who see TBED through their own grant and follow `task`. */
-const plantFollowers = (t: T, f: OrgFixture, task: Doc<'issues'>, n: number) =>
-  t.run(async (ctx) => {
-    const ids: string[] = []
-    for (let i = 0; i < n; i++) {
-      const id = uuid()
+async function plantFollowers(t: T, f: OrgFixture, task: Doc<'issues'>, n: number, inbox?: 'all') {
+  const people = Array.from({ length: n }, () => ({ id: uuid(), auth_user_id: uuid() }))
+  if (inbox === 'all') await enableAllInbox(t, ...people)
+  await t.run(async (ctx) => {
+    for (const [i, { id, auth_user_id }] of people.entries()) {
       await ctx.db.insert('profiles', {
         id,
+        auth_user_id,
         org_id: f.org.id,
         name: `Follower ${i}`,
         initials: 'FF',
@@ -61,10 +63,10 @@ const plantFollowers = (t: T, f: OrgFixture, task: Doc<'issues'>, n: number) =>
         profile_id: id,
         created_at: NOW,
       })
-      ids.push(id)
     }
-    return ids
   })
+  return people.map((p) => p.id)
+}
 
 /* What each recipient was told about `task`, by recipient. */
 const told = (t: T, task: Doc<'issues'>) =>
@@ -127,7 +129,7 @@ describe('a step whose followers hold many snoozed rows', () => {
       project_id: f.sub.id,
       parent_id: parent.id,
     })
-    const followers = await plantFollowers(t, f, kept, 100)
+    const followers = await plantFollowers(t, f, kept, 100, 'all')
     // each item holds 50 snoozed rows, one write each to wake
     for (let from = 0; from < followers.length; from += 40)
       await t.run(async (ctx) => {
@@ -282,7 +284,7 @@ describe('a restore from Deleted items', () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-    const followers = await plantFollowers(t, f, task, 7)
+    const followers = await plantFollowers(t, f, task, 7, 'all')
     await deleteTask(t, f, task.id)
     await t.finishAllScheduledFunctions(vi.runAllTimers)
     const item = await itemFor(t, task.id)
@@ -306,7 +308,7 @@ describe('a change told in steps', () => {
      * is mentioned, and the task moves under a parent. */
     const changed = async () => {
       const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
-      const people = await plantFollowers(t, f, task, 6)
+      const people = await plantFollowers(t, f, task, 6, 'all')
       await as(t, f.admin).mutation(api.issues.update, {
         org_id: f.org.id,
         id: task.id,
@@ -319,7 +321,9 @@ describe('a change told in steps', () => {
         },
       })
       await t.finishAllScheduledFunctions(vi.runAllTimers)
-      const byPerson = new Map(await told(t, task))
+      const rows = await told(t, task)
+      expect(rows).toHaveLength(people.length)
+      const byPerson = new Map(rows)
       return people.map((id) => byPerson.get(id))
     }
     const inline = await changed()
@@ -328,13 +332,39 @@ describe('a change told in steps', () => {
     const stepped = await changed()
     expect(stepped).toEqual(inline)
     expect(inline[4]).toMatch(/^Assigned to you\. Reviewer set to Follower 5\./)
-    expect(inline[5]).toMatch(/^Assigned to Follower 4\. Ready for your review\./)
-    expect(inline[3]).not.toMatch(/Description updated/)
+    expect(inline[5]).toMatch(/^Ready for your review\. Assigned to Follower 4\./)
+    expect(inline[3]).toMatch(
+      /^Mentioned you in the description\. Assigned to Follower 4\. Reviewer set to Follower 5\./,
+    )
+    expect(inline[3]).not.toContain('Description updated')
     expect(inline[0]).toMatch(/Description updated/)
   })
 })
 
 describe('a change told in steps after the task changed', () => {
+  it('keeps archive reasons read for followers and mentions even after a quick restore', async () => {
+    const t = newT()
+    const f = await withReadingAdmin(t)
+    const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+    const [follower, mentioned] = await plantFollowers(t, f, task, 2)
+    Object.assign(FOLLOWER_FANOUT, { inline: 0, inlineRoom: 0 })
+    const ref = { org_id: f.org.id, id: task.id }
+    await as(t, f.user).mutation(api.issues.archive, {
+      ...ref,
+      reason: `Confirmed by @[Follower 1](user:${mentioned}).`,
+    })
+    expect(await told(t, task)).toHaveLength(0)
+    vi.setSystemTime(Date.now() + 1000)
+    await as(t, f.user).mutation(api.issues.unarchive, ref)
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(await messagesFor(t, follower, task.id)).toMatchObject([
+      { kind: 'comment', read_at: expect.any(String) },
+    ])
+    expect(await messagesFor(t, mentioned, task.id)).toMatchObject([
+      { kind: 'mention', read_at: expect.any(String) },
+    ])
+  })
+
   /* A follower who sees only Board rev, and one who sees all of TBED, both
    * following a task in Firmware. */
   async function scene() {
@@ -342,8 +372,9 @@ describe('a change told in steps after the task changed', () => {
     const t = newT()
     const f = await withReadingAdmin(t)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id, title: 'Draft' })
-    const outsider = await plantSeat(t, { org_id: f.org.id, org_role: 'user' })
-    const insider = await plantSeat(t, { org_id: f.org.id, org_role: 'user' })
+    const outsider = await plantSeat(t, { org_id: f.org.id, auth_user_id: uuid() })
+    const insider = await plantSeat(t, { org_id: f.org.id, auth_user_id: uuid() })
+    await enableAllInbox(t, outsider, insider)
     await t.run(async (ctx) => {
       await ctx.db.insert('project_access', {
         project_id: f.sub2.id,

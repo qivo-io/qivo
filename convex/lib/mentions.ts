@@ -1,8 +1,7 @@
 /* The mentions in a task description or comment, for the server's
  * notifications (model/messages.ts), its mention limit and the app's
  * save-time check. They are the mention nodes of the app's own parse
- * (lib/md.ts), so a text notifies exactly the people the app shows as
- * mentioned. A separate reading, such as a regular expression, disagrees
+ * (lib/md.ts). A separate reading, such as a regular expression, disagrees
  * with the parser on code spans, fences and escapes. lib/md.ts imports
  * only lib/limits.ts, so the app can import this module too. */
 

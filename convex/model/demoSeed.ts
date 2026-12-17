@@ -240,6 +240,7 @@ async function notifyContext(ctx: MutationCtx, org: Doc<'organizations'>, run: N
   run.notify = {
     orgProfiles,
     preload: {
+      preferences: new Map(),
       profiles: profileCacheOf(orgProfiles),
       projects: new Map(projects.map((project) => [project.id, project])),
       visibility,

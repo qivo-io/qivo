@@ -24,7 +24,7 @@
    - The item answers the seat's item about one task with its counts, the
      oldest unread message's created_at, whether an unread message tells of
      a change (a change, or a mention in the description, as
-     convex/model/inboxReads.ts tellsChange), the newest message and the
+     convex/lib/inbox.ts tellsChange), the newest message and the
      item's snooze, and `through`, the newest message's _creationTime, or
      its created_at in ms where the row carries none, as the workspace's
      rows do not. A task with no message answers no item, and an
@@ -83,9 +83,9 @@ import {
   messageDetail,
   messageLine,
   newestFirst,
+  tellsChange,
 } from '../../convex/lib/inbox'
 import { INBOX_PAGE_ROWS, LIMITS } from '../../convex/lib/limits'
-import { MENTION_DETAILS } from '../../convex/lib/messageDetails'
 import { allWordsMatcher } from '../../convex/lib/search'
 import { issueKey } from '../../convex/lib/taskRefs'
 import type { Whole } from './guard/liveDouble.setup'
@@ -182,10 +182,6 @@ function itemsOf(w: InboxWorkspace): Map<string, Message[]> {
   for (const list of items.values()) list.sort(newestFirst)
   return items
 }
-
-/* Whether `m` tells of a change the task window lists only under All. */
-const tellsChange = (m: Message) =>
-  m.kind === 'change' || (m.kind === 'mention' && m.detail === MENTION_DETAILS.description)
 
 /** The unread summary of `w`'s seats (convex/inbox.ts summary), or
     INBOX_NO_ANSWER under `loading`. Throws under `failed`. */

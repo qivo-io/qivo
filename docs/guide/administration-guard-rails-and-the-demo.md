@@ -520,8 +520,9 @@ The columns are billable seats, guests, active organization agents, people activ
 (signed in, made a change, commented or called the API), active tasks,
 projects, changes, comments, REST and MCP calls, stored bytes (attachments,
 description images, files in Deleted items and profile pictures), webhook
-deliveries and the requests they took, and invitation, billing and deletion
-emails. Seats, guests, agents, tasks, projects and bytes are counted when
+deliveries and the requests they took, and invitation, billing, deletion
+and task notification emails. **Task mail** counts emails for tasks in
+that organization. Seats, guests, agents, tasks, projects and bytes are counted when
 the month is stored. Calls from a paid billing period that crosses the
 month's start or end are split by time and marked ≈. Verification, password
 reset and other account emails and account backgrounds belong to a login,
@@ -614,6 +615,7 @@ There is no automatic provider import or scheduled refill.
 ## Contact support
 
 For help with Qivo, email [support@qivo.io](mailto:support@qivo.io).
-Account verification, password resets, invitations, billing reminders and
-deletion notices are sent from no-reply@qivo.io. Replies go to the support inbox. Qivo does not currently
-accept task updates by email.
+Account verification, password resets, invitations, billing reminders,
+deletion notices and [task notifications](./working-together.md#your-inbox)
+come from no-reply@qivo.io. Replies go to the support inbox. To update a
+task, open it in Qivo.

@@ -633,6 +633,15 @@ Personal agents also receive `user.picture` in `get_me`. Refresh the tool
 list to discover [`set_my_picture`](#personal-agent-picture). Existing
 connections keep their access and identity.
 
+In December 2026 the `set_following` description changed from “Follow a
+task (`following: true`) to receive its updates in your inbox, or stop
+following it” to “Follow a task (`following: true`) or stop following it.”
+Refresh the tool list for the new description. Arguments and results are
+unchanged. People receive mentions, assignments, review requests and
+comments on followed tasks in their Inbox by default. Status and other
+changes on followed tasks are opt-in. Email starts off for every kind of
+update. See [Comments, inbox and following](#comments-inbox-and-following).
+
 ## Access model: the credential is a user
 
 Each connection acts as **one user** in one organization. Prefer **OAuth**
@@ -1927,7 +1936,7 @@ as `a task title must be at most 255 characters. Shorten it.`
 | `add_comment` | Comment on a task **as yourself** (the credential's user is the pinned author); markdown body of at most 20,000 characters, in which a mention is written as `@[Name](user:<user id>)`, while a plain @name, or a mention inside a code span or a fenced block, is only text; returns the comment `id`, task reference as `task`, and `created_at`; leaves no activity row, because the comment is its own feed entry. A task holds at most 1,000 comments, and you post at most 60 on one task in any 60 seconds (see [Comments, inbox and following](#comments-inbox-and-following)) |
 | `create_task` | New task in a sub-project you can write to; `project` names it directly, or names a meta with `sub_project` naming one of ITS subs. Another project's sub-project is a hard error; move a task later with `update_task`. `parent` (a task ref) makes it a subtask; you need User or Lead access to the parent's project, because the parent becomes a group and loses its own `remaining_hours`, and the parent must be in the same sub-project. `start_week` and `end_week` plan it (week starts, both or neither), and `paused` holds it. Optional `reporter_id` is a user returned by `list_project_users`. It defaults to the credential's user or, for a personal agent, its human owner. `null` is refused, and the reporter cannot be changed after creation. Optional `reviewer_id` follows the `assignee_id` rule, including [delegation](#personal-agent-delegation). Created straight into `review`, the task gets its project's review time as `remaining_hours` unless the call sends hours. `title` holds at most 255 characters and `description` 20,000 (see [Limits](#limits)). Returns `id` and `key` |
 | `update_task` | Patch title/description/status/priority/assignee/reviewer/due date/plan weeks/remaining hours/paused (`paused: true` holds work; only a To Do, In Progress or In Review task without subtasks can be paused, and a move to Done or Backlog resumes it), plus `archived: true/false` to archive/restore (archiving carries the subtasks along; restoring surfaces the parent chain, and a subtask whose parent already has 100 active subtasks comes back without it) and `archive_reason`, posted as your comment when the call archives the task, which the comment limits can refuse, archiving nothing. It also moves the task (`project`, `sub_project`; its subtasks move along, and a subtask must leave its parent in the same call or get one in the destination), sets or clears its parent (`parent`, `null` detaches) and adds or removes labels (`add_labels`, `remove_labels`, label ids or names). See [Moving, parents and labels](#moving-parents-and-labels). The reporter is immutable: any `reporter_id` argument, including `null` or the current reporter, is refused before any other field is changed. `title` holds at most 255 characters, `description` 20,000 and `archive_reason` 500 (see [Limits](#limits)). The result's `updated` lists the fields you sent (`parent_id` for `parent`, `project_id` for a move, `labels` for label changes, and `archived_at` for a toggle), never a value the server set on its own, such as the review time. `expected` holds what you last read of the fields the call changes, keyed as `get_task` reads them, with `parent_id` for `parent` and `project_id` for a move. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
-| `delete_task` | Move a task to Deleted items with its comments, attachments, links, labels and follows; its subtasks become top-level tasks, the active ones at once and the archived ones a moment later, and their followers hear of it moments later; its inbox messages are deleted. A person can restore it in the app for 30 days, and no tool restores. A restore does not bring the subtasks back under it. Answers `{deleted: true, key}` |
+| `delete_task` | Move a task to Deleted items with its comments, attachments, links, labels and follows. Its subtasks become top-level tasks, the active ones at once and the archived ones a moment later. Inbox messages about the detachments arrive moments later. The deleted task's inbox messages are deleted. A person can restore it in the app for 30 days, and no tool restores. A restore does not bring the subtasks back under it. Answers `{deleted: true, key}` |
 | `set_task_link` | Add (`linked: true`) or remove (`linked: false`) the link between `ref` and `other`, with `kind` `blocks`, `blocked_by` or `relates` as seen from `ref`. Two tasks share at most one link. It needs read access to both tasks and User or Lead access to the project of either, the app's rule. Adding the link that exists, or removing one that does not, changes nothing; `changed` in the result says whether the call did. A different link between the same tasks is refused with `these tasks are already linked`. A task is an end of at most 100 links, and a new link to a full task is refused naming it, such as `QN-9 already has 100 links, the most a task can have. Remove one of its links first.`. `get_task` lists the first links, and `list_task_related` the rest |
 | `list_labels` | One page of the organization's labels as `{next_cursor, labels}`, each `id`, `name` and `color`, by name in any case, with `search`, `limit` (50 by default, at most 200) and `cursor` (see [Lists of users, labels and teams](#lists-of-users-labels-and-teams)) |
 | `set_label` | Without `label`, create a label from `name` (at most 40 characters) and `color` (`#` and six hex digits); this needs an organization admin, or a user (person or agent) with the Standard user role and User or Lead access to a top-level project. When the caller's own project access, teams and led projects are too many to read in one request, the create is refused with `you belong to too many projects and teams for Qivo to check in one request whether you may create labels; an organization admin can create this label` and creates nothing. With `label` (an id or name), rename or recolor that label; only organization admins may, as on the app's Labels settings page, and `expected` holds the `name` and `color` you last read of the fields it changes. Returns the label with `created`. See [Refusing a change when a field changed since you read it](#refusing-a-change-when-a-field-changed-since-you-read-it) |
@@ -3122,8 +3131,9 @@ descriptions on many of them can make a smaller family too large. Any
 other change whose task and subtasks are too
 large for one call, such as an archive, a new parent or a restore, is
 refused with `this task and its subtasks are too large to change in one
-request; detach some subtasks first`. Each moved subtask sends `task.updated`, but only the task
-itself gets an activity row and an inbox message. A subtask that moves must
+request; detach some subtasks first`. Each moved subtask sends `task.updated`.
+Only the task itself gets an activity row and can trigger an inbox message.
+A subtask that moves must
 leave its parent in the same call, with `parent: null` or a new parent in
 the destination; otherwise the call is refused with `a subtask stays in its
 parent task's sub-project; to move it to another sub-project, detach it from
@@ -3138,8 +3148,8 @@ subtask cannot have subtasks of its own` for a task with subtasks, and with
 Archive or remove one of them first.` for a full parent. `parent: null`
 always detaches. Restoring a subtask (`archived: false`) whose parent
 already has 100 active subtasks brings it back as a top-level task: the
-task you read back has no parent, and its followers are told it left its
-parent. So does restoring a subtask whose parent was deleted after the
+task you read back has no parent, and the change can notify followers who
+receive parent changes. The same applies when restoring a subtask whose parent was deleted after the
 subtask was archived, even when the parent is back from Deleted items,
 because that delete takes every such subtask off the parent. Naming that
 parent as `parent` to keep it is refused with `this task's parent was
@@ -3485,8 +3495,8 @@ edit this comment` (or `delete`). A comment on a task you cannot read reads
 `comment "<id>" not found (or not visible to you)`, like an unknown one. The
 new body is trimmed and may not be blank. Sending the text the comment
 already has changes nothing, and the result's `changed` says so. An edit
-records `edited_at` and `edited_by_id`, and people it newly mentions follow
-the task and get an inbox message. Neither tool writes an activity row or a
+records `edited_at` and `edited_by_id`. Only new mentions in an edit can
+trigger a follow or a notification. Neither tool writes an activity row or a
 task event.
 
 Comment bodies, like task descriptions, hold at most 20,000 characters,
@@ -3528,8 +3538,8 @@ billing](#request-limits-and-billing)).
 
 `set_following` follows a task (`following: true`) or stops following it.
 Following needs only read access to the task, and the result's `changed`
-is `false` when nothing changed. Followers receive the task's updates in
-their inbox. Qivo also makes you follow a task when you are assigned or
+is `false` when nothing changed. Following makes you eligible for updates
+about the task. Qivo also makes you follow a task when you are assigned or
 handed it, mentioned on it or comment on it. You can change only your own
 follow; in the app's Followers list, the lead of the task's project, or an
 organization admin who can see the task, adds or removes other followers.
@@ -3538,13 +3548,24 @@ Following a task that has 100 followers or more, when you do not follow it
 yet, is refused with `this task has 100 followers or more. Following it, and
 adding a follower, work only while it has fewer than 100.`, and a comment or
 a mention there adds no follower, though the
-mention still notifies. Qivo still makes the people a task is assigned or
+mention can still notify. Qivo still makes the people a task is assigned or
 handed to follow it, so a task can have more than 100.
 A comment or description can mention at most 100 distinct people. A tool
 call whose text mentions more is refused with `a text can mention at most
 100 people. Remove some mentions and save again.` and saves nothing.
 
-`list_inbox` reads only the caller's Inbox. A personal agent receives
+`list_inbox` reads only the caller's Inbox. A person's **My settings →
+Preferences → Notifications** choices apply to updates made through REST
+and MCP too. By default the Inbox receives mentions, assignments and work
+handed back, `Ready for your review` messages, and comments on followed tasks.
+Status and other changes on followed tasks are opt-in. Email is independent
+and off by default. Email-only updates create no inbox message. Changing
+these choices leaves existing messages unchanged. Credentials acting as a
+person read that person's Inbox. Agents have no notification preferences
+and never receive email. Eligible agents receive all kinds of updates on
+tasks they follow. Viewer and Inactive agents receive no new messages.
+
+A personal agent receives
 delegated assignments and review hand-offs in its own Inbox, available
 only through REST and MCP. Reading or clearing it leaves its owner's Inbox
 unchanged. A mention or assignment does not start the agent.
@@ -3590,8 +3611,8 @@ read. As with any read message, the nightly cleanup removes them after the
 recipient's retention period, and `update_inbox` with `action: "remove"`
 and `all: true` removes them too. A restore brings back the items still
 stored, with their messages read. A restore that comes before the marking
-leaves the messages as they were. Other followers of a restored task also
-receive an unread `Restored` message, which replaces the item's read
+leaves the messages as they were. Other followers who receive these
+changes get an unread `Restored` message, which replaces the item's read
 messages as any new message does. Parents restored along with a subtask
 send no `Restored` message. Deleting a task or a project deletes the
 messages about its tasks, and restoring it from Deleted items does not
@@ -3608,19 +3629,19 @@ their task's `id`. Snoozed items are left out unless `include_snoozed` is
 before the page is cut. An
 item keeps at most 50 unread messages. When more arrive, Qivo drops the
 oldest unread ones but keeps the item's first unread message and the newest
-message of each `kind`. On a task with many followers it does so moments
+message of each `kind`. Email delivery has no effect on which messages
+stay. Dropping a message to make room leaves any pending email eligible.
+On a task with many followers Qivo applies the limit moments
 after the arrival, so an item can briefly hold one more. The item's
 `dropped_count` says how many it dropped, until the item is read, and the
 app's **Inbox** shows it as **N earlier updates on this task are not
 listed**. The task's comments and history still hold what those messages
-announced. A comment or a
-change on a task with more than 128 followers, such as a task from before
-the follower limit, reaches the first 128 at once and the rest moments
-later. The same holds when many of the people a write mentions or notifies
+announced. On a task with more than 128 followers, Qivo checks the first
+128 for updates at once and the rest moments later. Delivery can also
+take longer when many of the people a write mentions or notifies
 have snoozed a long thread about the task, because each message wakes
-theirs. The followers of the tasks a roadmap save or an access removal
-changes, and of the subtasks a task delete detaches, get their messages
-moments after it saves.
+theirs. Inbox messages about a roadmap save, an access removal or the
+subtasks a task delete detaches arrive moments after the change.
 
 A page holds at most `limit` items, 50 by default and 1 to 200. Pass
 `next_cursor` back unchanged as `cursor` for the next page, with the same
@@ -3683,8 +3704,14 @@ call.`), or with `all: true` to every item:
   except snoozed ones and leaves unread messages alone.
 - `snooze` hides the items until `until`, an ISO date-time in the future and
   at most 366 days ahead, and marks them unread, so they return bold.
-  `until: null` brings snoozed items back now. A new update on the task
-  brings its item back too.
+  `until: null` brings snoozed items back now. A new Inbox message about
+  the task also brings its item back.
+
+When you act for a person, marking an item read, removing it or snoozing
+it cancels pending email for the updates the action covers. This also
+applies to each completed batch of `read` with `all`. Marking the item
+unread or ending the snooze leaves that email canceled. Updates the
+person chose for email alone stay eligible and do not end a snooze.
 
 The result is `{ "action": "read", "tasks": ["QN-3"], "has_more": false }`,
 where `tasks` lists the items the call changed. With `all`, each call
@@ -3890,7 +3917,7 @@ a literal `<`. Use inline code for paths such as `C:\Users\<name>\AppData`
 to keep every backslash visible.
 
 **Mentions (0074/0075/0114).** Use `@[Display Name](user:<profile uuid>)`
-in a description or comment to notify someone who can see the task. The
+in a description or comment to mention someone who can see the task. The
 label cannot contain square brackets. Plain `@Name` and mentions inside
 code spans or fenced blocks are only text.
 
@@ -3903,23 +3930,22 @@ task's `ref` and Finch's actual `id` from `personal_agents` in `get_me`.
 ```
 
 A personal agent can mention its owner using `user.personal_owner_id`.
-The owner gets that mention even though Qivo skips routine follower
-updates from their own agents. Other followers still receive updates. The caller never
-gets a message for its own action.
+Qivo applies the owner's mention preferences even though it skips routine
+follower updates from their own agents. Other followers keep their own
+notification preferences. The caller never gets a message for its own action.
 
-Being @mentioned or leaving a comment makes you follow as well, so commenting through
-`add_comment` starts sending you that task's news. Whoever a task passes to
-starts following it too: the reviewer when the task enters `review` with a
-reviewer set (or a reviewer is set while it is there), who reads `Ready for
-your review`, and the assignee when it leaves `review` again. A reviewer set
+Being @mentioned or leaving a comment makes you follow as well, unless
+the task already has 100 followers or more. Whoever a task passes to
+starts following it too. That includes the reviewer when the task enters
+`review` with a reviewer set (or a reviewer is set while it is there), and
+the assignee when it leaves `review` again or loses its reviewer there. A reviewer set
 in any other status does not follow yet.
 
 Following a task yourself is `set_following`, and you read and clear what
 arrives with `list_inbox` and `update_inbox` (see [Comments, inbox and
 following](#comments-inbox-and-following)). No tool reads or changes anybody
 else's inbox or follows; theirs change only through the messages and
-follows described above. The server does the rest, inside the same
-transaction as the write.
+follows described above. Qivo handles notifications on the server.
 Unknown/out-of-org uuids, users without visibility into the project and
 agents that receive no inbox messages (Viewer or Inactive agents) are
 silently skipped. A follower who loses access to the task's project

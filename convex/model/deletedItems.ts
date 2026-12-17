@@ -4017,9 +4017,9 @@ async function startArchivedDetach(
 /**
  * One step of detaching the archived subtasks the delete of a task left,
  * which the job `jobId` (archived_detaches) names, a page per step, as the
- * delete detaches its active children: each becomes a top-level task, and
- * its followers read that it left its parent, told in background steps
- * (NotifyPreload.deferFollowers). LIMITS.subtasks.max does not bound archived
+ * delete detaches its active children. Each becomes a top-level task, with
+ * notices deferred to background steps (NotifyPreload.deferFollowers).
+ * LIMITS.subtasks.max does not bound archived
  * subtasks, so the delete's own transaction leaves them to these steps.
  * Only subtasks archived by the delete go, so a restore of the parent from
  * Deleted items in the meantime keeps a subtask archived under it later,

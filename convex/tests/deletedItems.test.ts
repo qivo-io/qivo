@@ -38,6 +38,7 @@ import {
   as,
   chargeFilteredReads,
   countersFor,
+  enableAllInbox,
   expectLiveCounts,
   expectRefusal,
   fileState,
@@ -271,6 +272,7 @@ describe('moving a task to Deleted items', () => {
   it('keeps a chosen subtask under its parent and detaches the children left behind', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const org_id = f.org.id
     const root = await plantIssue(t, { org_id, project_id: f.sub.id })
     const a = await plantIssue(t, { org_id, project_id: f.sub.id, parent_id: root.id })
@@ -804,6 +806,7 @@ describe('a task delete at the caps', () => {
     async (surface) => {
       const t = newT({ transactionLimits: TX_LIMITS })
       const f = await withReadingAdmin(t)
+      await enableAllInbox(t, f.guest)
       // the guest alone follows each task, because this case reads only the
       // guest's rows, and a second follower's full items made it slow
       const { root, kids } = await plantFamily(t, f, await plantPeople(t, f, 1))

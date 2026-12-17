@@ -25,6 +25,20 @@ export const userBan = query({
   },
 })
 
+export const notificationRecipient = query({
+  args: { userId: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ email: user.email, banned: user.banned, banExpires: user.banExpires }),
+  ),
+  handler: async (ctx, { userId }) => {
+    const key = ctx.db.normalizeId('user', userId)
+    const row = key ? await ctx.db.get(key) : null
+    if (!row?.emailVerified || row.isAnonymous) return null
+    return { email: row.email, banned: row.banned, banExpires: row.banExpires }
+  },
+})
+
 /** Whether OAuth client `clientId` is disabled, or null when Better Auth no
  * longer has the client. */
 export const oauthClient = query({

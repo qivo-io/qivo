@@ -18,6 +18,7 @@ import { sha256hex } from '../machine/auth'
 import {
   allMessages,
   as,
+  enableAllInbox,
   expectRefusal,
   messagesFor,
   NOW,
@@ -89,6 +90,7 @@ describe('archiving a task', () => {
   it('stores the Archived notice read, then marks every recipient read and keeps each item to its newest message', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin, f.guest)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const other = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     for (const who of [f.admin, f.guest]) await subscribe(t, who, task.id)
@@ -124,6 +126,7 @@ describe('archiving a task', () => {
   it('stores the archive reason read and reaches every subtask', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const parent = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const child = await plantIssue(t, {
       org_id: f.org.id,
@@ -162,6 +165,7 @@ describe('archiving a task', () => {
   it('the machine toggle (update_task archived) reaches the subtree too', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     await grantAgent(t, f)
     const parent = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const child = await plantIssue(t, {
@@ -188,6 +192,7 @@ describe('archiving a task', () => {
   it('a restore before the step runs keeps the messages unread; the Restored notice arrives unread', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, task.id)
     await update(t, f.user, task.id, { priority: 'high' })
@@ -208,6 +213,7 @@ describe('archiving a task', () => {
   it('after the step, a restore brings only the Restored notice unread', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.guest, task.id)
     await update(t, f.user, task.id, { priority: 'high' })
@@ -224,6 +230,7 @@ describe('archiving a task', () => {
   it('a snoozed item becomes read and loses its snooze, and its scheduled wake finds nothing', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await subscribe(t, f.admin, task.id)
     await threeChanges(t, f, task.id)
@@ -290,6 +297,7 @@ describe('arrivals about archived tasks', () => {
   it('a comment, a mention and an edit about an archived task or one in an archived project arrive read', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const archived = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     const shelved = await plantIssue(t, { org_id: f.org.id, project_id: f.sub2.id })
     for (const id of [archived.id, shelved.id]) await subscribe(t, f.guest, id)
@@ -327,6 +335,7 @@ describe('the nightly archive and archiving a project', () => {
   it('the nightly sweep posts nothing and marks the messages about the tasks it archives read', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const done = await plantIssue(t, {
       org_id: f.org.id,
       project_id: f.sub.id,

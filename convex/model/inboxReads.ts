@@ -23,7 +23,7 @@ import type { Doc } from '../_generated/dataModel'
 import type { QueryCtx } from '../_generated/server'
 import { accessOf, isAccessUnchecked } from '../lib/access'
 import { byId, usedMoreThan } from '../lib/db'
-import { MENTION_DETAILS } from '../lib/messageDetails'
+import { tellsChange } from '../lib/inbox'
 import type { ReadGuard } from '../lib/namedPages'
 import { itemRow, seatReady } from './inboxItems'
 import { bulkRows } from './messages'
@@ -292,13 +292,6 @@ export async function visibleInboxItem(ctx: QueryCtx, me: Doc<'profiles'>, issue
  * read changes. The prune keeps at most one per item (model/messages.ts
  * pruneReadMessages), so more means an item kept from before that rule. */
 const READ_PEEK = 8
-
-/* Whether `message` tells of a change the task window lists only under
- * All: a change, or a mention in the description, which comes with the
- * description's edit (src/lib/spine.ts UnreadStart). */
-const tellsChange = (message: Pick<Doc<'messages'>, 'kind' | 'detail'>): boolean =>
-  message.kind === 'change' ||
-  (message.kind === 'mention' && message.detail === MENTION_DETAILS.description)
 
 /**
  * Whether one of the item's unread messages tells of a change, by the app's

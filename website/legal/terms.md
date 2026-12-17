@@ -180,7 +180,7 @@ disruption and are confidential. Each party bears its own costs.
 | Subprocessor | What it does | Data stored in | Transfer safeguard |
 | --- | --- | --- | --- |
 | Convex, Inc. (United States) | Runs the database, file storage and backend, and so holds all workspace data | EU | EU standard contractual clauses |
-| Lettermint B.V. (Netherlands) | Sends invitation and notice emails. Receives email addresses and your organisation's name | EU | None needed |
+| Lettermint B.V. (Netherlands) | Sends invitation and notice emails. Receives email addresses and your organisation's name. When users opt in to task emails, it also receives task keys and titles, the names of people or agents who acted, the types of updates and links to the tasks and notification preferences. For a personal agent, the email also identifies the agent's owner by name. | EU | None needed |
 | Fastmail Pty Ltd (Australia) | Hosts our support mailbox. Receives what you send to support | EU, with a second copy and backups in the United States | EU standard contractual clauses |
 
 Convex and Fastmail, and their own providers, may also reach the data from

@@ -91,6 +91,7 @@ export const vUsageCounts = v.object({
   mail_invitations: v.number(),
   mail_billing_reminders: v.number(),
   mail_deletion_notices: v.number(),
+  mail_notifications: v.number(),
 })
 export type UsageCounts = Infer<typeof vUsageCounts>
 export type UsageField = keyof UsageCounts
@@ -103,6 +104,7 @@ export const ORG_METRICS = [
   'mail_invitations',
   'mail_billing_reminders',
   'mail_deletion_notices',
+  'mail_notifications',
   'webhook_deliveries',
   'webhook_attempts',
 ] as const satisfies readonly UsageField[]

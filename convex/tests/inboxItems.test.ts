@@ -447,7 +447,12 @@ describe('every message write keeps the items exact', () => {
           })
           const task = (await ctx.db.get(issue))!
           list.push(task)
-          await postMessage(ctx, {
+          await ctx.db.insert('project_access', {
+            project_id: f.meta.id,
+            profile_id: id,
+            level: 'user',
+          })
+          const posted = await postMessage(ctx, {
             org_id: f.org.id,
             recipient_id: id,
             issue_id: task.id,
@@ -456,6 +461,7 @@ describe('every message write keeps the items exact', () => {
             actor_id: f.admin.id,
             now: at(1),
           })
+          expect(posted).toBe(true)
         }
       })
     const used = await t.run(async (ctx) => {
@@ -463,7 +469,7 @@ describe('every message write keeps the items exact', () => {
       await readArchivedProjectMessages(ctx, { project_id: f.sub.id, now: at(3) })
       return await ctx.meta.getTransactionMetrics()
     })
-    // about 3,000 of Convex's 4,096 (model/messages.ts ARCHIVED_READ_BATCH)
+    // The archive walk and receipt checks must fit within Convex's 4,096 ranges.
     expect(used.databaseQueries.used).toBeLessThan(3100)
     await runSteps(t)
     expect(await drift(t)).toEqual([])
@@ -508,7 +514,12 @@ describe('every message write keeps the items exact', () => {
             updated_at: NOW,
           })
           const task = (await ctx.db.get(issue))!
-          await postMessage(ctx, {
+          await ctx.db.insert('project_access', {
+            project_id: f.meta.id,
+            profile_id: id,
+            level: 'user',
+          })
+          const posted = await postMessage(ctx, {
             org_id: f.org.id,
             recipient_id: id,
             issue_id: task.id,
@@ -517,6 +528,7 @@ describe('every message write keeps the items exact', () => {
             actor_id: f.admin.id,
             now: at(1),
           })
+          expect(posted).toBe(true)
           const me = (await ctx.db.get(_id))!
           const rows = await ctx.db
             .query('messages')
@@ -578,7 +590,12 @@ describe('every message write keeps the items exact', () => {
             created_at: NOW,
             message_retention_days: 30,
           })
-          await postMessage(ctx, {
+          await ctx.db.insert('project_access', {
+            project_id: f.meta.id,
+            profile_id: id,
+            level: 'user',
+          })
+          const posted = await postMessage(ctx, {
             org_id: f.org.id,
             recipient_id: id,
             issue_id: task.id,
@@ -587,6 +604,7 @@ describe('every message write keeps the items exact', () => {
             actor_id: f.admin.id,
             now: at(1),
           })
+          expect(posted).toBe(true)
         }
       })
     const used = await t.run(async (ctx) => {

@@ -1909,8 +1909,8 @@ change whose task and subtasks are too
 large for one request, such as an archive, a new parent or a restore, is a
 `400` with `this task and its subtasks are too large to change in one
 request; detach some subtasks first`. Each moved subtask
-sends `task.updated`, but only the task itself gets an activity row and an
-inbox message. A subtask that moves must leave its parent in the same
+sends `task.updated`. Only the task itself gets an activity row and can
+trigger an inbox message. A subtask that moves must leave its parent in the same
 request, with `parent: null` or a new parent in the destination; otherwise
 the PATCH is a `400` with `a subtask stays in its parent task's sub-project;
 to move it to another sub-project, detach it from its parent in the same
@@ -2037,7 +2037,8 @@ orthogonal to `status`). Archiving a task archives its subtasks with it;
 restoring one also restores its parent chain (both server-side cascades).
 Restoring a subtask whose parent already has 100 active subtasks brings it
 back as a top-level task: the answer's `parent_id`
-is `null`, and its followers are told it left its parent. So does restoring
+is `null`, and the change can notify followers who receive parent changes.
+The same applies when restoring
 a subtask whose parent was deleted after the subtask was archived, even when
 the parent is back from Deleted items, because that delete takes every such
 subtask off the parent. A PATCH that names that parent as `parent` to keep it
@@ -2518,8 +2519,8 @@ project, an organization admin only as its lead; anyone else gets `403`
 comment on a task the caller cannot read answers `404` (`comment not found`),
 like an unknown id. The body is trimmed and may not be blank (`400` `a comment
 cannot be empty`). Sending the text it already has changes nothing. An edit
-records `edited_at` and `edited_by_id`, and people it newly mentions follow
-the task and get an inbox message, as on a new comment. Neither writes an
+records `edited_at` and `edited_by_id`. Only new mentions in an edit can
+trigger a follow or a notification, as on a new comment. Neither writes an
 activity row or a webhook event.
 
 Both take `expected` with the `body` you last read. `PATCH` takes it beside
@@ -2563,7 +2564,7 @@ a literal `<`. Use inline code for paths such as `C:\Users\<name>\AppData`
 to keep every backslash visible.
 
 **Mentions and inbox messages (0074/0075/0114).** Use
-`@[Display Name](user:<profile uuid>)` in a description or comment to notify
+`@[Display Name](user:<profile uuid>)` in a description or comment to mention
 someone who can see the task. The label cannot contain square brackets.
 Plain `@Name` and mentions inside code spans or fenced blocks are only text.
 
@@ -2576,20 +2577,20 @@ Substitute Finch's actual `id` from `personal_agents` in `GET /v1/me`.
 ```
 
 A personal agent can mention its owner using `user.personal_owner_id`.
-The owner gets that mention even though Qivo skips routine follower
-updates from their own agents. Other followers
-still receive updates. The caller never gets a message for its own action.
+Qivo applies the owner's mention preferences even though it skips routine
+follower updates from their own agents. Other followers keep their own
+notification preferences. The caller never gets a message for its own action.
 
 Being @mentioned or leaving a comment makes you follow too, so an
 agent that comments on a task starts receiving its news, unless the task
 has 100 followers or more. The comment and the
-mention still go through, and the mention still notifies. A description or
+mention still go through, and the mention can still notify. A description or
 comment can mention at most 100 distinct people. A `POST` or `PATCH` whose
 text mentions more is a `400` (`a text can mention at most 100 people. Remove
 some mentions and save again.`) and saves nothing. Whoever a task passes
 to starts following it as well: the reviewer when the task enters `review`
-with a reviewer set (or a reviewer is set while it is there), who reads
-`Ready for your review`, and the assignee when it leaves `review` again or
+with a reviewer set (or a reviewer is set while it is there), and the
+assignee when it leaves `review` again or
 loses its reviewer there. A reviewer set in any other status does not
 follow yet, and a task with subtasks stays with its assignee, so clearing its
 reviewer makes nobody follow. A new assignee or reviewer follows even a task
@@ -2628,7 +2629,7 @@ separate creator fields. The caller is not notified of its own changes.
 
 ### Following
 
-Following a task is how its updates reach the caller's [inbox](#inbox):
+Following a task makes the caller eligible for [inbox updates](#inbox).
 
 ```
 PUT    /v1/tasks/{ref}/following   follow the task
@@ -2656,25 +2657,38 @@ or comments on it, as described under [Comments](#comments).
 
 ### Inbox
 
-The caller's own inbox. A personal agent receives delegated assignments
+The caller's own inbox. A person's **My settings → Preferences →
+Notifications** choices apply to updates made through REST and MCP too.
+By default the Inbox receives mentions, assignments and work handed back,
+`Ready for your review` messages, and comments on followed tasks. Status and other
+changes on followed tasks are opt-in. Email is independent and off by
+default. Email-only updates create no inbox message. Changing these
+choices leaves existing messages unchanged. Credentials acting as a
+person read that person's Inbox. Agents have no notification preferences
+and never receive email. Eligible agents receive all kinds of updates on
+tasks they follow. Viewer and Inactive agents receive no new messages.
+
+A personal agent receives delegated assignments
 and review hand-offs in its own Inbox, available only through REST and MCP.
 Reading or clearing it leaves its owner's Inbox unchanged. Assignments and
 mentions do not start an agent process. Each
 item is one active task the caller can read and holds the messages about
 that task the caller has not removed. An item keeps at most 50 unread
 messages. When more arrive, Qivo drops the oldest unread ones but keeps the
-item's first unread message and the newest message of each `kind`. On a task
-with many followers it does so moments after the arrival, so an item can
+item's first unread message and the newest message of each `kind`.
+Email delivery has no effect on which messages stay. Dropping a message
+to make room leaves any pending email eligible. On a task with many
+followers Qivo applies the limit moments after the arrival, so an item can
 briefly hold one more. The item's `dropped_count` says how many it dropped,
 until the item is read, and the app's Inbox shows it as **N earlier updates
 on this task are not listed**. The task's comments and history still hold
-what those messages announced. A comment or a change on a task with more than 128
-followers, such as a task from before the follower limit, reaches the
-first 128 at once and the rest moments later. The same holds when many of
+what those messages announced. On a task with more than 128 followers,
+Qivo checks the first 128 for updates at once and the rest moments later.
+Delivery can also take longer when many of
 the people a write mentions or notifies have snoozed a long thread about
-the task, because each message wakes theirs. The followers of the tasks a
-roadmap save or an access removal changes, and of the subtasks a task delete
-detaches, get their messages moments after it saves.
+the task, because each message wakes theirs. Inbox messages about a
+roadmap save, an access removal or the subtasks a task delete detaches
+arrive moments after the change.
 
 ```
 GET  /v1/inbox                 a page of items, latest activity first (read)
@@ -2774,8 +2788,8 @@ with any read message, the nightly cleanup removes them after the
 recipient's retention period, and `POST /v1/inbox/remove` with
 `"all": true` removes them too. A restore brings back the items still
 stored, with their messages read. A restore that comes before the marking
-leaves the messages as they were. Other followers of a restored task also
-receive an unread `Restored` message, which replaces the item's read
+leaves the messages as they were. Other followers who receive these
+changes get an unread `Restored` message, which replaces the item's read
 messages as any new message does. Parents restored along with a subtask
 send no `Restored` message. Deleting a task or a project deletes the
 messages about its tasks, and restoring it from Deleted items does not
@@ -2813,8 +2827,14 @@ items with `tasks`, or send `"all": true` instead:
   messages alone.
 - `snooze` hides the named items until `until`, an ISO date-time in the
   future and at most 366 days ahead, and marks them unread so they return
-  bold. `"until": null` brings snoozed items back now. A new update on the
-  task also brings its item back.
+  bold. `"until": null` brings snoozed items back now. A new Inbox message
+  about the task also brings its item back.
+
+When you act for a person, marking an item read, removing it or snoozing
+it cancels pending email for the updates the action covers. This also
+applies to each completed batch of `read` with `all`. Marking the item
+unread or ending the snooze leaves that email canceled. Updates the
+person chose for email alone stay eligible and do not end a snooze.
 
 `unread` and `snooze`, with a date or `null`, refuse a task that is archived
 or in an archived project. No inbox lists such a task, and its messages stay

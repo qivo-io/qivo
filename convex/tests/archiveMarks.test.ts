@@ -17,6 +17,7 @@ import { ARCHIVE_MARKS, clearMarkedTasks, markArchivedTasks } from '../model/arc
 import { scheduleArchivedReads } from '../model/messages'
 import {
   as,
+  enableAllInbox,
   messagesFor,
   NOW,
   newT,
@@ -558,6 +559,7 @@ describe('a follow of an archived task', () => {
   it('is not sent, still brings news, and is sent again at once after a restore', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
     await plantRelations(t, f, task)
     await archive(t, f, task)

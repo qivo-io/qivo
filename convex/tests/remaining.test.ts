@@ -12,6 +12,7 @@ import { LIMITS } from '../lib/limits'
 import { assertNoSubtasks, type IssuePatch } from '../model/issues'
 import {
   as,
+  enableAllInbox,
   expectRefusal,
   NOW,
   newT,
@@ -141,6 +142,7 @@ describe('remaining time', () => {
   it('a parent gaining a subtask loses its own hours AND its subscribers hear it', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.user)
     const base = { org_id: f.org.id, project_id: f.sub.id }
     const parent = await plantIssue(t, { ...base, remaining_hours: 6.5, remaining_set_at: NOW })
     const orphan = await plantIssue(t, { ...base })

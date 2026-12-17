@@ -363,6 +363,7 @@ describe('the monthly job', () => {
       mail_invitations: 2,
       mail_billing_reminders: 0,
       mail_deletion_notices: 0,
+      mail_notifications: 0,
     })
     expect(mine?.api_estimated).toBe(true)
     const other = rows.find((row) => row.org_id === f.otherOrg.id)
@@ -1205,6 +1206,7 @@ const emptyCounts = {
   mail_invitations: 0,
   mail_billing_reminders: 0,
   mail_deletion_notices: 0,
+  mail_notifications: 0,
 }
 
 describe('Qivo Admin', () => {

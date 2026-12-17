@@ -65,6 +65,8 @@ const EXCLUDED_TABLES = [
   'account_notifications',
   'notification_sessions',
   'notification_deliveries',
+  'notification_emails',
+  'notification_email_receipts',
   // An expiring REST upload in progress belongs to one credential's caller.
   'attachment_uploads',
   // Deleted files no row names, waiting to be erased; nothing in them is

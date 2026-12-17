@@ -35,6 +35,7 @@ import {
   activityFor,
   as,
   chargeFilteredReads,
+  enableAllInbox,
   expectRefusal,
   messagesFor,
   NOW,
@@ -428,6 +429,7 @@ describe('restoring a task item', () => {
   it('brings a subtask deleted alone back under its live parent, which loses its own hours', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     const org_id = f.org.id
     const parent = await plantIssue(t, { org_id, project_id: f.sub.id })
     await plantSubscription(t, { issue_id: parent.id, profile_id: f.admin.id })
@@ -1269,6 +1271,7 @@ describe('notices, activity and events', () => {
   it('sends the Restored notice only for a task item restored alone, and one activity row per call', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const org_id = f.org.id
     const followed = async (project_id: string) => {
       const task = await plantIssue(t, { org_id, project_id })
@@ -1339,6 +1342,7 @@ describe('notices, activity and events', () => {
   it('sends no Restored notice for a call of a bulk restore that holds one task item', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.guest)
     const org_id = f.org.id
     const task = await plantIssue(t, { org_id, project_id: f.sub.id })
     await plantSubscription(t, { issue_id: task.id, profile_id: f.guest.id })

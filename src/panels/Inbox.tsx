@@ -40,6 +40,7 @@ import {
 import { api } from '../../convex/_generated/api'
 import { messagePreview } from '../../convex/lib/inbox'
 import { LIMITS } from '../../convex/lib/limits'
+import { ASSIGNED_TO_YOU, REVIEW_READY } from '../../convex/lib/messageDetails'
 import { PageFold } from '../components/pageFold'
 import { pagesState, useMoveFocus } from '../components/pageMoves'
 import {
@@ -248,9 +249,11 @@ function MessageRow({
   const snoozed = row.snoozedUntil !== null
   const Kind = { comment: MessageSquare, mention: AtSign, change: History }[row.kind]
   const places = row.parent ? [row.parent, row.project] : [row.project]
-  const preview = row.latest.personal_agent
-    ? messagePreview(row.latest, row.latest.actor_name)
-    : null
+  const preview = messagePreview(row.latest, row.latest.actor_name)
+  const showDetail =
+    (row.latest.kind === 'mention' && preview.detail !== '') ||
+    (row.latest.kind === 'change' &&
+      (preview.detail.startsWith(ASSIGNED_TO_YOU) || preview.detail.startsWith(REVIEW_READY)))
   return (
     <div
       ref={ref}
@@ -367,8 +370,12 @@ function MessageRow({
               <Kind size={13} className="inbox-row-kind" aria-hidden />
             </div>
           )}
-          <div className="inbox-message-preview" data-personal-sender={preview ? '' : undefined}>
-            {preview ? (
+          <div
+            className="inbox-message-preview"
+            data-personal-sender={row.latest.personal_agent ? '' : undefined}
+            data-show-detail={showDetail ? '' : undefined}
+          >
+            {row.latest.personal_agent ? (
               <>
                 {preview.sender}
                 {preview.detail && <span className="line-clamp-2">{preview.detail}</span>}

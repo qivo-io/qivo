@@ -7,6 +7,7 @@
 
 import type { Doc } from '../_generated/dataModel'
 import type { MessageKind } from './enums'
+import { MENTION_DETAILS } from './messageDetails'
 
 /** The message fields the inbox orders by. */
 type Ordered = Pick<Doc<'messages'>, 'id' | 'created_at'>
@@ -57,8 +58,25 @@ export const messageDetail = (detail: string): string =>
 
 type PreviewMessage = { kind: MessageKind; detail: string; personal_agent?: true }
 
+const descriptionPrefix = `${MENTION_DETAILS.description}. `
+
+export function tellsChange(message: PreviewMessage): boolean {
+  return (
+    message.kind === 'change' ||
+    (message.kind === 'mention' &&
+      (message.detail === MENTION_DETAILS.description ||
+        message.detail.startsWith(descriptionPrefix)))
+  )
+}
+
 export function messagePreview(message: PreviewMessage, actorName: string | null) {
-  if (message.kind === 'mention') return { sender: `from @${actorName ?? 'Someone'}`, detail: '' }
+  if (message.kind === 'mention')
+    return {
+      sender: `from @${actorName ?? 'Someone'}`,
+      detail: message.detail.startsWith(descriptionPrefix)
+        ? messageDetail(message.detail.slice(descriptionPrefix.length))
+        : '',
+    }
   return {
     sender: message.personal_agent ? actorName : null,
     detail: message.kind === 'comment' ? 'New comment' : messageDetail(message.detail),

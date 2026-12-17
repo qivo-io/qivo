@@ -26,6 +26,7 @@ import type { DeletedRow } from '../model/deletedItemsRows'
 import { REMOVAL_COUNT } from '../model/projects'
 import {
   as,
+  enableAllInbox,
   expectRefusal,
   fileState,
   messagesFor,
@@ -760,6 +761,7 @@ describe('archiving a task and keeping its subtasks (design 9)', () => {
   it('detaches the open subtasks as a delete does and archives the task alone', async () => {
     const t = newT()
     const f = await withReadingAdmin(t)
+    await enableAllInbox(t, f.admin)
     const org_id = f.org.id
     const parent = await plantIssue(t, { org_id, project_id: f.sub.id, title: 'Parent' })
     const open = await plantIssue(t, { org_id, project_id: f.sub.id, parent_id: parent.id })

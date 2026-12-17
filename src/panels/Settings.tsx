@@ -90,6 +90,7 @@ function SettingsScreen({
     mcpDialog,
   })
   const personal = personalSettingsPage(page)
+  const sectionPage = narrow ? page : requestedPage
   const key = narrow && personal === page ? `${page}-menu` : (personal ?? page)
   const admin = P.isAdmin()
   const desktopSettings = window.qivoDesktop?.isElectron ? window.qivoDesktop.settings : undefined
@@ -244,7 +245,7 @@ function SettingsScreen({
         <AccountPage
           page={personal}
           narrow={narrow}
-          section={page.startsWith('account-') ? page.slice(8) : undefined}
+          section={sectionPage.startsWith('account-') ? sectionPage.slice(8) : undefined}
           draftScope={draftScope}
           setPage={setPage}
           onBackPage={onBackPage}
