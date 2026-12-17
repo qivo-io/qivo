@@ -1528,6 +1528,32 @@ describe('a task address the workspace does not hold', { timeout: 60_000 }, () =
     },
   )
 
+  it('follows a recovered task when the same update confirms the saved project is gone', async () => {
+    const snap = world()
+    const lost = meta(snap, 'Former project', ORG, false)
+    force = { favorites: [PORTAL] }
+    holdAtBoot = true
+    await app(snap, '/app/testbed/board/tasks/qn-7', remembering(lost))
+    await until(() => windowReads.length > 0, "the window's read")
+    await act(async () => {
+      for (const read of windowReads) read(taskAnswer('unavailable'))
+    })
+    await until(() => cacheReads().flat().includes(lost), 'the saved project check')
+    expect(viewReads()).toEqual([])
+    await act(async () => {
+      cache(null)
+      for (const read of windowReads) read(taskAnswer())
+    })
+    await until(() => shown() === 'kanban', 'the Board beneath the task')
+    await painted()
+    expect(q('[data-scope-crumb] h1')?.textContent).toBe('Firmware')
+    expect(location.pathname).toBe('/app/testbed/board/tasks/qn-7')
+    await click(q('[data-task-close]'))
+    await until(() => !q('[data-task-close]'), 'the task window closed')
+    expect(location.pathname).toBe('/app/testbed/board/p/11')
+    expect(sentProjects()).toEqual([])
+  })
+
   it('keeps the remembered scope while Back or Forward reaches such a task, and moves to the task’s own project once its answer names it', async () => {
     await app(world(), '/app/testbed', remembering(PORTAL, PARTNER, PORTAL), () =>
       cache({ byIdsLoading: true }),

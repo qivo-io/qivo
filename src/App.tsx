@@ -1311,7 +1311,11 @@ function App() {
   const setStartupScope = (id: string | undefined) => {
     const pending = pendingTask.current
     if (pending && pending.page === pageKey(here) && sameTask(openIssue, pending.ref))
-      pendingTask.current = { ...pending, page: pageKey({ ...here, scope: id }) }
+      pendingTask.current = {
+        ...pending,
+        page: pageKey({ ...here, scope: id }),
+        preferred: id === undefined ? null : pending.preferred,
+      }
     setScope(id)
   }
   const openStartup = () => {
@@ -1630,15 +1634,14 @@ function App() {
       if (waiting && ended && sameTask(read.ref, pending.ref)) openStartup()
       return
     }
-    pendingTask.current = null
     const here = { scope, view, settingsPage, inboxOpen, projectsOpen, sync }
-    // a project scope the project cache answers gone has left the page,
-    // also before App renders that news (store/planner.ts repaintFrame
-    // repaints a frame later), which can then land with the task's answer.
-    // The access guard drops it after this effect, so the answer moves
-    // nothing, as when the guard ran first
     const lost = !!scope && !P.isMineScope(scope) && P.scopeInfo(scope).state === 'gone'
-    if (pending.page !== pageKey(here) || sync || lost) {
+    const moved = pending.page !== pageKey(here) || sync
+    // The access guard runs later in this commit. Let it clear a missing
+    // startup project before following a task that arrived in the same update.
+    if (starting && lost && !moved) return
+    pendingTask.current = null
+    if (moved || lost) {
       if (waiting) openStartup()
       return
     }
