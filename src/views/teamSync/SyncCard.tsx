@@ -264,36 +264,32 @@ function StatusCtl({
   ctx,
   canWrite,
   offTitle,
+  onPendingChange,
 }: {
   it: IssueVM
   ctx: PageCtx
   canWrite: boolean
+  onPendingChange: (delta: 1 | -1) => void
   /** why the control is off */
   offTitle: string
 }) {
-  const [saving, setSaving] = useState(0)
   return (
-    <span data-sync-status={it.id} className="inline-flex shrink-0 items-center gap-1">
+    <span data-sync-status={it.id} className="inline-flex shrink-0">
       <StatusSelect
         it={it}
         disabled={!canWrite}
         title={canWrite ? undefined : offTitle}
         className="min-w-control"
         onStatus={(v) => {
-          setSaving((count) => count + 1)
+          onPendingChange(1)
           if (v === 'review' && !it.reviewer) ctx.setPrompt(it.id)
         }}
         // the row counts as touched once the server saves the change
         onSaved={(saved) => {
-          setSaving((count) => count - 1)
+          onPendingChange(-1)
           if (saved) ctx.touched(it)
         }}
       />
-      {saving > 0 && (
-        <span role="status" className="text-sm text-text-3">
-          Saving…
-        </span>
-      )}
     </span>
   )
 }
@@ -898,6 +894,7 @@ type SyncCardProps = {
     which takes the pointer and focus from the row (data-popover-shown). */
 function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
   const ownerRef = useRef<HTMLSpanElement>(null)
+  const [pendingStatus, setPendingStatus] = useState(0)
   // the agenda's `editable` decides, the projects the person may write in
   // that answer, and a stale meeting turns the task controls off
   const canWrite = ctx.editable(it.project)
@@ -966,6 +963,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
             <span className="truncate">
               <ProjectNameOf id={it.project} />
             </span>
+            {pendingStatus > 0 && <span role="status">Saving…</span>}
             {hint && <span className="!font-mono">{hint}</span>}
             {it.start != null && it.due && (
               <span className={cn('!font-mono', dueLate && 'font-semibold text-danger')}>
@@ -1028,7 +1026,13 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
                 className={cn(ctx.mobile && 'w-12', it.remaining == null && 'border-warning')}
               />
               <span className="text-sm text-text-3">h</span>
-              <StatusCtl it={it} ctx={ctx} canWrite={editable} offTitle={offTitle} />
+              <StatusCtl
+                it={it}
+                ctx={ctx}
+                canWrite={editable}
+                offTitle={offTitle}
+                onPendingChange={(delta) => setPendingStatus((count) => count + delta)}
+              />
               <span
                 ref={ownerRef}
                 data-sync-owner={it.id}
