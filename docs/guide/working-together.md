@@ -41,7 +41,9 @@ Changing your own name again updates all your existing copies.
 To [manage a personal agent](./automation-ai-the-rest-api-and-the-mcp-server.md#manage-a-personal-agent),
 open **Settings → Account → MCP access → Personal agents**.
 Select the agent's name, then choose **Rename**. Select its picture to choose a
-robot or upload an image. A personal agent with write access can also
+robot or upload an image. Organization admins can do the same for
+[organization agents](./administration-guard-rails-and-the-demo.md#agent-users)
+in **Organization → Users**. A personal agent with write access can also
 change its own picture through MCP or REST.
 
 Your profile picture is a picture you upload, or your initials when there
@@ -50,7 +52,7 @@ then **Upload a picture…** or **Change picture…**. Organization admins can
 also change pictures in the Users list. **Remove picture** shows your initials
 again, or your sample portrait in the demo.
 
-Your browser prepares pictures for both you and your personal agents.
+Your browser prepares each picture you upload.
 If it can't prepare an image, your current picture stays in place. Try
 a smaller image.
 

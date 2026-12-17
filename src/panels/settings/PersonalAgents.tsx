@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useOrgPeople } from '@/components/usePeople'
-import { api } from '../../../convex/_generated/api'
 import { LIMITS } from '../../../convex/lib/limits'
 import { nameSuffixes } from '../../../convex/lib/nameKey'
 import { CopyValue } from '../../components/CopyValue'
@@ -9,7 +8,6 @@ import { LimitedInput } from '../../components/LimitedField'
 import { Icon } from '../../components/qivo'
 import { SettingsGroup } from '../../components/settingsPage'
 import { SUBSCRIPTION_WARNING } from '../../lib/apiAccess'
-import { convex } from '../../lib/convex'
 import { cleanName, limitSentence, overLimit } from '../../lib/fieldLimits'
 import { useFocusWhenGone } from '../../lib/focusWhenGone'
 import { useViewVisibility } from '../../lib/viewVisibility'
@@ -18,6 +16,7 @@ import { ConnectedApps } from '../ConnectedApps'
 import { MField, ModalShell } from '../Modals'
 import { AgentPicture } from './AgentPicture'
 import { RevokeWindow } from './RevokeWindow'
+import { useAgentAccess } from './useAgentAccess'
 import { useMcpDialog } from './useMcpDialog'
 
 type List = Awaited<ReturnType<typeof P.personalAgents>>
@@ -29,8 +28,7 @@ type Action =
 
 export function PersonalAgents() {
   const [list, setList] = useState<List | null>()
-  const [access, setAccess] = useState<'loading' | 'writable' | 'readOnly' | 'failed'>('loading')
-  const [attempt, setAttempt] = useState(0)
+  const { access, retry } = useAgentAccess(P.homeOrg)
   const [action, setAction] = useState<Action>()
   useMcpDialog(!!action)
   const agentIds = list?.eligible ? list.agents.map((agent) => agent.id) : []
@@ -46,17 +44,10 @@ export function PersonalAgents() {
   useEffect(() => {
     if (!visible) return
     void reload()
-    const stop = convex.onUpdate(
-      api.billing.status,
-      { org_id: P.homeOrg },
-      (status) => setAccess(status.writable ? 'writable' : 'readOnly'),
-      () => setAccess('failed'),
-    )
     return () => {
       request.current++
-      stop()
     }
-  }, [visible, reload, attempt])
+  }, [visible, reload])
   const fallback = () =>
     group.current?.querySelector<HTMLButtonElement>('[data-agent-toggle]') ??
     group.current?.querySelector<HTMLButtonElement>('button:enabled') ??
@@ -98,7 +89,7 @@ export function PersonalAgents() {
             {access === 'failed' && (
               <div role="alert" className="flex flex-wrap items-center gap-2 text-danger">
                 Couldn't check whether you can make changes.
-                <Button type="button" size="sm" onClick={() => setAttempt((n) => n + 1)}>
+                <Button type="button" size="sm" onClick={retry}>
                   Retry
                 </Button>
               </div>
@@ -170,7 +161,7 @@ function AgentRow({
     >
       <div className="flex items-center gap-1">
         <AgentPicture
-          agent={agent}
+          agent={{ ...agent, ...P.agentPicture(agent.id) }}
           readOnly={readOnly}
           reload={reload}
           fallback={() => toggle.current ?? fallback()}

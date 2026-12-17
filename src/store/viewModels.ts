@@ -37,9 +37,15 @@ export const shapeUser = (
   color: u.color,
   initials: u.initials,
   // Set while an uploaded picture's bytes are still loading, too.
-  avatarPath: u.avatar_storage_id || (u.sample_avatar ? `sample:${u.sample_avatar}` : null),
-  avatarUrl: u.avatar_storage_id ? avatarUrl : sampleAvatarUrl(u.sample_avatar),
-  sampleAvatar: !!u.sample_avatar && !u.avatar_storage_id,
+  avatarPath:
+    u.avatar_storage_id ||
+    (u.sample_avatar && !u.agent_portrait ? `sample:${u.sample_avatar}` : null),
+  avatarUrl: u.avatar_storage_id
+    ? avatarUrl
+    : u.kind === 'agent'
+      ? agentPortraitUrl(u.id, u.agent_portrait, sampleAvatarUrl(u.sample_avatar))
+      : sampleAvatarUrl(u.sample_avatar),
+  sampleAvatar: !!u.sample_avatar && !u.avatar_storage_id && !u.agent_portrait,
   // Team memberships receive each team's explicit project grants.
   orgRole: u.org_role,
   teams,
@@ -153,7 +159,7 @@ export const personOfUser = (u: UserVM): PersonOk => ({
   name: u.name,
   initials: u.initials,
   color: u.color,
-  picture: u.avatarPath ? u.avatarUrl : null,
+  picture: u.avatarUrl,
   avatar: u.sampleAvatar ? null : (u.avatarPath ?? null),
   sample: u.sampleAvatar,
   kind: u.kind,
@@ -178,11 +184,11 @@ export const personOfFace = (
   color: face.color,
   picture: face.avatar
     ? pictureUrl
-    : face.personal_owner_id
-      ? agentPortraitUrl(face.id, face.portrait)
+    : face.kind === 'agent'
+      ? agentPortraitUrl(face.id, face.portrait, sampleAvatarUrl(face.sample_avatar ?? undefined))
       : sampleAvatarUrl(face.sample_avatar ?? undefined),
   avatar: face.avatar,
-  sample: !face.avatar && !!face.sample_avatar,
+  sample: !face.avatar && !face.portrait && !!face.sample_avatar,
   kind: face.kind,
   ...(face.personal_owner_id && {
     personalOwnerId: face.personal_owner_id,

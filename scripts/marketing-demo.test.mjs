@@ -596,11 +596,11 @@ describe('resumable seed execution', () => {
           state: 'ready',
           org_id: 'northstar-org',
           credential_set_id: old.credential_set_id,
-          people: PERSON_KEYS.map((key) =>
-            key === 'ingrid'
-              ? { key, name: 'Ingrid Holm', provisioned }
-              : { key, avatar_storage_id: 'existing', provisioned: true },
-          ),
+          people: PERSON_KEYS.map((key) => {
+            if (key === 'ingrid') return { key, name: 'Ingrid Holm', provisioned }
+            if (key === 'atlas') return { key, has_avatar: provisioned, provisioned: true }
+            return { key, avatar_storage_id: 'existing', provisioned: true }
+          }),
         }
       }),
       mutation: vi.fn(async (reference, args) => {
@@ -719,7 +719,9 @@ describe('resumable seed execution', () => {
         query: vi.fn(async () => ({
           state: 'ready',
           org_id: 'northstar-org',
-          people: PERSON_KEYS.map((key) => ({ key, avatar_storage_id: 'existing' })),
+          people: PERSON_KEYS.map((key) =>
+            key === 'atlas' ? { key, has_avatar: true } : { key, avatar_storage_id: 'existing' },
+          ),
           counts: { users: PERSON_KEYS.length },
         })),
         mutation: vi.fn(async (reference) =>

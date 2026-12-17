@@ -9,6 +9,8 @@ import { components, internal } from '../_generated/api'
 import type { Doc } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { internalMutation, internalQuery } from '../_generated/server'
+import { changeAgentPicture } from '../files'
+import { agentPictureVersion } from '../lib/agentPicture'
 import { markBillingMembershipChanged } from '../lib/billableUsers'
 import { byId } from '../lib/db'
 import { refuseProduction } from '../lib/deployment'
@@ -187,6 +189,17 @@ async function countTasks(ctx: QueryCtx, orgId: string) {
   return { tasks, partial: false }
 }
 
+function hasAvatar(profile: Doc<'profiles'>) {
+  return (
+    profile.avatar_storage_id !== undefined ||
+    (profile.kind === 'agent' &&
+      (profile.agent_portrait !== undefined ||
+        profile.sample_avatar !== undefined ||
+        // A reset to the default leaves only the version.
+        profile.agent_picture_version !== undefined))
+  )
+}
+
 async function inspectCore(ctx: QueryCtx, expected: string) {
   site(expected)
   const record = await receipt(ctx)
@@ -242,6 +255,7 @@ async function inspectCore(ctx: QueryCtx, expected: string) {
           // provisioned, whose login and seat provision adds
           provisioned: profile !== undefined,
           avatar_storage_id: profile?.avatar_storage_id,
+          has_avatar: profile !== undefined && hasAvatar(profile),
         }
       }),
     ),
@@ -251,7 +265,7 @@ async function inspectCore(ctx: QueryCtx, expected: string) {
       tasks: tasks.tasks,
       ...(tasks.partial ? { tasks_partial: true as const } : {}),
       users: profiles.length,
-      avatars: profiles.filter((p) => p.avatar_storage_id !== undefined).length,
+      avatars: profiles.filter(hasAvatar).length,
     },
   }
 }
@@ -997,6 +1011,12 @@ export const adoptAvatar = internalMutation({
   handler: async (ctx, args) => {
     site(args.expected_site_url)
     const profile = await avatarPerson(ctx, args.person)
+    if (profile.kind === 'agent') {
+      if (hasAvatar(profile)) return null
+      const version = agentPictureVersion(profile)
+      await changeAgentPicture(ctx, profile, args.storage_id, version, 'settings')
+      return null
+    }
     if (profile.avatar_storage_id === args.storage_id) return null
     const meta = await ctx.db.system.get(args.storage_id)
     require(meta !== null &&

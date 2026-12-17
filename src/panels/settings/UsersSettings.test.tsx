@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { NO_PASSWORD_LOGIN } from '../../../convex/lib/email'
 import { CHOSEN_TEAM_GONE, LIMITS } from '../../../convex/lib/limits'
+import atlasSample from '../../../scripts/demo/assets/atlas.jpg'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import { limitSentence, sentence } from '../../lib/fieldLimits'
 import type { InviteDeliveryRow } from '../../lib/inviteDeliveries'
@@ -134,6 +135,10 @@ async function load(build: (s: Snapshot) => void = () => {}) {
   network.onUpdate.mockImplementation((ref, args, next, fail) => {
     const name = getFunctionName(ref)
     if (isPeopleSettingsRead(name)) return server.watch(name, args, next, fail)
+    if (name === 'billing:status') {
+      next({ writable: true })
+      return () => {}
+    }
     if (name === WHOLE) publish = next
     next(structuredClone(snap))
     return () => {}
@@ -1634,6 +1639,108 @@ describe("the phone's user page and Settings' check", () => {
 })
 
 describe('the picture editor', () => {
+  const trigger = '[aria-label="Change Atlas’s picture"]'
+  const picture = () => find(`${trigger} img`).getAttribute('src')
+  const preview = () => find('[role="dialog"] img', document).getAttribute('src')
+  const press = async (label: string) => {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+    const button = [...buttons].find(
+      (b) => (b.getAttribute('aria-label') ?? b.textContent) === label,
+    )
+    if (!button) throw new Error(`Missing ${label}`)
+    await click(button)
+  }
+
+  it('keeps an unsaved robot when the desktop row becomes a phone link and returns focus to the link', async () => {
+    await load()
+    await show()
+    await click(find(trigger))
+    await press('Choose Baron')
+    await render(() => <pages.users.OrgUsersPage narrow setPage={vi.fn()} />)
+    const link = find('[data-settings-open-user="atlas"]')
+    expect(preview()).toBe('/agent-portraits/20.webp')
+    await press('Cancel')
+    expect(document.activeElement).toBe(link)
+  })
+
+  it('keeps the opening version during a concurrent picture change and restores the sample on reset', async () => {
+    await load()
+    const atlas = snap.profiles.find((p) => p.id === 'atlas')!
+    atlas.sample_avatar = 'atlas'
+    atlas.agent_picture_version = 'first'
+    await show()
+    expect(picture()).toBe(atlasSample)
+    await click(find(trigger))
+    expect(preview()).toBe(atlasSample)
+    expect(document.querySelector('[role="dialog"] [aria-pressed="true"]')).toBeNull()
+    await press('Choose Orbit')
+    atlas.agent_portrait = 2
+    atlas.agent_picture_version = 'second'
+    await act(async () => server.rerun())
+    await settle()
+    expect(picture()).toBe('/agent-portraits/02.webp')
+    expect(preview()).toBe('/agent-portraits/03.webp')
+    await press('Save')
+    const write = pending.at(-1)!
+    expect(write).toMatchObject({
+      name: 'files:setAgentPicture',
+      args: { org_id: me.org_id, agent_id: 'atlas', expected_version: 'first', picture: 3 },
+    })
+    const message = 'This agent’s picture changed. Reload the page and try again.'
+    await act(async () => write.reject(new ConvexError({ code: 'conflict', message })))
+    expect(find('[role="dialog"] [role="alert"]', document).textContent).toBe(message)
+    await press('Cancel')
+    await click(find(trigger))
+    expect(preview()).toBe('/agent-portraits/02.webp')
+    await press('Use default')
+    expect(preview()).toBe(atlasSample)
+    expect(document.querySelector('[role="dialog"] [aria-pressed="true"]')).toBeNull()
+    await press('Save')
+    const reset = pending.at(-1)!
+    expect(reset.args).toEqual({
+      org_id: me.org_id,
+      agent_id: 'atlas',
+      expected_version: 'second',
+      picture: null,
+    })
+    atlas.agent_portrait = undefined
+    atlas.agent_picture_version = 'third'
+    await act(async () => {
+      server.rerun()
+      reset.resolve(null)
+    })
+    await settle()
+    expect(picture()).toBe(atlasSample)
+    expect(document.activeElement).toBe(find(trigger))
+  })
+
+  it('opens the agent picker from phone details only while the row is current and edits are allowed', async () => {
+    await load()
+    narrowScreen(true)
+    await render(() => <Screen initial="org-users" />)
+    const row = find('[data-settings-open-user="atlas"]')
+    const robot = find('img', row).getAttribute('src')
+    expect(robot).toMatch(/^\/agent-portraits\//)
+    await click(row)
+    expect(picture()).toBe(robot)
+    force = { fail: ['get'] }
+    await act(async () => server.rerun())
+    expect(has(trigger)).toBe(false)
+    force = {}
+    await click(find('[data-person-retry]'))
+    await click(find(trigger))
+    expect(preview()).toBe(robot)
+    await press('Choose Orbit')
+    const status = network.onUpdate.mock.calls.find(
+      ([ref]) => getFunctionName(ref) === 'billing:status',
+    )
+    await act(async () => status?.[2]({ writable: false }))
+    expect(has(trigger)).toBe(false)
+    expect(find('[role="dialog"] [role="alert"]', document).textContent).toContain('paused')
+    await press('Save')
+    expect(sentNames()).not.toContain('files:setAgentPicture')
+  })
+
   it('offers the picture menu for a person whose picture the page knows, never for one known by name only', async () => {
     await load()
     const { AvatarPicker } = await import('./ProfileControls')

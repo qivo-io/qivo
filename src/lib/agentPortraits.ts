@@ -11,6 +11,11 @@ export function portraitUrl(n: number): string {
   return `/agent-portraits/${String(n).padStart(2, '0')}.webp`
 }
 
-export function agentPortraitUrl(id: string, portrait?: number | null): string {
-  return portraitUrl(portrait ?? defaultPortrait(id))
+export function agentPortraitUrl(
+  id: string,
+  portrait?: number | null,
+  sampleUrl?: string | null,
+): string {
+  if (portrait != null) return portraitUrl(portrait)
+  return sampleUrl ?? portraitUrl(defaultPortrait(id))
 }

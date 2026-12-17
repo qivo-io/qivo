@@ -334,6 +334,11 @@ export function peopleSettingsStandIn(
           color: p.color,
           initials: p.initials,
           avatar: p.avatar_storage_id ?? null,
+          ...(p.kind === 'agent' &&
+            p.personal_owner_id === undefined && {
+              portrait: p.agent_portrait ?? null,
+              ...(admin && { picture_version: p.agent_picture_version ?? `initial:${p.id}` }),
+            }),
           sample_avatar: p.sample_avatar ?? null,
           plannable_hours: p.plannable_hours ?? null,
         })

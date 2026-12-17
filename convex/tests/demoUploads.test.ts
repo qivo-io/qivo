@@ -105,6 +105,51 @@ const uploadArgs = (url: string) => {
 }
 
 describe('private demo upload boundaries', () => {
+  it('reserves space for an organization agent and accepts only uploads for that agent', async () => {
+    const { t, fx, caller, issue } = await setup()
+    const org_id = fx.org.id
+    const agent_id = fx.agent.id
+    const upload = { profile_id: agent_id, agent_org_id: org_id, size: 3 }
+    const agentUrl = await caller.mutation(api.files.avatarUploadUrl, upload)
+    const ownUrl = await caller.mutation(api.files.avatarUploadUrl, {
+      profile_id: fx.admin.id,
+      size: 3,
+    })
+    const send = async (url: string) => {
+      const response = await receive(t, url)
+      expect(response.status).toBe(200)
+      return ((await response.json()) as { storageId: Id<'_storage'> }).storageId
+    }
+    const face = async () =>
+      (await caller.query(api.people.byIds, { org_id, ids: [agent_id] })).rows[0]
+    const set = async (picture: number | Id<'_storage'>) =>
+      caller.mutation(api.files.setAgentPicture, {
+        org_id,
+        agent_id,
+        expected_version: (await face()).picture_version!,
+        picture,
+      })
+    await expectRefusal(set(await send(ownUrl)), 'forbidden', /belong/)
+    const id = await send(agentUrl)
+    await set(id)
+    expect(await face()).toMatchObject({ avatar: id, portrait: null })
+    await caller.mutation(api.files.uploadUrl, {
+      org_id,
+      issue_id: issue.id,
+      size: DEMO_STORAGE_BYTES - 6,
+      name: 'report.pdf',
+    })
+    await expectRefusal(
+      caller.mutation(api.files.avatarUploadUrl, upload),
+      'rule',
+      /none of it is free/,
+    )
+    await set(4)
+    expect(await face()).toMatchObject({ avatar: null, portrait: 4 })
+    expect(await t.run((ctx) => ctx.db.system.get(id))).toBeNull()
+    expect(await caller.mutation(api.files.avatarUploadUrl, upload)).toContain('/demo-uploads/')
+  })
+
   it('uses an owned receiver and refuses arbitrary storage ids or another target', async () => {
     const { t, fx, issue, caller } = await setup()
     const url = await caller.mutation(api.files.uploadUrl, {

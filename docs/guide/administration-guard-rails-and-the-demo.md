@@ -80,6 +80,12 @@ and fingerprint before you confirm. Revoking the key also ends its task
 event subscriptions. Other keys keep working. Agent and key names, like
 personal token names, allow up to 80 characters.
 
+Qivo picks one of 20 robots at random for each new organization agent.
+As an organization admin, select the agent's picture in **Organization → Users**
+to open **Agent picture**. Choose a robot or use **Upload image**.
+**Use default** brings back the original robot, or the sample portrait for
+Atlas in the demo. Check the preview and choose **Save**.
+
 An agent's row shows its newest active key's fingerprint, read when the page
 opens, and its keys load when you open them. Both are read again when you
 return to the tab. If another admin has already revoked the key, the

@@ -22,8 +22,8 @@ export function isAgentPortrait(value: unknown): value is number {
   )
 }
 
-export function currentAgentPicture(agent: Doc<'profiles'>): AgentPicture {
-  return agent.avatar_storage_id ?? agent.agent_portrait ?? null
+export function currentProfilePicture(profile: Doc<'profiles'>): AgentPicture {
+  return profile.avatar_storage_id ?? profile.agent_portrait ?? null
 }
 
 export function agentPictureVersion(agent: Doc<'profiles'>): string {
@@ -37,7 +37,7 @@ export type AgentPictureJson = {
 }
 
 export function agentPictureJson(agent: Doc<'profiles'>): AgentPictureJson {
-  const picture = currentAgentPicture(agent)
+  const picture = currentProfilePicture(agent)
   return {
     kind: picture === null ? 'default' : typeof picture === 'number' ? 'portrait' : 'upload',
     portrait: typeof picture === 'number' ? picture : null,
