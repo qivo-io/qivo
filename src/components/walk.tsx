@@ -199,13 +199,17 @@ export function RemainingInput({
     'remaining hours',
     onReplaced,
   )
+  const revision = useRef(0)
   const commit = (el: HTMLInputElement) => {
     if (readOnly) return
     const p = remainingPatchFromInput(el, it.remaining)
     if (!p.write) return
-    if (!P.editsPaused()) onDraft?.('')
+    const paused = P.editsPaused()
+    const submitted = ++revision.current
+    if (!paused) onDraft?.('')
     void P.updateIssue(it.id, { remaining: p.value }).then((saved) => {
       if (saved) onCommit?.(it)
+      else if (!paused && revision.current === submitted) el.value = el.defaultValue
     })
   }
   return (
@@ -226,6 +230,7 @@ export function RemainingInput({
       }}
       {...unsaved}
       onInput={(e) => {
+        revision.current++
         unsaved.onInput(e)
         const el = e.currentTarget
         onDraft?.(remainingPatchFromInput(el, it.remaining).write ? el.value : '')

@@ -32,6 +32,7 @@ import { clampedTitleTip } from '@/lib/clampedTitle'
 import { useClosingWords } from '@/lib/closingWords'
 import { closeOrAsk, closeQuestion, currentQuestion, questionOpen } from '@/lib/discardQuestion'
 import { overLimit, sentence } from '@/lib/fieldLimits'
+import { restoreFocus } from '@/lib/focusVisibility'
 import { type UnsentScope, UnsentScopeContext, useUnsaved, useUnsentScope } from '@/lib/leaveGuard'
 import { listEnd, usePagedList, useSettledSearch } from '@/lib/pagedList'
 import { PICKER_CAPS } from '@/lib/pickerCaps'
@@ -569,6 +570,7 @@ export function MentionCtl({
     setLine(goneLine(gone.name))
   }
   const [text, setText] = useState('')
+  const note = useRef<HTMLTextAreaElement>(null)
   // a note on its way to the server. The window locks it until the answer,
   // and after a save until the window has closed.
   const [sending, setSending] = useState(false)
@@ -741,6 +743,7 @@ export function MentionCtl({
           onGone={drop}
         />
         <LimitedTextarea
+          ref={note}
           limit={LIMITS.comment}
           rows={2}
           aria-label="Note"
@@ -780,7 +783,10 @@ export function MentionCtl({
             size="sm"
             data-sync-mention-send
             disabled={!ready || locked}
-            onClick={send}
+            onClick={(event) => {
+              if (document.activeElement === event.currentTarget) restoreFocus(note.current)
+              send()
+            }}
             className="font-semibold"
           >
             Send

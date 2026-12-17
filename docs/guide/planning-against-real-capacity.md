@@ -379,6 +379,9 @@ Use the row controls to change tasks without opening them:
 
 - **Remaining** saves on Enter or leaving the field. Changing steps or
   leaving the page also saves the focused field and refreshes the projection.
+  If you enter the review time while a hand-off is saving, the field shows
+  the previous estimate until Qivo confirms the hand-off. A zero-hour
+  estimate is different from an empty field.
   Text that is not a number saves nothing and stays in the field, and
   changing steps or leaving the page then asks first
   ([App updates](./qivo-in-one-minute.md#app-updates)).

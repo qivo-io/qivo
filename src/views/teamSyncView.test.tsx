@@ -939,6 +939,35 @@ describe('when a task leaves Team sync', () => {
     expect(draft()).toBeNull()
   })
 
+  it('keeps focus and the failed Send explanation in the note when another card leaves', async () => {
+    const { board, P } = await open(people({}, {}), myPage)
+    const handle = P.syncTask('t2')?.id ?? ''
+    const note = await mention(handle, 'Please check the total.')
+    await click(document.querySelector(`[data-sync-mention-person="${AISHA}"]`))
+    const send = document.querySelector<HTMLButtonElement>('[data-sync-mention-send]')
+    await act(async () => send?.focus())
+    let unavailable!: () => void
+    network.query.mockImplementationOnce(
+      () =>
+        new Promise<null>((resolve) => {
+          unavailable = () => resolve(null)
+        }),
+    )
+    await click(send)
+    expect(getFunctionName(network.query.mock.calls.at(-1)?.[0])).toBe('pickers:canOwn')
+    await delegate(board, 't1')
+    await act(async () => unavailable())
+    await settle()
+    const popover = document.querySelector('[data-sync-mention-window][data-state="open"]')
+    expect(popover?.querySelector('[data-sync-mention-line]')?.textContent).toContain(
+      'Press Send to try again.',
+    )
+    expect(popover?.contains(document.activeElement)).toBe(true)
+    expect(note.value).toBe('Please check the total.')
+    expect(send?.disabled).toBe(false)
+    expect(draft()).toBeNull()
+  })
+
   it('lets a pending note go once saved, without bringing back a cancelled note', async () => {
     const { board, P } = await open(people({}, {}), myPage)
     const { hasUnsaved } = await import('../lib/leaveGuard')
@@ -992,6 +1021,66 @@ describe('when a task leaves Team sync', () => {
     expect(sentRemaining(12, from)).toBe(true)
     expect(page()?.querySelectorAll('[data-sync-draft]')).toHaveLength(1)
     expect(draft()?.textContent).not.toContain('12')
+  })
+
+  it('keeps a zero typed into an empty estimate when the card leaves during refresh', async () => {
+    const { board, P } = await open(people({ remaining_hours: undefined }), myPage)
+    const { hasUnsaved } = await import('../lib/leaveGuard')
+    const box = card(P.syncTask('t1')?.id ?? '')?.querySelector<HTMLInputElement>(
+      '[data-sync-input]',
+    )
+    const from = network.mutation.mock.calls.length
+    expect(box?.value).toBe('')
+    await typeInto(box, '0')
+    board.server.sync.hold = true
+    await setVisibility('hidden')
+    await settle()
+    await setVisibility('visible')
+    await settle()
+    expect(state()).toBe('refreshing')
+    await act(async () => box?.blur())
+    await settle()
+    expect(hasUnsaved()).toBe(true)
+    board.server.sync.hold = false
+    await delegate(board, 't1')
+    expect(draft()?.textContent).toContain('0')
+    expect(sentRemaining(0, from)).toBe(false)
+  })
+
+  it('restores the saved estimate when a refused hand-off was the only write of the typed hours', async () => {
+    const { P } = await open(people({ remaining_hours: 9, reviewer_id: AISHA }), myPage)
+    const handle = P.syncTask('t1')?.id ?? ''
+    const box = () => card(handle)?.querySelector<HTMLInputElement>('[data-sync-input]')
+    const from = network.mutation.mock.calls.length
+    let refuse!: (error: Error) => void
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise<void>((_, reject) => {
+          refuse = reject
+        }),
+    )
+    const status = card(handle)?.querySelector('[data-fieldselect]')
+    await act(async () =>
+      status?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+    )
+    await click(
+      [...document.querySelectorAll('[role="option"]')].find(
+        (option) => option.textContent === 'In Review',
+      ),
+    )
+    await settle()
+    expect(box()?.value).toBe('9')
+    await typeInto(box(), '2')
+    await act(async () => box()?.blur())
+    await settle()
+    expect(sentRemaining(2, from)).toBe(false)
+    await act(async () => refuse(new ConvexError({ code: 'forbidden', message: 'No access' })))
+    await settle()
+    expect(P.syncTask('t1')?.remaining).toBe(9)
+    expect(box()?.value).toBe('9')
+    expect(card(handle)?.querySelector('[data-sync-tick]')?.getAttribute('aria-pressed')).toBe(
+      'false',
+    )
   })
 
   it('keeps hours typed before review hours replace the input on the same card', async () => {

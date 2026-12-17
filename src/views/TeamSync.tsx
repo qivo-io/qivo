@@ -502,7 +502,12 @@ export function TeamSync({
   }, [])
   const focused = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
-    if (focused.current && (!focused.current.isConnected || focused.current.matches(':disabled'))) {
+    const control = focused.current
+    if (
+      control &&
+      (!control.isConnected ||
+        (scroller.current?.contains(control) && control.matches(':disabled')))
+    ) {
       focused.current = null
       focusNext()
     }
