@@ -2676,10 +2676,9 @@ item is one active task the caller can read and holds the messages about
 that task the caller has not removed. An item keeps at most 50 unread
 messages. When more arrive, Qivo drops the oldest unread ones but keeps the
 item's first unread message and the newest message of each `kind`.
-A person's Inbox also keeps the latest unread message for each activity
-or field linked to email. Within the limit, it favors the latest update
-to each field in each email. On a task
-with many followers it does so moments after the arrival, so an item can
+Email delivery has no effect on which messages stay. Dropping a message
+to make room leaves any pending email eligible. On a task with many
+followers Qivo applies the limit moments after the arrival, so an item can
 briefly hold one more. The item's `dropped_count` says how many it dropped,
 until the item is read, and the app's Inbox shows it as **N earlier updates
 on this task are not listed**. The task's comments and history still hold

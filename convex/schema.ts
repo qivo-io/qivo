@@ -465,13 +465,6 @@ const commentsTable = defineTable({
   .index('by_author', ['author'])
   .index('by_edited_by', ['edited_by'])
 
-const emailEvent = {
-  event_id: v.string(),
-  occurred_at: v.number(),
-  actor_id: v.optional(v.id('profiles')),
-  message_id: v.optional(v.id('messages')),
-}
-
 export default defineSchema({
   // Durable ownership for public demo copies. This outlives profiles and
   // authentication while a bounded purge drains their remaining files.
@@ -752,12 +745,24 @@ export default defineSchema({
     claim_window_count: v.optional(v.number()),
   }).index('by_auth_user', ['auth_user_id']),
 
+  // A read can cover linked changes that the Inbox has already trimmed.
+  // A full acknowledgment deletes this row. Later arrivals then get a
+  // different receipt, even if an earlier batch is still retrying.
+  notification_email_receipts: defineTable({
+    recipient_id: v.string(),
+    issue_id: v.string(),
+    latest: v.number(),
+    through: v.optional(v.number()),
+    batches: v.number(),
+  }).index('by_recipient_issue', ['recipient_id', 'issue_id']),
+
   notification_emails: defineTable({
     auth_user_id: v.string(),
     recipient_id: v.id('profiles'),
     issue_id: v.id('issues'),
     org_id: v.string(),
     due_at: v.number(),
+    receipt_id: v.optional(v.id('notification_email_receipts')),
     attempt: v.optional(v.number()),
     retry_at: v.optional(v.number()),
     letter: v.optional(
@@ -768,23 +773,23 @@ export default defineSchema({
         text: v.string(),
         html: v.string(),
         reasons: v.string(),
-        url: v.optional(v.string()),
+        url: v.string(),
       }),
     ),
     events: v.array(
-      v.union(
-        v.object({ ...emailEvent, categories: v.array(notificationCategoryValidator) }),
-        v.object({
-          ...emailEvent,
-          reasons: v.array(
-            v.object({
-              category: notificationCategoryValidator,
-              change: v.optional(notificationChangeValidator),
-              linked: v.boolean(),
-            }),
-          ),
-        }),
-      ),
+      v.object({
+        event_id: v.string(),
+        occurred_at: v.number(),
+        actor_id: v.optional(v.id('profiles')),
+        arrived_at: v.optional(v.number()),
+        reasons: v.array(
+          v.object({
+            category: notificationCategoryValidator,
+            change: v.optional(notificationChangeValidator),
+            linked: v.boolean(),
+          }),
+        ),
+      }),
     ),
   }).index('by_recipient_issue_attempt', ['recipient_id', 'issue_id', 'auth_user_id', 'attempt']),
 
@@ -2817,13 +2822,6 @@ export default defineSchema({
     // write that leaves a row read and not snoozed keeps message_sweeps in
     // step (model/messages.ts noteSweepable).
     read_at: v.optional(v.string()),
-    email_batch: v.optional(v.id('notification_emails')),
-    email_eligible: v.optional(
-      v.union(
-        v.literal(true),
-        v.array(v.union(notificationCategoryValidator, notificationChangeValidator)),
-      ),
-    ),
     // Snooze: the item is hidden on every client until this ISO instant, when
     // the scheduled messages.wake clears it (or an arrival does — news wakes
     // the row). Every row of one (recipient, issue) item carries the SAME

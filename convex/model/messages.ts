@@ -59,7 +59,7 @@ import { issueKey, PRIORITY_NAMES, STATUS_NAMES } from '../lib/taskRefs'
 import { scheduleArchiveMarks } from './archiveMarks'
 import { textsOf } from './descriptions'
 import { type ItemEdits, itemEdits, type Written } from './inboxItems'
-import { activityKey, prepareNotificationEmail } from './notificationEmail'
+import { acknowledgeNotificationEmails, enqueueNotificationEmail } from './notificationEmail'
 import { accountRow } from './notificationSessions'
 import { newUuid } from './orgs'
 import { messageRetentionDays } from './people'
@@ -327,9 +327,7 @@ const itemStart = (ctx: MutationCtx, a: { recipient_id: string; issue_id: string
  * the item's oldest unread row, which marks where the unread run starts
  * (inbox.item answers it as first_unread_at, where src/lib/spine.ts
  * itemUnreadStart puts the New divider), nor the newest unread row of each
- * kind, so the Inbox kind filter still finds the item. Keep the latest
- * linked row for each email activity too. Deleting it would cancel that
- * change and could leave an older one in the email. A kind whose newest
+ * kind, so the Inbox kind filter still finds the item. A kind whose newest
  * row lies past the first TRIM_READ keeps one more row than it needs to.
  * It never deletes `arrival` either, the row the caller just posted, which
  * woke the item from any snooze.
@@ -345,7 +343,7 @@ const itemStart = (ctx: MutationCtx, a: { recipient_id: string; issue_id: string
 async function trimRows(
   ctx: MutationCtx,
   edits: ItemEdits,
-  unread: readonly (Written & Pick<Doc<'messages'>, 'email_eligible' | 'email_batch'>)[],
+  unread: readonly Written[],
   pair: { recipient_id: string; issue_id: string },
   holder: Written,
   arrival?: Id<'messages'>,
@@ -366,38 +364,16 @@ async function trimRows(
   const outside = prior?.dropped && !unread.some((r) => r._id === prior._id) ? prior : undefined
   const first = unread[0]
   const newestOfKind = new Map<MessageKind, Written>()
-  const newestForEmail = new Map<NotificationCategory | NotificationChange, Id<'messages'>>()
-  const newestInBatch = new Map<string, Id<'messages'>>()
-  const repeated = new Set<string>()
-  for (const r of unread) {
-    newestOfKind.set(r.kind, r)
-    if (Array.isArray(r.email_eligible)) {
-      for (const key of r.email_eligible) {
-        newestForEmail.set(key, r._id)
-        if (!r.email_batch) continue
-        const field = `${r.email_batch}:${key}`
-        if (newestInBatch.has(field)) repeated.add(field)
-        newestInBatch.set(field, r._id)
-      }
-    }
-  }
-  const kept = new Set([first._id, holder._id, ...newestForEmail.values()])
-  for (const r of newestOfKind.values()) kept.add(r._id)
+  for (const r of unread) newestOfKind.set(r.kind, r)
+  const kept = new Set([first._id, holder._id, ...[...newestOfKind.values()].map((r) => r._id)])
   if (arrival !== undefined) kept.add(arrival)
   let total = unread.some((r) => r._id === holder._id) ? 0 : (holder.dropped ?? 0)
   for (const r of unread) total += r.dropped ?? 0
   total += outside?.dropped ?? 0
-  const candidates = unread.filter((r) => !kept.has(r._id))
-  // A later batch can arrive during a retry. Losing a batch's only update
-  // omits it, but losing a resume while keeping the first pause reverses it.
-  const priority = new Map<Id<'messages'>, number>()
-  for (const [field, id] of newestInBatch) {
-    if (repeated.has(field)) priority.set(id, 2)
-    else if (!priority.has(id)) priority.set(id, 1)
-  }
-  candidates.sort((a, b) => (priority.get(a._id) ?? 0) - (priority.get(b._id) ?? 0))
   const gone = new Set<Id<'messages'>>()
-  for (const r of candidates.slice(0, excess)) {
+  for (const r of unread) {
+    if (gone.size === excess) break
+    if (kept.has(r._id)) continue
     await edits.delete(r)
     gone.add(r._id)
   }
@@ -778,23 +754,20 @@ export async function postMessage(
     return true
   }
   const { message, reasons, occurred_at } = await selectNotices(ctx, recipient, actor, m)
-  const linked = reasons.filter((reason) => reason.linked).map(activityKey)
-  const batch =
-    !archived && reasons.length > 0
-      ? await prepareNotificationEmail(ctx, {
-          recipient,
-          issue,
-          actor_id: actor?._id,
-          reasons,
-          event_id: m.event_id,
-          occurred_at,
-        })
-      : undefined
   const message_id =
     message === undefined
       ? undefined
-      : await insertMessage(ctx, m, message, issue, archived, recipient, linked, batch?.id)
-  await batch?.enqueue(linked.length ? message_id : undefined)
+      : await insertMessage(ctx, m, message, issue, archived, recipient)
+  if (!archived && reasons.length > 0)
+    await enqueueNotificationEmail(ctx, {
+      recipient,
+      issue,
+      actor_id: actor?._id,
+      reasons,
+      event_id: m.event_id,
+      occurred_at,
+      message_id,
+    })
   return message_id !== undefined
 }
 
@@ -805,8 +778,6 @@ async function insertMessage(
   issue: Doc<'issues'>,
   archived: boolean,
   recipient: Doc<'profiles'>,
-  email: ReturnType<typeof activityKey>[] = [],
-  batch?: Id<'notification_emails'>,
 ): Promise<Id<'messages'>> {
   const pair = { recipient_id: m.recipient_id, issue_id: m.issue_id }
   // One read of the item. A trim in this transaction reads its start: the
@@ -843,8 +814,6 @@ async function insertMessage(
     detail: message.body,
     created_at: m.now,
     read_at: archived ? m.now : undefined,
-    email_eligible: email.length && !archived ? email : undefined,
-    email_batch: email.length ? batch : undefined,
   }
   // the item's row (model/inboxItems.ts), and the recipient's build state
   // read before the insert, which adds a built one to an empty inbox. A
@@ -1086,6 +1055,19 @@ export async function itemMessages(
   return through === undefined ? rows : rows.filter((row) => row._creationTime <= through)
 }
 
+type DisplayedItem = { recipient_id: string; issue_id: string; through?: number }
+
+async function acknowledgeItems(
+  ctx: MutationCtx,
+  rows: readonly Doc<'messages'>[],
+  displayed?: DisplayedItem,
+) {
+  // The viewed arrival itself may have been trimmed since the view.
+  if (displayed) return await acknowledgeNotificationEmails(ctx, displayed, displayed.through)
+  const items = new Map(rows.map((row) => [row.issue_id, row]))
+  for (const row of items.values()) await acknowledgeNotificationEmails(ctx, row)
+}
+
 /**
  * Marks the unread rows read, stamped `now`, then keeps 0109's invariant
  * once per item it touched (pruneReadMessages). A row already read keeps
@@ -1096,7 +1078,9 @@ export async function markMessagesRead(
   me: Doc<'profiles'>,
   rows: readonly Doc<'messages'>[],
   now: string,
+  displayed?: DisplayedItem,
 ): Promise<Set<string>> {
+  await acknowledgeItems(ctx, rows, displayed)
   const edits = itemEdits(ctx)
   const issues = new Set<string>()
   for (const row of rows) {
@@ -1185,7 +1169,9 @@ export async function markMessagesUnread(
 export async function removeMessages(
   ctx: MutationCtx,
   rows: readonly Doc<'messages'>[],
+  displayed?: DisplayedItem,
 ): Promise<Set<string>> {
+  await acknowledgeItems(ctx, rows, displayed)
   const edits = itemEdits(ctx)
   const issues = new Set<string>()
   for (const row of rows) {
@@ -1309,14 +1295,17 @@ async function pruneStampedItem(
   edits: ItemEdits,
   a: { recipient_id: string; issue_id: string },
   stamped: number,
+  allRead = false,
 ): Promise<void> {
-  const newestUnread = await ctx.db
-    .query('messages')
-    .withIndex('by_recipient_issue_read_order', (q) =>
-      q.eq('recipient_id', a.recipient_id).eq('issue_id', a.issue_id).eq('read_at', undefined),
-    )
-    .order('desc')
-    .first()
+  const newestUnread = allRead
+    ? null
+    : await ctx.db
+        .query('messages')
+        .withIndex('by_recipient_issue_read_order', (q) =>
+          q.eq('recipient_id', a.recipient_id).eq('issue_id', a.issue_id).eq('read_at', undefined),
+        )
+        .order('desc')
+        .first()
   const read = await ctx.db
     .query('messages')
     .withIndex('by_recipient_issue_read_order', (q) =>
@@ -1356,14 +1345,18 @@ export async function markAllMessagesRead(
   const cutoff = before ?? (await markCutoff(ctx, me.id))
   const rows = await bulkRows(ctx, me.id, 'read', cutoff).take(INBOX_BATCH + 1)
   const batch = rows.slice(0, INBOX_BATCH)
+  const hasMore = rows.length > INBOX_BATCH
+  const through = hasMore ? batch[INBOX_BATCH - 1]._creationTime : cutoff
   const edits = itemEdits(ctx)
   for (const row of batch) await edits.patch(row, { read_at: now })
   for (const issue_id of new Set(batch.map((row) => row.issue_id))) {
-    await pruneStampedItem(ctx, edits, { recipient_id: me.id, issue_id }, INBOX_BATCH)
+    const pair = { recipient_id: me.id, issue_id }
+    await acknowledgeNotificationEmails(ctx, pair, through)
+    await pruneStampedItem(ctx, edits, pair, INBOX_BATCH)
   }
   await edits.flush()
   if (batch.length > 0) await noteSweepable(ctx, me, now)
-  return { marked: batch, hasMore: rows.length > INBOX_BATCH, before: cutoff }
+  return { marked: batch, hasMore, before: cutoff }
 }
 
 /**
@@ -1439,6 +1432,7 @@ export async function snoozeMessages(
       }
       continue
     }
+    await acknowledgeNotificationEmails(ctx, pair)
     for (const row of item) {
       await edits.patch(row, { snoozed_until: at, read_at: undefined, woke_at: undefined })
     }
@@ -1482,14 +1476,11 @@ export async function snoozeMessages(
  * (refuseArchivedItems), so no inbox write reopens what the steps marked.
  * Mark read and remove still work on it. */
 
-/** The most rows one archived-read step marks read. A row of its own
- * recipient costs up to six index ranges: two for its item's prune, two for
- * the recipient's sweep row and two for the recipient's build state and
- * the item's row (model/inboxItems.ts). Each task a step visits costs two
- * more, and a step over a list of tasks (readArchivedTaskMessages) also
- * reads each task, a third. A list step over ARCHIVED_READ_TASKS tasks then
- * reads at most about 3,480 of Convex's 4,096 ranges, and a project's step
- * about 3,000 (convex/tests/inboxItems.test.ts measures both). */
+/** A recipient costs six ranges for the prune, email receipt, profile,
+ * sweep, build state and item. Only a task with unread rows left needs a
+ * second prune range. In the worst case the last task needs that extra
+ * range for every recipient. Even then 500 tasks at three ranges apiece
+ * and 330 recipients at seven cost 3,810 of Convex's 4,096 ranges. */
 const ARCHIVED_READ_BATCH = 330
 
 /** The most tasks one archived-read step visits. scheduleTaskReads gives
@@ -1586,7 +1577,8 @@ async function readTaskMessages(
   for (const row of touched) {
     await edits.patch(row, { read_at: now, snoozed_until: undefined })
   }
-  let more = unread.length > budget
+  const allRead = unread.length <= budget
+  let more = !allRead
   if (!more) {
     // the unread rows marked above left this range, so what remains is a
     // read row that kept a snooze
@@ -1605,7 +1597,9 @@ async function readTaskMessages(
   }
   for (const row of touched) noteEarliest(earliest, row.recipient_id, row.read_at ?? now)
   for (const recipient_id of new Set(touched.map((row) => row.recipient_id))) {
-    await pruneStampedItem(ctx, edits, { recipient_id, issue_id: issueId }, budget)
+    const pair = { recipient_id, issue_id: issueId }
+    await acknowledgeNotificationEmails(ctx, pair)
+    await pruneStampedItem(ctx, edits, pair, budget, allRead)
   }
   return { marked: touched.length, more }
 }

@@ -301,6 +301,10 @@ const EXCLUDED_REFS: ReadonlySet<string> = new Set([
   'notification_emails.recipient_id',
   'notification_emails.org_id',
   'notification_emails.issue_id',
+  // A receipt expires on acknowledgment or with its last email batch.
+  'notification_emails.receipt_id',
+  'notification_email_receipts.recipient_id',
+  'notification_email_receipts.issue_id',
   'notification_sessions.auth_user_id',
   'notification_deliveries.auth_user_id',
   // Convex _storage ids — byte-liveness asserted separately, not row refs

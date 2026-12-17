@@ -13,7 +13,13 @@ import type { Doc } from '../_generated/dataModel'
 import { createAuth } from '../auth'
 import { OWN_READS } from '../lib/access'
 import type { NotificationCategory } from '../lib/notificationPreferences'
-import { INLINE_TRIMS, ITEM_UNREAD_CAP, newItemTrims, postMessage } from '../model/messages'
+import {
+  INBOX_BATCH,
+  INLINE_TRIMS,
+  ITEM_UNREAD_CAP,
+  newItemTrims,
+  postMessage,
+} from '../model/messages'
 import { CATCH_UP } from '../model/notificationCatchup'
 import { EXPIRY, NOTIFY } from '../model/notificationSessions'
 import * as notifications from '../notifications'
@@ -1973,6 +1979,12 @@ describe('task notification preferences', () => {
       }
     }
     const finish = () => advance(10)
+    const spacedComments = async (count: number) => {
+      for (let i = 0; i < count; i++) {
+        await comment(`Page ${i + 1} approved`)
+        await advance(6)
+      }
+    }
     const read = () => guest.mutation(api.messages.readItem, task)
     const dismiss = (action: 'read' | 'remove' | 'snooze') => {
       if (action === 'read') return read()
@@ -2002,6 +2014,7 @@ describe('task notification preferences', () => {
       actor,
       set,
       comment,
+      spacedComments,
       mention,
       inbox,
       advance,
@@ -2363,6 +2376,37 @@ describe('task notification preferences', () => {
     expect(text).not.toContain('user commented')
   })
 
+  it('keeps the unread comment eligible when Mark all as read stops mid-item', async () => {
+    const { t, f, guest, set, advance, comment, inbox, finish, sent } = await setup()
+    for (let left = INBOX_BATCH - 1; left > 0; left -= ITEM_UNREAD_CAP) {
+      const task = await plantIssue(t, { org_id: f.org.id, project_id: f.sub.id })
+      await t.run(async (ctx) => {
+        for (let i = 0; i < Math.min(left, ITEM_UNREAD_CAP); i++) {
+          await postMessage(ctx, {
+            org_id: f.org.id,
+            recipient_id: f.guest.id,
+            issue_id: task.id,
+            kind: 'comment',
+            body: 'New comment',
+            actor_id: f.admin.id,
+            now: NOW,
+          })
+        }
+      })
+    }
+    await set('email', 'comment', true)
+    await advance(1)
+    await comment('Last on the first page')
+    await advance(1)
+    await comment('First on the next page')
+    const page = await guest.mutation(api.messages.markAllRead, { org_id: f.org.id })
+    expect(page).toMatchObject({ marked: INBOX_BATCH, hasMore: true })
+    expect((await inbox()).filter((row) => row.read_at === undefined)).toHaveLength(1)
+    await finish()
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(sent.mock.calls[0][1].body).toContain('user commented on the task')
+  })
+
   it('summarizes each changed field across saves and only the latest pause state', async () => {
     const { f, issue, actor, set, advance, finish, sent } = await setup()
     await set('inbox', 'other', true)
@@ -2385,7 +2429,27 @@ describe('task notification preferences', () => {
     expect(text).not.toContain('paused the task')
   })
 
-  it('keeps the latest pause state in a busy Inbox and its grouped email', async () => {
+  it('trims an older emailed comment before a newer Inbox-only change', async () => {
+    const { f, issue, actor, set, advance, spacedComments, inbox, sent } = await setup()
+    await set('email', 'comment', true)
+    await set('inbox', 'other', true)
+    await spacedComments(ITEM_UNREAD_CAP - 1)
+    expect(sent).toHaveBeenCalledTimes(ITEM_UNREAD_CAP - 1)
+    const comments = (await inbox()).map((row) => row.id)
+    const task = { org_id: f.org.id, id: issue.id }
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
+    await advance(1)
+    await actor.mutation(api.issues.update, { ...task, patch: { paused: false } })
+    const messages = await inbox()
+    expect(messages).toHaveLength(ITEM_UNREAD_CAP)
+    expect(messages.filter((row) => row.kind === 'comment').map((row) => row.id)).toEqual([
+      comments[0],
+      ...comments.slice(2),
+    ])
+    expect(messages.slice(-2).map((row) => row.detail)).toEqual(['Paused', 'Resumed'])
+  })
+
+  it('keeps the latest pause state in the grouped email after the Inbox trims the resume', async () => {
     const { f, issue, actor, set, advance, comment, inbox, finish, sent } = await setup()
     await set('inbox', 'other', true)
     await set('email', 'other', true)
@@ -2407,8 +2471,41 @@ describe('task notification preferences', () => {
     expect(text).toContain('commented on the task')
     const messages = await inbox()
     expect(messages).toHaveLength(ITEM_UNREAD_CAP)
-    expect(messages.map((row) => row.detail)).toEqual(expect.arrayContaining(['Paused', 'Resumed']))
+    expect(messages.map((row) => row.detail)).toContain('Paused')
+    expect(messages.map((row) => row.detail)).not.toContain('Resumed')
   })
+
+  it.each(['read', 'remove', 'snooze'] as const)(
+    'cancels a trimmed resume but keeps email-only changes after %s',
+    async (action) => {
+      const { f, issue, actor, set, advance, comment, inbox, dismiss, finish, sent } = await setup()
+      await comment('Opening feedback')
+      await set('email', 'other', true)
+      await set('email', 'status', true)
+      const task = { org_id: f.org.id, id: issue.id }
+      await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
+      await advance(1)
+      await set('inbox', 'other', true)
+      await actor.mutation(api.issues.update, {
+        ...task,
+        patch: { paused: false, status: 'progress' },
+      })
+      expect(await inbox()).toMatchObject([{ kind: 'comment' }, { detail: 'Resumed' }])
+      await advance(1)
+      await actor.mutation(api.issues.update, { ...task, patch: { priority: 'high' } })
+      for (let i = 0; i < ITEM_UNREAD_CAP - 2; i++) await comment(`Notes on page ${i + 1}`)
+      const messages = await inbox()
+      expect(messages).toHaveLength(ITEM_UNREAD_CAP)
+      expect(messages.map((row) => row.detail)).not.toContain('Resumed')
+      await dismiss(action)
+      await finish()
+      expect(sent).toHaveBeenCalledTimes(1)
+      const { text } = JSON.parse(sent.mock.calls[0][1].body)
+      expect(text).toContain('paused the task')
+      expect(text).toContain('changed the task status')
+      expect(text).not.toMatch(/resumed the task|changed the priority/)
+    },
+  )
 
   it('keeps the resume in a rate-limited email while new updates fill the Inbox again', async () => {
     const { t, f, issue, actor, set, advance, comment, sent, inbox } = await setup()
@@ -2443,36 +2540,45 @@ describe('task notification preferences', () => {
     expect(sent.mock.calls[2][1].body).toContain('user resumed the task')
   })
 
-  it('does not revive the first pause when later emails fill the entire Inbox item', async () => {
-    const { f, issue, actor, set, advance, comment, sent, inbox } = await setup()
-    await set('inbox', 'other', true)
-    await set('email', 'other', true)
-    await set('email', 'comment', true)
-    sent.mockResolvedValueOnce({
-      ok: false,
-      status: 429,
-      headers: new Headers({ 'Retry-After': '21600' }),
-      json: async () => ({}),
-    })
-    const task = { org_id: f.org.id, id: issue.id }
-    await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
-    await advance(1)
-    await actor.mutation(api.issues.update, { ...task, patch: { paused: false } })
-    await advance(6)
-    const first = sent.mock.calls[0][1]
-    expect(first.body).toContain('resumed the task')
-    await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
-    await advance(6)
-    for (let i = 0; i < ITEM_UNREAD_CAP - 2; i++) {
-      await comment(`Page ${i + 1} approved`)
+  it.each(['Inbox and email', 'email only'])(
+    'does not revive the first pause (%s) when later emails fill the entire Inbox item',
+    async (delivery) => {
+      const { f, issue, actor, set, advance, comment, spacedComments, sent, inbox } = await setup()
+      const emailOnly = delivery === 'email only'
+      if (emailOnly) await comment('Opening feedback')
+      else await set('inbox', 'other', true)
+      await set('email', 'other', true)
+      await set('email', 'comment', true)
+      sent.mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: new Headers({ 'Retry-After': '21600' }),
+        json: async () => ({}),
+      })
+      const task = { org_id: f.org.id, id: issue.id }
+      await actor.mutation(api.issues.update, { ...task, patch: { paused: true } })
+      await advance(1)
+      if (emailOnly) await set('inbox', 'other', true)
+      await actor.mutation(api.issues.update, { ...task, patch: { paused: false } })
       await advance(6)
-    }
-    expect(await inbox()).toHaveLength(ITEM_UNREAD_CAP)
-    expect(sent).toHaveBeenCalledTimes(ITEM_UNREAD_CAP)
-    await advance(70)
-    expect(sent).toHaveBeenCalledTimes(ITEM_UNREAD_CAP + 1)
-    expect(sent.mock.calls.at(-1)?.[1].body).toBe(first.body)
-  })
+      const first = sent.mock.calls[0][1]
+      expect(first.body).toContain('resumed the task')
+      expect(first.body).not.toContain('paused the task')
+      const laterChanges = emailOnly ? [true, false] : [true]
+      for (const paused of laterChanges) {
+        await actor.mutation(api.issues.update, { ...task, patch: { paused } })
+        await advance(6)
+      }
+      await spacedComments(ITEM_UNREAD_CAP - 1 - laterChanges.length)
+      expect(await inbox()).toHaveLength(ITEM_UNREAD_CAP)
+      expect(sent).toHaveBeenCalledTimes(ITEM_UNREAD_CAP)
+      await advance(70)
+      expect(sent).toHaveBeenCalledTimes(ITEM_UNREAD_CAP + 1)
+      const retry = sent.mock.calls.at(-1)?.[1]
+      expect(retry.body).toBe(first.body)
+      expect(retry.headers['Idempotency-Key']).toBe(first.headers['Idempotency-Key'])
+    },
+  )
 
   it('keeps the newest actor for each field when an older change reaches a follower late', async () => {
     const { t, f, issue, set, actor, advance, finish, sent } = await setup()

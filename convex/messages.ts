@@ -164,7 +164,8 @@ export const readItem = orgMutation({
   args: { issue_id: v.string(), through: v.optional(vThrough) },
   handler: async (ctx, { issue_id, through }) => {
     const now = new Date().toISOString()
-    await markMessagesRead(ctx, ctx.me, await itemMessages(ctx, ctx.me, issue_id, through), now)
+    const rows = await itemMessages(ctx, ctx.me, issue_id, through)
+    await markMessagesRead(ctx, ctx.me, rows, now, { recipient_id: ctx.me.id, issue_id, through })
     return null
   },
 })
@@ -195,7 +196,8 @@ export const unreadItem = orgMutation({
 export const removeItem = orgMutation({
   args: { issue_id: v.string(), through: v.optional(vThrough) },
   handler: async (ctx, { issue_id, through }) => {
-    await removeMessages(ctx, await itemMessages(ctx, ctx.me, issue_id, through))
+    const rows = await itemMessages(ctx, ctx.me, issue_id, through)
+    await removeMessages(ctx, rows, { recipient_id: ctx.me.id, issue_id, through })
     return null
   },
 })

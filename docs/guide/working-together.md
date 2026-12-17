@@ -386,14 +386,13 @@ page you're reading, use **Previous** and then **Next** to see it.
 New updates refresh a task's row and increase its unread counter. Unless
 the task is snoozed, opening the row or the task marks its messages read and
 leaves only the latest message in the Inbox. Further updates start the unread
-counter again on the same row. A row keeps at most 50 unread updates. Beyond that, Qivo
-drops the oldest ones but keeps the first unread update and the newest
-mention, comment and change. For updates you chose to receive in both
-places, it also keeps the latest message for each kind of activity and
-each changed field. When several emails cover the same task, Qivo
-prefers to keep the latest update to each field in each email within
-that limit. On a task with many followers it does so
-moments after the update arrives. The row says how many it dropped, such as
+counter again on the same row. A row keeps at most 50 unread updates.
+Beyond that, Qivo drops the oldest ones but keeps the first unread update
+and the newest mention, comment and change. On a task with many followers
+it does so moments after the update arrives. Your email choices have no
+effect on which updates stay. Dropping an update to make room leaves its
+email pending. Reading, snoozing or removing the row still cancels the
+updates it covers. The row says how many it dropped, such as
 **12 earlier updates on this task are not listed**, and the task's comments
 and history still show what those updates were about.
 

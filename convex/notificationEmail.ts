@@ -2,7 +2,7 @@ import { v } from 'convex/values'
 import { internal } from './_generated/api'
 import { internalAction, internalMutation } from './_generated/server'
 import { notificationLetter, sendNotificationEmail } from './mail'
-import { notificationEmailDelivery } from './model/notificationEmail'
+import { deleteNotificationEmail, notificationEmailDelivery } from './model/notificationEmail'
 import { countUsage } from './model/usage'
 
 const RETRY_MS = 2 * 60_000
@@ -22,7 +22,7 @@ export const dispatch = internalMutation({
       return null
     }
     if (attempt === ATTEMPTS || Date.now() - batch.due_at >= MAX_AGE_MS) {
-      await ctx.db.delete(id)
+      await deleteNotificationEmail(ctx, batch)
       return null
     }
     // Freeze this batch before sending. Later updates start their own five minutes.
@@ -47,11 +47,8 @@ export const ready = internalMutation({
     // A previous acceptance then conflicts instead of sending twice.
     if (batch.letter) {
       if (batch.letter.to !== input.to) return null
-      const sameLink =
-        batch.letter.url === undefined
-          ? batch.letter.text.includes(`\nOpen task\n${input.url}\n`)
-          : batch.letter.url === input.url
-      if (batch.letter.reasons === input.reasons && sameLink) return batch.letter
+      if (batch.letter.reasons === input.reasons && batch.letter.url === input.url)
+        return batch.letter
     }
     const letter = notificationLetter(input)
     if (letter) await ctx.db.patch(id, { letter: { ...letter, url: input.url } })
@@ -72,7 +69,7 @@ export const finish = internalMutation({
       return null
     }
     if (sent) await countUsage(ctx, { org_id: batch.org_id, metric: 'mail_notifications' })
-    await ctx.db.delete(id)
+    await deleteNotificationEmail(ctx, batch)
     return null
   },
 })

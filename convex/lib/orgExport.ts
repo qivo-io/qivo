@@ -67,7 +67,7 @@ const COMMON_EXCLUSIONS = [
   'Private inbox messages (messages)',
   'Which tasks each person follows (task_subscriptions)',
   'Personal agent IDs in the assignee and reviewer fields of live and deleted tasks',
-  'Personal preferences, project favorites and notification delivery (user_prefs, project_favorites, account_notifications, notification_sessions, notification_deliveries, notification_emails)',
+  'Personal preferences, project favorites and notification delivery (user_prefs, project_favorites, account_notifications, notification_sessions, notification_deliveries, notification_emails, notification_email_receipts)',
   'Personal appearance and backgrounds (account_appearance, custom_backgrounds, background_uploads)',
   'Personal MCP tokens (mcp_tokens)',
   'Authentication accounts, sessions, login identifiers, and credentials',

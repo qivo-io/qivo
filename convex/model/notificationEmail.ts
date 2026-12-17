@@ -19,17 +19,9 @@ import { accountRow } from './notificationSessions'
 
 const GRACE_MS = 5 * 60_000
 type Batch = Doc<'notification_emails'>
-type StoredEvent = Batch['events'][number]
-type Event = Extract<StoredEvent, { reasons: unknown }>
-
-function emailEvent(event: StoredEvent): Event {
-  if ('reasons' in event) return event
-  const { categories, ...rest } = event
-  return {
-    ...rest,
-    reasons: categories.map((category) => ({ category, linked: event.message_id !== undefined })),
-  }
-}
+type Receipt = Doc<'notification_email_receipts'>
+type Pair = Pick<Receipt, 'recipient_id' | 'issue_id'>
+type Event = Batch['events'][number]
 
 function notificationSite() {
   if (isDemoDeployment() || !process.env.LETTERMINT_API_KEY || !mailFrom()) return null
@@ -40,58 +32,72 @@ function notificationSite() {
   }
 }
 
-async function stillUnread(
-  ctx: QueryCtx,
-  event: Event,
-  recipient: Doc<'profiles'>,
-  issue: Doc<'issues'>,
-) {
-  if (!event.message_id) return false
-  const message = await ctx.db.get(event.message_id)
-  return (
-    message?.email_eligible !== undefined &&
-    message.org_id === issue.org_id &&
-    message.recipient_id === recipient.id &&
-    message.issue_id === issue.id &&
-    message.read_at === undefined &&
-    message.snoozed_until === undefined
-  )
+function receiptFor(ctx: QueryCtx, pair: Pair) {
+  return ctx.db
+    .query('notification_email_receipts')
+    .withIndex('by_recipient_issue', (q) =>
+      q.eq('recipient_id', pair.recipient_id).eq('issue_id', pair.issue_id),
+    )
+    .unique()
 }
 
-export function activityKey({ category, change }: Event['reasons'][number]) {
+export async function acknowledgeNotificationEmails(
+  ctx: MutationCtx,
+  pair: Pair,
+  through?: number,
+) {
+  const receipt = await receiptFor(ctx, pair)
+  if (!receipt) return
+  if (through === undefined || through >= receipt.latest) await ctx.db.delete(receipt._id)
+  else if (receipt.through === undefined || through > receipt.through)
+    await ctx.db.patch(receipt._id, { through })
+}
+
+export async function deleteNotificationEmail(ctx: MutationCtx, batch: Batch) {
+  const receipt = batch.receipt_id && (await ctx.db.get(batch.receipt_id))
+  if (receipt) {
+    if (receipt.batches === 1) await ctx.db.delete(receipt._id)
+    else await ctx.db.patch(receipt._id, { batches: receipt.batches - 1 })
+  }
+  await ctx.db.delete(batch._id)
+}
+
+function activityKey({ category, change }: Event['reasons'][number]) {
   if (change === 'resumed') return 'paused'
   if (change === 'detached') return 'attached'
   if (change === 'restored') return 'archived'
   return change ?? category
 }
 
-// Inbox actions use arrival cutoffs, so even an older edit can be the last
-// unread one. Recheck long batches periodically to discard canceled links
-// without reading the whole Inbox item on every edit. An item keeps 50 unread.
-const RECHECK_AT = 100
+function unacknowledged(arrival: number | undefined, receipt: Receipt | null) {
+  return (
+    arrival !== undefined &&
+    receipt !== null &&
+    (receipt.through === undefined || arrival > receipt.through)
+  )
+}
 
-async function combine(
-  ctx: QueryCtx,
-  events: StoredEvent[],
-  incoming: Event,
-  recipient: Doc<'profiles'>,
-  issue: Doc<'issues'>,
-): Promise<Event[]> {
+function combine(pending: Batch, receipt: Receipt | null, incoming: Event): Event[] {
   const kept: Event[] = []
   const standalone = new Set<ReturnType<typeof activityKey>>()
-  const newestFirst = [incoming, ...events.map(emailEvent)].sort(
-    (a, b) => b.occurred_at - a.occurred_at,
-  )
+  const linked = new Map<ReturnType<typeof activityKey>, number>()
+  const newestFirst = [incoming, ...pending.events].sort((a, b) => b.occurred_at - a.occurred_at)
   for (const event of newestFirst) {
-    const keepLinked =
-      events.length < RECHECK_AT ||
-      event === incoming ||
-      (await stillUnread(ctx, event, recipient, issue))
     const reasons = event.reasons.filter((reason) => {
-      if (reason.linked) return keepLinked
       const key = activityKey(reason)
-      if (standalone.has(key)) return false
-      standalone.add(key)
+      if (!reason.linked) {
+        if (standalone.has(key)) return false
+        standalone.add(key)
+        return true
+      }
+      const arrival = event.arrived_at
+      if (arrival === undefined) return false
+      if (event !== incoming && !unacknowledged(arrival, receipt)) return false
+      // An older edit that arrived later can survive a read of the newer
+      // one. Otherwise every cutoff that cancels the newer cancels both.
+      const latest = linked.get(key)
+      if (latest !== undefined && latest >= arrival) return false
+      linked.set(key, arrival)
       return true
     })
     if (reasons.length) kept.push({ ...event, reasons })
@@ -99,9 +105,18 @@ async function combine(
   return kept
 }
 
-export async function prepareNotificationEmail(
+export async function enqueueNotificationEmail(
   ctx: MutationCtx,
-  { recipient, issue, ...event }: Event & { recipient: Doc<'profiles'>; issue: Doc<'issues'> },
+  {
+    recipient,
+    issue,
+    message_id,
+    ...event
+  }: Omit<Event, 'arrived_at'> & {
+    message_id?: Id<'messages'>
+    recipient: Doc<'profiles'>
+    issue: Doc<'issues'>
+  },
 ) {
   const login = recipient.auth_user_id
   if (
@@ -128,27 +143,46 @@ export async function prepareNotificationEmail(
     .unique()
   const due = Date.now() + GRACE_MS
   if (pending?.events.some((e) => e.event_id === event.event_id)) return
-  const id =
-    pending?._id ??
-    (await ctx.db.insert('notification_emails', {
-      auth_user_id: login,
-      recipient_id: recipient._id,
-      issue_id: issue._id,
-      org_id: issue.org_id,
-      due_at: due,
-      events: [],
-    }))
-  if (!pending) await ctx.scheduler.runAfter(GRACE_MS, internal.notificationEmail.dispatch, { id })
-  return {
-    id,
-    async enqueue(message_id?: Id<'messages'>) {
-      const incoming = { ...event, message_id }
-      const events = pending
-        ? await combine(ctx, pending.events, incoming, recipient, issue)
-        : [incoming]
-      await ctx.db.patch(id, { due_at: Math.max(pending?.due_at ?? due, due), events })
-    },
+  const arrived_at =
+    message_id && event.reasons.some((reason) => reason.linked)
+      ? (await ctx.db.get(message_id))?._creationTime
+      : undefined
+  const pair = { recipient_id: recipient.id, issue_id: issue.id }
+  const receipt =
+    arrived_at !== undefined || pending?.receipt_id ? await receiptFor(ctx, pair) : null
+  const previous = receipt?._id === pending?.receipt_id ? receipt : null
+  const incoming = { ...event, arrived_at }
+  const events = pending ? combine(pending, previous, incoming) : [incoming]
+  let receipt_id = previous?._id
+  if (arrived_at !== undefined) {
+    if (receipt) {
+      receipt_id = receipt._id
+      await ctx.db.patch(receipt._id, {
+        latest: Math.max(receipt.latest, arrived_at),
+        batches: receipt.batches + (previous ? 0 : 1),
+      })
+    } else {
+      receipt_id = await ctx.db.insert('notification_email_receipts', {
+        ...pair,
+        latest: arrived_at,
+        batches: 1,
+      })
+    }
   }
+  if (pending) {
+    await ctx.db.patch(pending._id, { due_at: Math.max(pending.due_at, due), receipt_id, events })
+    return
+  }
+  const id = await ctx.db.insert('notification_emails', {
+    auth_user_id: login,
+    recipient_id: recipient._id,
+    issue_id: issue._id,
+    org_id: issue.org_id,
+    due_at: due,
+    receipt_id,
+    events,
+  })
+  await ctx.scheduler.runAfter(GRACE_MS, internal.notificationEmail.dispatch, { id })
 }
 
 const CHANGE: Record<NotificationCategory | NotificationChange, string> = {
@@ -205,14 +239,16 @@ export async function notificationEmailDelivery(ctx: QueryCtx, batch: Batch) {
   if (!org || (await deletionBegun(ctx, org.id))) return null
 
   const seen = new Set<ReturnType<typeof activityKey>>()
+  const receipt = batch.receipt_id ? await ctx.db.get(batch.receipt_id) : null
   const byActor = new Map<Event['actor_id'], Set<string>>()
   const reasons: string[] = []
-  for (const event of batch.events.map(emailEvent)) {
-    let changes = event.reasons.filter(
-      (reason) => !seen.has(activityKey(reason)) && canEmail(reason.category, event.occurred_at),
+  for (const event of batch.events) {
+    const changes = event.reasons.filter(
+      (reason) =>
+        !seen.has(activityKey(reason)) &&
+        canEmail(reason.category, event.occurred_at) &&
+        (!reason.linked || unacknowledged(event.arrived_at, receipt)),
     )
-    if (changes.some((r) => r.linked) && !(await stillUnread(ctx, event, recipient, issue)))
-      changes = changes.filter((r) => !r.linked)
     if (!changes.length) continue
     const summary = byActor.get(event.actor_id) ?? new Set<string>()
     const mentioned = changes.some((r) => r.category === 'mention')

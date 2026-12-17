@@ -270,6 +270,7 @@ const APP_OWNED: TableNames[] = [
 ]
 const APP_SHARED = [
   'notification_emails', // the demo cannot enqueue email
+  'notification_email_receipts',
   'webhook_workers', // shared background reservations contain no tenant data
   // REST upload tickets: asMachineCaller refuses every machine call on a demo
   // deployment, so a demo never has one
