@@ -61,6 +61,7 @@ let root: Root
 let snap: Snapshot
 let publish: (snapshot: Snapshot) => void
 const labelReads = new Set<(failed: boolean) => void>()
+let failSelectedLabels: boolean
 const pickerReads = new Set<() => void>()
 let pinnedFault: 'failed' | 'stuck' | null
 let nextFault: 'refused' | 'stuck' | null
@@ -176,6 +177,7 @@ async function open({
   vi.resetModules()
   snap = fixture(partner)
   calls = []
+  failSelectedLabels = false
   pinnedFault = null
   nextFault = null
   resolving = {}
@@ -208,7 +210,7 @@ async function open({
         }
       }
       labelReads.add(read)
-      read(false)
+      read(failSelectedLabels)
       return () => labelReads.delete(read)
     }
     if (isProjectNavRead(name)) answerProjectNav(snap, name, args, next, fail)
@@ -1001,6 +1003,42 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     await click(labelOption('partner'))
     expect(document.querySelector('[data-label-option="partner"]')).toBeNull()
     expect(last().args).toEqual({ text: 'firm', include_archived: false })
+  })
+
+  it('offers Retry when a selected label cannot be confirmed after rejoining', async () => {
+    await open({ partner: true })
+    addLabel('partner', 'Supplier', PARTNER)
+    const both = structuredClone(snap)
+    await click(labels())
+    await click(labelOption('partner'))
+    await press(labelSearch(), 'Escape')
+    await type('firm')
+    await last().answer([task(5, { org_id: PARTNER })])
+    expect(values()).toEqual(['issue-task-5'])
+    await publishDeparture()
+    expect(labels().textContent).toBe('Unavailable label')
+    expect(values()).toEqual([])
+
+    snap = both
+    failSelectedLabels = true
+    await act(async () => publish({ ...both, delivered_at: '2026-09-15T09:30:00.000Z' }))
+    await settle()
+    await click(labels())
+    const picker = find('[data-palette-label-picker]')
+    expect(picker.textContent).not.toContain('Supplier')
+    expect(labelOption('partner').getAttribute('aria-pressed')).toBe('true')
+    expect(values()).toEqual([])
+    expect(calls).toHaveLength(1)
+    const retry = find('[data-palette-label-picker] [role="alert"] button')
+    expect(retry.textContent).toBe('Retry')
+    failSelectedLabels = false
+    await click(retry)
+    expect(picker.querySelector('[role="alert"]')).toBeNull()
+    expect(labels().textContent).toBe('Supplier')
+    expect(last().args.labels).toEqual([labelRef('partner', PARTNER)])
+    expect(calls).toHaveLength(2)
+    await last().answer([task(5, { org_id: PARTNER })])
+    expect(values()).toEqual(['issue-task-5'])
   })
 
   it('invalidates results for a deleted label and keeps it restrictive until removed', async () => {

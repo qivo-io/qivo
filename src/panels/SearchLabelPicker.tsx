@@ -224,7 +224,13 @@ function OrganizationLabels({
   )
 }
 
-function LabelMenu({ org, selected, onChange, retry }: LabelMenuProps) {
+function LabelMenu({
+  org,
+  selected,
+  onChange,
+  retry,
+  showRefreshNotice,
+}: LabelMenuProps & { showRefreshNotice: boolean }) {
   const [text, setText] = useState('')
   const { typed, settled, tooLong } = useSettledSearch(text, LIMITS.search)
   const field = useRef<HTMLInputElement>(null)
@@ -275,7 +281,7 @@ function LabelMenu({ org, selected, onChange, retry }: LabelMenuProps) {
           All labels
         </MenuItem>
         <MenuDivider />
-        {selected.some((label) => label.stale) && (
+        {showRefreshNotice && (
           <LabelNotice retry={retry}>Couldn't refresh selected labels.</LabelNotice>
         )}
         {lost.map((label, index) => {
@@ -325,7 +331,7 @@ export function SearchLabelPicker({ disabled, ...props }: LabelMenuProps & { dis
   const mobile = useMobile()
   const { selected } = props
   const unavailable = selected.filter((label) => label.unavailable).length
-  const stale = selected.some((label) => label.stale)
+  const stale = props.retry !== null || selected.some((label) => label.stale)
   const text =
     selected.length > 1
       ? `${selected.length} labels${unavailable ? `, ${unavailable} unavailable` : ''}`
@@ -358,7 +364,7 @@ export function SearchLabelPicker({ disabled, ...props }: LabelMenuProps & { dis
         </FieldTrigger>
       )}
     >
-      {() => <LabelMenu {...props} />}
+      {() => <LabelMenu {...props} showRefreshNotice={stale} />}
     </Popover>
   )
 }
