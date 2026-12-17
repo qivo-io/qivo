@@ -192,7 +192,8 @@ async function boot(address: string, phone: boolean, second = false) {
         for (const answer of windowReads) answer()
       }
       publish(snap)
-    } else if (name === 'snapshot:threadComments') next({ comments: [], earlier: false })
+    } else if (name === 'billing:status') next({ enabled: false, writable: true })
+    else if (name === 'snapshot:threadComments') next({ comments: [], earlier: false })
     else if (name === 'tasks:board') next(boardStandIn(server, args as BoardArgs))
     else if (name.startsWith('overview:')) answerOverview(server, name, args, next, fail)
     else if (name === 'tasks:roadmap' || name === 'tasks:roadmapDependencies')
@@ -546,10 +547,6 @@ it('keeps an unsaved agent picture when Account switches to the phone layout', a
       ? { eligible: true, agents: [agent] }
       : { rows: [], next: null, stopped: false },
   )
-  network.onUpdate.mockImplementation((ref, _args, next) => {
-    if (getFunctionName(ref) === 'billing:status') next({ writable: true })
-    return () => {}
-  })
   await press('Account')
   await press('Change Atlas’s picture')
   await press('Choose Orbit')
