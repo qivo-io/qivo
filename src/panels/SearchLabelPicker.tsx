@@ -47,22 +47,25 @@ function OrganizationLabels({
   })
   const current = selected.filter((label) => label.org_id === org)
   const checked = new Set(current.map((label) => label.id))
-  const previous = useRef(new Map<string, SearchLabel>())
+  const loaded = new Map<string, LabelChoice>()
+  for (const answer of list.answers) {
+    if (answer.state !== 'ready') continue
+    if (answer.exact) loaded.set(answer.exact.id, answer.exact)
+    for (const row of answer.rows) loaded.set(row.id, row)
+  }
+  const previous = useRef(new Map<string, { label: SearchLabel; row?: LabelChoice }>())
   const known = new Map(previous.current)
-  for (const label of current) known.set(label.id, label)
+  for (const [id, { label, row }] of known)
+    if (!label.unavailable && row !== loaded.get(id)) known.delete(id)
+  for (const label of current) known.set(label.id, { label, row: loaded.get(label.id) })
   useLayoutEffect(() => {
     previous.current = known
   })
-  const loaded = new Set(list.rows.map((label) => label.id))
-  const first = list.answers[0]
-  const exact = first?.state === 'ready' ? first.exact : null
-  const extra: LabelChoice[] = [...known.values()]
-  if (exact && !known.has(exact.id)) extra.push(exact)
-  const batch = [...extra.filter((label) => !loaded.has(label.id)), ...list.rows]
+  const extra = [...known.values()].filter(({ row }) => !row).map(({ label }) => label)
   const matches = allWordsMatcher(nameKey(search))
   const rows: SearchLabel[] = []
-  for (const row of batch) {
-    const label = known.get(row.id) ?? { ...row, org_id: org }
+  for (const row of [...extra, ...loaded.values()]) {
+    const label = known.get(row.id)?.label ?? { ...row, org_id: org }
     if (label.unavailable && !checked.has(label.id)) continue
     if (matches(nameKey(label.name))) rows.push(label)
   }

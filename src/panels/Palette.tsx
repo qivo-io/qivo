@@ -499,7 +499,8 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
   const paged = !!shown && !tooLong && typed !== null
   const later = paged && shown.starts.length > 1
   const more = paged && shown.nextCursor !== null
-  useFocusWhenGone(later || more, () => inputRef.current)
+  useFocusWhenGone(later, () => inputRef.current)
+  useFocusWhenGone(more, () => inputRef.current)
   useFocusWhenGone(action !== null, () => inputRef.current)
 
   return (
@@ -565,7 +566,8 @@ function SearchPalette({ ctx, searchIn = null, onClose }: SearchPaletteProps) {
             trigger={{ id: 'palette-scope', 'data-palette-scope': '' }}
             name="Search in"
             busyLabel={resolving ? 'Loading…' : null}
-            pick={pick}
+            pick={scope && !members.has(scope.org_id) ? null : pick}
+            none="Unavailable organization"
             rules={SCOPE_RULES}
             label="Search projects to search in"
             // a pick asks at once, with the text as typed, also while the

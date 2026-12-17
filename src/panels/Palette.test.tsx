@@ -594,6 +594,49 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     expect(values()).toEqual(['issue-QN-5'])
   })
 
+  it('uses the newer name and color when Load more reaches an unchecked choice', async () => {
+    await open()
+    addLabel('rework', 'Rework')
+    for (let i = 1; i <= 25; i++) addLabel(`lot-${i}`, `Lot ${i}`)
+    await click(labels())
+    await key('rework', labelSearch())
+    await wait(300)
+    await click(labelOption('rework'))
+    await press(labelSearch(), 'Escape')
+    await click(labelOption('rework'))
+    snap.labels[0] = {
+      ...snap.labels[0],
+      name: 'Repair',
+      name_lower: 'repair',
+      color: '#112233',
+    }
+    await click(find('[data-picker-more]'))
+    expect(labelOption('rework').textContent).toBe('Repair')
+    await click(labelOption('rework'))
+    expect(labels().querySelector<HTMLElement>('[style]')?.style.backgroundColor).toBe(
+      'rgb(17, 34, 51)',
+    )
+  })
+
+  it.each(['Fix Zulu', 'Fix'])(
+    'shows the new match %s from Load more after clearing all selections',
+    async (name) => {
+      await open()
+      addLabel('bug', 'Bug')
+      for (let i = 1; i <= 26; i++) addLabel(`fix-${i}`, `Fix ${i}`)
+      await click(labels())
+      await click(labelOption('bug'))
+      await key('fix', labelSearch())
+      await wait(300)
+      expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+      await click(find('[data-palette-all-labels]'))
+      snap.labels[0] = { ...snap.labels[0], name, name_lower: name.toLowerCase() }
+      await click(find('[data-picker-more]'))
+      expect(labelOption('bug').textContent).toBe(name)
+      expect(labelOption('bug').getAttribute('aria-pressed')).toBe('false')
+    },
+  )
+
   it('hides a renamed match and its old name without changing the selection', async () => {
     await open()
     addLabel('bug', 'Bug')
@@ -674,12 +717,30 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     await publishDeparture()
     expect(document.querySelector('[data-palette-retry]')).toBeNull()
     expect(document.activeElement).toBe(input())
+    expect(scopeLabel()).toBe('Unavailable organization')
     expect(calls).toHaveLength(2)
     expect(last().args).toEqual({
       text: 'firm',
       include_archived: false,
       scope: { org_id: PARTNER },
     })
+    await choose('')
+    expect(scopeLabel()).toBe('All projects')
+    expect(last().args.scope).toBeUndefined()
+  })
+
+  it('hides a guest project name until the person rejoins its organization', async () => {
+    await open({ partner: true })
+    const both = structuredClone(snap)
+    await choose(PORTAL)
+    await type('firm')
+    await publishDeparture()
+    expect(scopeLabel()).toBe('Unavailable organization')
+    expect(last().args.scope).toEqual({ org_id: PARTNER, project_id: PORTAL })
+    await act(async () => publish({ ...both, delivered_at: '2026-09-15T09:30:00.000Z' }))
+    await settle()
+    expect(scopeLabel()).toBe('Partner portal')
+    expect(last().args.scope).toEqual({ org_id: PARTNER, project_id: PORTAL })
   })
 
   it('only reruns the current text after a seat changes while typing', async () => {
@@ -705,17 +766,24 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     expect(values()).toEqual(['issue-QN-5'])
   })
 
-  it('only refreshes for membership changes with searchable text', async () => {
+  it('returns focus from Previous when joining refreshes the search back to page one', async () => {
     await open({ partner: true })
     const both = structuredClone(snap)
     await publishDeparture()
     expect(calls).toHaveLength(0)
     await type('firm')
-    await last().answer([])
+    await last().answer([task(5)], 'more')
+    await click(pageButton('next'))
+    await last().answer([task(4)], 'later')
+    pageButton('previous')?.focus()
     await act(async () => publish({ ...both, delivered_at: '2026-09-15T09:30:00.000Z' }))
     await settle()
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(3)
     expect(last().args).toEqual({ text: 'firm', include_archived: false })
+    await last().answer([task(5)], 'new')
+    expect(pageButton('previous')).toBeNull()
+    expect(pageButton('next')).not.toBeNull()
+    expect(document.activeElement).toBe(input())
   })
 
   it('keeps individual removal controls when a guest organization leaves the workspace', async () => {
