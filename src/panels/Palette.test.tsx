@@ -178,8 +178,11 @@ async function open({
     const name = getFunctionName(ref)
     if (name === 'labels:byIds') {
       const read = (failed: boolean) => {
-        if (failed) fail(new Error('Label lookup failed'))
-        else next(labelsByIdsStandIn(snap, args))
+        try {
+          next(labelsByIdsStandIn(snap, args, { force: { fail: failed } }))
+        } catch (error) {
+          fail(error)
+        }
       }
       labelReads.add(read)
       return () => labelReads.delete(read)
@@ -362,6 +365,15 @@ async function publishLabels(failed = false) {
     for (const read of labelReads) read(failed)
   })
   await settle()
+}
+
+function leavePartner() {
+  snap.orgs = snap.orgs.filter((o) => o.id !== PARTNER)
+  snap.profiles = snap.profiles.filter((p) => p.org_id !== PARTNER)
+  snap.myProfileIds = snap.myProfileIds.filter((id) => snap.profiles.some((p) => p.id === id))
+  snap.projects = snap.projects.filter((p) => p.org_id !== PARTNER)
+  snap.access = snap.access.filter((a) => a.project_id !== PORTAL)
+  snap.labels = snap.labels.filter((l) => l.org_id !== PARTNER)
 }
 
 describe('the Search palette', { timeout: 20_000 }, () => {
@@ -572,6 +584,106 @@ describe('the Search palette', { timeout: 20_000 }, () => {
     expect(labelOption('partner').textContent).toBe('Defect')
     expect(calls).toHaveLength(2)
     expect(values()).toEqual(['issue-QN-5'])
+  })
+
+  it('hides a renamed match and its old name without changing the selection', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    await click(labels())
+    await key('bug', labelSearch())
+    await wait(300)
+    await click(labelOption('bug'))
+    labelOption('bug').focus()
+    snap.labels[0] = { ...snap.labels[0], name: 'Defect', name_lower: 'defect' }
+    await publishLabels()
+    expect(labels().textContent).toBe('Defect')
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+    expect(find('[data-palette-label-picker]').textContent).toContain('No matching labels.')
+    expect(document.activeElement).toBe(labelSearch())
+    await click(find('[data-palette-all-labels]'))
+    expect(document.querySelector('[data-label-option="bug"]')).toBeNull()
+    expect(calls).toHaveLength(0)
+  })
+
+  it('shows a selection newly matching every word in the label search', async () => {
+    await open()
+    addLabel('bug', 'Bug')
+    await click(labels())
+    await click(labelOption('bug'))
+    await key('def fix', labelSearch())
+    await wait(300)
+    const picker = find('[data-palette-label-picker]')
+    expect(picker.textContent).toContain('No matching labels.')
+    snap.labels[0] = { ...snap.labels[0], name: 'Fix défaut', name_lower: 'fix défaut' }
+    await publishLabels()
+    expect(labelOption('bug').textContent).toBe('Fix défaut')
+    expect(labelOption('bug').getAttribute('aria-pressed')).toBe('true')
+    expect(picker.textContent).not.toContain('No matching labels.')
+    await click(labelOption('bug'))
+    expect(labels().textContent).toBe('All labels')
+    expect(picker.textContent).not.toContain('Bug')
+  })
+
+  it('keeps individual removal controls when a guest organization leaves the workspace', async () => {
+    await open({ partner: true })
+    addLabel('home', 'Bug')
+    addLabel('partner', 'Supplier', PARTNER)
+    addLabel('partner-2', 'Invoices', PARTNER)
+    await click(labels())
+    for (const id of ['home', 'partner', 'partner-2']) await click(labelOption(id))
+    await publishLabels()
+    await press(labelSearch(), 'Escape')
+    await type('firm')
+    await last().answer([task(5)])
+    await click(labels())
+    labelOption('partner').focus()
+    leavePartner()
+    await act(async () =>
+      publish({ ...structuredClone(snap), delivered_at: '2026-09-15T09:00:00.000Z' }),
+    )
+    await settle()
+    expect(values()).toEqual([])
+    expect(last().args.labels).toEqual([labelRef('home')])
+    expect(document.activeElement).toBe(labelSearch())
+    expect(labels().textContent).toBe('3 labels, 2 unavailable')
+    expect(find('[data-palette-label-picker]').textContent).not.toMatch(
+      /Partner Co|Supplier|Invoices/,
+    )
+    for (const id of ['partner', 'partner-2']) {
+      expect(labelOption(id).getAttribute('aria-label')).toMatch(/^Remove unavailable label/)
+      await click(labelOption(id))
+      expect(document.querySelector(`[data-label-option="${id}"]`)).toBeNull()
+    }
+    expect(labels().textContent).toBe('Bug')
+    expect(calls).toHaveLength(2)
+  })
+
+  it('hides a denied organization before the workspace changes and never broadens the search', async () => {
+    await open({ partner: true })
+    addLabel('partner', 'Supplier', PARTNER)
+    addLabel('other', 'Invoices', PARTNER)
+    await click(labels())
+    await click(labelOption('partner'))
+    await publishLabels()
+    await press(labelSearch(), 'Escape')
+    await type('firm')
+    await last().answer([task(5)])
+    await click(labels())
+    leavePartner()
+    await publishLabels()
+    expect(values()).toEqual([])
+    expect(status()).toBe('No selected labels are available.')
+    expect(labels().textContent).toBe('Unavailable label')
+    expect(labelOption('partner').textContent).toContain('Unavailable')
+    expect(find('[data-palette-label-picker]').textContent).not.toMatch(
+      /Partner Co|Supplier|Invoices/,
+    )
+    expect(labelOption('partner').getAttribute('aria-label')).not.toContain('Supplier')
+    expect(labelOption('partner').querySelector('[style*="background"]')).toBeNull()
+    expect(calls).toHaveLength(1)
+    await click(labelOption('partner'))
+    expect(document.querySelector('[data-label-option="partner"]')).toBeNull()
+    expect(last().args).toEqual({ text: 'firm', include_archived: false })
   })
 
   it('invalidates results for a deleted label and keeps it restrictive until removed', async () => {

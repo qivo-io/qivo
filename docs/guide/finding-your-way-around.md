@@ -391,9 +391,10 @@ Search shows only tasks that match your text and have at least one
 selected label. Clearing the text hides the results and keeps your
 selection. Choose **All labels** again to clear the filter.
 
-If someone deletes a selected label, it shows as **Unavailable**.
+If someone deletes a selected label or you lose access to its organization,
+the label shows as **Unavailable**. Qivo hides its name if you lose access.
 Search keeps matching any other selected labels. If none are available,
-the results stay empty. Select the unavailable label to remove it.
+the results stay empty. Select an unavailable label to remove it.
 
 With **All projects**, the list groups labels by organization. Choosing a
 project or organization under **Search in** keeps only that organization's

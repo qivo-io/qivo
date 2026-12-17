@@ -240,7 +240,7 @@ type Kept<T> = { key: string; value?: T; error?: unknown; current: boolean }
 
 /* Whether `error` is a refusal that ends the caller's access to what the
    read showed, after which a kept value must not stay on screen. */
-const endsAccess = (error: unknown) => {
+export const endsAccess = (error: unknown) => {
   if (!(error instanceof ConvexError)) return false
   const code = (error.data as { code?: unknown } | null)?.code
   return code === 'forbidden' || code === 'not_found'

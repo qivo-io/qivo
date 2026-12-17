@@ -46,7 +46,7 @@ import { useNavOpen } from '../components/projectNavRows'
 import { Icon, IssueKey, ProjectName, StatusDot } from '../components/qivo'
 import { limitSentence, overLimit } from '../lib/fieldLimits'
 import { restoreFocus } from '../lib/focusVisibility'
-import { useLiveViews } from '../lib/liveView'
+import { endsAccess, useLiveViews } from '../lib/liveView'
 import { withStart } from '../lib/pageStarts'
 import { type PickRules, type ProjectPick, searchScopeOf } from '../lib/projectPick'
 import { type SearchCoverage, searchNote } from '../lib/searchNote'
@@ -69,9 +69,11 @@ type Filters = { includeArchived: boolean; scope: SearchScope | null; labels: Se
 
 function useSearchLabels() {
   const [picked, setPicked] = useState<SearchLabel[]>([])
+  const orgs = P.orgs
   const selected = [...picked].sort((a, b) => compareValues([a.org_id, a.id], [b.org_id, b.id]))
   const batches: { org_id: string; ids: string[] }[] = []
   for (const { org_id, id } of selected) {
+    if (!orgs.some((org) => org.id === org_id)) continue
     const last = batches.at(-1)
     if (last?.org_id === org_id && last.ids.length < BY_IDS_MAX) last.ids.push(id)
     else batches.push({ org_id, ids: [id] })
@@ -79,23 +81,30 @@ function useSearchLabels() {
   const keys = batches.map((batch) => JSON.stringify(batch))
   const { held } = useLiveViews<{ rows: LabelChoice[] }>(api.labels.byIds, keys)
   useLayoutEffect(() => {
+    const allowed = new Set(orgs.map((org) => org.id))
     const updates = new Map<string, LabelChoice | null>()
-    batches.forEach(({ ids }, index) => {
+    batches.forEach(({ org_id, ids }, index) => {
       const answer = held.get(keys[index])
-      if (!answer || !('value' in answer)) return
+      if (!answer) return
+      if ('error' in answer) {
+        if (endsAccess(answer.error)) allowed.delete(org_id)
+        return
+      }
       const byId = new Map(answer.value.rows.map((row) => [row.id, row]))
       for (const id of ids) updates.set(id, byId.get(id) ?? null)
     })
-    if (updates.size === 0) return
+    if (updates.size === 0 && selected.every((label) => allowed.has(label.org_id))) return
     setPicked((current) =>
       current.map((label) => {
+        if (!allowed.has(label.org_id))
+          return { ...label, name: '', color: '', unavailable: 'access' }
         const row = updates.get(label.id)
         if (row === undefined) return label
-        if (row === null) return { ...label, unavailable: true }
+        if (row === null) return { ...label, unavailable: 'deleted' }
         return { ...row, org_id: label.org_id }
       }),
     )
-  }, [held])
+  }, [held, orgs])
   return [selected, setPicked] as const
 }
 
