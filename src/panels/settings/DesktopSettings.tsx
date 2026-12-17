@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { PageTitle, SettingsSection } from '../../components/settingsPage'
+import { useFocusWhenGone } from '../../lib/focusWhenGone'
 import { noteCapabilityChange } from '../../lib/notify'
 import { useUpdateBlocker } from '../../lib/updateSafety'
 import { SettingsSwitch } from './controls'
@@ -28,6 +29,19 @@ const fields = [
   },
 ] satisfies { key: keyof QivoDesktopSettings; label: string; hint: string }[]
 
+function Retry({ busy, onClick }: { busy: boolean; onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      className="mt-3 aria-disabled:cursor-default! aria-disabled:opacity-55"
+      aria-disabled={busy || undefined}
+      onClick={busy ? undefined : onClick}
+    >
+      Retry
+    </Button>
+  )
+}
+
 /** Native preferences are local to this installation and save through the shell. */
 export function DesktopSettingsPage({
   settings,
@@ -40,6 +54,10 @@ export function DesktopSettingsPage({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
   useUpdateBlocker(saving)
+  const showLoadRetry = !values && (loadError !== null || loadAttempt > 0)
+  const startupSwitch = () => document.getElementById(`${id}-startAtLogin`)
+  useFocusWhenGone(showLoadRetry, startupSwitch)
+  useFocusWhenGone(!!values?.startAtLoginError, startupSwitch)
 
   useEffect(() => {
     let active = true
@@ -107,33 +125,31 @@ export function DesktopSettingsPage({
                       <p id={errorId} role="alert" className="text-sm leading-normal text-danger">
                         {startupError}
                       </p>
-                      <Button
-                        type="button"
-                        className="mt-2"
-                        disabled={saving}
+                      <Retry
+                        busy={saving}
                         onClick={() => void save({ startAtLogin: values.startAtLogin })}
-                      >
-                        Retry
-                      </Button>
+                      />
                     </div>
                   )}
                 </div>
               )
             })}
           </div>
-        ) : loadError ? (
-          <div>
-            <p role="alert" className="text-sm text-danger">
-              {loadError}
-            </p>
-            <Button type="button" className="mt-3" onClick={() => setLoadAttempt((n) => n + 1)}>
-              Retry
-            </Button>
-          </div>
         ) : (
-          <p role="status" className="text-sm text-text-2">
-            Loading desktop settings…
-          </p>
+          <div>
+            {loadError ? (
+              <p role="alert" className="text-sm text-danger">
+                {loadError}
+              </p>
+            ) : (
+              <p role="status" className="text-sm text-text-2">
+                Loading desktop settings…
+              </p>
+            )}
+            {showLoadRetry && (
+              <Retry busy={!loadError} onClick={() => setLoadAttempt((n) => n + 1)} />
+            )}
+          </div>
         )}
       </SettingsSection>
     </>

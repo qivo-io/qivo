@@ -57,7 +57,9 @@ export function RevokeWindow({
       }
     >
       <div data-api-access-revoke={credentialKey}>
-        <p className="text-base leading-normal text-text-2">{message}</p>
+        <p className="text-base leading-normal wrap-anywhere text-text-2">
+          {message} Any linked task event subscriptions will also end.
+        </p>
         <div className="mt-3 flex items-center gap-2.5 rounded-md border border-border px-3 py-2">
           <Icon name={KIND_ICON[kind]} size={16} color="var(--text-2)" />
           <div className="min-w-0 flex-1">

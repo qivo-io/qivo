@@ -1014,9 +1014,11 @@ describe('revoking', () => {
     expect(document.querySelector('[data-modal-shell]')?.textContent).toContain(
       'Revoke Sheets export script?',
     )
-    expect(dialog.textContent).toBe(
-      "Daniel Berg's personal token stops working right away. Daniel sees it as revoked by an admin and can create a new one.Sheets export scriptPersonal token, qvt_sheets ",
+    expect(dialog.textContent).toContain(
+      "Daniel Berg's personal token stops working right away. Daniel sees it as revoked by an admin and can create a new one.",
     )
+    expect(dialog.textContent).toContain('Any linked task event subscriptions will also end.')
+    expect(dialog.textContent).toContain('Personal token, qvt_sheets')
     // Cancel sends nothing
     await click(buttonIn(find('[data-modal-shell]'), 'Cancel'))
     expect(document.querySelector('[data-modal-shell]')).toBeNull()

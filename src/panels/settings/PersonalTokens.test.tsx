@@ -309,6 +309,7 @@ describe('the token list', () => {
     const prompt = find('[data-modal-shell]')
     expect(prompt.textContent).toContain('Revoke Weekly reports?')
     expect(prompt.textContent).toContain('Your personal token stops working right away.')
+    expect(prompt.textContent).toContain('Any linked task event subscriptions will also end.')
     await click(button('Cancel', prompt))
     await settle()
     expect(document.activeElement).toBe(revoke)

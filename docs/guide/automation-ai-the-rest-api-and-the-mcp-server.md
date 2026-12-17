@@ -94,8 +94,9 @@ connected in the browser.
 
 Each personal agent can have up to 50 active keys. OAuth connections don't
 count toward that limit. To replace a key, create another, switch your
-client to it, then **Revoke** the old one. Only that key stops working.
-Apps you connected in the browser keep working.
+client to it, then **Revoke** the old one. Any task event subscriptions
+linked to the old key end with it. Other keys and apps you connected in
+the browser keep working.
 
 ## What you can do with REST and MCP
 
@@ -380,6 +381,7 @@ until you delete it.
 When you no longer need a token, choose **Revoke** beside it. Check its
 name and prefix in the confirmation window. Choose **Cancel** to keep it
 or **Revoke** to confirm. Tools using that token lose access immediately.
+Any task event subscriptions linked to that token also end.
 
 Every personal token also works with the REST API. Tokens created before
 Qivo recorded access never expire and can

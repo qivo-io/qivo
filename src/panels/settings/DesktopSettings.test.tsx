@@ -104,7 +104,12 @@ describe('desktop settings page recovery', () => {
       "Couldn't load desktop settings.",
     )
     expect(container.querySelector('[role="switch"]')).toBeNull()
-    await act(async () => retryButton().click())
+    const retryLoad = retryButton()
+    retryLoad.focus()
+    await act(async () => retryLoad.click())
+    expect(document.activeElement).toBe(retryLoad)
+    expect(retryLoad.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => retryLoad.click())
     expect(settings.get).toHaveBeenCalledTimes(2)
     expect(container.querySelector('[role="alert"]')).toBeNull()
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
@@ -113,6 +118,7 @@ describe('desktop settings page recovery', () => {
 
     await act(async () => retry.resolve({ ...confirmedSettings }))
     expect(container.querySelector('[role="status"]')).toBeNull()
+    expect(document.activeElement).toBe(toggle('Start Qivo at logon'))
     expect(toggle('Start Qivo at logon').getAttribute('aria-checked')).toBe('true')
     expect(toggle('Minimize to tray').getAttribute('aria-checked')).toBe('false')
     expectSwitchesDisabled(false)
@@ -196,6 +202,26 @@ describe('desktop settings page recovery', () => {
     expect(toggle('Start Qivo at logon').getAttribute('aria-checked')).toBe('true')
     expect(toggle('Show notifications').getAttribute('aria-checked')).toBe('false')
     expectSwitchesDisabled(false)
+  })
+
+  it('keeps focus on Retry after a failed startup save and returns it to the switch on success', async () => {
+    const settings = bridge()
+    const retry = pendingSnapshot()
+    settings.get.mockResolvedValue({ ...confirmedSettings, startAtLoginError: 'Try again.' })
+    settings.update.mockReturnValueOnce(retry.promise).mockResolvedValueOnce(confirmedSettings)
+    await render(settings)
+    const button = retryButton()
+    button.focus()
+    await act(async () => button.click())
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.disabled).toBe(false)
+    await act(async () => button.click())
+    expect(settings.update).toHaveBeenCalledTimes(1)
+    await act(async () => retry.reject(new Error('Unavailable')))
+    expect(document.activeElement).toBe(button)
+    expect(button.hasAttribute('aria-disabled')).toBe(false)
+    await act(async () => button.click())
+    expect(document.activeElement).toBe(toggle('Start Qivo at logon'))
   })
 
   it('tells the notification leader once a save answered, and not after a refused one', async () => {
