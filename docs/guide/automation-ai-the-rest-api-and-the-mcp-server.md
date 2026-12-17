@@ -374,9 +374,11 @@ configuration.
 
 - **Claude Code** is selected by default. Its command includes your token.
 - **Codex** reads your token from the `QIVO_TOKEN` environment variable.
-  Set it to your token before starting Codex.
+  Make sure that variable holds your token each time you start Codex.
 - **Other MCP clients (JSON)** gives you a configuration that includes your
-  token. Use it if your client accepts `mcpServers` and custom headers.
+  token. Check that your client accepts `type: "http"`, `url` and `headers`
+  under `mcpServers`. If it uses a different format, follow its instructions
+  for the server address and Authorization header.
 
 The list shows each token's access, expiry and last use, newest first, 25 at
 a time, and **Load more** shows more. Once you have more than 25 tokens, a

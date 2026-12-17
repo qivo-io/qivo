@@ -1052,6 +1052,10 @@ the range.
 
 ## Connecting Claude
 
+In Claude Desktop, open **Connectors** and add `https://api.qivo.io/mcp` as
+a custom connector. Follow the browser sign-in steps below. The JSON
+example on this page is for other clients.
+
 For an OAuth-capable remote MCP client, add `https://api.qivo.io/mcp` and start
 its browser authorization flow. Sign in as yourself and check the app and
 organization. Under **Connect as**, keep **Me**, choose your personal agent,
@@ -1088,7 +1092,11 @@ claude mcp add --transport http qivo \
   --header "Authorization: Bearer qvt_…"
 ```
 
-Claude Desktop and other clients that take a JSON config with headers:
+**Other MCP clients (JSON)** fills in your token in the format below.
+Use the copied configuration only if your client accepts this exact
+format for remote servers. If the format differs, follow your client's
+instructions to configure the same URL and Authorization header. Keep
+any existing server entries.
 
 ```json
 {
