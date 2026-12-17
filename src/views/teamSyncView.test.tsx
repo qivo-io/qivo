@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
 import { Activity, act, useLayoutEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -993,6 +994,31 @@ describe('when a task leaves Team sync', () => {
     expect(draft()?.textContent).not.toContain('12')
   })
 
+  it('keeps hours typed before review hours replace the input on the same card', async () => {
+    const { board, P } = await open(
+      (snap) => people({ remaining_hours: 9, reviewer_id: me(snap) })(snap),
+      myPage,
+    )
+    const handle = P.syncTask('t1')?.id ?? ''
+    const original = card(handle)
+    const box = () => card(handle)?.querySelector<HTMLInputElement>('[data-sync-input]')
+    const from = network.mutation.mock.calls.length
+    await typeInto(box(), '7.5')
+    const task = board.snapshot.issues.find((issue) => issue.id === 't1')
+    if (!task) throw new Error('Missing task')
+    task.status = 'review'
+    task.remaining_hours = 2
+    await board.answer()
+    await settle()
+    expect(card(handle)).toBe(original)
+    expect(box()?.value).toBe('2')
+    expect(draft()?.textContent).toContain('7.5')
+    expect(document.activeElement).toBe(draft()?.querySelector('button'))
+    await delegate(board, 't1', 'reviewer')
+    expect(page()?.querySelectorAll('[data-sync-draft]')).toHaveLength(1)
+    expect(sentRemaining(7.5, from)).toBe(false)
+  })
+
   it('returns focus to the team opening when a reviewer takes over a summary row', async () => {
     const { board, snapshot } = await open(
       people({ status: 'review', reviewer_id: undefined }),
@@ -1298,6 +1324,44 @@ describe('the opening', () => {
 })
 
 describe('the reviewer prompt', () => {
+  it('does not count a repeated pending hand-off as reviewed when the save fails', async () => {
+    const { P } = await open(people({ reviewer_id: AISHA }), (snap) => ({
+      scope: `project:${meta(snap)}`,
+      step: me(snap),
+    }))
+    const from = network.mutation.mock.calls.length
+    let refuse!: (error: Error) => void
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise<void>((_, reject) => {
+          refuse = reject
+        }),
+    )
+    const handle = P.syncTask('t1')?.id ?? ''
+    const pickReview = async () => {
+      const status = card(handle)?.querySelector('[data-fieldselect]')
+      await act(async () =>
+        status?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+      )
+      await click(
+        [...document.querySelectorAll('[role="option"]')].find(
+          (option) => option.textContent === 'In Review',
+        ),
+      )
+      await settle()
+    }
+    await pickReview()
+    await pickReview()
+    await act(async () => refuse(new ConvexError({ code: 'forbidden', message: 'No access' })))
+    await settle()
+    const tick = card(handle)?.querySelector('[data-sync-tick]')
+    expect(tick?.getAttribute('aria-pressed')).toBe('false')
+    expect(card(handle)?.textContent).not.toContain('Saving…')
+    expect(network.mutation.mock.calls.slice(from).map(([fn]) => getFunctionName(fn))).toEqual([
+      'issues:update',
+    ])
+  })
+
   it('shows that a hand-off is saving while the card waits for the agenda', async () => {
     const { P } = await open(people({ reviewer_id: AISHA }), (snap) => ({
       scope: `project:${meta(snap)}`,
@@ -1904,6 +1968,12 @@ describe('a hidden page', () => {
       }))
       expect(board.server.sync.open.size).toBe(1)
       expect(board.server.comments.size).toBeGreaterThan(0)
+      const box = () => page()?.querySelector<HTMLInputElement>('[data-sync-input]')
+      const status = () =>
+        page()?.querySelector<HTMLButtonElement>('[data-sync-card] [data-fieldselect]')
+      const owner = () =>
+        page()?.querySelector<HTMLButtonElement>('[data-sync-card] [data-assignee-edit]')
+      await act(async () => status()?.focus())
       board.server.sync.hold = true
       await setVisibility('hidden')
       await settle()
@@ -1913,11 +1983,20 @@ describe('a hidden page', () => {
       await settle()
       expect(state()).toBe('refreshing')
       expect(page()?.getAttribute('aria-busy')).toBe('true')
-      expect(document.querySelector('[data-sync-card]')).not.toBeNull()
+      expect(page()?.hasAttribute('data-sync-stale')).toBe(false)
+      expect(document.activeElement).toBe(
+        page()?.querySelector('[data-sync-card] [data-sync-open]'),
+      )
+      expect(box()?.readOnly).toBe(true)
+      expect(status()?.disabled).toBe(true)
+      expect(owner()?.disabled).toBe(true)
       board.server.sync.hold = false
       await board.answer()
       await settle()
       expect(state()).toBe('ok')
+      expect(box()?.readOnly).toBe(false)
+      expect(status()?.disabled).toBe(false)
+      expect(owner()?.disabled).toBe(false)
     },
     BOARD_TEST_TIMEOUT,
   )

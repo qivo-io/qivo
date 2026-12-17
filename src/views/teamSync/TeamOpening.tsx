@@ -336,8 +336,7 @@ export function TeamOpening({
   /** whether every task the agenda names reached the page, so its counts
       are whole (SyncMeeting counted); else they show "…" */
   counted?: boolean
-  /** while the meeting stopped updating, the title of the pickers it turns
-      off (PageCtx frozen), else null */
+  /** Why assignment is off while the agenda refreshes or has stopped updating. */
   frozen?: string | null
 }) {
   const facts = openingFacts(rows, {

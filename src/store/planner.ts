@@ -9400,9 +9400,14 @@ function updateViewTask(id: string, patch: IssuePatch, opts: UpdateOptions): Pro
   const wire = mapIssuePatch(patch)
   if (!wire) return Promise.resolve(false)
   const shown: Record<string, unknown> = { ...row, ...opts.seen }
-  for (const key of Object.keys(wire) as (keyof typeof wire)[])
-    if ((wire[key] ?? null) === (shownField(shown, key) ?? null)) delete wire[key]
-  if (!Object.keys(wire).length) return Promise.resolve(true)
+  let repeatsPending = false
+  for (const key of Object.keys(wire) as (keyof typeof wire)[]) {
+    const value = wire[key] ?? null
+    if (value !== (shownField(shown, key) ?? null)) continue
+    if (row !== visible && value !== (shownField(visible, key) ?? null)) repeatsPending = true
+    delete wire[key]
+  }
+  if (!Object.keys(wire).length) return Promise.resolve(!repeatsPending)
   const paint = taskPaint(row.org_id, wire, it.isGroup)
   const at = new Date().toISOString()
   const uuid = it.uuid
@@ -13098,9 +13103,9 @@ const PLANNER = {
 
   /* Sends the change and paints it at once, or on acceptance for draft
      images. Team sync waits for the agenda when a hand-off or delegation
-     can remove a task. Resolves true when the server accepts it or nothing needed
-     sending, false when it is refused here or
-     by the server (both toast the reason). Callers that only paint can
+     can remove a task. Resolves true on acceptance or an unchanged value,
+     false on refusal or a repeat of a pending edit the meeting has yet to
+     show. Only the original save can mark that task reviewed. Callers that only paint can
      ignore it; removeAccess waits on it before taking a grant away. Only
      the fields that differ from what the person saw go out, each with that
      value as its `expected`. `opts.seen` gives what an editor showed when

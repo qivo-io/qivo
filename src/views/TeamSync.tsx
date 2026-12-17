@@ -489,7 +489,9 @@ export function TeamSync({
   const focusNext = useCallback(() => {
     queueMicrotask(() => {
       const root = scroller.current
-      if (!root || root.closest(OUT_OF_USE) || document.activeElement !== document.body) return
+      if (!root || root.closest(OUT_OF_USE)) return
+      if (document.activeElement !== document.body && !document.activeElement?.matches(':disabled'))
+        return
       restoreFocus(
         root.querySelector<HTMLElement>('[data-sync-draft] button') ??
           root.querySelector<HTMLElement>('[data-sync-card] [data-sync-open]') ??
@@ -500,7 +502,7 @@ export function TeamSync({
   }, [])
   const focused = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
-    if (focused.current && !focused.current.isConnected) {
+    if (focused.current && (!focused.current.isConnected || focused.current.matches(':disabled'))) {
       focused.current = null
       focusNext()
     }
@@ -678,9 +680,12 @@ export function TeamSync({
     onClose()
   }
 
-  // a stale meeting's task controls are off, their title saying why, and
-  // the reviewer prompt a move into In Review opened closes with them
-  const frozen = meeting.state === 'stale' ? stoppedTitle(meeting.note) : null
+  const frozen =
+    meeting.state === 'stale'
+      ? stoppedTitle(meeting.note)
+      : meeting.state === 'refreshing'
+        ? 'Team sync is refreshing. You can edit when it finishes.'
+        : null
   useEffect(() => {
     if (frozen !== null) setPrompt(null)
   }, [frozen])
@@ -867,11 +872,12 @@ export function TeamSync({
         focused.current = event.target
       }}
       onBlurCapture={(event) => {
-        if (document.activeElement !== event.target) focused.current = null
+        if (document.activeElement !== event.target && !event.target.matches(':disabled'))
+          focused.current = null
       }}
       data-sync-page
       data-sync-state={meeting.state}
-      data-sync-stale={frozen !== null ? '' : undefined}
+      data-sync-stale={meeting.state === 'stale' ? '' : undefined}
       aria-busy={meeting.busy || undefined}
       data-scroll
       data-screen-label="Team sync"

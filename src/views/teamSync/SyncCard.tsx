@@ -81,9 +81,7 @@ export type PageCtx = {
   stamp: () => void
   /** a change was made from this row: stamp the page owner and tick it */
   touched: (it: IssueVM) => void
-  /** the row whose reviewer prompt is open, after a move into In Review;
-      the page clears it, and the card hides it, while the meeting is stale
-      (`frozen`) */
+  /** the row whose reviewer prompt is open after a move into In Review */
   prompt: string | null
   setPrompt: (handle: string | null) => void
   onOpenTask: (handle: string) => void
@@ -93,11 +91,8 @@ export type PageCtx = {
   cards: Map<UnsentScope, SyncCardPlace>
   recover: (kind: Draft['kind'], text: string, sending?: Promise<boolean>) => void
   focusNext: () => void
-  /** while the meeting stopped updating (state stale), the title of the
-      task controls it turns off (stoppedTitle), else null: the cards'
-      typed text stays and the Mention window still lists its people and
-      sends, while an owner list, the status menu or the reviewer prompt
-      open before it closes and writes nothing */
+  /** Why task edits are off while the agenda refreshes or has stopped
+      updating. Typed text stays and the Mention window still sends. */
   frozen: string | null
   /** whether the person may edit tasks of project `id`, from the agenda's
       `editable` of the answer the meeting shows (convex/lib/teamSyncAgenda.ts),
@@ -113,11 +108,13 @@ function useCardScope(ctx: PageCtx, uuid: string) {
   const hours = useRef('')
   const note = useRef<{ text: string; sending?: Promise<boolean> } | null>(null)
   const { cards, owner } = ctx
-  const removed = useLatest(() => {
-    const unsent = scope.held()
+  const recover = (unsent: string[], savedHours?: IssueVM['remaining']) => {
     if (unsent.includes('note') && note.current)
       ctx.recover('note', note.current.text, note.current.sending)
-    if (unsent.includes('remaining hours')) ctx.recover('remaining hours', hours.current)
+    if (unsent.includes('remaining hours')) {
+      if (Number(hours.current) !== savedHours) ctx.recover('remaining hours', hours.current)
+      hours.current = ''
+    }
     const ask = currentQuestion()
     if (
       ask &&
@@ -129,7 +126,8 @@ function useCardScope(ctx: PageCtx, uuid: string) {
       closeQuestion()
       ctx.focusNext()
     }
-  })
+  }
+  const removed = useLatest(() => recover(scope.held()))
   useLayoutEffect(() => {
     cards.set(scope, { task: uuid, owner })
     return () => {
@@ -144,6 +142,9 @@ function useCardScope(ctx: PageCtx, uuid: string) {
     },
     onHours: (text: string) => {
       hours.current = text
+    },
+    replaceHours: (saved: IssueVM['remaining']) => {
+      if (scope.held().includes('remaining hours')) recover(['remaining hours'], saved)
     },
   }
 }
@@ -895,12 +896,9 @@ type SyncCardProps = {
 function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
   const ownerRef = useRef<HTMLSpanElement>(null)
   const [pendingStatus, setPendingStatus] = useState(0)
-  // the agenda's `editable` decides, the projects the person may write in
-  // that answer, and a stale meeting turns the task controls off
   const canWrite = ctx.editable(it.project)
   const editable = canWrite && ctx.frozen === null
   const offTitle = canWrite ? (ctx.frozen ?? NEEDS_EDIT_ACCESS) : NEEDS_EDIT_ACCESS
-  // a stale meeting writes nothing, so the prompt goes with it
   const prompting = ctx.prompt === it.id && ctx.frozen === null
   const marks = rowMarks(it, {
     person: ctx.owner,
@@ -1022,6 +1020,7 @@ function SyncCardView({ it, ctx, later, verdict, blockedBy }: SyncCardProps) {
                 disabled={!canWrite}
                 readOnly={ctx.frozen !== null}
                 onDraft={card.onHours}
+                onReplaced={() => card.replaceHours(it.remaining)}
                 onCommit={ctx.touched}
                 className={cn(ctx.mobile && 'w-12', it.remaining == null && 'border-warning')}
               />

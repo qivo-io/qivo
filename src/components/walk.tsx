@@ -166,8 +166,8 @@ export function WalkRail({
     empty = unset, a stored 0 is a value, unparseable or unchanged text writes
     nothing, so a bare tab-through is not an edit. `onCommit` runs once the
     server accepts the write, so a refused value (whose refusal the store
-    shows) leaves the row unreviewed. `readOnly`, Team sync's stale
-    meeting, keeps what was typed in the box and writes nothing, also on a
+    shows) leaves the row unreviewed. `readOnly` keeps what was typed
+    in the box and writes nothing, also on a
     blur, so the hours stay typed until the box writes again, and holds the
     unsaved lease as paused edits do, so a move away still asks first. */
 export function RemainingInput({
@@ -175,6 +175,7 @@ export function RemainingInput({
   title,
   onCommit,
   onDraft,
+  onReplaced,
   disabled,
   readOnly = false,
   className,
@@ -183,6 +184,7 @@ export function RemainingInput({
   title: string
   onCommit?: (it: IssueVM) => void
   onDraft?: (text: string) => void
+  onReplaced?: () => void
   disabled?: boolean
   readOnly?: boolean
   className?: string
@@ -195,6 +197,7 @@ export function RemainingInput({
     () => readOnly || P.editsPaused(),
     `${it.uuid}:${it.remaining ?? ''}`,
     'remaining hours',
+    onReplaced,
   )
   const commit = (el: HTMLInputElement) => {
     if (readOnly) return

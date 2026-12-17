@@ -191,9 +191,11 @@ the meeting. Escape does not close the page. Task windows open over it.
 Rows update live as participants make changes. Qivo reads each meeting
 from the server, so the page opens without loading every task. While its
 browser tab or desktop window is hidden or minimized it stops updating, and
-when you return it asks again, showing the meeting it had meanwhile. On a
-phone, **Sync** resumes an ongoing meeting where you left off. When you
-start a new meeting or follow a plain `…/sync` link with a saved scope,
+when you return it asks again. You can read the previous agenda while it
+refreshes. Task edits on the cards and team summary resume when the new
+agenda arrives. On a phone, **Sync** resumes an ongoing meeting where
+you left off. When you start a new meeting or follow a plain `…/sync`
+link with a saved scope,
 you start on your page if you own open work in the meeting. Otherwise you
 start on the team summary. A link naming a step opens that step, and
 a scoped link without a step opens the team summary.
@@ -302,9 +304,10 @@ In a very long list, rows below the first screen appear in the first moments
 after the opening shows, in shaded space; searching the page or printing
 loads them all first.
 
-Assigning someone removes the task from that list. Open work appears on
-the new owner's page, adding them to the meeting if needed. In a team
-scope, only team members get a page. Choosing your personal agent for
+Assigning someone removes the task from that list. If the assignment
+changes who owns the open work, the task appears on the new owner's page,
+adding them to the meeting if needed. In a team scope, only team members
+get a page. Choosing your personal agent for
 the current role removes the task from the meeting. Task titles open
 the task window.
 
@@ -428,8 +431,9 @@ clear so tasks remain visible; Focus stays unchanged.
 
 If a card moves or disappears while you're editing it, a notice above
 the meeting lets you copy your unsent note or the number you typed in
-**Remaining**. Choose **Discard** when you no longer need it. Qivo sends
-nothing automatically.
+**Remaining**. You can also copy the number if a new estimate replaces it
+while you're typing. Choose **Discard** when you no longer need it. Qivo
+sends nothing automatically.
 
 Projects where you have Viewer access disable edits and mentions. On phones,
 Back closes an open menu or picker before leaving Team sync.
